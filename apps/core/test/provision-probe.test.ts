@@ -238,6 +238,7 @@ describe("the console's provisioning probe", () => {
           APPS: true,
           APP_PREVIEWS: true,
           DRAFT_WATCHES: true,
+          CONNECTOR_DRAFTS: true,
           AUDIT_LOG: true,
           BUILTINS: true,
           CLOCK: true,

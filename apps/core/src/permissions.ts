@@ -83,6 +83,10 @@ import {
   workspace,
 } from "./durable-objects.ts";
 import { personalWorkspaceId } from "./personal-workspace.ts";
+import {
+  deletedPayloadsGone,
+  unusedKeptDeleted,
+} from "./workflows/kept-events.ts";
 
 // Permission records and the one check every server path runs. A person
 // asks for a permission (it allows nothing yet), an admin grants it, their
@@ -1434,7 +1438,12 @@ const endPermission = async (
   }
   const db = drizzle(env.DB);
   const revokedAt = new Date();
-  const [[revoked]] = await auditedBatch(env, db, [
+  // A workflow's grant on a connection: the personal kept events it was
+  // the last use of go with it (workflows/event-waits.ts).
+  const onConnection =
+    found.objectType === "connection" && found.subjectType === "workflow";
+  const connections = sql`(${found.objectId})`;
+  const results = await auditedBatch(env, db, [
     db
       .update(permissions)
       .set({ status: "revoked", revokedBy: by.userId, revokedAt })
@@ -1462,7 +1471,13 @@ const endPermission = async (
           ),
         ]
       : []),
+    // Last, so the batch's last results are the events it deleted.
+    ...(onConnection ? unusedKeptDeleted(db, connections) : []),
   ]);
+  const [[revoked]] = results;
+  if (onConnection) {
+    await deletedPayloadsGone(env, results);
+  }
   if (!revoked) {
     await requireStillAdmin(env, by);
     const now = (await findRow(env, found.id)) ?? found;

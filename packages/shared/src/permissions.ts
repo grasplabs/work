@@ -291,6 +291,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "COMPANY_NETWORK",
   "COMPOSIO_API_KEY",
   "CONNECT",
+  // A client connector's draft and the pages that follow it (core's
+  // src/connector-draft.ts).
+  "CONNECTOR_DRAFTS",
   "DATA_STORES",
   "DB",
   "DEV_SKIP_ROUTER_SECRET",
@@ -335,7 +338,9 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "RELEASE_READ_MS",
   "ROUTER_SECRET",
   "ROUTER_SECRET_PREVIOUS",
-  // Whether Code Mode's CPU limit is enforced (core's src/code-mode.ts).
+  // The runtime a Worker runs on: whether Code Mode's CPU limit is
+  // enforced (core's src/code-mode.ts), and whether a client's own
+  // connectors may be kept and approved (connect's src/client-connectors.ts).
   "RUNTIME_PROFILE",
   // The on-prem sandbox for untrusted isolates (core's src/sandboxed.ts).
   "SANDBOX_DEADLINE_MS",

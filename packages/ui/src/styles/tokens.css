@@ -338,10 +338,12 @@
   /* The edge of a control while it says its action failed: a field's edge tinted danger, drawn inside, with the field's lift. */
   --damsko-error-border: inset 0 0 0 1px var(--damsko-destructive-border), var(--damsko-input-shadow);
   /* Motion: curves and times. */
-  /* The one ease-out: everything that enters, leaves or responds. Never ease-in. */
+  /* The default ease-out: everything that enters, leaves or responds. Never ease-in. */
   --damsko-ease: cubic-bezier(0.22, 1, 0.36, 1);
   /* Something already on screen that moves from one place to another. */
   --damsko-ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+  /* A panel that moves its whole length beside the page, as a drawer does: quick off the mark, then a long, soft landing. The sidebar folding and opening. */
+  --damsko-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Hover and colour changes. */
   --damsko-duration-hover: 150ms;
   /* The press: scale to 0.97 and back. */
@@ -449,6 +451,10 @@
   --damsko-dialog-width: 30rem;
   /* A full dialog: a chart or a table opened in full, as wide as a page's column. */
   --damsko-dialog-width-full: 64rem;
+  /* A large command palette's width (CommandDialog `size="lg"`): a picker that is a page's one question, wider than a dialog. */
+  --damsko-command-width-lg: 40rem;
+  /* A large command palette's height, fixed whatever its list shows, so the panel holds still while someone types; less when the window has less room. */
+  --damsko-command-height-lg: 32rem;
   /* The least room between a dialog and the edges of the window; on a phone, above the sheet. */
   --damsko-dialog-gutter: 24px;
   /* The shade over the page behind a dialog: the page stays in view, out of reach. */
@@ -942,6 +948,8 @@
   --damsko-sidebar-width: 15rem;
   /* The width of a sidebar folded to its icons. */
   --damsko-sidebar-rail-width: 56px;
+  /* How long the sidebar takes to fold away or to its icons, and to open, on ease-drawer: the page's edge, the rail and the sidebar's fade together. */
+  --damsko-sidebar-fold: var(--damsko-duration-mark);
   /* The sidebar's ground, which the page's card stands on. */
   --damsko-sidebar: light-dark(oklch(0.957 0 0), oklch(0.18 0 0));
   /* The height of a row, as Button's small one. */
@@ -965,7 +973,7 @@
   --damsko-sidebar-secondary-foreground: light-dark(oklch(0.52 0 0), oklch(0.72 0 0));
   /* A mark quieter than the rows' words: the chevrons at the end of a person's row. */
   --damsko-sidebar-tertiary-foreground: light-dark(oklch(0.64 0 0), oklch(0.6 0 0));
-  /* The line drawn inside the page card's edge, round every corner; the card has no lift. */
+  /* The page card's edge beside an inset sidebar: a hairline border, round every corner, which every line inside the card meets; the card has no lift. */
   --damsko-sidebar-card-border: light-dark(oklch(0 0 0 / 0.1), oklch(1 0 0 / 0.1));
   /* Sidebar: sidebar sizes. */
   /* The room between two rows. */
@@ -1037,6 +1045,8 @@
   --damsko-form-width: 40rem;
   /* The narrowest a tile in an ItemGrid stands before its row takes one fewer: as many per row as fit. */
   --damsko-item-grid-tile: 15rem;
+  /* The narrowest a small tile in an ItemGrid stands (`tileSize="sm"`): three in a row in a 40rem column. */
+  --damsko-item-grid-tile-sm: 12rem;
   /* The narrowest a provider's tile stands in the connect block before its row takes one fewer: four in a row in a settings column. */
   --damsko-connect-tile: 11rem;
   /* A setting row's control column: one width for every row of a page, so the controls share one end edge. */

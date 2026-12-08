@@ -5,6 +5,7 @@
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { expect, vi } from "vite-plus/test";
 
 import {
   chatObjectOf,
@@ -20,6 +21,7 @@ import { requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import type { Idp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
+import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -132,10 +134,12 @@ export const withMembershipReads = async <O extends Rpc.DurableObjectBranded>(
  * Runs `during` with every read of revocations the object makes (the
  * permissions query `revokedSince` sends) first going through `before`:
  * a wait, or a throw. The rest of its database is untouched. Set back
- * however it ends. A chat's code runs read them in its own object.
+ * however it ends, through a stub of its own when `object` makes one: one
+ * that saw the object restart is broken for good. A chat's code runs read
+ * them in its own object.
  */
 export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
-  stub: DurableObjectStub<O>,
+  object: DurableObjectStub<O> | (() => DurableObjectStub<O>),
   before: () => Promise<void>,
   during: () => Promise<void>
 ): Promise<void> => {
@@ -173,11 +177,12 @@ export const withRevocationReads = async <O extends Rpc.DurableObjectBranded>(
         : value;
     },
   });
-  await setObjectDb(stub, db);
+  const stubOf = typeof object === "function" ? object : () => object;
+  await setObjectDb(stubOf(), db);
   try {
     await during();
   } finally {
-    await setObjectDb(stub, real);
+    await setObjectDb(stubOf(), real);
   }
 };
 
@@ -237,6 +242,15 @@ export const toolCallIds = async (stub: WorkspaceStub, chatId: string) => {
 };
 
 /** New chats, and the code steps run in them, for people `idp` signs in. */
+/** The binding a held chat's script searches its holding mail by (`heldChat`). */
+const heldBinding = "HOLD";
+
+/**
+ * Where a held chat's script waits (`heldChat`): a search the mail server
+ * answers only once the test releases it.
+ */
+export const heldCall = `await tools.connectionsCall({ connection: "${heldBinding}", action: "mail.search", input: { query: "hold" } })`;
+
 export const chatsWith = (idp: Idp) => {
   /** A new chat for a person no other test uses, answered by `replies`. */
   const newChat = async (...replies: ProviderReply[]) => {
@@ -296,5 +310,49 @@ export const chatsWith = (idp: Idp) => {
     };
   };
 
-  return { newChat, newChatOn, runStep, runEnded, grantedChat };
+  /**
+   * A chat whose script is held on one of its own calls until the test
+   * releases it: `code` (with {@link heldCall} where it waits), run once,
+   * by a chat whose agent may search a mail connection that answers a
+   * search for `hold` only once released (mail-server.ts). `holding`
+   * waits until the script waits there; `release` lets it go on. A script
+   * has no timers: this is how it stays under way while a test cancels,
+   * revokes or restarts.
+   */
+  const heldChat = async (
+    code: string | ProviderReply,
+    ...after: ProviderReply[]
+  ) => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], mailWithSearch, {
+      audience: "everyone",
+    });
+    const chat = await newChat(
+      typeof code === "string" ? codeStep(code) : code,
+      ...(after.length === 0 ? [says("Done.")] : after)
+    );
+    await requestGranted(idp, admin, {
+      subject: chat.agent,
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["mail.search"],
+      binding: heldBinding,
+    });
+    return {
+      ...chat,
+      admin,
+      holding: async () => {
+        await vi.waitFor(
+          async () => {
+            await expect(mail.holding()).resolves.toBe(true);
+          },
+          { timeout: 20_000, interval: 20 }
+        );
+      },
+      release: async () => {
+        await mail.release();
+      },
+    };
+  };
+
+  return { newChat, newChatOn, runStep, runEnded, grantedChat, heldChat };
 };

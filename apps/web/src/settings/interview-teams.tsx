@@ -43,13 +43,15 @@ import { useId, useState } from "react";
 
 import { failureText } from "../error-words.ts";
 import { formatList } from "../format.ts";
+import { useCore } from "../use-core.ts";
 import {
+  everyoneTalked,
   isGrouped,
   rowName,
+  runsToday,
   say,
-} from "../onboarding/campaign/campaign-words.ts";
-import { useCore } from "../use-core.ts";
-import { everyoneTalked, runsToday, stillToTalk } from "./interview-rows.ts";
+  stillToTalk,
+} from "./interview-rows.ts";
 import { interviewStyles as styles } from "./interviews.styles.ts";
 import { RowAlert, SettingsGroup } from "./section.tsx";
 

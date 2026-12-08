@@ -11,6 +11,10 @@ import type { Fixtures } from "@grasp-os/runtime/connector";
 import type { TestProject } from "vite-plus/test/node";
 import { z } from "zod";
 
+import {
+  clientConnectorHost,
+  clientConnectorPlaceholders,
+} from "./client-connector-placeholders.ts";
 import { sampleDealsHost } from "./fixtures/sample-deals/app.ts";
 import { urlConnectorPlaceholders } from "./url-connector-placeholders.ts";
 
@@ -55,12 +59,20 @@ declare module "vite-plus/test" {
  * `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
- * `sample-relay` (`withRelayConnector`), and Pipedrive, generated from its
- * OpenAPI spec, with a sync of its deals.
+ * `sample-relay` (`withRelayConnector`), the same app's connector run on
+ * Microsoft's connections (`sample-suite-deals`, `withSuiteDeals`), one
+ * whose syncs say how their places are found (`sample-places`), and
+ * Pipedrive, generated from its OpenAPI spec, with a sync of its deals.
  */
 export const testConnectorsFile = path.join(
   import.meta.dirname,
   "../dist/test/connectors.js"
+);
+
+/** A built manifest's declared events and syncs, as far as these read them. */
+const eventsSchema = z.record(
+  z.string(),
+  z.looseObject({ record: z.string().optional() })
 );
 
 const builtSchema = z.array(
@@ -184,6 +196,45 @@ const withRelayConnector = (file: string): void => {
 };
 
 /**
+ * Adds `sample-suite-deals`: the `sample-deals` app's connector, with no
+ * sign-in of its own, run on Microsoft's connections as the sample
+ * connectors are, so a poll of it carries a grant whose rights are asked
+ * for by class. For the tests of a poll the vendor refuses, which marks
+ * the connection only where its grant lacks the rights of the poll's
+ * class (test/refused-polls.test.ts).
+ */
+const withSuiteDeals = (file: string): void => {
+  const source = readFileSync(file, "utf-8");
+  const built = builtSchema.parse(
+    JSON.parse(source.slice("export default ".length, source.lastIndexOf(";")))
+  );
+  const deals = built.find(({ manifest }) => manifest.name === "sample-deals");
+  if (deals === undefined) {
+    throw new Error("The sample-deals connector wasn't built");
+  }
+  // It signs in as the suite does, through Microsoft's connections: not
+  // with the key the sample CRM takes. Nor does it carry the CRM's Brain
+  // items, which only a connector that names its own account among their
+  // readers may (`ownReader`).
+  const { signIn: _ownSignIn, events, ...manifest } = deals.manifest;
+  built.push({
+    manifest: {
+      ...manifest,
+      events: Object.fromEntries(
+        Object.entries(eventsSchema.parse(events)).filter(
+          ([, { record }]) => record !== "brainItem"
+        )
+      ),
+      name: "sample-suite-deals",
+      provider: "microsoft",
+      title: "Sample suite deals",
+    },
+    code: deals.code,
+  });
+  writeFileSync(file, `export default ${JSON.stringify(built)};\n`);
+};
+
+/**
  * The connector `recording` names, for a live run to record: its name, and
  * the cases its fixtures file lists, which must be written first.
  */
@@ -257,6 +308,74 @@ const writeUrlConnector = async (): Promise<void> => {
   );
 };
 
+/**
+ * A connector a client built in Grasp, as core builds it from its draft,
+ * its ID and title placeholders (client-connector-placeholders.ts), each
+ * replaced by what a test proposes. Signs in with an API key and reads
+ * one list: what v1 lets a client's connector be. Built once, with the
+ * `connector` target.
+ */
+export const testClientConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-connector.js"
+);
+
+const writeClientConnector = async (): Promise<void> => {
+  const { connectorBuilder } =
+    await import("@grasp-os/compiler/build-connectors");
+  const { mcpConnectorEntry } =
+    await import("@grasp-os/compiler/connector-source");
+  const { id, title } = clientConnectorPlaceholders;
+  const host = clientConnectorHost;
+  const source = `import { auth, defineConnector, tool, v } from "@grasp-os/sdk/connector";
+
+const Items = v.object({ items: v.array(v.object({ id: v.string() })) });
+
+export default defineConnector({
+  name: ${JSON.stringify(id)},
+  title: ${JSON.stringify(title)},
+  hosts: [${JSON.stringify(host)}],
+  auth: auth.apiKey({
+    hosts: [${JSON.stringify(host)}],
+    header: "x-api-key",
+    account: { url: "https://${host}/me", id: "/id" },
+  }),
+  tools: {
+    "items.list": tool({
+      description: "Lists the items",
+      readOnly: true,
+      reach: "own",
+      routes: ["GET ${host}/items"],
+      args: {},
+      returns: Items,
+      handler: async (_args, api) =>
+        await api.get("${host}/items", { returns: Items }),
+    }),
+  },
+});
+`;
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  for (const placeholder of [id, title]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built code once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testClientConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 /** What a live recording run records, as the build below writes it for the setup. */
 const recordingFile = path.join(
   import.meta.dirname,
@@ -292,6 +411,7 @@ const buildTestConnectors = async (): Promise<void> => {
     ),
     path.join(import.meta.dirname, "fixtures/composio-named-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-deals/connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-places-connector.ts"),
     path.join(import.meta.dirname, "fixtures/pipedrive/connector.ts"),
   ];
   await buildConnectors(
@@ -304,7 +424,9 @@ const buildTestConnectors = async (): Promise<void> => {
   );
   withUnreachedTool(testConnectorsFile);
   withRelayConnector(testConnectorsFile);
+  withSuiteDeals(testConnectorsFile);
   await writeUrlConnector();
+  await writeClientConnector();
   writeFileSync(recordingFile, JSON.stringify(recorded));
 };
 

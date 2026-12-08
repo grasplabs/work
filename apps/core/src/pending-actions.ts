@@ -1,3 +1,4 @@
+import { agentErrors } from "@grasp-os/shared/agent";
 import type { ChatPlatform } from "@grasp-os/shared/chat";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
 import type {
@@ -8,6 +9,7 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
+import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { authoritySchema } from "@grasp-os/shared/permissions";
 import type { Authority, WorkContext } from "@grasp-os/shared/permissions";
@@ -21,6 +23,7 @@ import { reauthorizedCapability, refusedForBinding } from "./decided-calls.ts";
 import {
   callObject,
   channelConversation,
+  conversation,
   workspace,
 } from "./durable-objects.ts";
 import { isChannelWorkspace } from "./personal-workspace.ts";
@@ -46,12 +49,12 @@ import { requireWorkContext } from "./work-contexts.ts";
 
 /**
  * Tells the chat a held action came from that connect decided it
- * (`Workspace.heldDecided`), so the step that waits on it reads how it
- * ended and goes on (held-steps.ts): only that chat's own person's
- * decision. Right after the decision, which connect keeps: the two can't
- * be one write. A failure is logged, and the decision stands. Only for a
- * decision made outside the chat: a Teams card, or the Inbox, which
- * confirms through `pendingActions.confirm`.
+ * (`Workspace.heldDecided`), so it reads how it ended and stops waiting
+ * on it (chat-harness.ts `#react`): only that chat's own person's
+ * decision, whichever way it came (the chat's card, the Inbox, a Teams
+ * card). Right after the decision, which connect keeps: the two can't be
+ * one write. A failure is logged, and the decision stands: the chat asks
+ * connect after it as it opens, and as its person writes.
  */
 const tellChat = async (
   env: Env,
@@ -65,7 +68,7 @@ const tellChat = async (
   const { workspaceId, chatId } = held.context;
   try {
     // Again should the object reset under the call (`callObject`): told
-    // twice, the step reads the same decision once (`Workspace.heldDecided`).
+    // twice, the chat reacts once (`Workspace.heldDecided`).
     await callObject(async () => {
       // A chat app's conversation, straight to its object, which checks
       // it is the person's (channel-conversation.ts).
@@ -73,7 +76,7 @@ const tellChat = async (
         await channelConversation(env, { workspaceId, chatId }).heldDecided(
           userId,
           held.id,
-          outcome === "expired"
+          outcome
         );
         return;
       }
@@ -94,14 +97,52 @@ const tellChat = async (
 };
 
 /**
+ * Refuses the held action `held` of a chat for `userId` while the chat
+ * can't say the run that held it read nothing the chat may no longer
+ * read, and declines it once it says it did (`ConversationObject.heldChecked`).
+ * A chat that couldn't be asked, or failed to answer, can't say either:
+ * refused unchecked (`agent.erasure_unchecked`), the action still waiting,
+ * never taken as checked or declined.
+ */
+const heldChecked = async (
+  env: Env,
+  held: PendingAction,
+  userId: string
+): Promise<void> => {
+  if (held.context.type !== "chat") {
+    return;
+  }
+  const { workspaceId, chatId } = held.context;
+  try {
+    await callObject(async () => {
+      await conversation(env, { workspaceId, chatId }).heldChecked(
+        userId,
+        held.id
+      );
+    });
+  } catch (error) {
+    if (isExpectedError(error)) {
+      throw error;
+    }
+    log.warn("chat.held_unchecked", {
+      workspaceId,
+      chatId,
+      ...errorFields(error),
+    });
+    throw agentErrors.create("agent.erasure_unchecked");
+  }
+};
+
+/**
  * Runs the held action connect found (`held`) for `identity`, its person,
  * with the input they were shown (`request.inputHash`): refused like any
  * call once the App's or agent's permission is gone, its context is
  * gone, or the person has left, and the action keeps waiting
- * (unless its binding is stale). What `confirmPendingAction` and a step
- * whose held calls its person decided in the chat (held-steps.ts) run.
+ * (unless its binding is stale). A chat's is refused, and declined, once
+ * the run that held it read what the chat may no longer read
+ * (`heldChecked`). What `confirmPendingAction` runs.
  */
-export const confirmHeld = async (
+const confirmHeld = async (
   env: Env,
   identity: Identity,
   held: PendingAction,
@@ -113,6 +154,7 @@ export const confirmHeld = async (
   }
 ): Promise<ConnectResult> => {
   const { person } = request;
+  await heldChecked(env, held, identity.userId);
   let capability: string;
   try {
     // A binding connect can no longer read is refused, never skipped.
@@ -217,18 +259,65 @@ const withServiceWordsCut = (error: unknown): unknown => {
 };
 
 /**
+ * Where a decision on a held action comes from: the chat platform it was
+ * made on (`via`), and the chat whose card made it (`inChat`), which
+ * decides only that chat's own. `skipped`: a decline of one left unrun as
+ * an earlier write on its chat app card failed, which its chat is told.
+ */
+interface Decided {
+  via?: ChatPlatform;
+  inChat?: ChatRef;
+  skipped?: boolean;
+}
+
+/** Whether `held` was held in chat `inChat`, when one is named. */
+const heldIn = (held: PendingAction, inChat: ChatRef | undefined): boolean =>
+  inChat === undefined ||
+  (held.context.type === "chat" &&
+    held.context.workspaceId === inChat.workspaceId &&
+    held.context.chatId === inChat.chatId);
+
+/**
+ * Asks conversation `ref` after the held action it waits on, as its
+ * person decided it or found it gone (`ConversationObject.askAfterHeld`):
+ * connect's word of it (`tellChat`) may have been lost, or never sent. A
+ * failure is logged: the chat asks again as it opens and as its person
+ * writes.
+ */
+export const askChatAfter = async (
+  env: Env,
+  ref: ChatRef,
+  userId: string
+): Promise<void> => {
+  const { workspaceId, chatId } = ref;
+  try {
+    await callObject(async () => {
+      await conversation(env, ref).askAfterHeld(userId);
+    });
+  } catch (error) {
+    log.warn("chat.held_unhealed", {
+      workspaceId,
+      chatId,
+      ...errorFields(error),
+    });
+  }
+};
+
+/**
  * Runs the held action `id` for the signed-in person it waits for, with
  * the input they were shown (`inputHash`): its answer, as the call would
  * have had it. Refused like any call once the App's or agent's permission
  * is gone, its context is gone, or the person has left; and by
- * connect for anyone the action doesn't wait for, which it records. The chat's step that waits on it is told (`tellChat`).
+ * connect for anyone the action doesn't wait for, which it records. The
+ * chat that waits on it is told (`tellChat`). What the Inbox, a Teams card
+ * and the chat's own card all confirm through.
  */
 export const confirmPendingAction = async (
   env: Env,
   identity: Identity,
   id: unknown,
   inputHash: unknown,
-  via?: ChatPlatform
+  { via, inChat }: Decided = {}
 ): Promise<ConnectResult> => {
   const person = await personOf(env, identity);
   const request = {
@@ -242,6 +331,10 @@ export const confirmPendingAction = async (
   const held = parsedId.success
     ? await env.CONNECT.pendingAction({ person, id: parsedId.data })
     : null;
+  if (held !== null && !heldIn(held, inChat)) {
+    // Another chat's, or an App's: nothing confirms it from here.
+    throw agentErrors.create("agent.held_call_not_found");
+  }
   if (held === null) {
     // Connect refuses it, and records who tried: nothing confirms it,
     // whatever connect answers.
@@ -259,13 +352,13 @@ export const confirmPendingAction = async (
  * Drops the held action `id` for the signed-in person it waits for: it
  * never runs. Connect refuses anyone the action doesn't wait for, and
  * records it, on the chat platform the person declined on (`via`) if any.
- * The chat's step that waits on it is told (`tellChat`).
+ * The chat that waits on it is told (`tellChat`).
  */
 export const declinePendingAction = async (
   env: Env,
   identity: Identity,
   id: string,
-  via?: ChatPlatform
+  { via, inChat, skipped = false }: Decided = {}
 ): Promise<void> => {
   const person = await personOf(env, identity);
   const request = { person, id, ...(via === undefined ? {} : { via }) };
@@ -273,9 +366,17 @@ export const declinePendingAction = async (
   const held = z.uuid().safeParse(id).success
     ? await env.CONNECT.pendingAction({ person, id })
     : null;
+  if (held !== null && !heldIn(held, inChat)) {
+    throw agentErrors.create("agent.held_call_not_found");
+  }
   await env.CONNECT.declineAction(request);
   if (held !== null) {
-    await tellChat(env, held, identity.userId, "declined");
+    await tellChat(
+      env,
+      held,
+      identity.userId,
+      skipped ? "skipped" : "declined"
+    );
   }
 };
 
@@ -304,7 +405,8 @@ const warningFor = async (
  * `waiting`, each with the warning its context calls for (`warningFor`),
  * so the person is warned before confirming what would now go out from
  * there. Each context (and the App or agent in it) is looked up once,
- * however many actions it holds.
+ * however many actions it holds. A chat's is left out once its chat
+ * declined it, or can't check it (`heldChecked`).
  */
 const withWarnings = async (
   env: Env,
@@ -339,12 +441,20 @@ const withWarnings = async (
     }
     return await lookup;
   };
-  return await Promise.all(
+  const shown = await Promise.all(
     waiting.map(async (held) => {
+      // A chat's never shows what the run that held it may no longer
+      // read: declined then, and left out while that can't be checked.
+      try {
+        await heldChecked(env, held, userId);
+      } catch {
+        return [];
+      }
       const warning = await warningNow(held);
-      return warning === undefined ? held : { ...held, warning };
+      return [warning === undefined ? held : { ...held, warning }];
     })
   );
+  return shown.flat();
 };
 
 /**

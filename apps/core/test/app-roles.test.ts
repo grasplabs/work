@@ -8,6 +8,7 @@ import { testApp, withFiles } from "./app-definitions.ts";
 import { commitApp, outlook, release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
+import { enteredFrame, reported } from "./page-frames.ts";
 import { calledAs } from "./sealed-apps.ts";
 import {
   auditedDuring,
@@ -72,6 +73,26 @@ const functionOutcome = async (
   return answered.ok ? "ok" : answered.error.code;
 };
 
+/**
+ * What a problem `person`'s page of `app` reports came to, as its frame
+ * reports it: the code opening the page was refused with, or core's
+ * answer to the report.
+ */
+const reportedOn = async (
+  { api }: Pick<Person, "api">,
+  app: string
+): Promise<string> => {
+  const opening = api.pages.open(app);
+  const opened = await outcome(opening);
+  if (opened !== "ok") {
+    return opened;
+  }
+  return await reported(await enteredFrame(await opening), {
+    kind: "error",
+    message: "Oops",
+  });
+};
+
 /** What `person` gets from each call their role in an App decides. */
 const callsOn = async ({ api }: Person, app: string) => ({
   // What its pages use.
@@ -82,13 +103,7 @@ const callsOn = async ({ api }: Person, app: string) => ({
       async (onVersion) => await api.pages.watchVersion(app, onVersion)
     )
   ),
-  report: await outcome(
-    api.pages.report(
-      app,
-      { version: 1, path: "/" },
-      { kind: "error", message: "Oops" }
-    )
-  ),
+  report: await reportedOn({ api }, app),
   open: await outcome(api.pages.open(app)),
   call: await functionOutcome({ api }, app),
   members: await outcome(api.apps.members.list(app)),

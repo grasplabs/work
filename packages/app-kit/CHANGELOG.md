@@ -11,6 +11,27 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A download or a link is asked in a click's handler
+
+Surface: 32fcce25b40d6df1
+
+- An App that asks `client.files.download` or `client.links.open` in an `onPointerDown`, `onMouseDown` or `onKeyDown` handler moves the call to the control's `onClick`: before `<Button onPointerDown={() => void client.files.download(permissions.files, file)}>` → after `<Button onClick={() => void client.files.download(permissions.files, file)}>`. A keyboard's Enter or Space on a button, a tap and assistive technology all click it.
+- Behaviour: only a click in the App's page counts as the person asking. A download asked on a press alone, on a key, or once the person pressed anything else since their click, is refused with `file.gesture_required`; a link asked that way asks the person first. One click buys one download or link: a label's click and the click it passes to its control are one, and the clicks a held Enter repeats are none.
+
+## A download's signal stops only the waiting
+
+Surface: 32fcce25b40d6df1
+
+- Nothing to change: `client.files.download(resource, file, { signal })` takes the same options. A client transport's `download` no longer takes a signal; App code makes no client.
+- Behaviour: a download whose `signal` is already stopped starts nothing; stopped later, it only stops the App waiting, and a save Grasp's page already took goes on.
+
+## A one-time code field no longer widens past its row
+
+Surface: 9d0b46ee1a325bf4
+
+- Nothing to change: `InputOTP` takes the same props.
+- Behaviour: `InputOTP` no longer widens its field 40 px past its row as it takes focus (input-otp's `pushPasswordManagerStrategy` is `"none"`, where it was `"increase-width"`). input-otp made room for a password manager's badge that way on any page with 40 px to spare, with or without a password manager: once the page narrowed, the widened field scrolled the page sideways until input-otp's next check, up to a second later. A password manager still fills the field. An App that wants the old behaviour passes `pushPasswordManagerStrategy="increase-width"`.
+
 ## A save resolves once the page shows it
 
 Surface: 9d0b46ee1a325bf4

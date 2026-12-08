@@ -3,6 +3,7 @@ import { readOnlyRevision } from "@grasp-os/shared/chat";
 import { listedCheckpoints } from "@grasp-os/shared/drafts";
 import { appIdSchema, chatIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, ChatId } from "@grasp-os/shared/ids";
+import { frameSocketClosed } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -28,8 +29,8 @@ import { workedOf } from "./chat-follow.ts";
 import { agentWriting, chatWriting } from "./draft-writers.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { loadFrame, modulePartsOf } from "./page-frames.ts";
-import type { Framed } from "./page-frames.ts";
+import { closedWith, loadFrame, modulePartsOf } from "./page-frames.ts";
+import type { AppFrame, Framed } from "./page-frames.ts";
 import { failure } from "./sealed-apps.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -49,18 +50,45 @@ const idp = mockIdp();
 type Person = Awaited<ReturnType<typeof signedInApi>>;
 
 /**
+ * What a preview's frame runs, as `codeOf` says, and the frame as it
+ * entered (`own`), if core served it.
+ */
+const framedOf = async (framed: Framed) => {
+  const frame = await loadFrame(framed);
+  return {
+    code: JSON.stringify(
+      Object.values(frame?.addresses ?? {})
+        .map((address) => modulePartsOf(address).hash)
+        .toSorted()
+    ),
+    own:
+      frame === null
+        ? undefined
+        : {
+            address: framed.frame.address,
+            cookie: frame.cookie,
+            build: frame.build,
+          },
+  };
+};
+
+/**
  * The code a preview's frame runs: each module's content address. Not its
  * frame's artifact, which a point opened read-only has of its own
  * (page-frame.ts, `previewFrame`), whatever code it runs. Read once per
  * open: a frame opens with its code once.
  */
 const codeOf = async (framed: Framed): Promise<string> => {
-  const frame = await loadFrame(framed);
-  return JSON.stringify(
-    Object.values(frame?.addresses ?? {})
-      .map((address) => modulePartsOf(address).hash)
-      .toSorted()
-  );
+  const { code } = await framedOf(framed);
+  return code;
+};
+
+/** The code `own`'s socket is closed with at once, as `closedWith` says. */
+const socketClosedWith = async (own: AppFrame | undefined) => {
+  if (own === undefined) {
+    throw new Error("Core served no page for the preview.");
+  }
+  return await closedWith(own);
 };
 
 /** The Desk page, saying `marker`. */
@@ -452,9 +480,10 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     const first = await apps.preview.open(app, 1);
     const second = await apps.preview.open(app, 2);
 
-    const [nowCode, firstCode, secondCode] = await Promise.all(
-      [now, first, second].map(async (bundle) => await codeOf(bundle))
+    const framed = await Promise.all(
+      [now, first, second].map(async (bundle) => await framedOf(bundle))
     );
+    const [nowCode, firstCode, secondCode] = framed.map(({ code }) => code);
     // A turn whose page colours its text off the kit's theme: the design
     // system's checks refuse it (packages/compiler/src/classes.ts), as
     // they would refuse a page written before they held it to that.
@@ -466,15 +495,16 @@ describe("an App's draft", { timeout: 180_000 }, () => {
     );
     const gated = await appPreview(env, app).checked(await revisionOf(app));
     const third = await apps.preview.open(app, 3);
-    const thirdCode = await codeOf(third);
+    const thirdFramed = await framedOf(third);
 
     expect({
       first: first.revision,
       differs: firstCode !== nowCode,
       secondIsNow: secondCode === nowCode,
       // A point's page, the latest's (the draft as it is now) too, gets
-      // no lease: nothing a point opened read-only calls runs.
-      leases: [now, first, second].map(({ lease }) => lease !== undefined),
+      // no draft's build's mark: nothing a point opened read-only calls
+      // runs.
+      marked: framed.map(({ own }) => own?.build !== undefined),
       // Shown as it was written: history never waits on today's checks.
       third: {
         refusedBy:
@@ -482,20 +512,20 @@ describe("an App's draft", { timeout: 180_000 }, () => {
             ? gated.builds.pages.diagnostics.map(({ rule }) => rule)
             : gated.outcome,
         revision: third.revision,
-        own: thirdCode !== secondCode,
-        lease: third.lease,
+        own: thirdFramed.code !== secondCode,
+        socket: await socketClosedWith(thirdFramed.own),
       },
       missing: await failure(async () => await apps.preview.open(app, 9)),
     }).toStrictEqual({
       first: readOnlyRevision,
       differs: true,
       secondIsNow: true,
-      leases: [true, false, false],
+      marked: [true, false, false],
       third: {
         refusedBy: ["design/no-raw-colors"],
         revision: readOnlyRevision,
         own: true,
-        lease: undefined,
+        socket: frameSocketClosed.noBuild,
       },
       missing: "draft.checkpoint_not_found",
     });
@@ -513,16 +543,19 @@ describe("an App's draft", { timeout: 180_000 }, () => {
 
     const now = await apps.preview.open(app);
     const version = await apps.preview.open(app, undefined, 1);
-    const [releasedCode, nowCode, versionCode] = await Promise.all(
-      [released, now, version].map(async (bundle) => await codeOf(bundle))
-    );
+    const [releasedCode, nowCode, versionFramed] = await Promise.all([
+      codeOf(released),
+      codeOf(now),
+      framedOf(version),
+    ]);
+    const versionCode = versionFramed.code;
 
     expect({
       revision: version.revision,
       released: versionCode === releasedCode,
       differs: versionCode !== nowCode,
-      // Opened read-only: no lease, so it calls nothing.
-      lease: version.lease,
+      // Opened read-only: no draft's build's mark, so it calls nothing.
+      socket: await socketClosedWith(versionFramed.own),
       missing: await failure(
         async () => await apps.preview.open(app, undefined, 9)
       ),
@@ -530,7 +563,7 @@ describe("an App's draft", { timeout: 180_000 }, () => {
       revision: readOnlyRevision,
       released: true,
       differs: true,
-      lease: undefined,
+      socket: frameSocketClosed.noBuild,
       missing: "app.version_not_found",
     });
   });

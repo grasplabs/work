@@ -1,6 +1,6 @@
 // What the page's client modules share: the session client
-// (client-core.ts) and core's file and link channels (file-channel.ts,
-// link-channel.ts). How a request is keyed and retried, how a followed
+// (client-core.ts) and core's file channel and the page's links
+// (file-channel.ts, client-links.ts). How a request is keyed and retried, how a followed
 // query is followed again, and a refusal as core answers it.
 
 /** A fresh idempotency key: 128 random bits, in hex. */

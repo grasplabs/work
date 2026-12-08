@@ -11,12 +11,13 @@ import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { Session } from "../core.ts";
@@ -103,9 +104,12 @@ const outcomeOf = (decision: DecisionView): string => {
 export const DecisionCard = ({
   decision,
   held = false,
+  level = 2,
   onAnswered,
 }: {
   decision: DecisionView;
+  /** Its heading's level in the page's outline: under a panel's section, 4. */
+  level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
   held?: boolean;
   /** Called once an answer is recorded, with how it ended: the Inbox lets the item go. */
@@ -125,6 +129,10 @@ export const DecisionCard = ({
   };
   const [comment, setComment] = useState("");
   const [pending, setPending] = useState<PendingConfirmation>();
+  // Where focus stays as Confirm closes, its answer buttons off while
+  // the answer is on its way: the card's heading, through the outcome or
+  // a refusal; a place that lets the card go moves it on from there.
+  const heading = useRef<HTMLDivElement>(null);
   const { busy, failure, run } = useCoreAction();
   const open = current.status === "open";
   const [commenting, setCommenting] = useState(false);
@@ -219,6 +227,7 @@ export const DecisionCard = ({
   return (
     <>
       <DecisionConfirmDialog
+        afterConfirm={() => heading.current ?? undefined}
         onCancel={() => {
           setPending(undefined);
         }}
@@ -232,7 +241,15 @@ export const DecisionCard = ({
         <Card asChild>
           <section>
             <CardHeader>
-              <CardTitle level={2}>{current.description}</CardTitle>
+              {/* Where focus lands once an answer is confirmed. */}
+              <div
+                data-item-heading
+                ref={heading}
+                tabIndex={-1}
+                {...stylex.props(focusRingText)}
+              >
+                <CardTitle level={level}>{current.description}</CardTitle>
+              </div>
             </CardHeader>
             <CardContent>
               <div {...stylex.props(styles.stack)}>

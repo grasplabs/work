@@ -8,7 +8,8 @@ import { WorkflowRun } from "@grasp-os/workerflow/run";
 import type { RunNotification } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { objectEnv } from "../durable-objects.ts";
+import { objectEnv, withOwnObject } from "../durable-objects.ts";
+import { watcherHandlers } from "../socket-watchers.ts";
 import { projectCandidateRun } from "./candidate-runs.ts";
 import { runPinned } from "./dispatcher.ts";
 import { pinOf } from "./engine.ts";
@@ -17,6 +18,7 @@ import { newAiCalls } from "./host.ts";
 import type { AiCalls } from "./host.ts";
 import { sharesReleased } from "./quotas.ts";
 import { projectResourceRun, settleResourceControls } from "./resource-runs.ts";
+import { acceptRunFollower, tellRunFollowers } from "./run-followers.ts";
 import type { EngineStatus } from "./runs.ts";
 import type { StepError } from "./sealed-isolate.ts";
 import type { RunModelCalls, SentCalls } from "./sealed-run.ts";
@@ -306,6 +308,11 @@ const unfinished = (mark: CancelMark | undefined): mark is CancelMark =>
 // order and at least once (`notify`): core's record of the run follows the
 // engine, and only the engine (resource-runs.ts, `projectResourceRun`).
 //
+// It tells the pages that follow the run that it changed (run-followers.ts):
+// after each write of its journal commits, and again once core's record
+// of it caught up with a status (`notify`), so a page never reads a
+// change before core has it.
+//
 // No route reaches it: it is registered privately, its namespace bound to
 // core alone.
 
@@ -355,34 +362,44 @@ export class WorkflowRuns extends WorkflowRun<Env> {
           await this.#finishCancel(mark);
           return null;
         }
-        return await runPinned(this.env, pin, event, step, {
-          modelCalls: modelCallsIn(this.ctx.storage.sql),
-          sentCalls: sentCallsIn(this.ctx.storage.sql),
-          keepFailedTask: (task) => {
-            keepFailedTaskIn(this.ctx.storage.sql, task);
-          },
-          aiCalls: this.#aiCalls,
-          leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
-          ...(this.#activation === undefined
-            ? {}
-            : { over: this.#activation.signal }),
-          // Cancelled (its mark written), or taken over by a newer
-          // activation: read from the object's own storage, no await.
-          current: () =>
-            !cancelledIn(this.ctx.storage.sql) &&
-            this.generation() === generation,
-          // The run's time, which only an App's test moves (`advanceClock`).
-          now: () => this.runTime(),
-          // Only a run an App's test started is ever restarted
-          // (fixture-runs.ts).
-          ...(pin.type === "fixture"
-            ? {
-                restart: async () => {
-                  await this.restartActivation();
-                },
-              }
-            : {}),
-        });
+        // Its own work reaches the object in process, never through a
+        // stub of itself (durable-objects.ts `withOwnObject`): any call a
+        // run's code makes to its own object, a later one included, runs
+        // in process rather than failing as a call to itself would.
+        return await runPinned(
+          withOwnObject(this.env, this.ctx, this),
+          pin,
+          event,
+          step,
+          {
+            modelCalls: modelCallsIn(this.ctx.storage.sql),
+            sentCalls: sentCallsIn(this.ctx.storage.sql),
+            keepFailedTask: (task) => {
+              keepFailedTaskIn(this.ctx.storage.sql, task);
+            },
+            aiCalls: this.#aiCalls,
+            leaseOf: (key, attempt) => this.#leaseOf(key, attempt),
+            ...(this.#activation === undefined
+              ? {}
+              : { over: this.#activation.signal }),
+            // Cancelled (its mark written), or taken over by a newer
+            // activation: read from the object's own storage, no await.
+            current: () =>
+              !cancelledIn(this.ctx.storage.sql) &&
+              this.generation() === generation,
+            // The run's time, which only an App's test moves (`advanceClock`).
+            now: () => this.runTime(),
+            // Only a run an App's test started is ever restarted
+            // (fixture-runs.ts).
+            ...(pin.type === "fixture"
+              ? {
+                  restart: async () => {
+                    await this.restartActivation();
+                  },
+                }
+              : {}),
+          }
+        );
       },
     };
   }
@@ -610,7 +627,48 @@ export class WorkflowRuns extends WorkflowRun<Env> {
     });
     if (pin?.type === "resource" || pin?.type === "candidate") {
       await this.#independentNotified(pin, latest);
+      // Core's record has the status now: a page reads it.
+      tellRunFollowers(this.ctx);
     }
+  }
+
+  /**
+   * A change core made of the run alone, which this object never wrote
+   * (engine.ts, `tellRunFollowersOf`): the pages that follow it read it
+   * again.
+   */
+  tellFollowers(): void {
+    tellRunFollowers(this.ctx);
+  }
+
+  /** Each write of the run's journal: the pages that follow it read it again. */
+  // oxlint-disable-next-line grasp/no-unbounded-rpc-target -- the engine's hook, as `definition`
+  protected override committed(): void {
+    tellRunFollowers(this.ctx);
+  }
+
+  /**
+   * A page of the person the request names follows the run
+   * (run-followers.ts): core's Worker's socket, once core checked they may
+   * read it (workflow-resources-rpc.ts).
+   */
+  override fetch(request: Request): Response {
+    return acceptRunFollower(this.ctx, request);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketMessage(socket: WebSocket): void {
+    watcherHandlers.message(socket);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketClose(socket: WebSocket, code: number): void {
+    watcherHandlers.close(socket, code);
+  }
+
+  // oxlint-disable-next-line class-methods-use-this -- the Hibernation API's handler
+  override webSocketError(socket: WebSocket): void {
+    watcherHandlers.error(socket);
   }
 
   /**

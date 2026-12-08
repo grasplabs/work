@@ -12,7 +12,7 @@ import { checkedDraft } from "../src/agent-builds.ts";
 import { appDraftedAt } from "../src/app-drafted.ts";
 import { loadRelease } from "../src/app-releases.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPreview, draftWatch } from "../src/durable-objects.ts";
+import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import { kitEntries } from "../src/kit-changes.ts";
 import { frameKey, previewAccessMs } from "../src/page-frame.ts";
 import { sweepBuilds } from "../src/pages.ts";
@@ -58,7 +58,7 @@ import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
 import { pageTransport, reading } from "./page-client.ts";
-import { loadFrame, servedAll } from "./page-frames.ts";
+import { enteredFrame, loadFrame, servedAll } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -302,7 +302,10 @@ describe("previewing an App's draft", { timeout: 120_000 }, () => {
     const before = await revisionOf(builder, app);
     // What the object that followed an App's draft before kept: a telling
     // of a revision far past the App's own object's.
-    await runInDurableObject(draftWatch(env, subject), (_instance, state) => {
+    const followedBefore = inJurisdiction(env, env.DRAFT_WATCHES).getByName(
+      `app:${app}`
+    );
+    await runInDurableObject(followedBefore, (_instance, state) => {
       state.storage.kv.put("told", { seq: 80, revision: 57 });
     });
     const heard: number[] = [];
@@ -2093,16 +2096,13 @@ export const Route = createFileRoute("/")({ component: Desk });
   it("keeps a live query of an open frame working once nothing is kept: never failed while still being prepared, it reads again by itself and shows the build once kept", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
-    const { lease } = await builder.api.apps.preview.open(app);
-    if (lease === undefined) {
-      throw new Error("The preview opened with no lease.");
-    }
+    const frame = await enteredFrame(await builder.api.apps.preview.open(app));
     const released = await loadRelease(env, app, 1);
     // What core answered the page's client so far: each push, each let-go,
     // each read, as it settles; and each failure pushed as the query's.
     let settled = 0;
     const failed: unknown[] = [];
-    const transport = pageTransport({ app, lease }, builder.api.pages);
+    const transport = pageTransport(frame);
     const client = new GraspClient({
       watch: async (request, onSnapshot, onLost) =>
         await transport.watch(
@@ -2185,10 +2185,7 @@ export const Route = createFileRoute("/")({ component: Desk });
   it("builds again at the next call once nothing is kept and the last build ended unchecked, and a live query of an open frame shows it once kept", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
-    const { lease } = await builder.api.apps.preview.open(app);
-    if (lease === undefined) {
-      throw new Error("The preview opened with no lease.");
-    }
+    const frame = await enteredFrame(await builder.api.apps.preview.open(app));
     // Nothing kept, as after a deploy, and the build of the draft's next
     // change stopped at the compiler's limit: unchecked, not the draft's
     // own failure, and nobody building it again.
@@ -2212,9 +2209,7 @@ export const Route = createFileRoute("/")({ component: Desk });
         }))
       ).resolves.toStrictEqual({ kept: true });
     }, previewLanding);
-    const client = new GraspClient(
-      pageTransport({ app, lease }, builder.api.pages)
-    );
+    const client = new GraspClient(pageTransport(frame));
     const titles = reading(
       client,
       referenceTo<Record<string, never>, string[], "query">(

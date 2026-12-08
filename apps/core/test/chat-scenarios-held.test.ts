@@ -54,6 +54,14 @@ guardNetwork();
 
 const slow = { timeout: 60_000 };
 
+/**
+ * How each call of the step the page shows stands, as connect's record
+ * says: a decided one shows until the person's next question. None for
+ * no step.
+ */
+const statesOf = (step: ChatHeldStep | null) =>
+  step?.calls.map(({ state }) => state) ?? null;
+
 /** What the page shows waiting in the chat, once a step waits on one call. */
 const waitingCall = async (
   chats: Chats,
@@ -164,7 +172,7 @@ describe("a call held for its person", slow, () => {
     const { chats } = await connectionOf(ann);
     const again = await waitingCall(chats, chatId);
     const asked = provider.requests.length;
-    await chats.decide(chatId, again.step, [approve]);
+    await chats.decide(chatId, [approve]);
     // Its alarm fires as the turn goes on, the answer being written: the
     // send is never made twice.
     await writing(tab, "Do");
@@ -181,10 +189,11 @@ describe("a call held for its person", slow, () => {
       ),
       told: sentText(provider.requests.slice(asked)).includes("message-1"),
       inbox: await inboxHeld(ann),
-      waitingNow: await heldStepOf(chats, chatId),
+      waitingNow: statesOf(await heldStepOf(chats, chatId)),
     }).toStrictEqual({
       waiting: {
-        running: true,
+        // Its turn ended with the change waiting: nothing runs meanwhile.
+        running: false,
         inbox: step.calls.map(({ id }) => ({ id, action: "mail.send" })),
         sent: { calls: 0, sent: [] },
       },
@@ -194,16 +203,17 @@ describe("a call held for its person", slow, () => {
       toldBefore: false,
       told: true,
       inbox: [],
-      waitingNow: null,
+      waitingNow: ["done"],
     });
   });
 
   it("is sent once though its chat's object restarts while the mail server has the approved send", async () => {
     const ann = await member(idp);
-    const { mail, chatId, tab, approve, step } = await sendHeld(ann, {
+    const { mail, chatId, tab, approve } = await sendHeld(ann, {
       plan: ["slow"],
     });
-    await ann.api.chats.decide(chatId, step.step, [approve]);
+    // Answered once connect sent it, as the Inbox's press is.
+    const deciding = ann.api.chats.decide(chatId, [approve]);
     await vi.waitFor(
       async () => {
         await expect(mail.holding()).resolves.toBeTruthy();
@@ -213,24 +223,26 @@ describe("a call held for its person", slow, () => {
 
     await restartChat(ann, chatId);
     await mail.release();
-    // Nothing calls it: its alarm wakes it, and the step runs again.
-    await wakeChat(ann, chatId);
+    // Connect tells the chat once it sent it, whatever the chat did since.
+    const { decided } = await deciding;
 
     // Read once the resumed turn ended: a send made twice in the recovery
     // would be in by then.
     const said = await lastSaid(tab);
     const { calls } = await mail.did();
     expect({
+      decided: decided.map(({ outcome }) => outcome),
       said,
       // The server got the send once, never again, however it ended.
       calls,
       inbox: await inboxHeld(ann),
-      waiting: await heldStepOf(ann.api.chats, chatId),
+      waiting: statesOf(await heldStepOf(ann.api.chats, chatId)),
     }).toStrictEqual({
+      decided: ["decided"],
       said: { role: "assistant", text: "Done.", end: "done" },
       calls: 1,
       inbox: [],
-      waiting: null,
+      waiting: ["done"],
     });
   });
 
@@ -241,7 +253,6 @@ describe("a call held for its person", slow, () => {
 
     await ann.api.chats.decide(
       chatId,
-      step.step,
       step.calls.map(({ id }) => ({ id, decision: "decline" as const }))
     );
 
@@ -275,7 +286,7 @@ describe("a call held for its person", slow, () => {
     const after = {
       sent: await mail.did(),
       inbox: await inboxHeld(ann),
-      waiting: await heldStepOf(ann.api.chats, chatId),
+      waiting: statesOf(await heldStepOf(ann.api.chats, chatId)),
     };
     // The model's one reply left is for the next question.
     await ask(ann.api.chats, chatId, "Anything new?");
@@ -288,7 +299,12 @@ describe("a call held for its person", slow, () => {
       added: added.length,
       carries: sentText(added).includes("Anything new?"),
     }).toStrictEqual({
-      after: { sent: { calls: 0, sent: [] }, inbox: [], waiting: null },
+      after: {
+        sent: { calls: 0, sent: [] },
+        inbox: [],
+        // Shown as declined until the next question.
+        waiting: ["declined"],
+      },
       said: { role: "assistant", text: "Done.", end: "done" },
       added: 1,
       carries: true,
@@ -303,7 +319,6 @@ describe("a call held for its person", slow, () => {
     });
     await ann.api.chats.decide(
       chatId,
-      step.step,
       step.calls.map(({ id }) => ({ id, decision: "decline" as const }))
     );
 
@@ -334,11 +349,11 @@ describe("a call held for its person", slow, () => {
 
   it("is sent once when approved before its turn failed, and never again by continuing that turn", async () => {
     const ann = await member(idp);
-    const { mail, provider, chatId, tab, approve, step } = await sendHeld(ann, {
+    const { mail, provider, chatId, tab, approve } = await sendHeld(ann, {
       last: refused,
       later: () => [says("Sent it.")],
     });
-    await ann.api.chats.decide(chatId, step.step, [approve]);
+    await ann.api.chats.decide(chatId, [approve]);
 
     const shown = await continued(ann, chatId, tab, "Sent it.");
 
@@ -357,14 +372,14 @@ describe("a call held for its person", slow, () => {
 
   it("is held again for a new yes when the model tries it again in the turn that continues one cut off after it was declined", async () => {
     const ann = await member(idp);
-    const { mail, chatId, tab, step, approve } = await sendHeld(ann, {
+    const { mail, chatId, tab, approve } = await sendHeld(ann, {
       last: refused,
       later: (binding) => [
         codeStep(sendMailCode(binding)),
         says("Sent it now."),
       ],
     });
-    await ann.api.chats.decide(chatId, step.step, [
+    await ann.api.chats.decide(chatId, [
       { id: approve.id, decision: "decline" },
     ]);
     await vi.waitFor(
@@ -377,13 +392,13 @@ describe("a call held for its person", slow, () => {
 
     await ann.api.chats.continueTurn(chatId, { model });
     // The model sends it again: connect holds it again, as a new call.
-    const again = await waitingCall(ann.api.chats, chatId);
+    await waitingCall(ann.api.chats, chatId);
     const [held] = await inboxHeld(ann);
     const meanwhile = {
       sent: await mail.did(),
       newCall: held !== undefined && held.id !== approve.id,
     };
-    await ann.api.chats.decide(chatId, again.step, [
+    await ann.api.chats.decide(chatId, [
       {
         id: held?.id ?? "",
         decision: "approve",
@@ -497,7 +512,7 @@ const ownGmail = async (person: Person, messages: unknown[]) => {
 
 /** A code call of `action` through `binding` with `input`, as a statement. */
 const calling = (binding: string, action: string, input: unknown): string =>
-  `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
+  `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} });`;
 
 describe(
   "a mail call held after its chat read its person's own mail",
@@ -526,7 +541,7 @@ describe(
       };
       await fakeProvider(
         codeStep(
-          `export default async (self, env) => { ${calling(binding, "gmail.users.messages.get", { userId: mailbox, id })} return ${calling(binding, "gmail.users.drafts.create", draft)} };`
+          `${calling(binding, "gmail.users.messages.get", { userId: mailbox, id })} return ${calling(binding, "gmail.users.drafts.create", draft)}`
         ),
         says("Done.")
       );
@@ -610,7 +625,7 @@ describe("a Microsoft 365 event held for its person", slow, () => {
     };
     await fakeProvider(
       codeStep(
-        `export default async (self, env) => ${calling(binding, "users.events.create", event).replace(/;$/u, "")};`
+        `return ${calling(binding, "users.events.create", event).replace(/;$/u, "")};`
       ),
       says("Done.")
     );

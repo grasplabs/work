@@ -239,7 +239,7 @@ describe(useSubjectBar, () => {
       rest: [
         {
           name: "Intake",
-          href: "/workflows/flow-intake?chat=chat-1&view=flow",
+          href: "/workflows/flow-intake?chat=chat-1",
         },
       ],
     });

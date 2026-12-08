@@ -20,17 +20,15 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
-import { PageLoading } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { pageHref, useAppAddress } from "../pages/app-address.ts";
 import { dropFrame, FrameStatusLine, PageFrame } from "../pages/page-frame.tsx";
 import type { FrameGuard, FrameStatus } from "../pages/page-frame.tsx";
-import { buildsApp } from "./app-role.ts";
-import { loadAppWorkspace } from "./app-workspace-load.ts";
 import type {
+  AppWorkspace,
   ReadOnlyShown,
   WorkspaceEnv,
   WorkspaceView,
@@ -230,18 +228,12 @@ const LiveApp = ({
   );
 };
 
-// The workspace's code loads only for one who builds the App: with the
-// App, in its route's loader, or else behind the page's own loading view
-// (app-workspace-load.ts). One who uses it loads the live App alone.
-const AppWorkspace = lazy(async () => {
-  const { AppWorkspace: workspace } = await loadAppWorkspace();
-  return { default: workspace };
-});
-
 /**
- * An App, opened at its address: its workspace for one who builds it
- * (`buildsApp`), with Grasp's chat about it beside; the live App, with
- * nothing that builds it, for anyone else.
+ * An App, opened at its address: its workspace for one who builds it,
+ * with Grasp's chat about it beside, its code handed over by the App's
+ * route (`workspace`, routes/_shell.apps.$app.tsx), so it draws with the
+ * page's first render; the live App, with nothing that builds it, for
+ * anyone else, who loads none of the workspace.
  */
 export const OpenedApp = ({
   app,
@@ -249,6 +241,7 @@ export const OpenedApp = ({
   pages,
   identity,
   handedOver,
+  workspace: Workspace,
   ...at
 }: {
   app: ViewedApp;
@@ -262,17 +255,17 @@ export const OpenedApp = ({
   env: WorkspaceEnv;
   shown: ReadOnlyShown | undefined;
   section: AppSettingsSection | undefined;
+  /** The workspace, for one who builds the App; none for anyone else. */
+  workspace: typeof AppWorkspace | undefined;
 }) =>
-  buildsApp(app) ? (
-    <Suspense fallback={<PageLoading />}>
-      <AppWorkspace
-        app={app}
-        back={back}
-        handedOver={handedOver}
-        identity={identity}
-        {...at}
-      />
-    </Suspense>
-  ) : (
+  Workspace === undefined ? (
     <LiveApp app={app} back={back} pages={pages} />
+  ) : (
+    <Workspace
+      app={app}
+      back={back}
+      handedOver={handedOver}
+      identity={identity}
+      {...at}
+    />
   );

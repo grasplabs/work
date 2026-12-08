@@ -69,7 +69,9 @@ import type {
 import type {
   AccountLookup,
   DeclaredRights,
+  ExtraGrantName,
   IdTokenCheck,
+  OwnReaderInput,
   SignInInput,
   TenantKind,
 } from "./sign-in.ts";
@@ -372,6 +374,9 @@ export type IdTokenDeclaration = IdTokenCheck;
  */
 export type RightsDeclaration = DeclaredRights;
 
+/** How a sign-in's own account is named among its Brain items' readers. */
+export type OwnReader = OwnReaderInput;
+
 /** OAuth 2.0 with the authorization code, PKCE and refresh. */
 export type OAuth2Declaration = {
   /** May hold `{tenant}` past its host, as `tokenUrl` may. */
@@ -419,10 +424,42 @@ export type OAuth2Declaration = {
   hostsFrom?: Readonly<Record<string, string>>;
   /** How connect reads the account's own mail addresses as it connects. */
   addresses?: AddressesDeclaration;
+  /**
+   * A suite's extra grants (a pinned sign-in's only), by the platform's
+   * name for what reads with them (`directory`, `documents`).
+   */
+  extraGrants?: Partial<Record<ExtraGrantName, ExtraGrantDeclaration>>;
+  /**
+   * How the signed-in account is named among the readers of its Brain
+   * items (`brainItem`): by the address the sign-in reads (`address`) or
+   * by its stable ID (`subject`). Required of a connector whose syncs
+   * carry Brain items.
+   */
+  ownReader?: OwnReader;
 } & (
   | { account: AccountDeclaration; idToken?: never }
   | { idToken: IdTokenDeclaration; account?: never }
 );
+
+/**
+ * A read-only admin connection apart from the suite's own, with a client
+ * of its own, signing in as the suite does: it asks for `scopes`, exactly,
+ * and a token granted more, or short of `requires`, is refused. It is
+ * shared only and takes no connector calls. `anyTenant`, the directory's
+ * only: a flow for any organization signs in at the tenant `at` of the
+ * suite's endpoints, with `params` instead of the suite's where given, and
+ * is for the organization the ID token's `claim` names.
+ */
+export interface ExtraGrantDeclaration {
+  /** Each scope it asks for, and what it allows. */
+  scopes: Readonly<Record<string, string>>;
+  requires: readonly string[];
+  anyTenant?: {
+    at: string;
+    claim: string;
+    params?: Readonly<Record<string, string>>;
+  };
+}
 
 /**
  * How a sign-in reads the account's own mail addresses, which connect runs
@@ -483,6 +520,7 @@ export const auth = Object.freeze({
     scopeAliases,
     hosts,
     addresses,
+    extraGrants,
     ...rest
   }: OAuth2Declaration & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
     ...(hosts === undefined ? {} : { hosts }),
@@ -507,6 +545,34 @@ export const auth = Object.freeze({
               ])
             ),
           }),
+      ...(extraGrants === undefined
+        ? {}
+        : {
+            extraGrants: Object.fromEntries(
+              Object.entries(extraGrants).map(
+                ([name, { scopes: asked, requires, anyTenant }]) => [
+                  name,
+                  {
+                    scopes: Object.keys(asked),
+                    requires: [...requires],
+                    ...(anyTenant === undefined
+                      ? {}
+                      : {
+                          anyTenant: {
+                            at: anyTenant.at,
+                            claim: anyTenant.claim,
+                            ...(anyTenant.params === undefined
+                              ? {}
+                              : {
+                                  authorizationParams: { ...anyTenant.params },
+                                }),
+                          },
+                        }),
+                  },
+                ]
+              )
+            ),
+          }),
       ...rest,
     },
   }),
@@ -518,6 +584,8 @@ export const auth = Object.freeze({
     header: string;
     prefix?: string;
     account: AccountDeclaration;
+    /** As `OAuth2Declaration.ownReader`: by the lookup's address or its `id`. */
+    ownReader?: OwnReader;
   } & Pick<ConnectorAuth, "hosts">): ConnectorAuth => ({
     ...(hosts === undefined ? {} : { hosts }),
     signIn: { kind: "api_key", ...declaration },

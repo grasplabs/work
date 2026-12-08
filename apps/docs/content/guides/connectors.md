@@ -141,7 +141,7 @@ A connector's tools of its own mirror the vendor's API, so two connectors for on
 
 `returns` is optional. With it, the answer is checked against it and typed by it, and one that doesn't fit fails the call. Fields it doesn't name are left out, so a field the vendor adds never breaks a call: name only what the connector reads. Without it, the answer is `unknown`: the JSON, or the text when the answer isn't JSON. Either way, the tool's own `returns` checks what the handler makes of it.
 
-A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, answers a rate limit with another status than 429, refuses a whole service to the app Grasp connects with, or refuses a service the company's own settings switched off, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, `isServiceOff(status, code)` says which 401 or 403 refuses a whole service to the app Grasp connects with (an API the vendor has switched off for it), `isOrgBlocked(status, code)` says which 401 or 403 refuses a service because the company's own settings at the vendor switched it off for Grasp (Google Drive's and Gmail's `domainPolicy`), and `invalid` lists the statuses that refuse a request as not valid. A 401 or 403 fails a call as `access_denied`, which may ask its person to connect again; one `isServiceOff` names fails it as `service_off`, and one `isOrgBlocked` names as `org_blocked`. No connection fixes either, so nobody is asked to: Grasp support switches on the first, whoever manages the vendor at the company the second.
+A vendor whose error answers aren't `{ error: { code } }`, or that refuses a request as not valid with another status than 400 or 422, answers a rate limit with another status than 429, refuses a whole service to the app Grasp connects with, or refuses a service the company's own settings switched off, says so in the connector's `errors`: `code(body)` reads the code a caller sees, `isThrottled(status, code)` says which other answer is a rate limit, `isServiceOff(status, code)` says which 401 or 403 refuses a whole service to the app Grasp connects with (an API the vendor has switched off for it), `isOrgBlocked(status, code)` says which 401 or 403 refuses a service because the company's own settings at the vendor switched it off for Grasp (Google Drive's and Gmail's `domainPolicy`), and `invalid` lists the statuses that refuse a request as not valid. A 401 or 403 fails a call as `access_denied`, which may ask its person to connect again; one `isServiceOff` names fails it as `service_off`, and one `isOrgBlocked` names as `org_blocked`. No connection fixes either, so nobody is asked to: Grasp support switches on the first, whoever manages the vendor at the company the second. A 404 fails a call as `not_found`, and a 410 as `gone`: the vendor saying that what was asked for is gone for good, such as an item it deleted or a change token it expired. Which of those it is only the connector can tell, by the vendor's own code (`error.reason`), so Grasp never acts on `gone` by itself: a sync that should start over on it says so (see [Syncs](#syncs)). A 410 that `invalid` lists or `isThrottled` names keeps that meaning instead.
 
 A call sends at most one write, as its last request: a write sent while another request is still out is refused, and once the write is sent, any other request is refused. That's how connect can tell a caller whether nothing was done. Connect's egress holds every request of the call to the same rule, `fetch` too. Once a call's write went out, the call ends with its outcome unknown, whatever it answers, if it sends anything after its write, answers before its write is back, or says it did nothing, or that it was refused access, though its vendor didn't refuse the write with a `429` or a `403`. A request connect holds back fails the call as one that did nothing, so it can be tried again: one connect couldn't check just now, and a write sent while another request of the call is still out, which code that always overlaps them meets every time.
 
@@ -557,6 +557,8 @@ A vendor whose accounts belong to a company's own tenant (a directory, a workspa
 - `scopeAliases`: other names the vendor's token answer may give an OpenID scope (`openid`, `profile`, `email`, `offline_access`) among `scopes`, such as a URI of its own for `email`, which an answer may also leave out. None of them is one of `scopes`, compared without case or `scopePrefix`, and each names one scope only.
 - `renewalRequires`: scopes a renewed token must still hold, or its connection is asked to connect again. With `rights`, only scopes of `signIn`, which every consent asks for.
 - `grant: "account"`: revoking one token revokes the account's whole grant with Grasp's client, so connect never revokes an old token while the same account holds the grant again.
+- `extraGrants`: read-only admin connections apart from the suite's own, by Grasp's names for what reads with them, `directory` and `documents`, which sign in as the suite does. Each has a client of its own, which the deployment holds and the connector never names, asks for exactly its `scopes` (one of them `openid`), and keeps only a token granted none beyond them and every one of `requires`. Only an admin connects one, as the organization's, and no tool call runs on it: only Grasp's own reads use it. `anyTenant`, the directory's only, signs in for any organization: at the tenant `at` of the endpoints (never a tenant of the sign-in's kind), with `params`, where given, as its parameters in place of all of the sign-in's, and held to the tenant the ID token's `claim` names. Only a connector shipped with Grasp has its extra grants read.
+- `ownReader`: how the signed-in account appears among the readers of the connector's Brain items (see [Brain items](#brain-items)): `"address"`, by the address the sign-in reads, which needs `email` in `idToken` or `account`; or `"subject"`, by its stable ID (`idToken`'s `subject` or `account`'s `id`). `auth.apiKey` takes it too. A connector whose syncs carry Brain items must declare it.
 - `addresses`: how the account's own mail addresses are read each time it connects, with the token just issued: `routes`, the GETs it sends, on the hosts the credential goes to, and a `handler` that answers `receives`, the addresses mail is delivered to it at, and `sends`, those it may send as. Answer only addresses the vendor vouches are the account's (verified ones, say): mail at them counts as the account's own. Only a connector with a mail tool may declare it. Each answer it reads is small (64 KiB at most), the whole read takes at most 10 seconds, and a read that fails leaves the addresses as they were. Only a connector shipped with Grasp has its addresses read.
 
 ```ts suite.ts
@@ -685,7 +687,7 @@ You write the cases; a recording run fills in each call:
 
 - `tool` and `args`: a tool that only reads, and what it's called with. A recording run changes nothing at the vendor, so tools that write aren't recorded. The arguments are kept as you wrote them, so call by an id: a case whose arguments hold personal data isn't recorded.
 - `cursor`: for a list, the argument the next page's start goes in. The run follows `next` until the vendor's last page, at most 10 pages. A list recorded on one page proves nothing of its paging and is refused, so pick arguments that list a few pages.
-- `error`: for a call the vendor refuses, the kind it must fail with, as the vendor's docs say its answer means: `invalid`, `access_denied`, `service_off`, `org_blocked`, `not_found`, `conflict`, `throttled`, `unavailable` or `failed`. A vendor that answers its rate limit with a 403 is `throttled`, not `access_denied`.
+- `error`: for a call the vendor refuses, the kind it must fail with, as the vendor's docs say its answer means: `invalid`, `access_denied`, `service_off`, `org_blocked`, `not_found`, `gone`, `conflict`, `throttled`, `unavailable` or `failed`. A vendor that answers its rate limit with a 403 is `throttled`, not `access_denied`.
 - `personal`: the fields whose values are personal data, wherever they are. Name them narrowly: every string under a field of that name is replaced, a pipeline's `name` as much as a person's. Leave out a field of digits alone, such as a postcode: its digits are replaced wherever they show, in a date too.
 - `secret`: the fields whose values are secrets other than the connection's own, such as a webhook's signing secret or a signed download URL. Leave it out when there are none. A tool whose call reaches a host the connector doesn't declare, such as a download's signed URL, isn't recorded.
 
@@ -862,14 +864,14 @@ A sync keeps the records of one kind in step with the vendor's, such as a custom
 
 - `description`: what it keeps, for whoever reads the connector's manifest.
 - `action`: one of the connector's own read-only tools, which carries the sync, as an event's does: its permission is the sync's, a read sends that tool's requests, and the connection's credential goes where that tool's calls get it. A sync carried by a write, or by a tool the connector doesn't have, isn't built.
-- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has none, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's, isn't built.
+- `routes`: reads of its own besides the tool's, such as a change feed the tool doesn't read, as `"GET /path"`: GETs and HEADs only, on the connector's hosts, never one that delivers to people. Where the tool has a `resource`, each names it as its only path parameter (`{customer}`), and connect's egress holds that parameter to the sync's place, as it holds the tool's own routes. Where the tool has routes and none of them names its resource in the path, because the vendor takes it elsewhere (Google Drive takes a shared drive in the query: `?driveId=...`), the egress can't hold the tool to it, and the tool's code does. The sync's routes then need not name it either, name no other path parameter, and a route that leaves it out stays on the hosts the tool's own routes are on. On such a route the egress ties nothing to the place or to the tool's paths: only the sync's code holds each request to its place, and the manifest, which lists the route, is what whoever reviews or approves the connector relies on. Where the tool has no `resource`, they name no parameter, and nothing ties them to what the tool reads: they are any reads on the connector's hosts, which its manifest shows whoever reviews or approves the connector, so declare only what the sync reads. A read sends the tool's routes and these, and nothing else. A route that writes, or that names another parameter than the place's, isn't built.
 - `place`: which of the tool's resources it reads, such as a customer, as `v.string()`. Declared exactly when the tool has a `resource`, and never otherwise, so a permission held to one customer holds every page to it. A read gets it as `args.place`. A sync takes no other argument: it reads all of its place.
-- `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 512 characters.
+- `record`: what each record is, a strict object that spells out every field, with the vendor's own ID as its required string `id`. A record is at most 16 KiB of JSON, and its `id` at most 1,024 characters.
 - `read`: one page, as `({ checkpoint, mode, args }, api)`. It answers `{ records, deleted, checkpoint, hasMore }`.
 
 Whoever reads the sync chooses its `mode`; the connector never switches it. A `listing` reads every record there is: the first page from a `null` checkpoint (unlike an event, whose `null` cursor starts from now), each next one from the checkpoint the one before answered, while it answers `hasMore`. The checkpoint the listing's last page answers, without `hasMore`, is where its `changes` go on from: take it from when the listing began, before its first page, so that nothing changed while it went on is missed. `changes` reads what changed since a checkpoint: the records changed, and in `deleted` the IDs of those gone. A listing names nothing in `deleted`, as it says what there is, and changes never start from `null`: a sync starts with a listing. Reading a record again changes nothing, so a vendor that lists "since a time" and lists that very time again needs no memory of what it read at that time, and its checkpoint stays small.
 
-A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise as one mode's whole checkpoint, such as one an older version of the sync wrote, or an empty or mixed one. A whole checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by the first page of a listing, read from `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. Whoever reads the sync counts the restarts and backs off between them. A listing whose page leads back to a checkpoint it already reached fails the sync's source, as it would never end. So does a second `restart` before a page of changes was read since the first, as when the checkpoint a listing ends with expires before the changes are read from it; from then on the sync starts over only hourly until a page of changes is read. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
+A checkpoint is a string of at most 4 KiB that only the connector reads; name in it which mode it is of. A checkpoint the read can't go on from throws a `ToolError` with the code `restart`, and whoever reads the sync then starts a new listing from `null`: one the vendor can never read again, such as a change token it has expired, and one the read can't parse or doesn't recognise as one mode's whole checkpoint, such as one an older version of the sync wrote, or an empty or mixed one. A token the vendor expired and answers with a 410 fails the read's request as `gone`, which the read turns into `restart` itself, as the example below does: nothing else does, as a 410 may also say only that one item is gone. A whole checkpoint of the other mode is the caller's mistake, not a reason to start over: the read throws a plain error, failing the page. `restart` means something only where a listing can start over: thrown by the first page of a listing, read from `null`, by an event's poll or by a tool, it is passed on as an ordinary failure. Whoever reads the sync counts the restarts and backs off between them. A listing whose page leads back to a checkpoint it already reached fails the sync's source, as it would never end. So does a second `restart` before a page of changes was read since the first, as when the checkpoint a listing ends with expires before the changes are read from it; from then on the sync starts over only hourly until a page of changes is read. A page answers at most 100 records and 100 deleted IDs, and `hasMore` with a checkpoint other than the one it read from, as one that says more from where it already was could never get anywhere.
 
 What a page answers is checked against what its sync declares by the connector's own server. A record that doesn't fit, such as one its `record` doesn't take or one over 16 KiB, is left out alone, as is a deleted ID that isn't one: the page's other records and its checkpoint are kept, so one record the connector can't pass on never stops the sync. The page counts every record it left out (`_meta["grasp-os/dropped"]`) and names those whose ID it could read (`_meta["grasp-os/dropped-ids"]`), as the record's own `id` reads it. Whoever reads the sync keeps each named record as it has it, and never deletes it, not even at the end of a listing that didn't list it. What else it does depends on the mode:
 
@@ -992,8 +994,8 @@ const changed = async (
       hasMore: page.more,
     };
   } catch (error) {
-    // The vendor answers `resyncRequired` for a token too old to read.
-    if (error instanceof ToolError && error.reason === "resyncRequired") {
+    // The vendor answers 410 for a token too old to read: `gone`.
+    if (error instanceof ToolError && error.details?.code === "gone") {
       throw new ToolError("The customer's changes from there are gone", {
         code: "restart",
       });
@@ -1030,6 +1032,192 @@ export const contacts = sync({
 ```
 
 It goes into the connector's `events` under its name, beside its events: `events: { "contact.added": added, contacts }`.
+
+### A sync's places
+
+A sync with a `place` may also say how its places are found. Connect lists them, offers them to pick and keeps an admin's picks. It doesn't read each place as a source of its own yet: that comes with the Brain's own sources. Until then a sync reads only the place a listener names.
+
+- `places`: the places of the connection's own account that the sync lists itself, such as a mailbox's folders. Only a person's own connection has them.
+- `choices`: the places of a shared connection that an admin picks from, such as shared drives or document libraries, each with its name (`title`) and the name of what it is in (`within`, such as a library's site, or `null`). An admin's picks are kept by the sync's name, and listed only while the sync still offers them: a picked place it no longer offers isn't listed.
+
+A sync says one or the other, never both, and never without a `place`. Each has its `routes`, the only requests its listing sends, and `list`, one read as `({ cursor, deadline, requests }, api)`. A read has the room of one call to a connector, and a listing keeps to it: it starts no request after `deadline` (in ms since the epoch, 15 seconds after the read began) and sends at most `requests` (50). The deadline is advice, as nothing stops a request at it. The hard bounds are connect's: a request past the 50 fails, a read whose answer takes more than 30 seconds fails whole, and so does an answer larger than connect reads. A list that takes more than one read's room answers what it has and where it goes on from. A listing's routes are reads (`GET` and `HEAD`) on the connector's hosts, never one that delivers to people. A path parameter in one, such as `GET /v1/folders/{folder}` to read a folder's parent, takes any one segment, as nothing ties it to a place. So no route of a listing may match a request the tool's routes or the sync's own could, in any case of its letters, with a `HEAD` taken as a `GET` and a host template as any host it can be filled with: `GET /v1/folders/{folder}/messages` against a tool that reads it isn't built. Its `api` and connect's egress send those routes and nothing else, each parameter one segment. That keeps a listing off the requests the sync reads with, not off everything inside a place: a route such as `GET /v1/folders/{folder}/attachments`, or a query that expands what it answers, reaches what it reaches. Declare only the reads a listing needs; only connectors shipped with Grasp list places, and each is reviewed.
+
+`list` answers `{ places, cursor }` or `{ choices, cursor }`. A list longer than one read answers where it goes on from in `cursor`, a position of at most 2,048 letters, digits and `_ . ~ = + ! * -`, never the cursor it was read from, as such a listing would never end; `null` once it is whole. Connect keeps no cursor but the one it sends, so a listing that comes back to an earlier one (A, then B, then A) isn't caught: make each cursor a step on. A cursor the vendor no longer knows throws a `ToolError` with code `restart`, and the listing starts again from `null`. Each place is one path segment of at most 256 characters, with none of `/ \ ? # % ; :` or a control character, not `.`, `..` or `own`, and one the sync's `place` takes exactly as it is. A read that names one place that isn't one is refused whole. A name is only ever shown, on one line, with control and format characters taken out. A sync with places is named in lowercase letters, digits and dashes, as an admin's picks are kept by that name.
+
+```ts folders-sync.ts
+import { sync, v } from "@grasp-os/sdk/connector";
+
+const Message = v.object({ id: v.string(), subject: v.string() });
+
+/** A page of the mailbox's folders, and the token of the next, if any. */
+const Folders = v.object({
+  folders: v.array(v.object({ id: v.string(), name: v.string() })),
+  next: v.string().nullable(),
+});
+
+/**
+ * Each of the mailbox's folders, read through `messages.list`, held to its
+ * `folder`; the folders listed through the mailbox's list of them, which
+ * reads no folder.
+ */
+export const messages = sync({
+  description: "The messages of each of the mailbox's folders",
+  action: "messages.list",
+  place: v.string().segment(),
+  places: {
+    routes: ["GET /v1/folders"],
+    list: async ({ cursor }, api) => {
+      const { folders, next } = await api.get("/v1/folders", {
+        query: { page: cursor ?? undefined },
+        returns: Folders,
+      });
+      return { places: folders.map(({ id }) => id), cursor: next };
+    },
+  },
+  record: Message,
+  read: async ({ args }, api) => {
+    const { messages: records } = await api.get(
+      "/v1/folders/{folder}/messages",
+      {
+        path: { folder: args.place },
+        returns: v.object({ messages: v.array(Message) }),
+      }
+    );
+    return { records, checkpoint: "listed", hasMore: false };
+  },
+});
+```
+
+### Brain items
+
+A sync whose `record` is `brainItem` carries the Brain's items: mail, files and calendar events, each with who may read it. Only a connector shipped with Grasp may declare one. A connector made from a URL that declares one isn't taken, and connect reads a sync of Brain items only of the connectors in the release. Its sign-in must say how its own account appears among the readers (`ownReader`, see [A suite's sign-in](#a-suites-sign-in)).
+
+A `brainItem` is a strict object:
+
+- `id`: the vendor's stable ID of the item, at most 1,024 characters.
+- `kind`: `"mail"`, `"file"` or `"event"`.
+- `version`: the vendor's version of it, at most 1,024 characters. Each version is kept by it.
+- `changedAt`: when it last changed, an RFC 3339 time with its offset.
+- `title`: at most 1,024 characters. A longer one is cut, on a character's boundary.
+- `readers`: who may open it, as the source lists it, or `null` when the list couldn't be read whole. Each is `{ kind: "account", id }` (by the address or the subject, as `ownReader` says for the connection's own account), `{ kind: "group", id }`, `{ kind: "tenant", id }` (everyone in an organisation or domain) or `{ kind: "link" }` (whoever has a link, which counts for nobody). An ID is at most 1,024 characters.
+- `changedBy`: the account ID of who changed it last, or `null`.
+- `partOf`: for an attachment, the ID of the item it belongs to, or `null`.
+
+An item that is gone goes in the page's `deleted`. Its content isn't part of it: a record stays within 16 KiB, and the Brain asks for content by ID through the sync's `content`.
+
+Who may read an item is the connector's word, so the connector's own server fits each item before it checks it, and a part that doesn't fit never adds a reader. A reader that isn't one of the four shapes, has a field more, or has an ID that is too long is dropped alone: the item keeps its other readers. A `readers` that isn't a list, or a list that would take the item past 16 KiB, becomes `null`. A `changedBy` or `partOf` that doesn't fit becomes `null`. An item whose `id`, `kind`, `version` or `changedAt` doesn't fit is left out, as any record that doesn't fit is.
+
+`content` (only on a sync of Brain items) reads the content of items the sync listed. It is an object:
+
+- `routes`: the requests it may send besides `read`'s, GETs and HEADs on the connector's hosts. A path names no parameter but `{item}`, the parts of an ID (`itemId`, below), its free parameter (`free`, below) and the place's parameter (the tool's `resource`), and on a sync with a place each names at least one of them. Connect's egress binds `{item}` and the parts to the IDs being read and the place's parameter to the sync's place. So every request a content read sends stays in the sync's place, and one on a content route that names `{item}` or a part reaches only the items being read. A content read can also send the tool's routes and the sync's own: where they name `{item}`, connect's egress binds it to the IDs being read too, and their other parameters take what the tool allows. So no content route may overlap one of those (a request both could match, a HEAD as a GET, a parameter as any segment): connect's egress would take theirs in its place, without the content route's redirects. On a sync without a place, a content route that names no parameter reaches its one path, with any query.
+- `itemId`: the shapes the sync's item IDs come in, when an ID is made of parts a route names, such as an attachment's: `["{message}", "{message}/{attachment}"]`. Each shape is one `{name}` or more, joined by `/` or `:`, which no part holds, so an ID splits one way only; no two shapes may split the same ID, and no part is named `item` or as the place's parameter (the tool's `resource`). A sync declares at most 8 shapes, each at most 256 characters; leave `itemId` out where every ID is read whole. A content route may then name the parts too: `"GET /v1/messages/{message}/attachments/{attachment}"`. Connect's egress binds a request's `{item}` and parts together, to one ID being read: reading `m1/a1` and `m2/a2` together, a request for `m1`'s attachment `a2` is refused, though each part was asked for. An ID no shape splits is read by `{item}` alone: a route that names a part reads nothing for it.
+- `free`: one more parameter a content route may name, which takes any value, for a child of an item whose ID the read looks up at the vendor rather than keeps in the item's ID. Gmail gives an attachment another ID on every read, so its item ID is the message's and the part's, `{message}:{part}`, and the read looks the attachment ID up through the message before it downloads it: `"GET /gmail/v1/users/me/messages/{message}/attachments/{attachment}"` with `free: "attachment"`. A route names it once, as its last segment, under `{item}` or parts of an ID alone, never under the place alone; connect's egress binds those to one ID being read, so it reaches the children of the items being read and nothing else. It is none of the parts, `item` or the place's parameter. It is only for a child whose content is read as part of its item, with the item's readers: never for a container, whose children are items of their own, nor for children whose readers differ from the item's, which the sync lists as items with their own IDs.
+- `redirects`: for one of its GET routes, the hosts its answer may redirect to, as `*.<host>`, as a tool's [`redirects`](#tools) are: a download whose vendor answers with a link to its storage. Connect's egress follows one such redirect itself, without the token.
+- `read({ ids, args, deadline }, api)`: answers a list of `{ id, content }`, where `content` is `{ type: "text", text }`, `{ type: "file", contentType, base64 }`, or `null` where none is readable. Its `api` is held to the tool's routes, the sync's own and `routes`. `deadline` (milliseconds since the epoch) is 15 seconds after the read began: stop taking more then, and leave the IDs not read yet out of the answer. Connect's own bound is its 30-second timeout on a call, past which the read fails whole.
+
+Only the Brain reads content, through its own source of the sync, while it still reads there: on a personal connection for a sync without places, and at a place an admin has picked on a shared connection for a sync of picked places. Connect reads only items that source has told the Brain of: those of pages the Brain acked, and those of the page it holds now, taken and not yet acked, so it reads a page's content before it acks it. An ID neither holds, because connect hasn't handed over its page yet or the item was deleted since, isn't read: connect answers it as not held, beside the content of the others. One read asks for at most 50 IDs, each once, and like any call of the connector it sends at most 50 requests: a read that sends more than one request per ID should count them and stop before it runs out. The server keeps only the IDs asked for, each once, and their content together within 8 MiB as JSON: the first alone past that is answered with `null`, and the rest past it are left out, for the Brain to ask for again.
+
+```ts brain-items.ts
+import { brainItem, sync, toBase64, v } from "@grasp-os/sdk/connector";
+import type { Api, BrainContent } from "@grasp-os/sdk/connector";
+
+/** Every request one call of the connector may send. */
+const requestsPerCall = 50;
+
+const File = v.object({
+  id: v.string(),
+  name: v.string(),
+  etag: v.string(),
+  modified: v.string(),
+  sharedWith: v.array(v.string()),
+});
+
+const FilesPage = v.object({
+  files: v.array(File),
+  next: v.string().nullable(),
+});
+
+/**
+ * The content of the file `id`, its text or the file itself, and the
+ * requests it took.
+ */
+const contentOf = async (
+  api: Api,
+  id: string
+): Promise<{ read: BrainContent; requests: number }> => {
+  const { text } = await api.get("/v1/files/{item}/text", {
+    path: { item: id },
+    returns: v.object({ text: v.string().nullable() }),
+  });
+  if (text !== null) {
+    return { read: { id, content: { type: "text", text } }, requests: 1 };
+  }
+  // The vendor answers with a redirect to its storage, which `redirects` allows.
+  const bytes = await api.get("/v1/files/{item}/download", {
+    path: { item: id },
+    as: "bytes",
+  });
+  return {
+    read: {
+      id,
+      content: {
+        type: "file",
+        contentType: "application/octet-stream",
+        base64: toBase64(bytes),
+      },
+    },
+    requests: 2,
+  };
+};
+
+export const files = sync({
+  description: "The account's files",
+  action: "files.list",
+  record: brainItem,
+  read: async ({ checkpoint }, api) => {
+    const page = await api.get("/v1/files", {
+      query: { page: checkpoint ?? undefined },
+      returns: FilesPage,
+    });
+    return {
+      records: page.files.map((file) => ({
+        id: file.id,
+        kind: "file" as const,
+        version: file.etag,
+        changedAt: file.modified,
+        title: file.name,
+        readers: file.sharedWith.map((id) => ({
+          kind: "account" as const,
+          id,
+        })),
+        changedBy: null,
+        partOf: null,
+      })),
+      checkpoint: page.next ?? "done",
+      hasMore: page.next !== null,
+    };
+  },
+  content: {
+    routes: ["GET /v1/files/{item}/text", "GET /v1/files/{item}/download"],
+    redirects: { "GET /v1/files/{item}/download": ["*.storage.files.example"] },
+    // One file at a time, in order, while time and requests last: a file
+    // takes up to two. The IDs left out are the Brain's to ask for again.
+    read: async ({ ids, deadline }, api) => {
+      const read: BrainContent[] = [];
+      let left = requestsPerCall;
+      for (const id of ids) {
+        if (Date.now() >= deadline || left < 2) {
+          break;
+        }
+        const each = await contentOf(api, id);
+        read.push(each.read);
+        left -= each.requests;
+      }
+      return read;
+    },
+  },
+});
+```
 
 ## Using a connector
 

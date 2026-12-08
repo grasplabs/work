@@ -165,6 +165,27 @@ export const withOwnObject = <E extends object>(
 ): E => ownedBy(env, { id: ctx.id, object });
 
 /**
+ * The object named `name` of `namespace` (already in its jurisdiction)
+ * when `env` is that object's own work (`withOwnObject`): the object
+ * itself, in process. Otherwise nothing, for the caller to reach it
+ * through a stub as it does.
+ */
+export const ownObjectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
+  env: object,
+  namespace: DurableObjectNamespace<T>,
+  name: string
+): DurableObjectStub<T> | undefined => {
+  const own = ownOf(env);
+  if (own?.object === undefined || !isNamed(namespace, name, own.id)) {
+    return undefined;
+  }
+  // SAFETY: the object itself, whose methods its callers call and await
+  // as they would its stub's: every answer is plain data either way.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  return own.object as DurableObjectStub<T>;
+};
+
+/**
  * The object of `namespace` named `name`, as `env` reaches it: within an
  * object's own work (`withOwnObject`) that object itself, in process,
  * otherwise a stub.
@@ -175,14 +196,7 @@ export const objectNamed = <T extends Rpc.DurableObjectBranded | undefined>(
   name: string
 ): DurableObjectStub<T> => {
   const found = inJurisdiction(env, namespace);
-  const own = ownOf(env);
-  if (own?.object !== undefined && isNamed(found, name, own.id)) {
-    // SAFETY: the object itself, whose methods its callers call and await
-    // as they would its stub's: every answer is plain data either way.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    return own.object as DurableObjectStub<T>;
-  }
-  return found.getByName(name);
+  return ownObjectNamed(env, found, name) ?? found.getByName(name);
 };
 
 /** The object that hosts an App's server code (app.ts), named by the App's ID. */
@@ -201,28 +215,44 @@ export const appPreview = (
 ) => inJurisdiction(env, env.APP_PREVIEWS).getByName(app);
 
 /**
- * A workflow's draft object (draft-watch.ts), named by its subject: its
- * draft and the pages that follow it. One named for an App holds neither.
+ * Workflow `id`'s draft object (draft-watch.ts), named by its subject:
+ * its draft and the pages that follow it.
  */
 export const draftWatch = (
   env: Pick<Env, "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION">,
-  { kind, id }: Subject
-) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`${kind}:${id}`);
+  id: string
+) => inJurisdiction(env, env.DRAFT_WATCHES).getByName(`workflow:${id}`);
+
+/**
+ * A client connector's draft object (connector-draft.ts), named by its
+ * subject, as a workflow's is: its draft and the pages that follow it.
+ */
+export const connectorDraft = (
+  env: Pick<Env, "CONNECTOR_DRAFTS" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string
+) => inJurisdiction(env, env.CONNECTOR_DRAFTS).getByName(`connector:${id}`);
 
 /**
  * The object whose pages follow `subject`'s draft (draft-followers.ts):
- * an App's own (`appPreview`), a workflow's draft object.
+ * an App's own (`appPreview`), a workflow's or a connector's draft object.
  */
 export const draftFollowed = (
   env: Pick<
     Env,
-    "APP_PREVIEWS" | "DRAFT_WATCHES" | "DURABLE_OBJECT_JURISDICTION"
+    | "APP_PREVIEWS"
+    | "DRAFT_WATCHES"
+    | "CONNECTOR_DRAFTS"
+    | "DURABLE_OBJECT_JURISDICTION"
   >,
   subject: Subject
-): { fetch: (url: string, init: RequestInit) => Promise<Response> } =>
-  subject.kind === "app"
-    ? appPreview(env, appIdSchema.parse(subject.id))
-    : draftWatch(env, subject);
+): { fetch: (url: string, init: RequestInit) => Promise<Response> } => {
+  if (subject.kind === "app") {
+    return appPreview(env, appIdSchema.parse(subject.id));
+  }
+  return subject.kind === "workflow"
+    ? draftWatch(env, subject.id)
+    : connectorDraft(env, subject.id);
+};
 
 /** A stub of a chat's own object, as `chatSession` answers it. */
 type ChatSessionStub = ReturnType<Env["CHAT_SESSIONS"]["getByName"]>;

@@ -124,7 +124,7 @@ describe("a company's Flow", () => {
     const atFirst = {
       saveOff: named("button", "Save flow")?.hasAttribute("disabled"),
       full: named("button", "Full")?.getAttribute("aria-pressed"),
-      opens: says("Its Grasp opens when Grasp gives its go"),
+      opens: says("Its Grasp opens when its admin finishes the last step"),
     };
 
     await press(named("button", "No onboarding"));

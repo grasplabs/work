@@ -410,6 +410,7 @@ export const duration = stylex.defineConsts({
   // Motion: curves and times.
   ease: "var(--damsko-ease)",
   easeInOut: "var(--damsko-ease-in-out)",
+  easeDrawer: "var(--damsko-ease-drawer)",
   hover: "var(--damsko-duration-hover)",
   press: "var(--damsko-duration-press)",
   mark: "var(--damsko-duration-mark)",
@@ -468,6 +469,8 @@ export const duration = stylex.defineConsts({
   promptInputBeam: "var(--damsko-prompt-input-beam)",
   promptInputBeamFast: "var(--damsko-prompt-input-beam-fast)",
   promptInputBeamSlow: "var(--damsko-prompt-input-beam-slow)",
+  // Sidebar: sidebar.
+  sidebarFold: "var(--damsko-sidebar-fold)",
   // Confirmation: confirmation.
   confirmationSettle: "var(--damsko-confirmation-settle)",
   // Stepper: stepper.
@@ -528,6 +531,8 @@ export const size = stylex.defineConsts({
   // Dialog: dialog.
   dialogWidth: "var(--damsko-dialog-width)",
   dialogWidthFull: "var(--damsko-dialog-width-full)",
+  commandWidthLg: "var(--damsko-command-width-lg)",
+  commandHeightLg: "var(--damsko-command-height-lg)",
   dialogGutter: "var(--damsko-dialog-gutter)",
   dialogFromScale: "var(--damsko-dialog-from-scale)",
   dialogFromShift: "var(--damsko-dialog-from-shift)",
@@ -720,6 +725,7 @@ export const size = stylex.defineConsts({
   formColumn: "var(--damsko-form-column)",
   formWidth: "var(--damsko-form-width)",
   itemGridTile: "var(--damsko-item-grid-tile)",
+  itemGridTileSm: "var(--damsko-item-grid-tile-sm)",
   connectTile: "var(--damsko-connect-tile)",
   fieldControlColumn: "var(--damsko-field-control-column)",
   // Confirmation: confirmation.

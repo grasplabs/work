@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { connectionAudienceSchema, connectionPersonSchema } from "./connect.ts";
 import { defineErrorFamily } from "./errors.ts";
+import { syncItemLimits } from "./sync-limits.ts";
 
 // Native sync (GRA-1758, GRA-1759): what one synced item is, whichever
 // system it comes from. Connect reads a page of a source's changes with
@@ -13,20 +14,6 @@ import { defineErrorFamily } from "./errors.ts";
 /** What kind of thing an item is. */
 export const syncItemKindSchema = z.enum(["mail", "file", "event"]);
 export type SyncItemKind = z.infer<typeof syncItemKindSchema>;
-
-/**
- * The bounds an item's fields keep, so no vendor's value can make an item
- * unbounded. `@grasp-os/runtime/connector` fits every item a sync
- * answers to them (`fitItem`): a title is cut, a part that doesn't fit is
- * left out.
- */
-export const syncItemLimits = {
-  /** An ID: of an item, an account, a group or a domain. */
-  idLength: 1024,
-  versionLength: 1024,
-  titleLength: 1024,
-  contentTypeLength: 255,
-} as const;
 
 /** A provider's ID of an item, an account, a group or a domain. */
 const sourceIdSchema = z.string().min(1).max(syncItemLimits.idLength);
@@ -242,6 +229,23 @@ export const syncPageRequestSchema = z.strictObject({
 export type SyncPageRequest = z.input<typeof syncPageRequestSchema>;
 
 /**
+ * What core asks connect for: the content of items a release's sync of
+ * Brain items listed on a connection (runtime/connector's `brainItem`),
+ * by their IDs, as the source's index holds them. At most as many as a
+ * page may request (connect checks it, by the connector kit's
+ * `syncPageLimits.requests`).
+ */
+export const syncContentRequestSchema = z.strictObject({
+  connectionId: z.string().min(1).max(128),
+  /** The sync, as connect names a declared one: `<connector>/<sync>`. */
+  type: z.string().min(1).max(256),
+  /** The place it reads, its read action's resource; empty for a sync of none. */
+  place: z.string().max(256),
+  ids: z.array(z.string().min(1).max(syncItemLimits.idLength)).min(1),
+});
+export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
+
+/**
  * A sync's places of a shared connection, for its admin to pick from: as
  * its connector lists them, each with whether it is picked.
  */
@@ -318,7 +322,7 @@ export const pickSyncPlacesSchema = z.strictObject({
 });
 export type PickSyncPlaces = z.input<typeof pickSyncPlacesSchema>;
 export const syncErrors = defineErrorFamily({
-  "sync.invalid": "That isn't a valid request for a page of a sync.",
+  "sync.invalid": "That isn't a valid request to read a sync.",
   /** No such connection, or its connector has no such sync. */
   "sync.not_found":
     "This connection no longer exists, or can no longer be read this way.",

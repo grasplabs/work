@@ -1,3 +1,4 @@
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import {
   afterEach,
   beforeEach,
@@ -48,6 +49,15 @@ import { connectorManifestSchema } from "../../src/connector/manifest.ts";
 // delete for want of being told it was left out.
 
 const host = "api.shelves.test";
+
+/**
+ * A second host of the vendor's, its files', which its shelf reads don't
+ * reach: a connector with it names the host of every route.
+ */
+const otherHost = "files.shelves.test";
+
+/** A host template named after the shelf reads' resource. */
+const shelfHost = "{shelf}.shelves.test";
 
 /** A shelf's item, as the vendor answers it. */
 interface Stocked {
@@ -224,6 +234,55 @@ const staleItems = tool({
   },
 });
 
+/**
+ * A shelf's items from a vendor that takes the shelf in the query: the
+ * egress can't hold the read to it, its code does.
+ */
+const queriedItems = tool({
+  description: "Lists a shelf's items, the shelf named in the query",
+  readOnly: true,
+  reach: "company",
+  resource: "shelf",
+  routes: ["GET /items"],
+  args: { shelf: v.string() },
+  returns: v.object({ items: v.array(Item) }),
+  handler: async ({ shelf }, api) =>
+    await api.get("/items", {
+      query: { shelf },
+      returns: v.object({ items: v.array(Item) }),
+    }),
+});
+
+/** A shelf's items, by a route that names the shelf in its path and one that doesn't. */
+const mixedItems = tool({
+  description: "Lists a shelf's items, or every item",
+  readOnly: true,
+  reach: "company",
+  resource: "shelf",
+  routes: ["GET /items", "GET /shelves/{shelf}/items"],
+  args: { shelf: v.string() },
+  returns: v.object({ items: v.array(Item) }),
+  handler: async ({ shelf }, api) => {
+    const { items } = await api.get("/shelves/{shelf}/items", {
+      path: { shelf },
+      returns: ItemsPage,
+    });
+    return { items };
+  },
+});
+
+/** A read held to a shelf that sends no request at all. */
+const noItems = tool({
+  description: "Lists none of a shelf's items",
+  readOnly: true,
+  reach: "company",
+  resource: "shelf",
+  routes: [],
+  args: { shelf: v.string() },
+  returns: v.object({ items: v.array(Item) }),
+  handler: async () => await Promise.resolve({ items: [] }),
+});
+
 const addItem = tool({
   description: "Adds an item to a shelf",
   readOnly: false,
@@ -240,7 +299,7 @@ const addItem = tool({
     }),
 });
 
-/** A shelves connector with `events`, besides its four tools. */
+/** A shelves connector with `events`, besides its seven tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
     name: "shelves",
@@ -251,6 +310,9 @@ const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
       "items.list": shelfItems,
       "items.all": allItems,
       "items.stale": staleItems,
+      "items.query": queriedItems,
+      "items.mixed": mixedItems,
+      "items.none": noItems,
       "items.add": addItem,
     },
     events,
@@ -563,6 +625,10 @@ const route = (path: string, method = "GET", on = host) => ({
   path,
 });
 
+/** The manifest's rule for a sync's own routes. */
+const ownRoutesRule =
+  "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts";
+
 describe("a sync's listing and manifest", () => {
   it("lists it as an event, polled only, marked as a sync with the action that carries it and its record as what it answers", async () => {
     const { result } = await rpc(store, "events/list");
@@ -657,14 +723,8 @@ describe("a sync's listing and manifest", () => {
         { routes: [route("/shelves/{shelf}/feed", "GET", "elsewhere.test")] },
         "Every route's host must be one of the connector's hosts",
       ],
-      [
-        { routes: [route("/feed")] },
-        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
-      ],
-      [
-        { routes: [route("/{kind}/{shelf}/feed")] },
-        "A sync's own routes name its read action's resource as their only path parameter, and none where it has no resource",
-      ],
+      [{ routes: [route("/feed")] }, ownRoutesRule],
+      [{ routes: [route("/{kind}/{shelf}/feed")] }, ownRoutesRule],
       [
         { input: ["shelf", "since"] },
         "A sync takes no argument but its place, its read action's resource",
@@ -685,6 +745,111 @@ describe("a sync's listing and manifest", () => {
         ],
       })
     ).toStrictEqual([]);
+  });
+
+  it("lets a sync's own routes leave out its place only where its action has routes and none names it in the path, then on that action's hosts; never name another parameter; and holds every one to it where any route of the action names it", () => {
+    const items = store.manifest.events?.items;
+    /** The manifest's refusals of `items` on `action` with one own route. */
+    const refusalsOf = (
+      action: string,
+      sent: ReturnType<typeof route>,
+      manifest: Record<string, unknown> = store.manifest
+    ) =>
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          events: { items: { ...items, action, routes: [sent] } },
+        })
+        .error?.issues.map(({ message: text }) => text) ?? [];
+    // `items.query`, sending nothing, and on a host template named after
+    // its resource, whose `{shelf}` the connection fills, not the place.
+    const query = store.manifest.actions["items.query"];
+    const unrouted = {
+      ...store.manifest,
+      actions: {
+        ...store.manifest.actions,
+        "items.query": { ...query, routes: [] },
+      },
+    };
+    const twoHosted = {
+      ...store.manifest,
+      hosts: [...store.manifest.hosts, otherHost],
+    };
+    const templated = {
+      ...store.manifest,
+      hosts: [...store.manifest.hosts, shelfHost],
+      actions: {
+        ...store.manifest.actions,
+        "items.query": {
+          ...query,
+          routes: [route("/items", "GET", shelfHost)],
+        },
+      },
+    };
+    expect({
+      queriedWithout: refusalsOf("items.query", route("/items/changes")),
+      queriedWith: refusalsOf("items.query", route("/shelves/{shelf}")),
+      queriedRepeated: refusalsOf(
+        "items.query",
+        route("/shelves/{shelf}/{shelf}")
+      ),
+      queriedOther: refusalsOf("items.query", route("/items/{item}")),
+      queriedBeside: refusalsOf(
+        "items.query",
+        route("/shelves/{shelf}/{kind}")
+      ),
+      queriedElsewhere: refusalsOf(
+        "items.query",
+        route("/items/changes", "GET", otherHost),
+        twoHosted
+      ),
+      queriedNamedElsewhere: refusalsOf(
+        "items.query",
+        route("/shelves/{shelf}", "GET", otherHost),
+        twoHosted
+      ),
+      unroutedWithout: refusalsOf(
+        "items.query",
+        route("/items/changes"),
+        unrouted
+      ),
+      unroutedWith: refusalsOf(
+        "items.query",
+        route("/shelves/{shelf}"),
+        unrouted
+      ),
+      templatedOnItsHost: refusalsOf(
+        "items.query",
+        route("/items/changes", "GET", shelfHost),
+        templated
+      ),
+      templatedOffItsHost: refusalsOf(
+        "items.query",
+        route("/items/changes"),
+        templated
+      ),
+      mixedWithout: refusalsOf("items.mixed", route("/items/changes")),
+      mixedWith: refusalsOf("items.mixed", route("/shelves/{shelf}/changes")),
+    }).toStrictEqual({
+      queriedWithout: [],
+      queriedWith: [],
+      // Each `{shelf}` bound to the same place.
+      queriedRepeated: [],
+      queriedOther: [ownRoutesRule],
+      queriedBeside: [ownRoutesRule],
+      // Off the hosts the action reaches.
+      queriedElsewhere: [ownRoutesRule],
+      // Named, so the egress binds it to the place, on any of the hosts.
+      queriedNamedElsewhere: [],
+      // Its action sends nothing, so nothing shows where it reads.
+      unroutedWithout: [ownRoutesRule],
+      unroutedWith: [],
+      // A host template's `{shelf}` is no path parameter.
+      templatedOnItsHost: [],
+      templatedOffItsHost: [ownRoutesRule],
+      mixedWithout: [ownRoutesRule],
+      mixedWith: [],
+    });
   });
 });
 
@@ -711,22 +876,75 @@ const quietPage = (): SyncPage<typeof Item> => ({
 
 /**
  * A sync declaring `routes` of its own, whatever its types say: a
- * shelf's, through `items.list`, or every item's, through `items.all`,
- * which has no resource.
+ * shelf's, through `items.list`, `items.query`, `items.mixed` or
+ * `items.none`, or every item's, through `items.all`, which has no
+ * resource.
  */
 const routedOn = (
   routes: readonly string[],
-  action: "items.list" | "items.all" = "items.list"
+  action:
+    | "items.list"
+    | "items.all"
+    | "items.query"
+    | "items.mixed"
+    | "items.none" = "items.list"
 ) => {
   const declaration = {
     description: "A shelf's items",
     action,
-    ...(action === "items.list" ? { place: v.string() } : {}),
+    ...(action === "items.all" ? {} : { place: v.string() }),
     record: Item,
     read: async () => await Promise.resolve(quietPage()),
   };
   Reflect.set(declaration, "routes", routes);
   return shelves({ items: sync(declaration) });
+};
+
+/**
+ * A sync on `items.query` declaring `routes` of its own, in a connector of
+ * two hosts whose `items.query` reads on the first alone.
+ */
+const twoHosted = (routes: readonly string[]) => {
+  const declaration = {
+    description: "A shelf's items",
+    action: "items.query",
+    place: v.string(),
+    record: Item,
+    read: async () => await Promise.resolve(quietPage()),
+  };
+  Reflect.set(declaration, "routes", routes);
+  return defineConnector({
+    name: "shelves",
+    title: "Shelves",
+    hosts: [host, otherHost],
+    auth: auth.apiKey({
+      header: "x-api-token",
+      account: { url: `https://${host}/me`, id: "/id" },
+      hosts: [host, otherHost],
+    }),
+    tools: {
+      "items.query": tool({
+        description: "Lists a shelf's items, the shelf named in the query",
+        readOnly: true,
+        reach: "company",
+        resource: "shelf",
+        routes: [`GET ${host}/items`],
+        args: { shelf: v.string() },
+        returns: v.object({ items: v.array(Item) }),
+        handler: async () => await Promise.resolve({ items: [] }),
+      }),
+    },
+    events: { items: sync(declaration) },
+  });
+};
+
+/** The own routes of the sync `build` makes, or why it isn't built. */
+const builtRoutes = (build: () => ReturnType<typeof shelves>) => {
+  try {
+    return build().manifest.events?.items?.routes;
+  } catch (error) {
+    return error instanceof Error ? error.message : error;
+  }
 };
 
 describe("a sync's definition", () => {
@@ -754,8 +972,63 @@ describe("a sync's definition", () => {
       "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /feed doesn't"
     );
     expect(() => routedOn(["GET /{kind}/{shelf}/feed"])).toThrow(
-      "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /{kind}/{shelf}/feed doesn't"
+      "items: connect's egress binds no path parameter of a sync's own routes but its read action's {shelf}, which GET /{kind}/{shelf}/feed names another of"
     );
+  });
+
+  it("holds its own routes to its place by the path only where its action is: where its action has routes and none names its resource in the path, they may leave it out on that action's hosts, naming no other parameter; where any route of it does, or it has none, every one names it", () => {
+    expect({
+      queried: builtRoutes(() =>
+        routedOn(["GET /items/changes", "GET /shelves/{shelf}"], "items.query")
+      ),
+      queriedOther: builtRoutes(() =>
+        routedOn(["GET /items/{item}"], "items.query")
+      ),
+      queriedBeside: builtRoutes(() =>
+        routedOn(["GET /{kind}/{shelf}/feed"], "items.query")
+      ),
+      onItsHost: builtRoutes(() => twoHosted([`GET ${host}/items/changes`])),
+      offItsHost: builtRoutes(() =>
+        twoHosted([`GET ${otherHost}/items/changes`])
+      ),
+      namedOffItsHost: builtRoutes(() =>
+        twoHosted([`GET ${otherHost}/shelves/{shelf}`])
+      ),
+      unroutedWithout: builtRoutes(() =>
+        routedOn(["GET /items/changes"], "items.none")
+      ),
+      unroutedWith: builtRoutes(() =>
+        routedOn(["GET /shelves/{shelf}"], "items.none")
+      ),
+      mixedWithout: builtRoutes(() =>
+        routedOn(["GET /items/changes"], "items.mixed")
+      ),
+      mixedWith: builtRoutes(() =>
+        routedOn(["GET /shelves/{shelf}/changes"], "items.mixed")
+      ),
+    }).toStrictEqual({
+      queried: [
+        { method: "GET", host, path: "/items/changes" },
+        { method: "GET", host, path: "/shelves/{shelf}" },
+      ],
+      queriedOther:
+        "items: connect's egress binds no path parameter of a sync's own routes but its read action's {shelf}, which GET /items/{item} names another of",
+      queriedBeside:
+        "items: connect's egress binds no path parameter of a sync's own routes but its read action's {shelf}, which GET /{kind}/{shelf}/feed names another of",
+      onItsHost: [{ method: "GET", host, path: "/items/changes" }],
+      // Off the hosts the action's routes are on, unless it names the place.
+      offItsHost: `items: its read action names its shelf in none of its routes' paths, so its own routes that leave {shelf} out stay on the hosts its routes are on, which GET ${otherHost}/items/changes doesn't`,
+      namedOffItsHost: [
+        { method: "GET", host: otherHost, path: "/shelves/{shelf}" },
+      ],
+      // An action that sends nothing shows nowhere its code holds it.
+      unroutedWithout:
+        "items: its read action sends no request, so nothing shows where it reads its shelf: each of its own routes names {shelf}, which GET /items/changes doesn't",
+      unroutedWith: [{ method: "GET", host, path: "/shelves/{shelf}" }],
+      mixedWithout:
+        "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /items/changes doesn't",
+      mixedWith: [{ method: "GET", host, path: "/shelves/{shelf}/changes" }],
+    });
   });
 
   it("declares, where its action has no resource, own reads with no path parameter, nothing tying them to what the action reads but the manifest an approver reads", () => {
@@ -884,6 +1157,24 @@ const hostile = shelves({
       return quietPage();
     },
   }),
+  // On an action that takes the shelf in the query: its own feed names no
+  // shelf in the path either, and its code holds the read to the place.
+  "items.queried": sync({
+    description:
+      "A shelf's items, from a feed that takes the shelf in the query",
+    action: "items.query",
+    place: v.string(),
+    routes: ["GET /items/changes"],
+    record: Item,
+    read: async ({ args: { place } }, api) => {
+      // Its own route for the front shelf; for another, one it never
+      // declared.
+      await api.get(place === "front" ? "/items/changes" : "/items/elsewhere", {
+        query: { shelf: place },
+      });
+      return quietPage();
+    },
+  }),
   "items.restarting": sync({
     description: "A shelf's items, whose vendor forgets every checkpoint",
     action: "items.list",
@@ -980,13 +1271,13 @@ describe("a sync's page, never taken on the connector's word", () => {
         { ...item("b"), count: "many" },
         { ...item("c"), extra: true },
         { ...item("d"), id: "" },
-        { ...item("e"), id: "x".repeat(513) },
+        { ...item("e"), id: "x".repeat(syncItemLimits.idLength + 1) },
         { ...item("f"), name: "x".repeat(maxEventDataBytes) },
         { name: "No ID", count: 1 },
         throwing,
         item("g"),
       ],
-      deleted: ["h", "", 7, "x".repeat(513)],
+      deleted: ["h", "", 7, "x".repeat(syncItemLimits.idLength + 1)],
       checkpoint: "next",
       hasMore: true,
     });
@@ -1174,6 +1465,25 @@ describe("a sync's page, never taken on the connector's word", () => {
     ]);
   });
 
+  it("sends a read of a sync whose action takes its place in the query on its declared routes alone, which name no place in the path, refusing any other before it is sent", async () => {
+    const queried = await pollOf(hostile, "items.queried", "listing", null);
+    const elsewhere = await pollOf(
+      hostile,
+      "items.queried",
+      "listing",
+      null,
+      "back"
+    );
+    expect(queried.error).toBeUndefined();
+    expect(elsewhere.error).toMatchObject({
+      code: -32_603,
+      message: "GET /items/elsewhere isn't one of the sync's routes",
+    });
+    expect(vendor.asked).toStrictEqual([
+      `GET https://${host}/items/changes?shelf=front`,
+    ]);
+  });
+
   it("is taken by connect only as the sync's result schema says, whatever the isolate answers", () => {
     const valid = {
       resultType: "complete",
@@ -1207,7 +1517,11 @@ describe("a sync's page, never taken on the connector's word", () => {
       },
       { records: [{ name: "No ID" }] },
       { records: [{ ...item("a"), id: 7 }] },
-      { records: [{ ...item("a"), id: "x".repeat(513) }] },
+      {
+        records: [
+          { ...item("a"), id: "x".repeat(syncItemLimits.idLength + 1) },
+        ],
+      },
       { records: [{ ...item("a"), name: "x".repeat(maxEventDataBytes) }] },
       { records: [item("a"), item("a")] },
       { deleted: ["a"] },

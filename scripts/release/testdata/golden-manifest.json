@@ -184,6 +184,11 @@
           "type": "durable_object_namespace"
         },
         {
+          "class_name": "ConnectorDraft",
+          "name": "CONNECTOR_DRAFTS",
+          "type": "durable_object_namespace"
+        },
+        {
           "class_name": "AuditLog",
           "name": "AUDIT_LOG",
           "type": "durable_object_namespace"
@@ -296,7 +301,8 @@
       ],
       "compatibilityFlags": [
         "nodejs_compat",
-        "new_module_registry"
+        "new_module_registry",
+        "global_fetch_strictly_public"
       ],
       "crons": [],
       "d1Databases": [
@@ -411,6 +417,12 @@
             "ChannelConversation"
           ],
           "tag": "v16"
+        },
+        {
+          "new_sqlite_classes": [
+            "ConnectorDraft"
+          ],
+          "tag": "v17"
         }
       ],
       "keepVars": true,

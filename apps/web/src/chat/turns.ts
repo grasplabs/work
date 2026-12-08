@@ -1,18 +1,23 @@
 import type { ChatMessage } from "@grasp-os/shared/chat";
 
 // How long Grasp worked on each question, from what the thread already
-// knows: when the question was asked, and when its last answer came. A
-// question and what answers it are a turn: the agent may answer in several
-// replies, with code steps and their results between them, until the next
-// question.
+// knows: when the question was asked, when each reply and step result
+// came, and how long the model took to write each reply, as pi times it.
+// A question and what answers it are a turn: the agent may answer in
+// several replies, with code steps and their results between them, until
+// the next question. A change its code held for the person ends the
+// agent's work on it until they decide, and the reply that hears the
+// decision joins the same question: waiting for the person is no work.
 
 type Asked = Extract<ChatMessage, { role: "user" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
+type Result = Extract<ChatMessage, { role: "result" }>;
 
-/** A question and the replies to it, oldest first. */
+/** A question and the replies to it, oldest first, with their steps' results. */
 export interface Turn {
   asked: Asked;
   replies: Answer[];
+  results: Result[];
 }
 
 /** The chat's turns, oldest first; anything before its first question is none. */
@@ -20,42 +25,65 @@ export const turnsOf = (messages: readonly ChatMessage[]): Turn[] => {
   const turns: Turn[] = [];
   for (const message of messages) {
     if (message.role === "user") {
-      turns.push({ asked: message, replies: [] });
+      turns.push({ asked: message, replies: [], results: [] });
     } else if (message.role === "assistant") {
       turns.at(-1)?.replies.push(message);
+    } else if (message.role === "result") {
+      turns.at(-1)?.results.push(message);
     }
   }
   return turns;
 };
 
 /**
- * How long a turn took, in milliseconds, from its question to its last
- * reply; undefined for a turn with no reply, or one too short to say
- * (under a tenth of a second).
+ * How long Grasp worked on a turn, in milliseconds, from its question to
+ * its last reply: each reply and step result counts from what came before
+ * it, but a reply after the first counts no more than its model took to
+ * write it (`durationMs`), so a wait before its request began, for the
+ * person's decision on a change, isn't work. Undefined for a turn with no
+ * reply, or one too short to say (under a tenth of a second).
  */
-export const workedMs = ({ asked, replies }: Turn): number | undefined => {
-  const last = replies.at(-1);
-  if (last === undefined) {
+export const workedMs = ({
+  asked,
+  replies,
+  results,
+}: Turn): number | undefined => {
+  const [first] = replies;
+  if (first === undefined) {
     return undefined;
   }
-  const ms = Date.parse(last.at) - Date.parse(asked.at);
+  const said = [...replies, ...results].toSorted((a, b) => a.id - b.id);
+  let ms = 0;
+  let before = Date.parse(asked.at);
+  for (const each of said) {
+    const at = Date.parse(each.at);
+    const since = at - before;
+    ms +=
+      each !== first &&
+      each.role === "assistant" &&
+      each.durationMs !== undefined
+        ? Math.min(since, each.durationMs)
+        : since;
+    before = at;
+    if (each === replies.at(-1)) {
+      break;
+    }
+  }
   return Number.isFinite(ms) && ms >= 100 ? ms : undefined;
 };
 
 /**
- * How long Grasp worked on each question it is done with, in
- * milliseconds, by the ID of the question's first reply: the line over
- * that reply says it. The question it still works on (`unfinished`) has
- * no time yet.
+ * How long Grasp worked on each question, in milliseconds, by the ID of
+ * the question's first reply: the line over that reply says it. The
+ * question it still works on counts up to its last reply kept, so its
+ * line only ever grows: the same run going on after a change it held was
+ * decided starts from what it worked before the wait.
  */
-export const workedFor = (
-  turns: readonly Turn[],
-  unfinished?: Turn
-): Map<number, number> => {
+export const workedFor = (turns: readonly Turn[]): Map<number, number> => {
   const worked = new Map<number, number>();
   for (const turn of turns) {
     const [first] = turn.replies;
-    const ms = turn === unfinished ? undefined : workedMs(turn);
+    const ms = workedMs(turn);
     if (first !== undefined && ms !== undefined) {
       worked.set(first.id, ms);
     }

@@ -91,6 +91,7 @@ const handlers = () => {
   const ends: string[] = [];
   const poses: string[] = [];
   const notes: unknown[] = [];
+  const parts: string[] = [];
   const on: LiveHandlers = {
     segment: (segment) => {
       segments.push(segment);
@@ -98,8 +99,8 @@ const handlers = () => {
     doing: (doing) => {
       poses.push(doing);
     },
-    part: () => {
-      // No parts here.
+    part: (part) => {
+      parts.push(part);
     },
     note: (noted) => {
       notes.push(noted);
@@ -124,7 +125,7 @@ const handlers = () => {
       ends.push("failed");
     },
   };
-  return { on, segments, ends, poses, notes };
+  return { on, segments, ends, poses, notes, parts };
 };
 
 /**
@@ -132,7 +133,7 @@ const handlers = () => {
  * `opening`: what the page was told, and the conversation's callbacks.
  */
 const joined = async (textOnly = false, opening?: AgentOpening) => {
-  const { on, segments, ends, poses, notes } = handlers();
+  const { on, segments, ends, poses, notes, parts } = handlers();
   const { started, start } = faked();
   const live = await joinAgent(
     {
@@ -153,7 +154,7 @@ const joined = async (textOnly = false, opening?: AgentOpening) => {
   if (live === null || options === null) {
     throw new Error("not joined");
   }
-  return { live, options, started, segments, ends, poses, notes };
+  return { live, options, started, segments, ends, poses, notes, parts };
 };
 
 /** A line of the conversation, as the SDK tells one. */
@@ -359,6 +360,16 @@ describe("the live interview with the ElevenLabs agent", () => {
       typing: typing.started.sound,
       spoken: spoken.started.sound,
     }).toStrictEqual({ typing: [], spoken: ["muted", "volume"] });
+  });
+
+  it("hands the loop each part he goes to, his pass over the other areas of their work included, and none it doesn't know", async () => {
+    const { options, parts } = await joined();
+    const goTo = options.clientTools?.[partFunction];
+    await goTo?.({ part: "steps" });
+    await goTo?.({ part: "others" });
+    await goTo?.({ part: "elsewhere" });
+    await goTo?.({ part: "you" });
+    expect(parts).toStrictEqual(["steps", "others", "you"]);
   });
 
   it("agrees nothing for them when he hangs up on a summary they haven't answered: neither his first, nor one he said again after they put something right", async () => {

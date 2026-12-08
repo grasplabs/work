@@ -57,6 +57,8 @@ import type {
   ShareDocumentInput,
 } from "@grasp-os/shared/onboarding-documents";
 import {
+  flowOpening,
+  flowScreens,
   onboardingBehind,
   setupPlaceSchema,
 } from "@grasp-os/shared/onboarding-flow";
@@ -143,8 +145,25 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         store.place(),
         gateOpen(this.#env),
       ]);
-      // An admin who finished the screens goes on into the platform; everyone else waits for the go.
       const admin = isAdmin(person.role);
+      // Every screen finished and the gate still closed: the opening the
+      // last screen made (`finishSteps`) may have failed. Made again here,
+      // as it would have been; a gate opened before, and closed again by
+      // staff, stays closed (`openAsFlowSays`). It holds nobody up: failing
+      // again, it is made the next time this is asked.
+      if (
+        !open &&
+        admin &&
+        flowOpening(flow) === "finished" &&
+        flowScreens(flow).every((screen) => place.done.includes(screen))
+      ) {
+        try {
+          await openAsFlowSays(this.#env, actorOf(person), "finished");
+        } catch {
+          // Made the next time this is asked.
+        }
+      }
+      // Everyone goes on once the gate is open; while it is closed, an admin who finished every screen.
       return onboardingBehind({ flow, done: place.done, open, admin });
     });
   }
@@ -587,8 +606,8 @@ export class OnboardingRpc extends CoreRpcTarget implements OnboardingApi {
         parsed.done,
         actorOf(person)
       );
-      // The last screen of an onboarding that interviews nobody opens the
-      // company's Grasp, as its admin, where it was never opened before.
+      // The last screen of an onboarding opens the company's Grasp, as its
+      // admin, where it was never opened before.
       await openAsFlowSays(this.#env, actorOf(person), "finished");
       return place;
     });

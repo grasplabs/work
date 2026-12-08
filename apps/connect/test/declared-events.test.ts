@@ -28,6 +28,7 @@ import {
 } from "../src/events.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   connectWith,
   ownAccount,
@@ -209,7 +210,10 @@ const listener = (
 });
 
 const sync = async (listeners: EventListener[]): Promise<void> => {
-  await exports.default.syncEventSources(listeners);
+  await exports.default.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 const sourcesSchema = z.array(
@@ -1145,7 +1149,10 @@ describe("events a connector declares", () => {
     vi.setSystemTime(now);
     relayAnswers = [answered({ events: [occurrence("late@a")] })];
     relayHold.held = 1;
-    const polling = connectWith({}).syncEventSources(listeners);
+    const polling = connectWith({}).syncEventSources({
+      listeners,
+      classesOn: classesNow.classes,
+    });
     while (relayPolls.length === 0) {
       // oxlint-disable-next-line no-await-in-loop -- waiting on the poll
       await scheduler.wait(5);
@@ -1342,16 +1349,18 @@ describe("events a connector declares", () => {
       }).toStrictEqual({
         first: [1, 60 * 60_000],
         failed: ["relay-cursor", failedLimit, 60 * 60_000],
-        // A service not switched on says so, for the inbox to say what to
-        // do (core's connector-source-notices.ts); an organisation's block
-        // doesn't: Grasp support can't switch that on.
+        // Each says which, for the inbox to say what to do (core's
+        // connector-source-notices.ts): Grasp support switches a service
+        // on; only the company lifts its own block.
         recorded: [
           {
             action: "connection.events.failed",
             detail: {
               type: relayWon,
               failures: failedLimit,
-              ...(code === "service_off" ? { serviceOff: true } : {}),
+              ...(code === "service_off"
+                ? { serviceOff: true }
+                : { orgBlocked: true }),
             },
           },
         ],

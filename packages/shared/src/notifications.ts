@@ -73,13 +73,29 @@ export interface TriggerWorkflowChangedNotification {
 }
 
 /**
- * Connect stopped hearing events where the person's triggers listen (a
- * mailbox, a drive): the provider refused access (`refused`: connect then
- * asks only daily, until the connection is signed in to again or its
- * access is given back), or its reads kept failing (`failed`: connect
- * goes on trying), as the service isn't switched on for Grasp
- * (`service_off`: no change to the connection helps, only Grasp's
- * support) or for another cause. Their triggers there start nothing new
+ * Why connect stopped hearing events where the person's triggers listen
+ * (a mailbox, a drive): the provider refused access (`refused`: connect
+ * then asks only daily, until the connection is signed in to again or its
+ * access is given back), or its reads kept failing, connect going on
+ * trying: as the service isn't switched on for Grasp (`service_off`: only
+ * Grasp's support switches it on), as the company's own settings there
+ * don't allow Grasp (`org_blocked`: only whoever manages it there lifts
+ * that), as the source itself failed, its list of changes starting over
+ * (`source_failed`), or for another cause (`failed`). No change to the
+ * connection helps the middle three.
+ */
+export const eventsStopReasons = [
+  "refused",
+  "failed",
+  "service_off",
+  "org_blocked",
+  "source_failed",
+] as const;
+export type EventsStopReason = (typeof eventsStopReasons)[number];
+
+/**
+ * Connect stopped hearing events where the person's triggers listen, and
+ * why (`EventsStopReason`). Their triggers there start nothing new
  * meanwhile.
  */
 export interface EventsStoppedNotification {
@@ -91,7 +107,7 @@ export interface EventsStoppedNotification {
   event: string;
   /** The part of the connection (a mailbox, a drive); null for the account's own. */
   resource: string | null;
-  reason: "refused" | "failed" | "service_off";
+  reason: EventsStopReason;
   /** When connect stopped hearing it (ISO 8601). */
   at: string;
   read: boolean;
@@ -103,15 +119,25 @@ export interface EventsStoppedNotification {
  * listening there (core's connector-source-notices.ts): its event type
  * and part (none for the account's own); on a poll's record, since when
  * the source has been leaving records out (`droppingSince`); and on a
- * stop for failures in a row, that the last of them was the service not
- * switched on for Grasp (`serviceOff`). Its other members are the
- * record's own.
+ * stop for failures in a row, what the last of them was where no change
+ * to the connection helps: the service not switched on for Grasp
+ * (`serviceOff`), the company's own settings there not allowing Grasp
+ * (`orgBlocked`), or the source itself failing (`failsSource`). Its other
+ * members are the record's own.
  */
 export const sourceEventDetailSchema = z.object({
   type: z.string(),
   resource: z.string().optional(),
+  /**
+   * Whose source it is: the Brain's, or, absent, the workflows', as every
+   * event before connect named it. No trigger's owner is told of the
+   * Brain's (core's connector-source-notices.ts).
+   */
+  consumer: z.enum(["workflows", "brain"]).optional(),
   droppingSince: z.number().optional(),
   serviceOff: z.literal(true).optional(),
+  orgBlocked: z.literal(true).optional(),
+  failsSource: z.literal(true).optional(),
 });
 export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 

@@ -22,6 +22,27 @@
       "when": 1796479778780,
       "tag": "0002_sync_index_read_lease",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796550285530,
+      "tag": "0003_sync_index_erased_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796657806335,
+      "tag": "0004_sync_index_daily_relist",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796718509471,
+      "tag": "0005_sync_index_part_of",
+      "breakpoints": true
     }
   ]
 }

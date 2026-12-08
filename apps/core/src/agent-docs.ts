@@ -195,6 +195,8 @@ const searchInputSchema = z.strictObject({
 export const searchDocs = (assets: Fetcher) =>
   defineTool({
     name: "searchDocs",
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description: `Searches Grasp's docs (the guides and the API reference) and answers with the best pages, at most ${maxHits}: each one's \`path\`, which \`readDocs\` reads, its title, what it covers, and its \`lines\` that match, each as \`line: text\`, so \`readDocs\` can read on from there with \`fromLine\`.`,
     parameters: searchParameters,
@@ -253,6 +255,8 @@ const readInputSchema = z.strictObject({
 export const readDocs = (assets: Fetcher) =>
   defineTool({
     name: "readDocs",
+    // The model's own: a script never calls it.
+    callers: ["model"],
     outputLimits: resultLimits,
     description:
       "Reads one page of Grasp's docs as Markdown: all of it, or the lines `fromLine` to `toLine` (from 1). A long page is cut, and then ends with a note of the lines shown and where to read on.",

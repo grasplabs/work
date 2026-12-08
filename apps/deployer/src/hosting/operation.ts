@@ -137,7 +137,10 @@ import type { Actor, AdminDatabase } from "../db/act.ts";
 import { clientProvisions, clients, clientWorkers } from "../db/schema.ts";
 import { coreAddressOf } from "../deploy/core-address.ts";
 import type { ClientDispatcher } from "../deploy/core-address.ts";
-import { derivedCoreConfig } from "../deploy/core-config.ts";
+import {
+  clientRuntimeProfile,
+  derivedCoreConfig,
+} from "../deploy/core-config.ts";
 import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars } from "../deploy/core-vars.ts";
 import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
@@ -270,6 +273,7 @@ export interface ProvisionContext {
   secrets: DeploySecrets;
   signInApps?: SignInApps;
   usualHosts?: string;
+  interviewLinkOpen?: boolean;
   now?: () => Date;
   router: {
     hosts: RouterHosts;
@@ -1748,10 +1752,14 @@ const coreVarsOf = (
 
 /**
  * The vars Worker `app` runs with: core's (`coreVarsOf`, read once and
- * passed as `core`), the client's Teams bot on connect and core, as a
- * deploy gives them (src/clients/teams-bot.ts), and, on staging set up
+ * passed as `core`), connect's runtime profile, which it runs client
+ * connectors only under, the client's Teams bot on connect and core, as
+ * a deploy gives them (src/clients/teams-bot.ts), and, on staging set up
  * for it, the providers whose platform features go to their usual host
- * (`ProvisionContext.usualHosts`).
+ * (`ProvisionContext.usualHosts`), and, on core alone, for a staging
+ * client only, whether its interview links open by their secret alone
+ * (`ProvisionContext.interviewLinkOpen`). Every deploy uploads both Workers
+ * with these, so a client's connect has them from its next release on.
  */
 const varsOf = (
   context: ProvisionContext,
@@ -1759,12 +1767,19 @@ const varsOf = (
   app: App,
   core: Readonly<Record<string, unknown>>
 ): Record<string, unknown> => ({
-  ...(app === "core" ? core : {}),
+  ...(app === "core" ? core : { RUNTIME_PROFILE: clientRuntimeProfile }),
   // On both Workers alike: core routes a platform feature by it and
   // connect pins the request to the same host.
   ...(context.usualHosts === undefined
     ? {}
     : { PLATFORM_AI_USUAL_HOSTS: context.usualHosts }),
+  // Core's alone, and a staging client's alone: what production's admin
+  // was given, if anything, never reaches a production client.
+  ...(app === "core" &&
+  context.interviewLinkOpen === true &&
+  ownStageOf(loaded) === "staging"
+    ? { INTERVIEW_LINK_OPEN: "true" }
+    : {}),
   ...teamsBotVars(app, teamsBotOf(loaded.client.teamsBot)),
 });
 

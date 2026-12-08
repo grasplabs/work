@@ -73,11 +73,11 @@ export interface UpstreamApp {
 export interface SignInBroker {
   stage: Stage;
   /**
-   * The router secret of the deployment with hostname label `label`, or
-   * null when the map has none (unknown, or offboarded). Throws when it
-   * can't be read.
+   * The router secrets the deployment with hostname label `label` may
+   * sign in with, or null when the map has none (unknown, or
+   * offboarded). Throws when they can't be read.
    */
-  routerSecretOf: (label: string) => Promise<string | null>;
+  routerSecretsOf: (label: string) => Promise<readonly string[] | null>;
   /** Grasp's Google app. */
   google: UpstreamApp;
   /** Grasp's multi-tenant Entra app. */
@@ -447,14 +447,14 @@ const authorize = async (
     return relayPage(url, "invalid");
   }
   const host = `${label}.${clientDomain(broker.stage)}`;
-  let routerSecret: string | null;
+  let routerSecrets: readonly string[] | null;
   try {
-    routerSecret = await broker.routerSecretOf(label);
+    routerSecrets = await broker.routerSecretsOf(label);
   } catch {
     log.error("router.route_failed", { host });
     return relayPage(url, "unavailable");
   }
-  if (routerSecret === null) {
+  if (routerSecrets === null) {
     log.info("router.broker_refused", { host, reason: "unknown_client" });
     return relayPage(url, "unknownClient");
   }
@@ -742,17 +742,21 @@ const token = async (
     return tokenError("invalid_client", 401);
   }
   const host = `${label}.${clientDomain(broker.stage)}`;
-  let routerSecret: string | null;
+  let routerSecrets: readonly string[] | null;
   try {
-    routerSecret = await broker.routerSecretOf(label);
+    routerSecrets = await broker.routerSecretsOf(label);
   } catch {
     log.error("router.route_failed", { host });
     return tokenError("temporarily_unavailable", 503);
   }
-  if (
-    routerSecret === null ||
-    !(await sameSecret(await brokerClientSecret(routerSecret), given))
-  ) {
+  // Compared with each, so the time taken doesn't tell which matched.
+  const matches = await Promise.all(
+    (routerSecrets ?? []).map(
+      async (secret) =>
+        await sameSecret(await brokerClientSecret(secret), given)
+    )
+  );
+  if (!matches.includes(true)) {
     log.warn("router.broker_refused", { host, reason: "bad_client" });
     return tokenError("invalid_client", 401);
   }

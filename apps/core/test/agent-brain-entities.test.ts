@@ -28,7 +28,7 @@ import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
 
 // The Brain's entities for a chat's code (GRA-1894; the threat model is on
-// the issue): `env.brainFindEntities` and `.getEntity`, the operations an
+// the issue): `tools.brainFindEntities` and `.getEntity`, the operations an
 // App and a workflow read (brain-recall.ts `entitiesCallFor`), at the
 // reach its recall reads at. How it can fail, and what each test holds it
 // to:
@@ -145,13 +145,13 @@ const ownCustomer = async (
  */
 const readingCode = (names: readonly string[]) =>
   codeStep(
-    `export default async (self, env) => { const lines = []; for (const name of ${JSON.stringify(names)}) { try { const { entities } = await env.brainFindEntities({ name }); for (const entity of entities) { const card = await env.brainGetEntity({ entity: entity.id }); lines.push("found " + entity.name + ": " + (card === null ? "no card" : [...card.attributes.flatMap(({ memories }) => memories), ...card.notes].map(({ statement }) => statement).join(" | "))); } } catch (error) { lines.push("failed " + (error.code ?? error.message)); } } return lines; };`
+    `const lines = []; for (const name of ${JSON.stringify(names)}) { try { const { entities } = await tools.brainFindEntities({ name }); for (const entity of entities) { const card = await tools.brainGetEntity({ entity: entity.id }); lines.push("found " + entity.name + ": " + (card === null ? "no card" : [...card.attributes.flatMap(({ memories }) => memories), ...card.notes].map(({ statement }) => statement).join(" | "))); } } catch (error) { lines.push("failed " + (error.code ?? error.message)); } } return lines;`
   );
 
-/** Code that returns what `env.brainGetEntity` answers for each of `ids`. */
+/** Code that returns what `tools.brainGetEntity` answers for each of `ids`. */
 const cardsCode = (ids: readonly string[]) =>
   codeStep(
-    `export default async (self, env) => { const cards = []; for (const entity of ${JSON.stringify(ids)}) { try { cards.push(await env.brainGetEntity({ entity })); } catch (error) { cards.push({ failed: error.code ?? error.message }); } } return cards; };`
+    `const cards = []; for (const entity of ${JSON.stringify(ids)}) { try { cards.push(await tools.brainGetEntity({ entity })); } catch (error) { cards.push({ failed: error.code ?? error.message }); } } return cards;`
   );
 
 /**
@@ -160,7 +160,7 @@ const cardsCode = (ids: readonly string[]) =>
  */
 const pagingCode = (name: string) =>
   codeStep(
-    `export default async (self, env) => { const name = ${JSON.stringify(name)}; const pages = []; const ids = new Set(); let after; for (let page = 0; page < 5; page += 1) { const found = await env.brainFindEntities({ name, ...(after === undefined ? {} : { after }) }); pages.push(found.entities.length); for (const { id } of found.entities) { ids.add(id); } if (found.next === null) { break; } after = found.next; } return { pages, different: ids.size }; };`
+    `const name = ${JSON.stringify(name)}; const pages = []; const ids = new Set(); let after; for (let page = 0; page < 5; page += 1) { const found = await tools.brainFindEntities({ name, ...(after === undefined ? {} : { after }) }); pages.push(found.entities.length); for (const { id } of found.entities) { ids.add(id); } if (found.next === null) { break; } after = found.next; } return { pages, different: ids.size };`
   );
 
 /** The model's answer to a code step, as JSON. */
@@ -168,10 +168,10 @@ const returnedSchema = z
   .string()
   .transform((text): unknown => returnedOf(text));
 
-/** Code that returns the names `env.brainFindEntities` finds by the reference `ref`. */
+/** Code that returns the names `tools.brainFindEntities` finds by the reference `ref`. */
 const namesByRefCode = (ref: string) =>
   codeStep(
-    `export default async (self, env) => { const { entities } = await env.brainFindEntities({ identifier: { type: "ref", value: ${JSON.stringify(ref)} } }); return entities.map(({ name }) => "named " + name); };`
+    `const { entities } = await tools.brainFindEntities({ identifier: { type: "ref", value: ${JSON.stringify(ref)} } }); return entities.map(({ name }) => "named " + name);`
   );
 
 /** How many times `text` holds `part`. */

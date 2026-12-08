@@ -1,4 +1,3 @@
-import type { OnboardingProgress, Roster } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -8,7 +7,6 @@ import {
   finishedAt,
   heldAt,
   keptAt,
-  listeningOf,
   openItems,
   reachedByPlace,
   reachedOf,
@@ -19,104 +17,16 @@ import {
   waysFrom,
   suitesFor,
   steps,
-  teamsOf,
 } from "./setup.ts";
 import type { Kept, SetupPath } from "./setup.ts";
 
 // From the prototype's `lib/onboarding.test.ts`, on what core keeps.
 
-const roster: Roster = {
-  teams: [
-    { id: "ops", name: "Ops", lead: null, does: "", off: false },
-    { id: "sales", name: "Sales", lead: "lea", does: "", off: false },
-    { id: "board", name: "Board", lead: null, does: "", off: true },
-  ],
-  people: [
-    {
-      id: "lea",
-      name: "Lea",
-      email: "",
-      team: "sales",
-      title: "",
-      away: false,
-    },
-    {
-      id: "sam",
-      name: "Sam",
-      email: "",
-      team: "sales",
-      title: "",
-      away: false,
-    },
-    { id: "ona", name: "Ona", email: "", team: "ops", title: "", away: false },
-    { id: "bo", name: "Bo", email: "", team: "board", title: "", away: false },
-  ],
-};
-
-const progress: OnboardingProgress = {
-  teams: [
-    {
-      id: "sales",
-      name: "Sales",
-      people: 2,
-      off: false,
-      leadTalked: true,
-      talked: null,
-      asked: null,
-    },
-    {
-      id: "ops",
-      name: "Ops",
-      people: 1,
-      off: false,
-      leadTalked: false,
-      talked: null,
-      asked: null,
-    },
-  ],
-  talked: 0,
-  asked: 0,
-  leadsTalked: 1,
-  leads: 1,
-  asOf: "2026-10-06",
-};
-
 const plan = { start: "2026-10-06", days: 14 };
 
-describe("the teams", () => {
-  it("are those taking part, largest first", () => {
-    expect(teamsOf(roster)).toStrictEqual([
-      { id: "sales", name: "Sales", people: 2 },
-      { id: "ops", name: "Ops", people: 1 },
-    ]);
-    expect(teamsOf(null)).toStrictEqual([]);
-  });
-});
-
 describe("the interviews", () => {
-  it("start on the plan's first day, and close on its last", () => {
-    expect(listeningOf({ roster, plan, progress }, "2026-10-05").day).toBe(0);
-    const first = listeningOf({ roster, plan, progress }, "2026-10-06");
-    expect(first).toMatchObject({ day: 1, days: 14, leadsHeard: 1 });
-    // The lead counts for their team; numbers per team come only from five people on.
-    expect(first.heard).toStrictEqual([1, 0]);
-    expect(listeningOf({ roster, plan, progress }, "2026-12-01")).toMatchObject(
-      { day: 14, progress: 1 }
-    );
+  it("close on the plan's last day", () => {
     expect(closesOn(plan)).toBe("2026-10-19");
-  });
-
-  it("have not begun without a plan", () => {
-    expect(
-      listeningOf({ roster, plan: null, progress: null }, "2026-10-06")
-    ).toStrictEqual({
-      progress: 0,
-      day: 0,
-      days: 14,
-      leadsHeard: 0,
-      colleaguesHeard: 0,
-      heard: [0, 0],
-    });
   });
 });
 
@@ -211,16 +121,16 @@ describe("what needs the admin", () => {
 });
 
 describe("the AI step", () => {
-  const listening = stepIndex("listening");
+  const last = stepIndex("about");
 
   it("can't be passed while no model is ready for calls: not by where they were, nor by the address", () => {
     expect({
-      back: stepShown(undefined, listening, { ready: false }),
-      asked: stepShown("review", listening, { ready: false }),
-      before: stepShown("welcome", listening, { ready: false }),
+      back: stepShown(undefined, last, { ready: false }),
+      asked: stepShown("team", last, { ready: false }),
+      before: stepShown("welcome", last, { ready: false }),
       // Not there yet: they get to it on their own.
       fresh: stepShown(undefined, stepIndex("welcome"), { ready: false }),
-      held: heldAt(listening, { ready: false }),
+      held: heldAt(last, { ready: false }),
     }).toStrictEqual({
       back: "ai",
       asked: "ai",
@@ -232,23 +142,23 @@ describe("the AI step", () => {
 
   it("holds nobody once a model is ready, or where core can't say", () => {
     expect({
-      ready: stepShown(undefined, listening, { ready: true }),
-      asked: stepShown("review", listening, { ready: true }),
-      unknown: stepShown(undefined, listening, null),
-      held: [heldAt(listening, { ready: true }), heldAt(listening, null)],
+      ready: stepShown(undefined, last, { ready: true }),
+      asked: stepShown("team", last, { ready: true }),
+      unknown: stepShown(undefined, last, null),
+      held: [heldAt(last, { ready: true }), heldAt(last, null)],
     }).toStrictEqual({
-      ready: "listening",
-      asked: "review",
-      unknown: "listening",
-      held: [listening, listening],
+      ready: "about",
+      asked: "team",
+      unknown: "about",
+      held: [last, last],
     });
   });
 
   it("goes on to the company, or to the step an admin held on it asked for", () => {
     expect({
       first: afterAi(stepIndex("ai")),
-      sentBack: afterAi(listening),
-    }).toStrictEqual({ first: "company", sentBack: "listening" });
+      sentBack: afterAi(last),
+    }).toStrictEqual({ first: "company", sentBack: "about" });
   });
 });
 
@@ -388,7 +298,8 @@ describe("the parts the setup is told in", () => {
     });
   });
 
-  it("puts the screens after the interviews in no part", () => {
+  it("puts the screens no longer shown in no part", () => {
+    expect(partOf("listening")).toBeNull();
     expect(partOf("review")).toBeNull();
     expect(partOf("open")).toBeNull();
   });

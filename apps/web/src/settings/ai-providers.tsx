@@ -18,6 +18,12 @@ import { Alert } from "@grasp-os/ui/components/alert";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
 import { Button } from "@grasp-os/ui/components/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@grasp-os/ui/components/card";
 import { Combobox, ComboboxEmpty } from "@grasp-os/ui/components/combobox";
 import type { ComboboxItems } from "@grasp-os/ui/components/combobox";
 import {
@@ -1331,33 +1337,42 @@ const FirstProvider = ({
     };
   });
   return (
-    <ConnectApiKey
-      onConnect={async ({ provider, key, address }) => {
-        const chosen =
-          offered.find((each) => each.provider === provider)?.provider ??
-          "openai-compatible";
-        await withReason(connect(chosen, key, address ?? ""));
-      }}
-      labels={{
-        address: t`Address`,
-        addressMissing: t`Enter your endpoint's address.`,
-        addressWrong: t`Enter an address that starts with https://.`,
-        change: t`Change`,
-        connect: t`Connect`,
-        connectName: (name) => t`Connect ${name}`,
-        connected: t`Connected`,
-        connecting: t`Connecting`,
-        key: t`Key`,
-        keyLine: (last, region) =>
-          region === undefined ? t`Key …${last}` : t`Key …${last} · ${region}`,
-        keyMissing: t`Paste the key.`,
-        keyNote: t`Only its last four characters are shown again.`,
-        notConnected: t`Not connected`,
-        replaceKey: t`Replace key`,
-      }}
-      providers={providers}
-      title={t`Providers`}
-    />
+    <Card>
+      <CardHeader>
+        <CardTitle level={2}>{t`Providers`}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ConnectApiKey
+          aria-label={t`Providers`}
+          onConnect={async ({ provider, key, address }) => {
+            const chosen =
+              offered.find((each) => each.provider === provider)?.provider ??
+              "openai-compatible";
+            await withReason(connect(chosen, key, address ?? ""));
+          }}
+          labels={{
+            address: t`Address`,
+            addressMissing: t`Enter your endpoint's address.`,
+            addressWrong: t`Enter an address that starts with https://.`,
+            change: t`Change`,
+            connect: t`Connect`,
+            connectName: (name) => t`Connect ${name}`,
+            connected: t`Connected`,
+            connecting: t`Connecting`,
+            key: t`Key`,
+            keyLine: (last, region) =>
+              region === undefined
+                ? t`Key …${last}`
+                : t`Key …${last} · ${region}`,
+            keyMissing: t`Paste the key.`,
+            keyNote: t`Only its last four characters are shown again.`,
+            notConnected: t`Not connected`,
+            replaceKey: t`Replace key`,
+          }}
+          providers={providers}
+        />
+      </CardContent>
+    </Card>
   );
 };
 

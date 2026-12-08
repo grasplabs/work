@@ -659,12 +659,10 @@ describe("a chat's agent and who calls an App", { timeout: 180_000 }, () => {
     const release = await loadRelease(env, appIdSchema.parse(id), version);
     const chat = await chatOf(
       builder.userId,
-      codeStep(`export default async (self, env) => {
-        const parsed = (text) => JSON.parse(text);
-        const me = await env.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(requestOf(release, "dir.me", {}))}) });
-        const search = await env.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))}) });
-        return { me: me.result, search: search.result };
-      };`),
+      codeStep(`const parsed = (text) => JSON.parse(text);
+        const me = await tools.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(requestOf(release, "dir.me", {}))}) });
+        const search = await tools.appsCall({ app: ${JSON.stringify(id)}, request: parsed(${JSON.stringify(readRequestOf(peopleReferences.search, { query: "Person", limit: 1 }))}) });
+        return { me: me.result, search: search.result };`),
       says("Done.")
     );
     await requestGranted(idp, builder, {

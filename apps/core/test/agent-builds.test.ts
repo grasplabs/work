@@ -62,19 +62,15 @@ const writeAttempt = (app: string, attempt: number) =>
 
 describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("keeps the draft apart from what a builder commits meanwhile, both ways", async () => {
-    const ledger = `const [app] = (await env.appsList()).filter(({ name }) => name === "Ledger");`;
+    const ledger = `const [app] = (await tools.appsList()).filter(({ name }) => name === "Ledger");`;
     const { builder, person, existing, chat } = await setUp([
-      codeStep(`export default async (self, env) => {
-        ${ledger}
-        await env.buildWrite({ app: app.id, changes: { "notes.md": "the agent's" }, revision: (await env.buildFiles({ app: app.id })).revision });
-        return await env.buildFiles({ app: app.id });
-      };`),
+      codeStep(`${ledger}
+        await tools.buildWrite({ app: app.id, changes: { "notes.md": "the agent's" }, revision: (await tools.buildFiles({ app: app.id })).revision });
+        return await tools.buildFiles({ app: app.id });`),
       says("Written."),
-      codeStep(`export default async (self, env) => {
-        ${ledger}
-        const draft = await env.buildFiles({ app: app.id });
-        return { notes: draft.files["notes.md"], builder: draft.files["builder.md"] ?? null };
-      };`),
+      codeStep(`${ledger}
+        const draft = await tools.buildFiles({ app: app.id });
+        return { notes: draft.files["notes.md"], builder: draft.files["builder.md"] ?? null };`),
       says("Still mine."),
     ]);
 
@@ -116,7 +112,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // its preview: the first, not the later one that only read it.
     const messages = await transcript(chat.stub, chat.chat.id);
     const steps = messages.flatMap((message) =>
-      message.role === "toolResult" && message.toolName === "executeCode"
+      message.role === "toolResult" && message.toolName === "codemode"
         ? [message.toolCallId]
         : []
     );
@@ -129,24 +125,20 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("answers every write with what doesn't compile, however often the same error comes back, and never locks the agent out", async () => {
     const { chat } = await setUp(
       [
-        codeStep(`export default async (self, env) => {
-        ${findApp}
+        codeStep(`${findApp}
         const errors = [];
         for (let attempt = 0; attempt < 8; attempt += 1) {
-          const written = await env.buildWrite({ app: app.id, changes: { "src/routes/index.tsx": ${JSON.stringify(unclosed)} + "// " + attempt + "\\n" }, revision: (await env.buildFiles({ app: app.id })).revision });
+          const written = await tools.buildWrite({ app: app.id, changes: { "src/routes/index.tsx": ${JSON.stringify(unclosed)} + "// " + attempt + "\\n" }, revision: (await tools.buildFiles({ app: app.id })).revision });
           errors.push(written.errors);
         }
-        return errors;
-      };`),
+        return errors;`),
         says("The page still doesn't compile."),
         // What the turn's check found, the same.
         says("I'm stuck on it."),
-        codeStep(`export default async (self, env) => {
-        ${findApp}
-        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await env.buildFiles({ app: app.id })).revision });
-        const checked = await env.buildCheck({ app: app.id });
-        return { errors: written.errors, passed: checked.passed };
-      };`),
+        codeStep(`${findApp}
+        const written = await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        const checked = await tools.buildCheck({ app: app.id });
+        return { errors: written.errors, passed: checked.passed };`),
         says("Fixed: it's ready to publish."),
       ],
       "builder",
@@ -390,22 +382,20 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     const { chat } = await setUp(
       [
-        codeStep(`export default async (self, env) => {
-        ${findApp}
+        codeStep(`${findApp}
         ${defineNotes}
-        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": throwing })}, revision: (await env.buildFiles({ app: app.id })).revision });
-        const checked = await env.buildCheck({ app: app.id });
+        await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": throwing })}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        const checked = await tools.buildCheck({ app: app.id });
         const errorsOf = (check) => [check.pages, check.server].flatMap(({ diagnostics }) => diagnostics).filter(({ severity }) => severity === "error");
         // Then an serverCode file that doesn't parse, the throw gone.
-        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "server/notes.ts": `${serverCode}\nexport const broken = query({ args: {` })}, revision: (await env.buildFiles({ app: app.id })).revision });
-        const unparsed = errorsOf(await env.buildCheck({ app: app.id }));
+        await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ "server/notes.ts": `${serverCode}\nexport const broken = query({ args: {` })}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        const unparsed = errorsOf(await tools.buildCheck({ app: app.id }));
         return {
           errors: errorsOf(checked).length,
           diagnostics: errorsOf(checked).map(({ file, line, rule, severity, message }) => ({ file, line, rule, severity, says: message.includes("No notes today") })),
           passed: checked.passed,
           unparsed: { errors: unparsed.length, files: [...new Set(unparsed.map(({ file }) => file))] },
-        };
-      };`),
+        };`),
         says("The registration throws."),
         says("It still doesn't parse."),
       ],
@@ -444,18 +434,16 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     );
     const { chat } = await setUp(
       [
-        codeStep(`export default async (self, env) => {
-        ${findApp}
+        codeStep(`${findApp}
         ${defineNotes}
-        await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": replacing })}, revision: (await env.buildFiles({ app: app.id })).revision });
-        const checked = await env.buildCheck({ app: app.id });
+        await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ ...notesCode, "server/notes.ts": replacing })}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        const checked = await tools.buildCheck({ app: app.id });
         const errors = [checked.pages, checked.server].flatMap(({ diagnostics }) => diagnostics).filter(({ severity }) => severity === "error");
         return {
           passed: checked.passed,
           diagnostics: errors.map(({ file, rule }) => ({ file, rule })),
           says: errors.some(({ message }) => message.includes("random")),
-        };
-      };`),
+        };`),
         says("It replaces randomness."),
       ],
       "builder",
@@ -479,14 +467,12 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     // exist would be published. A stand-in check never passes, and the
     // gate's verdict says so to the check that looks it up.
     const { person, chat } = await setUp([
-      codeStep(`export default async (self, env) => {
-        ${findApp}
-        const checked = await env.buildCheck({ app: app.id });
+      codeStep(`${findApp}
+        const checked = await tools.buildCheck({ app: app.id });
         return {
           passed: checked.passed,
           server: checked.server.status,
-        };
-      };`),
+        };`),
       says("It doesn't pass yet."),
     ]);
     const { id: app } = await person.api.apps.create({ name: appName });
@@ -562,12 +548,10 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const unbuilt = `${fixed}\n// ${crypto.randomUUID()}\n`;
     const { chat, person } = await setUp(
       [
-        codeStep(`export default async (self, env) => {
-        ${findApp}
-        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": unbuilt })}, revision: (await env.buildFiles({ app: app.id })).revision });
-        const checked = await env.buildCheck({ app: app.id });
-        return { errors: written.errors, notChecked: written.notChecked, passed: checked.passed };
-      };`),
+        codeStep(`${findApp}
+        const written = await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": unbuilt })}, revision: (await tools.buildFiles({ app: app.id })).revision });
+        const checked = await tools.buildCheck({ app: app.id });
+        return { errors: written.errors, notChecked: written.notChecked, passed: checked.passed };`),
         says("It couldn't be built now."),
       ],
       "builder",
@@ -616,20 +600,18 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
   it("says a write's check didn't finish within its bound, and passes nothing", async () => {
     const { chat } = await setUp(
       [
-        codeStep(`export default async (self, env) => {
-        ${findApp}
-        const written = await env.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await env.buildFiles({ app: app.id })).revision });
+        codeStep(`${findApp}
+        const written = await tools.buildWrite({ app: app.id, changes: ${JSON.stringify({ "src/routes/index.tsx": fixed })}, revision: (await tools.buildFiles({ app: app.id })).revision });
         let checked;
         try {
-          checked = await env.buildCheck({ app: app.id });
+          checked = await tools.buildCheck({ app: app.id });
         } catch (error) {
           checked = error.message;
         }
         return {
           written: { errors: written.errors, outcome: written.outcome },
           checked,
-        };
-      };`),
+        };`),
         says("It couldn't be built in time."),
       ],
       "builder",

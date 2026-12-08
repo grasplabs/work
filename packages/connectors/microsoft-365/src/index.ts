@@ -1,13 +1,14 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { defineConnector } from "@grasp-os/sdk/connector";
 
+import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { chatTools } from "./chats.ts";
 import { draftTools } from "./drafts.ts";
 import { fileTools } from "./files.ts";
 import { graphBase, graphErrors, graphHost } from "./graph.ts";
-import { librarySync } from "./library-sync.ts";
+import { libraryItems } from "./library-items.ts";
 import { listTools } from "./lists.ts";
 import { mailReplyTools } from "./mail-replies.ts";
 import { mailSortingTools } from "./mail-sorting.ts";
@@ -36,8 +37,9 @@ import { workbookTools } from "./workbook.ts";
  * (mail-sync.ts), on `Mail.ReadWrite`, which covers listing messages, their
  * attachments and folders (`Mail.Read` at least), and their own calendar
  * (calendar-sync.ts), on `Calendars.ReadWrite`, which covers calendarView
- * delta (`Calendars.Read`). On a shared connection it syncs the SharePoint
- * document libraries an admin picked (library-sync.ts), on
+ * delta (`Calendars.Read`). On a shared connection it reads the SharePoint
+ * document libraries an admin picked as the Brain's items
+ * (library-items.ts), carried by `drives.items.content.download`, on
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
  * `Files.ReadWrite.All` for a library's drive, delta and content.
  */
@@ -72,6 +74,14 @@ export default withNativeSyncs(
       ...chatTools,
       ...meetingTools,
     },
+    events: {
+      // The person's own calendar on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+      calendar: calendarItems,
+      // The picked SharePoint libraries as the Brain's items, under the
+      // name the admins' picks are kept by (library-items.ts).
+      libraries: libraryItems,
+    },
   }),
-  [onedriveSync, mailSync, calendarSync, librarySync]
+  [onedriveSync, mailSync, calendarSync]
 );

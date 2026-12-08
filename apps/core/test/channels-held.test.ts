@@ -3,8 +3,9 @@ import {
   codeSubjectSchema,
   heldContextSchema,
 } from "@grasp-os/shared/permissions";
-import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { chatAgentId } from "../src/agent-scope.ts";
 import {
@@ -13,35 +14,40 @@ import {
   undoAction,
 } from "../src/channels/cards.tsx";
 import { viewOf } from "../src/channels/held.ts";
+import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
-import { codeStep, says, toolStep } from "./agent-chat.ts";
+import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
-import { fakeProvider } from "./model-provider.ts";
+import { fakeProvider, stephenRequestCalls } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   handOver,
+  holdsBack,
   member,
   memberAnsweredBy,
   messageFrom,
   post,
   reached,
+  refusedIn,
   retriedUntil,
   teamsConversationOf,
   teamsHeldTillRestart,
+  throttles,
   watched,
 } from "./teams-door.ts";
 import type { TeamsPerson } from "./teams-door.ts";
 import { carriedOn, pressOn } from "./teams-press.ts";
 
-// A Teams turn's held writes on one card (src/channels/held.ts, answer.ts,
+// A Teams turn's held write on its card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything
-// changes is exactly what would run, in order, with the ids and input
-// hashes a press confirms; and the card warns when the turn read mail.
+// changes is exactly what would run, with the id and input hash a press
+// confirms; and the card warns when the turn read mail. A turn holds one
+// change at most, so its card carries one.
 
 const idp = mockIdp();
 
@@ -92,6 +98,8 @@ describe("a held write on the card", () => {
     expect(viewOf(write, "en")).toStrictEqual({
       id: write.id,
       inputHash: write.inputHash,
+      // Where it acts, for a line that says where to check it.
+      where: write.connectionName,
       title: "Put an event in your calendar",
       values: [
         { label: "Title", value: "Focus" },
@@ -185,7 +193,7 @@ const mailing = async (
     binding,
   });
   const send = (input: { to: string; subject: string }, before = "") =>
-    `export default async (self, env) => { ${before} await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held"; };`;
+    `${before} await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held";`;
   const person = await memberAnsweredBy(idp, await answered(replies(send)));
   return { person, mail };
 };
@@ -278,11 +286,101 @@ const count = (all: readonly string[], text: string): number =>
  */
 const saying = (text: string, code: string) => ({ ...codeStep(code), text });
 
+/**
+ * What Teams message `messageId`'s request keeps (stephen-requests.ts):
+ * its kind, its outcome, and how many mail sends it names.
+ */
+const requestOf = async (messageId: string) => {
+  const row = await env.DB.prepare(
+    "SELECT kind, outcome, tools FROM stephen_requests WHERE id = ?"
+  )
+    .bind(`teams:${messageId}`)
+    .first<{ kind: string; outcome: string; tools: string }>();
+  return {
+    kind: row?.kind,
+    outcome: row?.outcome,
+    sends: toolsIn(row?.tools ?? "[]").filter(
+      ({ id, ok }) => ok && id.endsWith(".MAIL_SEND")
+    ).length,
+  };
+};
+
 const ben = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const cleo = { to: "cleo@acme.test", subject: "Reminder" };
 
+/**
+ * A member in Teams whose one script searches the mail, then sends Ben the
+ * invoice beside a second search, each search held at the mail server
+ * until the test lets it go, answered by `replies` after it. Asked for the
+ * mail, then sent "Copy Cleo in too." while the first search is held:
+ * queued into the turn. Returned once the send waits for the person, the
+ * second search still held: the round that held the send still runs.
+ */
+const queuedBesideHeld = async (...replies: ProviderReply[]) => {
+  const admin = await signedInApi(idp, "admin");
+  // A send, and a search the mail server holds until the test lets it go.
+  const mail = await mailConnection(
+    [],
+    ["MAIL_SEND", { name: "mail.search", read: true }],
+    { audience: "everyone" }
+  );
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND", "mail.search"],
+    binding,
+  });
+  const call = (action: string, input: unknown) =>
+    `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        // A search first, then the send held beside a second search.
+        `await ${call("mail.search", { query: "hold-1" })}; await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-2" })}.catch(() => null)]); return "held";`
+      ),
+      ...replies
+    )
+  );
+  // Handed over without waiting on its turn, which the search holds.
+  await handOver(
+    messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+  );
+  await vi.waitFor(
+    async () => {
+      await expect(mail.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  // Sent while the script searches: queued into its turn.
+  const object = await conversationObject(person);
+  await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+  await vi.waitFor(
+    async () => {
+      await expect(
+        runInDurableObject(
+          object,
+          (instance) => conversationIn(instance).shown.queued.length
+        )
+      ).resolves.toBe(1);
+    },
+    { timeout: 20_000, interval: 20 }
+  );
+  await mail.release();
+  await vi.waitFor(
+    async () => {
+      await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+      await expect(mail.holding()).resolves.toBeTruthy();
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+  return { person, mail, object };
+};
+
 describe("a Teams turn that holds writes", setUpTime, () => {
-  it("sends one card naming both as its step waits, after what it said, carrying what a press confirms, and its answer once they are decided", async () => {
+  it("sends one card of the one change its step waits on, after what it said, carrying what a press confirms, and its answer once it is decided", async () => {
     const admin = await signedInApi(idp, "admin");
     // A send whose fields its server lists, so core can check a chat
     // app's write against them (channels/stephen-rules.ts).
@@ -297,14 +395,16 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       binding,
     });
     const send = (to: string, subject: string) =>
-      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
+      `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
     const person = await member(
       idp,
+      // The script asks for a second change after the one that waits: it
+      // is refused, and never on the card.
       saying(
-        "Both mails wait for you to confirm them.",
-        `export default async (self, env) => { ${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held"; };`
+        "Ben's mail waits for you to confirm it.",
+        `${send("ben@acme.test", "Invoice INV-7")} ${send("cleo@acme.test", "Reminder")} return "held";`
       ),
-      says("Neither mail was sent.")
+      says("The mail was not sent.")
     );
 
     await post(
@@ -324,7 +424,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       .map((activity) => JSON.stringify(activity));
     const [answer, card, ...more] = messages;
     expect({
-      answer: answer?.includes("Both mails wait for you"),
+      answer: answer?.includes("Ben's mail waits for you"),
       more,
       waiting: waiting.length,
       // Decided on the card: Grasp's own list, which links each to its
@@ -334,33 +434,26 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }).toStrictEqual({
       answer: true,
       more: [],
-      waiting: 2,
+      waiting: 1,
       listedInGrasp: [],
       // Nothing went out: the card asks first.
       sent: { calls: 0, sent: [] },
     });
-    // Both writes, in the order they were asked for, with their exact
-    // values, and a Confirm that names exactly them.
+    // The write that waits, with its exact values, and a Confirm that
+    // names exactly it.
     expect(card).toContain(confirmAction);
-    const benAt = card?.indexOf("ben@acme.test") ?? -1;
-    const cleoAt = card?.indexOf("cleo@acme.test") ?? -1;
     expect({
-      ben: benAt >= 0,
-      cleo: cleoAt >= 0,
-      inOrder: benAt < cleoAt,
-    }).toStrictEqual({
-      ben: true,
-      cleo: true,
-      inOrder: true,
-    });
+      ben: card?.includes("ben@acme.test"),
+      cleo: card?.includes("cleo@acme.test"),
+    }).toStrictEqual({ ben: true, cleo: false });
     for (const write of waiting) {
       expect(card).toContain(write.id);
       expect(card).toContain(write.inputHash);
     }
     // Nothing read mail this turn: no check line.
     expect(card).not.toContain(say("checkMail", "en"));
-    // Cancel decides both: the turn goes on, and its answer follows the
-    // card, posted once it ends (answer.ts `postReply`).
+    // Cancel decides it: the turn that hears so follows, and its answer
+    // after the card, posted once it ends (answer.ts `postReply`).
     const { sent } = await reached(person.teams.conversation);
     const cardId = sent.find(({ activity }) =>
       JSON.stringify(activity).includes(confirmAction)
@@ -381,7 +474,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const carried = await carriedOn(
       person.teams.conversation,
       cardId,
-      "Neither mail was sent."
+      "The mail was not sent."
     );
     const { activities: all } = await reached(person.teams.conversation);
     expect({
@@ -399,7 +492,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("posts each card of a waiting step's writes once when Teams throttles the second, at the alarm's next try", async () => {
+  it("posts the card of a waiting step's change once when Teams throttles it, at the alarm's next try", async () => {
     const admin = await signedInApi(idp, "admin");
     const mail = await mailConnection([], ["MAIL_SEND"], {
       audience: "everyone",
@@ -411,49 +504,45 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       actions: ["MAIL_SEND"],
       binding,
     });
-    // Too long together for one card: the second goes on a card of its own.
-    const first = {
-      to: "ben@acme.test",
-      subject: `FIRST-CARD ${"Invoice line. ".repeat(640)}`,
-    };
-    const second = {
-      to: "cleo@acme.test",
-      subject: `SECOND-CARD ${"Reminder line. ".repeat(530)}`,
-    };
-    const send = (input: typeof first) =>
-      `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} });`;
+    const input = { to: "ben@acme.test", subject: "THROTTLED-CARD Invoice" };
     const person = await member(
       idp,
       saying(
-        "Both mails wait for you.",
-        `export default async (self, env) => { ${send(first)} ${send(second)} return "held"; };`
+        "Ben's mail waits for you.",
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify(input)} }); return "held";`
       ),
-      says("Neither mail was sent.")
+      says("The mail was not sent.")
     );
     const { conversation } = person.teams;
-    await failsOnce(conversation, "SECOND-CARD", 429);
+    await failsOnce(conversation, "THROTTLED-CARD", 429);
 
     await post(
-      messageFrom(person.teams, {
-        text: "Mail ben@acme.test the invoice and remind cleo@acme.test.",
-      })
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
     await retriedUntil(await conversationObject(person), async () => {
-      expect(count(await shownLast(conversation), "SECOND-CARD")).toBe(1);
+      expect(count(await shownLast(conversation), "THROTTLED-CARD")).toBe(1);
     });
     const shown = await shownLast(conversation);
     const card = await lastCard(conversation);
-    // Settled: what waits declined, and the turn goes on to its end.
+    // Settled: what waits declined, and the turn that hears so goes on to
+    // its end.
     for (const { id } of await heldFor(person, "chat_app")) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
-    await carriedOn(conversation, card, "Neither mail was sent.");
+    await carriedOn(conversation, card, "The mail was not sent.");
+    const { refused } = await reached(conversation);
 
     expect({
-      first: count(shown, "FIRST-CARD"),
-      second: count(shown, "SECOND-CARD"),
-    }).toStrictEqual({ first: 1, second: 1 });
+      card: count(shown, "THROTTLED-CARD"),
+      refused,
+      sent: await mail.did(),
+    }).toStrictEqual({
+      card: 1,
+      // Teams throttled it once: the card shown is the alarm's try.
+      refused: ["THROTTLED-CARD"],
+      sent: { calls: 0, sent: [] },
+    });
   });
 
   it("posts a part of a long answer Teams refused for a while again, then its card, and nothing twice", async () => {
@@ -481,7 +570,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       idp,
       saying(
         answer,
-        `export default async (self, env) => { await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })} }); return "held"; };`
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Invoice INV-7" })} }); return "held";`
       ),
       says("Not sent.")
     );
@@ -536,11 +625,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     await carriedOn(conversation, cardId, "Not sent.");
   });
 
-  it("posts the card of a next step that holds once the turn went on, then what it ends in", async () => {
+  it("posts the card of a next step that holds once the turn went on, then what it ends in, a failure's own line after the second", async () => {
     const { person, mail } = await mailing((send) => [
       saying("Ben's mail waits for you.", send(ben)),
       saying("Now Cleo's.", send(cleo)),
-      says("Both are sent."),
+      // The turn after the second fails: the provider refuses its key.
+      { status: 401, errorType: "authentication_error" },
     ]);
     await post(
       messageFrom(person.teams, {
@@ -554,10 +644,12 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const second = await lastCard(person.teams.conversation, first);
     const beforeSecond = await reached(person.teams.conversation);
     await post(pressOn(person.teams, await pressFor(person, second)));
+    // Each turn after a card ends as the message asked: its own line,
+    // never that something went wrong.
     const carried = await carriedOn(
       person.teams.conversation,
       second,
-      "Both are sent."
+      say("keyRefused", "en")
     );
     const said = beforeSecond.activities.map((each) => JSON.stringify(each));
     const secondCard = JSON.stringify(
@@ -590,11 +682,10 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     ]);
     const { conversation } = person.teams;
     await failsOnce(conversation, "REFUSED-WORDS");
-    await post(
-      messageFrom(person.teams, {
-        text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
-      })
-    );
+    const message = messageFrom(person.teams, {
+      text: "Mail ben@acme.test the invoice, then remind cleo@acme.test.",
+    });
+    await post(message);
     const first = await lastCard(conversation);
     await post(pressOn(person.teams, await pressFor(person, first)));
     // The next step's words are refused once; they go again, and its card
@@ -603,6 +694,18 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const beforeSecond = await reached(conversation);
     await post(pressOn(person.teams, await pressFor(person, second)));
     await carriedOn(conversation, second, "Both are sent.");
+    // The message's request is what every turn that answered it did: the
+    // last, which called nothing, takes neither change back.
+    await vi.waitFor(
+      async () => {
+        await expect(requestOf(message.id)).resolves.toStrictEqual({
+          kind: "changed",
+          outcome: "done",
+          sends: 2,
+        });
+      },
+      { timeout: 5000, interval: 50 }
+    );
     const secondCard = JSON.stringify(
       beforeSecond.sent.find(({ id }) => id === second)?.activity ?? {}
     );
@@ -621,37 +724,128 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("declines a write that waits when the person writes instead, and posts the answer to what they wrote", async () => {
+  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed", async () => {
+    const answered = `Not sent, as you asked. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
-      says("Not sent, as you asked."),
+      says(answered),
     ]);
+    const { conversation } = person.teams;
     await post(
       messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
-    const card = await lastCard(person.teams.conversation);
+    const card = await lastCard(conversation);
     // Its chat's object evicted as the step waits, as an idle one is.
     await restart(await conversationObject(person));
-    await post(messageFrom(person.teams, { text: "Don't send it after all." }));
-    const carried = await carriedOn(
-      person.teams.conversation,
-      card,
-      "Not sent, as you asked."
+    // Handed over without waiting on its answer, which comes only once the
+    // change is decided.
+    await handOver(
+      messageFrom(person.teams, { text: "Don't send it after all." })
     );
-    const steered = JSON.stringify(person.provider.requests.at(-1)?.body);
+    const object = await conversationObject(person);
+    // Queued into the run that waits: no turn of its own, nothing asked.
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(object, (instance) =>
+            conversationIn(instance).shown.queued.map(({ text }) => text)
+          )
+        ).resolves.toStrictEqual(["Don't send it after all."]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const listed = await heldFor(person, "chat_app");
+    const during = {
+      asked: person.provider.requests.length,
+      waiting: listed.length,
+    };
+    await post(
+      pressOn(person.teams, await pressFor(person, card), cancelAction)
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+        const shown = await shownLast(conversation);
+        expect(count(shown, answered)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+
     expect({
-      carried: carried !== "",
-      declinedWith: steered.includes(
-        "the person wrote instead: Don't send it after all."
-      ),
+      during,
+      asked: person.provider.requests.length,
+      heard: {
+        message: last.includes("Don't send it after all."),
+        decided: last.includes("<decided"),
+      },
+      shown: count(await shownLast(conversation), answered),
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
-      carried: true,
-      declinedWith: true,
+      during: { asked: 1, waiting: 1 },
+      asked: 2,
+      heard: { message: true, decided: true },
+      shown: 1,
+      sent: { calls: 0, sent: [] },
+      waiting: [],
+    });
+  });
+
+  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it", async () => {
+    const answered = `Not sent: the connection went. ${unique()}`;
+    const { person, mail } = await mailing((send) => [
+      saying(
+        "It waits for you.",
+        send({ to: "ben@acme.test", subject: "Invoice INV-7" })
+      ),
+      says(answered),
+    ]);
+    const admin = await signedInApi(idp, "admin");
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(conversation);
+    await admin.api.connections.disconnect(mail.id);
+    // Its person writes rather than pressing the card.
+    await handOver(messageFrom(person.teams, { text: "Did it go?" }));
+    const object = await conversationObject(person);
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+        expect(count(await shownLast(conversation), answered)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+
+    expect({
+      asked: person.provider.requests.length,
+      heard: {
+        message: last.includes("Did it go?"),
+        why: last.includes("connection.disconnected"),
+      },
+      shown: count(await shownLast(conversation), answered),
+      sent: await mail.did(),
+      waiting: await heldFor(person, "chat_app"),
+    }).toStrictEqual({
+      asked: 2,
+      heard: { message: true, why: true },
+      shown: 1,
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
@@ -773,6 +967,185 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
+  it("keeps a message queued into the run before its change was held while the change waits: nothing more is posted, nothing is asked for it, no model sorts its request, and the one answer after the decision covers it", async () => {
+    const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
+    const { person, mail, object } = await queuedBesideHeld(says(answered));
+    const sortsBefore = stephenRequestCalls.length;
+    await mail.release();
+    // The run parks on the send at the round that held it: its card comes.
+    await lastCard(person.teams.conversation);
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("parked");
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const { lines } = await reached(person.teams.conversation);
+    // The posts made as the run parked are done, with whatever follows
+    // them: nothing is due to the conversation's thread any more.
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(object, (instance) =>
+            conversationIn(instance).marks.of("posts")
+          )
+        ).resolves.toBeUndefined();
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const during = {
+      // Cards alone, the turn's and its change's: no line of words for
+      // the queued message.
+      lines: lines.filter((line) => line !== ""),
+      asked: person.provider.requests.length,
+      // Nothing is sent to any model while the change waits: the message
+      // waits in pi's queue, so no request of the person's is answered,
+      // and none is sorted, until the change is decided.
+      sorts: stephenRequestCalls.length - sortsBefore,
+      waiting: await heldFor(person, "chat_app"),
+    };
+    // Declined in the Inbox: the run that waited answers both.
+    for (const { id } of during.waiting) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    await vi.waitFor(
+      async () => {
+        const shown = await shownLast(person.teams.conversation);
+        expect(count(shown, answered)).toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    // Sorted once decided.
+    await vi.waitFor(
+      () => {
+        expect(stephenRequestCalls.length - sortsBefore).toBeGreaterThan(0);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+
+    expect({
+      during: { ...during, waiting: during.waiting.length },
+      asked: person.provider.requests.length,
+      heard: {
+        message: last.includes("Copy Cleo in too."),
+        decided: last.includes("<decided"),
+      },
+      shown: count(await shownLast(person.teams.conversation), answered),
+    }).toStrictEqual({
+      during: { lines: [], asked: 1, sorts: 0, waiting: 1 },
+      asked: 2,
+      heard: { message: true, decided: true },
+      shown: 1,
+    });
+  });
+
+  it("answers a message queued into the turn once, in that turn, when its change is decided before the round that held it ends: nothing shows the agent at work after the answer", async () => {
+    const answered = `Not sent, as you decided, and Cleo isn't copied. ${unique()}`;
+    const { person, mail, object } = await queuedBesideHeld(
+      says(answered),
+      says("A second answer.")
+    );
+    // Declined in the Inbox while the round still runs, the chat told: the
+    // task the round ends on finds it decided.
+    for (const { id } of await heldFor(person, "chat_app")) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another
+      await person.api.pendingActions.decline(id);
+    }
+    // The round ends with the search: the run answers what was queued.
+    await mail.release();
+    await vi.waitFor(
+      async () => {
+        const shown = await shownLast(person.teams.conversation);
+        expect(count(shown, answered)).toBe(1);
+        await expect(
+          runInDurableObject(object, (instance) => {
+            const { live, shown: now } = conversationIn(instance);
+            return live === undefined && !now.running;
+          })
+        ).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { activities } = await reached(person.teams.conversation);
+    const types = activities.map(({ type }) => type);
+
+    expect({
+      asked: person.provider.requests.length,
+      shown: count(await shownLast(person.teams.conversation), answered),
+      // Typing shows only before the answer, never after it.
+      after: types.slice(types.lastIndexOf("message") + 1),
+    }).toStrictEqual({
+      asked: 2,
+      shown: 1,
+      after: [],
+    });
+  });
+
+  it("says it stopped for access, once, when a permission the step that held a change ran on is revoked before it ends: no card, nothing waiting", async () => {
+    const admin = await signedInApi(idp, "admin");
+    // A send, and a search the mail server holds until the test lets it go.
+    const mail = await mailConnection(
+      [],
+      ["MAIL_SEND", { name: "mail.search", read: true }],
+      { audience: "everyone" }
+    );
+    const binding = `MAIL${unique()}`.toUpperCase();
+    const permission = await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND", "mail.search"],
+      binding,
+    });
+    const call = (action: string, input: unknown) =>
+      `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+    const person = await memberAnsweredBy(
+      idp,
+      await fakeProvider(
+        // The send held beside a search, and no words with the step.
+        codeStep(
+          `await Promise.all([${call("MAIL_SEND", ben)}, ${call("mail.search", { query: "hold-1" })}.catch(() => null)]); return "held";`
+        ),
+        says("Never asked.")
+      )
+    );
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await admin.api.permissions.revoke(permission);
+    await mail.release();
+    const line = say("accessStopped", "en");
+    await vi.waitFor(
+      async () => {
+        const { lines } = await reached(person.teams.conversation);
+        expect(lines).toContain(line);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const { lines } = await reached(person.teams.conversation);
+    const waiting = await heldFor(person, "chat_app");
+
+    expect({
+      // Its only post: no card of the change, no answer.
+      posted: lines,
+      asked: person.provider.requests.length,
+      waiting: waiting.length,
+    }).toStrictEqual({ posted: [line], asked: 1, waiting: 0 });
+  });
+
   it("posts the notice of a memory the turn saved after it waited, under what it ends in", async () => {
     const asked = "Mail ben@acme.test the invoice. I prefer sushi, by the way.";
     const { person } = await mailing((send) => [
@@ -813,3 +1186,759 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     }).toStrictEqual({ carried: true, notice: true, inOrder: true });
   });
 });
+
+/** A script's call of `action` on connection `binding`, with `input`. */
+const call = (binding: string, action: string, input: unknown): string =>
+  `tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: ${JSON.stringify(action)}, input: ${JSON.stringify(input)} })`;
+
+/** How many lines posted in `conversation` say `line`. */
+const timesSaid = async (
+  conversation: string,
+  line: string
+): Promise<number> => {
+  const { lines } = await reached(conversation);
+  return lines.filter((each) => each === line).length;
+};
+
+/** How many writes wait for `person` on a chat app's card. */
+const waitingFor = async (
+  person: Parameters<typeof heldFor>[0]
+): Promise<number> => {
+  const waiting = await heldFor(person, "chat_app");
+  return waiting.length;
+};
+
+/** How many calls reached `mail`'s server. */
+const sentCalls = async (mail: {
+  did: () => Promise<{ calls: number }>;
+}): Promise<number> => {
+  const { calls } = await mail.did();
+  return calls;
+};
+
+/**
+ * The delivery mark of the conversation `object` once its delivery is
+ * done or failing: none once nothing is left to try.
+ */
+const deliverySettled = async (object: DurableObjectStub) =>
+  await vi.waitFor(
+    async () => {
+      const mark = await runInDurableObject(
+        object,
+        (instance) => conversationIn(instance).marks.of("posts") ?? null
+      );
+      expect(mark === null || mark.failing !== undefined).toBeTruthy();
+      return mark;
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+
+describe(
+  "a Teams message while a change waits that no run is parked on",
+  setUpTime,
+  () => {
+    it("is refused with one line that points at the card, nothing asked, once its run stopped while connect couldn't decline it; a press on the card then declines it, as what its turn read was revoked, and the same message is answered after", async () => {
+      const answered = `It went out. ${unique()}`;
+      const admin = await signedInApi(idp, "admin");
+      // A read on one connection, and the send on another.
+      const found = await mailConnection(
+        [],
+        [{ name: "mail.search", read: true }],
+        {
+          audience: "everyone",
+        }
+      );
+      const mail = await mailConnection([], ["MAIL_SEND"], {
+        audience: "everyone",
+      });
+      const reads = `READ${unique()}`.toUpperCase();
+      const sends = `MAIL${unique()}`.toUpperCase();
+      const readGrant = await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId: found.id },
+        actions: ["mail.search"],
+        binding: reads,
+      });
+      await requestGranted(idp, admin, {
+        subject: { type: "agent", agentId: chatAgentId },
+        object: { type: "connection", connectionId: mail.id },
+        actions: ["MAIL_SEND"],
+        binding: sends,
+      });
+      const person = await memberAnsweredBy(
+        idp,
+        await fakeProvider(
+          // The read in one step, the send held in the next, which read
+          // nothing.
+          codeStep(
+            `return await ${call(reads, "mail.search", { query: "invoices" })};`
+          ),
+          saying(
+            "It waits for you.",
+            `await ${call(sends, "MAIL_SEND", ben)}; return "held";`
+          ),
+          says(answered)
+        )
+      );
+      const { conversation } = person.teams;
+      await post(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      const card = await lastCard(conversation);
+      // The read's permission goes, and the conversation's object restarts
+      // while connect can't be reached to decline the change: its guard
+      // stops the run that waited as it is set up again, and the change,
+      // undeclined, still waits, with no run parked on it.
+      await admin.api.permissions.revoke(readGrant);
+      const { CONNECT: connect } = env;
+      Reflect.set(env, "CONNECT", declineUnreachable(connect));
+      const line = say("changeWaiting", "en");
+      let refused: unknown;
+      let press: Awaited<ReturnType<typeof pressFor>> | undefined;
+      try {
+        await restart(await conversationObject(person));
+        const stub = await conversationObject(person);
+        await vi.waitFor(
+          async () => {
+            await expect(
+              runInDurableObject(
+                stub,
+                async (instance) => await conversationIn(instance).activeTurn()
+              )
+            ).resolves.toBeUndefined();
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        const asked = person.provider.requests.length;
+        await handOver(messageFrom(person.teams, { text: "Did it go?" }));
+        await vi.waitFor(
+          async () => {
+            await expect(timesSaid(conversation, line)).resolves.toBe(1);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        refused = {
+          lines: await timesSaid(conversation, line),
+          asked: person.provider.requests.length - asked,
+          waiting: await waitingFor(person),
+          parked: await runInDurableObject(
+            stub,
+            async (instance) => await conversationIn(instance).settled()
+          ),
+          // Its card is out: nothing of it is checked again, so nothing
+          // holds back what is posted next.
+          delivery: await deliverySettled(stub),
+        };
+        press = await pressFor(person, card);
+      } finally {
+        Reflect.set(env, "CONNECT", connect);
+      }
+      expect(refused).toStrictEqual({
+        lines: 1,
+        asked: 0,
+        waiting: 1,
+        parked: "parked",
+        delivery: null,
+      });
+      const object = await conversationObject(person);
+      await post(pressOn(person.teams, press));
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              (instance) => conversationIn(instance).write.get() ?? null
+            )
+          ).resolves.toBeNull();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const pressed = {
+        sent: await sentCalls(mail),
+        waiting: await waitingFor(person),
+      };
+      await post(messageFrom(person.teams, { text: "Did it go?" }));
+      await retriedUntil(object, async () => {
+        expect(count(await shownLast(conversation), answered)).toBe(1);
+      });
+
+      expect({
+        pressed,
+        lines: await timesSaid(conversation, line),
+      }).toStrictEqual({ pressed: { sent: 0, waiting: 0 }, lines: 1 });
+    });
+  }
+);
+
+/**
+ * A member in Teams whose turn reads mail through one shared connection
+ * and holds a send to Ben, whose subject is `subject`, through another;
+ * Teams throttles the card of that send until `letGo`. Returned once it
+ * refused that card, the send waiting.
+ */
+const readThenHeld = async (subject: string) => {
+  const admin = await signedInApi(idp, "admin");
+  const found = await mailConnection(
+    [],
+    [{ name: "mail.search", read: true }],
+    {
+      audience: "everyone",
+    }
+  );
+  const mail = await mailConnection([], ["MAIL_SEND"], {
+    audience: "everyone",
+  });
+  const reads = `READ${unique()}`.toUpperCase();
+  const sends = `MAIL${unique()}`.toUpperCase();
+  const readGrant = await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: found.id },
+    actions: ["mail.search"],
+    binding: reads,
+  });
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND"],
+    binding: sends,
+  });
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        `await ${call(reads, "mail.search", { query: "invoices" })}; await ${call(sends, "MAIL_SEND", { to: "ben@acme.test", subject })}; return "held";`
+      ),
+      says("The mail was not sent.")
+    )
+  );
+  const { conversation } = person.teams;
+  const { letGo } = await throttles(conversation, subject);
+  // Settled at the test's end: its delivery goes on until Teams takes the card.
+  const { settled } = await handOver(
+    messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+  );
+  await refusedIn(conversation, subject);
+  return { admin, person, mail, readGrant, letGo, settled };
+};
+
+/** Whether anything posted in `conversation` shows `text`. */
+const postedWith = async (
+  conversation: string,
+  text: string
+): Promise<boolean> => {
+  const { sent } = await reached(conversation);
+  return sent.some(({ activity }) => JSON.stringify(activity).includes(text));
+};
+
+/**
+ * `readThenHeld`, its card let through by Teams once connect can't say
+ * whose the connection its turn read is, so the change can't be checked:
+ * tried again until delivery gave up. `restore` gives connect back, as
+ * the test's end does.
+ */
+const uncheckedTillGivenUp = async () => {
+  const subject = `Invoice ${unique()}`;
+  const { person, mail, letGo } = await readThenHeld(subject);
+  const object = await conversationObject(person);
+  const { CONNECT: connect } = env;
+  Reflect.set(
+    env,
+    "CONNECT",
+    new Proxy(connect, {
+      get: (target, name): unknown => {
+        if (name === "connectionOwners") {
+          return async (): Promise<never> => {
+            await Promise.resolve();
+            throw new Error("Connect is out of reach");
+          };
+        }
+        const value: unknown = Reflect.get(target, name);
+        return typeof value === "function"
+          ? (...args: unknown[]): unknown => Reflect.apply(value, target, args)
+          : value;
+      },
+    })
+  );
+  const restore = () => {
+    Reflect.set(env, "CONNECT", connect);
+  };
+  onTestFinished(restore);
+  await letGo();
+  await retriedUntil(object, async () => {
+    const mark = await runInDurableObject(
+      object,
+      (instance) => conversationIn(instance).marks.of("posts") ?? null
+    );
+    expect(mark).toBeNull();
+  });
+  return { person, mail, object, subject, restore };
+};
+
+describe(
+  "a Teams card of a change whose turn read what may change before it is posted",
+  setUpTime,
+  () => {
+    it("is never posted with what it would send once a permission its turn read with was revoked while Teams refused it: the change is declined, nothing is sent, and the next message is answered", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { admin, person, mail, readGrant, letGo } =
+        await readThenHeld(subject);
+      const { conversation } = person.teams;
+      await admin.api.permissions.revoke(readGrant);
+      await letGo();
+
+      // Tried again until the card is out, or the change is gone.
+      await retriedUntil(await conversationObject(person), async () => {
+        const shown = await postedWith(conversation, subject);
+        const waiting = await waitingFor(person);
+        expect(shown || waiting === 0).toBeTruthy();
+      });
+      expect({
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ shown: false, waiting: 0, sent: 0 });
+      // The next message is a turn of its own, answered.
+      await post(messageFrom(person.teams, { text: "Did Ben get it?" }));
+
+      expect({
+        answered: await postedWith(conversation, "The mail was not sent."),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ answered: true, sent: 0 });
+    });
+
+    it("is not posted while what its turn read can't be checked, and posted with what it would send on a later try once it can: Cancel declines it, nothing is sent", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail, letGo, settled } = await readThenHeld(subject);
+      const { conversation } = person.teams;
+      const object = await conversationObject(person);
+      // Connect can't say whose the connection the turn read is.
+      const { CONNECT: connect } = env;
+      const out = { asked: 0 };
+      Reflect.set(
+        env,
+        "CONNECT",
+        new Proxy(connect, {
+          get: (target, name): unknown => {
+            if (name === "connectionOwners") {
+              return async (): Promise<never> => {
+                await Promise.resolve();
+                out.asked += 1;
+                throw new Error("Connect is out of reach");
+              };
+            }
+            const value: unknown = Reflect.get(target, name);
+            return typeof value === "function"
+              ? (...args: unknown[]): unknown =>
+                  Reflect.apply(value, target, args)
+              : value;
+          },
+        })
+      );
+      let away: { shown: boolean; waiting: number };
+      try {
+        await letGo();
+        // Tried again until the check was asked, or the card is out.
+        await retriedUntil(object, async () => {
+          const shown = await postedWith(conversation, subject);
+          expect(shown || out.asked > 0).toBeTruthy();
+        });
+        away = {
+          shown: await postedWith(conversation, subject),
+          waiting: await waitingFor(person),
+        };
+      } finally {
+        Reflect.set(env, "CONNECT", connect);
+      }
+      await retriedUntil(object, async () => {
+        await expect(postedWith(conversation, subject)).resolves.toBeTruthy();
+      });
+      const card = await lastCard(conversation);
+      const shown = await shownLast(conversation);
+      const cardShown = shown.find((each) => each.includes(subject));
+      await post(
+        pressOn(person.teams, await pressFor(person, card), cancelAction)
+      );
+      await carriedOn(conversation, card, "The mail was not sent.");
+      await settled();
+
+      expect({
+        away,
+        card: cardShown?.includes(confirmAction),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        away: { shown: false, waiting: 1 },
+        card: true,
+        waiting: 0,
+        sent: 0,
+      });
+    });
+
+    it("is declined once it can't be checked for as long as delivery tries: its turn ends, and the thread says once that something went wrong", async () => {
+      const { person, mail, object, subject } = await uncheckedTillGivenUp();
+      const { conversation } = person.teams;
+      const line = say("failed", "en");
+      await vi.waitFor(
+        async () => {
+          await expect(timesSaid(conversation, line)).resolves.toBe(1);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const delivery = await deliverySettled(object);
+
+      expect({
+        delivery,
+        said: await timesSaid(conversation, line),
+        shown: await postedWith(conversation, subject),
+        turn: await runInDurableObject(
+          object,
+          async (instance) => await conversationIn(instance).settled()
+        ),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        delivery: null,
+        said: 1,
+        shown: false,
+        turn: "settled",
+        waiting: 0,
+        sent: 0,
+      });
+    });
+
+    it("answers the next message once its change was given up on, and its delivery tries nothing again", async () => {
+      const { person, object, restore } = await uncheckedTillGivenUp();
+      const { conversation } = person.teams;
+      restore();
+      await post(messageFrom(person.teams, { text: "Did Ben get it?" }));
+
+      expect({
+        answered: await postedWith(conversation, "The mail was not sent."),
+        delivery: await deliverySettled(object),
+      }).toStrictEqual({ answered: true, delivery: null });
+    });
+  }
+);
+
+/**
+ * A member in Teams whose agent may send mail, and search it, through one
+ * shared connection, whose first turn holds a send to Ben with `subject`,
+ * then says `after`; whose second searches the mail with a search the
+ * server holds until the test lets it go, then says `found`.
+ */
+const sendThenSearch = async (
+  subject: string,
+  after: string,
+  found: string
+) => {
+  const admin = await signedInApi(idp, "admin");
+  const mail = await mailConnection(
+    [],
+    ["MAIL_SEND", { name: "mail.search", read: true }],
+    { audience: "everyone" }
+  );
+  const binding = `MAIL${unique()}`.toUpperCase();
+  await requestGranted(idp, admin, {
+    subject: { type: "agent", agentId: chatAgentId },
+    object: { type: "connection", connectionId: mail.id },
+    actions: ["MAIL_SEND", "mail.search"],
+    binding,
+  });
+  const person = await memberAnsweredBy(
+    idp,
+    await fakeProvider(
+      saying(
+        "It waits for you.",
+        `await ${call(binding, "MAIL_SEND", { to: "ben@acme.test", subject })}; return "held";`
+      ),
+      says(after),
+      codeStep(
+        `return await ${call(binding, "mail.search", { query: "hold-1" })};`
+      ),
+      says(found)
+    )
+  );
+  return { person, mail };
+};
+
+/**
+ * Connect as everything core reaches it by: each call of its `method`
+ * kept until `release` (`asked` counts them as they reach it), as one
+ * slow to answer is; every other call as it is. Connect again as it was
+ * at the test's end.
+ */
+const connectHolding = (method: string) => {
+  const read = { asked: 0, open: false };
+  const { CONNECT: connect } = env;
+  Reflect.set(
+    env,
+    "CONNECT",
+    new Proxy(connect, {
+      get: (target, name): unknown => {
+        const value: unknown = Reflect.get(target, name);
+        if (typeof value !== "function") {
+          return value;
+        }
+        return async (...args: unknown[]): Promise<unknown> => {
+          if (name === method) {
+            read.asked += 1;
+            while (!read.open) {
+              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+              await scheduler.wait(10);
+            }
+          }
+          return await Reflect.apply(value, target, args);
+        };
+      },
+    })
+  );
+  const release = () => {
+    read.open = true;
+    Reflect.set(env, "CONNECT", connect);
+  };
+  onTestFinished(release);
+  return { read, release };
+};
+
+describe(
+  "a Teams card of a change its step waits on that Teams never takes",
+  setUpTime,
+  () => {
+    it("stops the turn when Teams refuses the card of the change its step waits on for what it says: the change is declined, nothing is sent, and the thread says once that something went wrong", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+      ]);
+      const { conversation } = person.teams;
+      // Refused for what it says (400): the same card would be refused again.
+      await failsOnce(conversation, subject, 400);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await refusedIn(conversation, subject);
+      const object = await conversationObject(person);
+      const line = say("failed", "en");
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+          await expect(timesSaid(conversation, line)).resolves.toBeGreaterThan(
+            0
+          );
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      const delivery = await deliverySettled(object);
+
+      expect({
+        delivery,
+        said: await timesSaid(conversation, line),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        delivery: null,
+        said: 1,
+        shown: false,
+        waiting: 0,
+        sent: 0,
+      });
+    });
+
+    it("never stops a later turn when Teams refuses the card of a change decided while it was on its way", async () => {
+      const subject = `Invoice ${unique()}`;
+      const found = `Found it, ${unique()}.`;
+      const { person, mail } = await sendThenSearch(
+        subject,
+        "The mail was not sent.",
+        found
+      );
+      const { conversation } = person.teams;
+      // Teams holds the card back, then refuses it for what it says.
+      await failsOnce(conversation, subject, 400);
+      const teams = await holdsBack(conversation, subject);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await vi.waitFor(
+        async () => {
+          const { held: back } = await reached(conversation);
+          expect(back).toStrictEqual([subject]);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // Declined in the Inbox while its card is on its way: its turn ends.
+      const [write] = await heldFor(person, "chat_app");
+      await person.api.pendingActions.decline(write?.id ?? "");
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      // A turn of its own, held at the mail server as Teams refuses the card.
+      await handOver(messageFrom(person.teams, { text: "Find the invoice." }));
+      await vi.waitFor(
+        async () => {
+          await expect(mail.holding()).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      await teams.letGo();
+      await refusedIn(conversation, subject);
+      await mail.release();
+      await vi.waitFor(
+        async () => {
+          await expect(postedWith(conversation, found)).resolves.toBeTruthy();
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        decided: await postedWith(conversation, "The mail was not sent."),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+        failed: await timesSaid(conversation, say("failed", "en")),
+      }).toStrictEqual({
+        decided: true,
+        shown: false,
+        waiting: 0,
+        sent: 0,
+        failed: 0,
+      });
+    });
+
+    it("stops the turn whose change's card Teams refuses, though the change was held while delivery read what waited", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("Nothing to send yet.", "return 1;"),
+        says("Ask me to send it."),
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+      ]);
+      const { conversation } = person.teams;
+      // Delivery reads what waits for the person only once the test lets it.
+      const { read, release } = connectHolding("listPendingActions");
+      await handOver(messageFrom(person.teams, { text: "Anything to send?" }));
+      await vi.waitFor(
+        () => {
+          expect(read.asked).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Meanwhile the next turn holds a change and waits on its person.
+      await failsOnce(conversation, subject, 400);
+      await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      const object = await conversationObject(person);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("parked");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      release();
+      await refusedIn(conversation, subject);
+      await vi.waitFor(
+        async () => {
+          await expect(
+            runInDurableObject(
+              object,
+              async (instance) => await conversationIn(instance).settled()
+            )
+          ).resolves.toBe("settled");
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      await deliverySettled(object);
+
+      expect({
+        said: await timesSaid(conversation, say("failed", "en")),
+        shown: await postedWith(conversation, subject),
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ said: 1, shown: false, waiting: 0, sent: 0 });
+    });
+  }
+);
+
+describe(
+  "a Teams card of a change whose conversation restarted before it was posted",
+  setUpTime,
+  () => {
+    it("is posted by delivery's next try though the conversation, set up again, was still asking connect after the change as it tried: Cancel declines it, nothing is sent", async () => {
+      const subject = `Invoice ${unique()}`;
+      const { person, mail } = await mailing((send) => [
+        saying("It waits for you.", send({ to: "ben@acme.test", subject })),
+        says("The mail was not sent."),
+      ]);
+      const { conversation } = person.teams;
+      const { letGo } = await throttles(conversation, subject);
+      const { settled } = await handOver(
+        messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+      );
+      await refusedIn(conversation, subject);
+      // Set up again after a restart, its step asks connect after the
+      // change, which answers only once the test lets it.
+      const { read, release } = connectHolding("heldCall");
+      await restart(await conversationObject(person));
+      // A stub of its own: one to an object that restarted stays broken.
+      const object = await conversationObject(person);
+      await letGo();
+      // Set up again as it is next asked anything: its step asks connect.
+      await runInDurableObject(
+        object,
+        async (instance) => await conversationIn(instance).settled()
+      );
+      await vi.waitFor(
+        () => {
+          expect(read.asked).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // Delivery's next try, as its alarm comes, while connect still holds
+      // the read.
+      vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(Date.now() + 61_000);
+        await runDurableObjectAlarm(object);
+      } finally {
+        vi.useRealTimers();
+      }
+      const { asked } = read;
+      release();
+      await retriedUntil(object, async () => {
+        await expect(postedWith(conversation, subject)).resolves.toBeTruthy();
+      });
+      const card = await lastCard(conversation);
+      await post(
+        pressOn(person.teams, await pressFor(person, card), cancelAction)
+      );
+      await carriedOn(conversation, card, "The mail was not sent.");
+      await settled();
+
+      expect({
+        asked: asked > 0,
+        waiting: await waitingFor(person),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({ asked: true, waiting: 0, sent: 0 });
+    });
+  }
+);

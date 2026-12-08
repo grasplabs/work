@@ -7,6 +7,7 @@ import { CoreConnection } from "./core-connection.ts";
 import { NotFound } from "./frame/page-states.tsx";
 import { UiWords } from "./frame/ui-words.tsx";
 import { keepNoFailedPreload, navigation, readAheadFor } from "./navigation.ts";
+import { loadAnewOnNavigation } from "./newer-build.ts";
 import { RouteError } from "./route-error.tsx";
 import { routeTree } from "./routeTree.gen.ts";
 
@@ -44,7 +45,7 @@ const router = createRouter({
       readAheadFor(router, identity);
     },
   },
-  ...navigation,
+  ...navigation(),
   // The page's card scrolls on its own (frame/app-frame.tsx), so a new
   // page starts at the top of it, not only of the window.
   scrollToTopSelectors: ['[data-slot="app-shell-page"]'],
@@ -57,6 +58,11 @@ const router = createRouter({
  * its URL: what main.tsx reports an uncaught error with.
  */
 keepNoFailedPreload(router);
+// Once another build of Grasp is live, the next page the person goes to
+// is loaded anew from it, once (newer-build.ts): the first check of
+// leaving, so the browser asks where a page holds what would be lost, and
+// it is checked as the navigation starts, before anything else runs.
+loadAnewOnNavigation(router.history);
 
 export const routePattern = (): string | undefined =>
   router.state.matches.at(-1)?.fullPath;

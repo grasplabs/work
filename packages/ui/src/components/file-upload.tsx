@@ -39,6 +39,7 @@ import {
   fadeIn,
   focusRing,
   focusRingText,
+  tapTarget,
   visuallyHidden,
 } from "../lib/styles";
 import {
@@ -47,7 +48,6 @@ import {
   font,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "../lib/tokens.stylex";
@@ -56,7 +56,14 @@ import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars } from "../lib/vars.stylex";
 import { Button } from "./button";
 import { useFieldControl } from "./field";
-import { useHandover } from "./file-upload-handover";
+import {
+  fieldWiringOf,
+  namesOf,
+  nativeInputOf,
+  outOfUse,
+  useFormReset,
+  useHandover,
+} from "./file-upload-handover";
 import { Progress } from "./progress";
 import { Spinner } from "./spinner";
 
@@ -163,29 +170,70 @@ const typesOf = (accept: FileUploadProps["accept"]): readonly string[] =>
     .filter((type) => type !== "");
 
 const FORCED = media.forcedColors;
+const HOVER = media.hover;
+// What answers a press itself inside the dropzone: a press there never opens the picker too.
+const OWN_PRESS =
+  "button, a, input, label, select, textarea, [role=button], [role=link], [contenteditable]";
+
+/**
+ * A press on the dropzone opens the picker, when it may (its script running, and the zone in use):
+ * not a press on something of the zone's own, or one a part inside already took. Whether it is in
+ * use is File Input's own word on the zone (`data-disabled`): its `disabled`, or a disabled fieldset
+ * round it, which File Input watches. Its drag and drop, its look and this press all read it.
+ */
+const openFromZone = (
+  event: MouseEvent<HTMLElement>,
+  mounted: boolean,
+  files: { open: () => unknown }
+) => {
+  if (
+    mounted &&
+    !Object.hasOwn(event.currentTarget.dataset, "disabled") &&
+    !event.defaultPrevented &&
+    event.target instanceof Element &&
+    event.target.closest(OWN_PRESS) === null
+  ) {
+    files.open();
+  }
+};
 
 const styles = stylex.create({
+  // The room a page gives the upload (a height, a share of a flex line, a minHeight) is the whole
+  // upload's; nothing of it is handed down. Its parts stand in a column, each at its own height: the
+  // dropzone takes the room left over, never less than its own content, and the button, the list
+  // and the refusals stay their own height, so the button form packs at the top by itself.
   root: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
-    display: "grid",
+    display: "flex",
+    flexDirection: "column",
     rowGap: space[3],
     minWidth: 0,
     fontFamily: font.sans,
   },
-  // UI SDK's own root holds the dropzone and the list: the same room between them.
+  // UI SDK's own root holds the dropzone (or the button) and the list: the same room between them.
   inner: {
-    display: "grid",
+    display: "flex",
+    flexDirection: "column",
     rowGap: space[2],
     minWidth: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: "auto",
   },
+  // With a dropzone it takes the upload's room left over, for its dropzone to take.
+  innerFills: { flexGrow: 1 },
   // The dropzone: a soft tint with the system's edge. Files over it deepen the tint; a file it will
   // not take turns the edge red.
   zone: {
     position: "relative",
     display: "grid",
     justifyItems: "center",
-    // Made taller by its caller (a minHeight on the upload), it keeps its icon and line together in its middle.
+    // The room left over is its own, never less than its content: made taller, it keeps its icon
+    // and line together in its middle.
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: "auto",
     alignContent: "center",
     rowGap: space[2],
     boxSizing: "border-box",
@@ -194,27 +242,31 @@ const styles = stylex.create({
     paddingInline: space[4],
     borderRadius: radius.xl,
     cornerShape: radius.shape,
-    // The whole zone opens the picker: under a pointer it answers as anything pressable does.
+    // The whole zone opens the picker: under a pointer it answers as anything pressable does, its
+    // edge a step deeper. Its fill stays main's: a deeper fill of the kit's tokens would lower its
+    // words' contrast under 4.5:1 (subtle words in pine). Files over it deepen its fill and edge as
+    // before, and one it will not take turns the edge red. The hover is left out while files are
+    // over it, so it never covers them. Out of use (its own `disabled`, its Field's, or a disabled
+    // fieldset round it, both File Input's `data-disabled`) it answers nothing. In forced colours,
+    // where fills and shadows go, its edge is an outline: the system's text colour, and its highlight,
+    // stronger, while files are over it.
     cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
-    // Always solid: the hover and drag tints are see-through, so they lie over the muted ground
-    // instead of taking its place, and nothing drawn behind the page ever shows through the zone.
+    // Its ground stays solid in every state: the drag's tint is laid over it, so nothing behind the
+    // zone shows through. Its edge is drawn inside it in every state, so it never grows past the
+    // zone's box or is cut off by a parent that clips.
     backgroundColor: colors.muted,
     backgroundImage: {
       default: "none",
-      [media.hover]: {
-        default: "none",
-        ":hover:not([data-disabled])": `linear-gradient(${colors.accent}, ${colors.accent})`,
-      },
       ":is([data-dragging])": `linear-gradient(${colors.accentActive}, ${colors.accentActive})`,
     },
     boxShadow: {
-      default: size.borderStrong,
-      [media.hover]: {
-        default: size.borderStrong,
-        ":hover:not([data-disabled])": `inset 0 0 0 1px ${colors.inputBorderHover}`,
+      default: `inset 0 0 0 ${size.hairline} ${colors.borderStrongColor}`,
+      ":hover:not([data-disabled], [data-dragging], [data-drag-reject])": {
+        default: null,
+        [HOVER]: `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}`,
       },
-      ":is([data-dragging])": `inset 0 0 0 1px ${colors.inputBorderHover}`,
-      ":is([data-drag-reject])": shadow.smDestructive,
+      ":is([data-dragging]):not([data-drag-reject])": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}`,
+      ":is([data-drag-reject])": `inset 0 0 0 ${size.hairline} ${colors.destructiveBorder}`,
     },
     outline: {
       default: "none",
@@ -227,7 +279,7 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
-    transitionProperty: "background-color, background-image, box-shadow",
+    transitionProperty: "box-shadow",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
@@ -235,18 +287,10 @@ const styles = stylex.create({
   buttonBox: {
     position: "relative",
     display: "inline-flex",
-    justifySelf: "start",
-  },
-  // Without script: the browser's own file input, unseen over the whole dropzone (or the button),
-  // takes a click or a drop.
-  native: {
-    position: "absolute",
-    zIndex: 1,
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0,
-    cursor: "pointer",
+    // Its own width at the start of the line, its own height.
+    alignSelf: "flex-start",
+    flexGrow: 0,
+    flexShrink: 0,
   },
   zoneIcon: {
     display: "inline-flex",
@@ -262,11 +306,17 @@ const styles = stylex.create({
   // In the dropzone the picker opens from words in its line, underlined as a link in a sentence,
   // not from a button: the dropzone is already the place to act.
   choose: {
+    // Holds its finger's room (tapTarget).
+    position: "relative",
     padding: 0,
     margin: 0,
     borderWidth: 0,
     backgroundColor: "transparent",
-    color: "inherit",
+    // Out of use in forced colours: the system's grey, as a disabled button is drawn there.
+    color: {
+      default: "inherit",
+      ":disabled": { default: null, [FORCED]: "GrayText" },
+    },
     fontFamily: "inherit",
     fontSize: "inherit",
     fontWeight: "inherit",
@@ -278,16 +328,20 @@ const styles = stylex.create({
     textUnderlineOffset: size.linkUnderlineOffset,
     textDecorationColor: {
       default: colors.linkUnderline,
-      [media.hover]: {
-        default: colors.linkUnderline,
-        ":hover": "currentColor",
+      ":hover:not(:disabled)": {
+        default: null,
+        [HOVER]: "currentColor",
+        [FORCED]: "LinkText",
       },
-      [media.forcedColors]: "LinkText",
+      ":disabled": { default: null, [FORCED]: "GrayText" },
+      [FORCED]: "LinkText",
     },
     transitionProperty: "text-decoration-color",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
-    cursor: "pointer",
+    // Out of use: dimmed as a disabled Button is, with no light under a pointer.
+    cursor: { default: "pointer", ":disabled": "not-allowed" },
+    opacity: { default: null, ":disabled": size.opacityDisabled },
   },
   description: {
     margin: 0,
@@ -299,6 +353,8 @@ const styles = stylex.create({
   // files it takes no row, so no gap stands between the dropzone and the field's description.
   list: {
     display: { default: "grid", ":empty": "none" },
+    flexGrow: 0,
+    flexShrink: 0,
     rowGap: space[1],
     margin: 0,
     padding: 0,
@@ -362,6 +418,8 @@ const styles = stylex.create({
   },
   errors: {
     display: "grid",
+    flexGrow: 0,
+    flexShrink: 0,
     rowGap: space[1],
     margin: 0,
     padding: 0,
@@ -369,8 +427,13 @@ const styles = stylex.create({
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
     color: colors.destructive,
+    // A file's name too long for its line still breaks, as FieldError's words do.
+    overflowWrap: "anywhere",
   },
 });
+
+// UI SDK's root in each form: with a dropzone it takes the room left over, for the dropzone.
+const innerOf = { dropzone: styles.innerFills, button: null };
 
 // One upload, start to end: `sent` once it resolves, `failed` once it rejects.
 const runUpload = async (job: {
@@ -437,79 +500,52 @@ const RowAction = ({ action }: { action: FileUploadAction }) => {
   );
 };
 
-/** The browser's own file input, unseen over the dropzone or the button, until the script runs. */
-interface NativeProps {
-  native: { current: HTMLInputElement | null };
-  name: string | undefined;
-  accept: FileUploadProps["accept"];
-  multiple: boolean;
-  required: boolean | undefined;
-  disabled: boolean | undefined;
-  label: string;
-}
-
-const Native = ({
-  native,
-  name,
-  accept,
-  multiple,
-  required,
-  disabled,
-  label,
-}: NativeProps) => (
-  <input
-    ref={native}
-    data-slot="file-upload-input"
-    type="file"
-    name={name}
-    accept={typeof accept === "string" ? accept : accept?.join(",")}
-    multiple={multiple}
-    required={required}
-    disabled={disabled}
-    aria-label={label}
-    {...stylex.props(styles.native)}
-  />
-);
-
-/** What opens the picker, a button beside the list or underlined words in the dropzone's line: unseen to the keys and a screen reader until the script runs. */
+/**
+ * What opens the picker, a button beside the list or underlined words in the dropzone's line. Until
+ * the script runs it is only its look, unseen to the keys and a screen reader, out of use with its
+ * upload, and takes none of the Field's wiring: the browser's own input has it then.
+ */
 const Trigger = ({
   mounted,
   icon,
   describedBy,
   label,
+  disabled,
 }: {
   mounted: boolean;
   icon: boolean;
   describedBy: string | undefined;
   label: string;
-}) => (
-  <FileInputTrigger
-    render={
-      icon ? (
-        <Button
-          variant="outline"
-          size="sm"
-          aria-describedby={describedBy}
-          aria-hidden={mounted ? undefined : true}
-          tabIndex={mounted ? undefined : -1}
-        >
-          <Icon icon={UploadIcon} />
-          {label}
-        </Button>
-      ) : (
-        <button
-          type="button"
-          aria-describedby={describedBy}
-          aria-hidden={mounted ? undefined : true}
-          tabIndex={mounted ? undefined : -1}
-          {...stylex.props(styles.choose, focusRingText)}
-        >
-          {label}
-        </button>
-      )
-    }
-  />
-);
+  disabled: boolean | undefined;
+}) => {
+  const asleep = {
+    "aria-hidden": mounted ? undefined : true,
+    tabIndex: mounted ? undefined : -1,
+    disabled: mounted ? undefined : disabled,
+  };
+  const look = icon ? (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-describedby={describedBy}
+      {...asleep}
+    >
+      <Icon icon={UploadIcon} />
+      {label}
+    </Button>
+  ) : (
+    <button
+      type="button"
+      aria-describedby={describedBy}
+      {...asleep}
+      {...stylex.props(styles.choose, focusRingText)}
+    >
+      <span aria-hidden="true" {...stylex.props(tapTarget)} />
+      {label}
+    </button>
+  );
+  return mounted ? <FileInputTrigger render={look} /> : look;
+};
 
 /** One file's row: its mark, its name and where its sending is, its actions, and its progress. */
 const Row = ({
@@ -594,6 +630,34 @@ const Row = ({
       ) : null}
     </>
   );
+};
+
+/** What the upload takes, in words: the page's own, or its kinds and size, or nothing. */
+const limitsOf = ({
+  description,
+  accept,
+  maxFileSize,
+  words,
+  locale,
+}: {
+  description: string | undefined;
+  accept: FileUploadProps["accept"];
+  maxFileSize: number | undefined;
+  words: Words;
+  locale: string | undefined;
+}) => {
+  const types = typesOf(accept);
+  if (description !== undefined) {
+    return description;
+  }
+  return types.length > 0 || maxFileSize !== undefined
+    ? words.limits(
+        types,
+        maxFileSize === undefined
+          ? undefined
+          : formatFileSize(maxFileSize, locale)
+      )
+    : undefined;
 };
 
 /** The files sent, failed or on their way, and how to send one, stopping what a removed one runs. */
@@ -708,23 +772,25 @@ export const FileUpload = ({
   const { sending, send, drop } = useSending(onUpload, words, setSaid);
   // oxlint-disable-next-line react/hook-use-state -- a controller made once, never replaced
   const [files] = useState(createFileInputController);
+  const root = useRef<HTMLDivElement>(null);
   const native = useRef<HTMLInputElement>(null);
   // Until the page runs its script, the browser's own file input does the work.
-  const mounted = useHandover(native, () => {
+  const mounted = useHandover(native, files, () => {
     files.focus();
   });
+  // Its form put back: its refusals go, and what was said of them, though no file was taken to put
+  // back; the same refusal again is said again.
+  useFormReset(root, () => {
+    setErrors([]);
+    setSaid("");
+  });
   const descriptionId = useId();
-  // The name it is sent under: its own, or its Field's.
+  // The name it is sent under, its own or its Field's; and, until the script runs, the Field's
+  // wiring for the browser's own input.
   const field = useFieldControl();
   const sentAs = name ?? field?.name;
-
-  useEffect(() => {
-    // Files chosen before the script ran move over to the live field.
-    const early = native.current?.files;
-    if (early && early.length > 0) {
-      files.addFiles(early);
-    }
-  }, [files]);
+  const off = outOfUse(disabled, field);
+  const names = namesOf({ sentAs, savesItsOwn: Boolean(onUpload), mounted });
 
   const change = (next: File[], details: FileInputValueChangeDetails) => {
     drop(details.removed);
@@ -746,35 +812,32 @@ export const FileUpload = ({
     setSaid(lines.join(" "));
   };
 
-  const types = typesOf(accept);
-  const limits =
-    description ??
-    (types.length > 0 || maxFileSize !== undefined
-      ? words.limits(
-          types,
-          maxFileSize === undefined
-            ? undefined
-            : formatFileSize(maxFileSize, locale)
-        )
-      : undefined);
+  const limits = limitsOf({ description, accept, maxFileSize, words, locale });
   const hasLimits = limits !== undefined && limits !== "";
+  // Its limits describe Choose files, and the browser's own input before it.
+  const limitsId = hasLimits ? descriptionId : undefined;
   const fallback = mounted ? null : (
-    <Native
-      native={native}
-      name={onUpload ? undefined : sentAs}
-      accept={accept}
-      multiple={multiple}
-      required={required}
-      disabled={disabled}
-      label={words.select}
+    <input
+      ref={native}
+      {...nativeInputOf({
+        slot: "file-upload-input",
+        wiring: fieldWiringOf({ field, describedBy: limitsId }),
+        "aria-label": words.select,
+        name: names.native,
+        accept,
+        multiple,
+        required,
+        disabled: off,
+      })}
     />
   );
   const trigger = (icon: boolean) => (
     <Trigger
       mounted={mounted}
       icon={icon}
-      describedBy={hasLimits ? descriptionId : undefined}
+      describedBy={limitsId}
       label={words.select}
+      disabled={off}
     />
   );
 
@@ -805,17 +868,20 @@ export const FileUpload = ({
   );
 
   return (
-    <div data-slot="file-upload" {...stylex.props(styles.root, style)}>
+    <div
+      ref={root}
+      data-slot="file-upload"
+      {...stylex.props(styles.root, style)}
+    >
       <FileInput
         multiple={multiple}
         accept={accept}
         maxSize={maxFileSize}
         maxFiles={maxFiles}
-        // With `onUpload` the files are sent by it, not with the form; and until the script runs,
-        // the browser's own input carries the name.
-        name={onUpload || !mounted ? undefined : sentAs}
-        required={required}
-        disabled={disabled}
+        // Until the script runs, the browser's own input alone carries `required`.
+        name={names.live}
+        required={mounted && required}
+        disabled={off}
         value={value}
         controller={files}
         onValueChange={change}
@@ -832,7 +898,7 @@ export const FileUpload = ({
             ? words.removed(removed.map((file) => file.name))
             : null;
         }}
-        {...stylex.props(styles.inner)}
+        {...stylex.props(styles.inner, innerOf[variant])}
       >
         {variant === "button" ? (
           <span {...stylex.props(styles.buttonBox)}>
@@ -848,16 +914,10 @@ export const FileUpload = ({
           <FileInputDropzone
             className={className(styles.zone)}
             // A press anywhere on the zone opens the picker, as its words do; a press on
-            // something of its own (Choose files, a link) does only that.
+            // something of its own (Choose files, a link, a field) does only that, and so does one
+            // a part inside already took.
             onClick={(event: MouseEvent<HTMLElement>) => {
-              if (
-                disabled !== true &&
-                mounted &&
-                event.target instanceof Element &&
-                event.target.closest("button, a, input, label") === null
-              ) {
-                files.open();
-              }
+              openFromZone(event, mounted, files);
             }}
           >
             {fallback}

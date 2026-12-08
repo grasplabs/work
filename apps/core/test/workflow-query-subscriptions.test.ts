@@ -26,6 +26,7 @@ import type { TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
 import { approvalDeclared } from "./json-workflow-apps.ts";
 import { makeLive } from "./live-version.ts";
+import { enteredFrame, frameWatch } from "./page-frames.ts";
 import { appWith, queryReference, seal } from "./sealed-apps.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
@@ -220,21 +221,20 @@ const followingRuns = async (
     rolesOf(builder.acting)
   );
   await grantPermission(env, admin.acting, asked.id, { version: 1 });
-  const { lease } = await builder.api.pages.open(fixture.app);
+  const frame = await enteredFrame(await builder.api.pages.open(fixture.app));
   const release = await loadRelease(env, fixture.app, 1);
 
   await beforeFollow?.(fixture.app);
   // The page follows the person's runs: none yet.
   const follower = pageFollower();
-  const subscription = await builder.api.pages
-    .frame(fixture.app, lease)
-    .watchQuery(
-      JSON.stringify({
-        reference: queryReference(release, "followUp", "runs"),
-        args: { pagination: {} },
-      }),
-      follower.callback
-    );
+  const subscription = await frameWatch(
+    frame,
+    JSON.stringify({
+      reference: queryReference(release, "followUp", "runs"),
+      args: { pagination: {} },
+    }),
+    follower.callback
+  );
   await vi.waitFor(
     () => {
       expect(follower.received.length).toBeGreaterThan(0);
@@ -450,19 +450,18 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
     )
       .bind(fixture.app, admin.userId, builder.userId, Date.now())
       .run();
-    const { lease } = await admin.api.pages.open(fixture.app);
+    const frame = await enteredFrame(await admin.api.pages.open(fixture.app));
     const release = await loadRelease(env, fixture.app, 1);
     // The admin's page follows their inbox: nothing in it yet.
     const follower = pageFollower();
-    const subscription = await admin.api.pages
-      .frame(fixture.app, lease)
-      .watchQuery(
-        JSON.stringify({
-          reference: queryReference(release, "followUp", "decisions"),
-          args: { pagination: {} },
-        }),
-        follower.callback
-      );
+    const subscription = await frameWatch(
+      frame,
+      JSON.stringify({
+        reference: queryReference(release, "followUp", "decisions"),
+        args: { pagination: {} },
+      }),
+      follower.callback
+    );
     const inbox = async (ids: string[]) => {
       await vi.waitFor(
         () => {
@@ -568,19 +567,18 @@ describe("a page's live workflow queries", { timeout: 120_000 }, () => {
         "INSERT INTO team_members (id, team_id, user_id, created_at) VALUES (?, ?, ?, ?)"
       ).bind(membership, team, admin.userId, Date.now()),
     ]);
-    const { lease } = await admin.api.pages.open(fixture.app);
+    const frame = await enteredFrame(await admin.api.pages.open(fixture.app));
     const release = await loadRelease(env, fixture.app, 1);
     // The admin's page follows their inbox: nothing in it yet.
     const follower = pageFollower();
-    const subscription = await admin.api.pages
-      .frame(fixture.app, lease)
-      .watchQuery(
-        JSON.stringify({
-          reference: queryReference(release, "followUp", "decisions"),
-          args: { pagination: {} },
-        }),
-        follower.callback
-      );
+    const subscription = await frameWatch(
+      frame,
+      JSON.stringify({
+        reference: queryReference(release, "followUp", "decisions"),
+        args: { pagination: {} },
+      }),
+      follower.callback
+    );
     const inbox = async (ids: string[]) => {
       await vi.waitFor(
         () => {

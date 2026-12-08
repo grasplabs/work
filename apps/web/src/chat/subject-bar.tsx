@@ -1,4 +1,4 @@
-import type { SubjectKind } from "@grasp-os/shared/subject";
+import type { ChatSubjectKind } from "@grasp-os/shared/subject";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   DropdownMenu,
@@ -30,7 +30,7 @@ import { useMentionKinds } from "./mentions.tsx";
 
 /** One thing on the bar: of a kind, by ID and name. */
 interface Worked {
-  kind: SubjectKind;
+  kind: ChatSubjectKind;
   id: string;
   name: string;
 }
@@ -86,9 +86,7 @@ const WorkedLink = ({
     <RouterLink
       {...props}
       params={{ workflow: worked.id }}
-      search={
-        chatId === undefined ? { view: "flow" } : { chat: chatId, view: "flow" }
-      }
+      search={chatId === undefined ? {} : { chat: chatId }}
       to="/workflows/$workflow"
     />
   );

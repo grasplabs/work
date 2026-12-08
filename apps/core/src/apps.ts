@@ -90,6 +90,7 @@ import { isUniqueViolation, retriedBatch } from "./db/d1.ts";
 import type { DraftState } from "./draft-store.ts";
 import { nextLabel, subjectEntry } from "./drafts.ts";
 import type { DraftKind } from "./drafts.ts";
+import { pathCollisions } from "./path-collisions.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { liveStoreSql } from "./store-deletion.ts";
 
@@ -466,51 +467,18 @@ const latestFiles = async (env: Env, app: AppId) => {
 };
 
 /**
- * `app.invalid` if two paths can't both exist on a disk: a file and a
- * folder of the same name (`a` and `a/b.ts`), or names of files or folders
- * that differ only in case (`App.ts` and `app.ts`, `components/` and
- * `Components/`), which a case-insensitive file system, and whoever reads
- * the code, can't tell apart. Only collisions with a path this write
- * `added` count, as with the limits: an App whose files already collide
- * can still be changed, and fixed.
+ * `app.invalid` if two paths can't both exist on a disk
+ * (`pathCollisions`): only collisions with a path this write `added`
+ * count, as with the limits, so an App whose files already collide can
+ * still be changed, and fixed.
  */
 export const checkPaths = (
   paths: Iterable<string>,
   added: ReadonlySet<string>
 ): void => {
-  // Every name a path takes, as a file or a folder, by its lowercase form:
-  // the first spelling, and the path that took it. Paths that were there
-  // before come first, so a clash names the one the write adds.
-  const taken = new Map<
-    string,
-    { spelling: string; file: boolean; path: string }
-  >();
-  const issues = new Set<string>();
-  const ordered = [...paths].toSorted(
-    (a, b) => Number(added.has(a)) - Number(added.has(b)) || (a < b ? -1 : 1)
-  );
-  for (const path of ordered) {
-    const segments = path.split("/");
-    for (let depth = 1; depth <= segments.length; depth += 1) {
-      const spelling = segments.slice(0, depth).join("/");
-      const file = depth === segments.length;
-      const first = taken.get(spelling.toLowerCase());
-      if (first === undefined) {
-        taken.set(spelling.toLowerCase(), { spelling, file, path });
-      } else if (
-        (first.spelling !== spelling || first.file || file) &&
-        added.has(path)
-      ) {
-        issues.add(
-          first.file === file
-            ? `${path}: Differs only in case from ${first.path}`
-            : `${path}: A file and a folder of the same name, with ${first.path}`
-        );
-      }
-    }
-  }
-  if (issues.size > 0) {
-    throw appErrors.create("app.invalid", { issues: [...issues] });
+  const issues = pathCollisions(paths, added);
+  if (issues.length > 0) {
+    throw appErrors.create("app.invalid", { issues });
   }
 };
 

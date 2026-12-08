@@ -20,7 +20,7 @@
 //
 // UI SDK's Drawer moves the panel itself (the swipe, its spring, the rests): these styles never
 // set its translate or the shade's opacity. The page behind is inert and does not scroll, Tab stays
-// inside, and focus goes back to what opened it (hooks/use-return-focus for one opened by `open`).
+// inside, and focus goes back to what opened it (UI SDK's, for one opened by `open` too).
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -41,7 +41,6 @@ import type {
 import { createContext, use } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { useReturnFocus } from "../hooks/use-return-focus";
 import { useI18n } from "../lib/i18n";
 import {
   keepBodyPut,
@@ -98,8 +97,11 @@ export interface DrawerProps extends Omit<
   /** The trigger and the content. */
   children: ReactNode;
   /**
-   * Open now. Pass it with `onOpenChange` to open and close the drawer yourself. It may be mounted
-   * only while open: focus still goes back to what opened it.
+   * Open now. Pass it with `onOpenChange` to open and close the drawer yourself, and keep the
+   * content drawn under it, so focus goes back to what opened it, or to its neighbour when the
+   * answer takes that away. Content drawn only while open falls to the page when the answer
+   * replaces the opener's container (an emptied list's empty state): name the place with
+   * `finalFocus` on DrawerContent there.
    */
   open?: boolean;
   /**
@@ -130,8 +132,6 @@ export interface DrawerProps extends Omit<
 /** The root: holds the trigger and the content, and renders nothing of its own. Along the bottom. */
 export const Drawer = ({ children, ...rest }: DrawerProps) => {
   const snaps = (rest.snapPoints?.length ?? 0) > 0;
-  // Opened by `open` with no trigger: focus goes back to what had it (hooks/use-return-focus).
-  useReturnFocus(rest.open);
   return (
     <SnapsContext.Provider value={snaps}>
       <DrawerPrimitive {...rest} side="bottom">
