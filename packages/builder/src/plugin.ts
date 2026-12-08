@@ -148,7 +148,7 @@ export const graspPlugin = (
   };
   /** The view each version (by key) resolves in, and the App's: its own folder of the layout and its lock edges'. */
   const resolvers = new Map<string, ViewedResolver>();
-  /** The file each module an import resolved to is, by the module's id. */
+  /** The file each module an import resolved to is, by the module's id: its path. */
   const resolvedFiles = new Map<string, ResolvedFile>();
   const resolverFor = (
     from: { key: string; modules: string } | undefined
@@ -281,7 +281,7 @@ export const graspPlugin = (
         }
         if (resolved !== undefined) {
           const { file, packageJson } = resolved;
-          resolvedFiles.set(resolved.id, {
+          resolvedFiles.set(file, {
             file,
             text: () => view.read(file),
             manifest: () =>
@@ -290,7 +290,7 @@ export const graspPlugin = (
                 : view.readJson(packageJson),
           });
           return {
-            id: resolved.id,
+            id: file,
             external: false,
             ...(resolved.packageJson === undefined
               ? {}

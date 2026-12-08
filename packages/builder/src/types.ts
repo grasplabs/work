@@ -38,6 +38,7 @@ import type {
 
 import { isDeclaration } from "./store.ts";
 import type { Store } from "./store.ts";
+import { jsonOf } from "./view.ts";
 
 const encoder = new TextEncoder();
 
@@ -94,14 +95,9 @@ const manifestOf = async (file: string): Promise<string> => {
   if (!existsSync(file)) {
     return "{}";
   }
-  try {
-    return JSON.stringify(JSON.parse(await readFile(file, "utf-8")));
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return "{}";
-    }
-    throw error;
-  }
+  // Read as the resolver reads it (view.ts), a byte order mark before it.
+  const parsed = jsonOf(await readFile(file, "utf-8"));
+  return parsed === undefined ? "{}" : JSON.stringify(parsed);
 };
 
 /**

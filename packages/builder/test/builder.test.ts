@@ -1151,13 +1151,12 @@ describe("the package builder", () => {
       }
     );
 
-    it("builds a package importing its own file with a query or a fragment from the file, and refuses an entry it can't build named so", async () => {
+    it("imports a package's own JSON file named with a query as JSON, and refuses an entry it can't build named with one", async () => {
       const app = refusalApp(
         {
           "index.js":
-            'export { value } from "./lib.js?v=1"; export { other } from "./more.js#part";',
-          "lib.js": 'export const value = "queried";',
-          "more.js": 'export const other = "fragment";',
+            'import data from "./data.json?v=1"; export const value = data.name;',
+          "data.json": JSON.stringify({ name: "from JSON" }),
           "module.wasm": "x",
           "package.json": JSON.stringify({
             name: "subject",
@@ -1166,8 +1165,7 @@ describe("the package builder", () => {
           }),
         },
         {
-          imports: { subject: ["value", "other"] },
-          code: 'import { value, other } from "subject"; export const run = () => [value, other];',
+          code: 'import { value } from "subject"; export const run = () => value;',
         }
       );
       const refused = await built({
@@ -1175,12 +1173,43 @@ describe("the package builder", () => {
         imports: { subject: ["value"], "subject/data": ["default"] },
       });
 
-      await expect(runOf(app)).resolves.toStrictEqual(["queried", "fragment"]);
+      await expect(runOf(app)).resolves.toBe("from JSON");
       expect(refused.refused).toStrictEqual({
         "subject/data": [
           "subject/data is WebAssembly, which an App can't import from a package.",
         ],
       });
+    });
+
+    it("makes one module of a package's own file imported with two queries: both imports share its state", async () => {
+      const app = refusalApp(
+        {
+          "index.js":
+            'import { box as one } from "./c.js?1"; import { box as two } from "./c.js?2"; one.n += 1; two.n += 1; export const value = [one === two, one.n];',
+          "c.js": "export const box = { n: 0 };",
+          "package.json": manifest("subject", "index.js", "module"),
+        },
+        {
+          code: 'import { value } from "subject"; export const run = () => value;',
+        }
+      );
+
+      await expect(runOf(app)).resolves.toStrictEqual([true, 2]);
+    });
+
+    it("builds a package whose file in a folder named with a # imports its neighbour relatively", async () => {
+      const app = refusalApp(
+        {
+          "dir#1/index.js": 'export { value } from "./value.js";',
+          "dir#1/value.js": 'export const value = "beside";',
+          "package.json": manifest("subject", "dir#1/index.js", "module"),
+        },
+        {
+          code: 'import { value } from "subject"; export const run = () => value;',
+        }
+      );
+
+      await expect(runOf(app)).resolves.toBe("beside");
     });
 
     it("tells a package's module type by its package.json read as the resolver reads it, a byte order mark before it", async () => {

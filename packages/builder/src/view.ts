@@ -21,10 +21,12 @@ const { CachedInputFileSystem, ResolverFactory } = enhancedResolve;
 /** What an import resolves to: a file, a file a browser field maps to nothing (`false`), or none. */
 export type Resolution =
   | {
-      /** Where it is on the disk: its path alone, never the query or fragment its import gave. */
+      /**
+       * Where it is on the disk, and the module it is: its real path
+       * alone. A query or a fragment its import gave is dropped, as this
+       * builder transforms nothing by them: one file is one module.
+       */
       readonly file: string;
-      /** The module it is, as Rolldown names it: its path, then the query and fragment its import gave. */
-      readonly id: string;
       /** The package.json of its package, which says its module type and its side effects. */
       readonly packageJson: string | undefined;
     }
@@ -45,6 +47,20 @@ const missing = (at: string): NodeJS.ErrnoException =>
     errno: -2,
     path: at,
   });
+
+/** `text` without the byte order mark before it, as Rolldown's resolver reads a package.json. */
+const withoutBom = (text: string): string => text.replace(/^\uFEFF/u, "");
+
+/** The JSON `text` holds, a byte order mark before it read past; none if it isn't JSON. */
+export const jsonOf = (text: string): unknown => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(withoutBom(text));
+  } catch {
+    // Not JSON: as none.
+  }
+  return parsed;
+};
 
 /** A view of the disk: the resolver's file system, and the reads of a file it resolved to. */
 interface View {
@@ -93,7 +109,7 @@ const viewOf = (roots: readonly string[]): View => {
       Reflect.apply(fs[name], fs, [viewed(given), ...rest]);
   /** The JSON of the file at `given`, inside the view, a byte order mark before it read past as Rolldown's resolver does. */
   const json = (given: unknown): unknown =>
-    JSON.parse(fs.readFileSync(viewed(given), "utf-8").replace(/^\uFEFF/u, ""));
+    JSON.parse(withoutBom(fs.readFileSync(viewed(given), "utf-8")));
   const seen = {
     readJsonSync: json,
     statSync: sync("statSync"),
@@ -123,16 +139,7 @@ const viewOf = (roots: readonly string[]): View => {
     read,
     readJson: (file) => {
       const text = read(file);
-      let parsed: unknown;
-      try {
-        parsed =
-          text === undefined
-            ? undefined
-            : JSON.parse(text.replace(/^\uFEFF/u, ""));
-      } catch {
-        // Not JSON: as none.
-      }
-      return parsed;
+      return text === undefined ? undefined : jsonOf(text);
     },
   };
 };
@@ -201,11 +208,15 @@ export const viewedResolver = (
           } else if (found === false) {
             answered.resolution = { file: false };
           } else {
-            answered.resolution = {
-              file: typeof request?.path === "string" ? request.path : found,
-              id: found,
-              packageJson: request?.descriptionFilePath,
-            };
+            // The path as it is, never `found`: that one is escaped
+            // (a `#` in a folder's name) and carries the query.
+            answered.resolution =
+              typeof request?.path === "string"
+                ? {
+                    file: request.path,
+                    packageJson: request.descriptionFilePath,
+                  }
+                : undefined;
           }
         }
       );
