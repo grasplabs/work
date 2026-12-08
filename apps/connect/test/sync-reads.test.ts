@@ -3705,6 +3705,70 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("tells of a rate limit that goes on a day after a key replaced while the read that would have told was out, and not before", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    // Limited every hour for 24 hours: a day exactly tells nothing.
+    const before = await limitedReads(id, listener, 25);
+    // The read 25 hours on: while Pipedrive answers it, the key is
+    // replaced, and then it is rate limited.
+    vi.setSystemTime(await pollAtOf(id));
+    instead = async () => {
+      sameAccount = true;
+      await exports.default.connectWithKey({
+        person,
+        provider: "pipedrive",
+        scope: "shared",
+        key: "a-pipedrive-key-again",
+      });
+      return Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    };
+    await sync([listener]);
+    const signedInAt = Date.now();
+    const signedIn = await theSource(id);
+    // Limited on, every hour, for 30 hours more.
+    vi.setSystemTime(await pollAtOf(id));
+    const after = await limitedReads(id, listener, 30);
+    const tells = await failedAudited();
+    expect({
+      before: before.toldAt,
+      signedIn: [signedIn.failing_told_at, signedIn.poll_at - signedInAt],
+      after: after.toldAt,
+      told: tells.length,
+    }).toStrictEqual({
+      before: [],
+      // Told nothing, and marked told of nothing: the read's day began
+      // with the key.
+      signedIn: [null, anHour],
+      // A day and an hour after the key was replaced.
+      after: [24],
+      told: 1,
+    });
+  });
+
+  it("keeps the wait Pipedrive asked for when the key is replaced after a rate limit of a day was told, forgetting it was told", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    const limited = await limitedReads(id, listener, 26);
+    const { poll_at: due } = await theSource(id);
+    later();
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    expect({
+      told: limited.toldAt,
+      signedIn: [signedIn.poll_at, signedIn.failing_told_at],
+    }).toStrictEqual({ told: [25], signedIn: [due, null] });
+  });
+
   it("counts no failure while the connection waits to be signed in to again, however long", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);

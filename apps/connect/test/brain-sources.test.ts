@@ -98,6 +98,9 @@ const someNotes = (): NotePages => ({
 
 let notePages = someNotes();
 
+/** Whether the app rate limits its notes, for an hour, as an hour's quota spent. */
+let notesLimited = false;
+
 /** The key of an account whose notes are its own, `b1` for `n1`. */
 const otherKey = "b-key";
 
@@ -113,6 +116,12 @@ const { sent } = fakeInternet(async (request, url) => {
     return Response.json({ id: `account-${accounts}`, email: signingIn });
   }
   if (url.hostname === samplePlacesHost && url.pathname === "/v1/notes") {
+    if (notesLimited) {
+      return Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    }
     const own = request.headers.get(samplePlacesHeader) === otherKey;
     const page = notePages[url.searchParams.get("from") ?? "first"];
     return Response.json({
@@ -484,9 +493,47 @@ const pastRelistTime = async (connection: string): Promise<void> => {
   );
 };
 
+/**
+ * The audit log's tells of sources the app has rate limited for over a
+ * day, by their type: how many each.
+ */
+const limitTells = async (): Promise<Record<string, number>> => {
+  const events = await audit.events();
+  const told: Record<string, number> = {};
+  for (const { action, detail } of events) {
+    if (action === "connection.events.failed" && detail?.rateLimited === true) {
+      const type = String(detail.type);
+      told[type] = (told[type] ?? 0) + 1;
+    }
+  }
+  return told;
+};
+
+/**
+ * `hours` runs of core's clocks an hour apart (`each`, the first now),
+ * the app rate limiting its notes all along: the tells by type
+ * (`limitTells`) after the run 23 hours on, and after the last.
+ */
+const limitedHours = async (each: () => Promise<void>, hours: number) => {
+  notesLimited = true;
+  const began = Date.now();
+  let byADay: Record<string, number> = {};
+  for (let hour = 0; hour < hours; hour += 1) {
+    vi.setSystemTime(began + hour * 60 * 60_000);
+    // oxlint-disable-next-line no-await-in-loop -- one run an hour
+    await each();
+    if (hour === 23) {
+      // oxlint-disable-next-line no-await-in-loop -- as it stood then
+      byADay = await limitTells();
+    }
+  }
+  return { byADay, after: await limitTells() };
+};
+
 describe("the Brain's sources", () => {
   beforeEach(async () => {
     notePages = someNotes();
+    notesLimited = false;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
       env.DB.prepare("DELETE FROM connector_events"),
@@ -689,6 +736,50 @@ describe("the Brain's sources", () => {
     expect({ ids, left: results.map(({ id }) => id) }).toStrictEqual({
       ids: [expect.any(String)],
       left: ids,
+    });
+  });
+
+  it("tells of each sync source on a connection its app has rate limited for over a day, once each, when the workflow's is read first and the connection's pause answers the Brain's", async () => {
+    const personal = await connected("personal");
+    const pages = listener(personal, notesPages, "notes.list");
+    const told = await limitedHours(async () => {
+      await exports.default.syncEventSources({
+        listeners: [pages],
+        classesOn: [],
+      });
+      await syncBrain([personal]);
+    }, 30);
+    expect({
+      sources: await sources(),
+      told,
+    }).toStrictEqual({
+      sources: [
+        `brain ${personal}:${notes}:`,
+        `workflows ${personal}:${notesPages}:`,
+      ],
+      told: { byADay: {}, after: { [notes]: 1, [notesPages]: 1 } },
+    });
+  });
+
+  it("tells of a workflow's sync source rate limited for over a day when the Brain's source on its connection is read first, pausing the connection", async () => {
+    const personal = await connected("personal");
+    const pages = listener(personal, notesPages, "notes.list");
+    const told = await limitedHours(async () => {
+      await syncBrain([personal]);
+      await exports.default.syncEventSources({
+        listeners: [pages],
+        classesOn: [],
+      });
+    }, 30);
+    expect({
+      sources: await sources(),
+      told,
+    }).toStrictEqual({
+      sources: [
+        `brain ${personal}:${notes}:`,
+        `workflows ${personal}:${notesPages}:`,
+      ],
+      told: { byADay: {}, after: { [notes]: 1, [notesPages]: 1 } },
     });
   });
 
