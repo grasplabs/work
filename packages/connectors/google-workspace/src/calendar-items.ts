@@ -11,11 +11,10 @@ import { apisHost, checkAddressed } from "./google.ts";
 
 // A person's own calendar as the Brain's items (GRA-2311), on the declared
 // sync: every event in it, then what changed and what was cancelled, each
-// event's text read by its ID when the Brain asks for it. It replaces
-// calendar-sync.ts, the native sync of the same name, which stays until
-// GRA-2311's cutover moves core onto this one and deletes it, with the
-// copy of its event text below (`textOf`). Until then connect's tests hold both to
-// the same items and text (google-calendar-declared-sync.test.ts).
+// event's text read by its ID when the Brain asks for it. It replaced the
+// native sync of the same name, whose items core kept under the same IDs:
+// connect's tests hold it to the items and text that sync gave
+// (google-calendar-declared-sync.test.ts).
 //
 // Which calendar: the place, the calendar's ID, is the person's address,
 // as their listener names it. Every page first reads that calendar's
@@ -194,9 +193,8 @@ const isTokenGone = (error: unknown, sentToken: boolean): boolean =>
   error.details?.code === "gone" &&
   reasonOf(error) === "fullsyncrequired";
 
-// The event's text, as the native sync writes it (`whenOf`, `personOf`,
-// `line`, `textOf`): a copy of calendar-sync.ts's, which GRA-2311's
-// cutover deletes with that file, leaving this one.
+// The event's text, as the native sync it replaced wrote it (`whenOf`,
+// `personOf`, `line`, `textOf`).
 
 /** When an event is, as its text says it, in its zone when Google names one. */
 const whenOf = (time: Infer<typeof Time>): string => {

@@ -5,7 +5,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import { connectErrors } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -23,17 +22,15 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // Google Workspace's calendar as the Brain's items on the declared sync
-// (calendar-items.ts), beside the native sync it replaces
-// (calendar-sync.ts), both read through connect against one Calendar
-// mocked at its host: the native one through connect's sync read, the
-// declared one through a poll in a fresh isolate of the connector and the
-// egress, with each event's content read by ID as core reads it. The
-// cutover moves core from one to the other without adding the Brain's
-// items again, so the ways it can go wrong come first: an item, a version,
-// a reader or a text that differs from the native sync's; a cancelled
-// event that stays; a lost sync token taken for a failure, or a failure
-// taken for a lost token; a calendar other than the person's own primary
-// one read.
+// (calendar-items.ts), read through connect against a Calendar mocked at
+// its host: through a poll in a fresh isolate of the connector and the
+// egress, with each event's content read by ID as core reads it. Core
+// took the Brain's items over from the native sync this replaced under
+// the same IDs, so the ways it can go wrong come first: an item, a
+// version, a reader or a text other than the one the native sync gave
+// (each pinned below as it gave it); a cancelled event that stays; a lost
+// sync token taken for a failure, or a failure taken for a lost token; a
+// calendar other than the person's own primary one read.
 //
 // The grant is a personal connection's today (`syncGrant`): the classes
 // on by default, whose `calendar.events` and
@@ -89,14 +86,8 @@ const listedFields =
 const eventFields =
   "id,status,etag,updated,summary,description,location,start,end,recurrence,organizer(email,displayName),attendees(email,displayName)";
 
-/**
- * A page as Google answers `fields`: the declared sync's, each event cut
- * to those fields; the native sync's, which asks none, whole.
- */
+/** A page as Google answers `fields`, each event cut to those fields. */
 const answered = (page: CalendarPage, fields: string | null): Response => {
-  if (fields === null) {
-    return Response.json(page);
-  }
   if (fields !== listedFields) {
     return Response.json({ error: { code: 400 } }, { status: 400 });
   }
@@ -178,8 +169,7 @@ const eventAnswer = (id: string, url: URL): Response => {
   if (found === undefined) {
     return Response.json({ error: { code: 404 } }, { status: 404 });
   }
-  // The native sync reads no event by ID; the declared one asks only what
-  // its text takes.
+  // The sync asks only what its text takes.
   return url.searchParams.get("fields") === eventFields
     ? Response.json(found)
     : Response.json({ error: { code: 400 } }, { status: 400 });
@@ -280,15 +270,6 @@ const connected = async (classes?: ("read-own" | "read-company")[]) => {
   );
   return { connectionId, address: person.email };
 };
-
-/** A page of the native sync, as core reads it today. */
-const nativePage = async (connectionId: string, cursor: string | null) =>
-  await exports.default.readSyncPage({
-    connectionId,
-    feed: "calendar",
-    place: "own",
-    cursor,
-  });
 
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
@@ -467,59 +448,25 @@ const contentOf = async (
   });
 
 /**
- * What the native sync's pages leave the Brain holding of each event they
- * name, by ID: the last word of the pages on it, its item without its
- * content and `gone`, or gone; and the content it gave each.
+ * What the declared sync's pages tell the Brain, as core takes them: their
+ * records and deleted IDs, and the content of each record read by ID.
  */
-const nativeWords = (items: readonly SyncItem[]) => {
-  const records = new Map<string, Record<string, unknown> | "gone">();
-  const contents = new Map<string, unknown>();
-  for (const item of items) {
-    if (item.gone) {
-      records.set(item.id, "gone");
-      contents.delete(item.id);
-    } else {
-      const { gone: _gone, content, ...record } = item;
-      records.set(item.id, record);
-      contents.set(item.id, content);
-    }
-  }
-  return { records, contents };
-};
-
-/**
- * Both syncs' word on each event, side by side: the native sync's pages,
- * and the declared sync's records, deleted IDs and content read by ID.
- */
-const compared = async (
+const declaredWords = async (
   connectionId: string,
   address: string,
-  native: readonly SyncItem[],
-  declared: readonly {
+  pages: readonly {
     records: Record<string, unknown>[];
     deleted: string[];
   }[]
 ) => {
-  const { records, contents } = nativeWords(native);
-  const kept = [...records].flatMap(([, record]) =>
-    record === "gone" ? [] : [record]
-  );
-  const ids = kept.map(({ id }) => String(id));
+  const records = pages.flatMap((page) => page.records);
+  const ids = records.map(({ id }) => String(id));
   await held(connectionId, address, ids);
   const read = await contentOf(connectionId, address, ids);
   return {
-    native: {
-      records: kept,
-      gone: [...records].flatMap(([id, record]) =>
-        record === "gone" ? [id] : []
-      ),
-      contents: ids.map((id) => ({ id, content: contents.get(id) })),
-    },
-    declared: {
-      records: declared.flatMap((page) => page.records),
-      gone: declared.flatMap((page) => page.deleted),
-      contents: read.contents,
-    },
+    records,
+    gone: pages.flatMap((page) => page.deleted),
+    contents: read.contents,
   };
 };
 
@@ -596,15 +543,13 @@ const standup = {
   attendees: undefined,
 };
 
-describe("the person's own calendar, declared as the native sync is", () => {
-  it("lists every event as the native sync does, page by page, with the same items, readers and text", async () => {
+describe("the person's own calendar as the Brain's items", () => {
+  it("lists every event page by page, with the items, readers and text the native sync gave", async () => {
     const { connectionId, address } = await connected();
     publish({
       "/": { items: [review, moved, allHands], nextPageToken: "p2" },
       "/p2": { items: [standup, skipped], nextSyncToken: "sync-1" },
     });
-    const native1 = await nativePage(connectionId, null);
-    const native2 = await nativePage(connectionId, native1.cursor);
     const first = await declaredPage(connectionId, address, "listing", null);
     const last = await declaredPage(
       connectionId,
@@ -612,43 +557,112 @@ describe("the person's own calendar, declared as the native sync is", () => {
       "listing",
       first.cursor
     );
-    const both = await compared(
-      connectionId,
-      address,
-      [...native1.items, ...native2.items],
-      [first, last]
-    );
-    expect({
-      ...both.declared,
-      // A listing names no deletions: the cancelled occurrence is left out.
-      gone: [...both.declared.gone, skipped.id],
-    }).toStrictEqual(both.native);
-    expect(both.native.records.map(({ id }) => id)).toStrictEqual([
-      "review",
-      moved.id,
-      "all-hands",
-      "standup",
-    ]);
-    expect({
-      pages: [first.hasMore, last.hasMore, native2.more],
-      readers: both.declared.records.map(({ readers }) => readers),
-    }).toStrictEqual({
-      pages: [true, false, false],
-      // The owner as Google names their calendar, in lower case:
-      // attendees aren't readers.
-      readers: Array.from({ length: 4 }, () => [
-        { kind: "account", id: address },
-      ]),
+    const words = await declaredWords(connectionId, address, [first, last]);
+    // A listing names no deletions: the cancelled occurrence is left out.
+    expect(words).toStrictEqual({
+      records: [
+        {
+          id: "review",
+          kind: "event",
+          version: '"3181161784712000"',
+          changedAt: "2026-11-10T09:00:00.000Z",
+          title: "Price review",
+          readers: [
+            {
+              kind: "account",
+              id: address,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+        {
+          id: "review_20261119T070000Z",
+          kind: "event",
+          version: '"3181161784712100"',
+          changedAt: "2026-11-10T09:00:00.000Z",
+          title: "Price review, moved",
+          readers: [
+            {
+              kind: "account",
+              id: address,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+        {
+          id: "all-hands",
+          kind: "event",
+          version: '"3181161784712200"',
+          changedAt: "2026-11-12T08:00:00.000Z",
+          title: "All hands",
+          readers: [
+            {
+              kind: "account",
+              id: address,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+        {
+          id: "standup",
+          kind: "event",
+          version: '"3181161784712300"',
+          changedAt: "2026-11-10T09:00:00.000Z",
+          title: "Standup",
+          readers: [
+            {
+              kind: "account",
+              id: address,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+      ],
+      gone: [],
+      contents: [
+        {
+          id: "review",
+          content: {
+            type: "text",
+            text: "Title: Price review\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+          },
+        },
+        {
+          id: "review_20261119T070000Z",
+          content: {
+            type: "text",
+            text: "Title: Price review, moved\nStart: 2026-11-20T09:00:00+01:00 (Europe/Amsterdam)\nEnd: 2026-11-20T10:00:00+01:00 (Europe/Amsterdam)\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+          },
+        },
+        {
+          id: "all-hands",
+          content: {
+            type: "text",
+            text: "Title: All hands\nStart: 2026-12-01\nEnd: 2026-12-02\nOrganizer: CEO <ceo@acme.test>\nAttendees: owner@acme.test\n\n",
+          },
+        },
+        {
+          id: "standup",
+          content: {
+            type: "text",
+            text: "Title: Standup\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=DAILY\nOrganizer: owner@acme.test\n\n",
+          },
+        },
+      ],
     });
+    expect([first.hasMore, last.hasMore]).toStrictEqual([true, false]);
   });
 
-  it("then follows the changes as the native sync does: an event changed, one cancelled, one changed and cancelled in the same page", async () => {
+  it("then follows the changes: an event changed, one cancelled, one changed and cancelled in the same page", async () => {
     const { connectionId, address } = await connected();
     const lunch = { ...standup, id: "lunch", summary: "Lunch" };
     publish({
       "/": { items: [review, standup, lunch], nextSyncToken: "sync-1" },
     });
-    const nativeListed = await nativePage(connectionId, null);
     const listed = await declaredPage(connectionId, address, "listing", null);
     publish({
       "sync-1/": {
@@ -667,33 +681,42 @@ describe("the person's own calendar, declared as the native sync is", () => {
       },
       "sync-2/": { items: [], nextSyncToken: "sync-2" },
     });
-    const nativeChanges = await nativePage(connectionId, nativeListed.cursor);
     const changes = await declaredPage(
       connectionId,
       address,
       "changes",
       listed.cursor
     );
-    const both = await compared(connectionId, address, nativeChanges.items, [
-      changes,
-    ]);
-    expect(both.declared).toStrictEqual(both.native);
-    expect({
-      records: both.declared.records.map(({ id, version, title }) => ({
-        id,
-        version,
-        title,
-      })),
-      gone: both.declared.gone,
-    }).toStrictEqual({
+    await expect(
+      declaredWords(connectionId, address, [changes])
+    ).resolves.toStrictEqual({
       records: [
         {
           id: "review",
+          kind: "event",
           version: '"3181161784712001"',
+          changedAt: "2026-11-17T09:00:00.000Z",
           title: "Price review, an hour later",
+          readers: [
+            {
+              kind: "account",
+              id: address,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
         },
       ],
       gone: ["standup", "lunch"],
+      contents: [
+        {
+          id: "review",
+          content: {
+            type: "text",
+            text: "Title: Price review, an hour later\nStart: 2026-10-19T09:00:00+02:00 (Europe/Amsterdam)\nEnd: 2026-10-19T10:00:00+02:00 (Europe/Amsterdam)\nRepeats: RRULE:FREQ=MONTHLY\nLocation: Room 2\nOrganizer: owner@acme.test\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nCoffee goes to 3.40",
+          },
+        },
+      ],
     });
     const quiet = await declaredPage(
       connectionId,

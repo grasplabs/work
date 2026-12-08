@@ -221,21 +221,24 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.opportunity_proposals": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
-  // Native sync (brain-sync.ts): a source names its connection's person
-  // and their own account (`account`), deleted by the connect area (and by each
-  // disconnect's drain); its items name keys, the provider's IDs and the
-  // Brain's versions, never a reader; a disconnect's record names who
-  // disconnected only until the erasure it owed ends, its event written.
+  // Sync (brain-sync.ts): a source names its connection's person and their
+  // own account (`account`), deleted by the connect area (and by each
+  // disconnect's drain). Its items name keys, the provider's IDs, the
+  // Brain's versions and their place, never a reader; but a person's own
+  // declared sync may take their address as its place (Google's
+  // calendar), so the connect area deletes the rows of what their own
+  // store held, and the last page applied at each of their places, with
+  // their sources. Rows of what their connections put in the shared store
+  // go with each disconnect's drain, which erases those keys by them. A
+  // disconnect's record names who disconnected only until the erasure it
+  // owed ends, its event written.
   "core.brain_sync_sources": { erased: "connect" },
-  "core.brain_sync_items": noPerson,
+  "core.brain_sync_items": { erased: "connect" },
   "core.brain_sync_catch_ups": noPerson,
-  // Declared syncs (brain-sync.ts `applyBrainPages`): the places an admin
-  // picked on a shared connection, and the last page applied at each, by
-  // connection, sync and place, never who. Only shared libraries are taken
-  // for now: once a person's own declared sync is, `brain_sync_sequences`
-  // `place` may name their own account and needs erasing with them.
+  // The places an admin picked on a shared connection, by connection, sync
+  // and place, never who: a person's own connection has none.
   "core.brain_sync_picks": noPerson,
-  "core.brain_sync_sequences": noPerson,
+  "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
   },

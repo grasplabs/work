@@ -12,11 +12,10 @@ import { graphHost } from "./graph.ts";
 // A person's own Outlook calendar as the Brain's items (GRA-2311), on the
 // declared sync: every event of their primary calendar within a window,
 // then what changed and what went away, each event's text read by its ID
-// when the Brain asks for it. It replaces calendar-sync.ts, the native
-// sync of the same name, which stays until GRA-2311's cutover moves core
-// onto this one and deletes it, with the copy of its event text below
-// (`textOf`). Until then connect's tests hold both to the same items and
-// text (outlook-calendar-declared-sync.test.ts).
+// when the Brain asks for it. It replaced the native sync of the same
+// name, whose items core kept under the same IDs: connect's tests hold it
+// to the items and text that sync gave
+// (outlook-calendar-declared-sync.test.ts).
 //
 // Whose calendar: the signed-in person's, as everything under `/me` is,
 // so the sync takes no place. Its one reader is their Entra object ID
@@ -339,10 +338,8 @@ const feedPage = async (
   }
 };
 
-// The event's text, as the native sync writes it (`addressOf`, `whenOf`,
-// `words`, `patternOf`, `rangeOf`, `repeatsOf`, `textOf`): a copy of
-// calendar-sync.ts's, which GRA-2311's cutover deletes with that file,
-// leaving this one.
+// The event's text, as the native sync it replaced wrote it (`addressOf`,
+// `whenOf`, `words`, `patternOf`, `rangeOf`, `repeatsOf`, `textOf`).
 
 /** A person, as an event's line writes them. */
 const addressOf = (

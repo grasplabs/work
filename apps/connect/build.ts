@@ -579,19 +579,14 @@ const theOldKit: OldKit = {
   files: [
     ...[
       "index.ts",
-      "calendar-sync.ts",
       "drive-sync.ts",
       "gmail-sync.ts",
       "google-sync.ts",
       "shared-drive-sync.ts",
     ].map((file) => path.join(packages, "google-workspace/src", file)),
-    ...[
-      "index.ts",
-      "calendar-sync.ts",
-      "graph-sync.ts",
-      "mail-sync.ts",
-      "onedrive-sync.ts",
-    ].map((file) => path.join(packages, "microsoft-365/src", file)),
+    ...["index.ts", "graph-sync.ts", "mail-sync.ts", "onedrive-sync.ts"].map(
+      (file) => path.join(packages, "microsoft-365/src", file)
+    ),
     ...[
       "sample-connector.ts",
       "sample-sync-connector.ts",

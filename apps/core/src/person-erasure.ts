@@ -73,6 +73,8 @@ import {
   users,
   workflowDecisionConfirmations,
   apps as appRegistry,
+  brainSyncItems,
+  brainSyncSequences,
   brainSyncSources,
   runChatSources,
   runStateWriters,
@@ -755,9 +757,26 @@ const connect: ErasureStep = {
     // once none is left, and none is kept after their erasure began.
     await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What native sync read through their connections from (brain-sync.ts):
-    // whose they were and the account's address.
+    // What sync read through their connections from (brain-sync.ts): whose
+    // they were and the account's address, which a declared sync's place
+    // may be (Google's calendar), so the last page applied at each of their
+    // places and the rows of what their own store held go first, in the
+    // same batch. Rows of what a connection of theirs put in the shared
+    // store stay for its disconnect's drain, which erases those keys by
+    // them and then deletes every row of the connection.
+    const theirs = sql`SELECT ${brainSyncSources.connectionId} FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}`;
     await db.batch([
+      db.delete(brainSyncSequences).where(
+        sql`EXISTS (SELECT 1 FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}
+            AND ${brainSyncSources.connectionId} = ${brainSyncSequences.connectionId}
+            AND ${brainSyncSources.feed} = ${brainSyncSequences.feed}
+            AND ${brainSyncSources.place} = ${brainSyncSequences.place})`
+      ),
+      db.delete(brainSyncItems).where(
+        sql`${brainSyncItems.connectionId} IN (${theirs})
+            AND coalesce(${brainSyncItems.store}, '') <> 'shared'
+            AND coalesce(${brainSyncItems.leavingStore}, '') <> 'shared'`
+      ),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
