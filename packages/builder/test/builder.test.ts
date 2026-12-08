@@ -566,7 +566,6 @@ const withB = (
   code: "",
 });
 
-/** The whole build refused for good, as package `who` points to files outside itself: told as it is unpacked, from its package.json files alone. */
 /** What a builder answers for an App whose package `subject` imports `source`, which isn't there for it. */
 const notThere = (source: string) => ({
   status: 200,

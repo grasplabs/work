@@ -2193,7 +2193,7 @@ const suiteFailures = async (
  * them: sealed before releases held their tests.
  */
 const unsealedTestsMessage =
-  "this version was sealed before its tests were sealed with it, so they can't run against it: publish the App again as a new version.";
+  "This version was built before tests were saved with it, so its tests can't run. Publish the App again as a new version.";
 
 /**
  * Runs the App tests in `files` (release `release`'s version) and says

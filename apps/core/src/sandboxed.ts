@@ -352,10 +352,12 @@ const onHost = async (
   }
   // Only the supervisor's own answer speaks for the App's code: anything
   // else (its refusals, a proxy's 504) is the sandbox being unavailable.
+  // Its refusals all come before the call starts.
   if (response.status !== 200) {
     await response.body?.cancel();
     throw new SandboxUnavailableError(
-      `The sandbox host answered ${response.status}.`
+      `The sandbox host answered ${response.status}.`,
+      { status: response.status, started: false }
     );
   }
   let body: unknown;

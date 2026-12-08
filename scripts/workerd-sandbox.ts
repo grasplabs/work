@@ -1021,6 +1021,8 @@ const parsedAs = <T>(
 interface OwnerWaiter {
   readonly sub: string | undefined;
   readonly admit: () => void;
+  /** Leaves the line, refused: as the pool stops. */
+  readonly leave: () => void;
 }
 
 /** The pool of sandbox processes, and the calls it serves. */
@@ -1187,6 +1189,10 @@ class SandboxPool {
   /** Kills every process; no call is served after. */
   async stop(): Promise<void> {
     this.#stopping = true;
+    // Every session waiting in an owner's line is refused.
+    for (const waiter of [...this.#ownerLines.values()].flat()) {
+      waiter.leave();
+    }
     const live = [...this.#live];
     this.#live.clear();
     this.#idle.length = 0;
@@ -2229,12 +2235,13 @@ class SandboxPool {
           resolve(true);
         }
       },
+      leave: () => {
+        if (this.#outOfLine(owner, waiter)) {
+          resolve(false);
+        }
+      },
     };
-    const leave = (): void => {
-      if (this.#outOfLine(owner, waiter)) {
-        resolve(false);
-      }
-    };
+    const { leave } = waiter;
     line.push(waiter);
     this.#ownerLines.set(owner, line);
     if (sub !== undefined) {
@@ -2253,7 +2260,12 @@ class SandboxPool {
     client.once("close", leave);
     stop?.addEventListener("abort", leave, { once: true });
     const timer = setTimeout(leave, waitMs);
-    if (stop?.aborted === true || client.destroyed) {
+    if (
+      this.#stopping ||
+      stop?.aborted === true ||
+      client.destroyed ||
+      client.readableEnded
+    ) {
       leave();
     }
     try {

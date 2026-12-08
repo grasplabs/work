@@ -981,6 +981,8 @@ const inLoader = async (
         { status: 503, started: false }
       );
     }
+    // Given up on meanwhile: no other start is asked for.
+    signal?.throwIfAborted();
     return await attempt(next, hops + 1);
   };
   return await Promise.race([

@@ -44,7 +44,6 @@ import { parseSync } from "rolldown/utils";
 
 import { graspPlugin } from "./plugin.ts";
 import type { ResolvedFile } from "./plugin.ts";
-import { conditionsOf } from "./settings.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
 import { isSystemError } from "./store.ts";
 
@@ -374,7 +373,6 @@ const bundleOnce = async (
       platform: "browser",
       // A package's own tsconfig.json says nothing of how it is bundled here.
       tsconfig: false,
-      resolve: { conditionNames: conditionsOf[target] },
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
         entryPlugin,
