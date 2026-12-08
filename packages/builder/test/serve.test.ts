@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { packageBuilderContract } from "@grasp-os/shared/packages";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { z } from "zod";
 
 import { ownSources, sourcesOf } from "../src/serve.ts";
@@ -60,6 +60,9 @@ describe("the builder's version outside its container", () => {
 
   it("follows every import its sources' syntax names, static, dynamic or re-exported, and none a comment or a string names, reading source files alone", () => {
     const own = mkdtempSync(path.join(tmpdir(), "grasp-builder-sources-"));
+    onTestFinished(() => {
+      rmSync(own, { recursive: true, force: true });
+    });
     mkdirSync(path.join(own, "sub"));
     writeFileSync(
       path.join(own, "main.ts"),
@@ -106,12 +109,16 @@ describe("the builder's process outside its container", () => {
     registry.listen(0, "127.0.0.1");
     await once(registry, "listening");
     const registryAddress = registry.address();
+    const workDir = mkdtempSync(path.join(tmpdir(), "grasp-builder-served-"));
+    onTestFinished(() => {
+      rmSync(workDir, { recursive: true, force: true });
+    });
     const builder = spawn(process.execPath, [serveModule], {
       env: {
         ...process.env,
         PORT: "0",
         PACKAGES_URL: `http://127.0.0.1:${typeof registryAddress === "object" && registryAddress !== null ? registryAddress.port : 0}`,
-        WORK_DIR: mkdtempSync(path.join(tmpdir(), "grasp-builder-served-")),
+        WORK_DIR: workDir,
       },
       stdio: ["ignore", "pipe", "inherit"],
     });

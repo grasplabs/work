@@ -24,6 +24,7 @@ import {
   packageManifestSchema,
   packageTypesHeadSchema,
   tooLargeSentence,
+  tooLargeTogetherSentence,
 } from "@grasp-os/shared/packages";
 import type { GraspLock } from "@grasp-os/shared/packages";
 import { packTar } from "modern-tar";
@@ -990,6 +991,18 @@ describe("the package builder", () => {
       ]);
     });
 
+    it("quotes what Rolldown says of a package it can't build naming its file in the package, never where the builder works", async () => {
+      const answer = await built(
+        refusalApp({
+          "index.js": 'export { value } from "./other.js";',
+          "other.js": "export const another = 1;",
+        })
+      );
+      const [reason = ""] = answer.refused.subject ?? [];
+
+      expect(reason).toBe('"value" is not exported by "subject/index.js".');
+    });
+
     it("refuses a URL import, which is never fetched", async () => {
       const answer = await built(
         refusalApp({
@@ -1764,7 +1777,7 @@ describe("the package builder", () => {
       });
     });
 
-    it("refuses each entry of an App's server build whose files together are past what its server takes, naming its package, for good, logged as too large", async () => {
+    it("refuses each entry of a build whose files together are past what its server or page takes, for good, logged as too large: one past it alone named, the others too large together", async () => {
       const two = refusalApp(
         { "index.js": `export const value = "${"x".repeat(2000)}";` },
         {
@@ -1797,17 +1810,45 @@ describe("the package builder", () => {
         body: {
           files: [],
           entries: {},
+          // Neither alone is past it: too large together, not one named.
           refused: {
-            subject: [tooLargeSentence("subject")],
-            small: [tooLargeSentence("small")],
+            subject: [tooLargeTogetherSentence("server")],
+            small: [tooLargeTogetherSentence("server")],
           },
         },
         found: ["warn", "too large", "server"],
       });
-      // A page's build is held to its files one by one, never together.
+      // A page's build to its own total, past which the same.
       await expect(
-        askedOf(two, { serverBytes: total - 1 }, "browser")
-      ).resolves.toMatchObject({ status: 200, body: { refused: {} } });
+        askedOf(two, { pageBytes: total - 1 }, "browser")
+      ).resolves.toStrictEqual({
+        status: 200,
+        body: {
+          files: [],
+          entries: {},
+          refused: {
+            subject: [tooLargeTogetherSentence("page")],
+            small: [tooLargeTogetherSentence("page")],
+          },
+        },
+        found: ["warn", "too large", "page"],
+      });
+      // One whose files alone are past it named as the cause, the other
+      // too large together.
+      const subjectFile = answer.manifest.entries.subject?.file;
+      const own =
+        answer.manifest.files.find(({ address }) => address === subjectFile)
+          ?.size ?? 0;
+      await expect(
+        askedOf(two, { serverBytes: own - 1 }, "worker")
+      ).resolves.toMatchObject({
+        body: {
+          refused: {
+            subject: [tooLargeSentence("subject")],
+            small: [tooLargeTogetherSentence("server")],
+          },
+        },
+      });
     });
 
     it("answers a disk it can't write unavailable, never a refusal", async () => {

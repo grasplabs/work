@@ -291,8 +291,10 @@ const checkAnswerSchema = z.object({
 /**
  * `request` as a part of its check's key: each file by its path and its
  * bytes' SHA-256, in the request's order, and its packages' types by the
- * SHA-256 of their object, which names them all (packages/build.ts
- * `PackageTypesNow`). Hashing copies a file's bytes,
+ * SHA-256 of all of them (packages/build.ts `PackageTypesNow`): their
+ * object's, which names their files, and their list, which entries are
+ * typed loosely and which past the checker's ceiling with it. Hashing
+ * copies a file's bytes,
  * so it goes one file at a time: at most one file's copy at once, never
  * a copy of the App's text. A file that isn't bytes is refused, never
  * hashed as another (an empty file).
@@ -318,9 +320,16 @@ export const requestKeyPart = async ({
     // oxlint-disable-next-line no-await-in-loop -- one file's copy at a time
     digests.push([path, await sha256HexOfBytes(bytes)]);
   }
+  // Its packages' types whole: their object's SHA-256 names their files,
+  // and their list says which entries are typed loosely or past the
+  // checker's ceiling, which two checks of the same object may differ in.
   return packages === undefined
     ? { ...rest, files: digests }
-    : { ...rest, files: digests, packages: packages.sha256 };
+    : {
+        ...rest,
+        files: digests,
+        packages: await sha256Hex(canonicalJson({ ...packages })),
+      };
 };
 
 /** The SHA-256 of no bytes: a loose check's blob of package types (`loosely`). */
@@ -358,7 +367,9 @@ const loosely = (request: TypeCheckRequest): TypeCheckRequest | undefined => {
 
 /**
  * What `check` finds in `request`, or, where that ran past the ceiling
- * with the App's packages' types, what it finds with them typed loosely
+ * with the App's packages' types (the check's memory, the types past what
+ * the checker holds, or its isolate's memory stopping it: the
+ * compiler's checker.ts `checkTypesBytes`), what it finds with them typed loosely
  * (`loosely`), each kept by its own key: no App is refused for its
  * packages' types, the same on a write and at publishing, and one past
  * the ceiling without them is refused as before. Decided by the ceiling
@@ -374,8 +385,21 @@ const checkedWithPackages = async (
   /** The reader of the blob of `request`'s package types, which the checker reads it with. */
   read?: PackageTypesHanded["read"]
 ): Promise<Diagnostic[]> => {
-  const found = await check(request, read);
   const instead = loosely(request);
+  let found: Diagnostic[];
+  try {
+    found = await check(request, read);
+  } catch (error) {
+    // The checker's isolate past its memory with them: the same ceiling.
+    if (
+      instead === undefined ||
+      !(error instanceof PlatformBoundError) ||
+      error.verdict !== "memory"
+    ) {
+      throw error;
+    }
+    return await check(instead);
+  }
   return instead !== undefined && pastCeiling(found)
     ? await check(instead)
     : found;
@@ -815,15 +839,15 @@ const cachedBuild = async <Build>(
   env: BuildEnv,
   kind: BuildKind,
   appFiles: AppFiles,
-  { select, packages, types }: Selected,
+  { select, packages, types, manifest }: Selected,
   /** Whose build it is: the App's ID, or an independent workflow's. */
   whose: string,
   { profile = "production", typesRequired }: BuildOptions = {}
-): Promise<Build | FailedBuild> => {
+): Promise<WithManifest<Build | FailedBuild>> => {
   const files = select(appFiles);
   const tooMuch = limitsOf(kind)(files);
   if (tooMuch.length > 0) {
-    return { ok: false, diagnostics: tooMuch };
+    return { ok: false, diagnostics: tooMuch, packagesManifest: manifest };
   }
   // The compiler parses, transforms and type-checks App source, and
   // TypeScript's checker alone can be held for good by a type built to
@@ -891,7 +915,18 @@ const cachedBuild = async <Build>(
   if (!isBuild(built)) {
     throw new TypeError("The compiler answered something else than a build.");
   }
-  return built;
+  return { ...built, packagesManifest: manifest };
+};
+
+/**
+ * A build of an App's code, with the key of the manifest of its approved
+ * packages it was handed, as it was read (packages/build.ts
+ * `appPackageModules`): null for none. Whoever finds one of its files
+ * gone forgets that very manifest (build.ts `forgetManifests`), so the
+ * next build asks the builder again.
+ */
+export type WithManifest<Build> = Build & {
+  readonly packagesManifest: string | null;
 };
 
 /**
@@ -902,6 +937,8 @@ const cachedBuild = async <Build>(
 interface Selected {
   /** Its files, the App's packages among them by their key alone (`packages`). */
   select: (files: AppFiles) => AppFiles;
+  /** The key of the manifest of the App's packages it is handed, as read: null for none. */
+  manifest: string | null;
   /** The text of the App's packages for it, only once it is built: what replaces their key in its files. */
   packages?: () => Promise<string>;
   types?: PackageTypesOf;
@@ -929,7 +966,7 @@ const withPackages = async (
   sessionHost(env);
   const bundled = await appPackageModules(env, app, target, scanned(appFiles));
   if (bundled === undefined) {
-    return { select };
+    return { select, manifest: null };
   }
   // Read only should a check run: a kept build needs none. Of the graph
   // bundled, never chosen again; as the gate read them, where one did,
@@ -950,6 +987,7 @@ const withPackages = async (
     }),
     packages: bundled.text,
     types: async () => await (types ??= typesOf()),
+    manifest: bundled.manifestKey,
   };
 };
 
@@ -965,35 +1003,12 @@ export const buildPages = async (
   /** Whose build it is: the App's ID. */
   whose: string,
   options?: BuildOptions
-): Promise<PageBuild> =>
+): Promise<WithManifest<PageBuild>> =>
   await cachedBuild<PageBuild>(
     env,
     "page",
     appFiles,
     await withPackages(env, whose, "browser", buildFiles, appFiles),
-    whose,
-    options
-  );
-
-/**
- * Builds an App's server code of spec 8's layout (its schema, values,
- * registration and functions, with the modules the host generated for it
- * under `.grasp/`) into ES modules, in the compiler's isolate, each file
- * held to what its kind may import. Cached in R2 like the others: the
- * generated modules are among the files the key hashes.
- */
-export const buildAppCode = async (
-  env: BuildEnv,
-  appFiles: AppFiles,
-  /** Whose build it is: the App's ID. */
-  whose: string,
-  options?: BuildOptions
-): Promise<AppCodeBuild> =>
-  await cachedBuild<AppCodeBuild>(
-    env,
-    "app",
-    appFiles,
-    await withPackages(env, whose, "worker", appCodeFiles, appFiles),
     whose,
     options
   );
@@ -1008,6 +1023,39 @@ export const appCodeAndTestFiles = (files: AppFiles): AppFiles => ({
 });
 
 /**
+ * Builds an App's server code of spec 8's layout (its schema, values,
+ * registration and functions, with the modules the host generated for it
+ * under `.grasp/`) into ES modules, in the compiler's isolate, each file
+ * held to what its kind may import. Cached in R2 like the others: the
+ * generated modules are among the files the key hashes.
+ */
+export const buildAppCode = async (
+  env: BuildEnv,
+  appFiles: AppFiles,
+  /** Whose build it is: the App's ID. */
+  whose: string,
+  options?: BuildOptions
+): Promise<WithManifest<AppCodeBuild>> =>
+  await cachedBuild<AppCodeBuild>(
+    env,
+    "app",
+    appFiles,
+    // Its packages taken by what its tests import too, as its check's
+    // and its seal's are (`appCodeAndTestFiles`): one manifest for all
+    // three, so a change asks the builder once.
+    await withPackages(
+      env,
+      whose,
+      "worker",
+      appCodeFiles,
+      appFiles,
+      appCodeAndTestFiles
+    ),
+    whose,
+    options
+  );
+
+/**
  * Builds an App's server code of spec 8's layout as `buildAppCode` does,
  * then type-checks it against the SDK's server side, with the host's
  * generated modules among its files and no DOM (the compiler's
@@ -1020,7 +1068,7 @@ export const checkAppCode = async (
   /** Whose build it is: the App's ID. */
   whose: string,
   options?: BuildOptions
-): Promise<AppCodeBuild> =>
+): Promise<WithManifest<AppCodeBuild>> =>
   await cachedBuild<AppCodeBuild>(
     env,
     "app-check",
@@ -1049,7 +1097,7 @@ export const buildAppTests = async (
   appFiles: AppFiles,
   /** Whose build it is: the App's ID. */
   whose: string
-): Promise<AppCodeBuild> =>
+): Promise<WithManifest<AppCodeBuild>> =>
   await cachedBuild<AppCodeBuild>(
     env,
     "app-tests",
@@ -1087,7 +1135,7 @@ export const buildGeneratedWorkflow = async (
     env,
     "generated-workflow",
     files,
-    { select: (all) => all },
+    { select: (all) => all, manifest: null },
     whose
   );
 
@@ -1157,6 +1205,8 @@ export interface BuiltPage {
   code: FrameCode;
   /** `code`'s hash under its profile (`pageArtifact`): what an admin approves. */
   artifact: string;
+  /** The key of the manifest of its packages, as its build read it (`WithManifest`): null for none. */
+  packagesManifest: string | null;
 }
 
 /**
@@ -1278,7 +1328,7 @@ export const pageArtifact = async (
  */
 export const framedPages = async (
   env: Env,
-  build: PageBuild & { ok: true },
+  build: PageBuild & { ok: true; packagesManifest?: string | null },
   profile: BuildProfile
 ): Promise<BuiltPage> => {
   const kit =
@@ -1304,7 +1354,11 @@ export const framedPages = async (
   // what the frame's document runs and nothing else (page-frame.ts),
   // and what the page expects the frame to say back once the pages have
   // mounted (page-host.ts).
-  return { code, artifact: await pageArtifact(profile, code) };
+  return {
+    code,
+    artifact: await pageArtifact(profile, code),
+    packagesManifest: build.packagesManifest ?? null,
+  };
 };
 
 /**
@@ -1405,14 +1459,18 @@ export const compiledPreview = async (
   /** The App's package types as its gate read them as it started. */
   now?: PackageTypesNow
 ): Promise<{
-  built: PageBuild | FailedBuild;
-  check: () => Promise<PageBuild | FailedBuild>;
+  built: WithManifest<PageBuild | FailedBuild>;
+  check: () => Promise<WithManifest<PageBuild | FailedBuild>>;
 }> => {
   // The App's own files held to its limits first: one past them asks
   // nothing of its packages.
   const tooMuch = limitsOf("page")(buildFiles(appFiles));
   if (tooMuch.length > 0) {
-    const refused: FailedBuild = { ok: false, diagnostics: tooMuch };
+    const refused = {
+      ok: false as const,
+      diagnostics: tooMuch,
+      packagesManifest: null,
+    };
     return {
       built: refused,
       check: async () => await Promise.resolve(refused),
@@ -1422,6 +1480,7 @@ export const compiledPreview = async (
     select,
     packages: packageText,
     types,
+    manifest,
   } = await withPackages(
     env,
     app,
@@ -1460,9 +1519,10 @@ export const compiledPreview = async (
     if (!(error instanceof PlatformBoundError)) {
       throw error;
     }
-    const stopped: FailedBuild = {
+    const stopped: WithManifest<FailedBuild> = {
       ok: false,
       stopped: true,
+      packagesManifest: manifest,
       diagnostics: [
         {
           rule: "compile",
@@ -1508,10 +1568,13 @@ export const compiledPreview = async (
     ...(metrics satisfies BuildMetrics),
   });
   const unchecked = uncheckedOf(answer.built);
-  // SAFETY: shaped as a build (`uncheckedOf`), of the target it was asked
-  // for, whose code is core's own.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const built = unchecked.built as PageBuild;
+  const built = {
+    // SAFETY: shaped as a build (`uncheckedOf`), of the target it was
+    // asked for, whose code is core's own.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    ...(unchecked.built as PageBuild),
+    packagesManifest: manifest,
+  };
   return {
     built,
     check: async () => {
@@ -1521,19 +1584,16 @@ export const compiledPreview = async (
       }
       const checking = Date.now();
       const runs = noRuns();
-      // Keyed by the types' small entry: their blob is read only should a
-      // part run, and a part run without it is kept by no one.
+      // Keyed by the types' head, their list and their object's hash:
+      // their blob is read only should a part run, and a part run without
+      // it is kept by no one.
       const handle = await types?.();
       const keyedBy: PackageTypesRequest | undefined =
         handle?.entry === undefined
           ? undefined
           : {
-              entries: [],
-              direct: {},
-              edges: {},
-              loose: [],
-              files: [],
-              size: 0,
+              ...handle.entry.list,
+              size: handle.entry.size,
               sha256: handle.entry.sha256,
             };
       const requests = plan.requests.map((request) =>
@@ -1588,7 +1648,7 @@ export const compiledPreview = async (
       const checked = withTypeCheck(unchecked, found);
       // SAFETY: as `built` above, with its type check's diagnostics in.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      return checked as PageBuild;
+      return { ...(checked as PageBuild), packagesManifest: manifest };
     },
   };
 };

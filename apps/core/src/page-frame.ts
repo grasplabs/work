@@ -13,7 +13,6 @@ import {
   sha256HexOfBytes,
   toBase64,
   toBase64Url,
-  toHex,
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -48,7 +47,11 @@ import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
 import { bundlesRevoked } from "./packages/approvals.ts";
-import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
+import {
+  copyPackageFile,
+  PackageFileGoneError,
+  recordedAs,
+} from "./packages/files.ts";
 import { jsonOf } from "./request-body.ts";
 import { inertAppPolicy, pageFramePolicy } from "./security-headers.ts";
 
@@ -692,8 +695,9 @@ type PackageSource = (sha256: string) => Promise<string | undefined>;
  * over whose it is, where, and the SHA-256 of its bytes
  * (`packageSubject`), and that SHA-256 beside it, which storage holds
  * its bytes to as they are put, and serving checks again
- * (`pageModuleResponse`). One kept so already, under that very MAC, and
- * held or recent enough, isn't copied again (as `keep`). A few at a
+ * (`pageModuleResponse`). One kept so already, under that very MAC, of
+ * its size and recorded as its SHA-256, and held or recent enough, isn't
+ * copied again (as `keep`). A few at a
  * time; every copy of a group settled before the next starts or a
  * failure is thrown, so none lands after the staging ended.
  * `PackageFileGoneError` where a file isn't where it is copied from, or
@@ -730,6 +734,8 @@ const stagePackageFiles = async (
           if (
             kept !== null &&
             kept.customMetadata?.mac === mac &&
+            kept.size === size &&
+            recordedAs(kept, sha256) &&
             (held
               ? isHeld(kept)
               : now.getTime() - kept.uploaded.getTime() < frameRefreshMs)
@@ -1457,11 +1463,6 @@ const moduleHeaders = {
   // the build asks for none of its modules again.
   "cache-control": "private, max-age=31536000, immutable",
 };
-
-/** Whether storage recorded `kept`'s bytes, as they were put, as those of SHA-256 `sha256`. */
-const recordedAs = (kept: R2Object, sha256: string): boolean =>
-  kept.checksums.sha256 !== undefined &&
-  toHex(new Uint8Array(kept.checksums.sha256)) === sha256;
 
 /**
  * App `app`'s module at `url`, as its frame imports it on the App's own

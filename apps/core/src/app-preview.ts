@@ -1,4 +1,3 @@
-import { buildFiles } from "@grasp-os/compiler";
 import { manifestText } from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
@@ -42,7 +41,6 @@ import type { BuildRun } from "./draft-runs.ts";
 import {
   DraftSeals,
   draftSealKey,
-  draftSource,
   holdSeal,
   keptRelease,
 } from "./draft-seals.ts";
@@ -71,7 +69,7 @@ import { bundlesRevoked, latestApproval } from "./packages/approvals.ts";
 import {
   askedAgain,
   bundleHeld,
-  forgetPackageModules,
+  forgetManifests,
   newPackageWork,
   packageTypesKept,
   preparePackageTypes,
@@ -348,6 +346,8 @@ export class AppPreview extends CoreObject {
    * runs under way, so two that ask the same share one ask.
    */
   readonly #packageWork: PackageWork = newPackageWork();
+  /** Whether a recovery from a package file found gone runs (`packageFilesGone`): one at a time. */
+  #recovering = false;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1274,37 +1274,35 @@ export class AppPreview extends CoreObject {
   /**
    * Builds what the preview shows again once a file of its packages was
    * found gone from where core keeps the builder's (packages/files.ts):
-   * that cache swept it. The manifests its builds read are forgotten
-   * (packages/build.ts `forgetPackageModules`), so its build asks the
-   * builder again, which puts the files again, and it seals again. Its
-   * frame keeps showing the last build meanwhile. Answers once that build
-   * is under way, which an ask of `prepare` then waits for.
+   * that cache swept it. The manifests that named it, as its builds read
+   * them (`manifests`), are forgotten (packages/build.ts
+   * `forgetManifests`), so its build asks the builder again, which puts
+   * the files again, and it seals again. One recovery at a time: a report
+   * while one runs joins it, forgetting and building nothing. An ask like
+   * any other: a refusal of the builder held under a minute answers again
+   * (packages/build.ts `askedAgain`). Its frame keeps showing the last
+   * build meanwhile. Answers once that build is under way, which an ask of
+   * `prepare` then waits for.
    */
-  async packageFilesGone(): Promise<void> {
-    const source = await draftSource(
-      this.#env,
-      this.#app,
-      await this.#shownOf(this.#stored())
-    );
-    if (source !== null) {
-      const files = Object.fromEntries(source.files);
-      await forgetPackageModules(this.#env, this.#app, "worker", files);
-      await forgetPackageModules(
-        this.#env,
-        this.#app,
-        "browser",
-        buildFiles(files)
-      );
+  async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
+    if (this.#recovering) {
+      return;
     }
+    this.#recovering = true;
+    await forgetManifests(this.#env, manifests);
+    askedAgain(this.#packageWork.refused);
     this.ctx.waitUntil(
       (async () => {
         try {
-          await this.prepare({ packages: true });
+          this.#dropVerdicts();
+          await this.prepare();
         } catch (error) {
           log.warn("preview.not_built_again", {
             appId: this.#app,
             ...errorFields(error),
           });
+        } finally {
+          this.#recovering = false;
         }
       })()
     );
@@ -1834,10 +1832,13 @@ export class AppPreview extends CoreObject {
         revision,
         artifact: frame.artifact,
         refresh: refreshOf(revision, frame.page, shows),
-        graphs:
-          frame.page.code.packageGraph === undefined
-            ? []
-            : [frame.page.code.packageGraph],
+        graphs: [
+          ...new Set(
+            [frame.page.code.packageGraph, frame.serverGraph].filter(
+              (graph) => graph !== undefined
+            )
+          ),
+        ],
         packages: Object.keys(frame.page.code.packages),
         ...(frame.run === undefined ? {} : { run: frame.run }),
         // The changelog as the last build that passed saw it: a refused

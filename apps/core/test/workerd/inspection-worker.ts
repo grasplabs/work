@@ -88,6 +88,7 @@ const inspect = async (
         maps: broken ? { [entry]: brokenMap } : {},
         packages: [],
         packageGraph: null,
+        packagesManifest: null,
       },
       { [kitModuleName("@grasp-os/runtime/host")]: runner }
     );

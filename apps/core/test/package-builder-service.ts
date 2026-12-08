@@ -491,7 +491,7 @@ export const packageBuilderService = async (
 /**
  * `PACKAGE_BUILDER_CONTROL`: POST sets a runtime's controls
  * (`controlsSchema`, `null` undoing one), DELETE undoes them all, GET
- * reads `{ builds, types, entryBuilds, entryTypes }` (the builds that
+ * reads `{ builds, types, versions, entryBuilds, entryTypes }` (the builds that
  * asked for entry `?entry=`, and the types requests whose App depends on
  * the package of that name), once as many builds and types requests are
  * held and the version was asked for as often as `?held=`, `?heldTypes=`
@@ -530,6 +530,7 @@ export const packageBuilderControl = async (
   return Response.json({
     builds: state.builds,
     types: state.types,
+    versions: state.asked,
     entryBuilds: state.entries.get(searchParams.get("entry") ?? "") ?? 0,
     entryTypes: state.typed.get(searchParams.get("entry") ?? "") ?? 0,
   });

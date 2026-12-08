@@ -14,6 +14,8 @@
  * too, so no build runs (or bills) for ever, and Rolldown's threads.
  */
 import {
+  packageTypesBytes,
+  pagePackageBytes,
   pagePackageFileBytes,
   serverPackageBytes,
 } from "@grasp-os/shared/packages";
@@ -86,10 +88,14 @@ export interface BuilderLimits {
   fileBytes: number;
   /**
    * An App's server build's files together (`serverPackageBytes`): past
-   * it, each entry asked for is refused as too large, naming its package
-   * (bundle.ts).
+   * it, each entry asked for is refused as too large (bundle.ts).
    */
   serverBytes: number;
+  /**
+   * A page's build's files together (`pagePackageBytes`): past it, each
+   * entry asked for is refused as too large (bundle.ts).
+   */
+  pageBytes: number;
   /** One request's body: a lock and what an App imports of it (250 versions are about 100 KB). */
   requestBytes: number;
 }
@@ -105,11 +111,12 @@ export const builderLimits: BuilderLimits = {
   // tarballs, 1,536 MiB unpacked and 200,000 entries' blocks (781 MiB):
   // 2,829 MiB, about 1 GiB left for the image and the build's output.
   downloadBytes: 512 * 1024 * 1024,
-  unpackedBytes: 1536 * 1024 * 1024,
+  unpackedBytes: packageTypesBytes,
   entries: 200_000,
   waitingBuilds: 32,
   fileBytes: pagePackageFileBytes,
   serverBytes: serverPackageBytes,
+  pageBytes: pagePackageBytes,
   requestBytes: 4 * 1024 * 1024,
 };
 

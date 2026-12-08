@@ -1,10 +1,14 @@
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
-import { packageFileOf, serverPackageBytes } from "@grasp-os/shared/packages";
+import { packageFileOf } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 
-import { PackageFileGoneError, packageFileKey } from "./packages/files.ts";
+import {
+  PackageFileGoneError,
+  packageFileKey,
+  recordedAs,
+} from "./packages/files.ts";
 import { SandboxUnavailableError } from "./sandboxed.ts";
 
 // The files of an App's approved packages its server code loads: never
@@ -53,48 +57,64 @@ export const serverPackagesOf = (
  * for a build not sealed yet: its inspection and its migrations' runs as
  * it is sealed, and a draft's seal, which names them there. One missing,
  * of another size, or recorded by storage as other bytes is
- * `PackageFileGoneError`: whoever built with it forgets its manifest
- * (app-inspection.ts `withPackagesKept`).
+ * `PackageFileGoneError`, naming the manifest the build read them by
+ * (`manifest`), which whoever built with it forgets (app-inspection.ts
+ * `withPackagesKept`).
  */
 export const packageFilesReader =
-  (env: { FILES: Pick<R2Bucket, "get"> }): PackageReader =>
+  (
+    env: { FILES: Pick<R2Bucket, "get"> },
+    manifest: string | null
+  ): PackageReader =>
   async (sha256, bytes) => {
     const object = await env.FILES.get(packageFileKey(sha256));
-    const recorded =
-      object?.checksums.sha256 === undefined
-        ? undefined
-        : toHex(new Uint8Array(object.checksums.sha256));
-    if (object === null || object.size !== bytes || recorded !== sha256) {
+    if (
+      object === null ||
+      object.size !== bytes ||
+      !recordedAs(object, sha256)
+    ) {
       await object?.body.cancel();
       log.error("packages.file_missing", { sha256 });
-      throw new PackageFileGoneError(sha256);
+      throw new PackageFileGoneError(sha256, [manifest]);
     }
     return await object.arrayBuffer();
   };
 
 /**
- * The most package text this core isolate holds at once: two App
- * isolates' worth at the most an App's server code loads
- * (`serverPackageBytes`).
+ * The most memory this core isolate's package texts take at once, the
+ * bytes of the reads under way among them: three App isolates' worth of
+ * plain text at the most an App's server code loads
+ * (`serverPackageBytes`), or one and a half of text held two bytes a
+ * character.
  */
-const packageTextsBytes = 2 * serverPackageBytes;
+const packageTextsBytes = 24 * 1024 * 1024;
 
-/** A package file's text as `packageTexts` holds it, and how many calls under way use it. */
+/** A package file's text as `packageTexts` holds it, what it takes in memory, and how many calls under way use it. */
 interface HeldText {
   readonly text: string;
-  readonly bytes: number;
+  readonly cost: number;
   using: number;
+}
+
+/** A package file being read: its text once in hand, and how many calls under way wait for it. */
+interface TextRead {
+  readonly text: Promise<HeldText>;
+  readonly waiting: { count: number };
 }
 
 /**
  * The package texts this core isolate holds, by their bytes' SHA-256,
- * the one used last at the end: bounded by bytes (`packageTextsBytes`),
- * the least recently used going first, never one a call under way uses
- * (`using`). `reserved` counts the bytes of reads under way, which are
- * kept as they land.
+ * the one used last at the end: bounded by what they take in memory
+ * (`packageTextsBytes`), the least recently used going first, never one a
+ * call under way uses (`using`). `held` is what they take; `reserved`
+ * what the reads under way take (`reading`, one a file, whichever calls
+ * need it waiting for it): each one's bytes as read, and, while they are
+ * decoded, the most their text can take. A read's reservation ends as its
+ * text is held, its bytes let go of.
  */
 const packageTexts = {
   texts: new Map<string, HeldText>(),
+  reading: new Map<string, TextRead>(),
   held: 0,
   reserved: 0,
 };
@@ -110,23 +130,30 @@ const madeRoomFor = (bytes: number): boolean => {
     }
     if (held.using === 0) {
       packageTexts.texts.delete(sha256);
-      packageTexts.held -= held.bytes;
+      packageTexts.held -= held.cost;
     }
   }
   return packageTexts.held + packageTexts.reserved + bytes <= packageTextsBytes;
 };
 
+/** Too much of the App's packages in use or being read to read more: the sandbox busy for now. */
+const tooMuchAtOnce = (): SandboxUnavailableError =>
+  new SandboxUnavailableError(
+    "Too much of the App's packages is being read at once.",
+    { status: 503, started: false }
+  );
+
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /**
- * `found`, package file `name`'s bytes as read, as text: checked against
- * its size and SHA-256 and decoded as UTF-8, `version.artifact_corrupt`
- * for one missing or changed, which never runs.
+ * `found`, package file `name`'s bytes as read: checked against its size
+ * and SHA-256, `version.artifact_corrupt` for one missing or changed,
+ * which never runs.
  */
-const checkedText = async (
+const checkedBytes = async (
   { name, sha256, bytes }: ServerPackage,
   found: ArrayBuffer | Uint8Array | undefined
-): Promise<string> => {
+): Promise<Uint8Array> => {
   if (
     found === undefined ||
     found.byteLength !== bytes ||
@@ -135,83 +162,159 @@ const checkedText = async (
     log.error("release.artifact_corrupt", { path: name, sha256 });
     throw versionErrors.create("version.artifact_corrupt", { path: name });
   }
+  return found instanceof Uint8Array ? found : new Uint8Array(found);
+};
+
+/**
+ * Whether UTF-8 `bytes` hold a character past U+00FF: a byte that starts
+ * one is 0xC4 or more, every other byte below it. A text of only
+ * characters up to U+00FF is held one byte a character, any other two.
+ */
+const heldWide = (bytes: Uint8Array): boolean => {
+  for (const byte of bytes) {
+    if (byte >= 0xc4) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Package file `file` read by `read` for `waiting` (`packageTexts.reading`),
+ * checked, decoded as UTF-8 and held, used by every call waiting for it.
+ * Its bytes are reserved by whoever started it; the most its text can
+ * take is reserved as it is decoded, room made for it, or the sandbox is
+ * busy for now.
+ */
+const readText = async (
+  read: PackageReader,
+  file: ServerPackage,
+  waiting: () => number
+): Promise<HeldText> => {
+  const bytes = await checkedBytes(file, await read(file.sha256, file.bytes));
+  const wide = heldWide(bytes);
+  const most = wide ? 2 * file.bytes : file.bytes;
+  if (!madeRoomFor(most)) {
+    throw tooMuchAtOnce();
+  }
+  packageTexts.reserved += most;
   try {
-    return decoder.decode(found);
-  } catch {
-    throw versionErrors.create("version.artifact_corrupt", { path: name });
+    let text: string;
+    try {
+      text = decoder.decode(bytes);
+    } catch {
+      throw versionErrors.create("version.artifact_corrupt", {
+        path: file.name,
+      });
+    }
+    const held: HeldText = {
+      text,
+      cost: wide ? 2 * text.length : text.length,
+      using: waiting(),
+    };
+    // Held, and no longer being read, at once: every call finds it one way.
+    packageTexts.texts.set(file.sha256, held);
+    packageTexts.held += held.cost;
+    packageTexts.reading.delete(file.sha256);
+    return held;
+  } finally {
+    packageTexts.reserved -= most;
   }
 };
 
 /**
  * `packages` as an isolate's modules, for `run`, in hand before it runs:
  * each from this isolate's `packageTexts` where it holds it, storage not
- * read; else read by `read`, one after the other, checked
- * (`checkedText`), and kept there. Each is used by this call until `run`
- * ends, and never let go of meanwhile. A read that fails, or finds the
- * bytes changed, fails this call alone, nothing kept of it: the next call
- * reads again. Too much in use by calls under way to fit them is the
- * sandbox busy for now (503), which no later call inherits.
+ * read; one being read for another call, once that read is done; else
+ * read by `read`, one after the other, checked, and kept there. Each is
+ * used by this call until `run` ends, and never let go of meanwhile. A
+ * read that fails, or finds the bytes changed, fails every call waiting
+ * for it, nothing kept of it: the next call reads again. Too much in use
+ * or being read by calls under way to read them is the sandbox busy for
+ * now (503), which no later call inherits.
  */
 export const withPackageTexts = async <T>(
   read: PackageReader,
   packages: readonly ServerPackage[],
   run: (texts: Record<string, string>) => Promise<T>
 ): Promise<T> => {
-  const used: HeldText[] = [];
-  const missing: ServerPackage[] = [];
-  for (const file of packages) {
-    const held = packageTexts.texts.get(file.sha256);
-    if (held === undefined) {
-      missing.push(file);
-    } else {
-      // Used last now: to the end.
-      packageTexts.texts.delete(file.sha256);
-      packageTexts.texts.set(file.sha256, held);
-      held.using += 1;
-      used.push(held);
-    }
-  }
-  const reserving = missing.reduce((sum, { bytes }) => sum + bytes, 0);
+  const used = new Map<string, HeldText>();
+  const waited: { sha256: string; text: Promise<HeldText> }[] = [];
+  const missing = new Map<string, ServerPackage>();
   try {
+    for (const file of packages) {
+      const { sha256 } = file;
+      const held = packageTexts.texts.get(sha256);
+      const reading = packageTexts.reading.get(sha256);
+      if (used.has(sha256) || missing.has(sha256)) {
+        // The same bytes under another name: already this call's.
+      } else if (held !== undefined) {
+        // Used last now: to the end.
+        packageTexts.texts.delete(sha256);
+        packageTexts.texts.set(sha256, held);
+        held.using += 1;
+        used.set(sha256, held);
+      } else if (reading === undefined) {
+        missing.set(sha256, file);
+      } else if (!waited.some((wait) => wait.sha256 === sha256)) {
+        reading.waiting.count += 1;
+        waited.push({ sha256, text: reading.text });
+      }
+    }
+    const reserving = [...missing.values()].reduce(
+      (sum, { bytes }) => sum + bytes,
+      0
+    );
     if (!madeRoomFor(reserving)) {
-      throw new SandboxUnavailableError(
-        "Too much of the App's packages is being read at once.",
-        { status: 503, started: false }
-      );
+      throw tooMuchAtOnce();
     }
     packageTexts.reserved += reserving;
-    try {
-      for (const file of missing) {
-        // One after the other: what a failure stops is the rest.
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        const found = await read(file.sha256, file.bytes);
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        const text = await checkedText(file, found);
-        const held = packageTexts.texts.get(file.sha256) ?? {
-          text,
-          bytes: file.bytes,
-          using: 0,
-        };
-        if (!packageTexts.texts.has(file.sha256)) {
-          packageTexts.texts.set(file.sha256, held);
-          packageTexts.held += file.bytes;
+    // One after the other: what a failure stops is the rest.
+    let before: Promise<unknown> = Promise.resolve();
+    for (const file of missing.values()) {
+      const after = before;
+      const waiting = { count: 1 };
+      const text = (async () => {
+        try {
+          await after;
+          return await readText(read, file, () => waiting.count);
+        } finally {
+          packageTexts.reserved -= file.bytes;
+          if (packageTexts.reading.get(file.sha256)?.waiting === waiting) {
+            packageTexts.reading.delete(file.sha256);
+          }
         }
-        held.using += 1;
-        used.push(held);
+      })();
+      packageTexts.reading.set(file.sha256, { text, waiting });
+      waited.push({ sha256: file.sha256, text });
+      before = text;
+    }
+    const outcomes = await Promise.allSettled(
+      waited.map(async ({ text }) => await text)
+    );
+    const failed = outcomes.find(
+      (outcome): outcome is PromiseRejectedResult =>
+        outcome.status === "rejected"
+    );
+    for (const [at, outcome] of outcomes.entries()) {
+      const wait = waited[at];
+      if (outcome.status === "fulfilled" && wait !== undefined) {
+        used.set(wait.sha256, outcome.value);
       }
-    } finally {
-      packageTexts.reserved -= reserving;
+    }
+    if (failed !== undefined) {
+      throw failed.reason;
     }
     const texts: Record<string, string> = {};
     for (const { name, sha256 } of packages) {
-      const held = packageTexts.texts.get(sha256);
+      const held = used.get(sha256);
       if (held !== undefined) {
         texts[name] = held.text;
       }
     }
     return await run(texts);
   } finally {
-    for (const held of used) {
+    for (const held of used.values()) {
       held.using -= 1;
     }
   }

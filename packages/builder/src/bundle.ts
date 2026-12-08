@@ -31,6 +31,7 @@ import {
   kitPeers,
   packageFileName,
   tooLargeSentence,
+  tooLargeTogetherSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { PackageFile, PackageManifest } from "@grasp-os/shared/packages";
@@ -170,6 +171,30 @@ const textOf = (value: unknown, key: string): string => {
 const plain = (text: string): string =>
   // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
+
+/**
+ * `text` without where the builder works: each path into the App's
+ * packages from the package it is in on (`subject/index.js`), and the
+ * folder its packages sit in (`dir`), as itself or from where the builder
+ * runs, gone.
+ */
+const withoutWorkDir = (text: string, dir: string): string => {
+  // Each path from after its last `node_modules/`, read in one pass: the
+  // line may be as long as what it names.
+  let said = text
+    .split(/(?<cut>[\s"'`])/u)
+    .map((part) => {
+      const at = part.lastIndexOf("node_modules/");
+      return at === -1 ? part : part.slice(at + "node_modules/".length);
+    })
+    .join("");
+  for (const at of [dir, path.relative(process.cwd(), dir)]) {
+    if (at.length > 0) {
+      said = said.replaceAll(`${at}${path.sep}`, "");
+    }
+  }
+  return said;
+};
 
 /** A file of a build, at its address: its manifest line and its bytes. */
 interface BuiltFile {
@@ -433,14 +458,19 @@ const bundleOnce = async (
       only === undefined || others.length > 0
         ? undefined
         : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
+    // Rolldown's own words otherwise: their first line, without where
+    // the builder works.
+    const said = withoutWorkDir(
+      plain(first instanceof Error ? first.message : textOf(first, "message"))
+        .split("\n")[0]
+        ?.replace(/^\[[A-Z_]+\] /u, "") ?? "",
+      path.dirname(appDir)
+    );
     const why =
       refusals[0] ??
       ambiguous[0] ??
       alone ??
-      plain(first instanceof Error ? first.message : textOf(first, "message"))
-        .split("\n")[0]
-        ?.replace(/^\[[A-Z_]+\] /u, "") ??
-      "The packages can't be built.";
+      (said === "" ? "The packages can't be built." : said);
     return { ok: false, refusal: why.slice(0, 500) };
   }
 };
@@ -510,12 +540,44 @@ const builtEach = async (
 };
 
 /**
+ * The bytes of each entry's file of `built` and every file it imports,
+ * statically or as it runs: what that entry alone takes.
+ */
+const entryBytes = (built: Built): Map<string, number> => {
+  const byAddress = new Map(
+    built.files.map(({ file }) => [file.address, file])
+  );
+  const bytes = new Map<string, number>();
+  for (const [entry, { file }] of Object.entries(built.entries)) {
+    const seen = new Set<string>();
+    const todo = [file];
+    let sum = 0;
+    for (
+      let address = todo.pop();
+      address !== undefined;
+      address = todo.pop()
+    ) {
+      const found = byAddress.get(address);
+      if (found !== undefined && !seen.has(address)) {
+        seen.add(address);
+        sum += found.size;
+        todo.push(...found.imports);
+      }
+    }
+    bytes.set(entry, sum);
+  }
+  return bytes;
+};
+
+/**
  * `entries` built for `target` from the App's packages at `appDir`, each
  * with the names taken of it: its manifest (each file at its address,
  * each entry's file and exports, why each one that can't build doesn't)
- * and its files. An App's server build whose files together are past
- * what its server takes (`serverBytes`) refuses each entry it built,
- * naming its package, for good.
+ * and its files. A build whose files together are past what its target
+ * takes (`serverBytes`, `pageBytes`) refuses each entry it built, for
+ * good: one whose files alone are past it named as the cause
+ * (`tooLargeSentence`), the others as too large together
+ * (`tooLargeTogetherSentence`).
  */
 export const bundled = async (
   appDir: string,
@@ -525,7 +587,9 @@ export const bundled = async (
 ): Promise<BuildOutcome> => {
   const built = await builtEach(appDir, target, entries, limits);
   const total = built.files.reduce((sum, { file }) => sum + file.size, 0);
-  if (target === "worker" && total > limits.serverBytes) {
+  const most = target === "worker" ? limits.serverBytes : limits.pageBytes;
+  if (total > most) {
+    const alone = entryBytes(built);
     return {
       manifest: {
         files: [],
@@ -535,7 +599,13 @@ export const bundled = async (
           ...Object.fromEntries(
             Object.keys(built.entries).map((entry) => [
               entry,
-              [tooLargeSentence(entryPackage(entry))],
+              [
+                (alone.get(entry) ?? 0) > most
+                  ? tooLargeSentence(entryPackage(entry))
+                  : tooLargeTogetherSentence(
+                      target === "worker" ? "server" : "page"
+                    ),
+              ],
             ])
           ),
         },

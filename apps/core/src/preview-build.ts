@@ -1,4 +1,3 @@
-import { buildFiles } from "@grasp-os/compiler";
 import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { draftSealFailures } from "@grasp-os/shared/functions";
@@ -6,7 +5,7 @@ import type { AppId } from "@grasp-os/shared/ids";
 
 import { withReferencesText } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
-import { forgetPackageModules } from "./packages/build.ts";
+import { forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
 import { previewFrame, stageFrame } from "./page-frame.ts";
 import { versionPages } from "./pages.ts";
@@ -26,7 +25,7 @@ const encoder = new TextEncoder();
  * What the open frame of a preview imports of `built`, a build of its
  * draft at `revision` (@grasp-os/runtime's preview-runtime.ts): its route
  * tree's module, by address, the App's modules it loads, the kit's files
- * its import map names, and the App's version it is of, when it shows one
+ * its import map names, its packages' files by the SHA-256 it names, and the App's version it is of, when it shows one
  * (`PreviewRefresh.appVersion`).
  */
 export const refreshOf = (
@@ -50,6 +49,14 @@ export const refreshOf = (
   kitOpened: Object.keys(code.kitCode).filter(
     (file) => !code.lazyKit.includes(file)
   ).length,
+  // Each file of the App's packages by the SHA-256 the frame's import map
+  // names as its integrity (page-frame.ts `pageFrameResponse`).
+  packages: Object.fromEntries(
+    Object.entries(code.packages).map(([address, { sha256 }]) => [
+      address,
+      sha256,
+    ])
+  ),
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -111,12 +118,9 @@ export const stagedPreview = async (
   {
     updates,
     staging,
-    files,
   }: {
     updates: boolean;
     staging?: (artifact: string, modules: readonly string[]) => void;
-    /** The App's files it was built of: what names the manifest of its packages (packages/build.ts `forgetPackageModules`). */
-    files: Readonly<Record<string, string>>;
   }
 ): Promise<{ artifact: string; staged: boolean }> => {
   const { scope, artifact } = await previewFrame(id, built.artifact, {
@@ -141,9 +145,9 @@ export const stagedPreview = async (
       throw error;
     }
     // A file of its packages gone from where core keeps them: the manifest
-    // that names it goes too, so the next build asks the builder again,
-    // which puts it again. Not staged now.
-    await forgetPackageModules(env, id, "browser", buildFiles({ ...files }));
+    // its build read it by goes too, so the next build asks the builder
+    // again, which puts it again. Not staged now.
+    await forgetManifests(env, [built.packagesManifest]);
     throw dependencyErrors.create("dependency.unchecked");
   }
 };

@@ -620,6 +620,29 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("checks a draft again once the package builder is another version: never answering what the version before passed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const passed = await previewOf(app).checked(revision);
+    // Released: it refuses what the version before built.
+    await setBuilder({
+      version: "released",
+      build: { status: 422, body: { refusal: tooLargeToBuild } },
+    });
+    const released = await previewOf(app).checked(revision);
+
+    expect({
+      passed: passed.outcome,
+      released: released.outcome,
+    }).toStrictEqual({ passed: "passed", released: "refused" });
+  });
+
   it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more on reloads, checks or a change of the draft, until an explicit ask a minute on", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     onTestFinished(() => {

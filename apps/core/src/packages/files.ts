@@ -45,20 +45,26 @@ export const packageManifestMaxAgeMs = packageFilesKeepMs - day;
 /**
  * A package file missing where core keeps it, or not the bytes its
  * manifest names: whoever stages or seals it forgets the manifest that
- * names it (build.ts `forgetPackageModules`), so the next build asks the
+ * names it (build.ts `forgetManifests`), so the next build asks the
  * builder again, which puts the file again.
  */
 export class PackageFileGoneError extends Error {
   readonly sha256: string;
-  constructor(sha256: string) {
+  /** The keys of the manifests that name it, as the builds that read it read them (pages.ts `WithManifest`). */
+  readonly manifests: readonly (string | null)[];
+  constructor(sha256: string, manifests: readonly (string | null)[] = []) {
     super(`Package file ${sha256} is gone, or not its bytes.`);
     this.name = "PackageFileGoneError";
     this.sha256 = sha256;
+    this.manifests = manifests;
   }
 }
 
-/** Whether `kept`'s SHA-256, as storage recorded it at its put, is `sha256`. */
-const recordedAs = (kept: R2Object, sha256: string): boolean =>
+/** Whether storage recorded `kept`'s bytes, as they were put, as those of SHA-256 `sha256`. */
+export const recordedAs = (
+  kept: Pick<R2Object, "checksums">,
+  sha256: string
+): boolean =>
   kept.checksums.sha256 !== undefined &&
   toHex(new Uint8Array(kept.checksums.sha256)) === sha256;
 
@@ -67,7 +73,8 @@ const recordedAs = (kept: R2Object, sha256: string): boolean =>
  * (`packageFileKey`, or `source`) to `key`, with `options`: storage to storage, a
  * piece at a time, and checked by storage against `sha256` as it is put.
  * `PackageFileGoneError` where the file is missing, of another size, or not
- * those bytes (deleted then, logged).
+ * those bytes, as storage recorded them or as they streamed (deleted
+ * then, where core keeps it, so the builder puts it again; logged).
  */
 export const copyPackageFile = async (
   env: { FILES: Pick<R2Bucket, "get" | "put" | "delete"> },
@@ -95,13 +102,37 @@ export const copyPackageFile = async (
     throw new PackageFileGoneError(sha256);
   }
   const body = new FixedLengthStream(size);
+  // Its bytes hashed as they stream, so a refusal of the put tells a
+  // file that isn't its bytes from storage failing now.
+  const digest = new crypto.DigestStream("SHA-256");
+  const hashed = digest.getWriter();
+  const hashing = new TransformStream<Uint8Array, Uint8Array>({
+    transform: async (chunk, controller) => {
+      await hashed.write(chunk);
+      controller.enqueue(chunk);
+    },
+    flush: async () => {
+      await hashed.close();
+    },
+  });
   const [piped, put] = await Promise.allSettled([
-    kept.body.pipeTo(body.writable),
+    kept.body.pipeThrough(hashing).pipeTo(body.writable),
     env.FILES.put(key, body.readable, { ...options, sha256 }),
   ]);
   if (put.status === "rejected" || piped.status === "rejected") {
-    // Storage refuses bytes other than `sha256`'s: the file isn't what
-    // its manifest names. Anything else is storage failing now.
+    if (
+      piped.status === "fulfilled" &&
+      toHex(new Uint8Array(await digest.digest)) !== sha256
+    ) {
+      // Recorded as its bytes, streamed as others: gone, as a missing
+      // one is, and deleted where core keeps it.
+      log.error("packages.file_corrupt", { sha256, bytes: kept.size });
+      if (source === undefined) {
+        await env.FILES.delete(from);
+      }
+      throw new PackageFileGoneError(sha256);
+    }
+    // Anything else is storage failing now.
     const failed = put.status === "rejected" ? put : piped;
     const error: unknown =
       failed.status === "rejected" ? failed.reason : undefined;

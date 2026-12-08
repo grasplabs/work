@@ -1,4 +1,4 @@
-import { buildFiles } from "@grasp-os/compiler";
+import { buildFiles, typeCheckerName } from "@grasp-os/compiler";
 import type { Diagnostic } from "@grasp-os/compiler";
 import { serverFunctionsIn } from "@grasp-os/runtime/definition";
 import { generateModules } from "@grasp-os/runtime/host";
@@ -654,10 +654,12 @@ export const previewChecked = async (
   );
 
 /**
- * Seals two Apps whose server code each takes nearly its whole share of
- * package text (`serverPackageBytes`): what core holds of package texts
- * since is theirs, those used least recently let go of, so a release's
- * next call reads its packages' files from storage again.
+ * Seals two Apps whose server code each takes nearly the most package
+ * text an App's may (`serverPackageBytes`): reading the second's, with
+ * the first's held, is past what core holds of package texts
+ * (server-packages.ts `withPackageTexts`), so every text used before is
+ * let go of, and a release's next call reads its packages' files from
+ * storage again.
  */
 export const crowdedOut = async (page: string): Promise<void> => {
   for (const _ of [1, 2]) {
@@ -689,3 +691,52 @@ export const packageFilesSwept = async (): Promise<void> => {
     await sweepBuilds(env, at);
   }
 };
+
+/** Whether a type check's request hands the checker package types to read. */
+const handsTypes = (request: unknown): boolean =>
+  z
+    .object({ packages: z.object({ files: z.array(z.unknown()).min(1) }) })
+    .safeParse(request).success;
+
+/** `entrypoint`, its `check` stopped by its isolate's memory as it is handed package types to read. */
+const checkStopped = (entrypoint: object): object => {
+  const check: unknown = Reflect.get(entrypoint, "check");
+  return new Proxy(entrypoint, {
+    get: (target, property): unknown =>
+      property === "check" && typeof check === "function"
+        ? async (...called: unknown[]): Promise<unknown> => {
+            if (handsTypes(called[0])) {
+              throw new Error("Worker exceeded memory limit.");
+            }
+            return await Promise.resolve(Reflect.apply(check, target, called));
+          }
+        : Reflect.get(target, property),
+  });
+};
+
+/** `stub`, the type checker's, each entrypoint of it stopped as `checkStopped` stops it. */
+const stopping = (stub: WorkerStub): WorkerStub =>
+  new Proxy(stub, {
+    get: (target, property): unknown =>
+      property === "getEntrypoint"
+        ? (name?: string, options?: WorkerStubEntrypointOptions): object =>
+            checkStopped(target.getEntrypoint(name, options))
+        : Reflect.get(target, property),
+  });
+
+/**
+ * `loader` with the type checker's isolates, warm and fresh, stopped by
+ * their memory as they are handed package types to read, as the runtime
+ * stops one past its isolate's; every other check, and every other
+ * isolate, as it is.
+ */
+export const memoryPastWithTypes = (loader: Env["LOADER"]): Env["LOADER"] => ({
+  get: (name, code) =>
+    name?.startsWith(typeCheckerName) === true
+      ? stopping(loader.get(name, code))
+      : loader.get(name, code),
+  load: (code) =>
+    Object.keys(code.modules).some((module) => module.includes("tsrs"))
+      ? stopping(loader.load(code))
+      : loader.load(code),
+});

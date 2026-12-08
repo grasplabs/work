@@ -42,9 +42,10 @@ import type {
 import { appErrors } from "@grasp-os/shared/apps";
 import { actorOf } from "@grasp-os/shared/audit";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
-import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes, toHex } from "@grasp-os/shared/encoding";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
+import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
@@ -91,8 +92,7 @@ import {
   requireMigrationsTarget,
 } from "./migration-run.ts";
 import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
-import { forgetPackageModules } from "./packages/build.ts";
-import type { PackageTarget } from "./packages/builder.ts";
+import { forgetManifests } from "./packages/build.ts";
 import { copyPackageFile, PackageFileGoneError } from "./packages/files.ts";
 import type { SealedCode } from "./page-frame.ts";
 import { buildAppCode, pageArtifact, versionPages } from "./pages.ts";
@@ -310,17 +310,42 @@ const storedArtifacts = async (
 };
 
 /**
+ * The SHA-256 of `manifest`'s artifacts as stored (`storedArtifacts`),
+ * each streamed through the hash, never held whole: empty for one
+ * missing or of another size, never read.
+ */
+const storedDigests = async (
+  env: Env,
+  manifest: ReleaseManifest
+): Promise<(sha256: string, bytes: number) => Promise<string>> => {
+  const generations = await generationsOf(
+    env,
+    manifest.artifacts.map(({ sha256 }) => sha256)
+  );
+  return async (sha256, bytes) => {
+    const generation = generations.get(sha256);
+    const object =
+      generation === undefined
+        ? null
+        : await env.FILES.get(artifactKey(sha256, generation));
+    if (object === null || object.size !== bytes) {
+      await object?.body.cancel();
+      return "";
+    }
+    const digest = new crypto.DigestStream("SHA-256");
+    await object.body.pipeTo(digest);
+    return toHex(new Uint8Array(await digest.digest));
+  };
+};
+
+/**
  * `manifest`'s package files, as stored (`storedArtifacts`): their
- * generations read only once a file is first read, before a call.
+ * generations read only once a file is first read, before a call, and
+ * read again by the next where they couldn't be.
  */
 const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
-  let reader: Promise<ArtifactReader> | undefined;
-  return async (sha256, bytes) => {
-    reader ??= storedArtifacts(env, manifest);
-    return await (
-      await reader
-    )(sha256, bytes);
-  };
+  const reader = lazyPromise(async () => await storedArtifacts(env, manifest));
+  return async (sha256, bytes) => await (await reader())(sha256, bytes);
 };
 
 /**
@@ -396,6 +421,17 @@ const releaseReadMs = (env: Env, manifest: ReleaseManifest): number => {
   return Number.isInteger(set) && set > 0 && set < bound ? set : bound;
 };
 
+/** The artifact `entry` names found missing or changed: `version.artifact_corrupt`, logged. */
+const corruptArtifact = (entry: ReleaseArtifact): Error => {
+  log.error("release.artifact_corrupt", {
+    path: entry.path,
+    sha256: entry.sha256,
+  });
+  return versionErrors.create("version.artifact_corrupt", {
+    path: entry.path,
+  });
+};
+
 /** The bytes of the artifact `entry` names, checked against its hash and size. */
 const artifactBytes = async (
   read: ArtifactReader,
@@ -407,13 +443,7 @@ const artifactBytes = async (
     bytes.byteLength !== entry.bytes ||
     (await sha256HexOfBytes(bytes)) !== entry.sha256
   ) {
-    log.error("release.artifact_corrupt", {
-      path: entry.path,
-      sha256: entry.sha256,
-    });
-    throw versionErrors.create("version.artifact_corrupt", {
-      path: entry.path,
-    });
+    throw corruptArtifact(entry);
   }
   return bytes;
 };
@@ -945,13 +975,16 @@ export const readBackRelease = async (
     }
   );
   // Its packages' files read back too, its pages' with its server
-  // code's, each checked against its hash and let go of before the next:
-  // not one is missing or changed.
-  const read = await storedArtifacts(env, manifest);
+  // code's, each streamed through its hash, never held whole (a page's
+  // may be most of what an isolate holds): not one is missing or changed.
+  const digestOf = await storedDigests(env, manifest);
   for (const entry of manifest.artifacts) {
-    if (packagePattern.test(entry.path)) {
-      // oxlint-disable-next-line no-await-in-loop -- one file held at a time
-      await artifactBytes(read, entry);
+    if (
+      packagePattern.test(entry.path) &&
+      // oxlint-disable-next-line no-await-in-loop -- one file read at a time
+      (await digestOf(entry.sha256, entry.bytes)) !== entry.sha256
+    ) {
+      throw corruptArtifact(entry);
     }
   }
   return {
@@ -999,11 +1032,7 @@ export const sealedPages = async (
   if (entry === undefined || artifact === undefined) {
     return undefined;
   }
-  let reader: Promise<ArtifactReader> | undefined;
-  const stored = async (): Promise<ArtifactReader> => {
-    reader ??= storedArtifacts(env, manifest);
-    return await reader;
-  };
+  const stored = lazyPromise(async () => await storedArtifacts(env, manifest));
   const read = async (): Promise<SealedCode> => {
     const text = await artifactText(await stored(), entry);
     try {
@@ -1287,6 +1316,8 @@ interface InspectedRelease {
   /** The files of its approved packages `final` loads, by name, and their graph. */
   readonly packages: readonly ServerPackage[];
   readonly packageGraph: string | null;
+  /** The key of the manifest that names them, as `final`'s build read it (pages.ts `WithManifest`). */
+  readonly packagesManifest: string | null;
   /** The SDK it was inspected with, sealed with it. */
   readonly sdk: {
     readonly version: string;
@@ -1349,7 +1380,7 @@ const inspectForSeal = async (
 ): Promise<InspectedRelease> =>
   // A file of its packages gone from the builder's as it ran: their
   // manifest forgotten, and the packages unchecked for now.
-  await withPackagesKept(env, key.app, files, async () => {
+  await withPackagesKept(env, async () => {
     // The SDK read once: the modules the inspection runs with are the
     // modules sealed with the release, and what it runs with.
     const sdk = await serverSdkModules(env.ASSETS);
@@ -1401,7 +1432,7 @@ const inspectForSeal = async (
       packages: checked.packages,
       // As it is sealed, its packages' files are the builder's
       // (packages/files.ts); the release copies them (`copiedPackages`).
-      readPackages: packageFilesReader(env),
+      readPackages: packageFilesReader(env, checked.packagesManifest),
     });
     return {
       manifest,
@@ -1409,6 +1440,7 @@ const inspectForSeal = async (
       final: checked.modules,
       packages: checked.packages,
       packageGraph: checked.packageGraph,
+      packagesManifest: checked.packagesManifest,
       sdk,
       schema,
       evidence,
@@ -1470,19 +1502,21 @@ const pagesArtifacts = (pages: BuiltPage): Promise<Artifact>[] => {
 /**
  * A file of an approved package a release seals, as its manifest names
  * it: copied into its artifact by stream from the builder's files as the
- * release is stored (`copiedPackages`), never held; its build's
- * `target`, whose manifest is forgotten should it be gone there.
+ * release is stored (`copiedPackages`), never held; the key of the
+ * manifest its build read it by (`manifest`), forgotten should it be gone
+ * there.
  */
 interface PackageCopy {
   readonly entry: ReleaseArtifact;
-  readonly target: PackageTarget;
+  readonly manifest: string | null;
 }
 
-/** `packages` (a build's, by address) as copies of `kind`'s, of graph `graph`. */
+/** `packages` (a build's, by address, read by manifest `manifest`) as copies of `kind`'s, of graph `graph`. */
 const copiesOf = (
   kind: "packages" | "page-packages",
   graph: string | null | undefined,
-  packages: Readonly<Record<string, { sha256: string; size: number }>>
+  packages: Readonly<Record<string, { sha256: string; size: number }>>,
+  manifest: string | null
 ): PackageCopy[] =>
   graph === null || graph === undefined
     ? []
@@ -1492,7 +1526,7 @@ const copiesOf = (
           sha256,
           bytes: size,
         },
-        target: kind === "packages" ? "worker" : "browser",
+        manifest,
       }));
 
 /** A release as sealed: its artifacts, and its canonical manifest and hash. */
@@ -1590,14 +1624,16 @@ const packaged = async (
           name.slice(0, -".js".length),
           { sha256, size: bytes },
         ])
-      )
+      ),
+      built.packagesManifest
     ),
     ...(pages === null
       ? []
       : copiesOf(
           "page-packages",
           pages.code.packageGraph,
-          pages.code.packages
+          pages.code.packages,
+          pages.packagesManifest
         )),
   ];
   const named = [
@@ -1632,30 +1668,37 @@ const copiesAtOnce = 4;
  * artifacts.ts `referencedArtifactKeys`), each by stream, storage to
  * storage, checked against its SHA-256 as it is put (packages/files.ts
  * `copyPackageFile`), a few at a time; every copy settles before a
- * failure is thrown. One gone there forgets the manifest of `files`'
- * build for its target (packages/build.ts `forgetPackageModules`), and
- * the packages are unchecked for now: the next seal builds them again.
+ * failure is thrown. One gone there forgets every manifest that names it,
+ * the pages' and the server code's alike (packages/build.ts
+ * `forgetManifests`), and the packages are unchecked for now: the next
+ * seal builds them again.
  */
 const copiedPackages = async (
   env: Env,
   seal: string,
-  copies: readonly PackageCopy[],
-  { app, files }: { app: AppId; files: Readonly<Record<string, string>> }
+  copies: readonly PackageCopy[]
 ): Promise<void> => {
   const unique = new Map(copies.map((copy) => [copy.entry.sha256, copy]));
   if (unique.size === 0) {
     return;
   }
+  // A file both builds load is copied once, and named by both manifests.
+  const manifestsOf = new Map<string, Set<string | null>>();
+  for (const { entry, manifest } of copies) {
+    const named = manifestsOf.get(entry.sha256) ?? new Set();
+    named.add(manifest);
+    manifestsOf.set(entry.sha256, named);
+  }
   const keys = await referencedArtifactKeys(env, seal, [...unique.keys()]);
   const each = [...unique.values()];
-  const gone = new Set<PackageTarget>();
+  const gone = new Set<string | null>();
   const failures: PromiseRejectedResult[] = [];
   for (let start = 0; start < each.length; start += copiesAtOnce) {
     // oxlint-disable-next-line no-await-in-loop -- a bounded group at a time
     const copied = await Promise.allSettled(
       each
         .slice(start, start + copiesAtOnce)
-        .map(async ({ entry: { sha256, bytes }, target }) => {
+        .map(async ({ entry: { sha256, bytes } }) => {
           const key = keys.get(sha256);
           if (key === undefined) {
             throw new Error(`Artifact ${sha256} has no row`);
@@ -1664,7 +1707,9 @@ const copiedPackages = async (
             await copyPackageFile(env, { sha256, size: bytes }, key);
           } catch (error) {
             if (error instanceof PackageFileGoneError) {
-              gone.add(target);
+              for (const manifest of manifestsOf.get(sha256) ?? []) {
+                gone.add(manifest);
+              }
             }
             throw error;
           }
@@ -1676,11 +1721,8 @@ const copiedPackages = async (
       }
     }
   }
-  for (const target of gone) {
-    // oxlint-disable-next-line no-await-in-loop -- one target, then the other
-    await forgetPackageModules(env, app, target, files);
-  }
   if (gone.size > 0) {
+    await forgetManifests(env, [...gone]);
     throw dependencyErrors.create("dependency.unchecked");
   }
   const [failure] = failures;
@@ -1692,6 +1734,8 @@ const copiedPackages = async (
 /** A draft release, sealed: its manifest, and every artifact's bytes by hash. */
 export interface SealedDraft extends StoredDraft {
   readonly artifacts: readonly { sha256: string; bytes: Uint8Array }[];
+  /** The key of the manifest of its server code's packages, as its build read it (pages.ts `WithManifest`): null for none. */
+  readonly packagesManifest: string | null;
 }
 
 /**
@@ -1732,6 +1776,7 @@ export const sealDraftRelease = async (
     manifest: text,
     manifestHash: hash,
     artifacts: [...unique].map(([sha256, bytes]) => ({ sha256, bytes })),
+    packagesManifest: built.packagesManifest,
   };
 };
 
@@ -1824,7 +1869,7 @@ export const sealRelease = async (
       seal,
       artifacts.map(({ entry, bytes }) => [entry.sha256, bytes] as const)
     );
-    await copiedPackages(env, seal, copies, { app, files });
+    await copiedPackages(env, seal, copies);
     await auditedBatch(env, db, [
       db.insert(sdkReleaseManifests).values({
         appId: app,

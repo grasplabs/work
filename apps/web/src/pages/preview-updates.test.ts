@@ -28,12 +28,14 @@ const refreshAt = (
     part = "part",
     bytes = 10,
     kit = ["react.js"],
+    packages = {},
     appVersion,
   }: {
     desk?: string;
     part?: string;
     bytes?: number;
     kit?: string[];
+    packages?: Record<string, string>;
     appVersion?: number;
   } = {}
 ): PreviewRefresh => ({
@@ -43,6 +45,7 @@ const refreshAt = (
   css: "",
   kit,
   kitOpened: kit.length,
+  packages,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -616,6 +619,48 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       // Past what one frame takes, which the page says.
       { handed: [], why: ["full"] },
       { handed: [2], why: ["frame"] },
+    ]);
+  });
+
+  it("starts the frame afresh for a build loading a file of the App's packages its import map names no integrity for, or another, never loading it unchecked", async () => {
+    const charts = { chart: "a".repeat(64) };
+    const opened = refreshAt(1, { packages: charts });
+    // Packages approved since it opened: a file its map doesn't name.
+    const approved = following(undefined, { opened });
+    approved.updates.follow(approved.toFrame);
+    approved.pushed(
+      refreshAt(2, { packages: { ...charts, dates: "b".repeat(64) } })
+    );
+    // The same address, other bytes than its map names.
+    const changed = following(undefined, { opened });
+    changed.updates.follow(changed.toFrame);
+    changed.pushed(refreshAt(2, { packages: { chart: "c".repeat(64) } }));
+    // The files it opened with, or fewer: taken through Refresh.
+    const same = following(undefined, { opened });
+    same.updates.follow(same.toFrame);
+    same.pushed(refreshAt(2, { packages: charts }));
+    same.pushed(refreshAt(3));
+    await vi.waitFor(() => {
+      expect(
+        [approved, changed, same].map(({ seen }) => [
+          seen.resets,
+          seen.handed.length,
+        ])
+      ).toStrictEqual([
+        [1, 0],
+        [1, 0],
+        [0, 2],
+      ]);
+    });
+    expect(
+      [approved, changed, same].map(({ seen }) => ({
+        handed: revisionsOf(seen.handed),
+        why: seen.why,
+      }))
+    ).toStrictEqual([
+      { handed: [], why: ["packages"] },
+      { handed: [], why: ["packages"] },
+      { handed: [2, 3], why: [] },
     ]);
   });
 

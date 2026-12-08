@@ -18,7 +18,7 @@ import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { cacheKeyOf, inOrder, readCache, throughCache } from "./build-cache.ts";
 import { callModule, callModules } from "./call-modules.ts";
 import { hostModules } from "./host-modules.ts";
-import { forgetPackageModules } from "./packages/build.ts";
+import { forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
 import { buildAppCode, checkAppCode } from "./pages.ts";
 import type { BuildOptions, BuildProfile } from "./pages.ts";
@@ -191,6 +191,8 @@ export interface BuiltCode {
   maps: Readonly<Record<string, string>>;
   packages: readonly ServerPackage[];
   packageGraph: string | null;
+  /** The key of the manifest of its packages, as its build read it (pages.ts `WithManifest`): null for none. */
+  packagesManifest: string | null;
 }
 
 /**
@@ -216,6 +218,7 @@ export const builtCode = async (
     maps: build.maps,
     packages: serverPackagesOf(build.packages),
     packageGraph: build.packageGraph ?? null,
+    packagesManifest: build.packagesManifest,
   };
 };
 
@@ -248,6 +251,7 @@ export const checkedCode = async (
     modules: build.modules,
     packages: serverPackagesOf(build.packages),
     packageGraph: build.packageGraph ?? null,
+    packagesManifest: build.packagesManifest,
   };
 };
 
@@ -270,7 +274,7 @@ export const inspected = async (
     // (sandboxed.ts), its packages' files read as it starts, checked, and
     // let go of once it answered (server-packages.ts).
     text = await withPackageTexts(
-      packageFilesReader(env),
+      packageFilesReader(env, code.packagesManifest),
       code.packages,
       async (packages) =>
         await callSandboxed(
@@ -381,16 +385,13 @@ export const cachedFilesManifest = async (
 };
 
 /**
- * What `work` answers for App `app`'s server code `files`; where a file of
- * its approved packages was gone as it read them (`PackageFileGoneError`),
- * the manifest that named it forgotten (packages/build.ts
- * `forgetPackageModules`), so the next build asks the builder again, and
- * the packages unchecked for now.
+ * What `work` answers; where a file of an App's approved packages was gone
+ * as it read them (`PackageFileGoneError`), the very manifests that named
+ * it forgotten (packages/build.ts `forgetManifests`), so the next build
+ * asks the builder again, and the packages unchecked for now.
  */
 export const withPackagesKept = async <T>(
-  env: Env,
-  app: string,
-  files: Readonly<Record<string, string>>,
+  env: Pick<Env, "FILES">,
   work: () => Promise<T>
 ): Promise<T> => {
   try {
@@ -399,7 +400,7 @@ export const withPackagesKept = async <T>(
     if (!(error instanceof PackageFileGoneError)) {
       throw error;
     }
-    await forgetPackageModules(env, app, "worker", files);
+    await forgetManifests(env, error.manifests);
     throw dependencyErrors.create("dependency.unchecked");
   }
 };
@@ -430,8 +431,6 @@ export const filesManifest = async (
       const symbolic = await builtCode(env, code, app, { profile });
       const inspection = await withPackagesKept(
         env,
-        app,
-        code,
         async () => await inspected(env, symbolic, sdk.modules)
       );
       readManifest(inspection);

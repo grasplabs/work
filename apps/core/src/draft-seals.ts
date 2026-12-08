@@ -97,7 +97,7 @@ import type { PackageReader } from "./server-packages.ts";
  * object answers `seal` while a deploy reaches every object, so raising
  * it is for a change of the entry, never of the key alone.
  */
-export const draftSealFormat = 1;
+export const draftSealFormat = 2;
 
 /**
  * What seals a draft now, beside its source: the entry's format, core's
@@ -216,6 +216,8 @@ const entrySchema = z.strictObject({
   manifest: z.string(),
   manifestHash: z.string(),
   artifacts: z.record(z.string(), z.string()),
+  /** The key of the manifest of its server code's packages, as its build read it: what a file of them found gone forgets. */
+  packagesManifest: z.string().nullable(),
 });
 
 /** What a sealed entry's manifest is read for: its artifacts' paths. */
@@ -261,6 +263,7 @@ const sealedEntry = async (
     format: draftSealFormat,
     manifest: sealed.manifest,
     manifestHash: sealed.manifestHash,
+    packagesManifest: sealed.packagesManifest,
     // A release's artifacts are text (app-releases.ts `artifactOf`).
     artifacts: Object.fromEntries(
       sealed.artifacts.map(({ sha256, bytes }) => [
@@ -281,16 +284,18 @@ const sealedEntry = async (
  */
 const draftPackagesReader = (
   env: Pick<Env, "FILES" | "APP_PREVIEWS" | "DURABLE_OBJECT_JURISDICTION">,
-  app: AppId
+  app: AppId,
+  /** The key of the manifest that names them, as the seal's build read it. */
+  manifest: string | null
 ): PackageReader => {
-  const read = packageFilesReader(env);
+  const read = packageFilesReader(env, manifest);
   return async (sha256, bytes) => {
     try {
       return await read(sha256, bytes);
     } catch (error) {
       if (error instanceof PackageFileGoneError) {
         try {
-          await appPreview(env, app).packageFilesGone();
+          await appPreview(env, app).packageFilesGone(error.manifests);
         } catch (error_) {
           log.warn("preview.not_built_again", {
             appId: app,
@@ -320,7 +325,7 @@ export const releaseOfEntry = async (
     log.warn("draft.seal_unread", { app: seal.app });
     return undefined;
   }
-  const { artifacts } = entry;
+  const { artifacts, packagesManifest } = entry;
   try {
     return await loadDraftRelease(
       { app: seal.app, version: seal.version },
@@ -331,7 +336,7 @@ export const releaseOfEntry = async (
             ? encoder.encode(artifacts[sha256])
             : undefined
         ),
-      draftPackagesReader(env, seal.app)
+      draftPackagesReader(env, seal.app, packagesManifest)
     );
   } catch (error) {
     if (versionErrors.codeOf(error) === undefined) {

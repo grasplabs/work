@@ -5,11 +5,12 @@ import type {
   DependencyRequest,
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
   packageManifestBytes,
   packageManifestSchema,
+  serverPackageBytes,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
@@ -18,7 +19,7 @@ import type {
   PackageImports,
 } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import {
@@ -31,13 +32,17 @@ import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
-import { appPackageModules } from "../src/packages/build.ts";
+import { appPackageModules, heldRefusalMs } from "../src/packages/build.ts";
 import { builtByBuilder } from "../src/packages/builder.ts";
 import type {
   BuilderFilesEnv,
   PackageTarget,
 } from "../src/packages/builder.ts";
-import { packageFileKey } from "../src/packages/files.ts";
+import {
+  copyPackageFile,
+  PackageFileGoneError,
+  packageFileKey,
+} from "../src/packages/files.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -1458,7 +1463,6 @@ describe("the package builder", () => {
       limited: await twice("limited", {
         build: { status: 429, body: { unavailable: true } },
       }),
-      noVersion: await twice("no-version", { versionStatus: 503 }),
       slow: await twice(
         "slow",
         refusing({ refusal: tookTooLong, final: false })
@@ -1471,6 +1475,8 @@ describe("the package builder", () => {
         refusing({ refusal: tooLargeToBuild })
       ),
       built: await twice("built", {}),
+      // Last: its graph's builds answered as held for a minute after.
+      noVersion: await twice("no-version", { versionStatus: 503 }),
     }).toStrictEqual({
       busy: {
         said: ["dependency.unchecked", "dependency.unchecked"],
@@ -1480,11 +1486,6 @@ describe("the package builder", () => {
       limited: {
         said: ["dependency.unchecked", "dependency.unchecked"],
         asks: 2,
-        kept: false,
-      },
-      noVersion: {
-        said: ["dependency.unchecked", "dependency.unchecked"],
-        asks: 0,
         kept: false,
       },
       slow: {
@@ -1504,6 +1505,43 @@ describe("the package builder", () => {
         kept: true,
       },
       built: { said: ["ok", "ok"], asks: 1, kept: true },
+      noVersion: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 0,
+        kept: false,
+      },
+    });
+  });
+
+  it("asks the builder its version once a minute while it can't answer it: the builds of the graph between answered as held, the builder asked nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    await setBuilder({ versionStatus: 503 });
+    // The first, which asks.
+    const said = [await builds(app, request.lock.entries)];
+    const { versions: before } = await builderAsked();
+    for (let at = 0; at < 2; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one reload after another
+      said.push(await builds(app, request.lock.entries));
+    }
+    const { versions: held } = await builderAsked();
+    vi.setSystemTime(Date.now() + heldRefusalMs);
+    await setBuilder({ versionStatus: null });
+    said.push(await builds(app, request.lock.entries));
+    const { versions: after } = await builderAsked();
+
+    expect({ said, held: held - before, after: after - held }).toStrictEqual({
+      said: [
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "ok",
+      ],
+      held: 0,
+      after: 1,
     });
   });
 
@@ -1568,6 +1606,124 @@ describe("the package builder", () => {
       bytesAfter: unchecked,
       otherBytes: unchecked,
       whole: { said: ["ok", "ok"], asks: 1, kept: true },
+    });
+  });
+
+  it("keeps nothing of a manifest that claims more than was asked: an entry nobody asked for, one built and refused at once, a kit module the server has none of, files past the server's total, or a refusal another builder version made", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+    const twice = async (version: string, controls: BuilderControls) =>
+      await buildsTwice(apps, version, controls);
+    const unchecked = {
+      said: ["dependency.unchecked", "dependency.unchecked"],
+      asks: 2,
+      kept: false,
+    };
+    /** An answer of `files` (their text), the first the entry's, with `entries` and `refused` beside it, and `kit` on its first file. */
+    const answer = async ({
+      files = ["export const a = 1;\n"],
+      entries = {},
+      refused = {},
+      kit = [],
+    }: {
+      files?: string[];
+      entries?: Record<string, unknown>;
+      refused?: Record<string, string[]>;
+      kit?: string[];
+    }): Promise<BuilderControls> => {
+      const listed = await Promise.all(
+        files.map(async (code, at) => ({
+          address: await sha256Hex(`${at}`),
+          sha256: await sha256Hex(code),
+          size: new TextEncoder().encode(code).byteLength,
+          imports: [],
+          kit: at === 0 ? kit : [],
+        }))
+      );
+      const [first] = listed;
+      const line = JSON.stringify({
+        files: listed,
+        entries: {
+          [name]: { file: first?.address, exports: ["a"], commonJs: false },
+          ...entries,
+        },
+        refused,
+      });
+      return { build: { status: 200, body: `${line}\n${files.join("")}` } };
+    };
+    const half = "a".repeat(serverPackageBytes / 2 + 1);
+
+    expect({
+      notAsked: await twice(
+        "not-asked",
+        await answer({
+          entries: {
+            "not-asked": {
+              file: await sha256Hex("0"),
+              exports: [],
+              commonJs: false,
+            },
+          },
+        })
+      ),
+      builtAndRefused: await twice(
+        "built-and-refused",
+        await answer({ refused: { [name]: ["Not this one."] } })
+      ),
+      kitOnServer: await twice(
+        "kit-on-server",
+        await answer({ kit: ["react.js"] })
+      ),
+      pastTotal: await twice(
+        "past-total",
+        await answer({ files: [`export const a = "${half}";\n`, half] })
+      ),
+      otherVersionsRefusal: await twice("other-versions-refusal", {
+        ...refusing({ refusal: tooLargeToBuild }),
+        madeBy: "older",
+      }),
+    }).toStrictEqual({
+      notAsked: unchecked,
+      builtAndRefused: unchecked,
+      kitOnServer: unchecked,
+      pastTotal: unchecked,
+      otherVersionsRefusal: unchecked,
+    });
+  });
+
+  it("never writes a kept answer again as it is read, so it ages with its files: a final refusal is answered as kept, the builder asked nothing", async () => {
+    const name = await published();
+    const [first, second] = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ];
+    await setBuilder({
+      version: "kept-refusal",
+      ...refusing({ refusal: tooLargeToBuild }),
+    });
+    const key = await cacheKeyOf(
+      "package-modules",
+      [first.request.graphHash, "worker", whole(first.request.lock.entries)],
+      "builder-kept-refusal"
+    );
+    const said = [await builds(first.app, first.request.lock.entries)];
+    const kept = await env.FILES.head(key);
+    const asks = await buildsDuring(async () => {
+      said.push(await builds(second.app, second.request.lock.entries));
+    });
+    const after = await env.FILES.head(key);
+
+    expect({
+      said,
+      asks,
+      rewritten: after?.uploaded.getTime() !== kept?.uploaded.getTime(),
+    }).toStrictEqual({
+      said: ["package.refused", "package.refused"],
+      asks: 0,
+      rewritten: false,
     });
   });
 
@@ -1706,6 +1862,53 @@ describe("core's reading of the package builder's answers", () => {
     });
   });
 
+  it("takes an answer whose stream hands pieces of no bytes, before its files, among them and before its end, as the answer they come to", async () => {
+    const code = 'export const x = "empty pieces";\n';
+    const sha256 = await sha256Hex(code);
+    const head = `${JSON.stringify({
+      files: [
+        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+      ],
+      entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      refused: {},
+    })}\n`;
+    const sent = [head, "", code.slice(0, 10), "", code.slice(10), ""];
+    let at = 0;
+    const builder = builderOf(
+      async () =>
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                pull: (controller) => {
+                  const piece = sent[at];
+                  at += 1;
+                  if (piece === undefined) {
+                    controller.close();
+                    return;
+                  }
+                  controller.enqueue(new TextEncoder().encode(piece));
+                },
+              },
+              { highWaterMark: 0 }
+            ),
+            { headers: { "x-builder-version": "now" } }
+          )
+        )
+    );
+
+    const answered = await builtByBuilder(builder, entryRequest, "now");
+    const kept = await env.FILES.get(packageFileKey(sha256));
+
+    expect({
+      manifest: "line" in answered ? answered.manifest.entries : answered,
+      kept: await kept?.text(),
+    }).toStrictEqual({
+      manifest: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      kept: code,
+    });
+  });
+
   it("uses an answer only where the builder version it names is the one asked under: another is unchecked, its files never read", async () => {
     let cancelled = false;
     const builder = builderOf(
@@ -1726,6 +1929,57 @@ describe("core's reading of the package builder's answers", () => {
       answered: await outcome(builtByBuilder(builder, entryRequest, "now")),
       cancelled,
     }).toStrictEqual({ answered: "dependency.unchecked", cancelled: true });
+  });
+});
+
+describe("the package builder's files as core keeps them", () => {
+  it("deletes one recorded as its SHA-256 whose bytes stream as others as it is copied, and says it is gone, so the builder puts it again", async () => {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode("export const kept = 1;\n");
+    const other = encoder.encode("export const kept = 2;\n");
+    const sha256 = await sha256HexOfBytes(bytes);
+    const key = packageFileKey(sha256);
+    await env.FILES.put(key, bytes, { sha256 });
+    // Storage hands other bytes than those it recorded.
+    const files: Pick<R2Bucket, "get" | "put" | "delete"> = {
+      get: async (at: string) => {
+        const kept = await env.FILES.get(at);
+        if (kept === null) {
+          return null;
+        }
+        await kept.body.cancel();
+        const body = new Blob([other]).stream();
+        return new Proxy(kept, {
+          get: (target, property): unknown =>
+            property === "body" ? body : Reflect.get(target, property, target),
+        });
+      },
+      put: async (at, value, options) =>
+        await env.FILES.put(at, value, options),
+      delete: async (keys) => {
+        await env.FILES.delete(keys);
+      },
+    };
+    /** How the copy ended: copied, or the file gone. */
+    const copy = async (): Promise<unknown> => {
+      try {
+        await copyPackageFile(
+          { FILES: files },
+          { sha256, size: bytes.byteLength },
+          "copies/kept.js"
+        );
+        return "copied";
+      } catch (error) {
+        return error instanceof PackageFileGoneError ? "gone" : error;
+      }
+    };
+    const copied = await copy();
+
+    expect({
+      copied,
+      kept: await env.FILES.head(key),
+      copy: await env.FILES.head("copies/kept.js"),
+    }).toStrictEqual({ copied: "gone", kept: null, copy: null });
   });
 });
 

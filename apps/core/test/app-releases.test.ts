@@ -15,6 +15,7 @@ import { z } from "zod";
 import {
   loadDraftRelease,
   loadRelease,
+  readBackRelease,
   sealDraftRelease,
   sealRelease,
 } from "../src/app-releases.ts";
@@ -409,6 +410,73 @@ describe("a sealed release that changed", { timeout: 120_000 }, () => {
       failed: true,
       called: { ok: false, error: { code: "function.sandbox_unavailable" } },
       again: { ok: true, value: 42 },
+    });
+  });
+
+  it("reads a release back with every package file checked against its hash as it streams, none held whole, and refuses one changed", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const fixture = await appWith(appFiles(page, server), "Charts");
+    await approved(fixture, [page, server]);
+    const release = await seal(fixture);
+    const packaged = release.manifest.artifacts.filter(({ path }) =>
+      /^(?:page-)?packages\//u.test(path)
+    );
+    const keys = new Set(
+      await Promise.all(
+        packaged.map(async ({ sha256 }) => await artifactKey(sha256))
+      )
+    );
+    // A package file held whole as it is read back: refused here.
+    const heldWhole: string[] = [];
+    const streamedOnly = async <T>(run: () => Promise<T>): Promise<T> =>
+      await withR2(
+        {
+          get: async (key, done) => {
+            const object = await done();
+            if (
+              !keys.has(key) ||
+              typeof object !== "object" ||
+              object === null
+            ) {
+              return object;
+            }
+            return new Proxy(object, {
+              get: (target, property): unknown => {
+                if (property === "arrayBuffer" || property === "text") {
+                  heldWhole.push(key);
+                }
+                const value: unknown = Reflect.get(target, property);
+                return typeof value === "function" ? value.bind(target) : value;
+              },
+            });
+          },
+        },
+        run
+      );
+    const read = await streamedOnly(
+      async () =>
+        await failure(async () => await readBackRelease(env, fixture.app, 1))
+    );
+    // The same number of bytes, one of them changed: only the hash tells.
+    const [first] = packaged;
+    const stored = await env.FILES.get(await artifactKey(first?.sha256 ?? ""));
+    const code = (await stored?.text()) ?? "";
+    await putArtifact(first?.sha256 ?? "", `${code.slice(0, -1)} `);
+    const changed = await streamedOnly(
+      async () =>
+        await failure(async () => await readBackRelease(env, fixture.app, 1))
+    );
+
+    expect({
+      packaged: packaged.length > 1,
+      read,
+      changed,
+      heldWhole,
+    }).toStrictEqual({
+      packaged: true,
+      read: "ok",
+      changed: "version.artifact_corrupt",
+      heldWhole: [],
     });
   });
 

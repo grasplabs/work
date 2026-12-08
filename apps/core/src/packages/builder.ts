@@ -1,10 +1,14 @@
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  kitModuleName,
+  kitPeers,
   packageBuilderContract,
   packageManifestBytes,
   packageManifestSchema,
   packageTypesHeadSchema,
+  pagePackageBytes,
+  serverPackageBytes,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -146,22 +150,30 @@ class AnswerReader {
     this.#reader = body?.getReader();
   }
 
-  /** The next piece: what was left first, then the stream's; none at its end. */
+  /**
+   * The next piece: what was left first, then the stream's, past any of
+   * no bytes, which a stream may hand anywhere; none at its end.
+   */
   async #next(): Promise<Uint8Array | undefined> {
     if (this.#left.byteLength > 0) {
       const left = this.#left;
       this.#left = new Uint8Array();
       return left;
     }
-    const read = await this.#reader?.read();
-    if (read === undefined || read.done) {
-      return undefined;
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- one piece after another
+      const read = await this.#reader?.read();
+      if (read === undefined || read.done) {
+        return undefined;
+      }
+      const piece: unknown = read.value;
+      if (!(piece instanceof Uint8Array)) {
+        throw new TypeError("A piece of the answer isn't bytes.");
+      }
+      if (piece.byteLength > 0) {
+        return piece;
+      }
     }
-    const piece: unknown = read.value;
-    if (!(piece instanceof Uint8Array)) {
-      throw new TypeError("A piece of the answer isn't bytes.");
-    }
-    return piece;
   }
 
   /**
@@ -379,6 +391,15 @@ const askBuilder = async <T>(
   const path = "target" in request ? "/build" : "/types";
   const response = await asked(env, path, request);
   const { status } = response;
+  if (
+    (status === 200 || status === 422) &&
+    response.headers.get(versionHeader) !== version
+  ) {
+    // Made by another version than the one it would be kept under, a
+    // refusal as much as a build.
+    await response.body?.cancel();
+    throw unavailable("other version", { path, status });
+  }
   if (status === 422) {
     const text = await smallBodyOf(response);
     let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
@@ -398,11 +419,6 @@ const askBuilder = async <T>(
   if (status !== 200) {
     await response.body?.cancel();
     throw unavailable("refused the request", { path, status });
-  }
-  if (response.headers.get(versionHeader) !== version) {
-    // Made by another version than the one it would be kept under.
-    await response.body?.cancel();
-    throw unavailable("other version", { path, status });
   }
   const reader = new AnswerReader(response.body);
   try {
@@ -439,10 +455,22 @@ const askBuilder = async <T>(
   }
 };
 
+/** The kit's modules a page's package file may import, by flat name: none for an App's server. */
+const kitNames = new Set(kitPeers.map(kitModuleName));
+
+/** The most a build for `target` may come to, its files together. */
+const mostOf = (target: "browser" | "worker"): number =>
+  target === "worker" ? serverPackageBytes : pagePackageBytes;
+
 /**
- * `line`, a build's manifest for `request`, read: every entry asked for
- * among its entries or refused, each entry's file among its files, and
- * every file each imports too; `undefined` for anything else.
+ * `line`, a build's manifest for `request`, read: what was asked and
+ * approved, and no more. Every entry asked for and approved (in
+ * `request.lock.entries`) among its entries or refused, never both, and
+ * nothing else in either; each entry's file among its files, and every
+ * file each imports too; the kit's modules only where a page's file
+ * imports them (none in an App's server); and its files together no more
+ * than its target takes (`serverPackageBytes`, `pagePackageBytes`).
+ * `undefined` for anything else, which is no answer core keeps.
  */
 export const manifestOf = (
   line: string,
@@ -458,20 +486,32 @@ export const manifestOf = (
     return undefined;
   }
   const manifest = parsed.data;
+  const approvedAsked = new Set(
+    Object.keys(request.imports).filter((entry) =>
+      request.lock.entries.includes(entry)
+    )
+  );
+  const built = Object.keys(manifest.entries);
+  const refused = Object.keys(manifest.refused);
   const addresses = new Set(manifest.files.map(({ address }) => address));
+  const kit = request.target === "browser" ? kitNames : new Set<string>();
   const whole =
     addresses.size === manifest.files.length &&
-    Object.keys(request.imports)
-      .filter((entry) => request.lock.entries.includes(entry))
-      .every(
-        (entry) =>
-          Object.hasOwn(manifest.entries, entry) ||
-          Object.hasOwn(manifest.refused, entry)
-      ) &&
+    [...built, ...refused].every((entry) => approvedAsked.has(entry)) &&
+    built.every((entry) => !Object.hasOwn(manifest.refused, entry)) &&
+    [...approvedAsked].every(
+      (entry) =>
+        Object.hasOwn(manifest.entries, entry) ||
+        Object.hasOwn(manifest.refused, entry)
+    ) &&
     Object.values(manifest.entries).every(({ file }) => addresses.has(file)) &&
-    manifest.files.every(({ imports }) =>
-      imports.every((address) => addresses.has(address))
-    );
+    manifest.files.every(
+      ({ imports, kit: kitImports }) =>
+        imports.every((address) => addresses.has(address)) &&
+        kitImports.every((name) => kit.has(name))
+    ) &&
+    manifest.files.reduce((sum, { size }) => sum + size, 0) <=
+      mostOf(request.target);
   return whole ? manifest : undefined;
 };
 

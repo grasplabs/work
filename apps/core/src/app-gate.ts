@@ -41,7 +41,7 @@ import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { allInOrder } from "./in-order.ts";
 import { latestApproval } from "./packages/approvals.ts";
-import { packageTypesNow } from "./packages/build.ts";
+import { builderVersionFor, packageTypesNow } from "./packages/build.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
@@ -208,14 +208,20 @@ const keptBuild = (build: SavedBuild): SavedBuild => {
 /**
  * The App's approved packages as they are now, as a verdict is keyed by
  * them (`GateStore.verdict`): the graph of its latest approval, which an
- * approval changes and a revocation of it changes back; null for none.
- * One read of D1, the same the draft's seal keys itself by.
+ * approval changes and a revocation of it changes back, with the version
+ * of the package builder that builds it (packages/build.ts
+ * `builderVersionFor`), so a builder's release checks the draft again,
+ * never answering what the one before refused or passed; null for none.
  */
 export const currentApproval = async (
   env: Env,
   app: AppId
-): Promise<string | null> =>
-  (await latestApproval(env, { type: "app", id: app })) ?? null;
+): Promise<string | null> => {
+  const graph = await latestApproval(env, { type: "app", id: app });
+  return graph === undefined
+    ? null
+    : `${graph}@${await builderVersionFor(env, graph)}`;
+};
 
 /**
  * What the gate keeps in the App's object, beside its draft, in the
@@ -569,6 +575,8 @@ export interface GateFrame {
    * against; none for an App with no server code.
    */
   run?: BuildRun;
+  /** The approved package graph its server code bundles, as sealed: none where it bundles none. */
+  serverGraph?: string;
 }
 
 /**
@@ -665,7 +673,6 @@ const gatePages = async (
             const { artifact, staged } = await stagedPreview(env, app, page, {
               updates: true,
               staging,
-              files: withReferences,
             });
             frame = { page, artifact, staged };
           })
@@ -846,7 +853,13 @@ export const gate = async (
   const kept =
     frame === undefined || sealed === undefined || sealed === "unsealed"
       ? undefined
-      : { ...frame, ...(sealed === null ? {} : { run: sealed.run }) };
+      : {
+          ...frame,
+          ...(sealed === null ? {} : { run: sealed.run }),
+          ...(sealed === null || sealed.release.packageGraph === null
+            ? {}
+            : { serverGraph: sealed.release.packageGraph }),
+        };
   // One checked without the App's package types, which weren't ready
   // (or can't be made here, air-gapped), is kept all the same: checked
   // loosely, a conclusion until the next change, so no check asks for

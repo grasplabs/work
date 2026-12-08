@@ -271,11 +271,15 @@ export const resolveMaxUnifyPasses = 8;
  * Loader is handed as text (core reads it before the Loader is asked,
  * server-packages.ts `withPackageTexts`), and which parses it within
  * the second a Worker's start has, in an isolate of 128 MB beside the
- * App's own code and the text core holds as it hands it over. Past it,
- * the package builder refuses each entry asked for, naming its package
- * (`tooLargeSentence`), for good.
+ * App's own code and the text core holds as it hands it over. On-prem
+ * the text goes to the sandbox in one message with the App's modules,
+ * which the supervisor takes up to 14 MiB of for a call
+ * (rpc-target.ts `browserMessageSize`). Past it, the package builder
+ * refuses each entry asked for, naming the package that is past it alone
+ * (`tooLargeSentence`) or the packages together
+ * (`tooLargeTogetherSentence`), for good; core keeps no build that is.
  */
-export const serverPackageBytes = 24 * 1024 * 1024;
+export const serverPackageBytes = 8 * 1024 * 1024;
 
 /**
  * The most one file of an approved package's build for a page may be: a
@@ -283,6 +287,36 @@ export const serverPackageBytes = 24 * 1024 * 1024;
  * is sealed as one. Past it, its entry is refused, naming its package.
  */
 export const pagePackageFileBytes = 32 * 1024 * 1024;
+
+/**
+ * The most a page's build of its approved packages may come to, its
+ * files together: each is copied into the App's frame as it is previewed
+ * and into each release that seals it, storage to storage. Past it, the
+ * package builder refuses each entry asked for (`tooLargeSentence`,
+ * `tooLargeTogetherSentence`), for good.
+ */
+export const pagePackageBytes = 64 * 1024 * 1024;
+
+/**
+ * The most of a lock's package types one type check holds: the checker's
+ * isolate has 128 MB, of which its check may take 94.4 MB
+ * (`checkMemoryCeiling`, 90 MiB) and the kit's types 3.3 MB, leaving
+ * about 30 MB for the JavaScript heap, the compiled checker and these
+ * types, which it holds whole as the check reads them. The real requests'
+ * graphs hold 0.02 to 4.7 MB. Past it, the checker answers before
+ * reading any of them that they are past what one check can hold, and
+ * the App's packages are typed loosely (core's pages.ts `loosely`): no
+ * App is refused for its packages' types.
+ */
+export const checkTypesBytes = 8 * 1024 * 1024;
+
+/**
+ * The most a lock's package types may be as the package builder writes
+ * them, their files together: what one build may unpack
+ * (packages/builder's `unpackedBytes`), which every declaration it writes
+ * is read from.
+ */
+export const packageTypesBytes = 1536 * 1024 * 1024;
 
 /**
  * The most the first line of the package builder's answer (its manifest,
@@ -367,14 +401,19 @@ export const forNode =
 export const needsNode = (who: string, module: string): string =>
   `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
 
+/**
+ * Why each entry of a build is refused where its files together are past
+ * what a page or the App's server takes, though no one entry's files are:
+ * none of them alone is the cause.
+ */
+export const tooLargeTogetherSentence = (target: "page" | "server"): string =>
+  `The App's ${target} packages are too large together for an App right now. Choose fewer or smaller packages.`;
+
 /** Whether `text` is a `tooLargeSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
   /^\S+ is too large for an App right now\. Choose a smaller package, or one that does less\.$/u.test(
     text
   );
-
-/** `bytes` as a size a person reads, as the limits are written. */
-export const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
 /**
  * What code imports of its packages: a direct dependency's name, or a
@@ -720,7 +759,12 @@ export const packageTypesSchema = z.strictObject({
   edges: z.record(z.string(), z.record(z.string(), z.string())),
   loose: z.array(packageEntrySchema).max(256),
   files: z
-    .array(z.tuple([z.string().max(1024), z.number().int().min(0)]))
+    .array(
+      z.tuple([
+        z.string().max(1024),
+        z.number().int().min(0).max(packageTypesBytes),
+      ])
+    )
     .max(65_536),
 });
 export type PackageTypesList = z.infer<typeof packageTypesSchema>;
@@ -732,7 +776,7 @@ export type PackageTypesList = z.infer<typeof packageTypesSchema>;
  * and a check of them is keyed by.
  */
 export const packageTypesHeadSchema = z.strictObject({
-  size: z.number().int().min(0),
+  size: z.number().int().min(0).max(packageTypesBytes),
   sha256: sha256Schema,
   list: packageTypesSchema,
 });

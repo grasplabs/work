@@ -484,6 +484,55 @@ describe(
       });
     });
 
+    it("copies a package's file again as a build is staged where the one staged beside it is of another size or other bytes, never leaving it to be refused as the frame loads it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(62)}ef`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: {
+          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
+        },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const at = new URL(`${address}.js`, frame.page.entry).href;
+      const key = moduleKeyOf(at);
+      const kept = await env.FILES.head(key);
+      // Other bytes under what core kept, its MAC among it, before the
+      // frame loaded them; then its manifest gone, so the build is staged
+      // again.
+      const other = new TextEncoder().encode("export const greeting = 1;\n");
+      await env.FILES.put(key, other, {
+        sha256: await sha256HexOfBytes(other),
+        ...(kept?.customMetadata === undefined
+          ? {}
+          : { customMetadata: kept.customMetadata }),
+      });
+      await env.FILES.delete(frameKey(artifact));
+      await stageFrame(env, artifact, code, { app });
+      const again = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const served = await fromFrame(at, again.cookie);
+      expect({
+        status: served.status,
+        text: await served.text(),
+      }).toStrictEqual({ status: 200, text });
+    });
+
     it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {
       const builder = await signedInApi(idp, "builder");
       const { app } = await deskDraft(builder);

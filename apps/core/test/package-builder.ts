@@ -59,7 +59,7 @@ export const setBuilder = async (controls: BuilderControls): Promise<void> => {
 };
 
 /**
- * How many builds and types the builder was asked for since it was reset,
+ * How many builds, types and versions the builder was asked for since it was reset,
  * and of them those that asked for entry `entry` (`entryBuilds`) and
  * those of an App depending on package `entry` (`entryTypes`), once it holds
  * `held` builds and `heldTypes` types requests and was asked its version
@@ -78,6 +78,7 @@ export const builderAsked = async ({
 } = {}): Promise<{
   builds: number;
   types: number;
+  versions: number;
   entryBuilds: number;
   entryTypes: number;
 }> => {
@@ -88,6 +89,7 @@ export const builderAsked = async ({
     .object({
       builds: z.number(),
       types: z.number(),
+      versions: z.number(),
       entryBuilds: z.number(),
       entryTypes: z.number(),
     })

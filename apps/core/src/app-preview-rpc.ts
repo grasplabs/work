@@ -391,7 +391,6 @@ export class AppPreviewRpc extends CoreRpcTarget implements AppPreviewApi {
     });
     const { artifact, staged } = await stagedPreview(this.#env, id, built, {
       updates: false,
-      files: Object.fromEntries(files),
     });
     return {
       app: id,

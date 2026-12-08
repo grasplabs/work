@@ -56,7 +56,8 @@ import type { OpenStore } from "./data-stores.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation } from "./function-host.ts";
-import { appCodeAndTestFiles, buildAppTests } from "./pages.ts";
+import { buildAppTests } from "./pages.ts";
+import type { WithManifest } from "./pages.ts";
 import { platformPlaceWaitMs } from "./platform-sandbox.ts";
 import { QuerySubscriptions } from "./query-subscriptions.ts";
 import type {
@@ -2187,7 +2188,7 @@ export const appTestFailures = async (
   // On the sandbox, asked for again while the App's builds hold its part
   // of the builder's share past what one build waits (platform-sandbox.ts):
   // a refused build ran nothing, and is never read as failing tests.
-  const buildTests = async (): Promise<AppCodeBuild> =>
+  const buildTests = async (): Promise<WithManifest<AppCodeBuild>> =>
     await buildAppTests(env, { ...files }, app);
   const build = await (sandboxHost === undefined
     ? buildTests()
@@ -2230,7 +2231,7 @@ export const appTestFailures = async (
       ])
     ).values(),
   ];
-  const builtFiles = packageFilesReader(env);
+  const builtFiles = packageFilesReader(env, build.packagesManifest);
   const readPackages: PackageReader = async (sha256, bytes) =>
     (await release.readPackages(sha256, bytes)) ??
     (await builtFiles(sha256, bytes));
@@ -2259,8 +2260,6 @@ export const appTestFailures = async (
         }
         return await withPackagesKept(
           env,
-          app,
-          appCodeAndTestFiles({ ...files }),
           async () =>
             await withPackageTexts(
               readPackages,

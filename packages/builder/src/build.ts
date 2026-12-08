@@ -121,7 +121,10 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         body: manifest,
         downloads,
         ...(tooLarge
-          ? { outcome: "too large", why: "server" }
+          ? {
+              outcome: "too large",
+              why: request.target === "worker" ? "server" : "page",
+            }
           : { outcome: "built" }),
       };
     }

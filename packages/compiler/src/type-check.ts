@@ -687,11 +687,23 @@ const placedPackages = ({
   return placed;
 };
 
-/** The warning that what a file uses from `name` isn't type-checked, as it has no types (`tooLarge`: as they are too large to check). */
-const untypedMessage = (name: string, tooLarge: boolean): string =>
-  tooLarge
-    ? `${name}'s types are too large to check, so what this file uses from it isn't type-checked.`
+/**
+ * The warning that what a file uses from `name` isn't type-checked, as it
+ * has no types, or as they are too large to check (`tooLarge`): its own
+ * where it is the one package typed that is (`alone`), else the App's
+ * packages' together, as no one of them need be the cause.
+ */
+const untypedMessage = (
+  name: string,
+  tooLarge: "alone" | "together" | undefined
+): string => {
+  if (tooLarge === "alone") {
+    return `${name}'s types are too large to check, so what this file uses from it isn't type-checked.`;
+  }
+  return tooLarge === "together"
+    ? `The App's packages' types are too large to check together, so what this file uses from ${name} isn't type-checked.`
     : `${name} has no types among the App's approved packages, so what this file uses from it isn't type-checked.`;
+};
 
 /**
  * A warning in each of `reported` (App files, by path) for each entry
@@ -704,8 +716,12 @@ const looseWarnings = (
   files: Readonly<Record<string, Uint8Array>>,
   reported: readonly string[],
   { loose, tooLarge = [] }: Pick<PackageTypes, "loose" | "tooLarge">
-): Diagnostic[] =>
-  reported.flatMap((path) => {
+): Diagnostic[] => {
+  const tooLargeHow =
+    new Set(tooLarge.map((entry) => entryPackage(entry))).size > 1
+      ? "together"
+      : "alone";
+  return reported.flatMap((path) => {
     const bytes = files[path];
     const text = bytes === undefined ? "" : textDecoder.decode(bytes);
     const said = new Set<string>();
@@ -729,11 +745,15 @@ const looseWarnings = (
           ),
           rule: "package-types",
           severity: "warning",
-          message: untypedMessage(name, tooLarge.includes(entry)),
+          message: untypedMessage(
+            name,
+            tooLarge.includes(entry) ? tooLargeHow : undefined
+          ),
         },
       ];
     });
   });
+};
 
 /** What TypeScript says of an import it found no module or types for (TS2307, TS2882 for one only for what it does as it loads): the name imported. */
 const unresolvedImport =
