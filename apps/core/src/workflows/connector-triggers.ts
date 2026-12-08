@@ -90,7 +90,7 @@ import type { StartFiles } from "./start-files.ts";
 //   limit; the drop bounds only the backlog.
 // - An event a trigger settled taken as new, or one held past its day
 //   started after all. Each trigger's turn at an event is a small state
-//   machine (`startConnectorTriggers`): started already (a receipt under
+//   machine (`startOnce`): started already (a receipt under
 //   its key): settled, nothing asked again; settled for it already (a
 //   tombstone: dropped or refused): nothing; held past `maxHeldMs`:
 //   dropped, checked before any try; else tried. A drop or a refusal for
@@ -109,7 +109,7 @@ import type { StartFiles } from "./start-files.ts";
 // - Refusals writing the audit log without end, or events at once all
 //   taking the hour's last place. Before anything that could audit (a
 //   start, a refusal for good) an event takes a place in the trigger's
-//   hourly room (`tookPlace`, `trigger_hour_slots`), in one conditional
+//   hourly room (`turnOf`, `trigger_hour_slots`), in one conditional
 //   insert: at most `triggeredRunsPerHour` an hour, however many arrive
 //   together. One without a place is held back, audited by nothing, and
 //   dropped after a day, audited once. A place counts only within its
@@ -147,6 +147,9 @@ const hourMs = 60 * 60 * 1000;
 /** How long an event a trigger holds back at its hourly limit waits before it is dropped. */
 export const maxHeldMs = 24 * 60 * 60 * 1000;
 
+/** What a connector trigger's start key starts with: then its ID, `:` and the event's key. */
+const connectorKeyPrefix = `${coreStartKeyPrefix}connector:`;
+
 /** That trigger `id` may hear `event`, as SQL on `permissions`. */
 const hearsSql = (id: string, event: ConnectorEvent): SQL =>
   sql`EXISTS (SELECT 1 FROM ${permissions} WHERE ${allowingPermissionSql(
@@ -162,91 +165,6 @@ const hearsSql = (id: string, event: ConnectorEvent): SQL =>
       ? isNull(permissions.resource)
       : eq(permissions.resource, event.resource)
   })`;
-
-/**
- * Takes a place in `taker`'s hourly room for the event of key `same`, if
- * it has none in the last hour: in one conditional insert, only while
- * fewer than `triggeredRunsPerHour` were taken in the last hour, so of
- * events arriving at once no more than the room take one. A place counts
- * only within its hour: an event delivered again after its place left the
- * hour takes a new one, under the same limit, never alongside a full
- * hour. Whether the event has a place in the last hour now, taken by this
- * delivery or an earlier one.
- */
-const tookPlace = async (
-  env: Env,
-  taker: Taker,
-  same: string
-): Promise<boolean> => {
-  const db = drizzle(env.DB);
-  const now = Date.now();
-  const hourStart = new Date(now - hourMs);
-  await db
-    .insert(triggerHourSlots)
-    .select(
-      sql`SELECT ${taker.id}, ${same}, ${now}
-        WHERE (SELECT COUNT(*) FROM ${triggerHourSlots}
-          WHERE ${triggerHourSlots.triggerId} = ${taker.id}
-            AND ${triggerHourSlots.takenAt} > ${hourStart.getTime()}) < ${triggeredRunsPerHour}`
-    )
-    .onConflictDoUpdate({
-      target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
-      set: { takenAt: new Date(now) },
-      // Only a place that left the hour is taken anew.
-      setWhere: lte(triggerHourSlots.takenAt, hourStart),
-    });
-  const place = await db
-    .select({ takenAt: triggerHourSlots.takenAt })
-    .from(triggerHourSlots)
-    .where(
-      and(
-        eq(triggerHourSlots.triggerId, taker.id),
-        eq(triggerHourSlots.eventKey, same),
-        gt(triggerHourSlots.takenAt, hourStart)
-      )
-    )
-    .get();
-  return place !== undefined;
-};
-
-/**
- * The live, enabled connector triggers that take `event`, that may hear
- * it.
- */
-const takersOf = async (env: Env, event: ConnectorEvent): Promise<Taker[]> => {
-  const rows = await drizzle(env.DB)
-    .select({
-      id: triggerResources.id,
-      workflowId: triggerResources.workflowResourceId,
-      inputMapping: triggerResources.inputMapping,
-    })
-    .from(triggerResources)
-    .where(
-      and(
-        eq(triggerResources.kind, "connector"),
-        eq(triggerResources.enabled, true),
-        isNull(triggerResources.deletedAt),
-        eq(triggerResources.connectionId, event.connection),
-        eq(triggerResources.eventType, event.type),
-        event.resource === undefined
-          ? isNull(triggerResources.connectionResource)
-          : eq(triggerResources.connectionResource, event.resource),
-        event.owner === null
-          ? undefined
-          : eq(triggerResources.principalBinding, event.owner)
-      )
-    )
-    .orderBy(asc(triggerResources.id));
-  const heard = await Promise.all(
-    rows.map(async (row) => {
-      const allowed = await drizzle(env.DB).get<{ hears: number }>(
-        sql`SELECT ${hearsSql(row.id, event)} AS hears`
-      );
-      return allowed.hears === 1;
-    })
-  );
-  return rows.filter((_, index) => heard[index] === true);
-};
 
 /**
  * The input `mapping` makes of `source` (an event, a message): its
@@ -267,13 +185,6 @@ export const inputOf = (mapping: InputMapping, source: unknown): Json => {
   }
   return input;
 };
-
-/** Where `taker`'s row for the event of key `same` is, as SQL. */
-const holdOf = (taker: Taker, same: string) =>
-  and(
-    eq(connectorTriggerHolds.triggerId, taker.id),
-    eq(connectorTriggerHolds.eventKey, same)
-  );
 
 /**
  * One event (or message) for one trigger: what it is, what its start
@@ -324,6 +235,213 @@ export interface Arrival {
  */
 export type Outcome = "started" | "gone" | "retry" | "unavailable" | "stale";
 
+/** Where `taker`'s row for the event of key `same` is, as SQL. */
+const holdOf = (taker: Taker, same: string) =>
+  and(
+    eq(connectorTriggerHolds.triggerId, taker.id),
+    eq(connectorTriggerHolds.eventKey, same)
+  );
+
+/** `taker`'s receipt of the start under `key`, as SQL. */
+const receiptOf = (taker: Taker, key: string) =>
+  and(
+    eq(workflowStartReceipts.invokerType, "trigger"),
+    eq(workflowStartReceipts.invokerId, taker.id),
+    eq(workflowStartReceipts.idempotencyKey, key)
+  );
+
+/** Where `taker`'s turn at the event of key `same` stands. */
+interface Turn {
+  /** Started already: a receipt under its key. */
+  admitted: boolean;
+  /** Its hold or tombstone, if any. */
+  state: { heldSince: Date; settled: string | null } | undefined;
+  /** Whether it has a place in the trigger's hourly room now. */
+  placed: boolean;
+}
+
+/**
+ * Where `taker`'s turn at the event of key `same`, its start keyed `key`,
+ * stands, in one batch, one query of the invocation's: takes a place in
+ * the trigger's hourly room for it, if it has none in the last hour, then
+ * reads its receipt, its hold and its place. The place is taken in one
+ * conditional insert, only while fewer than `triggeredRunsPerHour` were
+ * taken in the last hour, so of events arriving at once no more than the
+ * room take one, and only while the event is neither started (a receipt)
+ * nor settled (a tombstone) nor held past `maxHeldMs`: what would end its
+ * turn before any try takes no place. A place counts only within its hour:
+ * an event delivered again after its place left the hour takes a new one,
+ * under the same limit, never alongside a full hour.
+ */
+const turnOf = async (
+  env: Env,
+  taker: Taker,
+  { same, key }: Pick<Arrival, "same" | "key">
+): Promise<Turn> => {
+  const db = drizzle(env.DB);
+  const now = Date.now();
+  const hourStart = new Date(now - hourMs);
+  const [, receipts, holds, places] = await db.batch([
+    db
+      .insert(triggerHourSlots)
+      .select(
+        sql`SELECT ${taker.id}, ${same}, ${now}
+          WHERE (SELECT COUNT(*) FROM ${triggerHourSlots}
+            WHERE ${triggerHourSlots.triggerId} = ${taker.id}
+              AND ${triggerHourSlots.takenAt} > ${hourStart.getTime()}) < ${triggeredRunsPerHour}
+            AND NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+              WHERE ${receiptOf(taker, key)})
+            AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+              WHERE ${holdOf(taker, same)}
+                AND (${connectorTriggerHolds.settled} IS NOT NULL
+                  OR ${connectorTriggerHolds.heldSince} <= ${now - maxHeldMs}))`
+      )
+      .onConflictDoUpdate({
+        target: [triggerHourSlots.triggerId, triggerHourSlots.eventKey],
+        set: { takenAt: new Date(now) },
+        // Only a place that left the hour is taken anew.
+        setWhere: lte(triggerHourSlots.takenAt, hourStart),
+      }),
+    db
+      .select({ id: workflowStartReceipts.id })
+      .from(workflowStartReceipts)
+      .where(receiptOf(taker, key))
+      .limit(1),
+    db
+      .select({
+        heldSince: connectorTriggerHolds.heldSince,
+        settled: connectorTriggerHolds.settled,
+      })
+      .from(connectorTriggerHolds)
+      .where(holdOf(taker, same)),
+    db
+      .select({ takenAt: triggerHourSlots.takenAt })
+      .from(triggerHourSlots)
+      .where(
+        and(
+          eq(triggerHourSlots.triggerId, taker.id),
+          eq(triggerHourSlots.eventKey, same),
+          gt(triggerHourSlots.takenAt, hourStart)
+        )
+      ),
+  ]);
+  return {
+    admitted: receipts.length > 0,
+    state: holds[0],
+    placed: places.length > 0,
+  };
+};
+
+/** Part `path` of the event `connectorTakers` reads, as SQL. */
+const part = (path: string): SQL => sql`json_extract(asked.value, ${path})`;
+
+/** An event a minute's delivery starts triggers for, under its key. */
+export interface HeardEvent {
+  event: ConnectorEvent;
+  /** A hash of its connection and source ID: its key for triggers. */
+  same: string;
+}
+
+/**
+ * For each of `heard`, the live, enabled connector triggers that take it
+ * and may hear it, but for those it started already or was settled for:
+ * in two queries however many events and triggers, the triggers of every
+ * event in one statement, each one's grant to hear in one batch. A filter
+ * only: each start reads its receipt and tombstone again in the statement
+ * that takes its place (`turnOf`), and is admitted only while it still
+ * hears (`also`). Leaving out the started is what lets an event left over
+ * part-way (connector-events.ts, its minute's share spent) go on the next
+ * minute where it stopped, its started triggers costing nothing again.
+ */
+export const connectorTakers = async (
+  env: Env,
+  heard: readonly HeardEvent[]
+): Promise<Taker[][]> => {
+  if (heard.length === 0) {
+    return [];
+  }
+  const db = drizzle(env.DB);
+  const asked = JSON.stringify(
+    heard.map(({ event, same }) => [
+      event.connection,
+      event.type,
+      event.resource ?? null,
+      event.owner,
+      same,
+    ])
+  );
+  const rows = await db.all<{
+    place: number;
+    id: string;
+    workflowId: string;
+    inputMapping: string | null;
+  }>(
+    sql`SELECT asked.key AS place, ${triggerResources.id} AS id,
+        ${triggerResources.workflowResourceId} AS workflowId,
+        ${triggerResources.inputMapping} AS inputMapping
+      FROM json_each(${asked}) AS asked
+      JOIN ${triggerResources}
+        ON ${triggerResources.kind} = 'connector'
+          AND ${triggerResources.enabled} = 1
+          AND ${triggerResources.deletedAt} IS NULL
+          AND ${triggerResources.connectionId} = ${part("$[0]")}
+          AND ${triggerResources.eventType} = ${part("$[1]")}
+          AND ${triggerResources.connectionResource} IS ${part("$[2]")}
+          AND (${part("$[3]")} IS NULL
+            OR ${triggerResources.principalBinding} = ${part("$[3]")})
+      WHERE NOT EXISTS (SELECT 1 FROM ${workflowStartReceipts}
+          WHERE ${workflowStartReceipts.invokerType} = 'trigger'
+            AND ${workflowStartReceipts.invokerId} = ${triggerResources.id}
+            AND ${workflowStartReceipts.idempotencyKey} =
+              ${connectorKeyPrefix} || ${triggerResources.id} || ':' || ${part("$[4]")})
+        AND NOT EXISTS (SELECT 1 FROM ${connectorTriggerHolds}
+          WHERE ${connectorTriggerHolds.triggerId} = ${triggerResources.id}
+            AND ${connectorTriggerHolds.eventKey} = ${part("$[4]")}
+            AND ${connectorTriggerHolds.settled} IS NOT NULL)
+      ORDER BY asked.key, ${triggerResources.id}`
+  );
+  // Each trigger's grant to hear, once for each event it would take: its
+  // connection, part and type are the trigger's own, its read action the
+  // event's.
+  const found = rows.flatMap(({ place, ...taker }) => {
+    const at = heard[place];
+    return at === undefined
+      ? []
+      : [
+          {
+            place,
+            taker,
+            event: at.event,
+            check: JSON.stringify([
+              taker.id,
+              at.event.resource ?? null,
+              at.event.action,
+            ]),
+          },
+        ];
+  });
+  const checks = [...new Map(found.map((each) => [each.check, each])).values()];
+  const [first, ...rest] = checks.map(({ taker, event }) =>
+    db
+      .select({ hears: sql<number>`${hearsSql(taker.id, event)}` })
+      .from(triggerResources)
+      .where(eq(triggerResources.id, taker.id))
+  );
+  const hears = first === undefined ? [] : await db.batch([first, ...rest]);
+  const heardBy = new Set(
+    checks.flatMap(({ check }, at) =>
+      hears[at]?.[0]?.hears === 1 ? [check] : []
+    )
+  );
+  const takers: Taker[][] = heard.map(() => []);
+  for (const { place, taker, check } of found) {
+    if (heardBy.has(check)) {
+      takers[place]?.push(taker);
+    }
+  }
+  return takers;
+};
+
 /**
  * `taker` at its hourly limit for `arrival`: held back since its first
  * such try, to be delivered again. Whether it is dropped is decided before
@@ -332,16 +450,19 @@ export type Outcome = "started" | "gone" | "retry" | "unavailable" | "stale";
 const heldBack = async (
   env: Env,
   taker: Taker,
-  arrival: Arrival
+  arrival: Arrival,
+  held: boolean
 ): Promise<"retry"> => {
-  await drizzle(env.DB)
-    .insert(connectorTriggerHolds)
-    .values({
-      triggerId: taker.id,
-      eventKey: arrival.same,
-      heldSince: new Date(),
-    })
-    .onConflictDoNothing();
+  if (!held) {
+    await drizzle(env.DB)
+      .insert(connectorTriggerHolds)
+      .values({
+        triggerId: taker.id,
+        eventKey: arrival.same,
+        heldSince: new Date(),
+      })
+      .onConflictDoNothing();
+  }
   log.warn("workflow.trigger_rate_limited", arrival.logged);
   return "retry";
 };
@@ -486,8 +607,10 @@ const causeOf = async (
  * receipt under its key): settled, nothing asked again; settled for it
  * already (a tombstone: dropped or refused): gone; held past `maxHeldMs`:
  * dropped, checked before any try; without a place in the hour's room
- * (`tookPlace`): held back, nothing audited; refused without a try
+ * (`turnOf`): held back, nothing audited; refused without a try
  * (`refusedAs`): settled; else tried, admitted only while `also` holds.
+ * Where its turn stands is read in one query (`turnOf`); a hold is
+ * removed only where one was read.
  */
 export const startOnce = async (
   env: Env,
@@ -496,31 +619,19 @@ export const startOnce = async (
 ): Promise<Outcome> => {
   const { same, key } = arrival;
   const db = drizzle(env.DB);
-  const admitted = await db
-    .select({ id: workflowStartReceipts.id })
-    .from(workflowStartReceipts)
-    .where(
-      and(
-        eq(workflowStartReceipts.invokerType, "trigger"),
-        eq(workflowStartReceipts.invokerId, taker.id),
-        eq(workflowStartReceipts.idempotencyKey, key)
-      )
-    )
-    .get();
-  if (admitted !== undefined) {
-    await db
-      .delete(connectorTriggerHolds)
-      .where(and(holdOf(taker, same), isNull(connectorTriggerHolds.settled)));
+  const { admitted, state, placed } = await turnOf(env, taker, arrival);
+  /** Its hold removed once it started, if it had one; never a tombstone. */
+  const unheld = async (): Promise<void> => {
+    if (state !== undefined && state.settled === null) {
+      await db
+        .delete(connectorTriggerHolds)
+        .where(and(holdOf(taker, same), isNull(connectorTriggerHolds.settled)));
+    }
+  };
+  if (admitted) {
+    await unheld();
     return "started";
   }
-  const state = await db
-    .select({
-      heldSince: connectorTriggerHolds.heldSince,
-      settled: connectorTriggerHolds.settled,
-    })
-    .from(connectorTriggerHolds)
-    .where(holdOf(taker, same))
-    .get();
   if (state?.settled !== undefined && state.settled !== null) {
     return "gone";
   }
@@ -533,12 +644,12 @@ export const startOnce = async (
       heldSince: state.heldSince.toISOString(),
     });
   }
-  if (!(await tookPlace(env, taker, same))) {
+  if (!placed) {
     if (arrival.answered === true) {
       log.warn("workflow.trigger_rate_limited", arrival.logged);
       return "retry";
     }
-    return await heldBack(env, taker, arrival);
+    return await heldBack(env, taker, arrival, state !== undefined);
   }
   if (arrival.refusedAs !== undefined) {
     return await settle(env, taker, arrival, "refused", {
@@ -577,62 +688,45 @@ export const startOnce = async (
       undefined,
       arrival.files
     );
-    await db
-      .delete(connectorTriggerHolds)
-      .where(and(holdOf(taker, same), isNull(connectorTriggerHolds.settled)));
+    await unheld();
     return "started";
   } catch (error) {
     return await refusalOf(env, taker, arrival, error);
   }
 };
 
-/** What delivering an event to connector triggers came to. */
-export interface TriggerDelivery {
-  /** How many triggers started its run (or had, delivered before). */
-  runs: number;
-}
-
 /**
- * Starts the run of each connector trigger that takes `event`, keyed by
- * `same` (a hash of its connection and source ID), in the lineage of the
- * run whose mail it is (`stamped`), if any. Refusals for good are
- * audited; throws, after trying every trigger, when any start may go
- * another time (a trigger at its hourly limit, a failure of core's), so
- * the event is delivered again and starts only what didn't start.
+ * Starts the run of connector trigger `taker` (`connectorTakers`) of
+ * `event`, keyed by `same` (a hash of its connection and source ID), in
+ * the lineage of the run whose mail it is (`stamped`), if any: what its
+ * turn came to. A refusal for good is audited; `retry` when its start may
+ * go another time (at its hourly limit, a failure of core's), so the event
+ * is delivered again and starts only what didn't start.
  */
-export const startConnectorTriggers = async (
+export const startConnectorTrigger = async (
   env: Env,
-  event: ConnectorEvent,
-  same: string,
-  stamped?: StampedRun
-): Promise<TriggerDelivery> => {
-  const takers = await takersOf(env, event);
-  const outcomes = await Promise.all(
-    takers.map(async (taker): Promise<Outcome> => {
-      const mapping = inputMappingSchema.parse(
-        JSON.parse(taker.inputMapping ?? "{}")
-      );
-      return await startOnce(env, taker, {
-        same,
-        key: `${coreStartKeyPrefix}connector:${taker.id}:${same}`,
-        admission: `connector:${same}:${taker.id}`,
-        input: inputOf(mapping, event),
-        stamped,
-        also: hearsSql(taker.id, event),
-        noted: { event: same, connection: event.connection },
-        audited: {
-          refused: "workflow.event.refused",
-          dropped: "workflow.event.dropped",
-          detail: { event: event.type },
-        },
-        logged: { type: "connector", trigger: taker.id },
-      });
-    })
+  taker: Taker,
+  { event, same }: HeardEvent,
+  stamped: StampedRun | undefined
+): Promise<Outcome> => {
+  const mapping = inputMappingSchema.parse(
+    JSON.parse(taker.inputMapping ?? "{}")
   );
-  if (outcomes.includes("retry")) {
-    throw new Error(`Event ${event.type} didn't start every trigger's run`);
-  }
-  return { runs: outcomes.filter((outcome) => outcome === "started").length };
+  return await startOnce(env, taker, {
+    same,
+    key: `${connectorKeyPrefix}${taker.id}:${same}`,
+    admission: `connector:${same}:${taker.id}`,
+    input: inputOf(mapping, event),
+    stamped,
+    also: hearsSql(taker.id, event),
+    noted: { event: same, connection: event.connection },
+    audited: {
+      refused: "workflow.event.refused",
+      dropped: "workflow.event.dropped",
+      detail: { event: event.type },
+    },
+    logged: { type: "connector", trigger: taker.id },
+  });
 };
 
 /** `triggerListeners`' rows, each once, in no order. */

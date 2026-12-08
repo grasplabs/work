@@ -45,6 +45,7 @@ import { startWorkflow } from "../src/workflow-starts.ts";
 import {
   listenersOf,
   pumpConnectorEvents,
+  startQueries,
 } from "../src/workflows/connector-events.ts";
 import { matchHashOf } from "../src/workflows/event-matches.ts";
 import {
@@ -3107,6 +3108,101 @@ describe("a minute's delivery", () => {
         routedEvents * routedCalls + handed * handOffCalls,
       handed,
     }).toStrictEqual({ queries: true, calls: true, handed: 3 });
+  });
+
+  it("starts triggers only while the minute's share of D1 queries lasts, whatever the number of events and triggers, oldest first, and the rest in the minutes after, each once, counting no attempt", async () => {
+    const admin = await person("admin");
+    // What one start costs a minute, with the minute's own few queries.
+    const alone = await connection();
+    await mailTrigger(admin, alone);
+    await outboxed([mail(alone, "conv-alone")]);
+    const one = await pumpMeasured();
+    // More starts than a minute's share holds: three triggers on each of
+    // a backlog of events, numbered oldest first.
+    const busy = await connection();
+    const triggers: string[] = [];
+    for (let at = 0; at < 3; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one trigger after another
+      triggers.push(await mailTrigger(admin, busy));
+    }
+    const events = 20;
+    await outboxed(
+      Array.from({ length: events }, (_, at) =>
+        mail(busy, `conv-${at}`, {
+          payload: { conversationId: `conv-${at}`, subject: String(at) },
+        })
+      )
+    );
+    /** Each event's runs started, by its number. */
+    const startedPerEvent = async (): Promise<number[]> => {
+      const { results } = await env.DB.prepare(
+        "SELECT input FROM workflow_start_receipts WHERE invoker_type = 'trigger' AND invoker_id IN (SELECT value FROM json_each(?))"
+      )
+        .bind(JSON.stringify(triggers))
+        .all<{ input: string }>();
+      const runs = Array.from({ length: events }, () => 0);
+      for (const { input } of results) {
+        const { subject } = z
+          .object({ subject: z.string() })
+          .parse(JSON.parse(input));
+        runs[Number(subject)] = (runs[Number(subject)] ?? 0) + 1;
+      }
+      return runs;
+    };
+    const minutes: { queries: number; starts: number }[] = [];
+    let first:
+      | { runs: number[]; outbox: Awaited<ReturnType<typeof outboxOf>> }
+      | undefined;
+    let before = 0;
+    let { held } = await outboxOf(busy);
+    while (held > 0 && minutes.length < 10) {
+      // oxlint-disable-next-line no-await-in-loop -- one minute after another
+      const { queries } = await pumpMeasured();
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const runs = await startedPerEvent();
+      const total = runs.reduce((sum, each) => sum + each, 0);
+      minutes.push({ queries, starts: total - before });
+      before = total;
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      const outbox = await outboxOf(busy);
+      first ??= { runs, outbox };
+      ({ held } = outbox);
+    }
+    // A minute's most: its share, then one more start (the minute's own
+    // few queries with it), each start's drain charged at its most.
+    const minuteMost = startQueries + one.queries + drainQueries;
+    const firstRuns = first?.runs ?? [];
+    // Oldest first: every event before the last one reached started all
+    // its triggers, none after it any.
+    const reached = firstRuns.findLastIndex((runs) => runs > 0);
+
+    expect({
+      // Fewer than all in the first minute, the rest later.
+      split: firstRuns.reduce((sum, each) => sum + each, 0) < 3 * events,
+      oldestFirst: firstRuns.every((runs, at) => {
+        if (at === reached) {
+          return runs > 0;
+        }
+        return runs === (at < reached ? 3 : 0);
+      }),
+      // What it didn't reach waits where it was, no attempt counted.
+      firstAttempts: first?.outbox.attempts,
+      withinShare: minutes.every(
+        ({ queries, starts }) => queries + starts * drainQueries <= minuteMost
+      ),
+      left: await outboxOf(busy),
+      // Each trigger started each event's run once.
+      runs: await startedPerEvent(),
+      perTrigger: await Promise.all(triggers.map(startedBy)),
+    }).toStrictEqual({
+      split: true,
+      oldestFirst: true,
+      firstAttempts: 0,
+      withinShare: true,
+      left: { held: 0, putOff: 0, attempts: 0 },
+      runs: Array.from({ length: events }, () => 3),
+      perTrigger: [events, events, events],
+    });
   });
 
   it("drops an event put off past its day, never routing it, and audits it once with how many", async () => {

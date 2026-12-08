@@ -17,16 +17,20 @@ import type {
   DeliveredConnectorEvent,
 } from "@grasp-os/shared/workflows";
 
-import { countingQueries } from "../db/d1.ts";
+import { isDrainQuery } from "../audit-outbox.ts";
+import { countingQueries, queriesPerInvocationMax } from "../db/d1.ts";
 import { classesOn } from "../tool-classes.ts";
 import {
-  startConnectorTriggers,
+  connectorTakers,
+  startConnectorTrigger,
   triggerListenerCount,
   triggerListeners,
 } from "./connector-triggers.ts";
+import type { Taker } from "./connector-triggers.ts";
 import {
   connectorEventsInUse,
   deliveryQueries,
+  drainQueries,
   eventsPerMinute,
   routeConnectorEvent,
   waitListenerCount,
@@ -204,37 +208,123 @@ interface Read {
   read: Delivered;
 }
 
+// What starting connector triggers costs core's D1, out of the queries
+// one invocation may make (`queriesPerInvocationMax`, 1,000), which every
+// task of the clock's alarm shares: the minute's delivery has three
+// tenths, 300, for trigger starts, beside routing's tenth
+// (event-waits.ts `deliveryQueries`). Measured through the real path with
+// a counting D1 (connector-event-waits.test.ts, "a minute's delivery"): a
+// new start makes 16 queries (where its turn stands, in one batch, 1; its
+// decision 10, its admission 3 and its run 2), and its audit's drain soon
+// up to 3 more (`drainQueries`), so the share starts about 15 runs a
+// minute; one held back at its trigger's hourly limit makes 2. Finding
+// every event's triggers is two queries for the whole minute
+// (`connectorTakers`), and a stamped event's stamp read 3
+// (`stampQueries`). Each turn is charged what it made and its drain at its
+// most, and none starts once the share is spent: at most 299 and one
+// turn's most. With routing's share and the minute's own few queries, the
+// delivery stays under half the invocation, its other tasks the rest.
+
+/** The minute's share of an invocation's D1 queries, for trigger starts. */
+export const startQueries = (queriesPerInvocationMax * 3) / 10;
+
+/** What starting the minute's triggers left to do. */
+interface Started {
+  /** Events to deliver again whole: a trigger's start may go another time. */
+  failed: Set<string>;
+  /** Events the share ran out before: taken again next minute, as they are. */
+  left: Set<string>;
+  /** Each event's stamp, as its triggers read it: its routing reuses it. */
+  stampedOf: Map<string, Stamped>;
+}
+
 /**
  * Starts the triggers of each of `read` whose triggers haven't started,
- * as before waits came: those that failed, and each one's stamp, which
- * its routing reuses.
+ * in the order connect hands them (oldest due first), one trigger's turn
+ * at a time, while the minute's share lasts (`startQueries`): each turn
+ * is charged the D1 queries it made, counted on a copy of `env` whose `DB`
+ * counts them, and the audit drain it may start (`drainQueries`). Once the
+ * share is spent, no other turn starts: the event it stopped in, and every
+ * event after it, is left as connect handed it (`left`), not acknowledged,
+ * so connect hands it again the next minute, counting no attempt; the
+ * triggers that started drop out of its takers then (`connectorTakers`).
+ * An event any of whose triggers may start another time is delivered
+ * again whole (`failed`), as before.
  */
 const triggersStarted = async (
   env: Env,
   read: readonly Read[]
-): Promise<{ failed: Set<string>; stampedOf: Map<string, Stamped> }> => {
-  const failed = new Set<string>();
-  const stampedOf = new Map<string, Stamped>();
-  for (const { outboxed: each, read: delivered } of read) {
-    if (each.triggered) {
+): Promise<Started> => {
+  const started: Started = {
+    failed: new Set(),
+    left: new Set(),
+    stampedOf: new Map(),
+  };
+  const counting = countingQueries(env.DB, (query) => !isDrainQuery(query));
+  const counted = new Proxy(env, {
+    get: (target, key): unknown =>
+      key === "DB" ? counting.db : Reflect.get(target, key),
+  });
+  let drains = 0;
+  const spent = () => counting.queries() + drains * drainQueries;
+  const fresh = read.filter(({ outboxed: each }) => !each.triggered);
+  let takers: Taker[][];
+  try {
+    takers = await connectorTakers(
+      counted,
+      fresh.map(({ read: { event, same } }) => ({ event, same }))
+    );
+  } catch (error) {
+    log.error("workflow.trigger_failed", errorFields(error));
+    for (const { outboxed: each } of fresh) {
+      started.failed.add(each.id);
+    }
+    return started;
+  }
+  for (const [place, { outboxed: each, read: delivered }] of fresh.entries()) {
+    const its = takers[place] ?? [];
+    if (its.length > 0 && spent() >= startQueries) {
+      started.left.add(each.id);
       continue;
     }
     try {
-      // oxlint-disable-next-line no-await-in-loop -- one event at a time
-      const stamped = await stampedEventRun(env, delivered.delivered);
-      stampedOf.set(each.id, stamped);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await startConnectorTriggers(
-        env,
-        delivered.event,
-        delivered.same,
-        stamped
-      );
+      let retry = false;
+      const stamped =
+        its.length === 0
+          ? undefined
+          : // oxlint-disable-next-line no-await-in-loop -- one event at a time
+            await stampedEventRun(counted, delivered.delivered);
+      if (its.length > 0) {
+        started.stampedOf.set(each.id, stamped);
+      }
+      let stopped = false;
+      for (const taker of its) {
+        if (spent() >= startQueries) {
+          stopped = true;
+          break;
+        }
+        drains += 1;
+        // oxlint-disable-next-line no-await-in-loop -- one turn at a time, each charged
+        const outcome = await startConnectorTrigger(
+          counted,
+          taker,
+          delivered,
+          stamped
+        );
+        retry ||= outcome === "retry";
+      }
+      if (retry) {
+        started.failed.add(each.id);
+      } else if (stopped) {
+        // Stopped part-way: taken again next minute, its started triggers
+        // left out then.
+        started.left.add(each.id);
+      }
     } catch {
-      failed.add(each.id);
+      started.failed.add(each.id);
     }
   }
-  return { failed, stampedOf };
+  return started;
 };
 
 /**
@@ -287,7 +377,7 @@ const routedAll = async (
   }: {
     used: ReadonlySet<Read>;
     late: ReadonlySet<Read>;
-    triggers: Awaited<ReturnType<typeof triggersStarted>>;
+    triggers: Started;
   },
   settled: Settled
 ): Promise<void> => {
@@ -350,9 +440,10 @@ const routedAll = async (
  * events whose triggers haven't started, oldest first, and events whose
  * triggers started and whose routing to waiting runs was put off
  * (`triggered`), each connection's oldest first. Triggers are never held
- * back by waits: every event of the first queue starts its triggers, as
- * many as connect hands at once (`eventsPerRun`), as before waits came,
- * their queries not counted, as then. Routing to waits spends the
+ * back by waits: the events of the first queue start their triggers, in
+ * the order connect hands them, while the minute's share of D1 queries for
+ * starts lasts (`startQueries`, `triggersStarted`); those it doesn't reach
+ * are taken again the next minute, counting no attempt. Routing to waits spends the
  * minute's share of D1 queries (event-waits.ts `deliveryQueries`), each
  * event charged the queries its routing actually made: the put-off ones
  * first, then those just triggered, only those with a use
@@ -420,8 +511,14 @@ export const pumpConnectorEvents = async (
     read.map(({ read: { event } }) => event)
   );
   const used = new Set(read.filter((_, place) => inUse[place] === true));
-  // Triggers first, then routing while the share lasts.
+  // Triggers first, then routing while the share lasts; an event whose
+  // triggers' share ran out is neither routed nor settled.
   const triggers = await triggersStarted(env, read);
-  await routedAll(env, read, { used, late, triggers }, settled);
+  await routedAll(
+    env,
+    read.filter(({ outboxed: each }) => !triggers.left.has(each.id)),
+    { used, late, triggers },
+    settled
+  );
   await env.CONNECT.ackConnectorEvents(settled);
 };
