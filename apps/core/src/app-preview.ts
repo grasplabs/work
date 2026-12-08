@@ -45,12 +45,7 @@ import {
   keptRelease,
 } from "./draft-seals.ts";
 import type { DraftSeal } from "./draft-seals.ts";
-import {
-  DraftStore,
-  draftBuild,
-  draftErased,
-  isDraftErasure,
-} from "./draft-store.ts";
+import { DraftStore, draftErased, isDraftErasure } from "./draft-store.ts";
 import type {
   DraftChange,
   DraftFile,
@@ -330,10 +325,12 @@ export class AppPreview extends CoreObject {
   );
   /** The App's draft (draft-store.ts): its files, checkpoints and base. */
   #draft: DraftStore | undefined;
-  /** The pages that follow the draft (draft-followers.ts). */
-  readonly #followers = new DraftFollowers(this.ctx, () =>
-    draftBuild(this.ctx.storage)
-  );
+  /**
+   * The pages that follow the draft (draft-followers.ts). Told nothing of
+   * the build it keeps (draft-store.ts `build`), which the App's page
+   * doesn't read yet.
+   */
+  readonly #followers = new DraftFollowers(this.ctx);
   /** Ends a pass's pause before building again (`#buildsAgain`): a write landed. */
   #landed: (() => void) | undefined;
   /**
@@ -350,7 +347,7 @@ export class AppPreview extends CoreObject {
     return appIdSchema.parse(this.ctx.id.name);
   }
 
-  /** Sets the object's one alarm for the soonest of its duties: its draft's audit. */
+  /** Sets the object's one alarm for the soonest of its duties: its draft's audit, its build's check. */
   #wake(): void {
     wakeFor(this.ctx, [() => this.#draft?.nextWake() ?? null]);
   }
@@ -516,20 +513,14 @@ export class AppPreview extends CoreObject {
     return await this.#store().chats(live, workspaceId);
   }
 
-  /** Chat `chat`'s turn `turn` builds the App (draft-store.ts `startBuild`): its pages hear so. */
+  /** Chat `chat`'s turn `turn` builds the App (draft-store.ts `startBuild`). */
   startBuild(chat: ChatRef, turn: string, again = false): void {
-    const store = this.#store();
-    if (store.startBuild(chat, turn, again)) {
-      this.#followers.tellBuild(store.stored().revision);
-    }
+    this.#store().startBuild(chat, turn, again);
   }
 
-  /** Chat `chat`'s turn `turn` is over, or the chat is gone (draft-store.ts `endBuild`): its pages hear so. */
+  /** Chat `chat`'s turn `turn` is over, or the chat is gone (draft-store.ts `endBuild`). */
   endBuild(chat: ChatRef, turn: string | null): void {
-    const store = this.#store();
-    if (store.endBuild(chat, turn)) {
-      this.#followers.tellBuild(store.stored().revision);
-    }
+    this.#store().endBuild(chat, turn);
   }
 
   /**
@@ -554,9 +545,15 @@ export class AppPreview extends CoreObject {
     return await this.#store().claim(live, by, claimed);
   }
 
-  /** Hands what the draft audited to the log, while any is left. */
+  /**
+   * Hands what the draft audited to the log, while any is left, and asks
+   * whether the turn of its open build still runs (draft-store.ts
+   * `checkBuild`).
+   */
   override async alarm(): Promise<void> {
-    await this.#store().drainAudit(loneNotesPerDrain);
+    const store = this.#store();
+    await store.drainAudit(loneNotesPerDrain);
+    await store.checkBuild();
   }
 
   /**

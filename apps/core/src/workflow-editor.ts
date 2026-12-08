@@ -150,10 +150,11 @@ const readText = async (
 };
 
 /**
- * A written draft of workflow `id` passed its check: its draft's object
- * keeps that it was ready once (draft-store.ts `markReady`), so its page
- * shows its canvas from now on, whatever a later build leaves. One that
- * couldn't be told is told by the next check that passes.
+ * A written draft of workflow `id` passed its check with a step at least:
+ * its draft's object keeps that it was ready once (draft-store.ts
+ * `markReady`), so its page shows its canvas from now on, whatever a
+ * later build leaves. One that couldn't be told is told by the next check
+ * that passes.
  */
 const markedReady = async (env: Env, id: string): Promise<void> => {
   try {
@@ -209,15 +210,13 @@ const shown = async (
     });
     problems = [uncheckedProblem];
   }
-  if (problems.length === 0 && revision > 0) {
+  const diagram =
+    problems.length === 0 ? await drawnFor(env, by, id, source) : null;
+  // Ready once it passes and does something: an empty one passes too.
+  if (revision > 0 && diagram !== null && diagram.tasks.length > 0) {
     await markedReady(env, id);
   }
-  return {
-    revision,
-    source,
-    problems,
-    diagram: problems.length === 0 ? await drawnFor(env, by, id, source) : null,
-  };
+  return { revision, source, problems, diagram };
 };
 
 /**

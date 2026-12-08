@@ -354,7 +354,7 @@ const WorkspaceBar = ({
   members,
   running = false,
   pending = false,
-  settingUp = false,
+  setUp = "ready",
   onShared,
   preview,
   status,
@@ -380,16 +380,18 @@ const WorkspaceBar = ({
   running?: boolean;
   /** Whether it is shared and has changes only its builders see. */
   pending?: boolean;
-  /** Whether Grasp sets up a new App still (`SetUp`): its name alone, and Share off. */
-  settingUp?: boolean;
+  /** Where a new App's set-up stands: before it is ready, its name alone, and Share off. */
+  setUp?: SetUp;
   /** Told once it was shared or published from here. */
   onShared?: () => void;
 }) => {
   const { t } = useLingui();
   const shares = sharesApp(app);
   const previewing = view === "preview" && preview !== undefined;
-  if (settingUp) {
-    return <SettingUpBar back={back} name={app.name} />;
+  if (setUp !== "ready") {
+    return (
+      <SettingUpBar back={back} failed={setUp === "failed"} name={app.name} />
+    );
   }
   return (
     <ItemBar
@@ -1406,7 +1408,7 @@ const Building = ({
             },
           }}
           running={busy}
-          settingUp={settingUp}
+          setUp={setUp}
           status={status}
           testData={!theirs && shown === undefined}
           team={offersTeam({ app, theirs, changesLine, view })}

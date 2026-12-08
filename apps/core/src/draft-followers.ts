@@ -90,10 +90,13 @@ const toldKey = "told";
 /** The followers of the draft object `ctx` holds. */
 export class DraftFollowers {
   readonly #ctx: DurableObjectState;
-  /** Where a chat's agent building the subject stands now (draft-store.ts `draftBuild`). */
-  readonly #build: () => ToldBuild | undefined;
+  /**
+   * Where a chat's agent building the subject stands now (draft-store.ts
+   * `draftBuild`), for pages that show it; none told without.
+   */
+  readonly #build: (() => ToldBuild | undefined) | undefined;
 
-  constructor(ctx: DurableObjectState, build: () => ToldBuild | undefined) {
+  constructor(ctx: DurableObjectState, build?: () => ToldBuild | undefined) {
     this.#ctx = ctx;
     this.#build = build;
   }
@@ -115,7 +118,7 @@ export class DraftFollowers {
     const said = {
       revision,
       ...(preview === undefined ? {} : { preview }),
-      build: this.#build() ?? null,
+      build: this.#build?.() ?? null,
     };
     if (latest !== undefined) {
       const { seq: _seq, ...before } = latest;

@@ -7,7 +7,9 @@ import { appPreview, callObject, draftWatch } from "./durable-objects.ts";
 // A chat's side of where its agent building an App or a workflow stands
 // (draft-store.ts `build`): the chat tells each subject's draft object,
 // an App's own (app-preview.ts) or a workflow's (draft-watch.ts), that a
-// turn of its builds it, and that the turn is over. Core checked the
+// turn of its builds it, and that the turn is over: once each, a telling
+// that fails not tried again, as the object asks the chat itself while a
+// build is open (draft-store.ts `checkBuild`). Core checked the
 // chat's person builds each subject before the chat worked on it
 // (chat-work.ts); the object keeps nothing else of the chat, and a
 // subject deleted since takes nothing.

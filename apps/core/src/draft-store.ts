@@ -7,8 +7,10 @@ import type {
 import { draftErrors } from "@grasp-os/shared/drafts";
 import type { DraftBuild, DraftCheckpoint } from "@grasp-os/shared/drafts";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { chatRefSchema } from "@grasp-os/shared/ids";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import type { Subject, SubjectKind } from "@grasp-os/shared/subject";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/durable-sqlite";
@@ -24,6 +26,7 @@ import {
   draft,
 } from "./db/draft-store/schema.ts";
 import { migrateOnWake } from "./db/migrate.ts";
+import { callObject, conversation } from "./durable-objects.ts";
 import { ObjectOutbox } from "./object-outbox.ts";
 
 // The draft of one App, workflow or client connector, kept in that
@@ -69,12 +72,17 @@ import { ObjectOutbox } from "./object-outbox.ts";
 // It keeps, besides, the last build of the subject by a chat's agent
 // (`build`): which chat's turn builds it, and whether that turn is over.
 // Opened by the turn Build it started (`startBuild`) or by a turn whose
-// agent writes the draft (`write`), and ended by that chat alone, once
-// that turn is over or the chat is gone (`endBuild`). The subject's page
-// reads from it whether the subject is being set up, as its pages follow
-// it (draft-followers.ts), never from the chat beside it. With it, whether
-// the subject was ever ready (`ready`: a draft of it passed its check),
-// set once (`markReady`) and never unset: set up once, it never is again.
+// agent writes the draft (`write`), once pi took that turn. Ended by that
+// chat, which tells it once that turn is over or the chat is gone
+// (`endBuild`), and by the object itself: while a build is open, its alarm
+// asks the chat whether that turn still runs, and ends it when not
+// (`checkBuild`), so an end the chat couldn't tell holds it open no
+// longer than one check. The subject's page reads from it whether the
+// subject is being set up, as its pages follow it (draft-followers.ts),
+// never from the chat beside it. With it, whether the subject was ever
+// ready (`ready`: a draft of it passed its check, a workflow's with a
+// step at least), set once (`markReady`) and never unset: set up once,
+// it never is again.
 
 /**
  * What core read live of the subject for this call, in the batch that
@@ -150,14 +158,29 @@ const readyKey = "draft.ready";
 
 /**
  * The last build of the subject by a chat's agent: the chat, its turn
- * that builds it, and whether that turn is over (`ended`).
+ * that builds it, and whether that turn is over (`ended`); while it is
+ * open, when the object next asks the chat whether that turn is still
+ * under way (`checkAt`, ms), and how many times in a row it was
+ * (`under`).
  */
 const buildSchema = z.strictObject({
   chat: z.strictObject({ workspaceId: z.string(), chatId: z.string() }),
   turn: z.string(),
   ended: z.boolean(),
+  checkAt: z.number(),
+  under: z.int(),
 });
 type Build = z.infer<typeof buildSchema>;
+
+/**
+ * How long after a build opened, or its chat last said its turn is under
+ * way, the object asks again: 30 s at first, then every minute while the
+ * answer stays yes. A build whose end the chat couldn't tell (its object
+ * restarted, gave the turn up, or was deleted as it told) is ended by the
+ * next answer, so its page says "Setting up" at most that long past it.
+ */
+export const buildCheckMs = (under: number): number =>
+  under === 0 ? 30_000 : 60_000;
 
 /** Where the last build of the subject whose draft `storage` holds stands, as its pages see it; none before the first. */
 export const draftBuild = (
@@ -447,6 +470,9 @@ export class DraftStore {
   readonly #revised: (revision: number) => void;
   readonly #db;
   readonly #outbox: ObjectOutbox;
+  readonly #env: Env;
+  /** Sets its object's one alarm for the soonest of its duties (alarms.ts). */
+  readonly #wake: () => void;
 
   constructor(
     ctx: DurableObjectState,
@@ -464,11 +490,80 @@ export class DraftStore {
     this.#revised = revised;
     this.#db = drizzle(ctx.storage);
     this.#outbox = new ObjectOutbox(ctx, env, wake);
+    this.#env = env;
+    this.#wake = wake;
   }
 
-  /** When the store next needs its object woken (its audit outbox's); null for not at all. */
+  /**
+   * When the store next needs its object woken: its audit outbox's, or
+   * the check of its open build (`checkBuild`); null for not at all.
+   */
   nextWake(): number | null {
-    return this.#outbox.nextWake();
+    const audit = this.#outbox.nextWake();
+    const build = buildSchema.safeParse(
+      this.#ctx.storage.kv.get(buildKey)
+    ).data;
+    const check = build === undefined || build.ended ? null : build.checkAt;
+    if (audit === null || check === null) {
+      return audit ?? check;
+    }
+    return Math.min(audit, check);
+  }
+
+  /**
+   * Asks the chat of the open build, once it is due, whether its turn is
+   * still under way (conversation `turnStillRuns`): no (over, a turn it
+   * doesn't know, the chat deleted) ends it; yes, or no answer, asks again
+   * later (`buildCheckMs`). Whether that changed the build its pages see.
+   */
+  async checkBuild(): Promise<boolean> {
+    const { kv } = this.#ctx.storage;
+    const due = buildSchema.safeParse(kv.get(buildKey)).data;
+    if (due === undefined || due.ended || due.checkAt > Date.now()) {
+      // Woken for another duty, or early: its alarm set for the next.
+      this.#wake();
+      return false;
+    }
+    let under: boolean;
+    try {
+      under = await callObject(
+        async () =>
+          await conversation(
+            this.#env,
+            chatRefSchema.parse(due.chat)
+          ).turnStillRuns(due.turn)
+      );
+    } catch (error) {
+      log.warn("draft.build_unchecked", {
+        subject: this.#subject.id,
+        ...errorFields(error),
+      });
+      under = true;
+    }
+    const ended = this.#ctx.storage.transactionSync(() => {
+      const now = buildSchema.safeParse(kv.get(buildKey)).data;
+      // Opened again, or ended, while the chat was asked: that stands.
+      if (
+        kv.get(erasedKey) === true ||
+        now === undefined ||
+        canonicalJson(now) !== canonicalJson(due)
+      ) {
+        return false;
+      }
+      kv.put(
+        buildKey,
+        under
+          ? {
+              ...now,
+              checkAt: Date.now() + buildCheckMs(now.under + 1),
+              under: now.under + 1,
+            }
+          : { ...now, ended: true }
+      );
+      return !under;
+    });
+    this.#wake();
+    return ended;
   }
 
   /** The draft as its builders see it (`DraftMeta`). */
@@ -813,7 +908,7 @@ export class DraftStore {
    * erased.
    */
   startBuild(chat: ChatRef, turn: string, again = false): boolean {
-    return this.#ctx.storage.transactionSync(() => {
+    const started = this.#ctx.storage.transactionSync(() => {
       const { kv } = this.#ctx.storage;
       if (kv.get(erasedKey) === true) {
         return false;
@@ -829,6 +924,8 @@ export class DraftStore {
       this.#opened(chat, turn);
       return JSON.stringify(draftBuild(this.#ctx.storage)) !== before;
     });
+    this.#wake();
+    return started;
   }
 
   /**
@@ -837,7 +934,7 @@ export class DraftStore {
    * since stays as it is. Whether that changed the build its pages see.
    */
   endBuild(chat: ChatRef, turn: string | null): boolean {
-    return this.#ctx.storage.transactionSync(() => {
+    const ended = this.#ctx.storage.transactionSync(() => {
       const build = buildSchema.safeParse(
         this.#ctx.storage.kv.get(buildKey)
       ).data;
@@ -853,6 +950,8 @@ export class DraftStore {
       this.#ctx.storage.kv.put(buildKey, { ...build, ended: true });
       return true;
     });
+    this.#wake();
+    return ended;
   }
 
   /**
@@ -877,6 +976,8 @@ export class DraftStore {
       chat: { workspaceId: chat.workspaceId, chatId: chat.chatId },
       turn,
       ended: false,
+      checkAt: Date.now() + buildCheckMs(0),
+      under: 0,
     };
     this.#ctx.storage.kv.put(buildKey, build);
   }
@@ -1026,6 +1127,8 @@ export class DraftStore {
   /** After a change landed: its followers told, its audit drained. */
   #landed(): void {
     this.#revised(this.#row()?.revision ?? 0);
+    // A write by a chat's agent may have opened a build, checked by alarm.
+    this.#wake();
     this.#outbox.deliverSoon();
   }
 

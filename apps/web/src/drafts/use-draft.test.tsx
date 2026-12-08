@@ -103,6 +103,10 @@ const fakeDrafts = (revision: number) => {
     answer: () => {
       refusing = false;
     },
+    /** Tells the watch that a chat's agent opened a build of it, nothing written. */
+    buildOpened: () => {
+      tell?.({ revision: now, build: { ended: false, ready: false } });
+    },
     /** Tells the watch of revision `revision` as it stands, written or not. */
     tell: (told: number) => {
       tell?.({ revision: told });
@@ -161,7 +165,7 @@ const number = (value: string | undefined): number | undefined =>
  */
 const followed = async (
   fake: ReturnType<typeof fakeDrafts>,
-  options: { builds?: boolean } = {}
+  options: { builds?: boolean; building?: boolean } = {}
 ) => {
   const Page = () => {
     const [worked, setWorked] = useState<readonly ChatWork[]>(noChatWork);
@@ -324,6 +328,32 @@ describe(useDraft, () => {
         asked: [3, 4],
       },
       none: { built: undefined, seen: { revision: 4, read: 4 } },
+    });
+  });
+
+  it("reads it again as a chat's agent opens a build of it on a page that shows that, and nothing more on one that doesn't", async () => {
+    const showing = fakeDrafts(3);
+    await followed(showing, { building: true });
+    await act(async () => {
+      showing.buildOpened();
+      await Promise.resolve();
+    });
+    await settled();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const app = fakeDrafts(3);
+    await followed(app);
+    await act(async () => {
+      app.buildOpened();
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ showing: showing.asked, app: app.asked }).toStrictEqual({
+      showing: [3, 3],
+      app: [3],
     });
   });
 

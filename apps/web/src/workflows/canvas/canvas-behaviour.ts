@@ -83,8 +83,10 @@ export const canvasBehaviour = definePrimitive({
   live: ["viewport"],
   api: (context) => {
     // Whether the person has moved the view yet: until then, it opens
-    // afresh whenever the frame's size changes (the page settling round
-    // it, a panel docking beside it); after, it stays where they left it.
+    // afresh whenever the frame's size or the drawing changes (the page
+    // settling round it, a panel docking beside it, Grasp writing it);
+    // after, it stays where they left it. Either way a step open stays in
+    // view (`settle`).
     let moved = false;
     const viewport = createViewport(context, {
       key: "viewport",
@@ -153,9 +155,27 @@ export const canvasBehaviour = definePrimitive({
         Math.max(LEAST_FIT, Math.floor(Math.min(1, wide, tall) * 20) / 20)
       );
     };
-    // A drawing that changes (the draft as someone writes it) opens afresh
-    // while the person hasn't moved the view. Another step opened is the
-    // state's, for the two steps it changes.
+    /**
+     * The view as the drawing or the frame changes: the open step kept in
+     * view where it is, moved only as far as it takes; with none open,
+     * afresh while the person hasn't moved the view.
+     */
+    const settle = (): void => {
+      const { chosen } = context.store.get();
+      const rect =
+        chosen === null ? undefined : context.options().rects?.get(chosen);
+      if (rect !== undefined) {
+        // Not the person's move: the view still opens afresh after.
+        viewport.reveal(rect, { padding: 24 }, { reason: "imperative" });
+        return;
+      }
+      if (!moved) {
+        open();
+      }
+    };
+    // A drawing that changes (the draft as someone writes it) settles the
+    // view. Another step opened is the state's, for the two steps it
+    // changes.
     let { rects, bounds } = context.options();
     context.onOptions((options) => {
       const chosen = options.chosen ?? null;
@@ -166,9 +186,7 @@ export const canvasBehaviour = definePrimitive({
         return;
       }
       ({ rects, bounds } = options);
-      if (!moved) {
-        open();
-      }
+      settle();
     });
     /** Says the zoom, as the UI SDK's own zoom keys do. */
     const sayZoom = (): void => {
@@ -188,7 +206,17 @@ export const canvasBehaviour = definePrimitive({
         sayZoom();
       },
       open,
+      settle,
       moved: () => moved,
+      /** Focus to the first step, or to the frame with none: the step it was on is gone. */
+      focusFirst: () => {
+        const [first] = context.options().rects?.keys() ?? [];
+        if (first === undefined) {
+          context.element("root")?.focus();
+          return;
+        }
+        roving.focus(first);
+      },
       /** Zooms in or out by 10% at the middle of the canvas, from its tools. */
       zoomStep: (direction: 1 | -1) => {
         moved = true;
@@ -239,12 +267,13 @@ export const canvasBehaviour = definePrimitive({
           api.viewport.keydown(event);
         },
       },
-      // Opened once the frame has a size: while its view is away, it has none.
+      // Opened once the frame has a size: while its view is away, it has
+      // none. A size that changes after settles it.
       bind: (el, { api }) => {
         const sized = new ResizeObserver(() => {
           const { width, height } = el.getBoundingClientRect();
-          if (width > 0 && height > 0 && !api.moved()) {
-            api.open();
+          if (width > 0 && height > 0) {
+            api.settle();
           }
         });
         sized.observe(el);

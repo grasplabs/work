@@ -234,26 +234,15 @@ const deletingKey = "deleting";
 const auditDestination = "audit";
 
 /**
- * The turn under way, or the last, as it got under way, with what Build
- * it asked it to build (`built`): so what it builds ends once it is over,
- * or given up (`#turnOver`).
+ * The turn pi took last, under way or over, with what Build it asked it
+ * to build (`built`): what a draft's object asks of its open build
+ * (`turnStillRuns`), and what its end is told to (`#turnOver`).
  */
 const turnBuildsKey = "turnBuilds";
 const turnBuildsSchema = z.strictObject({
   turn: z.string(),
   built: z.array(chatSubjectSchema),
 });
-
-/**
- * The builds whose end the drafts' objects are owed (draft-builds.ts): by
- * the turn that is over, or none for the chat gone, as the object
- * delivers them (`DeliveryMarks`), at least once.
- */
-const buildsEndingKey = "buildsEnding";
-const buildsEndingSchema = z.array(
-  z.strictObject({ turn: z.string(), subjects: z.array(chatSubjectSchema) })
-);
-const buildsDestination = "builds";
 
 /** What Build it made, which it asked the turn to build (`Question.built`). */
 const builtOf = (built: Question["built"]): ChatSubject[] => [
@@ -265,12 +254,17 @@ const builtOf = (built: Question["built"]): ChatSubject[] => [
     : [{ kind: "workflow", id: built.workflow.id } as const]),
 ];
 
-/** The last turn whose builds were owed their end as it was over (`#turnOver`). */
-const turnOverKey = "turnOver";
+/** `subjects`, each once. */
+const eachOnce = (subjects: readonly ChatSubject[]): ChatSubject[] =>
+  subjects.filter(
+    (subject, at, all) =>
+      all.findIndex(
+        (other) => other.kind === subject.kind && other.id === subject.id
+      ) === at
+  );
 
-/** The first pause before the builds' end is told again, doubling, and the longest. */
-const buildsRetryMs = 1000;
-const buildsRetryMostMs = 5 * 60 * 1000;
+/** The last turn whose builds were told their end as it was over (`#turnOver`). */
+const turnOverKey = "turnOver";
 
 /** Where each turn record waits to be written, by its turn's ID (`keepTurnRecord`). */
 const turnRecordPrefix = "turnRecord:";
@@ -2017,36 +2011,73 @@ export class AgentConversation {
   }
 
   /**
-   * Turn `turn` gets under way, Build it having asked it to build
-   * `built`, or asked about `again`, which this chat built (its Try
-   * again): kept, so what it builds ends once it is over (`#turnOver`),
-   * and each of `built` told this turn builds it, and each of `again`
-   * that it builds it again while it was never ready, before pi has the
-   * question, so the page finds it being set up. One not told is set up
-   * from the agent's first write of it instead.
+   * Pi took turn `turn`, Build it having asked it to build `built`, or
+   * the question asking about `again`, which this chat built (its Try
+   * again): kept, for a draft's object to ask whether it is under way
+   * (`turnStillRuns`) and for its end (`#turnOver`); and each told, at
+   * once, that this turn builds it, `again` only while it was never ready
+   * (draft-builds.ts). Told at most once: a draft's object that wasn't
+   * told is set up from the agent's first write of it instead.
    */
-  async #building(
+  #building(
     turn: string,
     built: readonly ChatSubject[],
     again: readonly ChatSubject[] = []
-  ): Promise<void> {
+  ): void {
     this.#ctx.storage.kv.put(turnBuildsKey, {
       turn,
-      built: [...built, ...again],
+      built: eachOnce([...built, ...again]),
     });
-    const told = await Promise.allSettled([
-      ...(built.length === 0
-        ? []
-        : [buildsStarted(this.#env, this.ref(), turn, built)]),
-      ...(again.length === 0
-        ? []
-        : [buildsStarted(this.#env, this.ref(), turn, again, true)]),
-    ]);
-    for (const each of told) {
-      if (each.status === "rejected") {
-        log.warn("chat.build_unstarted", errorFields(each.reason));
-      }
+    this.#tellStarted(turn, built, again);
+  }
+
+  /**
+   * Build it asked turn `turn`, under way, to build `built` too (a
+   * question pi queued into it): kept with what it builds, and only those
+   * it didn't build yet told, as `#building` tells them.
+   */
+  #buildingToo(turn: string, built: readonly ChatSubject[]): void {
+    const kept = turnBuildsSchema.safeParse(
+      this.#ctx.storage.kv.get(turnBuildsKey)
+    ).data;
+    if (kept?.turn !== turn) {
+      return;
     }
+    const fresh = eachOnce(built).filter(
+      (subject) =>
+        !kept.built.some(
+          (other) => other.kind === subject.kind && other.id === subject.id
+        )
+    );
+    this.#ctx.storage.kv.put(turnBuildsKey, {
+      turn,
+      built: [...kept.built, ...fresh],
+    });
+    this.#tellStarted(turn, fresh, []);
+  }
+
+  /** Tells each draft's object that turn `turn` builds it, once, in the background. */
+  #tellStarted(
+    turn: string,
+    built: readonly ChatSubject[],
+    again: readonly ChatSubject[]
+  ): void {
+    if (built.length === 0 && again.length === 0) {
+      return;
+    }
+    this.#ctx.waitUntil(
+      (async () => {
+        const told = await Promise.allSettled([
+          buildsStarted(this.#env, this.ref(), turn, built),
+          buildsStarted(this.#env, this.ref(), turn, again, true),
+        ]);
+        for (const each of told) {
+          if (each.status === "rejected") {
+            log.warn("chat.build_unstarted", errorFields(each.reason));
+          }
+        }
+      })()
+    );
   }
 
   /**
@@ -2068,29 +2099,29 @@ export class AgentConversation {
   }
 
   /**
-   * Build it asked turn `turn`, under way, to build `built` too (a
-   * question queued into it): kept with what it builds, and told, as
-   * `#building` does.
+   * Whether turn `turn` of the chat is still under way: the one pi took
+   * last, and running. What a draft's object asks of a build that turn
+   * opened (draft-store.ts `checkBuild`): false for a turn over, one it
+   * doesn't know, and a chat deleted.
    */
-  async #buildingToo(
-    turn: string,
-    built: readonly ChatSubject[]
-  ): Promise<void> {
+  turnStillRuns(turn: string): boolean {
     const kept = turnBuildsSchema.safeParse(
       this.#ctx.storage.kv.get(turnBuildsKey)
     ).data;
-    await this.#building(turn, [
-      ...(kept?.turn === turn ? kept.built : []),
-      ...built,
-    ]);
+    return (
+      !this.erased() &&
+      kept?.turn === turn &&
+      this.#ctx.storage.kv.get(runningKey) === true
+    );
   }
 
   /**
    * Turn `turn` is over (pi shows it so, `ChatHost.turnOver`), or given
    * up (`#giveUp`): the builds it opened end, of the Apps and workflows
    * its agent set out to write (chat-work.ts) and those Build it asked it
-   * to build, owed until each draft's object took it (`#endBuilds`). Owed
-   * once a turn, though pi tells it again as it opens.
+   * to build. Told once a turn, though pi tells it again as it opens, and
+   * at most once: a draft's object that isn't told finds out itself
+   * (draft-store.ts `checkBuild`).
    */
   #turnOver(turn: string): void {
     const { kv } = this.#ctx.storage;
@@ -2098,69 +2129,34 @@ export class AgentConversation {
       return;
     }
     const kept = turnBuildsSchema.safeParse(kv.get(turnBuildsKey)).data;
-    const subjects = [
-      ...this.#worked.ofTurn(turn),
-      ...(kept?.turn === turn ? kept.built : []),
-    ].filter(
-      (subject, at, all) =>
-        all.findIndex(
-          (other) => other.kind === subject.kind && other.id === subject.id
-        ) === at
-    );
     kv.put(turnOverKey, turn);
-    if (subjects.length === 0) {
-      return;
-    }
-    kv.put(buildsEndingKey, [...this.#buildsOwed(), { turn, subjects }]);
-    this.marks.due(buildsDestination, Date.now());
-    this.#ctx.waitUntil(this.#endBuilds());
-  }
-
-  /** The builds whose end is owed (`buildsEndingKey`). */
-  #buildsOwed(): z.infer<typeof buildsEndingSchema> {
-    return (
-      buildsEndingSchema.safeParse(this.#ctx.storage.kv.get(buildsEndingKey))
-        .data ?? []
+    this.#ctx.waitUntil(
+      this.#tellEnded(
+        turn,
+        eachOnce([
+          ...this.#worked.ofTurn(turn),
+          ...(kept?.turn === turn ? kept.built : []),
+        ])
+      )
     );
   }
 
   /**
-   * Tells each draft's object the builds whose end it is owed: those it
-   * took are owed no more; while any is left, the alarm tells it again,
-   * later each time.
+   * Tells each of `subjects`' draft objects that this chat's turn `turn`
+   * is over, or the chat is gone (null): once, a failure logged.
    */
-  async #endBuilds(): Promise<void> {
-    // As it was before this delivery: one beside it that fails keeps its
-    // own mark (`DeliveryMarks.done`).
-    const seen = this.marks.of(buildsDestination);
-    const owed = this.#buildsOwed();
-    const told = await Promise.allSettled(
-      owed.map(async ({ turn, subjects }) => {
-        await buildsEnded(this.#env, this.ref(), turn, subjects);
-      })
-    );
-    if (this.erased()) {
+  async #tellEnded(
+    turn: string | null,
+    subjects: readonly ChatSubject[]
+  ): Promise<void> {
+    if (subjects.length === 0) {
       return;
     }
-    const took = new Set(
-      owed
-        .filter((_, at) => told[at]?.status === "fulfilled")
-        .map((each) => JSON.stringify(each))
-    );
-    // Only what was taken goes: what came to be owed meanwhile stays.
-    const left = this.#buildsOwed().filter(
-      (each) => !took.has(JSON.stringify(each))
-    );
-    if (left.length === 0) {
-      this.#ctx.storage.kv.delete(buildsEndingKey);
-      this.marks.done(buildsDestination, seen);
-      return;
+    try {
+      await buildsEnded(this.#env, this.ref(), turn, subjects);
+    } catch (error) {
+      log.warn("chat.build_end_untold", errorFields(error));
     }
-    this.#ctx.storage.kv.put(buildsEndingKey, left);
-    this.marks.failed(buildsDestination, ({ tries }) =>
-      doublingMs(buildsRetryMs, tries, buildsRetryMostMs)
-    );
-    await this.armChores();
   }
 
   /**
@@ -2930,11 +2926,7 @@ export class AgentConversation {
     }
     await mayTakeTurn(this.#env, chat.personId);
     const carried = await this.#admitted(chat.personId, files);
-    // Build it into the turn under way: that turn builds what it made.
-    if (built !== undefined) {
-      await this.#buildingToo(live.id, builtOf(built));
-    }
-    return await this.queueQuestion(live.id, {
+    const queued = await this.queueQuestion(live.id, {
       id,
       ...(key === undefined ? {} : { key }),
       text,
@@ -2943,6 +2935,12 @@ export class AgentConversation {
       ...(mentions === undefined ? {} : { mentions }),
       ...(built === undefined ? {} : { built }),
     });
+    // Build it into the turn under way, once pi took it: that turn builds
+    // what it made.
+    if (queued && built !== undefined) {
+      this.#buildingToo(live.id, builtOf(built));
+    }
+    return queued;
   }
 
   /**
@@ -3199,44 +3197,30 @@ export class AgentConversation {
       await this.#surface.tellList?.();
       await this.#surface.turnStarted?.(parsed.data.text, listed, scope);
       const built = builtOf(parsed.data.built);
-      await this.#building(
-        live.id,
-        built,
-        this.#againOf(parsed.data.subject, built)
-      );
-      // Once pi has it, pi tells when it is over (`ChatHost.turnOver`).
-      let taken = false;
-      let end: SessionTurnEnd;
-      try {
-        end = await this.run(
-          {
-            turnId: live.id,
-            sentAt,
-            scope,
-            question: turnQuestion(
-              { ...parsed.data, model: asked },
-              files,
-              listed.make,
-              key
-            ),
-            ...(continues ? { continues: {} } : {}),
-            shared,
-            audience,
-            personal,
-            context,
-          },
-          () => {
-            taken = true;
-            started?.();
-          }
-        );
-      } catch (error) {
-        // Never pi's: over here, as nothing of pi's will say it is.
-        if (!taken) {
-          this.#turnOver(live.id);
+      const again = this.#againOf(parsed.data.subject, built);
+      const end = await this.run(
+        {
+          turnId: live.id,
+          sentAt,
+          scope,
+          question: turnQuestion(
+            { ...parsed.data, model: asked },
+            files,
+            listed.make,
+            key
+          ),
+          ...(continues ? { continues: {} } : {}),
+          shared,
+          audience,
+          personal,
+          context,
+        },
+        // Once pi kept the question, this turn builds what it asks for.
+        () => {
+          this.#building(live.id, built, again);
+          started?.();
         }
-        throw error;
-      }
+      );
       if (end.outcome !== "waiting" && end.stopped !== undefined) {
         throw turnStopError(end.stopped);
       }
@@ -3385,13 +3369,18 @@ export class AgentConversation {
     }
     // Its turns' records once more: what they spent outlives the chat.
     await this.#writeTurnRecords();
-    // Whatever its agent builds ends with it: refused while a draft's
-    // object can't be told, for its deletion to try again.
-    await buildsEnded(
-      this.#env,
-      this.ref(),
+    // Whatever its agent builds ends with it, told once: a draft's object
+    // that isn't told finds the chat gone itself (draft-store.ts
+    // `checkBuild`).
+    const kept = turnBuildsSchema.safeParse(
+      this.#ctx.storage.kv.get(turnBuildsKey)
+    ).data;
+    await this.#tellEnded(
       null,
-      this.#worked.list().map(({ kind, id }) => ({ kind, id }))
+      eachOnce([
+        ...this.#worked.list().map(({ kind, id }) => ({ kind, id })),
+        ...(kept?.built ?? []),
+      ])
     );
     await this.#surface.erasing();
     await this.#ctx.storage.deleteAlarm();
@@ -3478,9 +3467,6 @@ export class AgentConversation {
     }
     if (this.marks.dueNow(auditDestination) !== undefined) {
       await this.#drainAudit();
-    }
-    if (this.marks.dueNow(buildsDestination) !== undefined) {
-      await this.#endBuilds();
     }
     await this.#surface.chores();
     const lapse = this.#held.nextLapse();

@@ -1,15 +1,18 @@
 import type { ChatMessage, ChatPlan } from "@grasp-os/shared/chat";
 import type { DraftBuild, DraftTold } from "@grasp-os/shared/drafts";
 import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { draftWatch } from "../src/durable-objects.ts";
 import {
   chatObjectOf,
   codeStep,
   model,
   pausedReply,
   personalChatsOf,
+  refusingCallsOf,
   says,
   setObjectEnv,
   steeredObjects,
@@ -26,15 +29,20 @@ import { startedChat } from "./started-chats.ts";
 // Where a chat's agent building a workflow stands, as the workflow's own
 // draft object keeps it (draft-store.ts `build`) and tells its pages:
 // being built from the turn Build it starts, or the turn whose agent
-// writes the draft, until that turn is over, or the chat is gone. What
-// could go wrong: a build left open for good, its page setting up forever,
-// once its turn ended while the chat's object restarted, or its end
-// couldn't be told and the chat was deleted; or one ended by what another
-// chat does. With it, whether a draft of the workflow ever passed
-// (`ready`), kept for good, so a later build is a change like any other;
-// and a build opened again only by the chat that built it, asked about it
-// again (its Try again), while it was never ready. The model provider is
-// the one outside system, faked.
+// writes the draft, until that turn is over, or the chat is gone. The chat
+// tells it the end when it can; while a build is open, the draft's object
+// asks the chat besides whether that turn still runs, 30 seconds after it
+// opened and every minute after, and ends it once not. What could go
+// wrong: a build left open for good, its page setting up forever, once its
+// turn ended while the chat's object restarted, its end couldn't be told,
+// it opened for a turn its chat never ran or had over already, or the
+// chat was deleted before its agent wrote anything; one ended by what
+// another chat does, or while its turn still runs. With it, whether a
+// draft of the workflow ever passed with a step at least (`ready`), kept
+// for good, so a later build is a change like any other; and a build
+// opened again only by the chat that built it, asked about it again (its
+// Try again), while it was never ready. The model provider is the one
+// outside system, faked; the clock is moved on for the object's checks.
 
 const idp = mockIdp();
 
@@ -51,14 +59,21 @@ const invoicePlan = {
   who: "Just me",
 } as const satisfies ChatPlan;
 
-/** A definition that passes its check. */
-const passing = JSON.stringify({
-  $schema: workflowSchemaUrl,
-  args: { kind: "object", fields: { who: { kind: "string" } } },
-  returns: { kind: "object", fields: { status: { kind: "string" } } },
-  result: { status: "done" },
-  steps: [],
-});
+/** A definition of `steps` that passes its check. */
+const definitionOf = (steps: unknown[]): string =>
+  JSON.stringify({
+    $schema: workflowSchemaUrl,
+    args: { kind: "object", fields: { who: { kind: "string" } } },
+    returns: { kind: "object", fields: { status: { kind: "string" } } },
+    result: { status: "done" },
+    steps,
+  });
+
+/** A definition that passes its check and does something. */
+const passing = definitionOf([{ id: "pause", type: "wait", for: "1 second" }]);
+
+/** A definition that passes its check and does nothing. */
+const empty = definitionOf([]);
 
 /** Code that writes `source` as workflow `id`'s draft, over the revision it reads. */
 const writes = (id: string, source: string): string =>
@@ -109,10 +124,12 @@ const plannedIn = async (
 
 /**
  * A builder's chat whose agent proposed a workflow, whose Build it made
- * it, its turn answered by `building` and the rest of `replies`: the
- * workflow, and where its build stands as its page reads it.
+ * it (inside `around`), its turn answered by `building` and the rest of
+ * `replies`: the workflow, and where its build stands as its page reads
+ * it.
  */
-const builtFromPlan = async (
+const builtFromPlanWith = async (
+  around: <T>(build: () => Promise<T>) => Promise<T>,
   building: ProviderReply,
   ...replies: ProviderReply[]
 ) => {
@@ -130,15 +147,88 @@ const builtFromPlan = async (
   });
   await idle(builder, chat.id);
   const plan = await plannedIn(chats.stub, chat.id, builder.userId);
-  const made = await builder.api.chats.build(chat.id, {
-    plan,
-    text: "Build it",
-    model,
-  });
+  const made = await around(
+    async () =>
+      await builder.api.chats.build(chat.id, {
+        plan,
+        text: "Build it",
+        model,
+      })
+  );
   const subject = { kind: "workflow", id: made.workflow?.id ?? "" } as const;
   const buildOf = async () => await buildIn(builder, subject);
   return { ...chats, builder, chat, subject, buildOf };
 };
+
+/**
+ * Runs workflow `id`'s draft object's alarm `ms` from now, as the runtime
+ * wakes it then: whether one was set.
+ */
+const alarmAfter = async (id: string, ms: number): Promise<boolean> => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+  try {
+    return await runDurableObjectAlarm(draftWatch(env, id));
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/** How long from now workflow `id`'s draft object is woken next; null for not at all. */
+const alarmIn = async (id: string): Promise<number | null> => {
+  const at = await runInDurableObject(
+    draftWatch(env, id),
+    async (_object, state) => await state.storage.getAlarm()
+  );
+  return at === null ? null : at - Date.now();
+};
+
+/** The builds' ends `stub`'s chat `chatId` tells the drafts' objects, refused until `restore`. */
+const endsRefused = async (stub: WorkspaceStub, chatId: string) => {
+  let refused = 0;
+  const restore = await setObjectEnv(chatObjectOf(stub, chatId), {
+    DRAFT_WATCHES: steeredObjects(env.DRAFT_WATCHES, {
+      endBuild: () => async () => {
+        await Promise.resolve();
+        refused += 1;
+        throw new Error("endBuild is away");
+      },
+    }),
+  });
+  return { refused: () => refused, restore };
+};
+
+/**
+ * Lets the turn of `stub`'s chat `chatId` end (`release`) while the
+ * drafts' objects can't be told: once it is over and its end was refused,
+ * reach is back, nothing told.
+ */
+const overUntold = async (
+  builder: Person,
+  stub: WorkspaceStub,
+  chatId: string,
+  release: () => void
+): Promise<void> => {
+  const ends = await endsRefused(stub, chatId);
+  try {
+    release();
+    await idle(builder, chatId);
+    await vi.waitFor(
+      () => {
+        expect(ends.refused()).toBeGreaterThan(0);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+  } finally {
+    await ends.restore();
+  }
+};
+
+/** As `builtFromPlanWith`, Build it as it is. */
+const builtFromPlan = async (
+  building: ProviderReply,
+  ...replies: ProviderReply[]
+) =>
+  await builtFromPlanWith(async (build) => await build(), building, ...replies);
 
 /** Waits until the build reads `build`. */
 const reads = async (
@@ -258,40 +348,168 @@ describe(
       });
     });
 
-    it("ends as its chat is deleted, when the workflow's draft couldn't be told the turn was over", async () => {
+    it("ends by itself within 30 seconds of its turn being over when the workflow's draft was never told, as when the chat gave its turn up, and wakes nothing after", async () => {
       const cut = pausedReply(says("Drawing the invoice check now."), 3);
-      const { builder, chat, stub, buildOf } = await builtFromPlan(cut.reply);
+      const { builder, chat, stub, subject, buildOf } = await builtFromPlan(
+        cut.reply
+      );
       await reads(buildOf, { ended: false, ready: false });
-      let refused = 0;
-      const restore = await setObjectEnv(chatObjectOf(stub, chat.id), {
-        DRAFT_WATCHES: steeredObjects(env.DRAFT_WATCHES, {
-          endBuild: () => async () => {
-            await Promise.resolve();
-            refused += 1;
-            throw new Error("endBuild is away");
-          },
-        }),
+      await overUntold(builder, stub, chat.id, cut.release);
+      const untold = await buildOf();
+      // Told never: the object asks the chat itself.
+      const checked = await alarmAfter(subject.id, 30_000);
+
+      expect({
+        untold,
+        checked,
+        over: await buildOf(),
+        alarm: await alarmIn(subject.id),
+      }).toStrictEqual({
+        untold: { ended: false, ready: false },
+        checked: true,
+        over: { ended: true, ready: false },
+        alarm: null,
       });
+    });
+
+    it("ends as the chat Build it started is deleted, its end never told and the workflow never kept as the chat's work, and wakes nothing after", async () => {
+      const cut = pausedReply(says("I'll need more on the invoices first."), 3);
+      // The chat's object refuses to keep what Build it made: the turn
+      // alone knows it builds the workflow.
+      const { builder, chat, stub, subject, buildOf } = await builtFromPlanWith(
+        async (build) => {
+          const { CHAT_SESSIONS: sessions } = env;
+          Reflect.set(
+            env,
+            "CHAT_SESSIONS",
+            refusingCallsOf(sessions, "keepMade")
+          );
+          try {
+            return await build();
+          } finally {
+            Reflect.set(env, "CHAT_SESSIONS", sessions);
+          }
+        },
+        cut.reply
+      );
+      await reads(buildOf, { ended: false, ready: false });
+      await overUntold(builder, stub, chat.id, cut.release);
+      const before = await buildOf();
+      await builder.api.chats.remove(chat.id);
+
+      expect({
+        before,
+        gone: await buildOf(),
+        alarm: await alarmIn(subject.id),
+      }).toStrictEqual({
+        before: { ended: false, ready: false },
+        gone: { ended: true, ready: false },
+        alarm: null,
+      });
+    });
+
+    it("ends within 30 seconds once its chat is deleted, when the workflow's draft couldn't be told either time", async () => {
+      const cut = pausedReply(says("Drawing the invoice check now."), 3);
+      const { builder, chat, stub, subject, buildOf } = await builtFromPlan(
+        cut.reply
+      );
+      await reads(buildOf, { ended: false, ready: false });
+      const ends = await endsRefused(stub, chat.id);
       let untold: DraftBuild | undefined;
       try {
         cut.release();
         await idle(builder, chat.id);
-        await vi.waitFor(
-          () => {
-            expect(refused).toBeGreaterThan(0);
-          },
-          { timeout: 20_000, interval: 20 }
-        );
+        await builder.api.chats.remove(chat.id);
         untold = await buildOf();
       } finally {
-        await restore();
+        await ends.restore().catch(() => {
+          // Its object's state went with the chat.
+        });
       }
 
-      await builder.api.chats.remove(chat.id);
-
-      expect({ untold, gone: await buildOf() }).toStrictEqual({
+      expect({
+        untold,
+        checked: await alarmAfter(subject.id, 30_000),
+        gone: await buildOf(),
+      }).toStrictEqual({
         untold: { ended: false, ready: false },
+        checked: true,
         gone: { ended: true, ready: false },
+      });
+    });
+
+    it("ends within 30 seconds when it was opened for a turn its chat never ran, as one a restart cut before pi kept it, or had over already", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const made = await builder.api.workflowResources.create(
+        `invoices-${unique()}`
+      );
+      const { id, newChat } = await personalChatsOf(builder.userId);
+      const { chat } = await newChat();
+      const buildOf = async () =>
+        await buildIn(builder, { kind: "workflow", id: made.id });
+      // Told late, or by a chat whose turn never got under way.
+      await draftWatch(env, made.id).startBuild(
+        { workspaceId: id, chatId: chat.id },
+        "turn-never-run"
+      );
+      const opened = await buildOf();
+      const first = await alarmIn(made.id);
+
+      expect({
+        opened,
+        first: first !== null && first <= 30_000,
+        checked: await alarmAfter(made.id, 30_000),
+        over: await buildOf(),
+        alarm: await alarmIn(made.id),
+      }).toStrictEqual({
+        opened: { ended: false, ready: false },
+        first: true,
+        checked: true,
+        over: { ended: true, ready: false },
+        alarm: null,
+      });
+    });
+
+    it("stays open while its turn runs past the checks, then ends with it, and wakes nothing after", async () => {
+      const cut = pausedReply(says("Drawing the invoice check now."), 3);
+      const { builder, chat, subject, buildOf } = await builtFromPlan(
+        cut.reply
+      );
+      await reads(buildOf, { ended: false, ready: false });
+      // Its agent at work, as its chat shows it, the reply under way.
+      await vi.waitFor(
+        async () => {
+          const { running } = await builder.api.chats.summary(chat.id);
+          expect(running).toBeTruthy();
+        },
+        { timeout: 20_000, interval: 20 }
+      );
+      // A long build: asked at 30 seconds, then each minute after.
+      const at30 = await alarmAfter(subject.id, 30_000);
+      const after30 = await buildOf();
+      const next = await alarmIn(subject.id);
+      const at90 = await alarmAfter(subject.id, 90_000);
+      const after90 = await buildOf();
+      cut.release();
+      await idle(builder, chat.id);
+
+      expect({
+        at30,
+        after30,
+        // The next check a minute on, from where the clock was moved to.
+        next: next !== null && next > 30_000 && next <= 90_000,
+        at90,
+        after90,
+        over: await reads(buildOf, { ended: true, ready: false }),
+        alarm: await alarmIn(subject.id),
+      }).toStrictEqual({
+        at30: true,
+        after30: { ended: false, ready: false },
+        next: true,
+        at90: true,
+        after90: { ended: false, ready: false },
+        over: { ended: true, ready: false },
+        alarm: null,
       });
     });
 
@@ -333,6 +551,31 @@ describe(
         writing: { ended: false, ready: false },
         over: { ended: true, ready: false },
       });
+    });
+
+    it("isn't ready for a draft that passes with no step in it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const made = await builder.api.workflowResources.create(
+        `invoices-${unique()}`
+      );
+      const { newChat } = await personalChatsOf(
+        builder.userId,
+        codeStep(writes(made.id, empty)),
+        says("It's drawn.")
+      );
+      const { chat } = await newChat();
+      await builder.api.chats.send(chat.id, {
+        text: "Draw the invoice check.",
+        model,
+      });
+      await idle(builder, chat.id);
+
+      await expect(
+        reads(
+          async () => await buildIn(builder, { kind: "workflow", id: made.id }),
+          { ended: true, ready: false }
+        )
+      ).resolves.toStrictEqual({ ended: true, ready: false });
     });
 
     it("stays ready once a draft of it passed: a later build that leaves it not passing opens and ends, ready all along", async () => {

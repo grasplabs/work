@@ -960,8 +960,11 @@ export const WorkflowCanvas = ({
       panel.onClose();
     }
   };
-  // Once its panel closes, focus goes back to the step it was opened from.
+  // Once its panel closes, focus goes back to the step it was opened from;
+  // when that step is gone (Grasp took it out), to the first step left, or
+  // the frame.
   const opened = useRef<string | null>(null);
+  const { rects } = drawing;
   useEffect(() => {
     if (chosen !== null) {
       opened.current = chosen;
@@ -969,10 +972,15 @@ export const WorkflowCanvas = ({
     }
     const last = opened.current;
     opened.current = null;
-    if (last !== null) {
-      handle.api.roving.focus(last);
+    if (last === null) {
+      return;
     }
-  }, [chosen, handle]);
+    if (rects.has(last)) {
+      handle.api.roving.focus(last);
+      return;
+    }
+    handle.api.focusFirst();
+  }, [chosen, handle, rects]);
   const frame = usePart(
     handle,
     "root",

@@ -30,8 +30,16 @@ export const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     : null;
 
 /**
+ * Whether `draft` is a workflow set up: written, passing, and with a step
+ * at least (an empty one passes too), as core marks it ready once
+ * (workflow-editor.ts).
+ */
+const setUp = (draft: WorkflowDraft | undefined): boolean =>
+  testableOf(draft) !== null && (draft?.diagram?.tasks.length ?? 0) > 0;
+
+/**
  * What the page of `resource` shows of its set-up on `view`: on its
- * canvas, ready once it has a version, a draft that passes (`latest`), or
+ * canvas, ready once it has a version, a draft set up (`latest`), or
  * had one (`draft.build.ready`); before that, setting up while a chat's
  * agent builds it (`draft.build`), failed once that build ended without
  * one; ready otherwise, a draft not read yet too. Any other view shows
@@ -47,7 +55,7 @@ export const setUpOf = (
     view !== undefined ||
     resource.role !== "builder" ||
     resource.currentVersion !== null ||
-    testableOf(latest) !== null ||
+    setUp(latest) ||
     draft?.build === undefined ||
     draft.build.ready
   ) {

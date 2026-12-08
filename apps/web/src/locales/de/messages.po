@@ -12768,7 +12768,7 @@ msgstr "Im Moment braucht nichts Ihre Aufmerksamkeit."
 
 #: src/workflows/workflow-status.tsx
 msgid "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on."
-msgstr "Solange er pausiert ist, startet nichts Neues. Geplante Zeitpunkte in dieser Zeit werden übersprungen, und eingehende E-Mails und Ereignisse verfallen und starten auch später nicht. Wenn Sie ihn fortsetzen, kommen sie nicht zurück. Bereits laufende Läufe gehen weiter."
+msgstr "Solange er pausiert ist, startet nichts Neues. Geplante Zeitpunkte in dieser Zeit werden übersprungen, und eingehende E-Mails und Ereignisse verfallen und starten auch später nicht. Wenn Sie ihn fortsetzen, kommen sie nicht zurück. Bereits laufende Ausführungen gehen weiter."
 
 #: src/apps/draft-changes.tsx
 msgid "Nothing new: it needs no admin."

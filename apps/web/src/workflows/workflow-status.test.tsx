@@ -22,9 +22,10 @@ import { PauseControl } from "./workflow-status.tsx";
 // Pausing a workflow from General in its Settings, against core's
 // workflowResources faked as core answers them: Pause asks first, saying
 // what a pause loses for good, with the safe answer focused; the yes
-// pauses it at once and the page shows it paused; Keep it running changes
-// nothing; and a pause core refuses says why in the question, which stays
-// open with its answers to give again, nothing paused.
+// pauses it at once and the page shows it paused, focus on Resume, which
+// took Pause's place; Keep it running changes nothing; and a pause core
+// refuses says why in the question, which stays open with its answers to
+// give again, nothing paused, and asked again starts without that reason.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -181,6 +182,12 @@ const question = () => {
   };
 };
 
+/** The text of what has keyboard focus: "page" for nothing. */
+const focused = (): string =>
+  document.activeElement === null || document.activeElement === document.body
+    ? "page"
+    : document.activeElement.textContent.trim();
+
 /** What the page says of the workflow, and which of Pause and Resume it offers. */
 const page = () => ({
   status: document.querySelector("p")?.textContent ?? "",
@@ -196,13 +203,20 @@ describe("pausing a workflow from its settings", () => {
     document.body.replaceChildren();
   });
 
-  it("asks first, saying what a pause loses for good, and the yes pauses it at once", async () => {
+  it("asks first, saying what a pause loses for good, and the yes pauses it at once, focus on Resume, and Resume back on Pause", async () => {
     await opened();
     await press("Pause");
     const asked = question();
     await press("Pause it");
+    const paused = { after: question(), page: page(), focus: focused() };
+    await press("Resume");
 
-    expect({ asked, pauses, after: question(), page: page() }).toStrictEqual({
+    expect({
+      asked,
+      pauses,
+      paused,
+      resumed: { page: page(), focus: focused() },
+    }).toStrictEqual({
       asked: {
         says: "Nothing new starts while it's paused. Scheduled times that pass are skipped, and emails and events that come in are dropped, not started later. Resuming it doesn't bring them back. Runs already going carry on.",
         alert: "",
@@ -211,8 +225,15 @@ describe("pausing a workflow from its settings", () => {
         pause: "on",
       },
       pauses: 1,
-      after: null,
-      page: { status: "Status: paused", offers: "Resume" },
+      paused: {
+        after: null,
+        page: { status: "Status: paused", offers: "Resume" },
+        focus: "Resume",
+      },
+      resumed: {
+        page: { status: "Status: running", offers: "Pause" },
+        focus: "Pause",
+      },
     });
   });
 
@@ -221,10 +242,16 @@ describe("pausing a workflow from its settings", () => {
     await press("Pause");
     await press("Keep it running");
 
-    expect({ pauses, after: question(), page: page() }).toStrictEqual({
+    expect({
+      pauses,
+      after: question(),
+      page: page(),
+      focus: focused(),
+    }).toStrictEqual({
       pauses: 0,
       after: null,
       page: { status: "Status: running", offers: "Pause" },
+      focus: "Pause",
     });
   });
 
@@ -250,6 +277,21 @@ describe("pausing a workflow from its settings", () => {
       },
       page: { status: "Status: running", offers: "Pause" },
       paused: false,
+    });
+  });
+
+  it("asks again without the reason a refused pause gave before", async () => {
+    await opened();
+    refusal = "Grasp couldn't reach the workflow. Try again.";
+    await press("Pause");
+    await press("Pause it");
+    const refused = question()?.alert;
+    await press("Keep it running");
+    await press("Pause");
+
+    expect({ refused, again: question()?.alert }).toStrictEqual({
+      refused: "Grasp couldn't reach the workflow. Try again.",
+      again: "",
     });
   });
 });

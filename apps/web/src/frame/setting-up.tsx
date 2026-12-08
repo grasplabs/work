@@ -83,15 +83,27 @@ const ShareOnceReady = () => {
   );
 };
 
-/** The bar while Grasp sets it up: the way back, its name, "Setting up", and Share off. */
-export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
+/**
+ * The bar before it is set up: the way back, its name, and Share off;
+ * "Setting up" while Grasp sets it up, nothing once that failed
+ * (`failed`), which the page says itself.
+ */
+export const SettingUpBar = ({
+  back,
+  name,
+  failed,
+}: {
+  back: Crumb;
+  name: string;
+  failed: boolean;
+}) => {
   const { t } = useLingui();
   return (
     <ItemBar
       actions={<ShareOnceReady />}
       back={back}
       name={name}
-      state={<Badge>{t`Setting up`}</Badge>}
+      {...(failed ? {} : { state: <Badge>{t`Setting up`}</Badge> })}
     />
   );
 };

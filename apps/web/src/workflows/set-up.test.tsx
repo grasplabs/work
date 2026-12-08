@@ -25,7 +25,7 @@ import { slotOf } from "../chat/chat-subject.ts";
 import { forgetKeptViews } from "../chat/chat-watch.ts";
 import { GlobalChatProvider, useChatAbout } from "../chat/global-chat.tsx";
 import { useDraft } from "../drafts/use-draft.ts";
-import { SettingUp } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
 import { setUpOf } from "./set-up.ts";
 
 // A new workflow Build it made, on its canvas, while Grasp's agent builds
@@ -37,7 +37,9 @@ import { setUpOf } from "./set-up.ts";
 // beside it does says nothing of the set-up: a new chat started there, a
 // second chat that only answers a question, the chat deleted, its watch
 // dropping, the page opened again. Set-up is its first making alone: once
-// a draft of it passed, a later build shows its canvas throughout.
+// a draft of it passed, a later build shows its canvas throughout. The
+// page reads the draft as it loads, so it shows its set-up from its first
+// render, never its canvas first.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -242,15 +244,33 @@ const fakeCore = (build?: DraftBuild) => {
   };
 };
 
-/** The workflow's page as its route builds it: the chat about it docked, and its canvas, or its set-up in its place. */
-const WorkflowCanvas = () => {
+/** What the page showed on each render, its first first. */
+let rendered: string[] = [];
+
+/**
+ * The workflow's page as its route builds it: the draft as it loaded, the
+ * chat about it docked, and its canvas, or its bar and its set-up in its
+ * place.
+ */
+const WorkflowCanvas = ({ loaded }: { loaded: DraftRead }) => {
   const chat = useChatAbout(subject, "Invoices");
-  const { draft } = useDraft(subject, chat.worked);
+  const { draft } = useDraft(subject, chat.worked, {
+    building: true,
+    seed: loaded,
+  });
   const setUp = setUpOf(fresh, undefined, draft, undefined);
+  rendered.push(setUp);
   return setUp === "ready" ? (
     <p>The canvas</p>
   ) : (
-    <SettingUp failed={setUp === "failed"} name="Invoices" />
+    <>
+      <SettingUpBar
+        back={{ label: "Workflows", to: "/" }}
+        failed={setUp === "failed"}
+        name="Invoices"
+      />
+      <SettingUp failed={setUp === "failed"} name="Invoices" />
+    </>
   );
 };
 
@@ -277,7 +297,14 @@ const opened = async (
   const page = createRoute({
     getParentRoute: () => shell,
     path: "/",
-    component: WorkflowCanvas,
+    // The draft, read with the page's other reads as it loads.
+    loader: async () =>
+      await fake.core.withSession(
+        async (session) => await session.drafts.get()
+      ),
+  });
+  page.update({
+    component: () => <WorkflowCanvas loaded={page.useLoaderData()} />,
   });
   const router = createRouter({
     routeTree: rootRoute.addChildren([shell.addChildren([page])]),
@@ -322,6 +349,12 @@ const reloaded = async (fake: ReturnType<typeof fakeCore>): Promise<void> => {
   await opened(fake);
 };
 
+/** Whether the page's bar says it is setting up. */
+const badged = (): boolean =>
+  [...document.querySelectorAll("[data-slot='badge']")].some(
+    (each) => each.textContent.trim() === "Setting up"
+  );
+
 /** What the page shows in place of the canvas: being set up, not set up with Try again, or the canvas. */
 const shows = (): string => {
   const text = document.body.textContent;
@@ -341,6 +374,7 @@ describe("a new workflow's set-up on its canvas", () => {
   afterEach(() => {
     closed();
     setActiveChat(undefined, slotOf(subject));
+    rendered = [];
   });
 
   it("stays setting up while a new chat is started beside it mid-build, and says it isn't ready once the build ends", async () => {
@@ -409,8 +443,10 @@ describe("a new workflow's set-up on its canvas", () => {
   it("says it isn't ready, with Try again, once the build ended without a draft that passes, its chat not beside it", async () => {
     const fake = fakeCore({ ended: false, ready: false });
     await opened(fake, "chat-other");
+    const workingBadge = badged();
     await fake.build(true);
     const ended = shows();
+    const endedBadge = badged();
     await act(async () => {
       [...document.querySelectorAll("button")]
         .find((each) => each.textContent.trim() === "Try again")
@@ -419,11 +455,14 @@ describe("a new workflow's set-up on its canvas", () => {
     });
     await settled();
 
+    // Its bar says it sets up while it does, and nothing of it once that failed.
     expect({
       ended,
+      badges: [workingBadge, endedBadge],
       asked: fake.sent.map(({ text }) => text),
     }).toStrictEqual({
       ended: "not set up, Try again",
+      badges: [true, false],
       asked: ["Try again to set up Invoices."],
     });
   });
@@ -470,14 +509,36 @@ describe("a new workflow's set-up on its canvas", () => {
     ]);
   });
 
-  it("still shows it setting up once the page is reloaded while it builds", async () => {
+  it("still shows it setting up once the page is reloaded while it builds, from its first render", async () => {
     const fake = fakeCore({ ended: false, ready: false });
     await opened(fake);
     await fake.chatSays(building, true);
     const before = shows();
     // The chat beside it not heard from yet since.
+    rendered = [];
     await reloaded(fake);
 
-    expect([before, shows()]).toStrictEqual(["setting up", "setting up"]);
+    expect({ before, after: shows(), first: rendered[0] }).toStrictEqual({
+      before: "setting up",
+      after: "setting up",
+      first: "setting-up",
+    });
+  });
+
+  it("shows it set up or not from its first render as the page opens", async () => {
+    const firsts: (string | undefined)[] = [];
+    for (const build of [
+      { ended: false, ready: false },
+      { ended: true, ready: false },
+      { ended: true, ready: true },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one page after another
+      await opened(fakeCore(build));
+      firsts.push(rendered[0]);
+      rendered = [];
+      closed();
+    }
+
+    expect(firsts).toStrictEqual(["setting-up", "failed", "ready"]);
   });
 });

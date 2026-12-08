@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { CARD_H, layoutOf } from "./canvas-layout.ts";
 import { catalogOf } from "./step-app.tsx";
 import { WorkflowCanvas } from "./workflow-canvas.tsx";
 
@@ -70,7 +71,8 @@ const routing: WorkflowDiagram = {
 
 /**
  * The canvas of `diagram`, its steps' apps named by `catalog`; what it was
- * asked to open; how often it rendered.
+ * asked to open; how often it rendered; and `redraw`, the canvas again as
+ * the draft changes or another step opens.
  */
 const drawn = async (
   diagram: WorkflowDiagram,
@@ -78,11 +80,12 @@ const drawn = async (
 ) => {
   const opened: string[] = [];
   const renders = { count: 0 };
-  await act(async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    root = createRoot(host);
-    root.render(
+  const host = document.createElement("div");
+  document.body.append(host);
+  const shown = createRoot(host);
+  root = shown;
+  const draw = (now: WorkflowDiagram, chosen: string | null) => {
+    shown.render(
       <I18nProvider i18n={i18n}>
         <Profiler
           id="canvas"
@@ -92,8 +95,8 @@ const drawn = async (
         >
           <WorkflowCanvas
             catalog={catalogOf(catalog)}
-            chosen={null}
-            diagram={diagram}
+            chosen={chosen}
+            diagram={now}
             label="Diagram"
             onStep={(task) => {
               opened.push(task.id);
@@ -102,9 +105,18 @@ const drawn = async (
         </Profiler>
       </I18nProvider>
     );
+  };
+  await act(async () => {
+    draw(diagram, null);
     await Promise.resolve();
   });
-  return { opened, renders };
+  const redraw = async (now: WorkflowDiagram, chosen: string | null) => {
+    await act(async () => {
+      draw(now, chosen);
+      await Promise.resolve();
+    });
+  };
+  return { opened, renders, redraw };
 };
 
 const frame = (): HTMLElement => {
@@ -138,6 +150,33 @@ const view = (): { x: number; y: number; zoom: number } => {
 const movedFrom = (from: { x: number; y: number }) => {
   const now = view();
   return { dx: now.x - from.x, dy: now.y - from.y, zoom: now.zoom };
+};
+
+/** Gives the frame the size a page would, `width` by `height`. */
+const sized = (width: number, height: number): void => {
+  Object.defineProperty(frame(), "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      left: 0,
+      top: 0,
+      width,
+      height,
+      right: width,
+      bottom: height,
+    }),
+  });
+};
+
+/** Where step `id` of `diagram` stands in the frame now, top and bottom. */
+const onScreen = (diagram: WorkflowDiagram, id: string) => {
+  const placed = layoutOf(diagram).cards.find((each) => each.task.id === id);
+  const { y, zoom } = view();
+  // The world's transform counts in how far its pane rests scrolled.
+  const rest =
+    document.querySelector("[data-slot='workflow-canvas-pane']")?.scrollTop ??
+    0;
+  const top = (placed?.y ?? Number.NaN) * zoom + y - rest;
+  return { top, bottom: top + CARD_H * zoom };
 };
 
 /** The card of step `id`. */
@@ -398,6 +437,35 @@ describe("a workflow's canvas", () => {
       zoomedIn: 1.2,
       zoomedOut: 1.1,
     });
+  });
+
+  it("keeps the open step in view as Grasp adds steps above it, and puts focus on the first step left once Grasp takes the open one out", async () => {
+    const before = { tasks: ["a", "b", "c", "d"].map((id) => step(id)) };
+    const { redraw } = await drawn(before);
+    sized(400, 300);
+    await redraw(before, "c");
+    // Grasp writes eight steps in before the open one.
+    const grown = {
+      tasks: [
+        ...["a", "b"].map((id) => step(id)),
+        ...["n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8"].map((id) =>
+          step(id)
+        ),
+        ...["c", "d"].map((id) => step(id)),
+      ],
+    };
+    await redraw(grown, "c");
+    const open = onScreen(grown, "c");
+    // Then takes the open step out: its panel closes.
+    await redraw(
+      { tasks: grown.tasks.filter((each) => each.id !== "c") },
+      null
+    );
+
+    expect({
+      inView: open.top >= 0 && open.bottom <= 300,
+      focus: focused(),
+    }).toStrictEqual({ inView: true, focus: "a" });
   });
 
   it("says a step that stops the run ends the workflow, one that stops only if its condition holds where the run goes on, and the others where they go on", async () => {

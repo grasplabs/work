@@ -187,6 +187,11 @@ const shownView = (
 interface WorkflowPageRead {
   resource: WorkflowResource;
   draft: Loaded<WorkflowDraft> | undefined;
+  /**
+   * Its draft as its builders share it, as the page loaded, with where a
+   * chat's agent building it stands: for its builders alone.
+   */
+  shared: DraftRead | undefined;
   /** Its live version drawn, for anyone who doesn't build it. */
   published: Loaded<WorkflowPublishedDiagram | null> | undefined;
   versions: Loaded<WorkflowResourceVersion[]>;
@@ -501,7 +506,11 @@ const WorkflowResourceView = ({
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
   const chat = useChatAbout(view === undefined ? built : undefined, label);
-  const { draft: shared, reread } = useDraft(built, chat.worked);
+  // Read as the page loaded, so set-up shows from its first render.
+  const { draft: shared, reread } = useDraft(built, chat.worked, {
+    building: true,
+    seed: read.shared,
+  });
   const latest = useWorkflowDraft(resource.id, draft, shared?.revision);
   const [shares, setShares] = useState(0);
   // Whom it is shared with, for one who builds it; none for anyone else.
@@ -542,7 +551,11 @@ const WorkflowResourceView = ({
   const setUp = setUpOf(resource, latest, shared, view);
   if (setUp !== "ready") {
     return (
-      <ItemShell bar={<SettingUpBar back={back} name={label} />}>
+      <ItemShell
+        bar={
+          <SettingUpBar back={back} failed={setUp === "failed"} name={label} />
+        }
+      >
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
         <SettingUp failed={setUp === "failed"} name={chat.title ?? label} />
@@ -726,8 +739,9 @@ const WorkflowResourcePage = () => {
   }
   return (
     <WorkflowResourceView
-      // Another workflow starts afresh; a new current version of this
-      // one keeps what is typed in its editor.
+      // Another workflow starts afresh, nothing heard of this one's draft
+      // or chat carried over; a new current version of this one keeps
+      // the page as it stands.
       key={resource.data.id}
       {...read}
       admin={isAdmin(identity.role)}
@@ -784,6 +798,7 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     const [
       resource,
       draftRead,
+      sharedRead,
       publishedRead,
       versions,
       params,
@@ -802,6 +817,14 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
         core,
         async (session) =>
           await nullIfRefused(session.workflowResources.draft(workflow))
+      ),
+      // Where a chat's agent building it stands, which its set-up shows.
+      loadFromCore(
+        core,
+        async (session) =>
+          await nullIfRefused(
+            session.drafts.get({ kind: "workflow", id: workflow })
+          )
       ),
       // Its live version drawn, for anyone it is shared with.
       loadFromCore(
@@ -863,9 +886,15 @@ export const Route = createFileRoute("/_shell/workflows/$workflow")({
     // Its builders see the draft drawn; anyone else, what runs.
     const published: Loaded<WorkflowPublishedDiagram | null> | undefined =
       role !== undefined && role !== "builder" ? publishedRead : undefined;
+    // Not read is not read yet: the page reads it again as it follows it.
+    const shared =
+      role === "builder" && sharedRead.state === "ready"
+        ? (sharedRead.data ?? undefined)
+        : undefined;
     return {
       resource,
       draft,
+      shared,
       published,
       versions,
       params,

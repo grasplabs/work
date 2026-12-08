@@ -18,6 +18,7 @@ import { announce } from "@grasp-os/ui/lib/utils";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { ErrorText } from "../error-text.tsx";
@@ -120,8 +121,10 @@ export const WorkflowStatus = ({
  * version is live, as nothing runs to pause. Pause asks first, and says
  * what a pause loses for good; once the person says yes, core pauses it
  * at once, the question open until it did, and open with why when it
- * didn't, to try again or keep it running. `onChange` takes the workflow
- * as core answered a change made here.
+ * didn't, to try again or keep it running; asked again, it starts with
+ * no reason from before. `onChange` takes the workflow as core answered a
+ * change made here; keyboard focus then goes to the button that took the
+ * pressed one's place, Resume for Pause and Pause for Resume.
  */
 export const PauseControl = ({
   workflow,
@@ -141,8 +144,19 @@ export const PauseControl = ({
   const pausing = useCoreAction();
   const resuming = useCoreAction();
   const dialog = useHeldDialog();
+  const row = useRef<HTMLSpanElement>(null);
+  /** Whether a change made here replaced the button focus was on. */
+  const refocus = useRef(false);
+  // After the render that swapped the button.
+  useEffect(() => {
+    if (refocus.current) {
+      refocus.current = false;
+      row.current?.querySelector("button")?.focus();
+    }
+  });
 
   const changed = (to: WorkflowResource): void => {
+    refocus.current = true;
     onChange(to);
     // Said once it is so: the button that was pressed goes.
     announce(to.paused ? t`${name} is paused.` : t`${name} is running again.`);
@@ -172,7 +186,7 @@ export const PauseControl = ({
     return null;
   }
   return (
-    <span {...stylex.props(styles.row)}>
+    <span ref={row} {...stylex.props(styles.row)}>
       <ErrorText>{resuming.failure}</ErrorText>
       {paused ? (
         <Button
@@ -185,7 +199,15 @@ export const PauseControl = ({
           {t`Resume`}
         </Button>
       ) : (
-        <AlertDialog onOpenChange={dialog.handleOpenChange} open={dialog.open}>
+        <AlertDialog
+          onOpenChange={(next, details) => {
+            if (next) {
+              pausing.clear();
+            }
+            dialog.handleOpenChange(next, details);
+          }}
+          open={dialog.open}
+        >
           <AlertDialogTrigger asChild>
             <Button size="sm" variant="ghost">
               <Icon icon={PauseIcon} />
