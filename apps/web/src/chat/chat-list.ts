@@ -210,12 +210,17 @@ const changed = (now: Watch, list: ChatList): void => {
   tellEach(now.listeners);
 };
 
+/**
+ * Lets go of `followed` while nobody shows it; whoever waits for its first
+ * page waits no more, and the frame, once it shows, follows the list again.
+ */
 const letGoIfUnseen = (followed: Watch): void => {
   if (followed.listeners.size === 0) {
     followed.stop();
     if (watch === followed) {
       watch = undefined;
     }
+    followed.answered.resolve(true);
   }
 };
 

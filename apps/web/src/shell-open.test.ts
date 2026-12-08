@@ -66,6 +66,8 @@ interface Core {
   providersMs: number;
   /** Whether core refuses to follow the person's chats, at once, as on a fault of its own. */
   chatsFail?: boolean;
+  /** Whether core lets go of the chats it follows as soon as it starts, before their first page. */
+  chatsDropped?: boolean;
 }
 
 /** What core was asked, and when (ms after the tab opened). */
@@ -195,6 +197,10 @@ class CoreSide extends RpcTarget {
     this.#note(`${this.#namespace}.watchList`);
     if (this.#core.chatsFail === true) {
       throw new Error("Core couldn't follow the chats just now.");
+    }
+    if (this.#core.chatsDropped === true) {
+      // The page's callback not kept: let go of as the call returns.
+      return this.#in("chatsHold");
     }
     const kept = onUpdate.dup();
     void kept({
@@ -493,6 +499,19 @@ describe("a tab opened on a page of the shell", () => {
 
     expect({
       // The page, the name, the chats' refusal and the models each one round trip.
+      shownAt: tab.shownAt,
+      followed: tab.asked.filter(({ call }) => call === "chats.watchList")
+        .length,
+    }).toStrictEqual({ shownAt: 4 * oneWayMs, followed: 1 });
+  });
+
+  it("shows the page as soon as core let go of the chats before their first page, not after a read's whole time, and asks no more for a frame that never shows", async () => {
+    const tab = await openTab(
+      { role: "user", behind: () => true, providersMs: 0, chatsDropped: true },
+      { settleMs: minute }
+    );
+
+    expect({
       shownAt: tab.shownAt,
       followed: tab.asked.filter(({ call }) => call === "chats.watchList")
         .length,

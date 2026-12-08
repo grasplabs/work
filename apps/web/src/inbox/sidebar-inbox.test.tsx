@@ -33,7 +33,9 @@ import { useInboxGroups, useWaitingItems } from "./sidebar-inbox.tsx";
 // its place in the inbox, a quiet sentence when nothing waits; and
 // listing them marks no notification read, as only the inbox does, and
 // counts no notification already read; nor blanks when the shell hears
-// who is signed in again, as it does every half minute.
+// who is signed in again, as it does every half minute; and counts what
+// the role the frame shows decides, whatever role the connection last
+// heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -109,6 +111,27 @@ const question: WaitingFeed["items"][number] = {
 
 const admin: Identity = { ...identity, role: "admin" };
 
+/** A share of a skill with the company, waiting on the organization's admins. */
+const skillShare: WaitingFeed["items"][number] = {
+  kind: "skillShare",
+  id: "skillShare:share-1",
+  at,
+  urgent: false,
+  waitsOn: { type: "admin" },
+  verdicts: [],
+  share: {
+    id: "share-1",
+    name: "Travel claims",
+    audience: { kind: "company" },
+    status: "pending",
+    requestedAt: at,
+    requestedBy: { userId: "user-2", name: "Bram" },
+    decidedAt: null,
+    version: null,
+    superseded: false,
+  },
+};
+
 /** Who the frame is drawn for, as the shell last heard it: changed by `heard`. */
 let drawnFor: Identity = identity;
 const redraws = new Set<() => void>();
@@ -119,7 +142,12 @@ const onRedraw = (redraw: () => void): (() => void) => {
   };
 };
 
-const shown = async (feed: WaitingFeed, who: Identity = identity) => {
+const shown = async (
+  feed: WaitingFeed,
+  who: Identity = identity,
+  /** Who core said is signed in when the connection last asked. */
+  heardAs: Identity = who
+) => {
   drawnFor = who;
   let lists = 0;
   const markRead = vi.fn<(ids: string[], upTo: string) => Promise<void>>(
@@ -131,7 +159,7 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
     await Promise.resolve();
   });
   const core = tabOn({
-    whoami: async () => await Promise.resolve(who),
+    whoami: async () => await Promise.resolve(heardAs),
     waiting: {
       list: async () => {
         lists += 1;
@@ -277,5 +305,25 @@ describe("the sidebar's inbox", () => {
       counted: "2",
       lists: 1,
     });
+  });
+
+  it("counts what an admin decides for someone shown as admin, before the connection hears they were made one", async () => {
+    await shown(feedOf([heldWrite, skillShare]), admin, identity);
+    await vi.waitFor(() => {
+      expect(counted()).toBe("2");
+    });
+    expect(rows().map(({ href }) => href)).toContain(
+      "/inbox?item=skillShare%3Ashare-1"
+    );
+  });
+
+  it("counts nothing an admin decides for someone shown as a builder, before the connection hears they no longer are one", async () => {
+    await shown(feedOf([heldWrite, skillShare]), identity, admin);
+    await vi.waitFor(() => {
+      expect(counted()).toBe("1");
+    });
+    expect(rows().map(({ href }) => href)).not.toContain(
+      "/inbox?item=skillShare%3Ashare-1"
+    );
   });
 });

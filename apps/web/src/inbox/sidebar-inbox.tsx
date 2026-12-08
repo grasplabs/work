@@ -59,20 +59,24 @@ const unreadOnly = (waiting: Waiting): Waiting =>
     : waiting;
 
 /**
- * What waits on whoever is signed in on `core` and needs them, read
- * without marking anything read; none when core couldn't say any of it
- * (the dot then shows nothing). Who that is, the connection says
- * (`shellStatus`): it is the same person for the connection's life.
+ * What waits on whoever is signed in on `core` and needs them, as someone
+ * of `role` (what they decide follows from it), read without marking
+ * anything read; none when core couldn't say any of it (the dot then shows
+ * nothing). Who that is, the connection says (`shellStatus`): the same
+ * person for the connection's life, though the role it last heard may be
+ * older or newer than the frame's.
  */
 const readWaitingItems = async (
-  core: CoreConnection
+  core: CoreConnection,
+  role: Role
 ): Promise<InboxItem[] | undefined> => {
   let said: InboxItem[] | undefined;
   try {
-    const { identity } = await shellStatus(core);
-    if (identity === undefined) {
+    const { identity: signedIn } = await shellStatus(core);
+    if (signedIn === undefined) {
       return undefined;
     }
+    const identity = { ...signedIn, role };
     const waiting = await readWaiting(core, identity, {
       markShownRead: false,
     });
@@ -92,16 +96,19 @@ const readWaitingItems = async (
 };
 
 /**
- * The frame's read of what waits, one per role: what an admin is shown
- * (the permission requests they decide) is read afresh, at once, for
- * someone whose role changed.
+ * The frame's read of what waits, one per role and read as that role: what
+ * an admin is shown (the permission requests they decide) is read afresh,
+ * at once, for someone whose role changed.
  */
 const waitingReads = new Map<Role, FrameRead<InboxItem[] | undefined>>();
 
 const waitingFor = (role: Role): FrameRead<InboxItem[] | undefined> => {
   let read = waitingReads.get(role);
   if (read === undefined) {
-    read = { name: `waiting-${role}`, read: readWaitingItems };
+    read = {
+      name: `waiting-${role}`,
+      read: async (core) => await readWaitingItems(core, role),
+    };
     waitingReads.set(role, read);
   }
   return read;
