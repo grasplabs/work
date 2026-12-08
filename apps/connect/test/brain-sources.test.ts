@@ -607,6 +607,13 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("starts no source of a sync whose read takes a place but that declares no places, not even at the account's own address", async () => {
+    const personal = await connected("personal");
+    const shared = await connected("shared");
+    await syncBrain([personal, shared], ["sample-places/brain-boards"]);
+    await expect(sources()).resolves.toStrictEqual([]);
+  });
+
   it("stops a sync core no longer takes, and hands over nothing of the page it read, nor its content", async () => {
     const personal = await connected("personal");
     await syncBrain([personal]);
