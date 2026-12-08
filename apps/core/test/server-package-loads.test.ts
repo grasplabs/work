@@ -25,7 +25,15 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { inspected } from "../src/app-inspection.ts";
 import type { OpenStore } from "../src/data-stores.ts";
 import { hostFunctionCall } from "../src/function-host.ts";
-import { lookAgainMs, packageLoadsAtOnce, slotMs } from "../src/load-slots.ts";
+import {
+  LoadSlots,
+  lineMax,
+  lookAgainMs,
+  packageLoadsAtOnce,
+  packageRoomWaitMs,
+  slotMs,
+} from "../src/load-slots.ts";
+import type { Slot } from "../src/load-slots.ts";
 import { transformBatch } from "../src/migration-run.ts";
 import {
   coldReadHintsMax,
@@ -35,7 +43,6 @@ import {
 import {
   loadPackages,
   packageLoadSlots,
-  packageRoomWaitMs,
   readsAtOnce,
 } from "../src/server-packages.ts";
 import type { PackageReader, ServerPackage } from "../src/server-packages.ts";
@@ -309,6 +316,18 @@ const ranOrSaid = async (run: () => Promise<unknown>): Promise<string> => {
 /** What a call answered, or the message a person reads of its failure. */
 const said = (result: FunctionResult): unknown =>
   result.ok ? result.value : result.error.message;
+
+/** How taking a slot named `name` ended: its slot, or none, refused or past its wait. */
+const outcomeOf = async (
+  taken: Promise<Slot | undefined>,
+  name: string
+): Promise<{ name: string; slot: Slot | undefined }> => {
+  try {
+    return { name, slot: await taken };
+  } catch {
+    return { name, slot: undefined };
+  }
+};
 
 describe("an App's server package files as its isolate starts", () => {
   afterEach(() => {
@@ -988,5 +1007,72 @@ export default { "jobs.echo": async (channel, args) => args };`
       long: [{ n: 1 }, { n: 1 }],
       held: 0,
     });
+  });
+
+  it("passes over a taker in the line that missed its looks, as when its isolate stalled, and serves it in its place once it looks again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const slots = new LoadSlots(1);
+    const holder = await slots.take("holder", new AbortController().signal);
+    const first = outcomeOf(
+      slots.take("first", deadline(packageRoomWaitMs).signal),
+      "first"
+    );
+    await vi.advanceTimersByTimeAsync(lookAgainMs / 2);
+    const second = outcomeOf(
+      slots.take("second", deadline(packageRoomWaitMs).signal),
+      "second"
+    );
+    // Each has looked: "first" last at 2 looks, "second" at 1.5.
+    await vi.advanceTimersByTimeAsync(lookAgainMs * 1.5 + 1);
+    // A stall: the clock goes on, no timer runs.
+    vi.setSystemTime(Date.now() + slotMs / 4);
+    holder?.giveBack();
+    // "second" looks first, "first" not yet: it is passed over.
+    await vi.advanceTimersByTimeAsync(lookAgainMs / 2);
+    const servedFirst = await Promise.race([first, second]);
+    // "first" looks again, back in the line, and is served next.
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
+    servedFirst.slot?.giveBack();
+    // To the end of every wait: served by then, or busy.
+    await vi.advanceTimersByTimeAsync(packageRoomWaitMs);
+    const servedNext = await (servedFirst.name === "second" ? first : second);
+    servedNext.slot?.giveBack();
+
+    expect({
+      servedFirst: servedFirst.name,
+      servedNext: servedNext.name,
+      slot: servedNext.slot === undefined ? "busy" : "slot",
+    }).toStrictEqual({
+      servedFirst: "second",
+      servedNext: "first",
+      slot: "slot",
+    });
+  });
+
+  it("refuses at once a taker past the line's most, while those in it wait", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const slots = new LoadSlots(1);
+    const holder = await slots.take("holder", new AbortController().signal);
+    const ending = new AbortController();
+    const waiting = Array.from(
+      { length: lineMax },
+      async (_, at) =>
+        await outcomeOf(slots.take(`waiting-${at}`, ending.signal), "waiting")
+    );
+    const past = outcomeOf(slots.take("past", ending.signal), "past");
+    let pastAtOnce = "waiting";
+    void past.then(({ slot }) => {
+      pastAtOnce = slot === undefined ? "refused" : "served";
+    });
+    await vi.advanceTimersByTimeAsync(lookAgainMs);
+    const answeredAtOnce = pastAtOnce;
+    ending.abort();
+    holder?.giveBack();
+    const ended = await Promise.all(waiting);
+
+    expect({
+      answeredAtOnce,
+      ended: ended.every(({ slot }) => slot === undefined),
+    }).toStrictEqual({ answeredAtOnce: "refused", ended: true });
   });
 });

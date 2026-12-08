@@ -7,7 +7,11 @@ import { log } from "@grasp-os/shared/log";
 import { packageFileOf } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 
-import { LoadSlots, packageLoadsAtOnce, slotMs } from "./load-slots.ts";
+import {
+  LoadSlots,
+  packageLoadsAtOnce,
+  packageRoomWaitMs,
+} from "./load-slots.ts";
 import type { Slot } from "./load-slots.ts";
 import {
   PackageFileGoneError,
@@ -105,16 +109,6 @@ export const packageFilesReader =
 export const packageLoadSlots = new LoadSlots(packageLoadsAtOnce);
 
 /**
- * How long a load of package files looks for a slot where its caller has
- * no deadline nearer: an isolate's start, an inspection, a migration's
- * transform, a suite of the App's tests. Past it, the App is busy. Half
- * a slot's most (load-slots.ts `slotMs`): a load holds its slot about
- * half a second and its isolate's first call, so a wait this long means
- * others' loads held every slot meanwhile.
- */
-export const packageRoomWaitMs = slotMs / 2;
-
-/**
  * No slot to load package files in before the deadline of the wait for
  * one, or the load's own slot ran out before it was handed over: the
  * App's code never started; its caller, and whoever reads why, is told
@@ -140,14 +134,17 @@ export const readsAtOnce = 6;
 /**
  * Package file `file`'s text, read by `read`: checked against its size and
  * SHA-256 and decoded as UTF-8, `version.artifact_corrupt` for one missing,
- * changed or not text, which never runs. Never decoded once `slot` is
- * over: the load is busy then.
+ * changed or not text, which never runs. Never read nor decoded once
+ * `slot` is over: the load is busy then.
  */
 const textOf = async (
   read: PackageReader,
   file: ServerPackage,
   slot: Slot
 ): Promise<string> => {
+  if (slot.over()) {
+    throw new PackageTextsBusyError();
+  }
   const found = await read(file.sha256, file.bytes);
   if (
     found === undefined ||
@@ -245,7 +242,7 @@ export const loadPackages = async (
   if (packages.length === 0) {
     return new PackageLoad(new Map(), undefined);
   }
-  let slot: Slot;
+  let slot: Slot | undefined;
   try {
     slot = await packageLoadSlots.take(app, until);
   } catch (error) {
@@ -254,6 +251,10 @@ export const loadPackages = async (
     }
     throw error;
   }
+  if (slot === undefined) {
+    throw new PackageTextsBusyError();
+  }
+  const taken = slot;
   try {
     const files = [
       ...new Map(packages.map((file) => [file.sha256, file])).values(),
@@ -271,7 +272,7 @@ export const loadPackages = async (
         next += 1;
         try {
           // oxlint-disable-next-line no-await-in-loop -- one file after another for each reader
-          bySha.set(file.sha256, await textOf(read, file, slot));
+          bySha.set(file.sha256, await textOf(read, file, taken));
         } catch (error) {
           failed = true;
           throw error;
@@ -285,10 +286,10 @@ export const loadPackages = async (
       new Map(
         packages.map(({ name, sha256 }) => [name, bySha.get(sha256) ?? ""])
       ),
-      slot
+      taken
     );
   } catch (error) {
-    slot.giveBack();
+    taken.giveBack();
     throw error;
   }
 };

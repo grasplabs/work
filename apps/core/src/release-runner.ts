@@ -43,6 +43,7 @@ import type { OpenStore } from "./data-stores.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
+import { packageRoomWaitMs } from "./load-slots.ts";
 import {
   capability,
   runInSession,
@@ -56,11 +57,7 @@ import {
   sessionHost,
   storedOnHost,
 } from "./sandboxed.ts";
-import {
-  loadPackages,
-  packageFilesFailure,
-  packageRoomWaitMs,
-} from "./server-packages.ts";
+import { loadPackages, packageFilesFailure } from "./server-packages.ts";
 import type { PackageLoad } from "./server-packages.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
