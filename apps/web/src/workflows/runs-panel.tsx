@@ -331,7 +331,8 @@ export const WorkflowRunsPanel = ({
   /** Reads the page again; a read that failed says so, with Try again. */
   const reread = async (): Promise<void> => {
     try {
-      // `sync` waits for the read, so focus goes on in what it shows.
+      // `sync` waits for the read, so one that fails is caught here and
+      // said; focus went on already, as the card went.
       await router.invalidate({ sync: true });
       setUnread(undefined);
     } catch (error) {

@@ -585,6 +585,37 @@ describe("a workflow's runs beside its canvas", () => {
     }).toStrictEqual({ whileRead: null, card: null, focus: true });
   });
 
+  it("leave focus where the person put it when the page can't be read again after an answer, and say so with Try again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    waiting = [wait];
+    await opened(1200, answering("approved"));
+    if (opening === undefined) {
+      throw new Error("Not opened");
+    }
+    const { promise: read, reject } = Promise.withResolvers<never>();
+    vi.spyOn(opening, "invalidate").mockReturnValue(read);
+    await answer("Approve");
+    // The person goes on to the bar's Runs before the read fails.
+    await act(async () => {
+      toggle().focus();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      reject(new Error("Grasp can't be reached"));
+      await Promise.resolve();
+    });
+    await paused();
+    expect({
+      card: card(),
+      alert: alerts(),
+      focus: document.activeElement === toggle(),
+    }).toStrictEqual({
+      card: null,
+      alert: ["Grasp can't be reached"],
+      focus: true,
+    });
+  });
+
   it("take the first of two answers, and focus goes on to the next card's comment box while its answers wait a moment", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const next: DecisionView = {

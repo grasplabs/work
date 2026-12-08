@@ -208,6 +208,7 @@ const shown = async ({
   people = new Map<string, string>(),
   decisions = [],
   recorded = Promise.resolve(),
+  reread,
 }: {
   asked?: GapAskedNotification[];
   stopped?: EventsStoppedNotification[];
@@ -224,6 +225,8 @@ const shown = async ({
   decisions?: DecisionView[];
   /** What an answer to a decision waits for before core records it. */
   recorded?: Promise<unknown>;
+  /** What every read after the first waits for before it is back. */
+  reread?: Promise<unknown>;
 }) => {
   windowOf(width);
   let open = asked;
@@ -290,6 +293,7 @@ const shown = async ({
       }) => Promise<T>
     ): Promise<T> => await action({ brain, permissions, decisions: decided }),
   };
+  let reads = 0;
   const rootRoute = createRootRoute({ component: Outlet });
   const inbox = createRoute({
     getParentRoute: () => rootRoute,
@@ -301,6 +305,10 @@ const shown = async ({
       decisions: DecisionView[];
     }> => {
       await Promise.resolve();
+      reads += 1;
+      if (reads > 1) {
+        await reread;
+      }
       return { asked: open, requests: waits, decisions: undecided };
     },
   });
@@ -438,6 +446,10 @@ const pressable = (button: HTMLButtonElement | undefined): boolean =>
 
 /** The words of what has focus. */
 const focused = (): string => document.activeElement?.textContent ?? "";
+
+/** Whether focus is on an item's heading. */
+const onHeading = (): boolean =>
+  (document.activeElement?.closest("[data-item-heading]") ?? null) !== null;
 
 /** Presses the row of item `id`, as its link leads to it. */
 const pressRow = async (id: string) => {
@@ -821,13 +833,30 @@ describe("the inbox", () => {
   });
 
   it.each([
-    ["at once", false, "the next decision", true],
-    ["at once", false, "the next request", false],
-    ["after the dialog has settled", true, "the next decision", true],
-    ["after the dialog has settled", true, "the next request", false],
+    ["at once", "the heading of the next decision", false, "decision"],
+    ["at once", "the heading of the next request", false, "request"],
+    ["at once", "the title that says nothing waits", false, "nothing"],
+    [
+      "after the dialog has settled",
+      "the heading of the next decision",
+      true,
+      "decision",
+    ],
+    [
+      "after the dialog has settled",
+      "the heading of the next request",
+      true,
+      "request",
+    ],
+    [
+      "after the dialog has settled",
+      "the title that says nothing waits",
+      true,
+      "nothing",
+    ],
   ] as const)(
-    "approves a decision once confirmed, the answer back %s, and focus goes on to the heading of %s",
-    async (_when, slow, _next, nextDecision) => {
+    "approves a decision once confirmed, the answer back %s, and focus goes on to %s",
+    async (_when, _next, slow, after) => {
       // The confirmation's delay, and the kit's look at focus a moment
       // after the dialog closes, on the test's own clock.
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -836,13 +865,13 @@ describe("the inbox", () => {
         resolve(true);
       }
       const page = await shown({
-        decisions: nextDecision
-          ? [
-              decisionOf("decision-1", "Pay Globex?"),
-              decisionOf("decision-2", "Pay Initech?"),
-            ]
-          : [decisionOf("decision-1", "Pay Globex?")],
-        requests: nextDecision ? [] : [requestOf("1", "Ledger")],
+        decisions: [
+          decisionOf("decision-1", "Pay Globex?"),
+          ...(after === "decision"
+            ? [decisionOf("decision-2", "Pay Initech?")]
+            : []),
+        ],
+        requests: after === "request" ? [requestOf("1", "Ledger")] : [],
         recorded,
       });
       await press("Approve");
@@ -851,6 +880,19 @@ describe("the inbox", () => {
         await Promise.resolve();
       });
       await settle();
+      // The kit's look comes when its timer does, which in a browser can
+      // fall between the answered card leaving the page and what React
+      // does after: here it runs the moment the card's heading is gone.
+      const answeredHeading = document.querySelector(
+        "aside [data-item-heading]"
+      );
+      const watch = new MutationObserver(() => {
+        if (answeredHeading?.isConnected === false) {
+          watch.disconnect();
+          vi.advanceTimersByTime(0);
+        }
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
       await press("Confirm");
       // At once: recorded, read again and swapped before any timer runs.
       await settle();
@@ -871,9 +913,12 @@ describe("the inbox", () => {
         vi.advanceTimersByTime(0);
         await Promise.resolve();
       });
-      const heading = nextDecision
-        ? "Pay Initech?"
-        : "Grant app-1: read on Connection invoices?";
+      watch.disconnect();
+      const landing = {
+        decision: "Pay Initech?",
+        request: "Grant app-1: read on Connection invoices?",
+        nothing: "Nothing waits for you",
+      }[after];
 
       expect({
         answered: page.answered,
@@ -881,11 +926,43 @@ describe("the inbox", () => {
         focus: focused(),
       }).toStrictEqual({
         answered: ["approve decision-1"],
-        onItsWay: slow ? "Pay Globex?" : heading,
-        focus: heading,
+        onItsWay: slow ? "Pay Globex?" : landing,
+        focus: landing,
       });
     }
   );
+
+  it("lets focus be once a row is chosen while an answer is read back, and does not take it to the row's item", async () => {
+    const { promise: reread, resolve } = Promise.withResolvers<boolean>();
+    await shown({ asked: three(), at: "/inbox?item=asked:1", reread });
+    await answerBrainQuestion();
+    const answeredFirst = beside();
+    // A link a press does not focus, as some browsers leave it.
+    await pressRow("asked:3");
+    const chosen = { open: beside(), onHeading: onHeading() };
+    await act(async () => {
+      resolve(true);
+      await Promise.resolve();
+    });
+    await settle();
+    await settle();
+
+    expect({
+      answeredFirst,
+      chosen,
+      readBack: { open: beside(), onHeading: onHeading() },
+    }).toStrictEqual({
+      answeredFirst: { question: "Who approves a refund?", place: "1 of 3" },
+      chosen: {
+        open: { question: "Who signs a quote?", place: "3 of 3" },
+        onHeading: false,
+      },
+      readBack: {
+        open: { question: "Who signs a quote?", place: "2 of 2" },
+        onHeading: false,
+      },
+    });
+  });
 
   it("asks a trigger's start as a workflow approval by the workflow's name, Allow its yes, the one after it held back a moment, and declines one still asked", async () => {
     const page = await shown({

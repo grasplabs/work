@@ -143,18 +143,6 @@ const shown = async (api: Readonly<Record<string, unknown>>) => {
   };
 };
 
-/** Waits `ms`, letting renders settle: past the dialog's delay. */
-const waited = async (ms: number): Promise<void> => {
-  await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
-  });
-  await settle();
-};
-
 /** The card's answer buttons, by their text. */
 const answerButtons = (): string[] =>
   [...document.querySelectorAll("button")]
@@ -235,6 +223,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("shows the decision as core serves it now once an approval is refused: the prompt gone, the note, Decline alone", async () => {
@@ -335,6 +324,8 @@ describe("a decision's card, its ask withheld while it is open", () => {
   });
 
   it("shows the decision as core serves it once a confirmed approval is refused: the prompt gone, the note, Decline alone", async () => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await shown({
       review: async (_id: string, answer: { approved: boolean }) =>
         await Promise.resolve({
@@ -350,8 +341,7 @@ describe("a decision's card, its ask withheld while it is open", () => {
     });
 
     await press("Approve");
-    // Past the confirmation's delay.
-    await waited(1100);
+    await pastDelay();
     await press("Confirm");
 
     expect(seen()).toStrictEqual({

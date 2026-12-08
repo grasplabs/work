@@ -152,14 +152,11 @@ const press = async (label: string): Promise<void> => {
   await settle();
 };
 
-/** Waits `ms`, letting renders settle. */
-const waited = async (ms: number): Promise<void> => {
+/** Moves the test's clock on `ms`, letting renders settle. */
+const passed = async (ms: number): Promise<void> => {
   await act(async () => {
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    setTimeout(() => {
-      resolve(true);
-    }, ms);
-    await promise;
+    vi.advanceTimersByTime(ms);
+    await Promise.resolve();
   });
   await settle();
 };
@@ -240,50 +237,48 @@ describe("a run of Today that waits on the reader", () => {
     });
   });
 
-  // It waits out the confirmation's delay and the seconds to undo it.
-  it(
-    "reads Today again when a confirmed approval is refused, and shows what it asks withheld, Reject alone",
-    { timeout: 15_000 },
-    async () => {
-      let today = todayWith();
-      const view = {
-        id: "decision-1",
-        workflowResource: { id: "wr-1", name: "invoices" },
-        workflow: "invoices",
-        run: "run-1",
-        description: prompt,
-        status: "open",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        revision: "revision-asked",
-      };
-      await opened(() => today, {
-        review: async (_id: string, response: { approved: boolean }) =>
-          await Promise.resolve({ state: "review", decision: view, response }),
-        confirm: async () => {
-          // Withheld since Today was read.
-          today = todayWith("revoked");
-          await Promise.resolve();
-          throw decisionErrors.create("decision.withheld");
-        },
-      });
+  it("reads Today again when a confirmed approval is refused, and shows what it asks withheld, Reject alone", async () => {
+    // The confirmation's delay and the seconds to undo it, on the test's
+    // own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let today = todayWith();
+    const view = {
+      id: "decision-1",
+      workflowResource: { id: "wr-1", name: "invoices" },
+      workflow: "invoices",
+      run: "run-1",
+      description: prompt,
+      status: "open",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      revision: "revision-asked",
+    };
+    await opened(() => today, {
+      review: async (_id: string, response: { approved: boolean }) =>
+        await Promise.resolve({ state: "review", decision: view, response }),
+      confirm: async () => {
+        // Withheld since Today was read.
+        today = todayWith("revoked");
+        await Promise.resolve();
+        throw decisionErrors.create("decision.withheld");
+      },
+    });
 
-      await press("Approve");
-      // Past the confirmation's delay, then past the seconds to undo it.
-      await waited(1100);
-      await press("Confirm");
-      for (let second = 0; second < 6; second += 1) {
-        // oxlint-disable-next-line no-await-in-loop -- a second at a time, each one's render landing
-        await waited(1000);
-      }
-
-      expect(seen()).toStrictEqual({
-        prompt: false,
-        withheldNote: true,
-        uncheckedNote: false,
-        answers: ["Reject"],
-      });
+    await press("Approve");
+    // Past the confirmation's delay, then past the seconds to undo it.
+    await passed(1000);
+    await press("Confirm");
+    for (let second = 0; second < 5; second += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- a second at a time, each one's render landing
+      await passed(1000);
     }
-  );
+
+    expect(seen()).toStrictEqual({
+      prompt: false,
+      withheldNote: true,
+      uncheckedNote: false,
+      answers: ["Reject"],
+    });
+  });
 
   it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
     // The confirmation's delay, on the test's own clock.
@@ -304,11 +299,7 @@ describe("a run of Today that waits on the reader", () => {
     });
 
     await press("Approve");
-    await act(async () => {
-      vi.advanceTimersByTime(1000);
-      await Promise.resolve();
-    });
-    await settle();
+    await passed(1000);
     await press("Confirm");
 
     expect(document.activeElement?.textContent.trim()).toBe("Undo");
