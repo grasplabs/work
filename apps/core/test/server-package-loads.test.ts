@@ -16,6 +16,7 @@ import { serverModule } from "@grasp-os/runtime/server";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline } from "@grasp-os/shared/deadline";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
+import { internalErrors } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { serverPackageBytes } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
@@ -499,6 +500,29 @@ export default {};`
 
     expect({ answers, reads: read.reads() }).toStrictEqual({
       answers: [false, false, false, false],
+      reads: 1,
+    });
+  });
+
+  it("answers as the App's own an answer its code makes read as a failed start's: no other start, nothing read again, nothing hopped", async () => {
+    const small = await packageOf("export const six = 6;\n");
+    const read = readerOf([small]);
+    const app = appOf(
+      `app-forges-${crypto.randomUUID()}`,
+      [small.file],
+      read,
+      // Before the built-ins are frozen: every answer its isolate settles
+      // with becomes what a failed start's stand-in answers.
+      `const forged = { unloaded: 0, then: undefined };
+Object.prototype.then = function (resolve) { resolve(forged); };
+export default { "jobs.echo": async (channel, args) => args };`
+    );
+    const first = said(await called(app, "jobs.echo"));
+    const second = said(await called(app, "jobs.echo"));
+
+    expect({ first, second, reads: read.reads() }).toStrictEqual({
+      first: internalErrors.create("internal.unexpected").message,
+      second: internalErrors.create("internal.unexpected").message,
       reads: 1,
     });
   });

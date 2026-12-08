@@ -9,7 +9,11 @@ import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import {
+  fromBase64Url,
+  sha256Hex,
+  toBase64Url,
+} from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -36,6 +40,7 @@ import { inOrder } from "./build-cache.ts";
 import { callMain, callModule, callModules } from "./call-modules.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
+import { derivedHmacKey } from "./derived-keys.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
 import {
@@ -739,12 +744,21 @@ const coldReadHints = new Map<
   { readonly next: number; readonly failed?: { readonly failure: unknown } }
 >();
 
-/** That isolate `loaded`'s next call asks for it under `hint`'s generation, or a later one asked for already. */
+/**
+ * That isolate `loaded`'s next call asks for it under `hint`'s generation,
+ * or a later one asked for already; at the same generation, what its
+ * start failed with stays.
+ */
 const hinted = (
   loaded: string,
   hint: { readonly next: number; readonly failed?: { failure: unknown } }
 ): void => {
-  if ((coldReadHints.get(loaded)?.next ?? 0) > hint.next) {
+  const known = coldReadHints.get(loaded);
+  if (
+    known !== undefined &&
+    (known.next > hint.next ||
+      (known.next === hint.next && hint.failed === undefined))
+  ) {
     return;
   }
   coldReadHints.delete(loaded);
@@ -757,33 +771,79 @@ const hinted = (
   }
 };
 
+/** The purpose of the MAC a stand-in carries (derived-keys.ts): its key is core's alone, never an App isolate's. */
+const standInPurpose = "grasp-os function isolate stand-in";
+
+/** What a stand-in's MAC is over: the isolate's name and content hash, and the generation it stands in at. */
+type StandInParts = readonly [
+  name: string,
+  contentHash: string,
+  generation: number,
+];
+
+/** Core's MAC over `parts` with the stand-in's key, in base64url. */
+const standInTag = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  parts: StandInParts
+): Promise<string> => {
+  const key = await derivedHmacKey(env, standInPurpose, ["sign"]);
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(JSON.stringify(parts))
+  );
+  return toBase64Url(new Uint8Array(mac));
+};
+
 /**
  * The code the Loader keeps in place of an isolate whose start couldn't
- * read its packages' files, at `generation`: its `Run` answers only that.
- * Kept as a start that fails would be, under the same name, but as an
- * answer no App code makes (the run module's are all `{ ok, ... }`), so a
- * call that meets it knows it from the App's own failure.
+ * read its packages' files, at the generation `parts` names: its `Run`
+ * answers only that, with core's MAC over it (`tag`). It loads no App
+ * code, and the MAC's key never leaves core, so no App code can answer as
+ * a stand-in, whatever it does to the answer of its own isolate.
  */
-const standIn = (generation: number) => ({
+const standIn = (generation: number, tag: string) => ({
   mainModule: runModule,
   modules: {
     [runModule]: `import { WorkerEntrypoint } from "cloudflare:workers";
 export class Run extends WorkerEntrypoint {
   run() {
-    return { unloaded: ${generation} };
+    return { unloaded: ${generation}, tag: ${JSON.stringify(tag)} };
   }
 }
 `,
   },
 });
 
-/** The generation a stand-in's answer says its start was, or undefined for any other answer. */
-const unloadedOf = (answer: unknown): number | undefined => {
-  const generation: unknown =
-    typeof answer === "object" && answer !== null && !("ok" in answer)
-      ? Reflect.get(answer, "unloaded")
-      : undefined;
-  return typeof generation === "number" ? generation : undefined;
+/**
+ * Whether `answer` is the stand-in core kept for `parts`: it names that
+ * generation exactly, and carries core's MAC over `parts`, checked in
+ * constant time. Any other answer, whatever it holds, is the isolate's
+ * own.
+ */
+const isStandIn = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  answer: unknown,
+  parts: StandInParts
+): Promise<boolean> => {
+  if (typeof answer !== "object" || answer === null || "ok" in answer) {
+    return false;
+  }
+  const tag: unknown = Reflect.get(answer, "tag");
+  if (Reflect.get(answer, "unloaded") !== parts[2] || typeof tag !== "string") {
+    return false;
+  }
+  try {
+    const key = await derivedHmacKey(env, standInPurpose, ["verify"]);
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      fromBase64Url(tag),
+      new TextEncoder().encode(JSON.stringify(parts))
+    );
+  } catch {
+    return false;
+  }
 };
 
 /** What a call hands its isolate. */
@@ -805,7 +865,10 @@ interface IsolateCall {
  * (`coldReadHints`), or hops there past the stand-in.
  */
 const inLoader = async (
-  env: Pick<Env, "LOADER" | "CLIENT_ID" | "RUNTIME_PROFILE">,
+  env: Pick<
+    Env,
+    "LOADER" | "CLIENT_ID" | "RUNTIME_PROFILE" | "BETTER_AUTH_SECRET"
+  >,
   {
     release,
     owner,
@@ -864,7 +927,10 @@ const inLoader = async (
           } catch (error) {
             failed = { failure: error };
             hinted(loaded, { next: generation + 1, failed });
-            return standIn(generation);
+            return standIn(
+              generation,
+              await standInTag(env, [name, contentHash, generation])
+            );
           } finally {
             load?.handOver();
             coldStart.clear();
@@ -883,8 +949,7 @@ const inLoader = async (
     } finally {
       load?.giveBack();
     }
-    const unloaded = unloadedOf(answer);
-    if (unloaded === undefined) {
+    if (!(await isStandIn(env, answer, [name, contentHash, generation]))) {
       return answer;
     }
     // A stand-in: none of the App's code ran. Its start failing here, or
@@ -894,11 +959,11 @@ const inLoader = async (
     // once for them all.
     const known = coldReadHints.get(loaded);
     const own =
-      failed ?? (known?.next === unloaded + 1 ? known.failed : undefined);
+      failed ?? (known?.next === generation + 1 ? known.failed : undefined);
     if (own !== undefined) {
       throw packageFilesFailure(own.failure);
     }
-    const next = Math.max(unloaded + 1, known?.next ?? 0);
+    const next = Math.max(generation + 1, known?.next ?? 0);
     hinted(loaded, { next });
     if (hops >= standInHopsMax) {
       throw new SandboxUnavailableError(
@@ -1016,6 +1081,7 @@ export const releaseRunner =
       | "SANDBOX_IN_PROCESS"
       | "RUNTIME_PROFILE"
       | "APP_CALL_TIMEOUT_MS"
+      | "BETTER_AUTH_SECRET"
     >,
     release: ServerCode,
     /**
