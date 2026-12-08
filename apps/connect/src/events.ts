@@ -984,8 +984,9 @@ const listenedFor = async (
 /**
  * The places `sync` could be read at on `connection`, before the Brain's
  * rule says where it may (`brainMayRead`): the whole connection (`''`),
- * and each place an admin picked for it there, a place being one
- * (`syncPlaceSchema`). None of a sync that isn't of Brain items.
+ * its account's own address, and each place an admin picked for it
+ * there, a place being one (`syncPlaceSchema`). None of a sync that isn't
+ * of Brain items.
  */
 const brainCandidatesOf = (
   sync: DeclaredEvent,
@@ -995,6 +996,7 @@ const brainCandidatesOf = (
   sync.declared.record === "brainItem"
     ? [
         "",
+        ...(connection.accountEmail === null ? [] : [connection.accountEmail]),
         ...picks.flatMap(({ connectionId, feed, place }) =>
           connectionId === connection.id &&
           feed === sync.name &&
