@@ -1,7 +1,7 @@
 import type { ChatWork } from "@grasp-os/shared/chat";
 import type { Draft, DraftRead, DraftTold } from "@grasp-os/shared/drafts";
 import type { Subject } from "@grasp-os/shared/subject";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { follow } from "../chat/follow-chat.ts";
 import type { CoreConnection } from "../core-connection.ts";
@@ -21,7 +21,10 @@ import { useCore } from "../use-core.ts";
 // can't make the page read again and again. A page that hosts an App's
 // preview frame (`builds`) is told each build of its preview too, handed
 // on as it comes (`built`), which the frame takes without asking core
-// for it; any other is told revisions alone.
+// for it; any other is told revisions alone. A page that read the draft
+// as it loaded (`seed`, the latest its loader read) shows that from its
+// first render, and reads it again only as its watch tells of a change
+// since; of what it read and what it loaded, the newer shows.
 
 /**
  * Whether the draft has changes only its builders see: files, or an
@@ -88,13 +91,15 @@ const draftReader = (
   core: CoreConnection,
   subject: Subject,
   onRead: (draft: DraftRead) => void,
-  onAhead: (revision?: number) => void
+  onAhead: (revision?: number) => void,
+  /** The read the page loaded with, if any: what it has from the start. */
+  loaded: DraftRead | undefined
 ): DraftReader => {
   let stopped = false;
   let reading = false;
   let again = false;
   /** The revision read last; how many tellings came; a told one past it. */
-  let have = -1;
+  let have = loaded?.revision ?? -1;
   let tellings = 0;
   let ahead: number | undefined;
   const read = (): void => {
@@ -153,6 +158,23 @@ const draftReader = (
   };
 };
 
+/** Whether `held` is of subject `kind` `id`: what the page holds of another is not shown. */
+const isOf = (
+  held: { kind: string; id: string } | undefined,
+  kind: string | undefined,
+  id: string | undefined
+): boolean => held !== undefined && held.kind === kind && held.id === id;
+
+/** Of a read and a loaded one, the newer: the read where they are even. */
+const newer = (
+  read: DraftRead | undefined,
+  loaded: DraftRead | undefined
+): DraftRead | undefined =>
+  loaded !== undefined &&
+  (read === undefined || loaded.revision > read.revision)
+    ? loaded
+    : read;
+
 /** What a page with no chat beside it passes as what the chat worked on: nothing, ever. */
 export const noChatWork: readonly ChatWork[] = [];
 
@@ -193,7 +215,7 @@ export const useDraft = (
   subject: Subject | undefined,
   /** What the chat beside it worked on (`ChatUpdate.worked`): a change reads again. */
   worked: readonly ChatWork[],
-  { builds = false }: { builds?: boolean } = {}
+  { builds = false, seed }: { builds?: boolean; seed?: DraftRead } = {}
 ): {
   draft: DraftRead | undefined;
   revision: number | undefined;
@@ -207,17 +229,30 @@ export const useDraft = (
   const [told, setTold] = useState<Revision>();
   const [built, setBuilt] = useState<Built>();
   const reader = useRef<DraftReader | null>(null);
+  // The seed as the page passes it now, for the subject it opens on.
+  const seeded = useEffectEvent(() => seed);
   useEffect(() => {
     if (kind === undefined || id === undefined) {
       return () => {
         // Nothing read or followed.
       };
     }
-    const reading = draftReader(core, { kind, id }, setRead, (revision) => {
-      setTold(revision === undefined ? undefined : { kind, id, revision });
-    });
+    const fresh = seeded();
+    const loaded = isOf(fresh?.subject, kind, id) ? fresh : undefined;
+    const reading = draftReader(
+      core,
+      { kind, id },
+      setRead,
+      (revision) => {
+        setTold(revision === undefined ? undefined : { kind, id, revision });
+      },
+      loaded
+    );
     reader.current = reading;
-    reading.read();
+    // A page that loaded it has it: what changed since, its watch tells.
+    if (loaded === undefined) {
+      reading.read();
+    }
     const stopFollowing = followDraft(
       core,
       { kind, id },
@@ -246,20 +281,16 @@ export const useDraft = (
       reader.current?.read();
     }
   }, [worked]);
-  const draft =
-    read?.subject.kind === kind && read?.subject.id === id ? read : undefined;
-  const heard =
-    told !== undefined && told.kind === kind && told.id === id
-      ? told.revision
-      : undefined;
+  const draft = newer(
+    isOf(read?.subject, kind, id) ? read : undefined,
+    isOf(seed?.subject, kind, id) ? seed : undefined
+  );
+  const heard = isOf(told, kind, id) ? told?.revision : undefined;
   const revision =
     draft === undefined && heard === undefined
       ? undefined
       : Math.max(draft?.revision ?? -1, heard ?? -1);
-  const ofSubject =
-    built !== undefined && built.kind === kind && built.id === id
-      ? built.told
-      : undefined;
+  const ofSubject = isOf(built, kind, id) ? built?.told : undefined;
   const heardOf = useMemo(
     (): DraftHeard | undefined =>
       revision === undefined

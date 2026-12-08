@@ -9,6 +9,7 @@ import { sharedDriveItems } from "./drive-items.ts";
 import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
+import { gmailItems } from "./gmail-items.ts";
 import { gmailSync } from "./gmail-sync.ts";
 import { gmailTools } from "./gmail.ts";
 import {
@@ -53,10 +54,12 @@ const SendAsList = v.object({
  * Asked by class (connect's provider-rights.ts):
  * - Always: the sign-in, and the groups the account is in, which core
  *   counts the person in a copied reader list's group by.
- * - Read own: reading their mailbox, and the files they own in their own
- *   Drive (`drive.readonly`: Google has no narrower scope that reads a
- *   file's content and not every file the account can open, so the
- *   person's own files are held there by the code that reads them, as
+ * - Read own: reading their mailbox, their own primary calendar
+ *   (`calendar.events.readonly`, and the calendar list that says whose it
+ *   is), which the Brain's calendar sync reads, and the files they own in
+ *   their own Drive (`drive.readonly`: Google has no narrower scope that
+ *   reads a file's content and not every file the account can open, so
+ *   the person's own files are held there by the code that reads them, as
  *   own-drive-items.ts says).
  * - Change own: labelling and drafting mail (`gmail.modify`), putting an
  *   event in their own calendar (`calendar.events`, and the calendar list
@@ -149,11 +152,16 @@ const googleAuth = auth.oauth2({
       googleScope("cloud-identity.groups.readonly"),
     ],
     classes: {
-      // The Brain's sync of the person's own Drive reads it through a Read
-      // own tool (drive.changes.list), so read own holds what that takes,
-      // beside read company, whose shared drives' tools take it too.
+      // The Brain's calendar sync reads the person's own primary calendar
+      // and their entry for it (calendarList.get), as its read action
+      // (`calendar.calendars.primary.events.list`) is read own. Its sync of
+      // the person's own Drive reads it through a Read own tool
+      // (drive.changes.list), so read own holds what that takes, beside
+      // read company, whose shared drives' tools take it too.
       "read-own": [
         googleScope("gmail.readonly"),
+        googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly"),
       ],
       "change-own": [
@@ -162,9 +170,10 @@ const googleAuth = auth.oauth2({
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.file"),
       ],
-      // The calendar sync of the Brain reads the person's entry for their
-      // calendar (calendarList.get) beside its events: read company runs
-      // it, so it holds what that read takes.
+      // `calendar.calendarlist.readonly` came here while the calendar
+      // sync ran under read company; no read company tool reads the
+      // calendar list now, and whether the scope leaves the class is a
+      // decision of its own.
       "read-company": [
         googleScope("calendar.events.readonly"),
         googleScope("calendar.calendarlist.readonly"),
@@ -278,6 +287,9 @@ export default withNativeSyncs(
       // The person's own calendar on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (calendar-items.ts).
       calendar: calendarItems,
+      // The person's own mailbox on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (gmail-items.ts).
+      gmail: gmailItems,
       // The files the person owns in their own Drive on the declared sync,
       // beside its native sync of the same name until GRA-2311's cutover
       // (own-drive-items.ts).

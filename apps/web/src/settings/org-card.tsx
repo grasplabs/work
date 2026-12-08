@@ -25,6 +25,7 @@ import { formatList } from "../format.ts";
 import { organizationRenamed } from "../frame/organization-name.tsx";
 import { initials } from "../frame/person-menu.tsx";
 import { useCoreAction } from "../use-core-action.ts";
+import { useCore } from "../use-core.ts";
 import { IdentityCard } from "./identity-card.tsx";
 import type { IdentityCardFact } from "./identity-card.tsx";
 import { OwnWords } from "./section.tsx";
@@ -78,6 +79,7 @@ export const OrgCardLoading = ({ canChange }: { canChange: boolean }) => {
 const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
   const { t } = useLingui();
   const router = useRouter();
+  const core = useCore();
   const formId = useId();
   const { busy, failure, run } = useCoreAction();
   const [draft, setDraft] = useState(name);
@@ -94,7 +96,7 @@ const RenameForm = ({ name, onDone }: { name: string; onDone: () => void }) => {
         // Core's reason shows under the field, which keeps what was typed.
         return;
       }
-      organizationRenamed(saved.name);
+      organizationRenamed(core, saved);
       await router.invalidate({ sync: true });
     }
     onDone();

@@ -811,7 +811,11 @@ export const connectWithKeySchema = z
      * another host takes signing in again. Connect checks each against its
      * template.
      */
-    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+    // A host as long as the URL it may be typed as: one that is no host,
+    // or too long for one, is refused as such (`connection.host_invalid`).
+    hosts: z
+      .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
+      .optional(),
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
@@ -1023,16 +1027,29 @@ export interface ListedConnection extends ConnectionSummary {
 
 /**
  * Whether Grasp signs in to `connection` again itself: a native suite's
- * (`suite`), a native app's whose catalog entry signs in with a login
- * (`entry.login`), or a connector's made from a URL. Any other is
- * connected anew, or not here at all.
+ * (`suite`), a native app's whose catalog entry signs in with what an
+ * admin or person types (`entry.auth` `key`: a key, or a login), or a
+ * connector's made from a URL. Any other is connected anew, or not here
+ * at all.
+ *
+ * Not yet one at an address of the company's own (`entry.hosts`): nothing
+ * shows the address a connection uses, so signing in again would start
+ * from empty address fields, and a mistyped one would make a second
+ * connection while this one kept waiting. It is disconnected and
+ * connected anew until connection lists show each connection's host.
  */
 export const signsInAgainHere = (
   connection: Pick<ListedConnection, "source" | "suite">,
-  entry: Pick<CatalogEntry, "login"> | undefined
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+      }
+    | undefined
 ): boolean =>
   (connection.source === "native" &&
-    (connection.suite === true || entry?.login !== undefined)) ||
+    (connection.suite === true ||
+      (entry?.auth === "key" && entry.hosts === undefined))) ||
   connection.source === "connector";
 
 /**
@@ -1043,7 +1060,13 @@ export const signsInAgainHere = (
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+        offered: boolean;
+      }
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&
@@ -1202,16 +1225,29 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
-   * connector whose server takes a key in a header, with the `key`; or a
-   * native app that signs in with a login (`CatalogEntry.login`), with
-   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * connector whose server takes a key in a header, or a native app that
+   * signs in with an API key, with the `key`; or a native app that signs
+   * in with a login (`CatalogEntry.login`), with each of its `fields` by
+   * name; a native app's `hosts` with either. Core passes them on to
+   * connect and keeps,
    * logs and audits nothing of them. The answer is where to send the
    * browser next, the app's page by default, with the connection.
    */
   connectWithKey: (
     request: {
+      /**
+       * Where the catalog lists it: a native app (a key or a login's
+       * fields) or a connector (a key).
+       */
+      source: "native" | "connector";
       provider: string;
       scope: ConnectionScope;
+      /**
+       * A native app's host for each of its host templates
+       * (`CatalogEntry.hosts`), by template: connect checks each against
+       * its template and seals it with the key or fields.
+       */
+      hosts?: Readonly<Record<string, string>>;
       returnTo?: string;
     } & (
       | { key: string; fields?: never }
@@ -1588,6 +1624,29 @@ export interface CatalogEntry {
    * `ConnectionsApi.connectWithKey`'s `fields`.
    */
   login?: CatalogLogin;
+  /**
+   * For a native app whose connector declares host templates, each of
+   * them, given a host as it is connected (`ConnectionsApi.connectWithKey`'s
+   * `hosts`): many business systems live at a company's own address.
+   */
+  hosts?: CatalogHost[];
+  /**
+   * Set where only an admin connects it, as a shared connection: a native
+   * app that signs in with a login, or whose host is a whole one
+   * (`CatalogHost.under` null), which could name any server.
+   */
+  sharedOnly?: true;
+}
+
+/**
+ * One of an app's host templates (runtime/connector's `hostTemplateOf`):
+ * `template` as `hosts` names it, and the fixed name the host goes under
+ * (`{company}.example.com` → `example.com`), or null for a whole host
+ * (`{host}`), which only an admin gives.
+ */
+export interface CatalogHost {
+  template: string;
+  under: string | null;
 }
 
 /** A login's fields, by name, and the one that names the account. */
@@ -2487,6 +2546,17 @@ export const heldRequestSchema = z.strictObject({
 export type HeldRequest = z.input<typeof heldRequestSchema>;
 
 /**
+ * One held action core declines for the person it waits for, as nothing
+ * of core's waits on it any more: by their ID alone, as one who left is
+ * no member to name.
+ */
+export const unwaitedRequestSchema = z.strictObject({
+  userId: identifierSchema,
+  id: z.uuid(),
+});
+export type UnwaitedRequest = z.input<typeof unwaitedRequestSchema>;
+
+/**
  * Which call a held action of a chat was, for the chat's agent, which has
  * only the ID the call was answered with: core names the agent, its person
  * and the chat from the chat's own scope.
@@ -2504,14 +2574,32 @@ export type HeldCallRequest = z.input<typeof heldCallRequestSchema>;
 /**
  * The call a held action was, as far as authorising it again takes: the
  * connection, the one resource its capability named (`null` for the whole
- * connection), the action, and the key connect made for it. Never its
- * input.
+ * connection), the action, and the key connect made for it; and how it
+ * stands (`HeldOutcome`'s state), which needs no capability, as it says
+ * nothing the call read. Never its input. Its card is drawn from it once
+ * it no longer waits, so it says what was decided however it is read
+ * again: the connection's name (`PendingAction.connectionName`), its
+ * tool's own title (`ActionDescription.title`, the same for every call
+ * of it), and, for one that ended so, why it failed (an error's code).
  */
 export interface HeldCall {
   connectionId: string;
+  /** The connection's name for people; null once connect no longer has it. */
+  connectionName: string | null;
   resource: string | null;
   action: string;
+  /** Its tool's own title, where its tool describes itself. */
+  title?: string;
   idempotencyKey: string;
+  state: HeldOutcome["state"];
+  /** For one that `failed`: why, as an error's code. */
+  reason?: string;
+  /**
+   * For one that waits, when its day ends, in ms since the epoch: a chat
+   * app's (`CapabilityClaims.heldUntil`), which can't be confirmed after.
+   * None for one that waits until it is decided.
+   */
+  endsAt?: number;
 }
 
 /**
@@ -2524,19 +2612,25 @@ export const heldOutcomeRequestSchema = connectCallSchema
 export type HeldOutcomeRequest = z.input<typeof heldOutcomeRequestSchema>;
 
 /**
- * What became of a held action: it still waits for its person (or is being
- * carried out now); they declined it, or it was dropped; it ran and
- * answered (`done`); it was sent and nobody can tell whether it took
- * effect (`unknown`: it may have been carried out, and is never sent
- * again blindly under its key); its person said what became of such a
- * call (`resolved`: `connect.resolved_done`, it took effect and is never
- * sent again; `connect.resolved_not_done`, it didn't, and may be sent once
- * more); or it didn't end well (`failed`: `reason` is the error's code,
- * and `output` what the tool said, for a tool's own error).
+ * What became of a held action, from connect's one record of it, which a
+ * confirmation moves from waiting to being sent in one write: it still
+ * waits for its person (`waiting`); they confirmed it, and it is being
+ * sent now (`sending`); they declined it (`declined`); its day ended first
+ * (`expired`); it ran and answered (`done`); it was sent and nobody can
+ * tell whether it took effect (`unknown`: it may have been carried out,
+ * and is never sent again blindly under its key); its person said what
+ * became of such a call (`resolved`: `connect.resolved_done`, it took
+ * effect and is never sent again; `connect.resolved_not_done`, it didn't,
+ * and may be sent once more); or it didn't end well (`failed`: `reason` is
+ * the error's code, or why it was dropped unsent, and `output` what the
+ * tool said, for a tool's own error). One connect has no record of at all
+ * is answered `connect.pending_not_found`.
  */
 export type HeldOutcome =
   | { state: "waiting" }
+  | { state: "sending" }
   | { state: "declined" }
+  | { state: "expired" }
   | { state: "done"; result: ConnectResult }
   | { state: "unknown"; reason: "connect.outcome_unknown" }
   | {
@@ -2842,6 +2936,22 @@ export const brainConnectionsMax = eventListenersMax;
 /** Most syncs core names for the Brain at once (`syncBrainSources`). */
 export const brainSyncsMax = 100;
 
+/** Most places core names as dropped at once (`syncBrainSources`). */
+export const brainDroppedMax = eventListenersMax;
+
+/**
+ * A place of a sync of a connection the Brain reads, as core keeps it: the
+ * sync by its name (`feed`, as its picks are kept), not its type.
+ */
+export const brainPlaceSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  feed: z.string().min(1).max(64),
+  place: z.string().max(256),
+});
+
+/** A place of a sync of the Brain's (`brainPlaceSchema`). */
+export type BrainPlace = z.infer<typeof brainPlaceSchema>;
+
 /**
  * What the Brain reads, as core names it, all of it each time
  * (`syncBrainSources`): the connections it reads into the Brain, by its
@@ -2850,15 +2960,38 @@ export const brainSyncsMax = 100;
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
  * (its events.ts): a sync core no longer names stops as one the release no
- * longer declares as the Brain's does.
+ * longer declares as the Brain's does. And the places core dropped and
+ * hasn't erased yet (`dropped`): connect reads none of them at this call,
+ * picked again or not, and stops its source there, its index erased, so
+ * core erases a place only once connect reads it no more, and a place
+ * picked again is read from nothing.
  */
 export const brainSourcesSchema = z.strictObject({
   connections: z.array(connectionIdSchema).max(brainConnectionsMax),
   syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
 });
 
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
+
+/**
+ * What connect answers core's `syncBrainSources`, as it holds it once the
+ * call's sources are started and stopped: the picks of each sync of picked
+ * places core takes on each connection it names (`picks`, the version of
+ * the connection's picks with them, connect's fact that core's copy
+ * follows), and of the places core named as dropped, those connect still
+ * reads (`held`: a stop that failed, tried again at the next call).
+ */
+export interface BrainSourcesHeld {
+  picks: {
+    connectionId: string;
+    feed: string;
+    version: number;
+    places: string[];
+  }[];
+  held: { connectionId: string; feed: string; place: string }[];
+}
 
 /**
  * Which stream of its source a page of the Brain's was read from, as its
@@ -2874,14 +3007,22 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
 /**
  * The payload of an event of a page of the Brain's sources
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
- * stream it was read from (`stream`) and whether that stream has more
- * pages after this one (`more`). A listing's end is always told: its
- * last page, `more` false, has at least one part, with no records where
- * nothing it saw changed.
+ * stream it was read from (`stream`), whether that stream has more
+ * pages after this one (`more`), whether it ends a listing that saw
+ * every record of its place, and some (`complete`: connect's index deletes
+ * what it didn't see; never an empty listing, as an outage answers one,
+ * nor a relist that left out a record it couldn't name), and the source
+ * that read it (`source`, connect's ID of it): a source started again at
+ * a place, its index erased, is another, whose first listing names all
+ * the place holds. A listing's end is always told: its last page, `more`
+ * false, has at least one part, with no records where nothing it saw
+ * changed.
  */
 export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
+  complete: z.boolean(),
+  source: z.uuid(),
 });
 
 /** A part of a page of the Brain's sources, as its event carries it. */
@@ -3426,14 +3567,14 @@ export interface ConnectApi
   /** Drops a held action its person declined. */
   declineAction: (request: DeclineAction) => Promise<void>;
   /**
-   * Declines a held action of `person`'s that nothing of core's waits on
-   * any more (a stopped step, a hold core couldn't keep, a press on a
-   * chat's card for a call no step holds), recorded as `declineAction`
-   * records it: whether this declined it. One already gone was decided,
+   * Declines a held action of the person `userId` names that nothing of
+   * core's waits on any more (its turn ended, a hold core couldn't keep, a
+   * press on a chat's card for a call no step holds), recorded as core's
+   * own decline: whether this declined it. One already gone was decided,
    * and recorded, meanwhile: this records nothing of it. Another person's
-   * is refused, and recorded, as `declineAction` refuses it.
+   * is refused, and recorded as refused.
    */
-  declineUnwaited: (request: HeldRequest) => Promise<boolean>;
+  declineUnwaited: (request: UnwaitedRequest) => Promise<boolean>;
   /**
    * Declines every held action of one chat waiting for the person, each
    * recorded as `declineAction` records it, however many there are (a
@@ -3548,10 +3689,11 @@ export interface ConnectApi
    * the Brain's, then reads the pages due into the Brain's own lane of the
    * outbox, with reads, requests and time of its own. Core names every
    * connection and sync each time, so one it no longer names stops at this
-   * call, its pages waiting in the outbox with it. Never a workflow's
-   * source, nor its events.
+   * call, its pages waiting in the outbox with it, as each place core names
+   * as dropped does. Never a workflow's source, nor its events. Answers
+   * the picks core's copy follows, and the dropped places it still reads.
    */
-  syncBrainSources: (sources: BrainSources) => Promise<void>;
+  syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
@@ -3645,6 +3787,14 @@ export const connectionErrors = defineErrorFamily({
     "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
     "The service didn't accept these details. Check them and try again.",
+  /**
+   * A host given for one of an app's host templates
+   * (`connectWithKeySchema.hosts`) that isn't one it stands for: not a
+   * name (an IP address, a port, a path, userinfo, http), a special-use
+   * name, or not under the template's fixed name.
+   */
+  "connection.host_invalid":
+    "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",

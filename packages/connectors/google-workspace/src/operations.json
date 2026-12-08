@@ -10,7 +10,7 @@
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
-      "sha256": "45f66adb1e0260fcd16c1b97bf6334b1ea657753c8a4689112bcf084882d88f6"
+      "sha256": "cddf109cd2e761b55bcbd36cfed0f41fe60fa939044f1547840421d6640ffda8"
     },
     {
       "url": "https://www.googleapis.com/discovery/v1/apis/sheets/v4/rest",
@@ -22,9 +22,11 @@
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages": "gmail.users.messages.list",
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{id}": "gmail.users.messages.get",
     "GET gmail.googleapis.com/gmail/v1/users/{userId}/messages/{messageId}/attachments/{id}": "gmail.users.messages.attachments.get",
+    "GET gmail.googleapis.com/gmail/v1/users/me/messages": null,
     "GET sheets.googleapis.com/v4/spreadsheets/{spreadsheetId}": "sheets.spreadsheets.get",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events": "calendar.events.list",
     "GET www.googleapis.com/calendar/v3/calendars/{calendarId}/events/{eventId}": "calendar.events.get",
+    "GET www.googleapis.com/calendar/v3/calendars/primary/events": null,
     "GET www.googleapis.com/drive/v3/changes": "drive.changes.list",
     "GET www.googleapis.com/drive/v3/files": "drive.files.list",
     "GET www.googleapis.com/drive/v3/files/{fileId}": "drive.files.get",

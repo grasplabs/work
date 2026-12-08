@@ -4,12 +4,14 @@ import type {
   ToolResultMessage,
   Usage,
 } from "@earendil-works/pi-ai";
+import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { chatSavedMemorySchema } from "@grasp-os/shared/brain-memories";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import {
   chatAskSchema,
   chatPlanSchema,
   chatToolPreviewChars,
+  scriptDescription,
 } from "@grasp-os/shared/chat";
 import type {
   ChatAsked,
@@ -89,17 +91,24 @@ const textOf = (
         .join("");
 
 /**
- * The code a response asked to run: each `executeCode` call's code, as far
- * as it has streamed in (pi parses the call's arguments as they come).
+ * The scripts a response asked to run: each code tool call's code and
+ * what it says it does, as far as they have streamed in (pi parses the
+ * call's arguments as they come).
  */
 const codeOf = (message: AssistantMessage): ChatCode[] =>
   message.content.flatMap((part) => {
-    // Reading an API's declaration (`readApi`) runs no code.
-    if (part.type !== "toolCall" || part.name !== "executeCode") {
+    if (part.type !== "toolCall" || part.name !== CODEMODE_TOOL_NAME) {
       return [];
     }
     const { code } = part.arguments;
-    return [{ callId: part.id, code: typeof code === "string" ? code : "" }];
+    const script = typeof code === "string" ? code : "";
+    return [
+      {
+        callId: part.id,
+        code: script,
+        description: scriptDescription(script),
+      },
+    ];
   });
 
 /** `value` with each text in it cut to `chars`, at any depth. */
@@ -131,7 +140,8 @@ const toolsOf = (message: AssistantMessage, chars?: number): ChatToolCall[] =>
     const codeBefore = message.content
       .slice(0, at)
       .filter(
-        (before) => before.type === "toolCall" && before.name === "executeCode"
+        (before) =>
+          before.type === "toolCall" && before.name === CODEMODE_TOOL_NAME
       ).length;
     const input: Record<string, unknown> =
       chars === undefined
@@ -324,6 +334,9 @@ export const chatMessageOf = (
         ? { failure: modelFailureOf(message.errorMessage) }
         : {}),
       ...(usage === undefined ? {} : { usage }),
+      ...(message.durationMs === undefined
+        ? {}
+        : { durationMs: Math.round(message.durationMs) }),
       at,
     };
   }

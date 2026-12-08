@@ -47,9 +47,10 @@ export const carriedOn = async (
   );
 
 /**
- * A member whose Teams turn held two mails, to Ben then to Cleo, with
- * `subjects`, on a mail server that answers as `plan` says; and the card
- * that turn sent.
+ * A member whose Teams turn's script held a mail to Ben and then asked
+ * for one to Cleo, with `subjects`, which is refused, as one change of a
+ * turn waits at most; on a mail server that answers as `plan` says; and
+ * the card that turn sent, of Ben's mail.
  */
 export const heldTurn = async (
   idp: Idp,
@@ -70,11 +71,11 @@ export const heldTurn = async (
     binding,
   });
   const send = (to: string, subject: string) =>
-    `await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
+    `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to, subject })} });`;
   const person = await member(
     idp,
     codeStep(
-      `export default async (self, env) => { ${send("ben@acme.test", subjects[0])} ${send("cleo@acme.test", subjects[1])} return "held"; };`
+      `${send("ben@acme.test", subjects[0])} ${send("cleo@acme.test", subjects[1])} return "held";`
     ),
     says(carriedOnWith)
   );

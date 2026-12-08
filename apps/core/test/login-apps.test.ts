@@ -18,10 +18,9 @@ import { connectDb, testBinding } from "./test-env.ts";
 // answer or an error's text; a field the login doesn't declare passed on,
 // or one it does missing; fields and a key together, or neither; fields
 // sent to an app that takes none, or a key to a login app; a member
-// connecting it, or connecting it as their own; an app the catalog
-// leaves out (one that signs in with an API key, one on a host set per
-// connection) reached anyway, through the catalog, its tools or
-// connecting; and one an admin hid connected all the same. Connect's own
+// connecting it, or connecting it as their own; a connector the catalog
+// leaves out (one of the release that is no app of its own) reached
+// anyway, through the catalog, its tools or connecting; and one an admin hid connected all the same. Connect's own
 // logs are outside what these can read: connect runs as a Worker of its
 // own, whose console isn't this one. Its session-login tests hold them to
 // the same (SL8).
@@ -119,6 +118,7 @@ describe("an app that signs in with a login", () => {
       // Refused by the app: nothing of what was typed is said back.
       const refused = await failureOf(
         admin.api.connections.connectWithKey({
+          source: "native",
           provider: app,
           scope: "shared",
           fields: { userName, password: `${password}!` },
@@ -126,6 +126,7 @@ describe("an app that signs in with a login", () => {
         })
       );
       const connected = await admin.api.connections.connectWithKey({
+        source: "native",
         provider: app,
         scope: "shared",
         fields: { userName, password },
@@ -166,6 +167,7 @@ describe("an app that signs in with a login", () => {
           description: null,
           auth: "key",
           login: { fields: ["userName", "password"], account: "userName" },
+          sharedOnly: true,
           offered: true,
         },
         tools: true,
@@ -213,6 +215,7 @@ describe("an app that signs in with a login", () => {
           // SAFETY: requests the page's types don't allow, as a client could send them.
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
           admin.api.connections.connectWithKey({
+            source: "native",
             scope: "shared",
             returnTo: "/connectors",
             ...request,
@@ -234,7 +237,17 @@ describe("an app that signs in with a login", () => {
         // A key for the login app; fields for a suite and for a connector.
         asked({ provider: app, key: "key-0001" }),
         asked({ provider: "microsoft", fields: { userName, password } }),
-        asked({ provider: "linear", fields: { userName, password } }),
+        asked({
+          source: "connector",
+          provider: "linear",
+          fields: { userName, password },
+        }),
+        // A host for an app that has no template.
+        asked({
+          provider: app,
+          fields: { userName, password },
+          hosts: { "{host}": "api.sample-login.test" },
+        }),
       ]);
       expect({ ends, sent: await sentSince() }).toStrictEqual({
         ends: ends.map(() => "connection.invalid"),
@@ -254,6 +267,7 @@ describe("an app that signs in with a login", () => {
       const ends = await Promise.all([
         outcome(
           member.api.connections.connectWithKey({
+            source: "native",
             provider: app,
             scope: "shared",
             fields,
@@ -261,6 +275,7 @@ describe("an app that signs in with a login", () => {
         ),
         outcome(
           member.api.connections.connectWithKey({
+            source: "native",
             provider: app,
             scope: "personal",
             fields,
@@ -268,6 +283,7 @@ describe("an app that signs in with a login", () => {
         ),
         outcome(
           admin.api.connections.connectWithKey({
+            source: "native",
             provider: app,
             scope: "personal",
             fields,
@@ -290,6 +306,7 @@ describe("an app that signs in with a login", () => {
       const member = await signedInApi(idp, "user");
       const fields = { userName: `erp-${unique()}`, password };
       const connected = await admin.api.connections.connectWithKey({
+        source: "native",
         provider: app,
         scope: "shared",
         fields,
@@ -324,6 +341,7 @@ describe("an app that signs in with a login", () => {
         member: await waitingFor(member),
       };
       const again = await admin.api.connections.connectWithKey({
+        source: "native",
         provider: app,
         scope: "shared",
         fields,
@@ -345,12 +363,48 @@ describe("an app that signs in with a login", () => {
     }
   );
 
+  it(
+    "is connected at a server of the company's own with that server's address, where its login goes",
+    slow,
+    async () => {
+      const sentSince = await vendor();
+      const admin = await signedInApi(idp, "admin");
+      const userName = `erp-${unique()}`;
+      const { entries } = await admin.api.connections.catalog();
+      const connected = await admin.api.connections.connectWithKey({
+        source: "native",
+        provider: "sample-login-host",
+        scope: "shared",
+        fields: { userName, password },
+        // The fake answers the sample login app's own host, wherever it is.
+        hosts: { "{host}": "api.sample-login.test" },
+      });
+      const connectionId =
+        new URL(connected.url).searchParams.get("connection") ?? "";
+      const listed = await admin.api.connections.list();
+      const entry = entries.find(({ id }) => id === "sample-login-host");
+      expect({
+        entry: { hosts: entry?.hosts, sharedOnly: entry?.sharedOnly },
+        sent: await sentSince(),
+        status: listed.find(({ id }) => id === connectionId)?.status,
+      }).toStrictEqual({
+        entry: {
+          hosts: [{ template: "{host}", under: null }],
+          sharedOnly: true,
+        },
+        sent: [{ userName, password }],
+        status: "active",
+      });
+    }
+  );
+
   it("can't be connected while an admin hides it", slow, async () => {
     const admin = await signedInApi(idp, "admin");
     await admin.api.connections.setOffered("native", app, false);
     try {
       const hidden = await outcome(
         admin.api.connections.connectWithKey({
+          source: "native",
           provider: app,
           scope: "shared",
           fields: { userName: `erp-${unique()}`, password },
@@ -367,51 +421,47 @@ describe("an app that signs in with a login", () => {
   });
 });
 
-describe("an app the catalog leaves out", () => {
+describe("a connector the catalog leaves out", () => {
   it(
-    "is in no catalog, has no tools to list, and is neither connected nor offered nor hidden: one that signs in with an API key, and one that signs in with a login on a host set per connection",
+    "is in no catalog, has no tools to list, and is neither connected nor offered nor hidden: one of the release that is no app of its own, which runs on a suite's connections",
     slow,
     async () => {
       const admin = await signedInApi(idp, "admin");
-      const left = ["sample-key", "sample-login-host"];
+      const id = "sample-sync";
       const { entries } = await admin.api.connections.catalog();
-      const reached = await Promise.all(
-        left.map(async (id) => ({
-          id,
-          tools: await outcome(
-            admin.api.connections.catalogTools("native", id)
-          ),
-          fields: await outcome(
-            admin.api.connections.connectWithKey({
-              provider: id,
-              scope: "shared",
-              fields: { userName: `erp-${unique()}`, password },
-            })
-          ),
-          key: await outcome(
-            admin.api.connections.connectWithKey({
-              provider: id,
-              scope: "shared",
-              key: "sample-key-0001",
-            })
-          ),
-          hidden: await outcome(
-            admin.api.connections.setOffered("native", id, false)
-          ),
-        }))
-      );
+      const reached = {
+        tools: await outcome(admin.api.connections.catalogTools("native", id)),
+        fields: await outcome(
+          admin.api.connections.connectWithKey({
+            source: "native",
+            provider: id,
+            scope: "shared",
+            fields: { userName: `erp-${unique()}`, password },
+          })
+        ),
+        key: await outcome(
+          admin.api.connections.connectWithKey({
+            source: "native",
+            provider: id,
+            scope: "shared",
+            key: "sample-key-0001",
+          })
+        ),
+        hidden: await outcome(
+          admin.api.connections.setOffered("native", id, false)
+        ),
+      };
       expect({
-        listed: entries.filter(({ id }) => left.includes(id)),
+        listed: entries.filter((entry) => entry.id === id),
         reached,
       }).toStrictEqual({
         listed: [],
-        reached: left.map((id) => ({
-          id,
+        reached: {
           tools: "connect.catalog_entry_not_found",
           fields: "connection.invalid",
           key: "connection.invalid",
           hidden: "connection.invalid",
-        })),
+        },
       });
     }
   );
@@ -421,9 +471,8 @@ describe("an app the catalog leaves out", () => {
     slow,
     async () => {
       const admin = await signedInApi(idp, "admin");
-      const id = "sample-login-host";
-      // As an admin hid it while a release listed it, before one that
-      // gives its connector a host template.
+      const id = "sample-sync";
+      // As an admin hid it while a release listed it.
       await env.DB.prepare(
         "INSERT INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('native', ?, 'an-admin', 0)"
       )

@@ -266,10 +266,8 @@ const shown = async (
       </SidebarProvider>
     ),
   });
-  const read: Promise<Loaded<MakeIdeas>> | undefined =
-    ideas === undefined
-      ? undefined
-      : Promise.resolve({ state: "ready", data: ideas });
+  const read: Loaded<MakeIdeas> | undefined =
+    ideas === undefined ? undefined : { state: "ready", data: ideas };
   const page = createRoute({
     getParentRoute: () => shell,
     path: "/",

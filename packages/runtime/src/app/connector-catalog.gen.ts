@@ -22,6 +22,12 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string }>; next: string | null };
     };
   };
+  readonly "google-workspace.calendar.calendars.primary.events@1": {
+    readonly list: {
+      readonly input: { maxResults?: number; pageToken?: string; timeMax: string; timeMin: string };
+      readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string }>; next: string | null };
+    };
+  };
   readonly "google-workspace.drive.changes@1": {
     readonly list: {
       readonly input: { pageSize?: number; pageToken: string };
@@ -48,6 +54,12 @@ export interface ConnectorCatalog {
     readonly list: {
       readonly input: { userId: string };
       readonly output: { items: Array<{ id: string; name: string; type?: string }>; next: string | null };
+    };
+  };
+  readonly "google-workspace.gmail.users.me.messages@1": {
+    readonly list: {
+      readonly input: { labelIds?: Array<string>; maxResults?: number; pageToken?: string; q?: string };
+      readonly output: { items: Array<{ id: string; internalDate?: string; labelIds?: Array<string>; payload?: { headers?: Array<{ name: string; value: string }>; mimeType?: string }; snippet?: string; threadId?: string }>; next: string | null };
     };
   };
   readonly "google-workspace.gmail.users.messages.attachments@1": {
@@ -158,10 +170,22 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ chatType?: string | null; id: string; lastUpdatedDateTime?: string | null; members?: Array<{ displayName?: string | null }> | null; topic?: string | null; webUrl?: string | null }>; next: string | null };
     };
   };
+  readonly "microsoft-365.me.drive.items.content@1": {
+    readonly download: {
+      readonly input: { as?: "text" | "base64"; item: string };
+      readonly output: { content: string; contentType: string; encoding: "text" | "base64"; id: string; name: string; size: number };
+    };
+  };
   readonly "microsoft-365.me.drive.root.content@1": {
     readonly upload: {
       readonly input: { format: "word" | "text"; name: string; text: string };
       readonly output: { id: string; name: string; size?: number | null; webUrl?: string | null };
+    };
+  };
+  readonly "microsoft-365.me.mailFolders.messages@1": {
+    readonly list: {
+      readonly input: { flag?: { flagStatus: "notFlagged" | "flagged" | "complete" }; folder: string; isRead?: boolean; next?: string; receivedDateTime?: string; search?: string; top?: number };
+      readonly output: { items: Array<{ bodyPreview?: string | null; ccRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; conversationId?: string | null; flag?: { flagStatus?: string | null } | null; from?: { emailAddress?: { address?: string | null; name?: string | null } | null } | null; hasAttachments?: boolean | null; id: string; importance?: string | null; internetMessageId?: string | null; isDraft?: boolean | null; isRead?: boolean | null; parentFolderId?: string | null; receivedDateTime?: string | null; sentDateTime?: string | null; subject?: string | null; toRecipients?: Array<{ emailAddress?: { address?: string | null; name?: string | null } | null }> | null; webLink?: string | null }>; next: string | null };
     };
   };
   readonly "microsoft-365.me.onenote.pages@1": {

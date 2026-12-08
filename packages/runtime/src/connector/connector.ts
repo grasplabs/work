@@ -201,6 +201,7 @@ export {
   syncModeMetaKey,
   contentItemParameter,
   contentRowsOf,
+  itemIdPartNames,
   pathParameters,
   syncContentMethod,
   syncModes,
@@ -228,9 +229,10 @@ export {
 export {
   filledHost,
   fitsTemplate,
-  hostOf,
   hostTemplateOf,
+  originHostOf,
   requestHost,
+  typedHostOf,
 } from "./hosts.ts";
 export type {
   AccountLookup,

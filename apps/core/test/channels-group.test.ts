@@ -55,7 +55,7 @@ const save = async (
 ) => await saveInstructions(by.api, file, text);
 
 /** A result as a request carries it: JSON text in a JSON string. */
-const sent = (value: string): string =>
+const sent = (value: unknown): string =>
   JSON.stringify(returnedText(value)).slice(1, -1);
 
 describe("in a group chat", setUpTime, () => {
@@ -90,7 +90,7 @@ describe("in a group chat", setUpTime, () => {
 
   it("gives the agent no way to act or hold a write, only to read", async () => {
     const actsWith = codeStep(
-      `export default async (self, env) => ["connectionsList", "appsList", "buildFiles", "connectorBuildList", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return env[name] !== undefined; } catch { return false; } }).join(",");`
+      `return ["connectionsList", "appsList", "buildFiles", "connectorBuildList", "workflowsIndependent", "brainRecall", "knowledgeSearch"].filter((name) => { try { return tools[name] !== undefined; } catch { return false; } });`
     );
     const ann = await member(
       idp,
@@ -109,11 +109,17 @@ describe("in a group chat", setUpTime, () => {
       JSON.stringify(ann.provider.requests[index]?.body ?? null);
     // Neither has Knowledge, which no chat reads since the Brain replaced
     // it: in private the agent's APIs, the Brain's with no grant, but
-    // building's (Apps, workflows and connectors), as she doesn't build; in the group none of them.
+    // building's (Apps, workflows and connectors), as she doesn't build;
+    // in the group none of them.
     expect(told(1)).toContain(
-      sent("connectionsList,appsList,workflowsIndependent,brainRecall")
+      sent([
+        "connectionsList",
+        "appsList",
+        "workflowsIndependent",
+        "brainRecall",
+      ])
     );
-    expect(told(3)).toContain(sent(""));
+    expect(told(3)).toContain(sent([]));
     // Nor any of the tools that write, ask for a connection or read the
     // brain: each calls an API the group's chat doesn't have.
     expect([dedicated.test(told(0)), dedicated.test(told(2))]).toStrictEqual([
@@ -165,7 +171,7 @@ describe("in a group chat", setUpTime, () => {
     replies.push(
       // Her direct message works on the App, as a build from there does.
       codeStep(
-        `export default async (self, env) => { await env.buildWrite({ app: ${JSON.stringify(appId)}, changes: { "notes.md": "Desk" }, revision: (await env.buildFiles({ app: ${JSON.stringify(appId)} })).revision }); return "saved"; };`
+        `await tools.buildWrite({ app: ${JSON.stringify(appId)}, changes: { "notes.md": "Desk" }, revision: (await tools.buildFiles({ app: ${JSON.stringify(appId)} })).revision }); return "saved";`
       ),
       says("Hi."),
       says("Still here."),

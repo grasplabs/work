@@ -15,7 +15,7 @@ import { Link } from "@grasp-os/ui/components/link";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link as RouterLink } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -23,6 +23,8 @@ import { formatSince } from "../format.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useTabShown } from "../use-tab-shown.ts";
+import { readNow, readUnlessFresh, useKept } from "./frame-read.ts";
+import type { FrameRead } from "./frame-read.ts";
 
 // What the organization's admins see over every page while one of its
 // AI providers fails its calls, worded by what was seen, by HTTP class
@@ -142,70 +144,55 @@ const FailingLine = ({ failing }: { failing: FailingProvider }) => {
   );
 };
 
-/** The organization's providers as core lists them, read over `core`. */
-export const providersOf =
-  (core: Pick<CoreConnection, "withSession">) =>
-  // oxlint-disable-next-line typescript/promise-function-async -- `loadFromCore`'s own promise, as a loader hands it on
-  (): Promise<Loaded<AiProvidersListing>> =>
-    loadFromCore(core, async (session) => await session.aiProviders.list());
+const providers: FrameRead<Loaded<AiProvidersListing>> = {
+  name: "ai-providers",
+  read: async (core) =>
+    await loadFromCore(
+      core,
+      async (session) => await session.aiProviders.list()
+    ),
+};
+
+/** Reads the organization's providers unless they were read in the last minute. */
+export const providersRead = async (core: CoreConnection): Promise<void> => {
+  await readUnlessFresh(core, providers, refreshMs);
+};
 
 /**
  * A banner across the top of the page's card (Damsko's Alert, as a
  * banner), for each AI provider whose calls fail,
  * for the organization's admins; nothing for anyone else, or while
- * every key works.
+ * every key works. The providers are kept with what else the frame shows
+ * (frame/frame-read.ts): read before the frame first shows (frame/
+ * frame-entered.ts), and again every minute while the tab is shown.
  */
 export const AiKeyBanner = ({
+  core,
   identity,
-  providers,
-  entered,
 }: {
+  core: CoreConnection;
   identity: Identity;
-  /** The organization's providers as core lists them (`aiProviders.list`). */
-  providers: () => Promise<Loaded<AiProvidersListing>>;
-  /**
-   * Its first read, which the shell started as it was entered, beside the
-   * page's own reads and not waited for: the page shows without it, and
-   * the banner as it comes. Only what it had as it mounted counts: after
-   * that it reads again itself, every minute while the tab is shown, and
-   * as it is shown again.
-   */
-  entered?: Promise<Loaded<AiProvidersListing>>;
 }) => {
-  const [failing, setFailing] = useState<FailingProvider[]>([]);
+  const listing = useKept(core, providers);
+  const failing =
+    listing?.state === "ready" ? failingProviders(listing.data) : [];
   const shown = isAdmin(identity.role);
-  // As it was mounted: the shell hands it over once, as it is entered.
-  const first = useRef(entered);
   // A hidden tab asks nothing on a timer, as the connection makes no
-  // reconnect for it: it reads again at once as it is shown.
+  // reconnect for it: it reads again as it is shown, unless it read in
+  // the last minute.
   const tabShown = useTabShown();
   useEffect(() => {
-    if (!shown) {
+    if (!shown || !tabShown) {
       return noTimer;
     }
-    if (!tabShown) {
-      // Read afresh as it is shown, not what was read before it was hidden.
-      first.current = undefined;
-      return noTimer;
-    }
-    let live = true;
-    const read = async () => {
-      const loaded = await (first.current ?? providers());
-      first.current = undefined;
-      // Not read just now: the banner stays as it was until the next read.
-      if (live && loaded.state === "ready") {
-        setFailing(failingProviders(loaded.data));
-      }
-    };
-    void read();
+    void providersRead(core);
     const timer = setInterval(() => {
-      void read();
+      void readNow(core, providers);
     }, refreshMs);
     return () => {
-      live = false;
       clearInterval(timer);
     };
-  }, [providers, shown, tabShown]);
+  }, [core, shown, tabShown]);
   if (!shown || failing.length === 0) {
     return null;
   }

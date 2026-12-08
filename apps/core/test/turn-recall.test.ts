@@ -55,7 +55,6 @@ import {
   model,
   openTestRun,
   personalChatsOf,
-  readApiStep,
   returnedOf,
   says,
   toolResults,
@@ -575,13 +574,8 @@ describe("the recall before a chat's question", setUpTime, () => {
     const depot = word();
     const fact = `Depot ${depot} opens at seven`;
     const chat = await recallingChat(
-      readApiStep(
-        "chat",
-        "connections",
-        "apps",
-        "workflows",
-        "skills",
-        "brain"
+      codeStep(
+        'return { brain: await describeNamespace("brain"), whoKnows: await describeTool("brainWhoKnows") };'
       ),
       says("Seven.")
     );
@@ -589,8 +583,8 @@ describe("the recall before a chat's question", setUpTime, () => {
 
     await chat.ask(`When does depot ${depot} open?`);
 
-    // The system prompt, the tools, the messages and every API's
-    // declaration: everything it read.
+    // The system prompt, the tools, the messages, and the brain API's
+    // instructions and a declaration as a script reads them.
     const sent = chat.provider.requests.flatMap(({ body }) => stringsIn(body));
     expect({
       tagged: sent.some(
@@ -1371,7 +1365,7 @@ describe("a recall before a question that doesn't hand over", setUpTime, () => {
 });
 
 /**
- * In a new person's Teams direct message, code (`env.brainRecall`)
+ * In a new person's Teams direct message, code (`tools.brainRecall`)
  * or the `searchBrain` tool recalls a company source; `change`
  * happens to it; they ask again of something else: whether the second
  * turn's requests still carry what the first recalled.
@@ -1402,7 +1396,7 @@ const recalledResentAfter = async (
   const step =
     way === "code"
       ? codeStep(
-          `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+          `const pack = await tools.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | ");`
         )
       : toolStep("searchBrain", { question: asked.question });
   const provider = await fakeProvider(step, says("Noted."), says("Noted."));
@@ -1858,7 +1852,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
     /**
      * A depot of its own for one probe, held by the person's own source,
      * their team's and the company's, and the turn's model steps: code
-     * that recalls it (`env.brainRecall`), or the `searchBrain` tool.
+     * that recalls it (`tools.brainRecall`), or the `searchBrain` tool.
      */
     const probeOf = async (way: "code" | "tool") => {
       const depot = word();
@@ -1873,7 +1867,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
       const step =
         way === "code"
           ? codeStep(
-              `export default async (self, env) => { const pack = await env.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | "); };`
+              `const pack = await tools.brainRecall(${JSON.stringify(asked)}); return pack.items.map(({ text }) => text).join(" | ");`
             )
           : toolStep("searchBrain", { question: asked.question });
       /** Which sources reached the model, in `bodies`. */
@@ -2129,7 +2123,7 @@ describe("what the recall before a question may reach", setUpTime, () => {
         }
         if (requests.length === 2) {
           await between(chatId);
-          return codeStep("export default async () => 1;");
+          return codeStep("return 1;");
         }
         return requests.length === 3 ? says("Done.") : undefined;
       });

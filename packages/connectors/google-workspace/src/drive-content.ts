@@ -1,7 +1,8 @@
-import { toBase64, ToolError, v } from "@grasp-os/sdk/connector";
+import { toBase64, v } from "@grasp-os/sdk/connector";
 import type { Api, BrainContent, Infer } from "@grasp-os/sdk/connector";
 
 import { codeOf, filesRoute } from "./drive-feed.ts";
+import { isLastingRefusal } from "./google.ts";
 
 // What every declared sync of Drive's files reads alike for the Brain's
 // content: a file by its ID (`fileRoute`, `exportRoute`), whose `{item}`
@@ -123,29 +124,10 @@ const isReadableIn = (
 ): boolean => found.id === id && scope.holds(found);
 
 /**
- * The reasons a refused download is known to pass, or to be no refusal of
- * the file at all
- * (https://developers.google.com/workspace/drive/api/guides/handle-errors):
- * the file's download quota (`downloadQuotaExceeded`), a token Google no
- * longer takes (a 401's `authError`, or the newer APIs' `UNAUTHENTICATED`)
- * and one without the scope (`insufficientPermissions`,
- * `ACCESS_TOKEN_SCOPE_INSUFFICIENT`), which hold for every file alike.
- * Each fails the read, which is tried again. Drive's rate limits come as
- * `throttled` already (`googleErrors.isThrottled`), and fail it too.
- */
-const passingRefusals: ReadonlySet<string> = new Set([
-  "downloadQuotaExceeded",
-  "authError",
-  "UNAUTHENTICATED",
-  "insufficientPermissions",
-  "ACCESS_TOKEN_SCOPE_INSUFFICIENT",
-]);
-
-/**
  * The bytes of the file `id`, as `how` reads them, or null where there are
  * none to read: gone, past what connect's egress reads of one answer
  * (`too_large`) whatever Drive said of its size, or its download refused
- * for a reason not known to pass (`passingRefusals`): its owner blocked
+ * for a reason not known to pass (google.ts `isLastingRefusal`): its owner blocked
  * downloads (`cannotDownloadFile`), it is too large to export
  * (`exportSizeLimitExceeded`), or a reason Google may add. Such a file has
  * no content until its version moves, and a refusal of one file never
@@ -176,10 +158,7 @@ const downloadOf = async (
     if (
       code === "not_found" ||
       code === "too_large" ||
-      (code === "access_denied" &&
-        error instanceof ToolError &&
-        error.reason !== undefined &&
-        !passingRefusals.has(error.reason))
+      isLastingRefusal(error)
     ) {
       return null;
     }

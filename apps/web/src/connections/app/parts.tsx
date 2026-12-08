@@ -705,6 +705,15 @@ export const ConnectAction = ({
 export const canConnect = (actions: AppActions) =>
   actions.connect !== undefined || actions.onConnect !== undefined;
 
-/** Whether the app asks to be connected (again) before anything else: none yet, or it stopped. */
-export const asksConnect = (app: App) =>
-  app.connection === undefined || app.connection.state === "reconnect";
+/**
+ * Whether the app asks to be connected (again) before anything else: none
+ * yet; or it stopped, and Connect is offered here, or it is the company's
+ * and waits for an admin (`member`). One that stopped which is connected
+ * again some other way (disconnected first, from Manage), and a member's
+ * own, which never waits for an admin, keep their Manage menu.
+ */
+export const asksConnect = (app: App, actions: AppActions) =>
+  app.connection === undefined ||
+  (app.connection.state === "reconnect" &&
+    (canConnect(actions) ||
+      (actions.member === true && app.connection.forWhom === "everyone")));

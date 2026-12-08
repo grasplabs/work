@@ -15,7 +15,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInWithRole } from "./sign-in.ts";
 
-// Skills for a chat's code (`env.skillsSelect` / `read`),
+// Skills for a chat's code (`tools.skillsSelect` / `read`),
 // from the Brain (GRA-1826), through the chat as its agent uses them. The
 // ways they could fail, tried at core's boundary (the rules' own tests:
 // brain-skills.test.ts):
@@ -34,7 +34,7 @@ const setUpTime = { timeout: 60_000 };
 /** Code that returns what `call` answered, or the message it was refused with. */
 const calling = (call: string) =>
   codeStep(
-    `export default async (self, env) => { try { return await ${call}; } catch (error) { return error.message; } };`
+    `try { return await ${call}; } catch (error) { return error.message; }`
   );
 
 const selectedSchema = z.object({
@@ -55,11 +55,11 @@ const shippedExpense = (): string => {
 };
 
 const select = (task: string) =>
-  calling(`env.skillsSelect({ task: ${JSON.stringify(task)} })`);
+  calling(`tools.skillsSelect({ task: ${JSON.stringify(task)} })`);
 
 const read = (version: number) =>
   calling(
-    `env.skillsRead({ skill: { scope: "grasp", name: "file-an-expense", version: ${version} } })`
+    `tools.skillsRead({ skill: { scope: "grasp", name: "file-an-expense", version: ${version} } })`
   );
 
 describe("a chat's skills", setUpTime, () => {

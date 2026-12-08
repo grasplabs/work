@@ -198,6 +198,8 @@ describe("the Google Workspace connector's scoping", () => {
     // Drive and Sheets have no path per drive: their tools hold a call to
     // the drive themselves (tested below). Drafts name no resource: they go
     // in the person's own Drive, under `drive.file` (tested below). The
+    // own mailbox's list names none: Google's `me`, the connected
+    // account's own mailbox, is every path it reads (tested below). The
     // own Drive's change feed names none either: its path can't hold it
     // to the person's own files, so its handler does
     // (google-drive-own-items.test.ts).
@@ -206,6 +208,14 @@ describe("the Google Workspace connector's scoping", () => {
         ({ name, resource, path }) =>
           !(
             (name === "upload.drive.files.create" && resource === null) ||
+            (name === "gmail.users.me.messages.list" &&
+              resource === null &&
+              path.startsWith("/gmail/v1/users/me/")) ||
+            // The person's own primary calendar, by Google's keyword: a
+            // literal path, which reaches no one else's.
+            (name === "calendar.calendars.primary.events.list" &&
+              resource === null &&
+              path === "/calendar/v3/calendars/primary/events") ||
             (name === "drive.changes.list" &&
               resource === null &&
               path === "/drive/v3/changes") ||
@@ -231,6 +241,8 @@ describe("the Google Workspace connector's scoping", () => {
         ...Object.keys(calendarInputs),
         ...Object.keys(driveInputs),
         "upload.drive.files.create",
+        "gmail.users.me.messages.list",
+        "calendar.calendars.primary.events.list",
         "drive.changes.list",
       ].toSorted()
     );
@@ -674,6 +686,45 @@ describe("the Google Workspace connector's Gmail tools", () => {
         headers: ["Subject", "From", "To", "Cc", "Message-ID"],
       }))
     );
+  });
+
+  it("list the connected account's own messages under Google's me, naming no mailbox, nor taking one", async () => {
+    const connection = await connected();
+    const listed = await resultOf(
+      call(connection, "gmail.users.me.messages.list", { maxResults: 2 })
+    );
+    const sent = paths().toSorted();
+    const named = await outcome(
+      call(connection, "gmail.users.me.messages.list", { userId: invoices })
+    );
+    // Its event names the mailbox it read, the connection's own.
+    const events = await audit.events();
+    const audited = events
+      .filter(
+        ({ action, target, detail }) =>
+          action === "connection.call" &&
+          target?.id === connection.id &&
+          detail.outcome === "ok"
+      )
+      .map(({ detail }) => detail.mailbox);
+    expect({
+      provenance: listed.provenance,
+      sent,
+      named,
+      sentSince: paths().length - sent.length,
+      audited,
+    }).toStrictEqual({
+      provenance: [messageId("me", 1), messageId("me", 2)],
+      sent: [
+        "/gmail/v1/users/me/messages",
+        `/gmail/v1/users/me/messages/${messageId("me", 1)}`,
+        `/gmail/v1/users/me/messages/${messageId("me", 2)}`,
+      ],
+      // A mailbox named is input it doesn't take: refused, nothing sent.
+      named: "connect.action_failed",
+      sentSince: 0,
+      audited: [connection.person.email.toLowerCase()],
+    });
   });
 
   it("page through Gmail's page token on their own route", async () => {
@@ -1298,6 +1349,43 @@ describe("the Google Workspace connector's Calendar tools", () => {
         })
       )
     ).resolves.toMatchObject({ error: { code: "invalid" } });
+  });
+
+  it("list the person's own primary calendar by Google's keyword, taking no calendar", async () => {
+    const connection = await connected();
+    const range = {
+      timeMin: "2026-09-28T00:00:00Z",
+      timeMax: "2026-10-05T00:00:00Z",
+      maxResults: 1,
+    };
+    await expect(
+      outputOf(
+        call(connection, "calendar.calendars.primary.events.list", range)
+      )
+    ).resolves.toMatchObject({ items: [{ status: "confirmed" }] });
+    // A calendar named anyway isn't an argument it takes.
+    await expect(
+      toolError(
+        call(connection, "calendar.calendars.primary.events.list", {
+          ...range,
+          calendarId: teamCalendar,
+        })
+      )
+    ).resolves.toBe("Invalid input: value.unknown_key at calendarId");
+    expect(requests()).toMatchObject([
+      {
+        host: "www.googleapis.com",
+        path: "/calendar/v3/calendars/primary/events",
+        query: {
+          timeMin: range.timeMin,
+          timeMax: range.timeMax,
+          singleEvents: "true",
+          orderBy: "startTime",
+          timeZone: "UTC",
+          maxResults: "1",
+        },
+      },
+    ]);
   });
 
   it("get an event with its description and attendees, and an all-day one", async () => {
@@ -2442,6 +2530,8 @@ const readAndSendGrant = [
   googleScope("userinfo.email"),
   googleScope("userinfo.profile"),
   googleScope("gmail.readonly"),
+  googleScope("calendar.events.readonly"),
+  googleScope("calendar.calendarlist.readonly"),
   googleScope("drive.readonly"),
   googleScope("gmail.send"),
 ].join(" ");

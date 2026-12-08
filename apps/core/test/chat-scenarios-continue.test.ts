@@ -2,6 +2,8 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { addSource, eraseSource } from "../src/brain-next.ts";
+import type { SourceReaders } from "../src/brain-next.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession } from "../src/durable-objects.ts";
 import {
@@ -114,7 +116,7 @@ describe("a turn cut off", slow, () => {
   it("goes on where it stopped once its person continues it: the question sent once, the step's result read, no step run again", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      { ...codeStep("return 1 + 1;"), text: "Let me." },
       refused,
       says("It is two.")
     );
@@ -166,7 +168,7 @@ describe("a turn cut off", slow, () => {
   it("is still offered after a reload and a restart of the chat's object, and goes on from the question as its transcript shows it", async () => {
     const ann = await member(idp);
     const provider = await fakeProvider(
-      { ...codeStep("export default async () => 1 + 1;"), text: "Let me." },
+      { ...codeStep("return 1 + 1;"), text: "Let me." },
       refused,
       says("It is two.")
     );
@@ -361,10 +363,61 @@ describe("a turn cut off", slow, () => {
     expect(keptShown(tab)).toBeTruthy();
   });
 
+  it("shows the memory check none of the agent's words that rest on a source the person may no longer read, before a question queued into the turn it continues", async () => {
+    const ann = await member(idp);
+    const fact = `Depot ${crypto.randomUUID().slice(0, 8)} opens at seven`;
+    const source = { producer: "upload" as const, id: crypto.randomUUID() };
+    const readers: SourceReaders = { kind: "owner", personId: ann.userId };
+    await addSource(env, {
+      source,
+      change: crypto.randomUUID(),
+      text: fact,
+      readers,
+    });
+    const told = pausedReply(says(`${fact}, the file says. Anything else?`), 3);
+    // The queued question's request is refused: the turn is cut off.
+    const provider = await fakeProvider(
+      told.reply,
+      refused,
+      keepsDutch,
+      theirs,
+      says("Noted.")
+    );
+    const chatId = await startChat(
+      ann.api.chats,
+      `When does the depot in ${fact.split(" ")[1] ?? ""} open?`
+    );
+    const tab = await openTab(ann.api.chats, chatId);
+    await writing(tab, fact.slice(0, 3));
+    await ask(ann.api.chats, chatId, "I always want answers in Dutch.");
+    await vi.waitFor(
+      () => {
+        expect(tab.queued()).toStrictEqual(["I always want answers in Dutch."]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    told.release();
+    await cutOff(tab);
+    // The source the answer told goes: the continued turn withholds it.
+    await eraseSource(env, { source, readers, reason: "deleted" });
+
+    await ann.api.chats.continueTurn(chatId, { model });
+    await answeredWith(tab, "Noted.");
+
+    const checks = provider.requests
+      .map(({ body }) => JSON.stringify(body))
+      .filter((body) => body.includes("You check one thing"));
+    expect({
+      recalled: JSON.stringify(provider.requests[0]?.body).includes(fact),
+      checks: checks.length,
+      sawTheFact: checks.some((body) => body.includes(fact)),
+    }).toStrictEqual({ recalled: true, checks: 1, sawTheFact: false });
+  });
+
   it("keeps what the person said while the continued turn ran, as their word", async () => {
     const ann = await member(idp);
     const looking = pausedReply(
-      { ...codeStep("export default async () => 1;"), text: "Looking now." },
+      { ...codeStep("return 1;"), text: "Looking now." },
       3
     );
     await fakeProvider(
