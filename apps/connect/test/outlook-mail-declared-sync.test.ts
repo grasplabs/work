@@ -374,6 +374,21 @@ const placesRefusal = async (
   }
 };
 
+/** A folder listing of one page, ending with the given last link. */
+const foldersEndingWith = (link: string) => (url: URL) =>
+  url.pathname === `${foldersPath}/delta`
+    ? Response.json({
+        value: [{ id: "inbox", parentFolderId: "root", isHidden: false }],
+        "@odata.deltaLink": link,
+      })
+    : undefined;
+
+/** Whether every request of `mailbox`'s that reached Graph asked for immutable IDs. */
+const allImmutable = (mailbox: Mailbox): boolean =>
+  sentToGraph(mailbox).every(({ headers }) =>
+    (headers.prefer ?? "").includes('IdType="ImmutableId"')
+  );
+
 /** `count` IDs `prefix` names, numbered in order. */
 const numbered = (prefix: string, count: number): string[] =>
   Array.from(
@@ -426,10 +441,32 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     const expired = await placesRefusal(connectionId, first.cursor);
     mailbox.expiredListing = new Set();
     const listed = await placesOf(connectionId, declared);
-    expect({ stopped: first.cursor !== null, expired, listed }).toStrictEqual({
+    expect({
+      stopped: first.cursor !== null,
+      expired,
+      listed,
+      immutable: allImmutable(mailbox),
+    }).toStrictEqual({
+      immutable: true,
       stopped: true,
       expired: "sync.restart",
       listed: ["archive", "inbox", "projects", "root", ...many].toSorted(),
+    });
+  });
+
+  it("fails a folder listing whose last link carries no token, or isn't Graph's, rather than ending it", async () => {
+    const { connectionId, mailbox } = await connected();
+    mailbox.answer = foldersEndingWith(
+      `https://graph.microsoft.com${foldersPath}/delta`
+    );
+    const noToken = await placesRefusal(connectionId, null);
+    mailbox.answer = foldersEndingWith(
+      "https://elsewhere.test/v1.0/me/mailFolders/delta?$deltatoken=d1"
+    );
+    const notGraphs = await placesRefusal(connectionId, null);
+    expect({ noToken, notGraphs }).toStrictEqual({
+      noToken: "sync.provider_failed",
+      notGraphs: "sync.provider_failed",
     });
   });
 
@@ -770,7 +807,9 @@ describe("an item's content, read by its ID", () => {
     expect({
       answered: read.contents.map(({ id, content }) => [id, content !== null]),
       bytesRead,
+      immutable: allImmutable(mailbox),
     }).toStrictEqual({
+      immutable: true,
       answered: [
         ["inbox/gone", false],
         ["inbox/big/huge", false],
@@ -838,6 +877,27 @@ describe("an item's content Graph refuses, or that is larger than it said", () =
       file: [{ id: "inbox/b/pdf", content: null }],
       refused: "sync.provider_failed",
     });
+  });
+
+  it("answers a file whose content type Graph leaves empty as one of unknown type, its bytes kept", async () => {
+    const { connectionId, mailbox } = await connected();
+    mailbox.feeds.inbox = feedOf([
+      message(mailbox, "b", { hasAttachments: true }),
+    ]);
+    mailbox.attachments.b = [{ ...file("blank", 5), contentType: "" }];
+    mailbox.contents = { "b/blank": "bytes" };
+    await held(connectionId, "inbox", ["inbox/b/blank"]);
+    const read = await contentOf(connectionId, "inbox", ["inbox/b/blank"]);
+    expect(read.contents).toStrictEqual([
+      {
+        id: "inbox/b/blank",
+        content: {
+          type: "file",
+          contentType: "application/octet-stream",
+          base64: btoa("bytes"),
+        },
+      },
+    ]);
   });
 
   it("answers none for a file whose bytes pass 4 MiB though Graph said it was smaller", async () => {

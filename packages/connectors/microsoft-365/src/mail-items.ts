@@ -115,8 +115,11 @@ const messageRoute = `${me}/messages/{message}`;
 const attachmentRoute = `${messageRoute}/attachments/{attachment}`;
 const attachmentValueRoute = `${attachmentRoute}/$value`;
 
+/** Immutable IDs, as every request asks for them: a moved message keeps its ID. */
+const immutable = 'IdType="ImmutableId"';
+
 /** Immutable IDs, and bodies as text (message-delta, message-get). */
-const prefer = 'IdType="ImmutableId", outlook.body-content-type="text"';
+const prefer = `${immutable}, outlook.body-content-type="text"`;
 
 /**
  * Messages asked of Graph per page of a folder's delta
@@ -435,6 +438,7 @@ const wellKnownOf = async (
     const { id } = await ask(folderRoute, {
       path: { folder: name },
       query: { $select: "id" },
+      headers: { prefer: immutable },
       returns: FolderId,
     });
     // oxlint-disable-next-line no-await-in-loop -- one after another
@@ -486,6 +490,7 @@ const folderOf = async (ask: Ask, id: string): Promise<FolderEntry | null> => {
     return await ask(folderRoute, {
       path: { folder: id },
       query: { $select: folderFields },
+      headers: { prefer: immutable },
       returns: FolderEntrySchema,
     });
   } catch (error) {
@@ -614,16 +619,20 @@ const listFolders = async (
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one page after another
     const page = await folderPageOf(ask, listing.token);
-    // A page cut short, with no link on, fails the read before any of it
-    // is taken: ending the listing there would drop every folder after it.
-    if (
-      page["@odata.nextLink"] === undefined &&
-      page["@odata.deltaLink"] === undefined
-    ) {
+    const next = page["@odata.nextLink"];
+    const end = page["@odata.deltaLink"];
+    // A page cut short, with no link on or one no token can be read from,
+    // fails the read before any of it is taken: ending the listing there
+    // would drop every folder after it.
+    if (next === undefined && end === undefined) {
       throw new ToolError("Graph's folder page has no link on", {
         code: "failed",
       });
     }
+    const onward =
+      next === undefined
+        ? (deltaTokenOf(end ?? "", "delta"), null)
+        : deltaTokenOf(next, "skip").value;
     const read: Read = {
       ask,
       listing,
@@ -651,11 +660,10 @@ const listFolders = async (
       }
       listing.after = digest;
     }
-    const next = page["@odata.nextLink"];
-    if (next === undefined) {
+    if (onward === null) {
       return;
     }
-    listing.token = deltaTokenOf(next, "skip").value;
+    listing.token = onward;
     listing.after = null;
   }
 };
@@ -1203,6 +1211,7 @@ const attachmentContent = async (
     file = await api.get(attachmentRoute, {
       path,
       query: { $select: attachmentFields },
+      headers: { prefer: immutable },
       returns: AttachmentSchema,
     });
   } catch (error) {
@@ -1220,7 +1229,11 @@ const attachmentContent = async (
   }
   let bytes: Uint8Array;
   try {
-    bytes = await api.get(attachmentValueRoute, { path, as: "bytes" });
+    bytes = await api.get(attachmentValueRoute, {
+      path,
+      headers: { prefer: immutable },
+      as: "bytes",
+    });
   } catch (error) {
     // Its item was read: a refusal of its bytes alone is a file blocked.
     return {
@@ -1238,7 +1251,12 @@ const attachmentContent = async (
   return {
     content: {
       type: "file",
-      contentType: file.contentType ?? unknownType,
+      contentType:
+        file.contentType === null ||
+        file.contentType === undefined ||
+        file.contentType === ""
+          ? unknownType
+          : file.contentType,
       base64: toBase64(bytes),
     },
     requests: 2,
