@@ -80,7 +80,7 @@ describe("syncing a person's own OneDrive", () => {
     };
     drive.permissions = {
       "price-list": [
-        ...ownerOnly,
+        ...ownerOnly(),
         // Shared with one colleague, and with a group: its members are
         // core's to know.
         { id: "1", roles: ["write"], grantedToV2: { user: { id: colleague } } },
@@ -110,7 +110,7 @@ describe("syncing a person's own OneDrive", () => {
         { id: "7", roles: ["read"], invitation: { email: "x@outside.test" } },
         { id: "8", roles: ["read"], grantedToV2: { siteGroup: { id: "3" } } },
       ],
-      video: ownerOnly,
+      video: ownerOnly(),
     };
     drive.contents = { "price-list": "PK-docx" };
 
@@ -133,12 +133,12 @@ describe("syncing a person's own OneDrive", () => {
           base64: btoa("PK-docx"),
         },
         readers: [
-          { kind: "account", id: ownerId },
+          { kind: "account", id: ownerId() },
           { kind: "account", id: colleague },
           { kind: "group", id: sales },
           { kind: "link" },
         ],
-        changedBy: ownerId,
+        changedBy: ownerId(),
         partOf: null,
       },
       // Larger than a read takes: without its content, never downloaded.
@@ -171,7 +171,7 @@ describe("syncing a person's own OneDrive", () => {
   it("then brings only what changed, and what went away or can no longer be read", async () => {
     const connectionId = await connected();
     const shared = [
-      ...ownerOnly,
+      ...ownerOnly(),
       { id: "1", roles: ["read"], grantedToV2: { user: { id: colleague } } },
     ];
     drive.feed[start] = {
@@ -180,9 +180,9 @@ describe("syncing a person's own OneDrive", () => {
     };
     drive.permissions = {
       plan: shared,
-      contract: ownerOnly,
-      notes: ownerOnly,
-      memo: ownerOnly,
+      contract: ownerOnly(),
+      notes: ownerOnly(),
+      memo: ownerOnly(),
     };
     drive.contents = {
       plan: "plan",
@@ -216,7 +216,11 @@ describe("syncing a person's own OneDrive", () => {
       ],
       end: "t2",
     };
-    drive.permissions = { plan: ownerOnly, memo: ownerOnly, draft: ownerOnly };
+    drive.permissions = {
+      plan: ownerOnly(),
+      memo: ownerOnly(),
+      draft: ownerOnly(),
+    };
     drive.contents.draft = "draft";
     drive.answer = (url) =>
       url.pathname.endsWith("/items/memo/content")
@@ -224,7 +228,7 @@ describe("syncing a person's own OneDrive", () => {
         : undefined;
     const changes = await read(connectionId, first.cursor);
     expect(readersById(changes.items)).toStrictEqual({
-      plan: [{ kind: "account", id: ownerId }],
+      plan: [{ kind: "account", id: ownerId() }],
       contract: "gone",
       shortcut: "gone",
       notes: "gone",
@@ -266,7 +270,7 @@ describe("syncing a person's own OneDrive", () => {
     drive.feed[start] = { entries: many, end: "t1" };
     drive.feed[listedAt] = { entries: [], end: "t1" };
     drive.permissions = Object.fromEntries(
-      many.map(({ id }) => [id, ownerOnly])
+      many.map(({ id }) => [id, ownerOnly()])
     );
     drive.contents = Object.fromEntries(
       many.map(({ id }) => [id, id.startsWith("big") ? large : id])
@@ -303,7 +307,7 @@ describe("syncing a person's own OneDrive", () => {
       file(id, { size: large.length })
     );
     drive.feed[start] = { entries, end: "t1" };
-    drive.permissions = { a: ownerOnly, b: ownerOnly, c: ownerOnly };
+    drive.permissions = { a: ownerOnly(), b: ownerOnly(), c: ownerOnly() };
     drive.contents = { a: large, b: large, c: large };
     // One such file fills a page.
     const first = await read(connectionId, null);
@@ -331,7 +335,7 @@ describe("syncing a person's own OneDrive", () => {
         entries: [file("a"), file("slow"), file("b")],
         end: "t1",
       };
-      drive.permissions = { a: ownerOnly, slow: ownerOnly, b: ownerOnly };
+      drive.permissions = { a: ownerOnly(), slow: ownerOnly(), b: ownerOnly() };
       drive.contents = { a: "a", slow: "slow", b: "b" };
       // Always past the page's deadline, and past the 30 s connect waits.
       drive.slow = { path: `${drivePath}/items/slow/permissions`, ms: 35_000 };
@@ -358,7 +362,7 @@ describe("syncing a person's own OneDrive", () => {
     async () => {
       const connectionId = await connected();
       drive.feed[start] = { entries: [file("slow"), file("next")], end: "t1" };
-      drive.permissions = { slow: ownerOnly, next: ownerOnly };
+      drive.permissions = { slow: ownerOnly(), next: ownerOnly() };
       drive.contents = { slow: "slow", next: "next" };
       // Past the page's deadline, and past the 30 s connect waits.
       drive.slow = { path: "/download/slow", ms: 35_000 };
@@ -381,7 +385,7 @@ describe("syncing a person's own OneDrive", () => {
     // The colleague reads it through the folder's sharing.
     drive.permissions = {
       plan: [
-        ...ownerOnly,
+        ...ownerOnly(),
         { id: "1", roles: ["read"], grantedToV2: { user: { id: colleague } } },
       ],
     };
@@ -401,7 +405,7 @@ describe("syncing a person's own OneDrive", () => {
     drive.feed.t2 = { entries: [{ ...plans, shared: {} }], end: "t3" };
     drive.feed[listedAt] = { entries: [{ ...plans, shared: {} }], end: "t3" };
     drive.feed.t3 = { entries: [], end: "t3" };
-    drive.permissions = { plan: ownerOnly };
+    drive.permissions = { plan: ownerOnly() };
     const items: SyncItem[] = [];
     let page: SyncPage = shared;
     let reads = 0;
@@ -424,7 +428,7 @@ describe("syncing a person's own OneDrive", () => {
       done: false,
       // The first listing, and one relisting.
       listings: 2,
-      readers: { plan: [{ kind: "account", id: ownerId }] },
+      readers: { plan: [{ kind: "account", id: ownerId() }] },
     });
   });
 
@@ -441,7 +445,11 @@ describe("syncing a person's own OneDrive", () => {
         ],
         end: "t1",
       };
-      drive.permissions = { huge: ownerOnly, slow: ownerOnly, next: ownerOnly };
+      drive.permissions = {
+        huge: ownerOnly(),
+        slow: ownerOnly(),
+        next: ownerOnly(),
+      };
       drive.contents = { slow: "slow", next: "next" };
       drive.slow = { path: "/download/slow", ms: 35_000 };
       const first = await read(connectionId, null);
@@ -461,7 +469,7 @@ describe("syncing a person's own OneDrive", () => {
     const large = "x".repeat(3 * 1024 * 1024);
     const big = (id: string) => file(id, { size: large.length });
     drive.feed[start] = { entries: [big("a"), big("b")], end: "t1" };
-    drive.permissions = { a: ownerOnly, b: ownerOnly, made: ownerOnly };
+    drive.permissions = { a: ownerOnly(), b: ownerOnly(), made: ownerOnly() };
     drive.contents = { a: large, b: large, made: "made" };
     const first = await read(connectionId, null);
 
@@ -490,7 +498,7 @@ describe("syncing a person's own OneDrive", () => {
     drive.type = "personal";
     drive.deltaLinkForm = "query";
     drive.feed[start] = { entries: [file("plan")], end: "t1" };
-    drive.permissions = { plan: ownerOnly };
+    drive.permissions = { plan: ownerOnly() };
     drive.contents = { plan: "plan" };
     const listed = await read(connectionId, null);
     expect(listed.more).toBeFalsy();

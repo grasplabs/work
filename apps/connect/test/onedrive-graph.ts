@@ -17,7 +17,10 @@ export type Entry = Record<string, unknown> & { id: string };
 
 /** What the person's OneDrive holds, for each test to set. */
 export interface Drive {
+  /** The Entra object ID of the drive's owner, as the drive names it. */
   owner: string;
+  /** The connected person's Entra object ID, in lower case. */
+  person: string;
   /** Its `driveType`: a work account's `business`, or `personal`. */
   type: string;
   /** How the feed's delta link carries its token. */
@@ -54,6 +57,7 @@ export const listedAt = "2026-11-17T10:00:00Z";
 
 export const drive: Drive = {
   owner: "",
+  person: "",
   type: "business",
   deltaLinkForm: "parenthesised",
   feed: {},
@@ -64,8 +68,15 @@ export const drive: Drive = {
   contents: {},
 };
 
+/**
+ * The connected person's Entra object ID, in lower case, as both syncs
+ * name the owner: the reader of every file of theirs.
+ */
+export const ownerId = (): string => drive.person;
+
 export const reset = (owner: string): void => {
   drive.owner = owner;
+  drive.person = owner.toLowerCase();
   drive.type = "business";
   drive.deltaLinkForm = "parenthesised";
   drive.slow = undefined;
@@ -300,24 +311,36 @@ export const oneDriveGraph = (providers: ReturnType<typeof fakeProviders>) => {
   return { internet, sentToGraph };
 };
 
-export const ownerId = "5d33dd65-0000-4000-8000-000000000001";
 export const colleague = "5d33dd65-0000-4000-8000-000000000002";
 export const sales = "5d33dd65-0000-4000-8000-0000000000aa";
 
 /**
  * Someone's own Microsoft account, connected with `classes` (the
- * defaults: none named), their drive emptied: the connection, and who.
+ * defaults: none named), their drive emptied and owned by them: the
+ * connection, and who. Graph's `/me` answers the account's Entra object
+ * ID, its subject (oauth-provider.ts), so the drive's owner is that ID.
  */
 export const connected = async (
   providers: ReturnType<typeof fakeProviders>,
   classes?: ("read-own" | "change-own")[]
 ) => {
-  reset(ownerId);
-  const person = someone();
+  // An Entra object ID of their own, as Graph names one, and before
+  // every other ID the tests name, in the order readers are listed.
+  const person = {
+    ...someone(),
+    accounts: [
+      {
+        provider: "microsoft" as const,
+        subject: `0${crypto.randomUUID().slice(1)}`,
+      },
+    ],
+  };
+  const account = ownAccount(person);
+  reset(account.subject);
   const id = await connectAccount(
     providers,
     person,
-    ownAccount(person),
+    account,
     classes === undefined ? {} : { classes }
   );
   return { id, person };
@@ -335,10 +358,11 @@ export const file = (
   size: 8,
   file: { mimeType: "application/pdf" },
   parentReference: { driveId, id: "root-id" },
-  lastModifiedBy: { user: { id: ownerId.toUpperCase() } },
+  lastModifiedBy: { user: { id: ownerId().toUpperCase() } },
   ...fields,
 });
 
-export const ownerOnly = [
-  { id: "o", roles: ["owner"], grantedToV2: { user: { id: ownerId } } },
+/** The drive's owner alone, as its item's permissions name them. */
+export const ownerOnly = (): unknown[] => [
+  { id: "o", roles: ["owner"], grantedToV2: { user: { id: ownerId() } } },
 ];

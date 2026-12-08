@@ -31,6 +31,7 @@ import {
   oneDriveGraph,
   ownerId,
   ownerOnly,
+  sales,
   start,
   storageHost,
 } from "./onedrive-graph.ts";
@@ -238,6 +239,7 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: "",
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -369,15 +371,16 @@ const deltaTokens = (): (string | null)[] =>
 const files = (count: number, from = 0): Entry[] =>
   Array.from({ length: count }, (_, index) => file(`file-${from + index}`));
 
-const owner = [{ kind: "account", id: ownerId }];
+/** The drive's owner as the one reader. */
+const owner = () => [{ kind: "account", id: ownerId() }];
 
 describe("a person's own OneDrive as the Brain's items", () => {
   it("says of every file what the native sync says, field by field, its readers the owner alone, through a listing, an edit, a removal, a move away, a shortcut and folders", async () => {
     const { id: connectionId } = await connected(providers);
     // Graph's owner ID in upper case: both syncs name it in lower case.
-    drive.owner = ownerId.toUpperCase();
+    drive.owner = ownerId().toUpperCase();
     const shared = [
-      ...ownerOnly,
+      ...ownerOnly(),
       { id: "1", roles: ["read"], grantedToV2: { user: { id: colleague } } },
       { id: "2", roles: ["read"], link: { scope: "organization" } },
     ];
@@ -412,11 +415,11 @@ describe("a person's own OneDrive as the Brain's items", () => {
     };
     drive.feed[listedAt] = { entries: [], end: "t1" };
     drive.permissions = {
-      plan: ownerOnly,
+      plan: ownerOnly(),
       shared,
-      video: ownerOnly,
-      empty: ownerOnly,
-      untyped: ownerOnly,
+      video: ownerOnly(),
+      empty: ownerOnly(),
+      untyped: ownerOnly(),
     };
     drive.contents = { plan: "PK-plan", shared: "shared", untyped: "bytes" };
 
@@ -444,22 +447,22 @@ describe("a person's own OneDrive as the Brain's items", () => {
       native: byId(nativeKept, "readers"),
     }).toStrictEqual({
       declared: {
-        plan: owner,
-        shared: owner,
-        video: owner,
-        empty: owner,
-        untyped: owner,
+        plan: owner(),
+        shared: owner(),
+        video: owner(),
+        empty: owner(),
+        untyped: owner(),
       },
       native: {
-        plan: owner,
+        plan: owner(),
         shared: [
-          ...owner,
+          ...owner(),
           { kind: "account", id: colleague },
           { kind: "link" },
         ],
-        video: owner,
-        empty: owner,
-        untyped: owner,
+        video: owner(),
+        empty: owner(),
+        untyped: owner(),
       },
     });
 
@@ -486,7 +489,7 @@ describe("a person's own OneDrive as the Brain's items", () => {
       end: "t2",
     };
     drive.feed.t2 = { entries: [], end: "t2" };
-    drive.permissions = { plan: ownerOnly };
+    drive.permissions = { plan: ownerOnly() };
     const nativeChanges = await nativeRead(connectionId, native.cursor);
     const changes = await readOn(connectionId, kept);
     expect({
@@ -516,7 +519,7 @@ describe("a person's own OneDrive as the Brain's items", () => {
     const { id: connectionId } = await connected(providers);
     drive.feed[start] = { entries: [file("plan")], end: "unused" };
     drive.feed[listedAt] = { entries: [], end: "t1" };
-    drive.permissions = { plan: ownerOnly };
+    drive.permissions = { plan: ownerOnly() };
     drive.contents = { plan: "plan" };
     await nativeRead(connectionId, null);
     const native = new Set(sentToGraph().filter(isFeed).map(preferenceOf));
@@ -684,6 +687,36 @@ describe("a person's own OneDrive as the Brain's items", () => {
     });
   });
 
+  it("reads nothing of a drive whose owner isn't the signed-in person: another ID, none, a group or an empty ID", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.permissions = { plan: ownerOnly() };
+    const owners: Record<string, unknown> = {
+      other: { user: { id: colleague } },
+      none: undefined,
+      group: { group: { id: sales } },
+      empty: { user: { id: "" } },
+    };
+    const refusals: Record<string, string> = {};
+    for (const [name, said] of Object.entries(owners)) {
+      drive.answer = (url) =>
+        url.pathname === drivePath
+          ? Response.json({ id: driveId, driveType: "business", owner: said })
+          : undefined;
+      // oxlint-disable-next-line no-await-in-loop -- one drive's owner after another
+      refusals[name] = await refusalOf(connectionId, "listing", null);
+    }
+    expect({ refusals, feeds: sentToGraph().filter(isFeed) }).toStrictEqual({
+      refusals: {
+        other: "failed",
+        none: "failed",
+        group: "failed",
+        empty: "failed",
+      },
+      feeds: [],
+    });
+  });
+
   it("reads the drive and its content on a connection that holds only the right to read the person's own files", async () => {
     const { id: connectionId } = await connected(providers, ["read-own"]);
     drive.feed[start] = { entries: [file("plan")], end: "unused" };
@@ -808,7 +841,7 @@ describe("a person's own OneDrive's content", () => {
       if (route === "/me/drive") {
         return await Promise.resolve({
           id: driveId,
-          owner: { user: { id: ownerId } },
+          owner: { user: { id: ownerId() } },
         });
       }
       vi.setSystemTime(deadline);
@@ -920,6 +953,74 @@ describe("the tool that reads a file of the person's own OneDrive", () => {
         { error: { code: "egress_failed" } },
       ],
       followed: [],
+    });
+  });
+
+  it("follows no second redirect, from SharePoint on", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    drive.answer = (url) =>
+      url.hostname === storageHost && url.pathname === "/download/plan"
+        ? Response.redirect(`https://${storageHost}/download/again`, 302)
+        : undefined;
+    const refused = await toolError(
+      callTool(connection, tool, { item: "plan" })
+    );
+    expect({
+      refused,
+      storage: internet.sent
+        .filter(({ host }) => host === storageHost)
+        .map(({ path }) => path),
+    }).toMatchObject({
+      refused: { error: { code: "egress_failed" } },
+      storage: ["/download/plan"],
+    });
+  });
+
+  it("takes no item ID that steps out of its path segment, sending nothing", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    const refusals = await Promise.all(
+      ["../plan", "..", "plan%2fcontent", "root:/plan:", "plan/content"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    // Refused as the tool's input, before its code runs.
+    expect({ refusals, sent: internet.sent }).toStrictEqual({
+      refusals: Array.from(
+        { length: 5 },
+        () => "Invalid input: value.invalid_segment at item"
+      ),
+      sent: [],
+    });
+  });
+
+  it("refuses a folder, and a file past 4 MiB, downloading neither", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = {
+      entries: [
+        file("plans", { file: undefined, folder: { childCount: 1 } }),
+        file("video", { size: 4 * 1024 * 1024 + 1 }),
+      ],
+      end: "unused",
+    };
+    drive.contents = { plans: "x", video: "x" };
+    const refusals = await Promise.all(
+      ["plans", "video"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    expect({
+      refusals,
+      downloads: sentToGraph().filter(({ path }) => path.endsWith("/content")),
+    }).toMatchObject({
+      refusals: [
+        { error: { code: "not_a_file" } },
+        { error: { code: "too_large" } },
+      ],
+      downloads: [],
     });
   });
 });

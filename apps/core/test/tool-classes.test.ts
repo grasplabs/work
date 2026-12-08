@@ -405,6 +405,7 @@ describe("the native tools on by default", () => {
         "google gmail.users.messages.modify",
         "google upload.drive.files.create",
         "microsoft me.calendarView.list",
+        "microsoft me.drive.items.content.download",
         "microsoft me.drive.root.content.upload",
         "microsoft me.onenote.pages.get",
         "microsoft me.onenote.sections.list",
