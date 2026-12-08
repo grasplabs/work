@@ -642,11 +642,19 @@ const stoppedLines: ReadonlySet<PressLine> = new Set([
   "stoppedApp",
 ]);
 
+/** The feet that say nothing on the card ran: each write's own line would say it again. */
+const noneRan: ReadonlySet<PressOutcome> = new Set([
+  "cancelled",
+  "expired",
+  "changedSince",
+]);
+
 /**
  * The line at the foot of a card of `writes` whose press ended as
  * `outcome`: one that stopped at a change says nothing after it was
  * changed only when a change came after it; one of unknown outcome says
- * where to check it, by the name its card knows that by.
+ * where to check it, by the name its card knows that by, when one alone
+ * is unknown.
  */
 const outcomeLine = (
   outcome: PressOutcome,
@@ -654,10 +662,11 @@ const outcomeLine = (
   writes: readonly HeldWriteView[]
 ): string => {
   if (outcome === "unknownOutcome") {
-    const where = writes.find(({ state }) => state === "unknown")?.where;
-    return where === undefined
+    const unknown = writes.filter(({ state }) => state === "unknown");
+    const [only] = unknown;
+    return unknown.length !== 1 || only?.where === undefined
       ? say(outcome, locale)
-      : say("unknownOutcomeIn", locale, { where });
+      : say("unknownOutcomeIn", locale, { where: only.where });
   }
   if (typeof outcome === "string") {
     // The change it stopped at: the first not made.
@@ -819,7 +828,9 @@ export const heldWritesCard = ({
           )}
           {/* One change's line would say again what the foot says. */}
           {write.state === "held" ||
-          (write.state === "notRun" && outcome !== undefined) ||
+          (write.state === "notRun" &&
+            outcome !== undefined &&
+            noneRan.has(outcome)) ||
           (writes.length === 1 && outcome !== undefined) ? null : (
             <CardText style="muted">
               {say(stateLines[write.state], locale)}

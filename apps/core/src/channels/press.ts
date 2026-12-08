@@ -588,11 +588,12 @@ const endedOf = async (
 /**
  * Why a press on writes that no longer all wait as its card showed them
  * (`stillAsShown`) in conversation `here` of `userId` runs nothing, as each
- * write's own record says (`endedOf`): `expired` once one ended with its
- * day; else `changedSince`, as for one decided, changed or gone. With the
- * card as it ended, once every write on it did: each as it ended, its foot
- * said only when true of every write, else each saying how it ended
- * itself; one of unknown outcome always says where to check.
+ * write's own record says (`endedOf`): `expired` once every one ended
+ * with its day; else `changedSince`, as for one decided, changed or gone,
+ * or that ran or may have. With the card as it ended, once every write on
+ * it did: each as it ended, its foot said only when true of every write,
+ * else each saying how it ended itself; one of unknown outcome always
+ * says to check it, and where when it is the only one.
  */
 const goneAs = async (
   env: Env,
@@ -607,7 +608,8 @@ const goneAs = async (
   const ends = await Promise.all(
     press.writes.map(async (write) => await endedOf(env, card, write))
   );
-  const why = ends.some((each) => each?.end.line === "expired")
+  // Expired only when every write on it did: else one ran, or may have.
+  const why = ends.every((each) => each?.end.line === "expired")
     ? "expired"
     : "changedSince";
   const writes = ends.flatMap((each) =>
@@ -756,6 +758,11 @@ const theirsToRun = async (
       const gone = await goneAs(env, { userId, here, platform, locale }, press);
       ({ why } = gone);
       await askChatAfter(env, here, userId);
+      // Pressed meanwhile by a press that ran it: its edits stand.
+      if ((await state.get(pressedKey(platform, event))) !== null) {
+        await sayThere(event, "alreadyAnswered", locale);
+        return undefined;
+      }
       if (gone.ended !== undefined) {
         // Every write on it ended: the card shows how, nothing left to press.
         await editCard(event, gone.ended);

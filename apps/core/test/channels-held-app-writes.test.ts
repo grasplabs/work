@@ -934,6 +934,94 @@ describe("a write to an App in a new Teams direct message", () => {
 
 describe("a held write to an App in Teams", () => {
   it(
+    "ends a card of two writes, one confirmed on a later card and one that waited past its day, once pressed: the foot says where to check the one, the other says it wasn't done, and the answer says it changed",
+    slow,
+    async () => {
+      const [a, b] = [`a-${unique()}`, `b-${unique()}`];
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a, b]),
+        later: [holdsNothing],
+      });
+      const [, second] = await held.waiting();
+      await runInDurableObject(held.ownChat, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE held_app_calls SET held_at = held_at - ? WHERE id = ?",
+          heldStartMs + 1,
+          second ?? ""
+        );
+      });
+      // The first alone on a later turn's card, confirmed there.
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the first write on a later card");
+      }
+      await post(pressOn({ ...held, ...again }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const times = (line: string) =>
+        card.split(JSON.stringify(line)).length - 1;
+
+      expect({
+        titles: await held.titles(),
+        said: await lastLineAfterCard(held),
+        edits: edits.length,
+        foot: [
+          card.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
+          card.includes(say("expired", "en")),
+        ],
+        steps: [
+          times(say("stepUnknown", "en")),
+          times(say("stepNotRun", "en")),
+        ],
+        live: card.includes(confirmAction),
+      }).toStrictEqual({
+        titles: [a],
+        said: say("changedSince", "en"),
+        edits: 1,
+        foot: [true, false],
+        steps: [1, 1],
+        live: false,
+      });
+    }
+  );
+
+  it(
+    "ends a card of two writes both confirmed on a later card once pressed: the foot says to check whether they were made, naming no one place",
+    slow,
+    async () => {
+      const [a, b] = [`a-${unique()}`, `b-${unique()}`];
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a, b]),
+        later: [holdsNothing],
+      });
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the writes on a later card");
+      }
+      await post(pressOn({ ...held, ...again }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+
+      expect({
+        titles: await held.titles(),
+        edits: edits.length,
+        foot: [
+          card.includes(say("unknownOutcome", "en")),
+          card.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
+        ],
+        live: card.includes(confirmAction),
+      }).toStrictEqual({
+        titles: [a, b],
+        edits: 1,
+        foot: [true, false],
+        live: false,
+      });
+    }
+  );
+
+  it(
     "ends a card of two writes that ended two ways once pressed: each says it wasn't done, and its foot says neither expired nor cancelled",
     slow,
     async () => {
@@ -976,7 +1064,8 @@ describe("a held write to an App in Teams", () => {
       }).toStrictEqual({
         titles: [],
         waiting: [],
-        said: say("expired", "en"),
+        // One expired, the other was cancelled: not every one expired.
+        said: say("changedSince", "en"),
         edits: 1,
         notDone: 2,
         foot: [false, false],

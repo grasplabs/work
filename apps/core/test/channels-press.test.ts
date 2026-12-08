@@ -572,6 +572,51 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("a second press checked only once the first ran the card leaves the card as the first ended it, and says the card was answered", async () => {
+    const turn = await heldTurn(idp);
+    const checking = Promise.withResolvers<null>();
+    const go = Promise.withResolvers<null>();
+    // The second press reads what waits only once the first has run.
+    const coreEnv = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, key): unknown => {
+          const value: unknown = Reflect.get(target, key);
+          return key === "pendingAction" && typeof value === "function"
+            ? async (...args: unknown[]): Promise<unknown> => {
+                checking.resolve(null);
+                await go.promise;
+                return await Reflect.apply(value, target, args);
+              }
+            : value;
+        },
+      }),
+    };
+    const second = post(pressOn(turn.person.teams, turn), { coreEnv });
+    await checking.promise;
+    await post(pressOn(turn.person.teams, turn));
+    go.resolve(null);
+    await second;
+    const edits = await editsOf(turn);
+    const card = edits.at(-1) ?? "";
+
+    expect({
+      mail: await mailOf(turn.mail),
+      lines: await linesAfterCard(turn),
+      // Working on it, then done: as the first press edited it, alone.
+      edits: edits.length,
+      card: [
+        card.includes(inJson(say("allDone", "en"))),
+        card.includes("ben@acme.test"),
+      ],
+    }).toStrictEqual({
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      lines: [say("alreadyAnswered", "en")],
+      edits: 2,
+      card: [true, true],
+    });
+  });
+
   it("a press once its turn went on past the decision, the agent having read it, runs nothing more and says the card was answered", async () => {
     const turn = await heldTurn(idp);
     const press = pressOn(turn.person.teams, turn);
