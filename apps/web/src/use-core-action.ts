@@ -11,7 +11,8 @@ import { useCore } from "./use-core.ts";
  * sends that reason somewhere else instead. A change whose connection
  * dropped under it says it may have gone through (`changeFailureText`),
  * unless it is safe twice (`repeat`), when it is made once more on the
- * next connection.
+ * next connection. `clear` forgets the reason, for a question asked
+ * again.
  */
 export const useCoreAction = () => {
   const core = useCore();
@@ -33,5 +34,9 @@ export const useCoreAction = () => {
     setBusy(false);
     return result;
   };
-  return { busy, failure, run };
+  /** Forgets why the last run didn't go through: a new attempt is about to be offered. */
+  const clear = (): void => {
+    setFailure(undefined);
+  };
+  return { busy, failure, run, clear };
 };
