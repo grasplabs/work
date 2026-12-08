@@ -91,7 +91,8 @@ const pageEvent = (
     id: `${unique()}.${part.part ?? 1}`,
     connection: of.connectionId,
     owner: part.owner,
-    resource: of.place ?? "",
+    // A whole connection's source names no resource, as connect writes it.
+    ...(of.place === undefined ? {} : { resource: of.place }),
     action: "me.calendarView.list",
     type,
     payload: {
@@ -257,7 +258,7 @@ const firstKeyOf = async (
   connectionId: string,
   itemId: string
 ): Promise<string> =>
-  `${connectionId}/0/${await sha256Hex(JSON.stringify([feed, itemId]))}`;
+  `${connectionId}/1/${await sha256Hex(JSON.stringify([feed, itemId]))}`;
 
 /** Whether `personId` finds `marker` as an App's or a workflow's recall reads: at the company's reach. */
 const findsAsCode = async (
