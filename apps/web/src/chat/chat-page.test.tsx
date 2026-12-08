@@ -1228,7 +1228,7 @@ describe("a chat's own page", () => {
     );
     await settled();
     await typed("Read the book");
-    // A stop not the person's left a question with the chat.
+    // A stop left a question with the chat.
     await act(async () => {
       update?.(cutWith(true));
       await Promise.resolve();

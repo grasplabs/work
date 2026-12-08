@@ -755,7 +755,7 @@ export class ChannelConversation extends ConversationObject {
         );
         const waits = this.conversation.write.get();
         if (waits !== undefined && writes.includes(waits.id)) {
-          // Not its person's Stop: what it drops is said gone (`dropped`).
+          // What its stop drops is said gone after its words (`dropped`).
           // oxlint-disable-next-line no-await-in-loop -- once, then no card follows
           await this.conversation.abort(waits.turnId);
           return;

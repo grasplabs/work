@@ -3322,20 +3322,29 @@ describe("a held change whose turn ended", setUpTime, () => {
         const running = hosted
           .harness()
           .run(await hosted.request("Send Ben the mail."));
-        await reached.promise;
-        const kept = waitsOn(hosted);
-        const { person: decider } = await deciderOf(chat.personId);
-        const action = await env.CONNECT.pendingAction({
-          person: decider,
-          id: kept ?? "",
-        });
-        // The object's alarm, as its heartbeat checks the turn: its check,
-        // the last of what it hands its host (`ChatHarness.resume`), has
-        // stopped the turn as overdue before the commit goes on.
-        hosted.harness().resume();
-        await handed.at(-1);
-        opened = true;
-        open.resolve(null);
+        let action: Awaited<ReturnType<typeof env.CONNECT.pendingAction>>;
+        let kept: string | null;
+        try {
+          await reached.promise;
+          kept = waitsOn(hosted);
+          const { person: decider } = await deciderOf(chat.personId);
+          action = await env.CONNECT.pendingAction({
+            person: decider,
+            id: kept ?? "",
+          });
+          // A millisecond on from its last progress, past its 1 ms limit:
+          // the clock a test's objects read moves only across a wait.
+          await scheduler.wait(1);
+          // The object's alarm, as its heartbeat checks the turn: its
+          // check, the last of what it hands its host
+          // (`ChatHarness.resume`), has stopped the turn as overdue before
+          // the commit goes on.
+          hosted.harness().resume();
+          await handed.at(-1);
+        } finally {
+          opened = true;
+          open.resolve(null);
+        }
         const end = await running;
         await hosted.settled();
         return {

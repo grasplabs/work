@@ -2886,8 +2886,9 @@ export class ChatHarness {
    */
   async setUpStored(lost = false): Promise<void> {
     const turn = await this.#harness.snapshot(TurnDoc, context);
-    await this.#heardBefore(turn);
     const request = turn === undefined ? undefined : requestOf(turn);
+    const stopped = await this.#holdStored(turn, request, lost);
+    await this.#heardBefore(turn);
     if (lost && turn?.ended === false && request !== undefined) {
       this.#stopped = "lost";
       // Its run stopped, and what was queued into it handed back: nothing
@@ -2914,7 +2915,6 @@ export class ChatHarness {
     // Its person stopped it, and a restart came before the stop reached
     // pi: it stops now, before pi resumes anything of it, nothing of it set
     // up, and settles as a stop ends it (`#take`): cancelled.
-    const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (stopped?.turnId === request.turnId) {
       this.#close(request.turnId);
       // Its person's Stop was cut off with the restart, before it could
@@ -2945,6 +2945,28 @@ export class ChatHarness {
       this.#stopped = stopOf(error);
       await this.#endQueue();
     }
+  }
+
+  /**
+   * The turn a restart left unsettled (`turn`, its `request`) holds the
+   * chat from here if it goes on, neither given up (`lost`) nor stopped by
+   * its person: before a write it waited on is heard (`#heardBefore`), so
+   * its list shows it working, not idle first. Its person's stop, if any
+   * (`StoppedDoc`).
+   */
+  async #holdStored(
+    turn: TurnRecord | undefined,
+    request: TurnRequest | undefined,
+    lost: boolean
+  ): Promise<Readonly<{ turnId: string }> | undefined> {
+    if (request === undefined) {
+      return undefined;
+    }
+    const stopped = await this.#harness.snapshot(StoppedDoc, context);
+    if (!lost && turn?.ended === false && stopped?.turnId !== request.turnId) {
+      this.#active = request.turnId;
+    }
+    return stopped;
   }
 
   /** The chat's turn not yet settled, if there is one: what a stop ends. */
@@ -3690,7 +3712,10 @@ export class ChatHarness {
     }
     this.#close(turnId);
     await Promise.allSettled(this.#joining);
-    await this.#endQueue();
+    // Then only if it is still the chat's turn, as `#stop`.
+    if (this.#active === turnId) {
+      await this.#endQueue();
+    }
   }
 
   async close(): Promise<void> {

@@ -371,8 +371,12 @@ export const useAsk = (
         )
       );
     } catch {
-      takenFor.current = undefined;
-      failedOn.current = on;
+      // Only while it is still this chat's take: the chat open now keeps
+      // its own.
+      if (takenFor.current === id) {
+        takenFor.current = undefined;
+        failedOn.current = on;
+      }
     }
   };
   useEffect(() => {

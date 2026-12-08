@@ -290,8 +290,8 @@ const lines = {
     es: "Hay un cambio esperando a que lo confirmes en la tarjeta de arriba. Decide primero y luego vuelve a enviar tu mensaje.",
   },
   /**
-   * What its person sent while a turn worked, which that turn's stop (not
-   * theirs) dropped unanswered: why, and that sending it again is answered.
+   * What its person sent while a turn worked, which that turn's stop
+   * dropped unanswered: why, and that sending it again is answered.
    */
   droppedUnanswered: {
     en: "What you sent while I worked wasn't answered, because my work stopped. Send it again and I'll answer it.",

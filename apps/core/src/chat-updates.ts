@@ -23,7 +23,7 @@ export interface ChatState {
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
   stopped: ChatStop | null;
-  /** Whether a stop not its person's dropped questions the chat keeps for its box to take (`ChatSession.takeHandedBack`). */
+  /** Whether a stop dropped questions the chat keeps for its box to take (`ChatSession.takeHandedBack`). */
   handedBack: boolean;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
