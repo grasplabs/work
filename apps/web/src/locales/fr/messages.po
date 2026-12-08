@@ -816,7 +816,7 @@ msgstr "{kinds}, jusqu’à {maxSize}"
 
 #: src/onboarding/sources-step.tsx
 msgid "{kinds}. Pick where your company keeps them. I only read what you share."
-msgstr "{kinds}. Choisis où ton entreprise les range. Je ne lis que ce que tu partages."
+msgstr "{kinds}. Choisissez où votre entreprise les range. Je ne lis que ce que vous partagez."
 
 #: src/connections/connect-dialog.tsx
 msgid "{label} (optional)"
@@ -1915,7 +1915,7 @@ msgstr "Un fichier CSV ou Excel, une ligne par personne"
 
 #: src/onboarding/company-step.tsx
 msgid "A CSV or Excel file, one row per person. No list? Skip this."
-msgstr "Un fichier CSV ou Excel, une ligne par personne. Pas de liste ? Passe cette étape."
+msgstr "Un fichier CSV ou Excel, une ligne par personne. Pas de liste ? Passez cette étape."
 
 #: src/apps/field-kinds.tsx
 msgid "A day and time"
@@ -2528,7 +2528,7 @@ msgstr "Ajouter qui répond"
 
 #: src/onboarding/leads-step.tsx
 msgid "Add who should be interviewed, by email or with a staff list. Mark each team’s lead: leads are interviewed first."
-msgstr "Ajoute qui interviewer, par e-mail ou avec une liste du personnel. Indique le responsable de chaque équipe : les responsables sont interviewés en premier."
+msgstr "Ajoutez qui interviewer, par e-mail ou avec une liste du personnel. Indiquez le responsable de chaque équipe : les responsables sont interviewés en premier."
 
 #: src/error-words.ts
 msgid "Add your teams and people first."
@@ -4789,7 +4789,7 @@ msgstr "Choisissez une personne de votre entreprise qui peut ouvrir cette applic
 
 #: src/onboarding/setup-steps.tsx
 msgid "Choose the AI Grasp runs on"
-msgstr "Choisis l’IA sur laquelle tourne Grasp"
+msgstr "Choisissez l’IA sur laquelle tourne Grasp"
 
 #: src/error-words.ts
 msgid "Choose today or a later start date."
@@ -4805,7 +4805,7 @@ msgstr "Choisissez ce que Grasp peut faire dans {app}, puis connectez-vous-y."
 
 #: src/onboarding/leads-step.tsx
 msgid "Choose who to interview"
-msgstr "Choisis qui interviewer"
+msgstr "Choisissez qui interviewer"
 
 #: src/workflows/start-run.tsx
 #: src/workflows/workflow-triggers.tsx
@@ -5186,7 +5186,7 @@ msgstr "Connectez les apps avec lesquelles vous travaillez"
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
-msgstr "Connecte ton compte professionnel, ou importe une liste du personnel."
+msgstr "Connectez votre compte professionnel, ou importez une liste du personnel."
 
 #: src/onboarding/sources-step.tsx
 msgctxt "setup"
@@ -7912,7 +7912,7 @@ msgstr "Ajuster à l'écran"
 
 #: src/settings/stephen-card.tsx
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Ask the {role} for the answer, so he knows it from now on."
-msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne savait pas. Demande la réponse à {role}, pour qu’il la sache désormais."
+msgstr "Cinq personnes ou plus ont demandé « {wording} » à Stephen et il ne savait pas. Demandez la réponse à {role}, pour qu’il la sache désormais."
 
 #: src/settings/stephen-card.tsx
 msgid "Five or more people asked Stephen “{wording}” and he didn't know. Who in the company can answer it, so he knows it from now on?"
@@ -9403,7 +9403,7 @@ msgstr "Importer ou exporter"
 
 #: src/onboarding/company-step.tsx
 msgid "Import your staff"
-msgstr "Importe ton personnel"
+msgstr "Importez votre personnel"
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
@@ -13875,7 +13875,7 @@ msgstr "Collez ici une clé du fournisseur de votre entreprise. Vous le payez di
 
 #: src/onboarding/setup-steps.tsx
 msgid "Paste an API key from your provider. You pay them directly."
-msgstr "Colle une clé API de ton fournisseur. Tu le paies directement."
+msgstr "Collez une clé API de votre fournisseur. Vous le payez directement."
 
 #: src/onboarding/people-add.tsx
 msgid "Paste one or more email addresses first."
@@ -14101,11 +14101,11 @@ msgstr "Relève les points principaux, les décisions et les échéances."
 
 #: src/onboarding/team-step.tsx
 msgid "Pick the day the interview links go out. Send your team this message first."
-msgstr "Choisis le jour d’envoi des liens d’entretien. Envoie d’abord ce message à ton équipe."
+msgstr "Choisissez le jour d’envoi des liens d’entretien. Envoyez d’abord ce message à votre équipe."
 
 #: src/onboarding/sources-step.tsx
 msgid "Pick the drives, wikis and chats your company uses. I only read what you share."
-msgstr "Choisis les espaces de stockage, wikis et messageries de ton entreprise. Je ne lis que ce que tu partages."
+msgstr "Choisissez les espaces de stockage, wikis et messageries de votre entreprise. Je ne lis que ce que vous partagez."
 
 #: src/agents/agent-templates.ts
 msgid "Pick the three things that matter most, and say why."
@@ -14122,7 +14122,7 @@ msgstr "Choisissez ce qu’il peut faire. Vous pourrez le modifier plus tard."
 #: src/interview/start.tsx
 #: src/onboarding/setup-steps.tsx
 msgid "Pick your language"
-msgstr "Choisis ta langue"
+msgstr "Choisissez votre langue"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Picked in the chat"
@@ -15945,7 +15945,7 @@ msgstr "Planning de {workflow}"
 
 #: src/onboarding/team-step.tsx
 msgid "Schedule the interviews"
-msgstr "Planifie les entretiens"
+msgstr "Planifiez les entretiens"
 
 #: src/workflows/trigger-description.ts
 msgid "Schedule trigger"
@@ -16278,7 +16278,7 @@ msgstr "Envoyer leurs liens maintenant"
 
 #: src/onboarding/team-step.tsx
 msgid "Send your team this message first. Grasp’s staff pick the interview day with you."
-msgstr "Envoie d’abord ce message à ton équipe. L’équipe de Grasp choisit avec toi le jour des entretiens."
+msgstr "Envoyez d’abord ce message à votre équipe. L’équipe de Grasp choisit avec vous le jour des entretiens."
 
 #: src/settings/interview-teams.tsx
 #: src/settings/invitations.tsx
@@ -20778,7 +20778,7 @@ msgstr "Réessayer"
 
 #: src/frame/setting-up.tsx
 msgid "Try again to set up {name}."
-msgstr "Réessaie de préparer {name}."
+msgstr "Réessayez de préparer {name}."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -20989,7 +20989,7 @@ msgstr "Événement illisible"
 
 #: src/onboarding/leads-step.tsx
 msgid "Untick who shouldn’t be interviewed. Mark each team’s lead: leads are interviewed first."
-msgstr "Décoche qui ne doit pas être interviewé. Indique le responsable de chaque équipe : les responsables sont interviewés en premier."
+msgstr "Décochez qui ne doit pas être interviewé. Indiquez le responsable de chaque équipe : les responsables sont interviewés en premier."
 
 #: src/settings/directory-reads.tsx
 msgid "Until a read succeeds, nobody joins, moves or is suspended through the directory."
@@ -21035,7 +21035,7 @@ msgstr "Importer un fichier"
 
 #: src/onboarding/documents-step.tsx
 msgid "Upload documents about how you work"
-msgstr "Importe des documents sur votre façon de travailler"
+msgstr "Importez des documents sur votre façon de travailler"
 
 #: src/brain/sources-page.tsx
 msgid "Upload new version"
@@ -21043,7 +21043,7 @@ msgstr "Importer une nouvelle version"
 
 #: src/onboarding/company-step.tsx
 msgid "Upload your staff list"
-msgstr "Importe ta liste du personnel"
+msgstr "Importez votre liste du personnel"
 
 #: src/activity/audit-words.ts
 msgid "Uploaded a file into the Brain"
@@ -21104,7 +21104,7 @@ msgstr "Utiliser notre système"
 
 #: src/onboarding/setup-steps.tsx
 msgid "Use our built-in system, or your own API key."
-msgstr "Utilise notre système intégré, ou ta propre clé API."
+msgstr "Utilisez notre système intégré, ou votre propre clé API."
 
 #: src/workflows/resource-params.tsx
 msgid "Use the default"
@@ -22004,7 +22004,7 @@ msgstr "Que doit faire Grasp là-bas ?"
 
 #: src/agents/new-agent.tsx
 msgid "What should the agent do? Pick a starting point or say it in your own words."
-msgstr "Que doit faire l'agent ? Choisis un point de départ ou dis-le avec tes mots."
+msgstr "Que doit faire l'agent ? Choisissez un point de départ ou dites-le avec vos mots."
 
 #: src/apps/app-start.tsx
 msgid "What should this App do?"
@@ -22353,7 +22353,7 @@ msgstr "Lieu"
 
 #: src/onboarding/sources-step.tsx
 msgid "Where does your company’s knowledge live?"
-msgstr "Où se trouve le savoir de ton entreprise ?"
+msgstr "Où se trouve le savoir de votre entreprise ?"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "the card that follows one item across workflows"
@@ -23078,7 +23078,7 @@ msgstr "Vous ne pouvez pas ouvrir ceci"
 
 #: src/agents/new-agent.tsx
 msgid "You choose people and teams on its page"
-msgstr "Tu choisis les personnes et équipes sur sa page"
+msgstr "Vous choisissez les personnes et équipes sur sa page"
 
 #: src/error-words.ts
 msgid "You deleted a skill with this name before, so the name can't be used again. Choose another name."
@@ -23282,7 +23282,7 @@ msgstr "Vos réponses ne sont partagées que de façon anonyme, au niveau de l�
 
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is connected."
-msgstr "Ta clé API est connectée."
+msgstr "Votre clé API est connectée."
 
 #: src/onboarding/setup-steps.tsx
 msgid "Your API key is working. The AI is ready."

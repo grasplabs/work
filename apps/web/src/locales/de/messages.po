@@ -21035,7 +21035,7 @@ msgstr "Datei hochladen"
 
 #: src/onboarding/documents-step.tsx
 msgid "Upload documents about how you work"
-msgstr "Laden Sie Dokumente hoch, wie Sie arbeiten"
+msgstr "Laden Sie Dokumente dazu hoch, wie Sie arbeiten"
 
 #: src/brain/sources-page.tsx
 msgid "Upload new version"
