@@ -75,8 +75,8 @@ const toDiagnostic = ({
 /**
  * Why the App's approved packages kept a build from running, in their
  * own words, with the package builder's reasons (a graph too large to
- * build, a security check that couldn't be completed, an approval
- * revoked); undefined for any other error.
+ * build, the builder unavailable now, an approval revoked); undefined
+ * for any other error.
  */
 const packagesRefusal = (error: unknown): string | undefined => {
   if (
@@ -88,14 +88,9 @@ const packagesRefusal = (error: unknown): string | undefined => {
   const details = z
     .object({
       refusals: z.array(z.string()).optional(),
-      fact: z.string().optional(),
     })
     .safeParse(error instanceof Error ? Reflect.get(error, "details") : null);
-  return [
-    messageOf(error),
-    ...(details.data?.refusals ?? []),
-    ...(details.data?.fact === undefined ? [] : [details.data.fact]),
-  ].join(" ");
+  return [messageOf(error), ...(details.data?.refusals ?? [])].join(" ");
 };
 
 /**
@@ -147,15 +142,6 @@ export const savedBuild = async (
   } catch (error) {
     const refused = packagesRefusal(error);
     if (refused !== undefined) {
-      // Other bytes than the approval names: the registry's or connect's
-      // doing, never the App's, so staff's to see.
-      if (packageErrors.codeOf(error) === "package.integrity_mismatch") {
-        log.error("app.save_build_integrity_mismatch", {
-          appId: app,
-          version,
-          kind,
-        });
-      }
       return { status: "error", diagnostics: [], error: refused };
     }
     log.warn("app.save_build_failed", {

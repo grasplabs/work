@@ -13,16 +13,15 @@
  * Its HTTP server (`createBuilderHttpServer`) passes each answer on as it
  * streams, and starts only when this file is the program.
  */
-import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 import { builderServer } from "./server.ts";
 import { builderLimits } from "./settings.ts";
+import { readyWorkDir } from "./work-dir.ts";
 
 /** A handler's answer to `incoming`, passed on as it streams: never held whole here. */
 const answer = async (
@@ -100,25 +99,9 @@ const required = (name: string): string => {
 };
 
 if (import.meta.main) {
-  const workDir = path.resolve(required("WORK_DIR"));
-  for (let dir = path.dirname(workDir); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, "node_modules"))) {
-      throw new Error(
-        `${dir} has a node_modules folder, which builds in ${workDir} would reach`
-      );
-    }
-    if (dir === path.dirname(dir)) {
-      break;
-    }
-  }
-  for (const name of readdirSync(workDir)) {
-    if (name.startsWith("build-")) {
-      rmSync(path.join(workDir, name), { recursive: true, force: true });
-    }
-  }
   createBuilderHttpServer(
     builderServer({
-      workDir,
+      workDir: readyWorkDir(required("WORK_DIR")),
       packagesUrl: required("PACKAGES_URL"),
       limits: builderLimits,
     }),

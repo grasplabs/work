@@ -1,13 +1,12 @@
 /**
- * The package builder as a release has it (build.ts builds it into each),
- * and, run on its own, only the builder:
+ * The connector builder as a release has it (build.ts builds it into
+ * each), and, run on its own, only the builder:
  *
- *   node build-package-builder.ts <dir>
+ *   node build-connector-builder.ts <dir>
  *
  * writes its module and esbuild's WebAssembly into `<dir>` under the names
- * a release gives them. The on-prem sandbox's builder tests
- * (scripts/workerd-sandbox-builds*.test.ts) run the builder alone, and a
- * whole release takes half a minute of CPU to build.
+ * a release gives them, as a whole release takes half a minute of CPU to
+ * build.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -42,18 +41,18 @@ export const chunksOf = (
     .flatMap((output) => ("output" in output ? output.output : []))
     .filter((file) => file.type === "chunk");
 
-/** Where the package builder's code imports the SDK's connector modules. */
+/** Where the connector builder's code imports the SDK's connector modules. */
 const connectorSdkImport = "#connector-sdk";
 const connectorSdkId = "\0connector-sdk-module";
 
 /**
- * The package builder's module (src/packages/worker.ts), which core runs
+ * The connector builder's module (src/connector-builder.ts), which core runs
  * in an isolate of its own for each use. It runs without Node.js
  * compatibility: nothing it bundles may import Node's built-ins. It
  * carries the SDK's connector entries as their modules, which it builds a
  * connector with (`buildConnectorSdk`).
  */
-export const buildPackageBuilder = async (): Promise<string> => {
+export const buildConnectorBuilder = async (): Promise<string> => {
   const sdkModules = await buildConnectorSdk();
   const config: InlineConfig = {
     configFile: false,
@@ -77,7 +76,7 @@ export const buildPackageBuilder = async (): Promise<string> => {
     ssr: { noExternal: true, target: "webworker" },
     define: production,
     build: {
-      ssr: "src/packages/worker.ts",
+      ssr: "src/connector-builder.ts",
       write: false,
       minify: true,
       target: "es2022",
@@ -90,7 +89,7 @@ export const buildPackageBuilder = async (): Promise<string> => {
   };
   const [chunk, ...rest] = chunksOf(await build(config));
   if (chunk === undefined || rest.length > 0) {
-    throw new Error("The package builder should build to one module");
+    throw new Error("The connector builder should build to one module");
   }
   return chunk.code;
 };
@@ -102,12 +101,12 @@ export const esbuildWasm = (): Buffer =>
 if (import.meta.main) {
   const [out] = process.argv.slice(2);
   if (out === undefined) {
-    throw new Error("Usage: node build-package-builder.ts <dir>");
+    throw new Error("Usage: node build-connector-builder.ts <dir>");
   }
   mkdirSync(out, { recursive: true });
   writeFileSync(
-    path.join(out, compilerAssets.packageBuilder),
-    await buildPackageBuilder()
+    path.join(out, compilerAssets.connectorBuilder),
+    await buildConnectorBuilder()
   );
   writeFileSync(path.join(out, compilerAssets.esbuildWasm), esbuildWasm());
 }

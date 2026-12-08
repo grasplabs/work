@@ -18,7 +18,6 @@ import {
   withTypeCheck,
 } from "@grasp-os/compiler";
 import type {
-  PackageTarget,
   AppCodeBuild,
   BuildMetrics,
   CompileTarget,
@@ -57,9 +56,10 @@ import { noteStages, timedStage } from "./build-stages.ts";
 import type { Swept } from "./cleanup.ts";
 import { appPackageModules, packageTypesOf } from "./packages/build.ts";
 import type { PackageBuildEnv, PackageTypesNow } from "./packages/build.ts";
+import type { PackageTarget } from "./packages/builder.ts";
 import type { FrameCode, SealedCode } from "./page-frame.ts";
 import { PlatformBoundError, platformRunner } from "./platform-sandbox.ts";
-import type { PlatformRunner } from "./platform-sandbox.ts";
+import type { PlatformEnv, PlatformRunner } from "./platform-sandbox.ts";
 import { sessionHost } from "./sandboxed.ts";
 
 /**
@@ -140,7 +140,7 @@ interface FailedBuild {
  * What building reads from core's env: the sandbox, the cache (in R2, in
  * the EU), and what bundles an App's approved packages (packages/build.ts).
  */
-export type BuildEnv = PackageBuildEnv;
+export type BuildEnv = PackageBuildEnv & PlatformEnv;
 
 /**
  * Which build profile a build is for (spec 19.2.1): `production`, what a

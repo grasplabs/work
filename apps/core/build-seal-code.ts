@@ -50,6 +50,7 @@ export const sealCode = [
   "src/draft-seals.ts",
   "src/pages.ts",
   "src/packages/build.ts",
+  "src/packages/builder.ts",
   "src/build-cache.ts",
   "src/sandboxed.ts",
   "src/apps.ts",

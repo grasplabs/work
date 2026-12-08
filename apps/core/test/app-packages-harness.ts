@@ -150,21 +150,6 @@ export const icons = async (): Promise<string> => {
   return name;
 };
 
-/** An entry re-exporting the first `count` of its package's modules, `m0.js` on. */
-export const barrel = (count: number): string =>
-  Array.from({ length: count }, (_, at) => `export * from "./m${at}.js";`).join(
-    "\n"
-  );
-
-/** A package's modules `m0.js` to `m<count - 1>.js`, each the code `code` gives. */
-export const numbered = (
-  count: number,
-  code: (at: number) => string
-): Record<string, string> =>
-  Object.fromEntries(
-    Array.from({ length: count }, (_, at) => [`m${at}.js`, code(at)])
-  );
-
 /**
  * Two packages on one package that keeps state, as ag-grid-react and
  * ag-grid-community keep their modules in ag-grid's `ModuleRegistry`:
@@ -441,30 +426,6 @@ export const whileSourcesDown = async <T>(
 /** What a build said of its imports, as one text. */
 export const saidOf = (built: { ok: boolean } & object): string =>
   "diagnostics" in built ? JSON.stringify(built.diagnostics) : "";
-
-/** An App whose page takes `entry` whole. */
-export const takenWhole = (entry: string): TestApp =>
-  withPage(
-    showing(`import * as all from ${JSON.stringify(entry)};
-
-const shown = Object.keys(all).length;`)
-  );
-
-/** An App whose page takes `taken` of `entry` by name. */
-export const taking = (entry: string, taken: string): TestApp =>
-  withPage(
-    showing(`import { ${taken} } from ${JSON.stringify(entry)};
-
-const shown = ${taken};`)
-  );
-
-/** What a build said, each as `line: message`. */
-export const saidAt = (built: { ok: boolean } & object): string[] =>
-  "diagnostics" in built && Array.isArray(built.diagnostics)
-    ? built.diagnostics.map(
-        ({ line, message }: Diagnostic) => `${line ?? 0}: ${message}`
-      )
-    : [];
 
 /** Mistakes the type check finds: a kit component's, the SDK's, the language's. */
 export const typeMistakes: Record<string, string> = {

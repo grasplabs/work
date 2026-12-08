@@ -997,10 +997,11 @@ process.stdout.write("stopped\\n");
 });
 
 describe("the on-prem config", () => {
-  it("binds core's SANDBOX_HOST to the sandbox supervisor's socket, so no untrusted code runs in core's process", () => {
+  it("binds core's SANDBOX_HOST to the sandbox supervisor's socket, so no untrusted code runs in core's process, and PACKAGE_BUILDER to the builder it serves beside it", () => {
     const config = smokeConfig({
       port: 8790,
       sandboxSocket: "/run/grasp-sandbox/supervisor.sock",
+      builderSocket: "/run/grasp-sandbox/builder.sock",
       routerSecret: "s",
       capabilitySigningKey: "c",
       tokenEncryptionKey: "t",
@@ -1010,11 +1011,15 @@ describe("the on-prem config", () => {
       connectStorage: "/tmp/connect-storage",
       files: "/tmp/files",
     });
-    const service = /name = "SANDBOX_HOST", service = "(?<name>[^"]+)"/u.exec(
-      config
-    )?.groups?.name;
+    const serviceOf = (binding: string): string | undefined =>
+      new RegExp(`name = "${binding}", service = "(?<name>[^"]+)"`, "u").exec(
+        config
+      )?.groups?.name;
     expect(config).toContain(
-      `(name = "${service}", external = (address = "unix:/run/grasp-sandbox/supervisor.sock", http = ()))`
+      `(name = "${serviceOf("SANDBOX_HOST")}", external = (address = "unix:/run/grasp-sandbox/supervisor.sock", http = ()))`
+    );
+    expect(config).toContain(
+      `(name = "${serviceOf("PACKAGE_BUILDER")}", external = (address = "unix:/run/grasp-sandbox/builder.sock", http = ()))`
     );
   });
 });

@@ -111,7 +111,7 @@ export const resolveDependencies = async (
   // A graph that can't be built never reaches a builder: the agent is told
   // which package to change. Nothing is checked when nothing is added.
   if (intent.dependencies.length > 0) {
-    await checkPackages(env, subject, lock, Object.keys(asked));
+    await checkPackages(env, lock, Object.keys(asked));
   }
   await admit?.();
   const proposed = await propose(

@@ -28,6 +28,11 @@ import {
   teamsBot,
 } from "./test/connect-providers.ts";
 import { linearService } from "./test/linear-service.ts";
+import {
+  npmService,
+  packageBuilderControl,
+  packageBuilderService,
+} from "./test/package-builder-service.ts";
 import { shippedModelPlugin } from "./test/shipped-model-plugin.ts";
 import { testInbox, testSignIn } from "./test/sign-in-config.ts";
 import { testAssets } from "./test/test-run.ts";
@@ -120,6 +125,7 @@ export const coreProject = (
   test: UserWorkspaceConfig["test"],
   {
     sandboxSocket,
+    builderSocket,
     bindings = {},
     services = {},
     model = int8Model,
@@ -130,13 +136,23 @@ export const coreProject = (
      * binds it, instead of running App code unbounded.
      */
     sandboxSocket?: () => string;
+    /**
+     * For the on-prem project: the package builder's socket, beside the
+     * supervisor's, which core's `PACKAGE_BUILDER` is bound to, as
+     * on-prem binds it, instead of the builder answered in Node
+     * (test/package-builder-service.ts).
+     */
+    builderSocket?: () => string;
     /** Bindings a project adds to the tests' env, such as a run's size. */
     bindings?: Record<string, unknown>;
     /**
      * Services a project binds, each answered in Node, such as the
      * evaluation's local model files (vite.brain-eval.config.ts).
      */
-    services?: Record<string, (request: Request) => Response>;
+    services?: Record<
+      string,
+      (request: Request) => Response | Promise<Response>
+    >;
     /**
      * The embedding model core runs as the one it ships
      * (test/shipped-model-plugin.ts): the embed package's int8 test model
@@ -359,6 +375,16 @@ export const coreProject = (
                     external: { address: `unix:${sandboxSocket()}`, http: {} },
                   },
                 }),
+            // The package builder (src/packages/builder.ts): the real one,
+            // answered in Node, with what a test sets of it
+            // (test/package-builder.ts); on-prem, the supervisor's own.
+            PACKAGE_BUILDER:
+              builderSocket === undefined
+                ? packageBuilderService
+                : {
+                    external: { address: `unix:${builderSocket()}`, http: {} },
+                  },
+            PACKAGE_BUILDER_CONTROL: packageBuilderControl,
           },
           // A stand-in frontend and the App compiler, written by the
           // global setup into this run's own directory.
@@ -437,8 +463,10 @@ export const coreProject = (
               modules: true,
               script: connectProvidersScript,
               compatibilityDate: "2026-09-15",
-              // Linear's MCP server, in Node (test/linear-service.ts).
-              serviceBindings: { LINEAR: linearService },
+              // Linear's MCP server, and the npm registry the package
+              // builder reads too, in Node (test/linear-service.ts,
+              // test/package-builder-service.ts).
+              serviceBindings: { LINEAR: linearService, NPM: npmService },
               // A fake provider sees its sender drop a request: a bridged
               // one its caller going away, any other connect stopping it
               // (test/ai-providers-fake.ts).

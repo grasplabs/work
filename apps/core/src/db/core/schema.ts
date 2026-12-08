@@ -19,10 +19,7 @@ import {
 import type { ChatId, WorkspaceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
 import { eventsStopReasons } from "@grasp-os/shared/notifications";
-import type {
-  PackageTypesLock,
-  StoredPackage,
-} from "@grasp-os/shared/packages";
+import type { PackageTypesLock } from "@grasp-os/shared/packages";
 import type {
   BlueprintWorkflow,
   DeclaredPermission,
@@ -1631,35 +1628,11 @@ export const sdkArtifactRefs = sqliteTable(
 );
 
 /**
- * Each npm package version as stored for builds (src/packages/stored.ts),
- * by its tarball's integrity (the lock's SHA-512): the artifact holding
- * its blob (`sha256`, in `sdk_artifacts`), referenced by the seal this row
- * names (`seal_id`), the blob's format, its size, and where its index is
- * in it, with what grouping reads of it before a build (`StoredPackage`).
- * Made once an approved lock first builds, for every App; a package's
- * code is public and shared, so a row stays. A row of another format, or
- * whose index doesn't read, is stored again over.
- */
-export const storedPackages = sqliteTable(
-  "stored_packages",
-  {
-    integrity: text().primaryKey(),
-    sealId: text("seal_id").notNull(),
-    format: text().notNull(),
-    sha256: text().notNull(),
-    size: integer().notNull(),
-    index: text({ mode: "json" }).notNull().$type<StoredPackage>(),
-    createdAt: timestamp("created_at").notNull(),
-  },
-  (table) => [index("stored_packages_seal_id").on(table.sealId)]
-);
-
-/**
  * Each approved graph's types-only part (`PackageTypesLock`), resolved
  * once after its approval and pinned by the graph's hash, so every check
  * of the graph reads the same types, a draft's write as its publish. The
- * graph's code, its request and its approval never have it. Kept as a
- * stored package is: it names public packages, nothing personal.
+ * graph's code, its request and its approval never have it. It names
+ * public packages, nothing personal.
  */
 export const packageTypes = sqliteTable("package_types", {
   graphHash: text("graph_hash").primaryKey(),

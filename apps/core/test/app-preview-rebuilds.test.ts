@@ -1,12 +1,13 @@
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { tookTooLong } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPackageModules } from "../src/packages/build.ts";
 import {
   answer,
   approvedFor,
@@ -32,6 +33,8 @@ import {
 } from "./app-preview-harness.ts";
 import { mockIdpWith } from "./idp.ts";
 import { reportToOsv, rescanDue, rescannedUntil } from "./npm.ts";
+import { setBuilder, withBuilderHeld } from "./package-builder.ts";
+import type { BuilderControls } from "./package-builder.ts";
 import { loadFrame, modulePartsOf } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
@@ -256,6 +259,58 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("keeps showing the last build that built while the package builder can't build a change of the draft's imports now, tells the agent why, and shows the change once it builds", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    await approvedFor(builder, app, [chart, more]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const good = await apps.preview.open(app);
+    /**
+     * What the check of a change drawing `more`'s bars instead says while
+     * the builder answers its build with `build`, and whether an open
+     * after it still shows the good build.
+     */
+    const changed = async (marker: string, build: BuilderControls["build"]) => {
+      await setBuilder({ build });
+      const revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
+      });
+      const checked = await previewOf(app).checked(revision);
+      const opened = await apps.preview.open(app);
+      return {
+        said: "builds" in checked ? checked.builds.pages.error : undefined,
+        shown: opened.artifact === good.artifact ? "good" : "changed",
+      };
+    };
+
+    const slow = await changed("slow", {
+      status: 422,
+      body: { refusal: tookTooLong, final: false },
+    });
+    const busy = await changed("busy", {
+      status: 503,
+      body: { unavailable: true },
+    });
+    const built = await changed("built", null);
+
+    expect({
+      slow: { ...slow, said: slow.said?.includes(tookTooLong) },
+      busy,
+      built,
+    }).toStrictEqual({
+      slow: { said: true, shown: "good" },
+      busy: {
+        said: dependencyErrors.create("dependency.unchecked").message,
+        shown: "good",
+      },
+      built: { said: undefined, shown: "changed" },
+    });
+  });
+
   it("keeps nothing of a build under way as the App's approved packages change: the build after it builds again, with the packages approved now", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -272,10 +327,11 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
-      // Its server code's packages built already, which take nothing of
-      // either: the first package build of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker", {});
-      await withSandbox({ hold: "package build" }, async (sandbox) => {
+      // Both approved for another App first: the approval made below
+      // while builds are held finds its check of them kept, asking the
+      // builder nothing.
+      await approvedFor(builder, await notesApp(builder), [chart, more]);
+      await withBuilderHeld(async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the packages its pages import: it read the App's approval as it
         // was. The write waits for it.
@@ -290,7 +346,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         // same stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
         await preview.reports(0, 0);
-        sandbox.release();
+        await sandbox.release();
         await writing;
         // The ask before the change is answered by the build after it,
         // which kept what it built: an open then waits for nothing.
@@ -331,10 +387,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let said: unknown;
     try {
       const request = await approvedFor(builder, app, [chart]);
-      // Its server code's packages built already, which take nothing of
-      // it: the first package build of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker", {});
-      await withSandbox({ hold: "package build" }, async (sandbox) => {
+      await withBuilderHeld(async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the package its pages import, approved as it read it. The write
         // waits for it, as does the check of its revision.
@@ -350,7 +403,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         // stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
         await preview.reports(0, 0);
-        sandbox.release();
+        await sandbox.release();
         await writing;
         const checked = await checking;
         const prepared = await told;

@@ -1,14 +1,18 @@
-import { kitModuleName, packageModuleName } from "@grasp-os/compiler";
-import { packageErrors, packageLimits } from "@grasp-os/shared/packages";
+import {
+  compilerVersion,
+  kitModuleName,
+  packageModuleName,
+} from "@grasp-os/compiler";
+import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
-import { buildCachePrefix, cacheKeyOf } from "../src/build-cache.ts";
+import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
-import { preparePackageTypes } from "../src/packages/build.ts";
+import { preparePackageTypes, typesKeysOf } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -54,6 +58,7 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { builderAsked, setBuilder } from "./package-builder.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -85,6 +90,14 @@ const withoutCachedBundles = (files: R2Bucket): R2Bucket =>
       };
     },
   });
+
+/** The compiler released anew: nothing kept under its version is found. Whether more was kept than one listing holds. */
+const released = async (): Promise<boolean> => {
+  const prefix = `${buildCachePrefix}${compilerVersion}/`;
+  const listed = await env.FILES.list({ prefix });
+  await env.FILES.delete(listed.objects.map(({ key }) => key));
+  return listed.truncated;
+};
 
 describe("an App's approved packages", () => {
   it("are imported in its pages and server code, a page's from the build's own modules on the kit's React, a server's running in its isolate", async () => {
@@ -120,6 +133,34 @@ describe("an App's approved packages", () => {
       built: true,
       onKitReact: true,
       doubled: { ok: true, value: 42 },
+    });
+  });
+
+  it("are built again by the package builder after a release of the compiler only where the builder is another version", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [page, server]);
+    /** How many builds the builder was asked for building the App's pages, and whether they built. */
+    const built = async () => {
+      const { builds: before } = await builderAsked();
+      const pages = await buildPages(env, files.files, fixture.app);
+      const { builds: after } = await builderAsked();
+      return { ok: pages.ok, asks: after - before };
+    };
+    const first = await built();
+    const truncated = await released();
+    const afterRelease = await built();
+    await released();
+    await setBuilder({ version: "another" });
+    const afterBuilder = await built();
+
+    // Two builds each time it builds: the pages' and the server code's.
+    expect({ first, truncated, afterRelease, afterBuilder }).toStrictEqual({
+      first: { ok: true, asks: 2 },
+      truncated: false,
+      afterRelease: { ok: true, asks: 0 },
+      afterBuilder: { ok: true, asks: 2 },
     });
   });
 
@@ -208,45 +249,30 @@ const shown = double("2");`)
     // Once the build has bundled its graph, another is approved, whose
     // types would pass the page.
     let approvedAnew = false;
-    const builderOf = (worker: WorkerStub): WorkerStub =>
-      new Proxy(worker, {
-        get: (target, property): unknown =>
-          property === "getEntrypoint"
-            ? (...args: Parameters<WorkerStub["getEntrypoint"]>) =>
-                new Proxy(target.getEntrypoint(...args), {
-                  get: (entrypoint, method): unknown => {
-                    const value: unknown = Reflect.get(entrypoint, method);
-                    return method === "build" && typeof value === "function"
-                      ? async (...called: unknown[]): Promise<unknown> => {
-                          const built: unknown = await Reflect.apply(
-                            value,
-                            entrypoint,
-                            called
-                          );
-                          if (!approvedAnew) {
-                            approvedAnew = true;
-                            await version("1.1.0", "string");
-                            await approved(fixture, [name]);
-                          }
-                          return built;
-                        }
-                      : value;
-                  },
-                })
-            : Reflect.get(target, property),
-      });
     const switching = {
       ...env,
       // Its graph bundled anew, not read from the build cache: the build
       // the approval started in the background bundled the same graph.
       FILES: withoutCachedBundles(env.FILES),
-      LOADER: {
-        get: (worker, code) => env.LOADER.get(worker, code),
-        load: (code) =>
-          Object.hasOwn(code.modules, "package-builder.js")
-            ? builderOf(env.LOADER.load(code))
-            : env.LOADER.load(code),
-      } satisfies WorkerLoader,
+      PACKAGE_BUILDER: new Proxy(env.PACKAGE_BUILDER, {
+        get: (target, property): unknown =>
+          property === "fetch"
+            ? async (
+                ...asked: Parameters<Fetcher["fetch"]>
+              ): Promise<Response> => {
+                const answer = await target.fetch(...asked);
+                if (
+                  !approvedAnew &&
+                  new Request(...asked).url.endsWith("/build")
+                ) {
+                  approvedAnew = true;
+                  await version("1.1.0", "string");
+                  await approved(fixture, [name]);
+                }
+                return answer;
+              }
+            : Reflect.get(target, property),
+      }),
     };
 
     const building = buildPages(switching, files.files, fixture.app);
@@ -320,8 +346,7 @@ const shown = double("2");`),
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const key = await cacheKeyOf("package-types", [request.graphHash]);
-    const blobKey = key.replace(/\.json$/u, ".blob");
+    const { key, blobKey } = await typesKeysOf(env, request.graphHash);
     const { id: chatId } = await startedChat(fixture.owner, "Charts");
     const writer = await agentWriting(fixture.owner, chatId);
     /** What of the graph's kept types the gate of a write of `changes` reads. */
@@ -381,8 +406,7 @@ const shown = double("2");`)
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const key = await cacheKeyOf("package-types", [request.graphHash]);
-    const blobKey = key.replace(/\.json$/u, ".blob");
+    const { blobKey } = await typesKeysOf(env, request.graphHash);
     // Their object gone, as storage answers this build; what it writes there
     // counted.
     let madeAgain = 0;
@@ -436,8 +460,7 @@ const shown = double("2");`)
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const key = await cacheKeyOf("package-types", [request.graphHash]);
-    const blobKey = key.replace(/\.json$/u, ".blob");
+    const { blobKey } = await typesKeysOf(env, request.graphHash);
     // Storage failing on the types' blob alone.
     const failing = {
       ...env,
@@ -481,7 +504,7 @@ const shown = triple("3");`)
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const key = await cacheKeyOf("package-types", [request.graphHash]);
+    const { key } = await typesKeysOf(env, request.graphHash);
     /** Forgets what was kept of the graph's types, and with `pin` what was pinned. */
     const forget = async (pin: boolean) => {
       await Promise.all([
@@ -701,7 +724,7 @@ const shown = triple("3");`)
           // together more than one check is handed.
           {
             path: "package/more.d.ts",
-            zeros: packageLimits.checkTypesBytes / 2 + 512 * 1024 + extra,
+            zeros: checkTypesBytes / 2 + 512 * 1024 + extra,
           },
         ],
       });
@@ -803,47 +826,6 @@ export const doubled = query({
     );
 
     expect(quadrupled).toMatchObject({ ok: true, value: 84 });
-  });
-
-  it("say on a save that a package's tarball isn't the one approved, where its stored copy is gone and it is stored again, logged for staff", async () => {
-    const name = named("swapped");
-    const version = {
-      name,
-      version: "1.0.0",
-      manifest: { type: "module", main: "index.js", license: "MIT" },
-      files: { "index.js": "export const Bars = () => null;" },
-    };
-    await publish(version);
-    // Approved as the registry served it; it serves other bytes after,
-    // before the App's pages first import it.
-    const fixture = await appWith(
-      withPage(showing("const shown = 1;")),
-      "Charts"
-    );
-    const request = await approved(fixture, [name]);
-    await publish({
-      ...version,
-      files: { "index.js": "export const Bars = () => 'swapped';" },
-    });
-    // Stored as approved, then lost: the save stores it again from the
-    // registry's other bytes.
-    await env.DB.prepare("DELETE FROM stored_packages WHERE integrity = ?")
-      .bind(request.lock.packages[`${name}@1.0.0`]?.integrity ?? "")
-      .run();
-    const logged = vi.spyOn(console, "error");
-
-    const pages = await pagesSaved(fixture.app, pageOnlyFiles(name).files);
-
-    expect({
-      status: pages.status,
-      logged: logged.mock.calls.some(
-        ([entry]: unknown[]) =>
-          typeof entry === "object" &&
-          entry !== null &&
-          Reflect.get(entry, "event") === "app.save_build_integrity_mismatch"
-      ),
-    }).toStrictEqual({ status: "error", logged: true });
-    logged.mockRestore();
   });
 
   it("are imported from a CommonJS package by name, as a namespace, by default and by import(), each name read off what it exports as it runs, its re-exports included", async () => {
@@ -1079,36 +1061,20 @@ export const Route = createFileRoute("/")({
     }).toStrictEqual({ pages: true, server: true });
   });
 
-  it("never give a page a React of a package's own", async () => {
+  it("never give a page a React of a package's own: one whose entry reaches for a React DOM of its own is refused as it is asked for, with why", async () => {
     const page = await chart();
-    const fixture = await appWith(
-      withFiles(appFiles(page, page), {
-        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { renderToString } from ${JSON.stringify(`${page}/server`)};
+    const fixture = await appWith(appFiles(page, page), "Charts");
 
-export const Route = createFileRoute("/")({ component: () => <p>{String(renderToString)}</p> });
-`,
-      }),
-      "Charts"
-    );
-    await approved(fixture, [page], [page, `${page}/server`]);
+    const asked = approved(fixture, [page], [page, `${page}/server`]);
 
-    const pages = await buildPages(
-      env,
-      withFiles(appFiles(page, page), {
-        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { renderToString } from ${JSON.stringify(`${page}/server`)};
-
-export const Route = createFileRoute("/")({ component: () => <p>{String(renderToString)}</p> });
-`,
-      }).files,
-      fixture.app
-    );
-
-    expect({
-      built: pages.ok,
-      said: saidOf(pages).includes(`${page}/server`),
-    }).toStrictEqual({ built: false, said: true });
+    await expect(asked).rejects.toMatchObject({
+      code: "package.refused",
+      details: {
+        refusals: [
+          `${page}@1.0.0 imports react-dom/server, which the kit's React doesn't have.`,
+        ],
+      },
+    });
   });
 
   it("reach no network from server code: the isolate has none", async () => {
@@ -1165,34 +1131,6 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       saved: "error",
       said: true,
     });
-  });
-
-  it("say why an approved package can't run where the App imports it, as its pages and server code compile", async () => {
-    const name = named("nodeish");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: { type: "module", main: "index.js", license: "MIT" },
-      files: {
-        "index.js":
-          'import { readFileSync } from "fs";\nexport const Bars = () => null;\nexport const double = (n) => n * 2;\nexport const reach = () => readFileSync("x");',
-      },
-    });
-    const files = appFiles(name, name);
-    const fixture = await appWith(files, "Charts");
-    await approved(fixture, [name]);
-
-    const pages = await buildPages(env, files.files, fixture.app);
-    const code = await buildAppCode(env, files.files, fixture.app);
-    const says = "needs Node.js's fs module";
-
-    // The builder's words, quoted: what the package's files said is in them.
-    const quoted = "The package builder said:";
-
-    expect({
-      pages: saidOf(pages).includes(says) && saidOf(pages).includes(quoted),
-      code: saidOf(code).includes(says) && saidOf(code).includes(quoted),
-    }).toStrictEqual({ pages: true, code: true });
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {

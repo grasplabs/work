@@ -249,7 +249,7 @@ export interface TypeCheckRequest {
 
 /**
  * The types of an App's approved packages, as core hands a check them
- * (the compiler's `packages/types.ts`): its approved entries, how the
+ * (the package builder's `src/types.ts`): its approved entries, how the
  * packages link (the App's own and their DefinitelyTyped types,
  * `direct`; each package's, `edges`), the entries typed loosely, as
  * modules of no declared types: their package has no types among the

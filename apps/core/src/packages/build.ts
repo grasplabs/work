@@ -1,26 +1,28 @@
 import { appCodeKind, sourceCode } from "@grasp-os/compiler";
-import type { PackageTarget, PackageTypes } from "@grasp-os/compiler";
+import type { PackageTypes } from "@grasp-os/compiler";
 import { packageImportsOf } from "@grasp-os/runtime/definition";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { chunkBytes } from "@grasp-os/shared/chunks";
-import { dependencyErrors, packageKey } from "@grasp-os/shared/dependencies";
+import { packageKey } from "@grasp-os/shared/dependencies";
 import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  entryLoads,
+  entryPackage,
+  graspLockHash,
   packageBuildAnswerSchema,
   packageErrors,
-  packageTypesAnswerSchema,
   packageTypesBlobSchema,
   packageTypesLockSchema,
   packageTypesSchema,
-  tooLargeSentence,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageImports,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
+import { sharedRun } from "@grasp-os/shared/shared-runs";
+import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { waitUntil } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -28,59 +30,43 @@ import { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { OutboxEnv } from "../audit-outbox.ts";
-import {
-  cacheKeyOf,
-  readCache,
-  throughCache,
-  writeCache,
-} from "../build-cache.ts";
+import { cacheKeyOf, readCache, writeCache } from "../build-cache.ts";
 import type { CacheEnv } from "../build-cache.ts";
 import { packageTypes } from "../db/core/schema.ts";
-import { PlatformBoundError, platformRunner } from "../platform-sandbox.ts";
-import type { PlatformEnv } from "../platform-sandbox.ts";
-import { SandboxUnavailableError, sessionHost } from "../sandboxed.ts";
 import {
   approvedLock,
   auditTargetOf,
   auditTypesMalware,
   latestApproval,
 } from "./approvals.ts";
+import {
+  builderVersion,
+  builderWaitMs,
+  builtByBuilder,
+  typesByBuilder,
+} from "./builder.ts";
+import type { BuildOutcome, BuilderEnv, PackageTarget } from "./builder.ts";
 import { resolveTypes, typesWithout } from "./graph.ts";
 import { scanPackages } from "./malware.ts";
 import { cleanScanMaxAgeMs } from "./rescan.ts";
-import {
-  StoreRefusedError,
-  abortUpload,
-  checkStorable,
-  finishUpload,
-  forgetStored,
-  startUpload,
-  storedPackagesOf,
-  storedReader,
-  storedTypesOnlyOf,
-} from "./stored.ts";
-import type { RangeReads, Stored, StoredEnv, Upload } from "./stored.ts";
 
 /** What building an approved graph reads from core's env. */
-export type PackageBuildEnv = StoredEnv & CacheEnv & OutboxEnv;
+export type PackageBuildEnv = BuilderEnv &
+  CacheEnv &
+  OutboxEnv &
+  Pick<Env, "CONNECT">;
 
-// Building an approved graph: each package version stored once from its
-// tarball, checked against the lock's integrity (stored.ts), then bundled
-// into one module per entry, and the chunks the entries share, by the
-// package builder (packages/compiler/src/packages), reading only the
-// files it loads, in an isolate of its own: on
-// Cloudflare a Dynamic Worker whose CPU the runtime bounds, with no
-// network or bindings; on-prem the sandbox host, whose supervisor bounds
-// it; nowhere else (`sessionHost` refuses). What
-// could go wrong, and what stops it:
+// Building an approved graph: the package builder (packages/builder.ts)
+// fetches each version of the lock, checks it against the lock's
+// integrity, and bundles each entry the App imports into one module, the
+// code they share in chunks. What could go wrong, and what stops it:
 //
 // - Building what nobody approved: the lock comes from the approval alone
 //   (`approvedLock`); a graph that is pending, denied or revoked builds
 //   nothing.
-// - Other bytes than approved: each tarball's SHA-512 must be the lock's
-//   integrity, the one the approval's hash covers, before it is stored;
-//   a build reads only its lock's packages, each read checked against
-//   what was stored (stored.ts).
+// - Other bytes than approved: the builder checks each tarball's SHA-512
+//   against the lock's integrity, the one the approval's hash covers,
+//   before a byte of it is unpacked, and refuses the build otherwise.
 // - A version reported as malware since it was approved: the clock scans
 //   every approval again (rescan.ts) and revokes its graph at once on a
 //   report. A build asks neither source itself: it uses a graph only
@@ -88,94 +74,16 @@ export type PackageBuildEnv = StoredEnv & CacheEnv & OutboxEnv;
 //   old, and is refused, logged as an error, past it.
 // - What the builder answers: its code is Grasp's, but it handled hostile
 //   bytes, so its answer is checked like any input.
-//
-// - A cached build standing in for governance: an App's bundle bytes may
-//   come from the build cache (`appPackageModules`), keyed by the graph's
-//   hash, which covers every tarball's integrity; the approval, its last
-//   clean scan's age and the audit are checked on every build all the
-//   same.
-
-/**
- * Most bytes of files core takes from the sandbox host for one build:
- * held whole in memory twice (its pieces, then joined), so well under an
- * isolate's memory.
- */
-const maxModuleBytes = 8 * 1024 * 1024;
-
-/** `chunks`, in order, as one. */
-const joined = (chunks: readonly Uint8Array[]): Uint8Array => {
-  const bytes = new Uint8Array(
-    chunks.reduce((total, chunk) => total + chunk.byteLength, 0)
-  );
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return bytes;
-};
-
-/**
- * What the package builder answers for building `lock` from its packages
- * as stored (`stored`), for `target`, each entry down to what the App's
- * code takes of it (`imports`), for `whose` (`app:<id>`, its sub-owner on
- * the sandbox host): the modules, or why not; checked by its caller. The
- * builder reads the stored files it loads through `storedReader`, and
- * writes each file it built back a piece at a time, wherever it runs: on
- * the sandbox host neither fits one of a session's messages.
- */
-export const runBuilder = async (
-  env: PlatformEnv & { FILES: RangeReads },
-  whose: string,
-  lock: GraspLock,
-  stored: ReadonlyMap<string, Stored>,
-  target: PackageTarget,
-  imports: PackageImports
-): Promise<unknown> => {
-  const written = new Map<string, Uint8Array[]>();
-  let bytes = 0;
-  const write = (file: unknown, piece: unknown): void => {
-    if (typeof file !== "string" || !(piece instanceof Uint8Array)) {
-      throw new TypeError("A piece of a module isn't in its shape.");
-    }
-    bytes += piece.byteLength;
-    if (bytes > maxModuleBytes) {
-      throw new RangeError("The modules are larger than a build holds.");
-    }
-    written.set(file, [...(written.get(file) ?? []), piece]);
-  };
-  const answer = await platformRunner(env, whose).run(
-    "package-builder",
-    "build",
-    [
-      lock,
-      Object.fromEntries([...stored].map(([key, { index }]) => [key, index])),
-      storedReader(env.FILES, stored),
-      write,
-      target,
-      imports,
-    ]
-  );
-  const parsed = packageBuildAnswerSchema.safeParse(answer);
-  if (!parsed.success || !parsed.data.ok) {
-    return answer;
-  }
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  const read = (files: Record<string, string>) =>
-    Object.fromEntries(
-      Object.keys(files).map((file) => [
-        file,
-        decoder.decode(joined(written.get(file) ?? [])),
-      ])
-    );
-  return {
-    ok: true,
-    refused: parsed.data.refused,
-    commonJs: parsed.data.commonJs,
-    modules: read(parsed.data.modules),
-    chunks: read(parsed.data.chunks),
-  };
-};
+// - A cached build standing in for governance: an App's modules may come
+//   from the build cache, keyed by the graph's hash, which covers every
+//   tarball's integrity, and the builder's version; the approval, its
+//   last clean scan's age and the audit are checked on every build all
+//   the same.
+// - A build that fails or can't run now breaking an App: a published
+//   App's modules are its release's, never built again; a draft's build
+//   that the builder refuses or can't answer fails that build alone, with
+//   why for the agent, and the App's preview keeps its last working
+//   build (app-preview.ts).
 
 /**
  * What one build of a graph makes: each entry's module, or why not, the
@@ -189,174 +97,80 @@ interface Bundled {
   commonJs: string[];
 }
 
-/**
- * The plain refusal of `lock`'s packages past a limit (`limit`, `fact`):
- * `dependency.too_large`, naming one of `asked` (the App's own packages
- * unless said): the one that brings package `key` in, or, for the graph
- * as a whole, the largest by what its packages store (`sizes`).
- */
-const tooLargeFor =
-  (
-    lock: GraspLock,
-    asked: readonly string[],
-    sizes: ReadonlyMap<string, number> = new Map()
-  ) =>
-  (limit: string, fact: string, key?: string) => {
-    // What each package asked for brings, and what those store.
-    const brings = asked.toSorted().map((asking) => {
-      const keys = new Set<string>();
-      const visit = (name: string, version: string | undefined) => {
-        const at = `${name}@${version}`;
-        if (version !== undefined && !keys.has(at)) {
-          keys.add(at);
-          for (const [next, its] of Object.entries(
-            lock.packages[at]?.dependencies ?? {}
-          )) {
-            visit(next, its);
-          }
-        }
-      };
-      visit(asking, lock.direct[asking]);
-      const bytes = [...keys].reduce(
-        (total, at) => total + (sizes.get(at) ?? 0),
-        0
-      );
-      return { name: asking, keys, bytes };
-    });
-    const one = brings.find(({ keys }) => key !== undefined && keys.has(key));
-    const [largest] = brings.toSorted((a, b) => b.bytes - a.bytes);
-    // Never empty: what is checked or built asks for a package.
-    const name = (one ?? largest)?.name ?? "";
-    const alone = one !== undefined || Object.keys(lock.direct).length === 1;
-    return Object.assign(
-      dependencyErrors.create("dependency.too_large", {
-        package: name,
-        limit,
-        fact,
-      }),
-      { message: tooLargeSentence(name, alone) }
-    );
-  };
-
-/** Why the package builder's stop isn't the packages', for its caller to try again. */
-const sandboxStopped = (error: PlatformBoundError): SandboxUnavailableError =>
-  new SandboxUnavailableError(
-    `The package builder was stopped before it finished: ${error.message}`,
-    { cause: error }
-  );
+/** A build's outcome as kept: as the builder answered it (`BuildOutcome`). */
+const keptOutcomeSchema = z.union([
+  z.object({ built: packageBuildAnswerSchema }),
+  z.object({ refusal: z.string(), final: z.boolean() }),
+]);
 
 /**
- * What `storing` answers, storing or checking `lock`'s packages
- * (stored.ts). One that can't be stored is `dependency.too_large` past a
- * limit, naming one of `asked`, else `package.refused`.
+ * The builds asked for now, by their key: two that ask for the same build
+ * at once share one call of the builder (`sharedRun`), as pages.ts
+ * shares a page build.
  */
-const refusedAs = async <Answer>(
-  lock: GraspLock,
-  asked: readonly string[],
-  storing: () => Promise<Answer>
-): Promise<Answer> => {
-  try {
-    return await storing();
-  } catch (error) {
-    if (error instanceof StoreRefusedError) {
-      throw error.limit === undefined
-        ? packageErrors.create("package.refused", {
-            refusals: [...error.refusals],
-          })
-        : tooLargeFor(lock, asked, error.sizes)(
-            error.limit,
-            error.refusals.join(" "),
-            error.key
-          );
-    }
-    if (error instanceof PlatformBoundError) {
-      // A stop storing one package is that package's whatever the load;
-      // one the load can cause is the sandbox's, to try again.
-      if (error.own) {
-        throw tooLargeFor(lock, asked)(
-          "build",
-          "The package builder stopped on it: it took more memory or time than it has."
-        );
-      }
-      throw sandboxStopped(error);
-    }
-    throw error;
-  }
-};
+const packageBuilds = new Map<string, SharedRun<string>>();
 
 /**
- * Each entry of `lock` built into one ES module for `target`, and the
- * chunks the entries share, down to what the App's code takes of each
- * (`imports`), from its packages as stored, in the package builder's
- * isolate for `subject`, reading only the files it loads. Past a limit,
- * `dependency.too_large` names one of `asked` (the App's own packages
- * unless said). A stored package read back other than it was stored is
- * stored again from its tarball, and the build run again, once.
+ * Each entry of `imports` (lock `lock`'s, graph `graphHash`) built into one
+ * ES module for `target`, down to what is taken of it, and the chunks the
+ * entries share, by the package builder: kept in the build cache under
+ * the graph, the target, what is taken and the builder's version, so the
+ * same build is made once for every App, outlives a release of core, and
+ * is made again by a new builder. A refusal of the whole build is
+ * `package.refused`, with the builder's reason, kept where it is final;
+ * the builder unavailable is `dependency.unchecked`, nothing kept. None
+ * is asked for where nothing is imported.
  */
-const bundle = async (
+const bundleCached = async (
   env: PackageBuildEnv,
-  subject: DependencySubject,
+  graphHash: string,
   lock: GraspLock,
   target: PackageTarget,
-  imports: PackageImports,
-  asked: readonly string[] = Object.keys(lock.direct)
+  imports: PackageImports
 ): Promise<Bundled> => {
-  const build = async () => {
-    const stored = await refusedAs(
-      lock,
-      asked,
-      async () =>
-        await storedPackagesOf(env, `${subject.type}:${subject.id}`, lock)
-    );
-    let answer: unknown;
-    try {
-      answer = await runBuilder(
-        env,
-        `${subject.type}:${subject.id}`,
-        lock,
-        stored,
-        target,
-        imports
-      );
-    } catch (error) {
-      if (!(error instanceof PlatformBoundError)) {
-        throw error;
-      }
-      // A stop the packages reach whatever the load is theirs; one the
-      // load can cause is the sandbox's, to try again.
-      if (error.own) {
-        throw tooLargeFor(
-          lock,
-          asked,
-          new Map([...stored].map(([key, { size }]) => [key, size]))
-        )(
-          "build",
-          "The package builder stopped on them: they took more memory or time than it has."
-        );
-      }
-      throw sandboxStopped(error);
-    }
-    const built = packageBuildAnswerSchema.safeParse(answer);
-    if (!built.success) {
-      throw new Error("The package builder answered in another shape.");
-    }
-    return built.data;
-  };
-  let built = await build();
-  if (!built.ok) {
-    // Read back other than stored: stored again from the tarball, once.
-    log.warn("packages.stored_corrupt", { packages: built.corrupt.join(" ") });
-    await forgetStored(env, lock.packages, built.corrupt);
-    built = await build();
-    if (!built.ok) {
-      throw new Error(
-        `Stored packages read back other than stored: ${built.corrupt.join(", ")}`
-      );
-    }
+  const asked = Object.keys(imports).filter((entry) =>
+    lock.entries.includes(entry)
+  );
+  if (asked.length === 0) {
+    return { modules: {}, chunks: {}, refused: {}, commonJs: [] };
   }
-  const { modules, chunks, refused, commonJs } = built;
+  const version = await builderVersion(env);
+  const key = await cacheKeyOf(
+    "package-modules",
+    [graphHash, target, imports],
+    `builder-${version}`
+  );
+  const text = await sharedRun(
+    packageBuilds,
+    key,
+    builderWaitMs,
+    async (): Promise<string> => {
+      const kept = await readCache(env, key);
+      if (kept !== undefined) {
+        return kept;
+      }
+      const { outcome, keep } = await builtByBuilder(
+        env,
+        { lock, target, imports },
+        version
+      );
+      const made = JSON.stringify(outcome satisfies BuildOutcome);
+      if (keep) {
+        // Kept before it is answered, so whoever asks next finds it.
+        await writeCache(env, key, made);
+      }
+      return made;
+    }
+  );
+  const outcome = keptOutcomeSchema.parse(JSON.parse(text));
+  if ("refusal" in outcome) {
+    throw packageErrors.create("package.refused", {
+      refusals: [outcome.refusal],
+    });
+  }
+  const { modules, chunks, refused, commonJs } = outcome.built;
   if (
-    lock.entries.some(
+    asked.some(
       (entry) =>
         !Object.hasOwn(modules, entry) && !Object.hasOwn(refused, entry)
     )
@@ -367,73 +181,37 @@ const bundle = async (
 };
 
 /**
- * Checks, as `subject`'s packages are asked for (`asked`, by name), that
- * `lock` can be built at all, keeping nothing: every tarball not stored
- * yet fetched against its integrity, within the size limits and, all of
- * them, within what one request may download, then stored by the package
- * builder within what one version may unpack to and store, and the
- * result let go (`checkStorable`): a version is stored only once a lock
- * naming it is approved, as it first builds. Past a limit it is
- * `dependency.too_large`, naming the
- * asked package to change; a builder that couldn't be reached is
- * `dependency.unchecked`, to try again. What it can't know is decided at
- * build, and refused there the same way: what each entry the App imports
- * loads, and the bundler's memory.
+ * Checks, as packages are asked for (`asked`, by name), that each entry
+ * of theirs in `lock` loads where an App runs it, built by the package
+ * builder for a page and for server code, taking nothing of it but what
+ * it does as it loads: one that loads in neither (a package made for
+ * Node.js, say) is `package.refused` with why, before anyone is asked to
+ * approve it; one for server code alone, or pages alone, is an App's to
+ * import there, its build saying why where it can't; the builder unavailable
+ * is `dependency.unchecked`, to try again. What it can't know is decided
+ * at each build: what the App's code takes of each entry.
  */
 export const checkPackages = async (
   env: PackageBuildEnv,
-  subject: DependencySubject,
   lock: GraspLock,
   asked: readonly string[]
 ): Promise<void> => {
-  // Each check holds one tarball at a time, as a first build storing
-  // does, and waits on no other request: a cancelled one never runs its
-  // continuations, so a count of checks under way would never come down.
-  try {
-    // Without a sandbox to build in, as a build would be: unavailable.
-    sessionHost(env);
-    await refusedAs(lock, asked, async () => {
-      await checkStorable(env, `${subject.type}:${subject.id}`, lock);
-    });
-  } catch (error) {
-    throw error instanceof SandboxUnavailableError
-      ? dependencyErrors.create("dependency.unchecked")
-      : error;
-  }
-};
-
-/** A cached build's text, read back as it was written. */
-const bundledSchema = z.object({
-  modules: z.record(z.string(), z.string()),
-  chunks: z.record(z.string(), z.string()),
-  refused: z.record(z.string(), z.array(z.string())),
-  commonJs: z.array(z.string()),
-});
-
-/**
- * `bundle`, its bytes kept in the build cache under graph `graphHash`'s
- * hash, which covers every tarball's integrity, `target` and what is
- * taken of each entry (`imports`, sorted by entry and name): the same
- * graph and imports make the same modules, whichever App asked first; a
- * name taken anew builds again.
- */
-const bundleCached = async (
-  env: PackageBuildEnv,
-  subject: DependencySubject,
-  lock: GraspLock,
-  graphHash: string,
-  target: PackageTarget,
-  imports: PackageImports
-): Promise<Bundled> => {
-  const { text } = await throughCache(
-    env,
-    await cacheKeyOf("package-modules", [graphHash, target, imports]),
-    async () => ({
-      text: JSON.stringify(await bundle(env, subject, lock, target, imports)),
-      cache: true,
-    })
+  const graphHash = await graspLockHash(lock);
+  const imports = Object.fromEntries(
+    lock.entries
+      .filter((entry) => asked.includes(entryPackage(entry)))
+      .map((entry) => [entry, [entryLoads]])
   );
-  return bundledSchema.parse(JSON.parse(text));
+  const [page, server] = await Promise.all([
+    bundleCached(env, graphHash, lock, "browser", imports),
+    bundleCached(env, graphHash, lock, "worker", imports),
+  ]);
+  const refusals = Object.entries(page.refused)
+    .filter(([entry]) => entry in server.refused)
+    .flatMap(([, why]) => why);
+  if (refusals.length > 0) {
+    throw packageErrors.create("package.refused", { refusals });
+  }
 };
 
 /**
@@ -443,9 +221,8 @@ const bundleCached = async (
  * (`PackageImports`), audited as an install by `actor`
  * (`dependency.built`); and the approval it stands on, which must have
  * been found clean at most `cleanScanMaxAgeMs` ago (`package.scan_overdue`
- * past it). With `cached`, the bytes may come
- * from, and go to, the build cache under the graph's hash, `target` and
- * what is taken: the approval and its scan's age are checked, and the
+ * past it). The bytes may come from, and go to, the build cache
+ * (`bundleCached`): the approval and its scan's age are checked, and the
  * build audited, all the same.
  */
 export const buildPackages = async (
@@ -454,12 +231,8 @@ export const buildPackages = async (
   subject: DependencySubject,
   graphHash: string,
   target: PackageTarget,
-  taken: (entries: readonly string[]) => PackageImports,
-  cached = false
+  taken: (entries: readonly string[]) => PackageImports
 ): Promise<Bundled & { approval: string }> => {
-  // Refused at once where nothing bounds the builder, before any tarball
-  // is fetched.
-  sessionHost(env);
   const { approval, lock, scannedAt } = await approvedLock(
     env,
     subject,
@@ -478,10 +251,13 @@ export const buildPackages = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
-  const imports = taken(lock.entries);
-  const { modules, chunks, refused, commonJs } = cached
-    ? await bundleCached(env, subject, lock, graphHash, target, imports)
-    : await bundle(env, subject, lock, target, imports);
+  const { modules, chunks, refused, commonJs } = await bundleCached(
+    env,
+    graphHash,
+    lock,
+    target,
+    taken(lock.entries)
+  );
   const db = drizzle(env.DB);
   await auditedBatch(env, db, [
     outboxed(db, {
@@ -516,10 +292,10 @@ const compiledFor: Record<PackageTarget, (path: string) => boolean> = {
  * handed of its approved packages (the compiler's `packageModulesFile`):
  * its current approval's graph, each entry bundled for `target` down to
  * what the files take of it (`packageImportsOf`), the bytes cached by
- * graph, target and that; none while it has no approval. Each build
- * checks the approval and its last clean scan's age again, and is
- * audited for the App. A graph revoked since is no approval: the next build refuses
- * what imports it, as not approved.
+ * graph, target, that and the builder's version; none while it has no
+ * approval. Each build checks the approval and its last clean scan's age
+ * again, and is audited for the App. A graph revoked since is no
+ * approval: the next build refuses what imports it, as not approved.
  */
 export const appPackageModules = async (
   env: PackageBuildEnv,
@@ -542,8 +318,7 @@ export const appPackageModules = async (
       packageImportsOf(
         Object.entries(files).filter(([path]) => compiledFor[target](path)),
         entries
-      ),
-    true
+      )
   );
   // Why an entry didn't build for `target` too: the compiler says so
   // where the App imports it.
@@ -552,13 +327,6 @@ export const appPackageModules = async (
     graphHash,
   };
 };
-
-/**
- * Where the object of the package types kept under `key` is (their list,
- * then their files): the entry there is its head alone, its size and
- * SHA-256 (`packageTypesBlobSchema`).
- */
-const blobKeyOf = (key: string): string => key.replace(/\.json$/u, ".blob");
 
 /**
  * The types-only part of approved graph `graphHash` (`lock`) of
@@ -610,145 +378,66 @@ const pinnedTypesOf = async (
   return packageTypesLockSchema.parse(winner?.types ?? types);
 };
 
+/** A types object's head: its size and SHA-256. */
+type TypesHead = z.infer<typeof packageTypesBlobSchema>;
+
 /**
- * The types of `lock`'s packages and its pinned types-only part `types`
- * (subject `whose`'s, as stored), read and answered by the package
- * builder (the compiler's `packages/types.ts`), their blob streamed into
- * `blobKey` as it is written, checked by storage against the SHA-256 the
- * builder says first: core holds a piece at a time, never the blob. A
- * types-only package that can't be stored for good is left out
- * (`storedTypesOnlyOf`). A stored package read back other than stored is
- * stored again from its tarball, and the types read again, once, as a
- * build does.
+ * Where graph `graphHash`'s package types made by builder version
+ * `version` are kept: their head (`packageTypesBlobSchema`), a hundred
+ * bytes or so, in the build cache, and their object beside it.
  */
-const typesOf = async (
-  env: PackageBuildEnv,
-  whose: string,
-  lock: GraspLock,
-  types: PackageTypesLock,
-  blobKey: string,
-  again = true
-): Promise<z.infer<typeof packageTypesBlobSchema>> => {
-  const stored = new Map([
-    ...(await storedPackagesOf(env, whose, lock)),
-    ...(await storedTypesOnlyOf(env, whose, types)),
-  ]);
-  let said: z.infer<typeof packageTypesBlobSchema> | undefined;
-  let upload: Upload | undefined;
-  let received = 0;
-  const begin = (blob: unknown): void => {
-    const parsed = packageTypesBlobSchema.safeParse(blob);
-    if (said !== undefined || !parsed.success) {
-      throw new TypeError("The package types' blob isn't in its shape.");
-    }
-    said = parsed.data;
-    upload = startUpload(env.FILES, blobKey, said.size, said.sha256);
-  };
-  const write = async (piece: unknown): Promise<void> => {
-    if (
-      said === undefined ||
-      !(piece instanceof Uint8Array) ||
-      piece.byteLength > chunkBytes ||
-      received + piece.byteLength > said.size
-    ) {
-      throw new TypeError("A piece of the package types isn't in its shape.");
-    }
-    received += piece.byteLength;
-    await upload?.writer.write(piece);
-  };
-  try {
-    const answer = packageTypesAnswerSchema.safeParse(
-      await platformRunner(env, whose).run("package-builder", "types", [
-        lock,
-        types,
-        Object.fromEntries([...stored].map(([key, { index }]) => [key, index])),
-        storedReader(env.FILES, stored),
-        begin,
-        write,
-      ])
-    );
-    if (!answer.success) {
-      throw new Error(
-        "The package builder answered the types in another shape."
-      );
-    }
-    if (!answer.data.ok) {
-      if (!again) {
-        throw new Error(
-          `Stored packages read back other than stored: ${answer.data.corrupt.join(", ")}`
-        );
-      }
-      log.warn("packages.stored_corrupt", {
-        packages: answer.data.corrupt.join(" "),
-      });
-      await forgetStored(
-        env,
-        { ...types.packages, ...lock.packages },
-        answer.data.corrupt
-      );
-      return await typesOf(env, whose, lock, types, blobKey, false);
-    }
-    const { ok: _, ...answered } = answer.data;
-    // What the builder says of its object is checked like any input.
-    if (
-      upload === undefined ||
-      said?.size !== answered.size ||
-      said.sha256 !== answered.sha256 ||
-      received !== answered.size
-    ) {
-      throw new Error("The package builder's types aren't what it said.");
-    }
-    await finishUpload(upload);
-    return answered;
-  } catch (error) {
-    if (upload !== undefined) {
-      await abortUpload(upload, error);
-    }
-    throw error;
-  }
-};
+interface TypesKeys {
+  key: string;
+  blobKey: string;
+}
 
-/** The object `head` names, kept at `blobKey`: none where it is gone or isn't the one its SHA-256 names. */
-const typesBlobOf = async (
+/** `TypesKeys` of graph `graphHash` under `env`'s builder's version now. */
+export const typesKeysOf = async (
   env: PackageBuildEnv,
-  blobKey: string,
-  types: z.infer<typeof packageTypesBlobSchema>
-): Promise<Uint8Array | undefined> => {
-  const object = await env.FILES.get(blobKey);
-  if (object === null) {
-    return undefined;
-  }
-  const blob = new Uint8Array(await object.arrayBuffer());
-  return blob.byteLength === types.size &&
-    (await sha256HexOfBytes(blob)) === types.sha256
-    ? blob
-    : undefined;
-};
-
-/** Where graph `graphHash`'s package types are kept: their entry, and their blob beside it. */
-const typesKeysOf = async (
   graphHash: string
-): Promise<{ key: string; blobKey: string }> => {
-  const key = await cacheKeyOf("package-types", [graphHash]);
-  return { key, blobKey: blobKeyOf(key) };
+): Promise<TypesKeys & { version: string }> => {
+  const version = await builderVersion(env);
+  const key = await cacheKeyOf(
+    "package-types",
+    [graphHash],
+    `builder-${version}`
+  );
+  return { key, blobKey: key.replace(/\.json$/u, ".blob"), version };
 };
 
 /**
- * The head graph `graphHash`'s package types are kept under: their
- * object's size and SHA-256, a hundred bytes or so. One read, the test
- * of whether they are kept; none where they aren't, or where it can't be
- * read now (logged).
+ * A types object (`[u32 length][the list][each file]`) as a check is
+ * handed it: its list, and its files' bytes; `head` names it.
+ */
+const typesOfObject = (object: Uint8Array, head: TypesHead): PackageTypes => {
+  const length = new DataView(
+    object.buffer,
+    object.byteOffset,
+    object.byteLength
+  ).getUint32(0, true);
+  const list = packageTypesSchema.parse(
+    JSON.parse(new TextDecoder().decode(object.subarray(4, 4 + length)))
+  );
+  const blob = object.subarray(4 + length);
+  return { ...list, size: blob.byteLength, sha256: head.sha256, blob };
+};
+
+/**
+ * The head graph `graphHash`'s package types are kept under, for the
+ * builder now: one read, the test of whether they are kept; none where
+ * they aren't, or where it (or the builder's version) can't be read now
+ * (logged).
  */
 const keptTypesEntry = async (
   env: PackageBuildEnv,
   graphHash: string
-): Promise<z.infer<typeof packageTypesBlobSchema> | undefined> => {
+): Promise<(TypesHead & { keys: TypesKeys }) | undefined> => {
   try {
-    const { key } = await typesKeysOf(graphHash);
-    const text = await readCache(env, key);
+    const keys = await typesKeysOf(env, graphHash);
+    const text = await readCache(env, keys.key);
     return text === undefined
       ? undefined
-      : packageTypesBlobSchema.parse(JSON.parse(text));
+      : { ...packageTypesBlobSchema.parse(JSON.parse(text)), keys };
   } catch (error) {
     log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
     return undefined;
@@ -756,36 +445,24 @@ const keptTypesEntry = async (
 };
 
 /**
- * The types `head` names, whole: their object read, its list and then
- * their files (`packageTypesSchema`), the SHA-256 naming them all. None
- * where it can't be read now, or isn't the one it names (logged).
+ * The types `head` names, whole, read from their object: none where it
+ * can't be read now, or isn't the one it names (logged).
  */
 const withKeptBlob = async (
   env: PackageBuildEnv,
   graphHash: string,
-  head: z.infer<typeof packageTypesBlobSchema>
+  head: TypesHead & { keys: TypesKeys }
 ): Promise<PackageTypes | undefined> => {
   try {
-    const { blobKey } = await typesKeysOf(graphHash);
-    const object = await typesBlobOf(env, blobKey, head);
-    if (object === undefined) {
+    const object = await env.FILES.get(head.keys.blobKey);
+    if (object === null) {
       return undefined;
     }
-    const length = new DataView(
-      object.buffer,
-      object.byteOffset,
-      object.byteLength
-    ).getUint32(0, true);
-    const list = packageTypesSchema.parse(
-      JSON.parse(new TextDecoder().decode(object.subarray(4, 4 + length)))
-    );
-    const blob = object.subarray(4 + length);
-    return {
-      ...list,
-      size: blob.byteLength,
-      sha256: head.sha256,
-      blob,
-    };
+    const bytes = new Uint8Array(await object.arrayBuffer());
+    return bytes.byteLength === head.size &&
+      (await sha256HexOfBytes(bytes)) === head.sha256
+      ? typesOfObject(bytes, head)
+      : undefined;
   } catch (error) {
     log.warn("packages.types_unread", { graphHash, ...errorFields(error) });
     return undefined;
@@ -795,10 +472,11 @@ const withKeptBlob = async (
 /**
  * Graph `graphHash`'s package types as kept, whole: none until they are
  * made (`preparePackageTypes`), and none where they can't be read now
- * (storage failing, or the entry not in its shape), logged: what a check
- * then reads as not ready, never a failure.
+ * (storage failing, the entry not in its shape, the builder's version
+ * unknown), logged: what a check then reads as not ready, never a
+ * failure.
  */
-export const keptPackageTypes = async (
+const keptPackageTypes = async (
   env: PackageBuildEnv,
   graphHash: string
 ): Promise<PackageTypes | undefined> => {
@@ -814,11 +492,12 @@ const typesPauseMs = 500;
 
 /**
  * Makes the types of App `app`'s approved graph `graphHash` ready for its
- * checks: pinned (`pinnedTypesOf`), their declaration files stored and
- * gathered into one blob, kept with a small entry in the build cache.
- * Run once a graph is approved, and by a check that finds them not ready,
- * never in its way. What fails just now is tried again a few times, then
- * thrown, nothing kept: the next check starts it again.
+ * checks: pinned (`pinnedTypesOf`), gathered by the package builder into
+ * one object, and kept with a small entry in the build cache, under the
+ * builder's version. Run once a graph is approved, and by a check that
+ * finds them not ready, never in its way. What fails just now is tried
+ * again a few times, then thrown, nothing kept: the next check starts it
+ * again.
  */
 export const preparePackageTypes = async (
   env: PackageBuildEnv,
@@ -826,7 +505,6 @@ export const preparePackageTypes = async (
   graphHash: string
 ): Promise<PackageTypes> => {
   const subject: DependencySubject = { type: "app", id: app };
-  const { key, blobKey } = await typesKeysOf(graphHash);
   for (let tried = 1; ; tried += 1) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- one try after another
@@ -839,15 +517,27 @@ export const preparePackageTypes = async (
       // oxlint-disable-next-line no-await-in-loop -- as above
       const types = await pinnedTypesOf(env, subject, graphHash, lock);
       // oxlint-disable-next-line no-await-in-loop -- as above
-      const made = await typesOf(env, `app:${app}`, lock, types, blobKey);
+      const { key, blobKey, version } = await typesKeysOf(env, graphHash);
       // oxlint-disable-next-line no-await-in-loop -- as above
-      await writeCache(env, key, JSON.stringify(made));
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const ready = await keptPackageTypes(env, graphHash);
-      if (ready === undefined) {
-        throw new Error("The package types weren't kept.");
+      const { bytes, keep } = await typesByBuilder(
+        env,
+        { lock, types },
+        version
+      );
+      const head: TypesHead = {
+        size: bytes.byteLength,
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        sha256: await sha256HexOfBytes(bytes),
+      };
+      const made = typesOfObject(bytes, head);
+      if (keep) {
+        // The object first: a head is kept only once what it names is.
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await env.FILES.put(blobKey, bytes);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await writeCache(env, key, JSON.stringify(head));
       }
-      return ready;
+      return made;
     } catch (error) {
       if (tried >= typesTries) {
         throw error;
@@ -896,7 +586,7 @@ export const preparedInBackground = async (
 export interface PackageTypesNow {
   readonly graphHash: string;
   /** Their object's head, where they are kept: what keys a check, its SHA-256. */
-  readonly entry: z.infer<typeof packageTypesBlobSchema> | undefined;
+  readonly entry: TypesHead | undefined;
   /** Their types whole, the blob read once: none where they aren't kept, or the blob can't be read now. */
   readonly types: () => Promise<PackageTypes | undefined>;
   /** Whether they were kept and yet a check was handed none: the blob couldn't be read. */
@@ -912,21 +602,22 @@ export const packageTypesOf = async (
   app: string,
   graphHash: string
 ): Promise<PackageTypesNow> => {
-  const entry = await keptTypesEntry(env, graphHash);
-  if (entry === undefined) {
+  const kept = await keptTypesEntry(env, graphHash);
+  if (kept === undefined) {
     waitUntil(preparedInBackground(env, app, graphHash));
   }
   let whole: Promise<PackageTypes | undefined> | undefined;
   let missed = false;
   return {
     graphHash,
-    entry,
+    entry:
+      kept === undefined ? undefined : { size: kept.size, sha256: kept.sha256 },
     types: async () => {
       const read = await (whole ??=
-        entry === undefined
+        kept === undefined
           ? Promise.resolve(notKept)
-          : withKeptBlob(env, graphHash, entry));
-      if (entry !== undefined && read === undefined && !missed) {
+          : withKeptBlob(env, graphHash, kept));
+      if (kept !== undefined && read === undefined && !missed) {
         // Their object gone, or not the one their head names: made again
         // in the background, as for no head at all (`preparePackageTypes`
         // reads them whole, and makes what it can't read).

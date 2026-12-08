@@ -3,14 +3,12 @@ import {
   npmRegistryOrigin,
   packageNameSchema,
 } from "@grasp-os/shared/dependencies";
-import { sha512Integrity } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import {
   advisorySeverities,
   npmAdvisoriesRequestSchema,
   npmMalwareReportsSchema,
   npmMetadataSchema,
-  npmTarballRequestSchema,
   packageErrors,
   registryLimits,
 } from "@grasp-os/shared/packages";
@@ -24,9 +22,11 @@ import type {
 import { z } from "zod";
 
 // The npm registry, as core reaches it through connect (the
-// PackageRegistry adapter for npmjs). Every package Grasp ever unpacks
-// comes through here: its metadata, then one version's tarball by the
-// integrity hash core asks for. What could go wrong, and what stops it:
+// PackageRegistry adapter for npmjs): each package's metadata, which core
+// resolves with, and its advisories and malware reports. The tarballs
+// themselves the package builder fetches (packages/builder), checked
+// against the approved lock's integrity. What could go wrong, and what
+// stops it:
 //
 // - Being sent elsewhere. Only https://registry.npmjs.org is asked, at a
 //   path built here from a checked name and version, never from a URL in
@@ -37,10 +37,7 @@ import { z } from "zod";
 //   address stays unreachable through connect's outbound network:
 //   Cloudflare's egress hosted, connect's public-only workerd network
 //   on-prem.
-// - Other bytes than asked for. A tarball is passed on only when its
-//   SHA-512 is the integrity hash core named, which comes from the
-//   registry's metadata when resolving and from the approved lock after.
-//   Versions with only a SHA-1 have no integrity Grasp takes.
+// - Versions with only a SHA-1: they have no integrity Grasp takes.
 // - Too much. Bodies are counted as they arrive (decompressed), never by
 //   what Content-Length says, and cut off at the limits; a slow registry
 //   is cut off by a timeout. A package's metadata can be tens of MiB: its
@@ -91,12 +88,6 @@ const redirectStatuses: ReadonlySet<number> = new Set([
 /** Where a package's metadata is: a scope's slash encoded, as npm asks. */
 const metadataUrl = (name: string): URL =>
   new URL(`/${name.replace("/", "%2f")}`, registry);
-
-/** Where one version's tarball is, as the registry names its tarballs. */
-const tarballUrl = (name: string, version: string): URL => {
-  const base = name.slice(name.indexOf("/") + 1);
-  return new URL(`/${name}/-/${base}-${version}.tgz`, registry);
-};
 
 /** Whether a redirect leads back to the registry itself, as it was asked. */
 const withinRegistry = (url: URL): boolean =>
@@ -168,24 +159,6 @@ const readEachCapped = async (
     }
   }
   return total;
-};
-
-/** The body's bytes, read up to `maxBytes`: for a tarball, hashed whole. */
-const readCapped = async (
-  response: Response,
-  maxBytes: number
-): Promise<Uint8Array> => {
-  const chunks: Uint8Array[] = [];
-  const total = await readEachCapped(response, maxBytes, (chunk) => {
-    chunks.push(chunk);
-  });
-  const bytes = new Uint8Array(total);
-  let at = 0;
-  for (const chunk of chunks.splice(0)) {
-    bytes.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return bytes;
 };
 
 /**
@@ -668,29 +641,6 @@ const readMetadata = async (name: string): Promise<NpmMetadata> => {
 export const npmMetadata = async (input: unknown): Promise<NpmMetadata> => {
   const name = packageErrors.parse("package.invalid", nameSchema, input);
   return await readMetadata(name);
-};
-
-/**
- * One version's tarball from the registry, passed on only when its SHA-512
- * is the integrity hash asked for.
- */
-export const npmTarball = async (input: unknown): Promise<Uint8Array> => {
-  const { name, version, integrity } = packageErrors.parse(
-    "package.invalid",
-    npmTarballRequestSchema,
-    input
-  );
-  const response = await fetchFromRegistry(
-    tarballUrl(name, version),
-    "application/octet-stream",
-    name
-  );
-  const bytes = await readCapped(response, registryLimits.archiveBytes);
-  if ((await sha512Integrity(bytes)) !== integrity) {
-    log.warn("npm.integrity_mismatch", { package: name, version });
-    throw packageErrors.create("package.integrity_mismatch");
-  }
-  return bytes;
 };
 
 /** The registry's bulk advisory endpoint, as `npm audit` asks it. */

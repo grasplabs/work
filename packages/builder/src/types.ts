@@ -1,17 +1,17 @@
 /**
  * The types of a lock's packages, for the type check of the App code that
- * imports them, as the isolate builder gathered them
- * (packages/compiler/src/packages/types.ts): each package the App's own
- * packages and their DefinitelyTyped types reach, its package.json and its
- * declaration files, read from the store (store.ts), written as one
- * object, their list and then their files. The kit's types for React and
- * React DOM stand in for any copy a package has (`kitTyped`).
+ * imports them: each package the App's own packages and their
+ * DefinitelyTyped types reach, its package.json and its declaration
+ * files, read from the store (store.ts), written as one object, their
+ * list and then their files (`packageTypesSchema`), which core keeps and
+ * hands its checks. The kit's types for React and React DOM stand in for
+ * any copy a package has (`kitTyped`).
  *
  * An entry is typed loosely (`loose`) where its package has no types
  * among the App's approved packages, and the largest packages' entries are
  * left out (`tooLarge`) while the types together are more than one check
- * is handed (`packageLimits.checkTypesBytes`): never a refusal. A
- * types-only version that can't be fetched has no types here.
+ * is handed (`checkTypesBytes`): never a refusal. A types-only version
+ * that can't be fetched has no types here.
  */
 import { existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
@@ -22,7 +22,7 @@ import {
   entryPackage,
   kitTyped,
   megabytes,
-  packageLimits,
+  checkTypesBytes,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -100,7 +100,7 @@ const fitting = (
     (a, b) => bytesOf([b]) - bytesOf([a]) || byCode(a, b)
   );
   for (const name of largestFirst) {
-    if (bytesOf(kept) <= packageLimits.checkTypesBytes) {
+    if (bytesOf(kept) <= checkTypesBytes) {
       break;
     }
     kept.delete(name);

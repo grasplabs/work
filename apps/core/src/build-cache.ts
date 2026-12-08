@@ -19,7 +19,10 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // entry first keeps it, and any other making it meanwhile writes the same.
 // A release with a new toolchain (`compilerVersion`: its kit, SDKs and
 // policy) misses every entry, and each is made again the first time it
-// is asked for.
+// is asked for. What the package builder makes of an App's approved
+// packages is kept under the builder's version instead
+// (packages/builder.ts), so it outlives a release and goes with a new
+// builder.
 //
 // Cache poisoning (a stray or forged object, bytes cut short or rotted):
 // each entry carries an HMAC of its key and text under a key derived from
@@ -70,13 +73,14 @@ export interface CacheEnv {
 /**
  * The key of what `parts` make (its input, files as `inOrder` has them),
  * by the kind of entry it is (a `page-build`, a `lint`), under the
- * toolchain's version.
+ * version of what makes it: the toolchain's unless said.
  */
 export const cacheKeyOf = async (
   kind: string,
-  parts: readonly unknown[]
+  parts: readonly unknown[],
+  version: string = compilerVersion
 ): Promise<string> =>
-  `${buildCachePrefix}${compilerVersion}/${kind}/${await sha256Hex(JSON.stringify(parts))}.json`;
+  `${buildCachePrefix}${version}/${kind}/${await sha256Hex(JSON.stringify(parts))}.json`;
 
 /** `files` by path, in order: the same files are the same part of a key. */
 export const inOrder = (

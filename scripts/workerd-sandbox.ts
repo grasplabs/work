@@ -79,12 +79,20 @@
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
  * unavailable to core (apps/core/src/sandboxed.ts), never the App's fault.
+ *
+ * It serves core's package builder too (packages/builder, core's
+ * `PACKAGE_BUILDER`), on a socket of its own in the same directory
+ * (`builderSocket`), each build a Node process of its own in a folder
+ * inside it, its packages fetched from npm's registry or, air-gapped, the
+ * mirror `--packages-url` names. It runs Grasp's code alone, never an
+ * App's: what it bounds is its own (packages/builder/src/server.ts).
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { on, once, setMaxListeners } from "node:events";
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -120,6 +128,7 @@ import {
   sandboxVerdictHeader,
   sandboxWaitHeader,
 } from "../apps/core/src/sandbox-headers.ts";
+import { npmRegistry, serveBuilder } from "../packages/builder/src/serve.ts";
 import {
   checkUsageProbe,
   defaultUsageProbe,
@@ -237,6 +246,8 @@ export interface SandboxSupervisorOptions {
   programIdleMs?: number;
   /** Where the supervisor says what it did: one JSON line each, by default to stderr. */
   log?: (event: Record<string, unknown>) => void;
+  /** Where the package builder fetches packages: npm's registry by default, or a mirror. */
+  packagesUrl?: string;
 }
 
 /** What the supervisor has done, for its tests and logs. */
@@ -267,6 +278,8 @@ export interface SandboxSupervisor {
   dir: string;
   /** The Unix socket it answers on: `POST /call`, `GET /health`. */
   socket: string;
+  /** The Unix socket the package builder answers on (packages/builder/src/serve.ts). */
+  builderSocket: string;
   /** The process IDs serving calls now. */
   pids: () => number[];
   stats: () => SandboxStats;
@@ -353,6 +366,7 @@ type Settings = typeof defaults & {
   maxPerOwner?: number;
   maxPerSubOwner?: number;
   log: (event: Record<string, unknown>) => void;
+  packagesUrl?: string;
 };
 
 /** The first and the longest wait before starting a process again after one failed to. */
@@ -2720,6 +2734,7 @@ export const maxProcesses = 64;
 /** The supervisor's directory's prefix, and its socket's name in it. */
 const dirPrefix = "grasp-sandbox-";
 const supervisorSocket = "supervisor.sock";
+const builderSocketName = "builder.sock";
 
 /**
  * The longest path a Unix socket may have, in bytes: `sun_path` less its
@@ -2873,6 +2888,13 @@ export const startSandboxSupervisor = async (
   const dir = mkdtempSync(path.join(settings.parent, dirPrefix));
   chmodSync(dir, 0o700);
   const socket = path.join(dir, supervisorSocket);
+  const builderSocket = path.join(dir, builderSocketName);
+  const builderDir = path.join(dir, "builder");
+  mkdirSync(builderDir);
+  const builder = serveBuilder({
+    workDir: builderDir,
+    packagesUrl: settings.packagesUrl ?? npmRegistry,
+  });
   const pool = new SandboxPool(settings, dir);
   const server: Server = createServer((request, response) => {
     void answerRequest(pool, request, response);
@@ -2923,6 +2945,10 @@ export const startSandboxSupervisor = async (
     if (server.listening) {
       server.close();
     }
+    if (builder.listening) {
+      builder.close();
+      builder.closeAllConnections();
+    }
     await pool.stop();
     rmSync(dir, { force: true, recursive: true });
   };
@@ -2930,6 +2956,8 @@ export const startSandboxSupervisor = async (
     await pool.start();
     server.listen(socket);
     await once(server, "listening");
+    builder.listen(builderSocket);
+    await once(builder, "listening");
   } catch (error) {
     await stop();
     throw error;
@@ -2937,6 +2965,7 @@ export const startSandboxSupervisor = async (
   return {
     dir,
     socket,
+    builderSocket,
     pids: () => pool.pids,
     stats: () => pool.stats,
     stop,
@@ -2958,13 +2987,14 @@ if (import.meta.main) {
         workerd: { type: "string", default: nativeWorkerd },
         parent: { type: "string" },
         processes: { type: "string" },
+        "packages-url": { type: "string" },
       },
     });
   } catch (error) {
     process.stderr.write(
       `${JSON.stringify({
         event: "sandbox.failed_to_start",
-        error: `${String(error)} The supervisor takes only --workerd, --parent and --processes: its workerd command line is fixed.`,
+        error: `${String(error)} The supervisor takes only --workerd, --parent, --processes and --packages-url: its workerd command line is fixed.`,
       })}\n`
     );
     process.exit(1);
@@ -2982,6 +3012,9 @@ if (import.meta.main) {
       workerd: values.workerd,
       ...(values.parent === undefined ? {} : { parent: values.parent }),
       ...(processes === undefined ? {} : { processes }),
+      ...(values["packages-url"] === undefined
+        ? {}
+        : { packagesUrl: values["packages-url"] }),
     });
   } catch (error) {
     process.stderr.write(
@@ -2990,7 +3023,7 @@ if (import.meta.main) {
     process.exit(1);
   }
   process.stderr.write(
-    `${JSON.stringify({ event: "sandbox.listening", socket: supervisor.socket })}\n`
+    `${JSON.stringify({ event: "sandbox.listening", socket: supervisor.socket, builderSocket: supervisor.builderSocket })}\n`
   );
   const shutdown = async (signal: string): Promise<void> => {
     await supervisor.stop();

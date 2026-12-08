@@ -90,7 +90,7 @@ const counting = (): { on: Env; started: () => number } => {
     get: (name, getCode) =>
       env.LOADER.get(name, async () => {
         // An App's functions' isolates only, not the platform's programs
-        // (the compiler, the package builder) a draft's build starts.
+        // (the compiler, the connector builder) a build starts.
         if (name?.startsWith("app-functions:") === true) {
           starts += 1;
         }

@@ -5,7 +5,9 @@
  * (apps/core/src/code-mode.ts), which plain workerd doesn't enforce. And it
  * binds `SANDBOX_HOST` to the sandbox supervisor (workerd-sandbox.ts), so
  * core inspects untrusted App code in workerd processes of its own, killed
- * at their deadline, never in its own (apps/core/src/sandboxed.ts). Its
+ * at their deadline, never in its own (apps/core/src/sandboxed.ts), and
+ * `PACKAGE_BUILDER` to the package builder the supervisor serves beside
+ * it (packages/builder/src/serve.ts). Its
  * `ASSETS` are the on-prem profile's assets service (workerd-assets.ts).
  *
  * Connect runs beside it, as on-prem runs it: core's `CONNECT` is bound to
@@ -112,6 +114,8 @@ export interface SmokeConfigInputs {
   port: number;
   /** The Unix socket the sandbox supervisor answers on. */
   sandboxSocket: string;
+  /** The Unix socket the package builder answers on, beside the supervisor's. */
+  builderSocket: string;
   /** The router secret every request to core must carry. */
   routerSecret: string;
   /** The key core signs what it asks connect with, which connect checks. */
@@ -137,6 +141,7 @@ export interface SmokeConfigInputs {
 export const smokeConfig = ({
   port,
   sandboxSocket,
+  builderSocket,
   routerSecret,
   capabilitySigningKey,
   tokenEncryptionKey,
@@ -169,6 +174,9 @@ const config :Workerd.Config = (
     # Where untrusted App code runs: the sandbox supervisor, outside core's
     # process, which plain workerd's lack of a CPU limit can't stall.
     (name = "sandbox", external = (address = "unix:${sandboxSocket}", http = ())),
+    # Where an App's approved packages are built: the package builder the
+    # supervisor serves, each build a Node process of its own.
+    (name = "builder", external = (address = "unix:${builderSocket}", http = ())),
     # Core's static assets (the frontend, and the compiler, SDK and kit
     # files a seal, a build and a workflow run read), on the on-prem
     # profile's assets service: workerd has no assets binding
@@ -194,6 +202,7 @@ const core :Workerd.Worker = (
     (name = "MAIL_INBOX", text = "${smokeInbox}"),
     (name = "APPS_ORIGIN", text = "${smokeAppsOrigin}"),
     (name = "SANDBOX_HOST", service = "sandbox"),
+    (name = "PACKAGE_BUILDER", service = "builder"),
     (name = "CONNECT", service = "connect"),
     ${assetsBinding(assets.binding)},
     ${core.durableObjectBindings.join(",\n    ")},

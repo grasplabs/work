@@ -9,6 +9,7 @@
  * build runs (or bills) for ever; the size of the answer, which core takes
  * whole; and Rolldown's threads and heap.
  */
+import { packageAnswerBytes } from "@grasp-os/shared/packages";
 
 /** The builder's limits: `builderLimits` in use, smaller ones in its tests. */
 export interface BuilderLimits {
@@ -44,16 +45,17 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * One whole answer, modules and refusals together, as JSON: core takes
-   * the answer whole, in a Worker of 128 MB (250 versions came to about
-   * 3.5 MB).
+   * One whole answer, modules and refusals together, as JSON: what core
+   * reads of one (`packageAnswerBytes`), which it takes whole, in a
+   * Worker of 128 MB (250 versions came to about 3.5 MB).
    */
   outputBytes: number;
-  /** One module of an answer, as JSON: what core keeps of one (core's packages/build.ts `maxModuleBytes`). */
+  /** One module of an answer, as JSON. */
   moduleBytes: number;
   /**
-   * One lock's types object, a backstop behind what core's check is handed
-   * (`packageLimits.checkTypesBytes`, 8 MB, which types.ts keeps to).
+   * One lock's types object, a backstop behind what core's check is
+   * handed (`checkTypesBytes`, 8 MB, which types.ts keeps to): what core
+   * reads of one (`packageAnswerBytes`).
    */
   typesBytes: number;
   /** One request's body: a lock and what an App imports of it (250 versions are about 100 KB). */
@@ -67,9 +69,9 @@ export const builderLimits: BuilderLimits = {
   progressBytes: 64 * 1024,
   progressMs: 10_000,
   fetchesAtOnce: 8,
-  outputBytes: 32 * 1024 * 1024,
+  outputBytes: packageAnswerBytes,
   moduleBytes: 8 * 1024 * 1024,
-  typesBytes: 32 * 1024 * 1024,
+  typesBytes: packageAnswerBytes,
   requestBytes: 4 * 1024 * 1024,
 };
 

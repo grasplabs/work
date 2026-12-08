@@ -27,35 +27,13 @@
  *   `node --expose-gc --max-heap-size=<MB> build-heap.ts held <release>`
  *   makes the same files and checks them in the release's checker: V8
  *   ends it should the heap pass the cap.
- * - `node --wasm-max-mem-pages=<pages> build-heap.ts package <release>`
- *   stores two packages (`generatedPackages`) in the release's package
- *   builder, then builds them from what was stored, and prints what it
- *   built: esbuild's Go runtime can't grow its WebAssembly memory past the
- *   cap, and fails the build should it need more.
- * - `node build-heap.ts barrel <release>` stores a package whose entry
- *   re-exports 400 modules by `export *` and builds one name of it,
- *   answering reads only once the build asks for no more, and prints the
- *   most bytes its reads held waiting at once.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { deserialize, getHeapStatistics, serialize } from "node:v8";
-import { gzipSync } from "node:zlib";
 
-import { chunkBytes } from "@grasp-os/shared/chunks";
-import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
-import { sha512Integrity, toBase64 } from "@grasp-os/shared/encoding";
-import { wholeEntry } from "@grasp-os/shared/packages";
-import type {
-  GraspLock,
-  PackageBuildAnswer,
-  PackageImports,
-  PackageStoreAnswer,
-  StoredPackage,
-} from "@grasp-os/shared/packages";
-import { packTar } from "modern-tar";
 import { z } from "zod";
 
 import { appAtLimits, atLimits } from "./app-at-limits.ts";
@@ -196,26 +174,6 @@ interface Checker {
   check: (request: TypeCheckRequest) => TypeCheckAnswer;
 }
 
-/** The package builder's entrypoint (src/packages/worker.ts). */
-interface PackageBuilder {
-  store: (
-    key: string,
-    size: number,
-    read: (name: string, offset: number) => Promise<unknown>,
-    names: string[],
-    begin: (blob: unknown) => Promise<unknown>,
-    write: (piece: Uint8Array) => Promise<unknown>
-  ) => Promise<PackageStoreAnswer>;
-  build: (
-    lock: GraspLock,
-    stored: Record<string, StoredPackage>,
-    read: (key: string, at: number, length: number) => Promise<unknown>,
-    write: (file: string, piece: Uint8Array) => Promise<unknown>,
-    target: "browser",
-    imports: PackageImports
-  ) => Promise<PackageBuildAnswer>;
-}
-
 /** A module of the release's WebAssembly, compiled, as an isolate's module. */
 const wasmStub = (release: string, file: string): string =>
   `import { readFileSync } from "node:fs";
@@ -256,7 +214,6 @@ const hookRelease = (release: string): void => {
   const stubs: Record<string, string> = {
     "cloudflare:workers":
       "export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }",
-    "./esbuild.wasm": wasmStub(release, compilerAssets.esbuildWasm),
     "./tsrs.wasm": wasmStub(release, compilerAssets.tsrsWasm),
     "./oxc.wasm": wasmStub(release, compilerAssets.oxcWasm),
     [`./${compilerAssets.types}`]: dataStub(release, compilerAssets.types),
@@ -287,8 +244,6 @@ const hookRelease = (release: string): void => {
           }
         : next(url, context),
   });
-  // A Worker's global scope, which esbuild's browser build reads.
-  Reflect.set(globalThis, "self", globalThis);
 };
 
 /**
@@ -480,339 +435,6 @@ const checkHeld = async (release: string): Promise<void> => {
   );
 };
 
-/** How many packages `generatedPackages` has, of how many modules, of how many items each. */
-const generatedEntries = 2;
-const generatedModules = 600;
-const generatedItems = 40;
-
-/** A file of a package's tarball, as `packTar` takes it. */
-const tarFile = (
-  filePath: string,
-  text: string
-): { header: { name: string; size: number }; body: Uint8Array } => {
-  const body = new TextEncoder().encode(text);
-  return {
-    header: { name: `package/${filePath}`, size: body.byteLength },
-    body,
-  };
-};
-
-/** Module `at` of a generated package: a table, a class and a function over it. */
-const generatedModule = (at: number): string => {
-  const items = Array.from(
-    { length: generatedItems },
-    (_, item) =>
-      `  { id: ${at * generatedItems + item}, label: "item ${item} of module ${at}", tags: ["t${item % 7}", "m${at % 11}"], weight: ${(item * 31 + at) % 97} },\n`
-  ).join("");
-  return `export const items${at} = [\n${items}];\n\nexport class Module${at} {\n  constructor(options) {\n    this.options = { ...options, id: ${at} };\n  }\n  pick(tag) {\n    return items${at}.filter((item) => item.tags.includes(tag)).map((item) => \`\${item.label} (\${item.weight})\`);\n  }\n}\n\nexport function weigh${at}(values) {\n  let total = 0;\n  for (const value of values) {\n    total += value.weight * ${at + 1};\n  }\n  return total;\n}\n`;
-};
-
-/**
- * Packages of the same plain modules under their own names, each an entry
- * the App takes whole, as an App takes a few packages of many modules: the
- * package builder's esbuild parses, links and prints every module of each,
- * one entry after another in one esbuild. The same bytes every time: no
- * randomness, no clock.
- */
-const generatedPackages = async (): Promise<{
-  lock: GraspLock;
-  tarballs: { key: string; tarball: Uint8Array }[];
-  imports: PackageImports;
-}> => {
-  const version = "1.0.0";
-  const names = Array.from(
-    { length: generatedEntries },
-    (_, at) => `generated-${at}`
-  );
-  const modules = Array.from({ length: generatedModules }, (_, at) =>
-    tarFile(`lib/module${at}.js`, generatedModule(at))
-  );
-  const index = modules
-    .map((_, at) => `export * from "./lib/module${at}.js";\n`)
-    .join("");
-  const tarballs: { key: string; tarball: Uint8Array }[] = [];
-  const packages: GraspLock["packages"] = {};
-  for (const name of names) {
-    const tarball = new Uint8Array(
-      gzipSync(
-        // oxlint-disable-next-line no-await-in-loop -- one package at a time
-        await packTar([
-          tarFile(
-            "package.json",
-            JSON.stringify({
-              name,
-              version,
-              type: "module",
-              main: "index.js",
-              license: "MIT",
-            })
-          ),
-          tarFile("index.js", index),
-          ...modules,
-        ])
-      )
-    );
-    const key = `${name}@${version}`;
-    tarballs.push({ key, tarball });
-    packages[key] = {
-      name,
-      version,
-      // oxlint-disable-next-line no-await-in-loop -- one package at a time
-      integrity: await sha512Integrity(tarball),
-      license: "MIT",
-      publishedAt: "2026-01-01T00:00:00.000Z",
-      dependencies: {},
-    };
-  }
-  return {
-    lock: {
-      lockfileVersion: 2,
-      registry: npmRegistryOrigin,
-      requested: Object.fromEntries(names.map((name) => [name, version])),
-      direct: Object.fromEntries(names.map((name) => [name, version])),
-      entries: names,
-      packages,
-    },
-    tarballs,
-    imports: Object.fromEntries(names.map((name) => [name, [wholeEntry]])),
-  };
-};
-
-/** How many modules the barrel of `barrelPackage` re-exports, and how long each one's text is. */
-const barrelModules = 400;
-const barrelModuleText = 32 * 1024;
-
-/**
- * Text that deflate can't shrink much, the same every time: base64 of a
- * linear congruential generator's bytes, from `seed`.
- */
-const noiseOf = (seed: number, length: number): string => {
-  const bytes = new Uint8Array(Math.ceil((length * 3) / 4));
-  let state = seed;
-  for (let at = 0; at < bytes.length; at += 1) {
-    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
-    // The high bits: a power-of-two modulus leaves the low ones periodic.
-    bytes[at] = Math.floor(state / 65_536) % 256;
-  }
-  return toBase64(bytes).slice(0, length);
-};
-
-/**
- * A package whose entry re-exports `barrelModules` modules, each of
- * `barrelModuleText` of text deflate can't shrink much, by `export *`:
- * one name taken of it reads every module's export statements, ahead of
- * the walk that wants them.
- */
-const barrelPackage = async (): Promise<{
-  lock: GraspLock;
-  key: string;
-  tarball: Uint8Array;
-}> => {
-  const name = "barrel";
-  const version = "1.0.0";
-  const tarball = new Uint8Array(
-    gzipSync(
-      await packTar([
-        tarFile(
-          "package.json",
-          JSON.stringify({
-            name,
-            version,
-            type: "module",
-            main: "index.js",
-            license: "MIT",
-            sideEffects: false,
-          })
-        ),
-        tarFile(
-          "index.js",
-          Array.from(
-            { length: barrelModules },
-            (_, at) => `export * from "./m${at}.js";\n`
-          ).join("")
-        ),
-        ...Array.from({ length: barrelModules }, (_, at) =>
-          tarFile(
-            `m${at}.js`,
-            `export const v${at} = ${JSON.stringify(noiseOf(at + 1, barrelModuleText))};\n`
-          )
-        ),
-      ])
-    )
-  );
-  const key = `${name}@${version}`;
-  return {
-    key,
-    tarball,
-    lock: {
-      lockfileVersion: 2,
-      registry: npmRegistryOrigin,
-      requested: { [name]: version },
-      direct: { [name]: version },
-      entries: [name],
-      packages: {
-        [key]: {
-          name,
-          version,
-          integrity: await sha512Integrity(tarball),
-          license: "MIT",
-          publishedAt: "2026-01-01T00:00:00.000Z",
-          dependencies: {},
-        },
-      },
-    },
-  };
-};
-
-/**
- * Stores `barrelPackage` in the release's package builder, then builds
- * one name of it, answering each read the build asks for only once it
- * asks for no more (the next turn of the event loop), and prints the most
- * bytes its reads asked for and not yet answered held at once: what the
- * builder had allocated for them, waiting.
- */
-const barrelReads = async (release: string): Promise<void> => {
-  const { lock, key, tarball } = await barrelPackage();
-  hookRelease(release);
-  // SAFETY: as in `buildPackages`.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const builder = (await entrypointOf(
-    release,
-    compilerAssets.packageBuilder
-  )) as PackageBuilder;
-  const pieces: Uint8Array[] = [];
-  const stored = await builder.store(
-    key,
-    tarball.byteLength,
-    async (_, offset) =>
-      await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
-    [],
-    async () => {
-      await Promise.resolve();
-    },
-    async (piece) => {
-      pieces.push(new Uint8Array(piece));
-      await Promise.resolve();
-    }
-  );
-  if (!stored.ok) {
-    throw new Error(stored.refusals.join(" "));
-  }
-  const blob = new Uint8Array(await new Blob(pieces).arrayBuffer());
-  const asked: { at: number; length: number; answer: () => void }[] = [];
-  let waiting = 0;
-  let most = 0;
-  let answering = false;
-  const answerAll = (): void => {
-    answering = false;
-    for (let read = asked.shift(); read !== undefined; read = asked.shift()) {
-      waiting -= read.length;
-      read.answer();
-    }
-  };
-  const answer = await builder.build(
-    lock,
-    { [key]: stored.index },
-    async (_, at, length) => {
-      const { promise, resolve } = Promise.withResolvers<Uint8Array>();
-      asked.push({
-        at,
-        length,
-        answer: () => {
-          resolve(blob.slice(at, at + length));
-        },
-      });
-      waiting += length;
-      most = Math.max(most, waiting);
-      if (!answering) {
-        answering = true;
-        setImmediate(answerAll);
-      }
-      return await promise;
-    },
-    async () => {
-      await Promise.resolve();
-    },
-    "browser",
-    { [lock.entries[0] ?? ""]: ["v7"] }
-  );
-  console.info(
-    JSON.stringify({
-      ok: answer.ok,
-      modules: answer.ok ? Object.keys(answer.modules) : [],
-      blobBytes: blob.byteLength,
-      mostWaiting: most,
-    })
-  );
-};
-
-/**
- * Stores `generatedPackages` in the release's package builder, then
- * builds them from what was stored, as its own isolate does, and prints
- * what it built.
- */
-const buildPackages = async (release: string): Promise<void> => {
-  const { lock, tarballs, imports } = await generatedPackages();
-  hookRelease(release);
-  // SAFETY: the release's package builder module is src/packages/worker.ts
-  // built, whose default export is the entrypoint of this shape.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const builder = (await entrypointOf(
-    release,
-    compilerAssets.packageBuilder
-  )) as PackageBuilder;
-  const blobs = new Map<string, Uint8Array>();
-  const stored: Record<string, StoredPackage> = {};
-  for (const { key, tarball } of tarballs) {
-    let blob = new Uint8Array(0);
-    // oxlint-disable-next-line no-await-in-loop -- one package at a time
-    const answer = await builder.store(
-      key,
-      tarball.byteLength,
-      async (_, offset) =>
-        await Promise.resolve(tarball.slice(offset, offset + chunkBytes)),
-      Object.keys(lock.packages[key]?.dependencies ?? {}),
-      async () => {
-        await Promise.resolve();
-      },
-      async (piece) => {
-        const grown = new Uint8Array(blob.byteLength + piece.byteLength);
-        grown.set(blob);
-        grown.set(piece, blob.byteLength);
-        blob = grown;
-        await Promise.resolve();
-      }
-    );
-    if (!answer.ok) {
-      throw new Error(answer.refusals.join(" "));
-    }
-    blobs.set(key, blob);
-    stored[key] = answer.index;
-  }
-  const answer = await builder.build(
-    lock,
-    stored,
-    async (key, at, length) =>
-      await Promise.resolve(blobs.get(key)?.slice(at, at + length)),
-    async () => {
-      await Promise.resolve();
-    },
-    "browser",
-    imports
-  );
-  console.info(
-    JSON.stringify(
-      answer.ok
-        ? {
-            ok: true,
-            modules: Object.keys(answer.modules),
-            refused: answer.refused,
-          }
-        : answer
-    )
-  );
-};
-
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "loaded") {
   // The App's files alone, once made: what `held` adds the checker to.
@@ -842,14 +464,8 @@ if (mode === "loaded") {
 } else if (mode === "check") {
   const [release = "", answers = ""] = args;
   await checkAll(release, answers);
-} else if (mode === "package") {
-  const [release = ""] = args;
-  await buildPackages(release);
-} else if (mode === "barrel") {
-  const [release = ""] = args;
-  await barrelReads(release);
 } else {
   throw new Error(
-    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release> | package <release> | barrel <release>"
+    "Usage: build-heap.ts files <out.json> <blueprints>... | build <release> <files.json> <answers> | check <release> <answers> | loaded | held <release>"
   );
 }

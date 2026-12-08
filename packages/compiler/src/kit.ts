@@ -131,8 +131,8 @@ export const compilerAssets = {
    * runtime: it freezes JavaScript's built-ins once the App has loaded.
    */
   hardening: "hardening.js",
-  /** The package builder's module (src/packages/worker.ts). */
-  packageBuilder: "package-builder.js",
+  /** The connector builder's module (src/connector-builder.ts). */
+  connectorBuilder: "connector-builder.js",
   /** The spec reader's module (src/spec-reader.ts). */
   specReader: "spec-reader.js",
   /** Ultracite's lint and format of App code (src/ultracite-worker.ts). */
@@ -143,7 +143,7 @@ export const compilerAssets = {
    * Ultracite's isolate lints and formats with.
    */
   oxcWasm: "oxc.wasm",
-  /** esbuild's WebAssembly, which the package builder runs. */
+  /** esbuild's WebAssembly, which the connector builder runs. */
   esbuildWasm: "esbuild.wasm",
   /** The type checker's module (src/checker.ts). */
   checker: "checker.js",
@@ -333,8 +333,8 @@ export const graphsOfModules = (names: Iterable<string>): string[] => [
 
 /**
  * Where core hands an App's page or server build its approved packages,
- * each entry already bundled for where it runs (packages/build.ts in
- * core), as JSON `{ graphHash, modules: { [entry]: code }, chunks: {
+ * each entry already bundled for where it runs by the package builder
+ * (packages/builder, through core's packages/build.ts), as JSON `{ graphHash, modules: { [entry]: code }, chunks: {
  * [file]: code }, refused: { [entry]: reasons }, commonJs: [entry] }`:
  * never an App file, and part of what the build is cached by, as every
  * file is.

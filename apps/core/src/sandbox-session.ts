@@ -66,7 +66,7 @@ export type SessionArgument =
 
 /**
  * A module of the release's own platform code (the App compiler, the
- * package builder, and what they load), as its bytes: JavaScript, a JSON
+ * connector builder, and what they load), as its bytes: JavaScript, a JSON
  * module, a WebAssembly module or a data module (bytes as they are), which
  * the sandbox host reads a chunk at a time (`platformModules`).
  */

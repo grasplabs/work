@@ -295,6 +295,11 @@
           "type": "service"
         },
         {
+          "name": "PACKAGE_BUILDER",
+          "service": "grasp-package-builder",
+          "type": "service"
+        },
+        {
           "name": "ASSETS",
           "type": "assets"
         }

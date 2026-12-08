@@ -8,10 +8,9 @@ import type { Swept } from "./cleanup.ts";
 import { sdkArtifactRefs, sdkArtifacts } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 
-// The artifacts seals name: an App release's (app-releases.ts), a JSON
-// workflow build's (workflow-builds.ts) and a stored npm package
-// version's (packages/stored.ts), content-addressed and shared,
-// collected once nothing references them. The standard scheme, a
+// The artifacts seals name: an App release's (app-releases.ts) and a
+// JSON workflow build's (workflow-builds.ts), content-addressed and
+// shared, collected once nothing references them. The standard scheme, a
 // generation per artifact: each artifact is a row (`sdk_artifacts`), one
 // live row per SHA-256, with a random generation made as the row is, and
 // its bytes at `artifacts/<sha256>/<generation>`; each seal references the
@@ -255,12 +254,10 @@ export const collectArtifacts = async (
 
 /**
  * That no row names the seal of the reference `sdk_artifact_refs`, as SQL:
- * no release, workflow version, test run or stored package.
+ * no release, workflow version or test run.
  */
 const unnamedSql = sql`NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS manifests
     WHERE manifests.seal_id = sdk_artifact_refs.seal)
-  AND NOT EXISTS (SELECT 1 FROM stored_packages AS stored
-    WHERE stored.seal_id = sdk_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_resource_versions AS versions
     WHERE versions.seal_id = sdk_artifact_refs.seal)
   AND NOT EXISTS (SELECT 1 FROM workflow_candidate_runs AS candidates

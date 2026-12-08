@@ -361,9 +361,6 @@ catalogs:
     remend:
       specifier: 1.5.0
       version: 1.5.0
-    resolve.exports:
-      specifier: 2.0.4
-      version: 2.0.4
     rolldown:
       specifier: 1.2.16
       version: 1.2.16
@@ -1362,15 +1359,9 @@ importers:
       esbuild-wasm:
         specifier: 'catalog:'
         version: 0.28.2(patch_hash=0bf08f4b59f1dbfd8b29ba7e53fe74907e82f6ef0bd67dba23b5b6db5a6abb89)
-      fflate:
-        specifier: 'catalog:'
-        version: 0.8.3
       lucide-react:
         specifier: 'catalog:'
         version: 1.47.0(react@19.3.0)
-      modern-tar:
-        specifier: 'catalog:'
-        version: 0.8.6
       react:
         specifier: 'catalog:'
         version: 19.3.0
@@ -1380,9 +1371,6 @@ importers:
       recharts:
         specifier: 'catalog:'
         version: 3.10.1(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react-is@19.3.0)(react@19.3.0)(redux@5.0.1)
-      resolve.exports:
-        specifier: 'catalog:'
-        version: 2.0.4
       tailwindcss:
         specifier: 'catalog:'
         version: 4.3.3
@@ -10148,10 +10136,6 @@ packages:
 
   resolve.exports@2.0.3:
     resolution: {integrity: sha512-OcXjMsGdhL4XnbShKpAcSqPMzQoYkYyhbEaeSko47MjRP9NfEQMhZkXL1DoFlt9LWQn4YttrdnV6X2OiyzBi+A==}
-    engines: {node: '>=10'}
-
-  resolve.exports@2.0.4:
-    resolution: {integrity: sha512-zepuGL0ulf+nt+XaFrlKeaiTJeyPFPLLY62+ncq1/VTHBdt3HsfXOH60priZ6tnXQozdGcDeIF5JVTanvIcYWQ==}
     engines: {node: '>=10'}
 
   restore-cursor@5.1.0:
@@ -20030,8 +20014,6 @@ snapshots:
   resolve-pkg-maps@1.0.0: {}
 
   resolve.exports@2.0.3: {}
-
-  resolve.exports@2.0.4: {}
 
   restore-cursor@5.1.0:
     dependencies:
