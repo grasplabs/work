@@ -52,6 +52,11 @@ import {
 /** What the workerd config gives the sandbox host. */
 export interface SessionEnv {
   LOADER: WorkerLoader;
+  /**
+   * This process's own folder, read-only: the package files the
+   * supervisor linked into it for its call, by SHA-256.
+   */
+  FILES: Fetcher;
 }
 
 /**
@@ -80,6 +85,8 @@ interface ChunkedModule {
 interface SessionCall {
   mainModule: string;
   modules: Record<string, string>;
+  /** Its package files, read from this process's folder (`packageModules`). */
+  packages: PackageRef[];
   entrypoint: string;
   method: string;
   args: ArgumentSpec[];
@@ -130,6 +137,71 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringRecord = (value: unknown): value is Record<string, string> =>
   isRecord(value) &&
   Object.values(value).every((entry) => typeof entry === "string");
+
+/** A package file a call names: its name in the isolate, and its bytes' SHA-256. */
+interface PackageRef {
+  name: string;
+  sha256: string;
+}
+
+/** The most package files a call may name. */
+const maxPackages = 4096;
+
+const sha256Pattern = /^[0-9a-f]{64}$/u;
+
+/** `value` as the package files a call names (none where it names none), or undefined for anything else. */
+export const packageRefsOf = (value: unknown): PackageRef[] | undefined => {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > maxPackages) {
+    return undefined;
+  }
+  const refs: PackageRef[] = [];
+  for (const entry of value) {
+    if (
+      !isRecord(entry) ||
+      typeof entry.name !== "string" ||
+      typeof entry.sha256 !== "string" ||
+      !sha256Pattern.test(entry.sha256)
+    ) {
+      return undefined;
+    }
+    refs.push({ name: entry.name, sha256: entry.sha256 });
+  }
+  return refs;
+};
+
+/** Package files as text, every byte of them, as core decodes them on Cloudflare. */
+const packageText = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * Each of `packages`' text by its name, read from this process's own
+ * folder (`files`), where the supervisor linked them for its call, having
+ * checked each file's SHA-256 as it was written.
+ */
+export const packageModules = async (
+  files: Fetcher,
+  packages: readonly PackageRef[]
+): Promise<Record<string, string>> => {
+  const texts = new Map<string, string>();
+  for (const { sha256 } of packages) {
+    if (!texts.has(sha256)) {
+      // oxlint-disable-next-line no-await-in-loop -- one file after another, from this process's own folder
+      const response = await files.fetch(`http://files/${sha256}`);
+      if (!response.ok) {
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await response.body?.cancel();
+        throw new Error("The call's package files aren't in its folder.");
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      texts.set(sha256, packageText.decode(await response.arrayBuffer()));
+    }
+  }
+  return Object.fromEntries(
+    packages.map(({ name, sha256 }) => [name, texts.get(sha256) ?? ""])
+  );
+};
 
 const capabilitySpecOf = (value: unknown): CapabilitySpec | undefined => {
   if (!isRecord(value)) {
@@ -305,12 +377,14 @@ export const sessionCallOf = (body: unknown): SessionCall | undefined => {
     return undefined;
   }
   const extras = extrasOf(body, platform.chunkedModules);
-  if (extras === undefined) {
+  const packages = packageRefsOf(body.packages);
+  if (extras === undefined || packages === undefined) {
     return undefined;
   }
   return {
     mainModule,
     modules,
+    packages,
     entrypoint,
     method,
     args: argSpecs,
@@ -470,7 +544,11 @@ class Session extends CapnwebTarget {
         typeof reader === "function"
           ? await readChunkedModules(parsed.chunkedModules, reader)
           : {};
-      const modules = { ...parsed.modules, ...chunked };
+      const modules = {
+        ...(await packageModules(this.#env.FILES, parsed.packages)),
+        ...parsed.modules,
+        ...chunked,
+      };
       return {
         ...this.#settings,
         compatibilityFlags: flags,

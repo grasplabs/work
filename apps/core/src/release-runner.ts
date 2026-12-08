@@ -45,7 +45,12 @@ import {
 } from "./sandbox-session.ts";
 import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
-import { SandboxUnavailableError, sessionHost } from "./sandboxed.ts";
+import {
+  refsOf,
+  SandboxUnavailableError,
+  sessionHost,
+  storedOnHost,
+} from "./sandboxed.ts";
 import {
   loadPackages,
   packageFilesFailure,
@@ -703,14 +708,6 @@ const isolateOf = async (
 };
 
 /**
- * How long before a call's time is up its wait for a slot to load its
- * packages' files in ends on-prem: its caller is then told the App is busy
- * (server-packages.ts `PackageTextsBusyError`), before the call's own
- * deadline answers for it.
- */
-const busyAnswerMs = 1000;
-
-/**
  * How long an isolate's start waits for a slot to load its packages'
  * files in (server-packages.ts `loadPackages`): its own deadline, never the
  * first caller's, as every call that waits on that start shares it. Past
@@ -916,12 +913,10 @@ const inLoader = async (
 
 /**
  * Runs `call` in a sandbox session on-prem, whose modules go with each
- * call: its packages' files loaded for it before its session opens
- * (`loadPackages`, a slot looked for until `waitFor` aborts), and let go
- * of, their slot with them, once the call's message has gone to the
- * session (sandbox-session.ts): never held across the session, so a call
- * nested in it loads its own. What loading them threw is core's: a file
- * gone or changed, or no slot in time (`packageFilesFailure`).
+ * call: its packages' files stored on the sandbox host first, only those
+ * it lacks (sandboxed.ts `storedOnHost`), and named in the call by their SHA-256.
+ * What storing them threw is core's: a file gone or changed, or the
+ * sandbox host refusing (`packageFilesFailure`).
  */
 const inSessionWithPackages = async (
   host: Fetcher,
@@ -938,30 +933,25 @@ const inSessionWithPackages = async (
   {
     signal,
     call,
-    waitFor,
   }: {
     signal: AbortSignal | undefined;
     call: RunnerCall | undefined;
-    waitFor: AbortSignal;
   }
-): Promise<unknown> =>
-  await inSession(
+): Promise<unknown> => {
+  try {
+    await storedOnHost(host, {
+      files: release.packages,
+      read: release.readPackages,
+    });
+  } catch (error) {
+    throw packageFilesFailure(error);
+  }
+  return await inSession(
     host,
     {
       mainModule: runModule,
       modules,
-      packages: async () => {
-        try {
-          return await loadPackages(
-            release.readPackages,
-            release.packages,
-            owner,
-            waitFor
-          );
-        } catch (error) {
-          throw packageFilesFailure(error);
-        }
-      },
+      packages: refsOf(release.packages),
       entrypoint: "Run",
       method: "run",
       args: [
@@ -982,6 +972,7 @@ const inSessionWithPackages = async (
     },
     { signal, call }
   );
+};
 
 /**
  * `given`, what a call of `method` wrote as its isolate handed it back, as
@@ -1053,47 +1044,33 @@ export const releaseRunner =
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    // On-prem, a slot for the call's packages is looked for until a moment
-    // before its time is up, or a start's wait where it has no deadline.
-    const turn = deadline(
-      call?.deadline === undefined
-        ? coldStartWaitMs
-        : Math.max(0, call.deadline - Date.now() - busyAnswerMs),
-      signal
-    );
-    const waitFor = turn.signal;
-    let answered: unknown;
-    try {
-      answered =
-        host === undefined
-          ? await inLoader(
-              env,
-              { release, owner, kind, modules },
-              {
-                path,
-                args,
-                isolateChannel,
-                start,
-                signal,
-              }
-            )
-          : await inSessionWithPackages(
-              host,
-              release,
-              modules,
-              {
-                path,
-                args,
-                isolateChannel,
-                start,
-                owner,
-                wallMs: callTimeoutMs(env),
-              },
-              { signal, call, waitFor }
-            );
-    } finally {
-      turn.clear();
-    }
+    const answered =
+      host === undefined
+        ? await inLoader(
+            env,
+            { release, owner, kind, modules },
+            {
+              path,
+              args,
+              isolateChannel,
+              start,
+              signal,
+            }
+          )
+        : await inSessionWithPackages(
+            host,
+            release,
+            modules,
+            {
+              path,
+              args,
+              isolateChannel,
+              start,
+              owner,
+              wallMs: callTimeoutMs(env),
+            },
+            { signal, call }
+          );
     const answer = settledSchema.safeParse(answered);
     if (!answer.success) {
       throw Object.assign(new Error("The isolate answered something else"), {

@@ -11,7 +11,6 @@ import { readAppManifest, symbolicModules } from "@grasp-os/runtime/host";
 import type { AppManifest } from "@grasp-os/runtime/host";
 import { appManifestMaxBytes } from "@grasp-os/shared/app-limits";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { deadline } from "@grasp-os/shared/deadline";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { diagnosticCategory } from "@grasp-os/shared/diagnostics";
 import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
@@ -26,9 +25,8 @@ import type { BuildOptions, BuildProfile } from "./pages.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv } from "./sandboxed.ts";
 import {
+  packageFilesOf,
   packageFilesReader,
-  loadPackages,
-  packageRoomWaitMs,
   serverPackagesOf,
 } from "./server-packages.ts";
 import type { ServerPackage } from "./server-packages.ts";
@@ -290,19 +288,11 @@ export const inspected = async (
         },
         // The call runtime's `AsyncLocalStorage`, as the App's functions get it.
         asyncContext: true,
-        packages: async () => {
-          const room = deadline(packageRoomWaitMs);
-          try {
-            return await loadPackages(
-              packageFilesReader(env, code.packagesManifest),
-              code.packages,
-              app,
-              room.signal
-            );
-          } finally {
-            room.clear();
-          }
-        },
+        packages: packageFilesOf(
+          packageFilesReader(env, code.packagesManifest),
+          code.packages,
+          app
+        ),
       },
       "Inspect",
       "manifest"

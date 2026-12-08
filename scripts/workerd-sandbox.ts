@@ -98,8 +98,10 @@ import type { ChildProcess } from "node:child_process";
 import { on, once, setMaxListeners } from "node:events";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -137,6 +139,7 @@ import {
 import { npmRegistry, serveBuilder } from "../packages/builder/src/serve.ts";
 import type { ServedBuilder } from "../packages/builder/src/serve.ts";
 import { builderLimits } from "../packages/builder/src/settings.ts";
+import { maxFileBytes, PackageStore, sha256Pattern } from "./sandbox-store.ts";
 import {
   checkUsageProbe,
   defaultUsageProbe,
@@ -286,6 +289,8 @@ export interface SandboxStats {
   waitingForParents: number;
   /** Processes holding a platform program loaded, idle between its calls. */
   programProcesses: number;
+  /** The package files kept (sandbox-store.ts): how many, their bytes, how many in use, how many taken in. */
+  store: { files: number; bytes: number; inUse: number; received: number };
 }
 
 /** A running supervisor. */
@@ -398,7 +403,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const hostConfig = `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
-  services = [(name = "sandbox", worker = .sandbox)],
+  services = [
+    (name = "sandbox", worker = .sandbox),
+    # The process's own folder, read-only: the package files the
+    # supervisor linked into it for its call (--directory-path).
+    (name = "files", disk = (path = "files", writable = false)),
+  ],
   # Each process's own Unix socket is given at start (--socket-addr).
   sockets = [(name = "http", address = "unix:sandbox.sock", http = (), service = "sandbox")],
 );
@@ -418,8 +428,12 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/@grasp-os/shared/quiet-isolate", esModule = embed "quiet-isolate.js"),
   ],
   compatibilityDate = "2026-09-15",
-  # Its only binding: no storage, no secrets, nothing for escaped code.
-  bindings = [(name = "LOADER", workerLoader = ())],
+  # A Loader, and its own folder of its call's package files, read-only:
+  # no storage, no secrets, nothing more for escaped code.
+  bindings = [
+    (name = "LOADER", workerLoader = ()),
+    (name = "FILES", service = "files"),
+  ],
 );
 `;
 
@@ -523,6 +537,10 @@ interface HostProcess {
   program?: string;
   /** How many calls it served. */
   calls: number;
+  /** Its own folder, all of the disk its sandbox host reads: its call's package files. */
+  folder: string;
+  /** The package files linked into its folder, by SHA-256. */
+  files: Set<string>;
   /** Lets it go once idle too long, while it waits for its program's next call. */
   idleTimer?: NodeJS.Timeout;
 }
@@ -966,10 +984,45 @@ const waitForExit = async (
   ]);
 };
 
+/** The most bytes core's list of a call's package files may have. */
+const maxListBytes = 1024 * 1024;
+
+const sha256Schema = z.string().regex(sha256Pattern);
+
+/** `POST /files`: the package files core means to load, to learn which the store lacks. */
+const filesAsked = z.array(z.object({ sha256: sha256Schema }));
+
+/** `POST /link/<id>`: the package files a session's next call loads. */
+const filesLinked = z.array(sha256Schema);
+
+/**
+ * What the supervisor reads of a one-shot call: the package files it names.
+ * Whether the rest is a call is the sandbox host's to judge.
+ */
+const callNaming = z.object({
+  worker: z.object({ packages: filesAsked.default([]) }),
+});
+
+/** `bytes` as the JSON `schema` takes, or undefined where they aren't. */
+const parsedAs = <T>(
+  schema: z.ZodType<T>,
+  bytes: Buffer | undefined
+): T | undefined => {
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes?.toString("utf-8") ?? "");
+  } catch {
+    // Not JSON: nothing the schema takes.
+  }
+  return schema.safeParse(json).data;
+};
+
 /** The pool of sandbox processes, and the calls it serves. */
 class SandboxPool {
   readonly #settings: Settings;
   readonly #dir: string;
+  /** The package files its calls load, by SHA-256 (sandbox-store.ts). */
+  readonly store: PackageStore;
   readonly #config: string;
   readonly #live = new Set<HostProcess>();
   readonly #idle: HostProcess[] = [];
@@ -1005,7 +1058,12 @@ class SandboxPool {
    */
   readonly #running = new Map<
     string,
-    { cancel: () => void; finish: () => void; ending: () => boolean }
+    {
+      cancel: () => void;
+      finish: () => void;
+      ending: () => boolean;
+      host: HostProcess;
+    }
   >();
   /** Sessions each owner holds now, waiting or running. */
   readonly #owners = new Map<string, number>();
@@ -1037,6 +1095,7 @@ class SandboxPool {
   constructor(settings: Settings, dir: string) {
     this.#settings = settings;
     this.#dir = dir;
+    this.store = new PackageStore(path.join(dir, "files"));
     this.#config = writeSandboxHost(dir);
     this.#maxPerOwner =
       settings.maxPerOwner ?? Math.ceil(settings.processes / 2);
@@ -1067,6 +1126,7 @@ class SandboxPool {
       children: this.#children.size,
       waitingForParents: this.#childWaiting.size,
       programProcesses: this.#programs.size,
+      store: this.store.stats,
     };
   }
 
@@ -1089,6 +1149,7 @@ class SandboxPool {
 
   /** Starts the pool's processes, all of them. */
   async start(): Promise<void> {
+    await this.store.open();
     const starting: Promise<HostProcess>[] = [];
     for (let i = 0; i < this.#settings.processes; i += 1) {
       starting.push(this.#startProcess());
@@ -1198,6 +1259,20 @@ class SandboxPool {
       this.#counts.abandoned += 1;
       this.#busy -= 1;
       this.#release(host);
+      return;
+    }
+    // Its package files in its process's folder, all or none: one let go
+    // of since core stored it leaves the call unstarted.
+    const packages = parsedAs(callNaming, body)?.worker.packages ?? [];
+    if (
+      !(await this.#linked(
+        host,
+        packages.map(({ sha256 }) => sha256)
+      ))
+    ) {
+      this.#busy -= 1;
+      this.#release(host);
+      send(response, 503, refusal("The call's package files aren't stored."));
       return;
     }
     // A process serves one call, then goes: whatever the App's code left
@@ -1829,6 +1904,7 @@ class SandboxPool {
         finished.abort();
       },
       ending: () => ending || host.gone,
+      host,
     });
     const endsAt = Date.now() + deadlineMs;
     const guard = this.#guard(
@@ -2219,6 +2295,42 @@ class SandboxPool {
   }
 
   /** Ends session `callId` as its caller gave up on it; false if none runs. */
+  /**
+   * Links package files `wanted` into the folder of session `callId`'s
+   * process, before core sends a call naming them in it: 200, 404 for no
+   * such session, 409 for a file the store lacks.
+   */
+  async link(callId: string, wanted: readonly string[]): Promise<number> {
+    const host = this.#running.get(callId)?.host;
+    if (host === undefined || host.gone) {
+      return 404;
+    }
+    return (await this.#linked(host, wanted)) ? 200 : 409;
+  }
+
+  /** Links `wanted` into `host`'s folder, all or none: whether the store held them all. */
+  async #linked(
+    host: HostProcess,
+    wanted: readonly string[]
+  ): Promise<boolean> {
+    const fresh = [...new Set(wanted)].filter(
+      (sha256) => !host.files.has(sha256)
+    );
+    const lacking = await this.store.linkInto(host.folder, fresh);
+    if (lacking.length > 0) {
+      return false;
+    }
+    if (host.gone) {
+      // Gone meanwhile: its folder went, and nothing uses them there.
+      this.store.letGo(fresh);
+      return true;
+    }
+    for (const sha256 of fresh) {
+      host.files.add(sha256);
+    }
+    return true;
+  }
+
   cancel(callId: string): boolean {
     const running = this.#running.get(callId);
     running?.cancel();
@@ -2288,6 +2400,9 @@ class SandboxPool {
     this.#next += 1;
     const socket = path.join(this.#dir, `p${this.#next}.sock`);
     rmSync(socket, { force: true });
+    const folder = path.join(this.#dir, `p${this.#next}.files`);
+    rmSync(folder, { force: true, recursive: true });
+    mkdirSync(folder, { mode: 0o700 });
     const child = spawn(
       this.#settings.workerd,
       [
@@ -2295,6 +2410,7 @@ class SandboxPool {
         "--experimental",
         "--control-fd=3",
         `--socket-addr=http=unix:${socket}`,
+        `--directory-path=files=${folder}`,
         this.#config,
       ],
       // Its own process group, killed whole (`killGroup`).
@@ -2360,6 +2476,8 @@ class SandboxPool {
       gone: false,
       output,
       calls: 0,
+      folder,
+      files: new Set(),
     };
     this.#live.add(host);
     this.#settings.log({ event: "sandbox.process_started", pid });
@@ -2372,6 +2490,10 @@ class SandboxPool {
     await host.exited;
     host.gone = true;
     rmSync(host.socket, { force: true });
+    // Its folder goes with it, and its files are in use no more.
+    rmSync(host.folder, { force: true, recursive: true });
+    this.store.letGo(host.files);
+    host.files.clear();
     // One that held a program, gone while idle: nothing replaces it, as
     // the program's next call loads it again on a fresh process.
     if (this.#dropProgram(host)) {
@@ -2696,6 +2818,58 @@ const relaySession = async (
   }
 };
 
+/** Answers core's requests of the package-file store: which files it lacks, a file to keep, and a session's files to link. */
+const answerStore = async (
+  pool: SandboxPool,
+  pathname: string,
+  request: IncomingMessage,
+  response: ServerResponse
+): Promise<boolean> => {
+  if (pathname === "/files" && request.method === "POST") {
+    const asked = parsedAs(filesAsked, await readBytes(request, maxListBytes));
+    if (asked === undefined) {
+      send(response, 400, refusal("The list of files isn't one."));
+    } else {
+      const missing = pool.store.missing(asked.map(({ sha256 }) => sha256));
+      send(response, 200, JSON.stringify({ missing }));
+    }
+    return true;
+  }
+  const stored = /^\/files\/(?<sha256>[0-9a-f]{64})$/u.exec(pathname)?.groups
+    ?.sha256;
+  if (stored !== undefined && request.method === "PUT") {
+    const size = Number(request.headers["content-length"]);
+    if (!Number.isInteger(size) || size < 0 || size > maxFileBytes) {
+      send(response, 413, refusal("The file is too large."));
+      request.resume();
+      return true;
+    }
+    const outcome = await pool.store.put(stored, size, request);
+    if (outcome === "stored") {
+      send(response, 200, "{}");
+    } else if (outcome === "changed") {
+      send(response, 422, refusal("The file isn't the bytes it was named by."));
+    } else {
+      send(response, 503, refusal("The sandbox's file store is full."));
+    }
+    return true;
+  }
+  const linkTo = /^\/link\/(?<id>[^/]+)$/u.exec(pathname)?.groups?.id;
+  if (linkTo !== undefined && request.method === "POST") {
+    const wanted = parsedAs(
+      filesLinked,
+      await readBytes(request, maxListBytes)
+    );
+    if (wanted === undefined) {
+      send(response, 400, refusal("The list of files isn't one."));
+    } else {
+      send(response, await pool.link(linkTo, wanted), "{}");
+    }
+    return true;
+  }
+  return false;
+};
+
 /** Where core says a session is over: `/cancel/<id>` or `/end/<id>`. */
 const sessionEnding = /^\/(?<how>cancel|end)\/(?<id>[^/]+)$/u;
 
@@ -2728,6 +2902,14 @@ const answerRequest = async (
       ending.how === "cancel" ? pool.cancel(ending.id) : pool.finish(ending.id);
     send(response, found ? 200 : 404, "{}");
     request.resume();
+    return;
+  }
+  try {
+    if (await answerStore(pool, pathname, request, response)) {
+      return;
+    }
+  } catch {
+    send(response, 500, refusal("The supervisor failed."));
     return;
   }
   if (pathname !== "/call" || request.method !== "POST") {
@@ -2841,6 +3023,38 @@ const servedBuilder = (
   return builder;
 };
 
+/** Whether a supervisor answers on `socket`: one that crashed left it behind, answering no one. */
+const answers = async (socket: string): Promise<boolean> => {
+  const probe = connect(socket);
+  try {
+    await once(probe, "connect");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    probe.destroy();
+  }
+};
+
+/**
+ * Removes what supervisors that ended without stopping (a crash, a kill)
+ * left in `parent`: each directory of theirs whose socket answers no one,
+ * its package files with it. One still starting, its socket not there
+ * yet, is left alone, as is another user's, which this one can't read.
+ */
+const clearLeftovers = async (parent: string): Promise<void> => {
+  const sockets = readdirSync(parent)
+    .filter((name) => name.startsWith(dirPrefix))
+    .map((name) => path.join(parent, name, supervisorSocket))
+    .filter((socket) => existsSync(socket));
+  const answered = await Promise.all(sockets.map(answers));
+  for (const [at, socket] of sockets.entries()) {
+    if (answered[at] !== true) {
+      rmSync(path.dirname(socket), { force: true, recursive: true });
+    }
+  }
+};
+
 /** Starts the supervisor, once its processes all serve. */
 export const startSandboxSupervisor = async (
   options: SandboxSupervisorOptions
@@ -2928,8 +3142,10 @@ export const startSandboxSupervisor = async (
       `The sandbox's socket path is too long: ${longest} is ${Buffer.byteLength(longest)} bytes, and a Unix socket's path may be at most ${maxSocketPathBytes} on ${process.platform}. Give it a shorter parent directory.`
     );
   }
-  // Its own directory, for its sockets and the host's files: no other user
-  // may reach a socket in it.
+  // What supervisors before it left behind, should one have crashed.
+  await clearLeftovers(settings.parent);
+  // Its own directory, for its sockets, the host's files and the package
+  // files: no other user may reach anything in it.
   const dir = mkdtempSync(path.join(settings.parent, dirPrefix));
   chmodSync(dir, 0o700);
   const socket = path.join(dir, supervisorSocket);
@@ -2973,10 +3189,12 @@ export const startSandboxSupervisor = async (
   // - refusals on their way out, closed as written, and connections idle
   //   between requests, closed after `keepAliveTimeout`: a burst of up to C
   //   more within that second;
+  // - core storing a call's package files before it asks for a place, one
+  //   request at a time for each: at most C more;
   // - `/health` and slack: 8.
   // The control endpoints then always find room. A lost `/end` costs
   // nothing either: core's close frame ends the session as well.
-  server.maxConnections = 3 * (settings.processes + settings.maxWaiting) + 8;
+  server.maxConnections = 4 * (settings.processes + settings.maxWaiting) + 8;
   server.keepAliveTimeout = KEEP_ALIVE_MS;
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;

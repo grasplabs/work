@@ -1,0 +1,221 @@
+/**
+ * The App package files the sandbox's calls load (workerd-sandbox.ts),
+ * kept by the supervisor in a folder of its own directory (mode 0700, so
+ * no other user on the host reads them), each named by its bytes' SHA-256
+ * and checked against it as it is written: core sends only the files the
+ * store lacks (apps/core/src/sandboxed.ts `storedOnHost`). A call's files
+ * are linked into the folder of its own process, read-only, which is all
+ * of the disk its sandbox host is given (`--directory-path`), so App code
+ * that stays inside V8 can never name another call's files.
+ *
+ * Bounded by `storeBytes`, the oldest unused first; a file a live process
+ * has linked is never let go of.
+ *
+ * Every process runs as the supervisor's own user: one that escapes V8
+ * can read what that user can, this folder and other processes' folders
+ * included. On-prem a host serves one client, whose Apps all belong to one
+ * organisation; V8 is the boundary between them, as on Cloudflare.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { chmod, link, mkdir, rename, rm } from "node:fs/promises";
+import path from "node:path";
+import { Transform } from "node:stream";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+/**
+ * The most bytes the store keeps: 256 MiB. A call's package files are at
+ * most 16 MiB (an App's server build's 8 MiB, and a test run's as much
+ * again), so the default pool of 4 processes and their 4 children hold at
+ * most 128 MiB in use, half of it; the rest keeps the files of the 16 or
+ * more Apps called last at the cap (most Apps' files are far smaller), so
+ * their next calls send nothing. It sits in the supervisor's folder, which
+ * may be a temporary file system in memory, so it stays small beside the
+ * processes' own memory.
+ */
+export const storeBytes = 256 * 1024 * 1024;
+
+/** The most bytes one file may have: all of a call's at once. */
+export const maxFileBytes = 16 * 1024 * 1024;
+
+/** A file's name in the store: its bytes' SHA-256, in hex. */
+export const sha256Pattern = /^[0-9a-f]{64}$/u;
+
+/** How storing a file went: stored (or kept already), not the bytes named, or no room. */
+export type Stored = "stored" | "changed" | "full";
+
+/** Counts its bytes and hashes them as they pass, failing past `most`. */
+const hashing = (
+  most: number
+): { pass: Transform; digest: () => string; bytes: () => number } => {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  const pass = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      bytes += chunk.byteLength;
+      if (bytes > most) {
+        done(new Error("The file is larger than it said."));
+        return;
+      }
+      hash.update(chunk);
+      done(null, chunk);
+    },
+  });
+  return { pass, digest: () => hash.digest("hex"), bytes: () => bytes };
+};
+
+/** The store of package files in `dir`. */
+export class PackageStore {
+  readonly #dir: string;
+  /** Each file kept, by SHA-256, and its size: least recently used first. */
+  readonly #files = new Map<string, number>();
+  /** How many live processes have each file linked. */
+  readonly #users = new Map<string, number>();
+  #bytes = 0;
+  #received = 0;
+
+  constructor(dir: string) {
+    this.#dir = dir;
+  }
+
+  /** Makes its folder, which no other user may read. */
+  async open(): Promise<void> {
+    await mkdir(this.#dir, { mode: 0o700 });
+  }
+
+  /** What it holds: files and their bytes, how many live processes use, and how many it took in since it started. */
+  get stats(): {
+    files: number;
+    bytes: number;
+    inUse: number;
+    received: number;
+  } {
+    return {
+      files: this.#files.size,
+      bytes: this.#bytes,
+      inUse: this.#users.size,
+      received: this.#received,
+    };
+  }
+
+  /** Of `wanted`, the ones it lacks; the ones it holds count as just used. */
+  missing(wanted: readonly string[]): string[] {
+    const lacking: string[] = [];
+    for (const sha256 of new Set(wanted)) {
+      const size = this.#files.get(sha256);
+      if (size === undefined) {
+        lacking.push(sha256);
+      } else {
+        this.#touch(sha256, size);
+      }
+    }
+    return lacking;
+  }
+
+  /**
+   * Stores `body` as file `sha256` of `size` bytes, once its bytes are
+   * all there and hash to it; nothing of it is kept otherwise. Room is
+   * made first, the oldest unused files let go of; with none to let go
+   * of, it isn't stored.
+   */
+  async put(sha256: string, size: number, body: Readable): Promise<Stored> {
+    const kept = this.#files.get(sha256);
+    if (kept !== undefined) {
+      body.resume();
+      this.#touch(sha256, kept);
+      return "stored";
+    }
+    if (!this.#roomFor(size)) {
+      body.resume();
+      return "full";
+    }
+    const part = path.join(this.#dir, `${sha256}.${randomUUID()}.part`);
+    const counted = hashing(size);
+    try {
+      await pipeline(
+        body,
+        counted.pass,
+        createWriteStream(part, { mode: 0o600 })
+      );
+    } catch {
+      await rm(part, { force: true });
+      return "changed";
+    }
+    if (counted.bytes() !== size || counted.digest() !== sha256) {
+      await rm(part, { force: true });
+      return "changed";
+    }
+    // Another write of it finished meanwhile, or others took the room.
+    if (this.#files.has(sha256) || !this.#roomFor(size)) {
+      await rm(part, { force: true });
+      return this.#files.has(sha256) ? "stored" : "full";
+    }
+    await chmod(part, 0o400);
+    await rename(part, this.#pathOf(sha256));
+    this.#files.set(sha256, size);
+    this.#bytes += size;
+    this.#received += 1;
+    return "stored";
+  }
+
+  /**
+   * Links files `wanted`, none linked there yet, into `folder` as
+   * `<sha256>`, each counted as in use until {@link letGo}: all of them,
+   * or none when any is missing, which it answers.
+   */
+  async linkInto(folder: string, wanted: readonly string[]): Promise<string[]> {
+    const unique = [...new Set(wanted)];
+    const lacking = unique.filter((sha256) => !this.#files.has(sha256));
+    if (lacking.length > 0) {
+      return lacking;
+    }
+    // In use from now: none is let go of while they are linked.
+    for (const sha256 of unique) {
+      this.#users.set(sha256, (this.#users.get(sha256) ?? 0) + 1);
+      this.#touch(sha256, this.#files.get(sha256) ?? 0);
+    }
+    for (const sha256 of unique) {
+      // oxlint-disable-next-line no-await-in-loop -- a few links, one after another
+      await link(this.#pathOf(sha256), path.join(folder, sha256));
+    }
+    return [];
+  }
+
+  /** That files `linked`, each linked once by {@link linkInto}, are in use no more. */
+  letGo(linked: Iterable<string>): void {
+    for (const sha256 of linked) {
+      const left = (this.#users.get(sha256) ?? 1) - 1;
+      if (left <= 0) {
+        this.#users.delete(sha256);
+      } else {
+        this.#users.set(sha256, left);
+      }
+    }
+  }
+
+  #pathOf(sha256: string): string {
+    return path.join(this.#dir, sha256);
+  }
+
+  /** Marks `sha256` the most recently used. */
+  #touch(sha256: string, size: number): void {
+    this.#files.delete(sha256);
+    this.#files.set(sha256, size);
+  }
+
+  /** Lets go of the oldest unused files until `size` more bytes fit: whether they do. */
+  #roomFor(size: number): boolean {
+    for (const [sha256, bytes] of this.#files) {
+      if (this.#bytes + size <= storeBytes) {
+        break;
+      }
+      if (!this.#users.has(sha256)) {
+        this.#files.delete(sha256);
+        this.#bytes -= bytes;
+        void rm(this.#pathOf(sha256), { force: true });
+      }
+    }
+    return this.#bytes + size <= storeBytes;
+  }
+}

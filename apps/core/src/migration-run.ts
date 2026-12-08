@@ -11,7 +11,6 @@ import {
 import type { MigrationManifest } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import type { MigrationEvidence } from "@grasp-os/shared/app-releases";
-import { deadline } from "@grasp-os/shared/deadline";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { jsonOf } from "@grasp-os/shared/functions";
 import {
@@ -29,7 +28,7 @@ import { PackageFileGoneError } from "./packages/files.ts";
 import { callSandboxed, SandboxUnavailableError } from "./sandboxed.ts";
 import type { SandboxedEnv, SandboxedWorker } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
-import { loadPackages, packageRoomWaitMs } from "./server-packages.ts";
+import { packageFilesOf } from "./server-packages.ts";
 import type { HeldTable } from "./store-host.ts";
 import { audienceKey, audienceOf } from "./store-rules.ts";
 import type { Audience } from "./store-rules.ts";
@@ -617,19 +616,11 @@ const transformRows = async (
           name,
           rows: handed.rows.map(({ id, fields }) => ({ id, fields })),
         }),
-        packages: async () => {
-          const room = deadline(packageRoomWaitMs);
-          try {
-            return await loadPackages(
-              release.readPackages,
-              release.packages,
-              release.manifest.resourceId,
-              room.signal
-            );
-          } finally {
-            room.clear();
-          }
-        },
+        packages: packageFilesOf(
+          release.readPackages,
+          release.packages,
+          release.manifest.resourceId
+        ),
       },
       "Migrate",
       "run"

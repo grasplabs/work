@@ -75,13 +75,15 @@ import type {
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import {
+  refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
+  storedOnHost,
 } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
-import { loadPackages, packageRoomWaitMs } from "./server-packages.ts";
-import type { PackageLoad } from "./server-packages.ts";
+import { packageFilesOf } from "./server-packages.ts";
+import type { PackageFiles } from "./server-packages.ts";
 import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
@@ -1919,8 +1921,8 @@ const runInSuiteSession = async (
     path: string;
     /** The suite's modules, but for its packages' files. */
     modules: Readonly<Record<string, string>>;
-    /** Loads its packages' files as its session opens, handed over as they go to it. */
-    packages: () => Promise<PackageLoad>;
+    /** Its packages' files, stored on the sandbox host before its session opens. */
+    packages: PackageFiles;
     testMs: number;
     suiteMs: number;
     cpuMs: number;
@@ -1931,6 +1933,9 @@ const runInSuiteSession = async (
     opened: (callId: string) => void;
   }
 ): Promise<unknown> => {
+  // Its packages' files where the sandbox host keeps them, before it asks
+  // for a place: only those it lacks are sent.
+  await storedOnHost(sandboxHost, packages);
   const giveUp = new AbortController();
   // Its time runs from when the sandbox gave it a place, not while it
   // waits for one: a wait that runs out is the sandbox's (`busy`, asked
@@ -1944,7 +1949,7 @@ const runInSuiteSession = async (
         {
           mainModule,
           modules: { ...modules, [mainModule]: sessionTestsMain(path, testMs) },
-          packages,
+          packages: refsOf(packages.files),
           entrypoint: "AppTests",
           method: "run",
           args: [{ capability: suiteCapability(host) }],
@@ -2035,8 +2040,8 @@ const suiteFailures = async (
   }: {
     /** The suite's modules, but for its packages' files. */
     modules: Readonly<Record<string, string>>;
-    /** Loads its packages' files as its isolate starts (server-packages.ts). */
-    packages: () => Promise<PackageLoad>;
+    /** Its packages' files, loaded as its isolate starts, or on-prem stored on the sandbox host. */
+    packages: PackageFiles;
   },
   {
     testMs,
@@ -2077,7 +2082,7 @@ const suiteFailures = async (
       // and let go of once they are the Loader's: its own copy.
       const entry = quietLoader(env.LOADER)
         .get(null, async () => {
-          const load = await packages();
+          const load = await packages.load();
           try {
             return {
               ...testSandbox,
@@ -2245,20 +2250,9 @@ export const appTestFailures = async (
     ...sdk.modules,
   };
   // In hand for each suite only as its isolate starts, in a slot of the
-  // App's, and let go of once handed over (server-packages.ts).
-  const loaded = async (): Promise<PackageLoad> => {
-    const room = deadline(packageRoomWaitMs);
-    try {
-      return await loadPackages(
-        release.readPackages,
-        packages,
-        app,
-        room.signal
-      );
-    } finally {
-      room.clear();
-    }
-  };
+  // App's, and let go of once handed over (server-packages.ts); on-prem
+  // stored on the sandbox host and named in its call (sandboxed.ts `storedOnHost`).
+  const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its
   // waits for a place by {@link placeWaitMs}.

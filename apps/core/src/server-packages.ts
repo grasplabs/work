@@ -1,5 +1,6 @@
 // oxlint-disable max-classes-per-file -- a load, and the two ways it fails a call: busy, and unread
 import { versionErrors } from "@grasp-os/shared/app-releases";
+import { deadline } from "@grasp-os/shared/deadline";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { log } from "@grasp-os/shared/log";
@@ -21,8 +22,9 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // as a string, so each is read from storage, checked against its SHA-256
 // and decoded only as an isolate of them starts: on Cloudflare as the
 // Worker Loader asks for the isolate's modules, which it then keeps under
-// the isolate's name, so a warm isolate's calls read nothing; on-prem for
-// each call, whose modules go to the sandbox with it (release-runner.ts).
+// the isolate's name, so a warm isolate's calls read nothing. On-prem the
+// sandbox keeps them as files and core sends only those it lacks
+// (sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken at once or looked for until the
 // caller's deadline, for as long as the texts are being read and handed
@@ -44,6 +46,16 @@ export type PackageReader = (
   sha256: string,
   bytes: number
 ) => Promise<ArrayBuffer | Uint8Array | undefined>;
+
+/**
+ * An isolate's package files: which, how each is read, and their load
+ * where core hands their texts over itself (`loadPackages`).
+ */
+export interface PackageFiles {
+  readonly files: readonly ServerPackage[];
+  readonly read: PackageReader;
+  readonly load: () => Promise<PackageLoad>;
+}
 
 /** The package files a server build loads (the compiler's `AppCodeBuild.packages`), by name. */
 export const serverPackagesOf = (
@@ -248,6 +260,27 @@ export const loadPackages = async (
     throw error;
   }
 };
+
+/**
+ * `files`, read by `read`, as App `app`'s isolate takes them: loaded in
+ * a slot of the App's looked for until `packageRoomWaitMs`.
+ */
+export const packageFilesOf = (
+  read: PackageReader,
+  files: readonly ServerPackage[],
+  app: string
+): PackageFiles => ({
+  files,
+  read,
+  load: async () => {
+    const room = deadline(packageRoomWaitMs);
+    try {
+      return await loadPackages(read, files, app, room.signal);
+    } finally {
+      room.clear();
+    }
+  },
+});
 
 /**
  * What reading a release's package files threw before a call
