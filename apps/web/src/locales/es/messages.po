@@ -529,6 +529,10 @@ msgstr "{count, plural, one {Descartó # evento de una conexión desconectada an
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {De tu última ejecución de {workflow}, versión {version}, que salió bien el {ended}.} other {De tus últimas # ejecuciones de {workflow}, versión {version}, que salieron todas bien, la última el {ended}.}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+msgstr "{count, plural, one {Dejó de entregar # evento a las ejecuciones en espera un día después de que llegara} other {Dejó de entregar # eventos a las ejecuciones en espera un día después de que llegaran}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Aún no se puede publicar: # problema} other {Aún no se puede publicar: # problemas}}"
@@ -3220,6 +3224,10 @@ msgstr "Responde las preguntas del equipo con lo que sabe la empresa."
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Cualquier app con su propio servidor MCP. Grasp guarda el acceso en tu implantación, y cada persona la conecta desde su página."
+
+#: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Cualquier evento que informe su conexión, de los tipos que admite su contrato"
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
@@ -6292,8 +6300,16 @@ msgid "Didn’t arrive"
 msgstr "No llegó"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "No entregó un evento de una conexión a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "No entregó un evento de webhook a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "No guardó un evento de una conexión: ya guarda todos los que puede"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10450,6 +10466,10 @@ msgstr "¿Dejar que {workflow} se inicie cuando llegue un correo?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "¿Dejar que {workflow} se inicie cuando se llame a su webhook?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "Dejó caducar eventos de una conexión que ninguna ejecución esperaba"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
@@ -20018,6 +20038,14 @@ msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
 msgstr "Esta solicitud ya no existe. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+msgstr "Esta ejecución no puede esperar eventos de una conexión personal hasta que su propietario apruebe que este flujo de trabajo la use. Pide al propietario de la conexión que lo apruebe."
+
+#: src/error-words.ts
+msgid "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
+msgstr "Esta ejecución no puede esperar ese evento: Grasp ya escucha tantos eventos como puede. Pide a un administrador que quite los disparadores o aprobaciones que nadie usa y vuelve a ejecutarla."
 
 #: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."

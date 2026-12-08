@@ -80,10 +80,11 @@ const rules: readonly ScopeRule[] = [
       "calendar.calendarlist.readonly",
     ].map(scope),
   },
-  // events.list.
+  // events.list and events.get, which list the same scopes.
   // https://developers.google.com/workspace/calendar/api/v3/reference/events/list
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events/get
   {
-    path: /^\/calendar\/v3\/calendars\/[^/]+\/events$/u,
+    path: /^\/calendar\/v3\/calendars\/[^/]+\/events(?:\/[^/]+)?$/u,
     scopes: [
       "calendar",
       "calendar.readonly",

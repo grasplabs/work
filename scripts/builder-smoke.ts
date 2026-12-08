@@ -19,7 +19,8 @@
  *
  * Fails unless both answer 200 with the same bytes: the container starts,
  * fetches through its route out, and builds as the code it was built from
- * does.
+ * does. The deployed one must also answer its version (`GET /version`), a
+ * hash its deploy set.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +28,7 @@ import path from "node:path";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { platformWorkerName, stageNamed } from "@grasp-os/shared/names";
+import { packageBuilderContract } from "@grasp-os/shared/packages";
 import { getPlatformProxy } from "wrangler";
 
 /** The value after argument `name`, if given. */
@@ -85,6 +87,7 @@ const locked = await Promise.all(
 const packages = Object.fromEntries(locked);
 const direct = Object.fromEntries(versions);
 const body = JSON.stringify({
+  contract: packageBuilderContract,
   lock: {
     lockfileVersion: 2,
     registry: npmRegistryOrigin,
@@ -128,6 +131,18 @@ const containerAnswer = async (): Promise<Response> => {
     BUILDER: { fetch: (url: string, init: RequestInit) => Promise<Response> };
   }>({ configPath: config, remoteBindings: true });
   try {
+    // The version it answers with no container: its deploy's, a hash.
+    const asked = await env.BUILDER.fetch("http://builder/version", {});
+    const version: unknown = field(await asked.json(), "version");
+    if (
+      asked.status !== 200 ||
+      typeof version !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(version)
+    ) {
+      throw new Error(
+        `The builder's version answered ${asked.status}: ${String(version)}`
+      );
+    }
     const answer = await env.BUILDER.fetch("http://builder/build", {
       method: "POST",
       body,

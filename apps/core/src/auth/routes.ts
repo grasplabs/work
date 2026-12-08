@@ -1,10 +1,8 @@
-import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import { requestErrors } from "@grasp-os/shared/errors";
 import { z } from "zod";
 
 import { errorResponse } from "../errors.ts";
 import { mailSends } from "../mail.ts";
-import { relayedAuthorizationUrl } from "../oauth-relay.ts";
 import { authBasePath, authFor, notOpenYet } from "./auth.ts";
 import { signInConfig } from "./config.ts";
 import {
@@ -53,59 +51,14 @@ const allowedRoutes = new Set([
 ]);
 
 /**
- * The IdP redirects back here, one path per provider: straight, or through
- * the OAuth relay.
+ * The IdP, or for a Grasp-hosted deployment the sign-in broker, redirects
+ * back here, one path per provider.
  */
 const callbackPath = /^\/sso\/callback\/[a-z-]+$/u;
 
 const isAllowed = (method: string, path: string): boolean =>
   allowedRoutes.has(`${method} ${path}`) ||
   (method === "GET" && callbackPath.test(path));
-
-/** What `POST /sign-in/sso` asks for: the provider to sign in through. */
-const startSchema = z.looseObject({ providerId: z.string() });
-
-/** Better Auth's answer to it: the IdP's URL to send the browser to. */
-const startedSchema = z.looseObject({ url: z.url() });
-
-/**
- * A sign-in's start in relay mode: its IdP URL's state put through the
- * relay for the provider asked for (../oauth-relay.ts), so the relay
- * knows whose callback, and which, to send the browser back to; the
- * relay takes it off again, and Better Auth gets back the state it made.
- * Any answer but a started sign-in goes as it is; a started one that
- * can't be relayed throws, as it could never come back.
- */
-const relayed = async (
-  env: Env,
-  request: Request,
-  response: Response,
-  config: SignInConfig
-): Promise<Response> => {
-  if (config.callbackOrigin === undefined || !response.ok) {
-    return response;
-  }
-  const start = startSchema.safeParse(await request.json().catch(() => null));
-  const started = startedSchema.safeParse(
-    await response
-      .clone()
-      .json()
-      .catch(() => null)
-  );
-  if (!(start.success && started.success)) {
-    return response;
-  }
-  const url = await relayedAuthorizationUrl(env, config, started.data.url, {
-    kind: "sign-in",
-    provider: start.data.providerId,
-  });
-  const headers = new Headers(response.headers);
-  headers.delete("content-length");
-  return Response.json(
-    { ...started.data, url },
-    { status: response.status, headers }
-  );
-};
 
 /** How Better Auth refuses: its code. */
 const refusedSchema = z.looseObject({ code: z.string() });
@@ -134,6 +87,32 @@ const codeRefusal = async (response: Response): Promise<Response> => {
     { code: "INVALID_OTP", message: "Invalid OTP" },
     { status: 400 }
   );
+};
+
+/**
+ * The callback's redirect without `error_description`: the IdP's, the
+ * broker's or Better Auth's own words for a refusal, which would stay in
+ * the address bar and the history. The sign-in page shows a fixed message
+ * for the `error` code alone (apps/web sign-in-errors.ts).
+ */
+const withoutDescription = (response: Response, origin: string): Response => {
+  const location = response.headers.get("location");
+  if (location === null) {
+    return response;
+  }
+  const target = new URL(location, origin);
+  if (!target.searchParams.has("error_description")) {
+    return response;
+  }
+  target.searchParams.delete("error_description");
+  const cleaned = new Response(response.body, response);
+  cleaned.headers.set(
+    "location",
+    location.startsWith("/")
+      ? `${target.pathname}${target.search}${target.hash}`
+      : target.href
+  );
+  return cleaned;
 };
 
 /** Serves `/api/auth/*`. */
@@ -172,9 +151,8 @@ export const handleAuthRequest = async (
   if (request.method === "POST" && path === guestSignInPath) {
     return await codeRefusal(await auth.handler(request));
   }
-  const starting = request.method === "POST" && path === "/sign-in/sso";
-  // Read again once Better Auth has, for the provider it was asked for.
-  const asked = starting ? request.clone() : request;
-  const response = await auth.handler(request);
-  return starting ? await relayed(env, asked, response, config) : response;
+  if (callbackPath.test(path)) {
+    return withoutDescription(await auth.handler(request), config.origin);
+  }
+  return await auth.handler(request);
 };
