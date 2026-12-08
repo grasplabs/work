@@ -1281,16 +1281,17 @@ const pollSource = async (
 const eventIdMaxLength = 200;
 
 /**
- * The ID `event` is delivered under: the provider's ID of the item, or,
- * when that is longer than an event's ID may be, its hash. Either is the
- * same for the same item read again, which is all the ID is for (the
- * outbox's key, but a sync page's part's, keyed by its page: `ReadEvent`;
- * core's trigger key; the audit log's provenance). The
- * payload of connect's own types carries the provider's ID in full
- * whichever it is; a declared event's carries what its connector put in
- * it.
+ * The ID an event is delivered under, and an item named in the audit
+ * log's provenance (a sync's record too, whose ID may be longer than an
+ * audit identifier): the provider's ID of the item, or, when that is
+ * longer than an event's ID may be, its hash. Either is the same for the
+ * same item read again, which is all the ID is for (the outbox's key, but
+ * a sync page's part's, keyed by its page: `ReadEvent`; core's trigger
+ * key; the audit log's provenance). The payload of connect's own types
+ * carries the provider's ID in full whichever it is; a declared event's
+ * carries what its connector put in it, and a sync's page its records'.
  */
-const eventIdOf = async ({ id }: ReadEvent): Promise<string> =>
+const eventIdOf = async (id: string): Promise<string> =>
   id.length <= eventIdMaxLength ? id : `sha256:${await sha256Hex(id)}`;
 
 /** What a sync's page tells `keepRead`. */
@@ -1575,7 +1576,7 @@ const keepRead = async (
   const db = drizzle(env.DB);
   const events = await Promise.all(
     found.events.map(async (event) => {
-      const id = await eventIdOf(event);
+      const id = await eventIdOf(event.id);
       return {
         id,
         key: JSON.stringify([source.id, event.key ?? id]),
@@ -1671,7 +1672,9 @@ const keepRead = async (
     return updated.length > 0;
   }
   const [first = [], ...rest] = provenanceGroups(
-    sync?.provenance ?? events.map(({ id }) => id)
+    sync === undefined
+      ? events.map(({ id }) => id)
+      : await Promise.all(sync.provenance.map(eventIdOf))
   );
   const common = {
     actor: { type: "system" },
