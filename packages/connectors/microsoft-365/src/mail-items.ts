@@ -614,6 +614,16 @@ const listFolders = async (
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop -- one page after another
     const page = await folderPageOf(ask, listing.token);
+    // A page cut short, with no link on, fails the read before any of it
+    // is taken: ending the listing there would drop every folder after it.
+    if (
+      page["@odata.nextLink"] === undefined &&
+      page["@odata.deltaLink"] === undefined
+    ) {
+      throw new ToolError("Graph's folder page has no link on", {
+        code: "failed",
+      });
+    }
     const read: Read = {
       ask,
       listing,
@@ -960,8 +970,16 @@ const followFeed = async (
       weight.records + each.records > pageRecords ||
       weight.deleted + each.deleted > pageRecords
     ) {
+      // Nothing of this Graph page taken yet: the page ends where it began,
+      // and the next reads this Graph page again from there.
+      if (index === start) {
+        // One entry is at most a page: the entries before it are some.
+        if (taken.length === 0) {
+          throw new Error("An entry takes more than a page");
+        }
+        return answer(taken, at, true);
+      }
       const before = feed.value[index - 1];
-      // One entry is at most a page: the split leaves at least one before it.
       if (before === undefined) {
         throw new Error("A page splits after an entry");
       }
@@ -979,7 +997,13 @@ const followFeed = async (
     return answer(taken, { changes: true, token: onward, after: null }, false);
   }
   const on: Reading = { changes, token: onward, after: null };
-  if (sent >= requestsPerRead || Date.now() >= read.until) {
+  // A page full of records or deleted IDs asks Graph for no more.
+  if (
+    sent >= requestsPerRead ||
+    Date.now() >= read.until ||
+    weight.records >= pageRecords ||
+    weight.deleted >= pageRecords
+  ) {
     return answer(taken, on, true);
   }
   return await followFeed(read, on, taken, sent + 1);
@@ -1132,6 +1156,9 @@ interface Found {
 const bytesOf = (content: BrainContent["content"]): number =>
   new TextEncoder().encode(JSON.stringify(content)).byteLength;
 
+/** What an item's content takes as JSON besides its text or base64: its ID, type, keys. */
+const contentOverheadBytes = 1024;
+
 /** A message's text, or none (`noContent`). */
 const messageContent = async (
   api: Api,
@@ -1150,17 +1177,16 @@ const messageContent = async (
     return { content: noContent(error), requests: 1 };
   }
   const content = { type: "text" as const, text: textOf(found) };
-  return {
-    content: bytesOf(content) > room ? "later" : content,
-    requests: 1,
-  };
+  const size = bytesOf(content) + contentOverheadBytes;
+  // Past what any read answers: no read will ever have room for it.
+  if (size > maxReadBytes) {
+    return { content: null, requests: 1 };
+  }
+  return { content: size > room ? "later" : content, requests: 1 };
 };
 
 /** Base64's length for `size` bytes. */
 const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
-
-/** What a file's content takes as JSON besides its base64: its ID, type, keys. */
-const contentOverheadBytes = 1024;
 
 /**
  * A file attached to a message: its bytes, or none where it isn't a file
@@ -1242,9 +1268,9 @@ const contentOf = async (
 /**
  * The content of `ids` in the folder `place`, one item at a time, in
  * order, while time, two requests (an item takes up to two) and room
- * last. One that doesn't fit what is left ends the read, unless it is the
- * first, which alone takes more than a read answers and so has none. The
- * IDs left out are the Brain's to ask for again.
+ * last. One that doesn't fit what is left, or whose time ran out while it
+ * was read, ends the read; one that no read could ever answer has none.
+ * The IDs left out are the Brain's to ask for again.
  */
 const mailContent = async (
   {
@@ -1264,10 +1290,9 @@ const mailContent = async (
     // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
     const each = await contentOf(api, args.place, id, { room, deadline });
     left -= each.requests;
+    // Left for a read with the room or the time for it: never none, as
+    // an item that could never fit has none already.
     if (each.content === "later") {
-      if (read.length === 0) {
-        read.push({ id, content: null });
-      }
       break;
     }
     read.push({ id, content: each.content });

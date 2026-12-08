@@ -320,6 +320,67 @@ const feedOf = (
   t1: { entries: changes, end: "t2" },
 });
 
+/** The requests of a folder's message delta that reached Graph from `mailbox`. */
+const deltaRequests = (mailbox: Mailbox): number =>
+  sentToGraph(mailbox).filter(({ path }) => path.includes("/messages/delta"))
+    .length;
+
+/**
+ * `place` read to the end in `mode` from `checkpoint`: each page's record
+ * IDs, deleted IDs and the delta requests it sent, and where it ended.
+ */
+const drain = async (
+  connectionId: string,
+  mailbox: Mailbox,
+  place: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const pages: { records: string[]; deleted: string[]; requests: number }[] =
+    [];
+  let cursor = checkpoint;
+  // Far more polls than any read here takes: one that never ends fails.
+  for (let polls = 0; polls < 20; polls += 1) {
+    const before = deltaRequests(mailbox);
+    // oxlint-disable-next-line no-await-in-loop -- polls come one after another
+    const each = await page(connectionId, place, mode, cursor);
+    pages.push({
+      records: each.records.map(idOf),
+      deleted: each.deleted,
+      requests: deltaRequests(mailbox) - before,
+    });
+    ({ cursor } = each);
+    if (!each.hasMore) {
+      return { pages, cursor };
+    }
+  }
+  throw new Error("The folder's read never ended");
+};
+
+/** The code connect refused a read of a sync's places with, or "listed". */
+const placesRefusal = async (
+  connectionId: string,
+  cursor: string | null
+): Promise<string> => {
+  try {
+    await exports.default.listSyncPlaces({
+      connectionId,
+      feed: declared,
+      cursor,
+    });
+    return "listed";
+  } catch (error) {
+    return syncErrors.codeOf(error) ?? String(error);
+  }
+};
+
+/** `count` IDs `prefix` names, numbered in order. */
+const numbered = (prefix: string, count: number): string[] =>
+  Array.from(
+    { length: count },
+    (_, at) => `${prefix}${String(at).padStart(3, "0")}`
+  );
+
 describe("a person's own mailbox, declared as the native sync is", () => {
   it("lists the same folders as places, and leaves out one whose ID steps out of a path segment", async () => {
     const { connectionId, mailbox } = await connected();
@@ -343,6 +404,46 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       native: ["archive", "inbox", "projects", "root"],
       listed: ["archive", "inbox", "projects", "root"],
     });
+  });
+
+  it("lists the folders over several reads, and from the start again when Graph no longer has the listing's token", async () => {
+    const { connectionId, mailbox } = await connected();
+    // Two folders a page of Graph's: more pages than one read's requests.
+    mailbox.folderPage = 2;
+    const many = numbered("f", 120);
+    mailbox.parents = {
+      ...mailbox.parents,
+      ...Object.fromEntries(many.map((id) => [id, "inbox"])),
+    };
+    const first = await exports.default.listSyncPlaces({
+      connectionId,
+      feed: declared,
+      cursor: null,
+    });
+    mailbox.expiredListing = new Set(
+      Array.from({ length: 300 }, (_, at) => String(at))
+    );
+    const expired = await placesRefusal(connectionId, first.cursor);
+    mailbox.expiredListing = new Set();
+    const listed = await placesOf(connectionId, declared);
+    expect({ stopped: first.cursor !== null, expired, listed }).toStrictEqual({
+      stopped: true,
+      expired: "sync.restart",
+      listed: ["archive", "inbox", "projects", "root", ...many].toSorted(),
+    });
+  });
+
+  it("fails a folder listing whose page Graph cuts short, with no link on, rather than ending it", async () => {
+    const { connectionId, mailbox } = await connected();
+    mailbox.answer = (url) =>
+      url.pathname === `${foldersPath}/delta`
+        ? Response.json({
+            value: [{ id: "inbox", parentFolderId: "root", isHidden: false }],
+          })
+        : undefined;
+    await expect(placesRefusal(connectionId, null)).resolves.toBe(
+      "sync.provider_failed"
+    );
   });
 
   it("lists a folder as the native sync does, with the same items, readers and content, files with their message and no draft", async () => {
@@ -488,6 +589,95 @@ describe("a person's own mailbox, declared as the native sync is", () => {
   });
 });
 
+describe("a folder's pages at the size Graph gives them", () => {
+  it("lists a folder over three of Graph's pages, a full page asking Graph for no more", async () => {
+    const { connectionId, mailbox } = await connected();
+    const many = numbered("m", 110).map((id) => message(mailbox, id));
+    mailbox.feeds.inbox = feedOf(many);
+    const { pages } = await drain(
+      connectionId,
+      mailbox,
+      "inbox",
+      "listing",
+      null
+    );
+    expect({
+      ids: pages.flatMap(({ records }) => records),
+      sizes: pages.map(({ records }) => records.length),
+      requests: pages.map(({ requests }) => requests),
+    }).toStrictEqual({
+      ids: many.map(({ id }) => `inbox/${id}`),
+      sizes: [100, 10],
+      // Graph's pages of 50: two fill the first page, the third is the next's.
+      requests: [2, 1],
+    });
+  });
+
+  it("ends a page before a message whose files would take it past a page, and reads that message next", async () => {
+    const { connectionId, mailbox } = await connected();
+    // Graph's first page: 30 messages with a file and 20 without, 80
+    // records. Its second starts with a message of 25 files: 26 records.
+    const withFile = numbered("f", 30).map((id) =>
+      message(mailbox, id, { hasAttachments: true })
+    );
+    for (const { id } of withFile) {
+      mailbox.attachments[id] = [file("doc", 1)];
+    }
+    const big = message(mailbox, "big", { hasAttachments: true });
+    const files = numbered("x", 25);
+    mailbox.attachments.big = files.map((id) => file(id, 1));
+    const plain = numbered("p", 20).map((id) => message(mailbox, id));
+    const rest = numbered("q", 49).map((id) => message(mailbox, id));
+    mailbox.feeds.inbox = feedOf([...withFile, ...plain, big, ...rest]);
+    const { pages } = await drain(
+      connectionId,
+      mailbox,
+      "inbox",
+      "listing",
+      null
+    );
+    expect({
+      ids: pages.flatMap(({ records }) => records),
+      sizes: pages.map(({ records }) => records.length),
+    }).toStrictEqual({
+      ids: [
+        ...withFile.flatMap(({ id }) => [`inbox/${id}`, `inbox/${id}/doc`]),
+        ...plain.map(({ id }) => `inbox/${id}`),
+        "inbox/big",
+        ...files.map((id) => `inbox/big/${id}`),
+        ...rest.map(({ id }) => `inbox/${id}`),
+      ],
+      sizes: [80, 75],
+    });
+  });
+
+  it("names more than a page of removals over Graph's pages, each once, a full page asking Graph for no more", async () => {
+    const { connectionId, mailbox } = await connected();
+    const many = numbered("m", 120).map((id) => message(mailbox, id));
+    mailbox.feeds.inbox = feedOf(
+      many,
+      many.map(({ id }) => removed(id))
+    );
+    const listed = await drain(connectionId, mailbox, "inbox", "listing", null);
+    const { pages } = await drain(
+      connectionId,
+      mailbox,
+      "inbox",
+      "changes",
+      listed.cursor
+    );
+    expect({
+      deleted: pages.flatMap(({ deleted }) => deleted),
+      sizes: pages.map(({ deleted }) => deleted.length),
+      requests: pages.map(({ requests }) => requests),
+    }).toStrictEqual({
+      deleted: many.map(({ id }) => `inbox/${id}`),
+      sizes: [100, 20],
+      requests: [2, 1],
+    });
+  });
+});
+
 describe("a folder's changes when Graph no longer has them from where they were", () => {
   it("starts over on a lost token from a kept one, and fails a listing's first page", async () => {
     const { connectionId, mailbox } = await connected();
@@ -623,6 +813,48 @@ describe("an item's content, read by its ID", () => {
   });
 });
 
+describe("an item's content Graph refuses, or that is larger than it said", () => {
+  it("answers none for a file whose bytes alone are refused, but fails the read on a refusal of a message", async () => {
+    const { connectionId, mailbox } = await connected();
+    mailbox.feeds.inbox = feedOf([
+      message(mailbox, "a"),
+      message(mailbox, "b", { hasAttachments: true }),
+    ]);
+    mailbox.attachments.b = [pdf];
+    mailbox.contents = { "b/pdf": "%PDF-1.7" };
+    await held(connectionId, "inbox", ["inbox/a", "inbox/b/pdf"]);
+    mailbox.answer = (url) =>
+      url.pathname === `${messagesPath}/b/attachments/pdf/$value`
+        ? graphError(403, "ErrorAccessDenied")
+        : undefined;
+    const fileRead = await contentOf(connectionId, "inbox", ["inbox/b/pdf"]);
+    // Last: a refusal of a message.
+    mailbox.answer = (url) =>
+      url.pathname === `${messagesPath}/a`
+        ? graphError(403, "ErrorAccessDenied")
+        : undefined;
+    const refused = await contentRefusal(connectionId, "inbox", ["inbox/a"]);
+    expect({ file: fileRead.contents, refused }).toStrictEqual({
+      file: [{ id: "inbox/b/pdf", content: null }],
+      refused: "sync.provider_failed",
+    });
+  });
+
+  it("answers none for a file whose bytes pass 4 MiB though Graph said it was smaller", async () => {
+    const { connectionId, mailbox } = await connected();
+    mailbox.feeds.inbox = feedOf([
+      message(mailbox, "b", { hasAttachments: true }),
+    ]);
+    mailbox.attachments.b = [file("liar", 1024)];
+    mailbox.contents = { "b/liar": "x".repeat(4 * 1024 * 1024 + 1) };
+    await held(connectionId, "inbox", ["inbox/b/liar"]);
+    const read = await contentOf(connectionId, "inbox", ["inbox/b/liar"]);
+    expect(read.contents).toStrictEqual([
+      { id: "inbox/b/liar", content: null },
+    ]);
+  });
+});
+
 describe("the folder tool the declared sync reads through", () => {
   it("reads only the person's own mailbox: a chat's agent is refused it, a workflow reads /me alone, and no mailbox can be named", async () => {
     const { connectionId, mailbox, person } = await connected();
@@ -654,6 +886,35 @@ describe("the folder tool the declared sync reads through", () => {
       // Its args are strict: a mailbox named besides its folder is refused
       // in the isolate, before any request.
       other: "connect.action_failed",
+      paths: [`${foldersPath}/inbox/messages`],
+    });
+  });
+
+  it("keeps a call for one folder out of every other: nothing leaves for another folder, nor for one spelled otherwise", async () => {
+    const { connectionId, mailbox, person } = await connected();
+    mailbox.feeds.inbox = feedOf([message(mailbox, "a")]);
+    mailbox.feeds.archive = feedOf([]);
+    const action = "me.mailFolders.messages.list";
+    await choose(connectionId, action, "read");
+    const scoped = async (folder: string) =>
+      await outcome(
+        callAs(appFor(person.userId), {
+          connectionId,
+          resource: "inbox",
+          action,
+          input: { folder },
+        })
+      );
+    const outcomes = {
+      own: await scoped("inbox"),
+      other: await scoped("archive"),
+      cased: await scoped("Inbox"),
+      spaced: await scoped("inbox "),
+    };
+    const paths = sentToGraph(mailbox).map(({ path }) => path.split("?")[0]);
+    const out = "connect.resource_out_of_scope";
+    expect({ outcomes, paths }).toStrictEqual({
+      outcomes: { own: "ok", other: out, cased: out, spaced: out },
       paths: [`${foldersPath}/inbox/messages`],
     });
   });

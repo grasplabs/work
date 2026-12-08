@@ -114,6 +114,21 @@ const underMe = [
   ["me.onlineMeetings.", "/v1.0/me/events/"],
 ] as const;
 
+/**
+ * The routes bound otherwise, each one tool's alone, exactly: Planner names
+ * a new task's plan in its body, where the tool puts its bound plan after
+ * reading that plan; and the declared mail sync's read is one folder of
+ * the person's own mailbox, its folder bound (mail-items.ts).
+ */
+const exactRoutes = [
+  ["planner.tasks.create", "POST", "/v1.0/planner/tasks"],
+  [
+    "me.mailFolders.messages.list",
+    "GET",
+    "/v1.0/me/mailFolders/{folder}/messages",
+  ],
+] as const;
+
 describe("the Microsoft 365 connector's scoping", () => {
   it("binds every route of every tool to its mailbox, drive, site, plan or workbook's named table, reads /me only to know whose a mailbox is, and reaches under /me only for drafts in the person's own OneDrive and their own To Do", () => {
     const unbound = Object.entries(manifest.actions).flatMap(
@@ -131,19 +146,13 @@ describe("the Microsoft 365 connector's scoping", () => {
                 (resource === "plan" &&
                   (path === "/v1.0/planner/plans/{plan}" ||
                     path.startsWith("/v1.0/planner/plans/{plan}/"))) ||
-                // Planner names a new task's plan in its body: the tool puts
-                // its bound plan there, after reading that plan.
-                (name === "planner.tasks.create" &&
-                  method === "POST" &&
-                  path === "/v1.0/planner/tasks") ||
+                exactRoutes.some(
+                  (each) => each.join(" ") === `${name} ${method} ${path}`
+                ) ||
                 (resource === "workbook" &&
                   path.startsWith(
                     "/v1.0/drives/{drive}/items/{workbook}/workbook/tables/{table}/"
                   )) ||
-                // The declared mail sync's read: one folder of the person's
-                // own mailbox, its folder bound (mail-items.ts).
-                (resource === "folder" &&
-                  path.startsWith("/v1.0/me/mailFolders/{folder}/")) ||
                 (method === "GET" && path === "/v1.0/me") ||
                 (resource === null &&
                   underMe.some(
@@ -198,7 +207,7 @@ describe("the Microsoft 365 connector's scoping", () => {
         "me.chats.list",
         "me.chats.messages.list",
         "me.drive.root.content.upload",
-        // Scoped in outlook-mail-declared-sync.test.ts: /me alone.
+        // Scoped to its folder in outlook-mail-declared-sync.test.ts.
         "me.mailFolders.messages.list",
         "me.onenote.pages.get",
         "me.onenote.sections.list",
