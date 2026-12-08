@@ -17,7 +17,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { useGlobalChat } from "./chat/global-chat.tsx";
 import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
@@ -327,6 +327,12 @@ const frameSays = () => ({
 });
 
 describe("the shell", () => {
+  // The shell's own code, which its route's component brings in a file of
+  // its own: fetched before the tests, never in the time one is given.
+  beforeAll(async () => {
+    await shellRoute.options.component?.preload?.();
+  });
+
   afterEach(() => {
     // The page first, then its connection: torn down in the order opposite
     // to the one they were made in, so the connection's end changes no page.
