@@ -2,17 +2,20 @@ import { agentErrors } from "@grasp-os/shared/agent";
 import type { AuditActor } from "@grasp-os/shared/audit";
 import type { ChatSavedMemory } from "@grasp-os/shared/brain-memories";
 import type { ChatChannel } from "@grasp-os/shared/chat";
+import { connectErrors } from "@grasp-os/shared/connect";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
 import { errorFields, log } from "@grasp-os/shared/log";
 import type { PostableCard } from "chat";
 import { z } from "zod";
 
+import { heldCallOf } from "./agent-connections.ts";
 import { AgentConversation, deleteOutside } from "./agent-conversation.ts";
 import type {
   ConversationSurface,
   Said,
   TurnOver,
 } from "./agent-conversation.ts";
+import { chatAgentId } from "./agent-scope.ts";
 import { doublingMs } from "./backoff.ts";
 import { turnNotedEvent } from "./brain-next-origins.ts";
 import { channelThreadAt } from "./channel-threads.ts";
@@ -25,9 +28,20 @@ import {
   refusalOf,
   typingIn,
 } from "./channels/answer.ts";
-import type { PostedAnswer, RefusedLine } from "./channels/answer.ts";
-import { answerCards, rememberedCard } from "./channels/cards.tsx";
+import type {
+  ChannelPoster,
+  PostedAnswer,
+  RefusedLine,
+} from "./channels/answer.ts";
+import {
+  answerCards,
+  heldWritesCard,
+  rememberedCard,
+} from "./channels/cards.tsx";
+import type { HeldWritesCard } from "./channels/cards.tsx";
+import { chatState } from "./channels/connect-own.ts";
 import type { Conversation } from "./channels/connect-own.ts";
+import { endedCard, pressedKey } from "./channels/press.ts";
 import { countSignal } from "./channels/signals.ts";
 import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocales, say } from "./channels/words.ts";
@@ -60,6 +74,11 @@ import { retireUnseen } from "./unseen-memories.ts";
 //   again, a rare card twice rather than one lost.
 // - `heldShown`: the held writes already on a card of the turn, by their
 //   IDs, and the turn.
+// - `heldCards`: each card of a connection's writes posted, by the
+//   platform's ID for its message, with what it shows, until it shows how
+//   they ended (`#editEnded`).
+// - `heldEnded`: the writes the conversation waited on that ended since,
+//   by their IDs, whose cards are still to show it.
 // - its delivery mark (delivery-marks.ts, `postsDestination`): that
 //   delivery is due, and since when posts fail: one alarm at it. A post
 //   refused for a while makes it the time to try again, and nothing is
@@ -83,6 +102,8 @@ const retryWindowMs = 10 * 60_000;
 
 const postedKey = "posted";
 const heldShownKey = "heldShown";
+const heldCardsKey = "heldCards";
+const heldEndedKey = "heldEnded";
 const forgetKey = "forget";
 
 /** The thread as the object posts to it (`DeliveryMarks`). */
@@ -107,6 +128,17 @@ const heldShownSchema = z.strictObject({
   turn: z.string(),
   ids: z.array(z.string()),
 });
+
+const heldCardsSchema = z.array(
+  z.strictObject({
+    messageId: z.string().min(1),
+    /** What it shows (cards.tsx `heldWritesCards`), as it was posted. */
+    shows: z.custom<HeldWritesCard>(),
+  })
+);
+type HeldCards = z.infer<typeof heldCardsSchema>;
+
+const heldEndedSchema = z.array(z.string());
 
 /** A member's message as the door hands it over (channels/answer.ts). */
 export const channelMessageSchema = z.strictObject({
@@ -243,6 +275,19 @@ export class ChannelConversation extends ConversationObject {
     },
     parked: () => {
       this.#stopTyping();
+      this.#deliver();
+    },
+    heldEnded: (id) => {
+      // Its card, if one shows it, is edited to how it ended.
+      if (
+        this.conversation.erased() ||
+        !this.#heldCards().some(({ shows }) =>
+          shows.writes.some((write) => write.id === id)
+        )
+      ) {
+        return;
+      }
+      this.ctx.storage.kv.put(heldEndedKey, [...this.#heldEnded(), id]);
       this.#deliver();
     },
     factsOf: async (ref) => {
@@ -480,9 +525,10 @@ export class ChannelConversation extends ConversationObject {
    * the time a refused post waits for, as far as the turn has gone:
    * nothing while it works; what it said, the cards of the writes it holds
    * and the notices of what it saved while its step waits on its person or
-   * once it settled. Done, the next delivery is due only when asked for
-   * since it began, or when it stopped short of all that was said. A post
-   * refused for a while is tried again later (`#later`).
+   * once it settled; and, whatever the turn does, each card of writes that
+   * ended edited to how they did. Done, the next delivery is due only when
+   * asked for since it began, or when it stopped short of all that was
+   * said. A post refused for a while is tried again later (`#later`).
    */
   async #pass(): Promise<void> {
     const due = this.conversation.marks.of(postsDestination);
@@ -525,6 +571,8 @@ export class ChannelConversation extends ConversationObject {
           throw held.error;
         }
       }
+      // Whatever the turn does now: a write it held ended.
+      await this.#editEnded(where, thread);
       // Done, and failing no more: due again only if asked for since.
       this.#write(() => {
         this.conversation.marks.done(postsDestination, due);
@@ -551,7 +599,7 @@ export class ChannelConversation extends ConversationObject {
     ended: boolean,
     upTo: number,
     where: Row,
-    thread: Conversation
+    thread: ChannelPoster
   ): Promise<void> {
     let posted = this.#posted();
     const said = await this.conversation.said(
@@ -576,8 +624,8 @@ export class ChannelConversation extends ConversationObject {
           saved === undefined
         );
         if (saved === undefined) {
-          reached &&= took;
-        } else if (!took) {
+          reached &&= took !== false;
+        } else if (took === false) {
           // Nobody sees it to undo it (GRA-1920).
           // oxlint-disable-next-line no-await-in-loop -- once, for this one
           await retireUnseen(this.ownEnv, where.userId, "card_refused", [
@@ -613,14 +661,15 @@ export class ChannelConversation extends ConversationObject {
   /**
    * Posts the cards of the writes the turn holds (the turn of its latest
    * code run, which holds them) that no card of it showed yet, each marked
-   * shown once the platform took it. Of one it never will take, the
+   * shown once the platform took it, and a card of a connection's writes
+   * kept, to show how they ended (`heldCards`). Of one it never will take, the
    * writes to an App are declined, and the turn that waits on the change
    * it shows stops. A write still waiting from before is
    * on the next turn's card again (`heldCards`), so it is never left
    * without one. A card warns of mail its writes were held after
    * (`ChatCodeRuns.mailed`), whichever turn's card it is.
    */
-  async #postHeld(where: Row, thread: Conversation): Promise<void> {
+  async #postHeld(where: Row, thread: ChannelPoster): Promise<void> {
     const { runs } = this.conversation;
     const turn = runs.latestTurn();
     if (turn === undefined) {
@@ -647,13 +696,14 @@ export class ChannelConversation extends ConversationObject {
       turn.since,
       this.#heldShown(turn.turnId)
     );
-    for (const { card, writes } of cards) {
+    for (const { card, shows, writes } of cards) {
       // Read as the card goes, nothing awaited between: whether it shows
       // the change a turn waits on now, whose end then says the line.
       const now = this.conversation.write.get();
       const parked = now !== undefined && writes.includes(now.id);
       // oxlint-disable-next-line no-await-in-loop -- in order: the card to confirm first
-      if (!(await this.#sent(thread, card, locale, !parked))) {
+      const took = await this.#sent(thread, card, locale, !parked);
+      if (took === false) {
         // Never taken, the same card refused again, and decided nowhere
         // else: its writes to an App declined; a change its turn still
         // waits on stops that turn, whose end declines it and says
@@ -681,7 +731,105 @@ export class ChannelConversation extends ConversationObject {
           ids: [...shown, ...writes],
         });
         runs.forgetMailed(mailed.filter((id) => !waiting.includes(id)));
+        // A card of writes to an App stays as it is: only a press edits it.
+        if (
+          took !== false &&
+          took.id !== "" &&
+          !writes.some((id) => apps.includes(id))
+        ) {
+          this.ctx.storage.kv.put(heldCardsKey, [
+            ...this.#heldCards(),
+            { messageId: took.id, shows },
+          ]);
+        }
       });
+    }
+  }
+
+  /**
+   * Edits in place each card kept (`heldCards`) that shows a write that
+   * ended (`heldEnded`), once every write on it has, to how each did, as
+   * connect's one record of it says, with no button left (press.ts
+   * `endedCard`): decided in Grasp, declined as its turn stopped, or its
+   * day over. A card its person pressed is its press's to edit, and is
+   * left as that made it. A card shown so, pressed, or that the platform
+   * or connect never will show so, is kept no more. Throws what may pass
+   * later, the writes that ended kept to try again.
+   */
+  async #editEnded(where: Row, thread: ChannelPoster): Promise<void> {
+    const ended = this.#heldEnded();
+    if (ended.length === 0) {
+      return;
+    }
+    const scope = {
+      agentId: chatAgentId,
+      personId: where.userId,
+      ...this.conversation.ref(),
+    };
+    const cards = this.#heldCards().filter(({ shows }) =>
+      shows.writes.some(({ id }) => ended.includes(id))
+    );
+    for (const { messageId, shows } of cards) {
+      // oxlint-disable-next-line no-await-in-loop -- one card at a time
+      const card = await this.#endedAs(scope, shows);
+      if (card === null) {
+        // One on it still waits: its own end edits it.
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      const pressed = await chatState(this.ownEnv).get(
+        pressedKey(where.platform, { threadId: where.threadId, messageId })
+      );
+      if (card !== undefined && pressed === null) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- see above
+          await thread.edit(messageId, heldWritesCard(card));
+        } catch (error) {
+          if (typeof refusalOf(error) === "object") {
+            throw error;
+          }
+          log.warn("channel.card_edit_refused", {
+            channelConversation: this.ctx.id.name,
+            ...errorFields(error),
+          });
+        }
+      }
+      this.#write(() => {
+        this.ctx.storage.kv.put(
+          heldCardsKey,
+          this.#heldCards().filter((each) => each.messageId !== messageId)
+        );
+      });
+    }
+    this.#write(() => {
+      this.ctx.storage.kv.put(
+        heldEndedKey,
+        this.#heldEnded().filter((id) => !ended.includes(id))
+      );
+    });
+  }
+
+  /**
+   * Card `shows` as it shows how its writes ended (press.ts `endedCard`):
+   * null while one still waits; `undefined` for one connect has no record
+   * of, which no card can show.
+   */
+  async #endedAs(
+    scope: Parameters<typeof heldCallOf>[1],
+    shows: HeldWritesCard
+  ): Promise<HeldWritesCard | null | undefined> {
+    try {
+      const calls = await Promise.all(
+        shows.writes.map(
+          async ({ id }) => await heldCallOf(this.ownEnv, scope, id)
+        )
+      );
+      return endedCard(shows, calls) ?? null;
+    } catch (error) {
+      if (connectErrors.codeOf(error) === "connect.pending_not_found") {
+        return undefined;
+      }
+      throw error;
     }
   }
 
@@ -717,7 +865,7 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /** What follows the answers posted (`afterAnswers`), once, best effort. */
-  async #afterAnswers(where: Row, thread: Conversation): Promise<void> {
+  async #afterAnswers(where: Row, thread: ChannelPoster): Promise<void> {
     const owed = this.#owed;
     this.#owed = [];
     if (owed.length === 0) {
@@ -748,20 +896,21 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /**
-   * Posts `message`: true once the platform took it, false when it never
-   * will (`refusalOf`): nobody can read the conversation, or it refused
-   * what the message says, and Stephen's line that something went wrong
-   * goes instead when `line`, best effort. Throws what may pass later.
+   * Posts `message`: the platform's ID for it once the platform took it,
+   * false when it never will (`refusalOf`): nobody can read the
+   * conversation, or it refused what the message says, and Stephen's line
+   * that something went wrong goes instead when `line`, best effort.
+   * Throws what may pass later.
    */
   async #sent(
-    thread: Conversation,
+    thread: ChannelPoster,
     message: string | PostableCard,
     locale: ChannelLocale,
     line: boolean
-  ): Promise<boolean> {
+  ): Promise<{ id: string } | false> {
     try {
-      await thread.post(message);
-      return true;
+      const { id } = await thread.post(message);
+      return { id };
     } catch (error) {
       const refusal = refusalOf(error);
       // Once a message, not each time it is tried again.
@@ -862,6 +1011,8 @@ export class ChannelConversation extends ConversationObject {
     );
     this.#write(() => {
       this.ctx.storage.kv.put(postedKey, { after: unposted.through });
+      // Its cards stay as they were: no edit is tried again.
+      this.ctx.storage.kv.delete(heldEndedKey);
       this.conversation.marks.done(postsDestination, seen);
     });
     this.#owed = [];
@@ -1021,7 +1172,7 @@ export class ChannelConversation extends ConversationObject {
   }
 
   /** What posts in its thread. */
-  async #poster(): Promise<Conversation> {
+  async #poster(): Promise<ChannelPoster> {
     const where = await this.#place();
     return await channelPoster(this.ownEnv, where.platform, where.threadId);
   }
@@ -1047,6 +1198,22 @@ export class ChannelConversation extends ConversationObject {
   #posted(): Posted {
     return (
       postedSchema.safeParse(this.ctx.storage.kv.get(postedKey)).data ?? {}
+    );
+  }
+
+  /** The cards of a connection's writes kept to show how they ended. */
+  #heldCards(): HeldCards {
+    return (
+      heldCardsSchema.safeParse(this.ctx.storage.kv.get(heldCardsKey)).data ??
+      []
+    );
+  }
+
+  /** The writes that ended whose cards are still to show it, by their IDs. */
+  #heldEnded(): string[] {
+    return (
+      heldEndedSchema.safeParse(this.ctx.storage.kv.get(heldEndedKey)).data ??
+      []
     );
   }
 

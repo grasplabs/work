@@ -46,6 +46,7 @@ import {
   slackPostedUrl,
 } from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
+import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -148,6 +149,8 @@ interface Sent {
 const callSchema = z.array(
   z.object({
     method: z.string(),
+    /** A message posted: the ID Slack gave it. */
+    ts: z.string().optional(),
     fields: z.record(z.string(), z.unknown()),
     authorized: z.boolean(),
   })
@@ -270,7 +273,8 @@ const messageFrom = (
 
 /**
  * A press by `user` on button `actionId` of a message the bot sent in
- * `channel`, carrying `value`, as Slack posts one (`block_actions`).
+ * `channel`, by its `ts` when given, carrying `value`, as Slack posts one
+ * (`block_actions`).
  */
 const pressFrom = (
   user: string,
@@ -278,35 +282,33 @@ const pressFrom = (
     channel = `D${unique().toUpperCase()}`,
     actionId = confirmAction,
     value,
-  }: { channel?: string; actionId?: string; value: string }
-) => {
-  const ts = `${Math.floor(Date.now() / 1000)}.000100`;
-  return {
-    type: "block_actions",
-    team: { id: "TACME", domain: "acme" },
-    api_app_id: "ASTEPHEN",
-    user: { id: user, username: "ben", name: "ben", team_id: "TACME" },
-    channel: { id: channel, name: "directmessage" },
-    container: {
-      type: "message",
-      message_ts: ts,
-      channel_id: channel,
-      is_ephemeral: false,
+    ts = `${Math.floor(Date.now() / 1000)}.000100`,
+  }: { channel?: string; actionId?: string; value: string; ts?: string }
+) => ({
+  type: "block_actions",
+  team: { id: "TACME", domain: "acme" },
+  api_app_id: "ASTEPHEN",
+  user: { id: user, username: "ben", name: "ben", team_id: "TACME" },
+  channel: { id: channel, name: "directmessage" },
+  container: {
+    type: "message",
+    message_ts: ts,
+    channel_id: channel,
+    is_ephemeral: false,
+  },
+  message: { type: "message", ts, user: "UBOT", text: "Card" },
+  trigger_id: `trigger-${unique()}`,
+  response_url: "https://hooks.slack.test/actions/T/1/x",
+  actions: [
+    {
+      type: "button",
+      block_id: "actions",
+      action_id: actionId,
+      value,
+      action_ts: ts,
     },
-    message: { type: "message", ts, user: "UBOT", text: "Card" },
-    trigger_id: `trigger-${unique()}`,
-    response_url: "https://hooks.slack.test/actions/T/1/x",
-    actions: [
-      {
-        type: "button",
-        block_id: "actions",
-        action_id: actionId,
-        value,
-        action_ts: ts,
-      },
-    ],
-  };
-};
+  ],
+});
 
 /** Someone with a Slack account linked to their Grasp person. */
 const linkedPerson = async () => {
@@ -1721,6 +1723,7 @@ describe("a linked person's held write in Slack, pressed again", () => {
     const press = pressFrom(slackUser, {
       channel,
       value: card === undefined ? "" : (slackCardOf(card.fields).confirm ?? ""),
+      ...(card?.ts === undefined ? {} : { ts: card.ts }),
     });
     await post(press, { form: true });
     // Its turn goes on with the decision, its agent reading it: its answer.
@@ -1740,6 +1743,15 @@ describe("a linked person's held write in Slack, pressed again", () => {
     expect({
       card: card !== undefined,
       calls,
+      // Edited by its press alone: as the change runs, then done.
+      edits: after
+        .filter(
+          ({ method, fields }) =>
+            method === "chat.update" && fields.ts === card?.ts
+        )
+        .map(({ fields }) =>
+          JSON.stringify(fields).includes(say("allDone", "en"))
+        ),
       answers: after.filter(({ fields }) =>
         JSON.stringify(fields).includes(answered)
       ).length,
@@ -1756,8 +1768,76 @@ describe("a linked person's held write in Slack, pressed again", () => {
     }).toStrictEqual({
       card: true,
       calls: 1,
+      edits: [false, true],
       answers: 1,
       said: [say("alreadyAnswered", "en")],
+    });
+  });
+});
+
+describe("a linked person's held write in Slack, decided in Grasp", () => {
+  it("shows on its card in place that it was cancelled, with no button left, once declined in Grasp, then the turn's answer", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = bindingOf("MAIL");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    const { slackUser, api } = await linkedPerson();
+    const answered = `Not sent. ${unique()}`;
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Agenda" })} }); return "held";`
+      ),
+      says(answered)
+    );
+    const message = messageFrom(slackUser);
+    message.event.text = "Mail ben@acme.test the agenda.";
+    await post(message, { caught: false });
+    const { channel } = message.event;
+    const posted = await slackSawIn(channel);
+    const card = posted.find(
+      ({ method, fields }) =>
+        method === "chat.postMessage" &&
+        JSON.stringify(fields).includes(confirmAction)
+    );
+    const [held] = await heldFor({ api }, "chat_app");
+    if (card?.ts === undefined || held === undefined) {
+      throw new Error("Expected a card of the held write");
+    }
+
+    await api.pendingActions.decline(held.id);
+    const edits = await vi.waitFor(
+      async () => {
+        const all = await slackSawIn(channel);
+        expect(JSON.stringify(all)).toContain(answered);
+        const found = all.filter(
+          ({ method, fields }) =>
+            method === "chat.update" && fields.ts === card.ts
+        );
+        expect(found).toHaveLength(1);
+        return found;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [edited] = edits.map(({ fields }) => slackCardOf(fields));
+    const { calls } = await mail.did();
+
+    expect({
+      line: edited?.texts.some((text) => text.includes(say("cancelled", "en"))),
+      write: edited?.texts.some((text) => text.includes("ben@acme.test")),
+      confirm: edited?.confirm,
+      sent: calls,
+    }).toStrictEqual({
+      line: true,
+      write: true,
+      confirm: undefined,
+      sent: 0,
     });
   });
 });

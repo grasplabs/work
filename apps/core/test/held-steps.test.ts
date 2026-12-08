@@ -776,10 +776,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("keeps what the person writes while it waits, which still waits, and answers it in the same run once they decided", async () => {
+  it("keeps what the person writes while it waits, which still waits, and answers it in a reply of its own once the run answered their decision, in the same turn", async () => {
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
-      says("Not sent. Here is the draft instead.")
+      says("Not sent."),
+      says("Here is the draft instead.")
     );
     const asked = await chat.ask("Send Ben the mail.");
 
@@ -797,23 +798,26 @@ describe("a step that held calls", setUpTime, () => {
     await person.api.chats.decide(chat.chat.id, [decline(one)]);
     const answer = await endOf(chat, asked);
 
-    const sentToModel = JSON.stringify(chat.provider.requests.at(-1)?.body);
+    const asks = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body).includes("No, show me the draft first.")
+    );
     expect({
       during,
       answer,
       held: decidedHeld(chat.provider),
       sent: await mail.did(),
       waiting: await inboxHeld(person),
-      steered: sentToModel.includes("No, show me the draft first."),
+      // The decision answered by a request of its own, then the message.
+      asks,
     }).toStrictEqual({
       during: { waiting: [one.id], requests: 1 },
-      answer: "Not sent. Here is the draft instead.",
+      answer: "Here is the draft instead.",
       held: [
         { id: one.id, action: "mail.send", notRun: "the person declined it" },
       ],
       sent: { calls: 0, sent: [] },
       waiting: [],
-      steered: true,
+      asks: [false, false, true],
     });
   });
 
@@ -898,10 +902,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("keeps a visit waiting when the person writes meanwhile, and visits nothing once they decline it", async () => {
+  it("keeps a visit waiting when the person writes meanwhile, and visits nothing once they decline it, the message answered after", async () => {
     const { person, mail, chat } = await setUp(
       visitStep,
-      says("I won't open it.")
+      says("I won't open it."),
+      says("I didn't open it.")
     );
     const asked = await chat.ask("Look the invoice up.");
 
@@ -918,18 +923,24 @@ describe("a step that held calls", setUpTime, () => {
     const listed = await inboxHeld(person);
     await person.api.chats.decide(chat.chat.id, [decline(held)]);
     const answer = await endOf(chat, asked);
+    const asks = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body).includes("Don't open that page.")
+    );
 
     expect({
       visits: held.visits,
       during: listed.map(({ id }) => id),
       answer,
+      asks,
       held: decidedHeld(chat.provider),
       searched: await mail.searched(),
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       visits: [visited],
       during: [held.id],
-      answer: "I won't open it.",
+      answer: "I didn't open it.",
+      // The decline answered by a request of its own, then the message.
+      asks: [false, false, true],
       held: [
         {
           id: held.id,
@@ -1292,10 +1303,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("answers what its person writes after an admin disconnected its connection, which dropped the change, with no page reading the chat: the run that waits asks connect as the message comes, and answers it in the same turn", async () => {
+  it("answers what its person writes after an admin disconnected its connection, which dropped the change, with no page reading the chat: the run that waits asks connect as the message comes, answers how the change ended, then the message, in the same turn", async () => {
     const { person, admin, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
-      says("Not sent: the connection went.")
+      says("Not sent: the connection went."),
+      says("No, it didn't go.")
     );
     const asked = await chat.ask("Send Ben the mail.");
     const held = await waitingOne(person, chat.chat.id);
@@ -1305,24 +1317,26 @@ describe("a step that held calls", setUpTime, () => {
       person.api.chats.send(chat.chat.id, { text: "Did it go?", model })
     );
     const answer = await endOf(chat, asked);
-    const last = JSON.stringify(chat.provider.requests.at(-1)?.body ?? "");
+    const asks = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body).includes("Did it go?")
+    );
     const turns = await turnRecordsOf(chat.chat.id, 1);
 
     expect({
       sent,
       answer,
       heard: {
-        message: last.includes("Did it go?"),
+        message: asks,
         held: decidedHeld(chat.provider),
       },
-      requests: chat.provider.requests.length,
       turns: turns.length,
       mails: await sentCalls(mail),
     }).toStrictEqual({
       sent: "ok",
-      answer: "Not sent: the connection went.",
+      answer: "No, it didn't go.",
       heard: {
-        message: true,
+        // How the change ended answered by a request of its own first.
+        message: [false, false, true],
         held: [
           {
             id: held.id,
@@ -1332,7 +1346,6 @@ describe("a step that held calls", setUpTime, () => {
           },
         ],
       },
-      requests: 2,
       turns: 1,
       mails: 0,
     });

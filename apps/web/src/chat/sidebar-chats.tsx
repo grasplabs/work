@@ -138,6 +138,8 @@ export const useRecentChats = (): {
       current,
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
+      // Its answer waits on their OK of a change: said at the row's end.
+      ...(chat.waiting ? { end: t`Waiting for you` } : {}),
       // Answered while the person wasn't looking (chat/unread.ts): a dot,
       // never on the chat open in front of them, on its page or beside
       // this one, which is read as it ends.

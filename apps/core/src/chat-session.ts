@@ -841,18 +841,23 @@ export class ChatSession extends ConversationObject {
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
    * under way (`#turn`) to its end in pi, but for while its run only waits
-   * on its person's decision (`AgentConversation.waitsOnPerson`). None
+   * on its person's decision (`AgentConversation.waitsOnPerson`); and
+   * whether it waits on that decision instead: a change it held waits
+   * (pending-write.ts), kept through a restart, while nothing runs. None
    * before the chat knows what it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
-    return this.conversation.transcript.facts === undefined
-      ? undefined
-      : {
-          running:
-            (this.conversation.live?.started === true &&
-              !this.conversation.waitsOnPerson()) ||
-            this.conversation.shown.running,
-        };
+    if (this.conversation.transcript.facts === undefined) {
+      return undefined;
+    }
+    const running =
+      (this.conversation.live?.started === true &&
+        !this.conversation.waitsOnPerson()) ||
+      this.conversation.shown.running;
+    return {
+      running,
+      waiting: !running && this.conversation.write.get() !== undefined,
+    };
   }
 
   /**

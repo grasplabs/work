@@ -71,6 +71,7 @@ const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   createdAt: today,
   lastAt: new Date(Date.parse(today) - minutesAgo * 60_000).toISOString(),
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,

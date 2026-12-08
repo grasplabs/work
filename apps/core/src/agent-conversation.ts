@@ -347,6 +347,11 @@ export interface ConversationSurface {
   /** The turn's code step `step` waits on its person (`ChatHost.parked`). */
   parked?: (step: string) => void;
   /**
+   * The write the conversation waited on, `id`, ended, however it was
+   * decided, and its agent read what became of it (`ChatHost.heard`).
+   */
+  heldEnded?: (id: string) => void;
+  /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
    * `undefined` once it holds it no more. May throw: the caller is
@@ -602,6 +607,10 @@ export class AgentConversation {
       },
       heard: (held) => {
         this.heard(held);
+        this.#surface.heldEnded?.(held.id);
+        // It waits on its person no more: its list is told, also when no
+        // run goes on to tell it.
+        void this.#surface.tellList?.();
       },
       heldChanged: () => {
         this.#bump("held");

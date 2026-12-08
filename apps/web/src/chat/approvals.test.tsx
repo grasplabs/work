@@ -655,6 +655,15 @@ const answersOf = (): string[] =>
     .map((each) => each.getAttribute("aria-label") ?? "")
     .filter((label) => /^(?:Decline|Approve): /u.test(label));
 
+/** A card's title, whether it has Approve all, and its rows' answers. */
+const cardShown = () => ({
+  title: document.querySelector("[data-slot=card-title]")?.textContent,
+  all: [...document.querySelectorAll("button")].some(
+    (each) => each.textContent === "Approve all"
+  ),
+  answers: answersOf(),
+});
+
 /** Presses `name` at once, as the second press of a double click does. */
 const pressAtOnce = async (name: string | RegExp): Promise<void> => {
   await act(async () => {
@@ -1685,6 +1694,49 @@ describe("a step's held calls", () => {
         nextTurnOver: [false, false],
       }
     );
+  });
+
+  it("say on a card of two App writes that both wait for the person's OK, then that one does once the other's approval failed and stays on the card with why, Approve all gone", async () => {
+    const notes = { ...note, expiresAt: tomorrow() };
+    const tasks: HeldAppCall = {
+      ...notes,
+      id: "held-2",
+      appId: "app-2",
+      appName: "Tasks",
+      request: JSON.stringify({ args: { title: "Chase Kestrel" } }),
+    };
+    await shown([], {
+      apps: [notes, tasks],
+      appFailure: "The App couldn't make that change.",
+    });
+    const before = cardShown();
+    await press(/^Approve: Make a change in this App, 1 of 2/u);
+
+    expect({
+      before,
+      after: cardShown(),
+      why: pageText().includes("The App couldn't make that change."),
+    }).toStrictEqual({
+      before: {
+        title: "2 things wait for your OK",
+        all: true,
+        answers: [
+          "Decline: Make a change in this App, 1 of 2",
+          "Approve: Make a change in this App, 1 of 2",
+          "Decline: Make a change in this App, 2 of 2",
+          "Approve: Make a change in this App, 2 of 2",
+        ],
+      },
+      after: {
+        title: "Waiting for your OK",
+        all: false,
+        answers: [
+          "Decline: Make a change in this App, 2 of 2",
+          "Approve: Make a change in this App, 2 of 2",
+        ],
+      },
+      why: true,
+    });
   });
 
   it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which connect answers", async () => {

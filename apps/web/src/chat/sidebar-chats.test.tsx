@@ -46,6 +46,7 @@ const chat: ChatSummary = {
   createdAt: "2026-11-17T09:00:00.000Z",
   lastAt: "2026-11-17T09:00:00.000Z",
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,
@@ -462,6 +463,10 @@ const marks = () => ({
   said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
 });
 
+// Whether the row says at its end that the chat waits for its person.
+const waits = () =>
+  linkIn(itemOf("chat-1")).textContent.includes("Waiting for you");
+
 // The row's words in the bold weight (the sidebar row's `unread`).
 const bold = (chatId: string) =>
   linkIn(itemOf(chatId)).dataset.unread === "true";
@@ -604,6 +609,37 @@ describe("renaming a recent chat from its row", () => {
     expect(
       document.querySelectorAll("[data-slot=sidebar-row-working]")
     ).toHaveLength(0);
+  });
+
+  it("says a chat waits for its person at its row's end while its answer waits on their OK, then the Working mark as it goes on, and the dot once it answered", async () => {
+    const { push } = await shownWith({
+      chats: [{ ...chatNamed("chat-1", "Month-end"), waiting: true }],
+    });
+    await vi.waitFor(() => {
+      expect({ ...marks(), waits: waits() }).toStrictEqual({
+        working: 0,
+        dot: 0,
+        said: false,
+        waits: true,
+      });
+    });
+
+    // Approved: the same turn goes on.
+    await push(chatNamed("chat-1", "Month-end", true));
+    expect({ ...marks(), waits: waits() }).toStrictEqual({
+      working: 1,
+      dot: 0,
+      said: false,
+      waits: false,
+    });
+
+    await push({ ...chatNamed("chat-1", "Month-end"), unread: true });
+    expect({ ...marks(), waits: waits() }).toStrictEqual({
+      working: 0,
+      dot: 1,
+      said: true,
+      waits: false,
+    });
   });
 
   it("shows a dot said as Unread once an answer the person hasn't seen ends, never while it works nor on the chat open in front of them", async () => {

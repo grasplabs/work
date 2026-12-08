@@ -18,6 +18,7 @@ import { toolsIn } from "../src/channels/stephen-requests.ts";
 import { say } from "../src/channels/words.ts";
 import { codeStep, conversationIn, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
+import { botConnectorEditsUrl } from "./connect-providers.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection } from "./mail-connection.ts";
@@ -32,6 +33,7 @@ import {
   memberAnsweredBy,
   messageFrom,
   post,
+  providers,
   reached,
   refusedIn,
   retriedUntil,
@@ -42,6 +44,7 @@ import {
 } from "./teams-door.ts";
 import type { TeamsPerson } from "./teams-door.ts";
 import { carriedOn, pressOn } from "./teams-press.ts";
+import { connectDb } from "./test-env.ts";
 
 // A Teams turn's held write on its card (src/channels/held.ts, answer.ts,
 // cards.tsx `heldWritesCard`): what the person sees before anything
@@ -280,6 +283,20 @@ const shownLast = async (conversation: string): Promise<string[]> => {
 const count = (all: readonly string[], text: string): number =>
   all.filter((each) => each.includes(text)).length;
 
+/** `text` as it reads inside a message's JSON, with its line breaks. */
+const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+/** The edits of card `cardId` in `conversation`, each as JSON, in order. */
+const editsOf = async (
+  conversation: string,
+  cardId: string
+): Promise<string[]> => {
+  const { sent } = await reached(conversation);
+  return sent
+    .filter(({ editOf }) => editOf === cardId)
+    .map(({ activity }) => JSON.stringify(activity));
+};
+
 /**
  * The model's code step `code`, with `text`, what it says before it: what
  * a Teams turn shows as its step begins to wait on the person.
@@ -477,8 +494,11 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       "The mail was not sent."
     );
     const { activities: all } = await reached(person.teams.conversation);
+    const edits = await editsOf(person.teams.conversation, cardId);
     expect({
       carried: carried !== "",
+      // Edited by its press alone, which said how it ended.
+      edits: edits.map((each) => each.includes(inJson(say("cancelled", "en")))),
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
       // A chat app's conversation is no chat in Grasp (GRA-1919): nothing
@@ -486,6 +506,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       leadsToAChat: JSON.stringify(all).includes("?chat="),
     }).toStrictEqual({
       carried: true,
+      edits: [true],
       sent: { calls: 0, sent: [] },
       waiting: [],
       leadsToAChat: false,
@@ -724,13 +745,15 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed", async () => {
-    const answered = `Not sent, as you asked. ${unique()}`;
+  it("queues a message its person sends while the change waits, through an eviction, and once the card is pressed answers it after the press, in the turn's one answer", async () => {
+    const decided = `Not sent, as you asked. ${unique()}`;
+    const answered = `Fine, it stays unsent. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const { conversation } = person.teams;
@@ -746,7 +769,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       messageFrom(person.teams, { text: "Don't send it after all." })
     );
     const object = await conversationObject(person);
-    // Queued into the run that waits: no turn of its own, nothing asked.
+    // Queued while the run waits: no turn of its own, nothing asked.
     await vi.waitFor(
       async () => {
         await expect(
@@ -778,35 +801,48 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
-    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const heard = person.provider.requests.map(({ body }) => {
+      const text = JSON.stringify(body);
+      return {
+        message: text.includes("Don't send it after all."),
+        decided: text.includes("<decided"),
+      };
+    });
+    const shown = await shownLast(conversation);
 
     expect({
       during,
-      asked: person.provider.requests.length,
-      heard: {
-        message: last.includes("Don't send it after all."),
-        decided: last.includes("<decided"),
+      heard,
+      // The turn's one answer: the press's first, then the message's.
+      shown: {
+        decided: count(shown, decided),
+        answered: count(shown, answered),
+        inOrder: count(shown, inJson(`${decided}\n\n${answered}`)),
       },
-      shown: count(await shownLast(conversation), answered),
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
       during: { asked: 1, waiting: 1 },
-      asked: 2,
-      heard: { message: true, decided: true },
-      shown: 1,
+      heard: [
+        { message: false, decided: false },
+        { message: false, decided: true },
+        { message: true, decided: true },
+      ],
+      shown: { decided: 1, answered: 1, inOrder: 1 },
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
   });
 
-  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it", async () => {
-    const answered = `Not sent: the connection went. ${unique()}`;
+  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why and answers it, then the message, in the turn's one answer", async () => {
+    const decided = `Not sent: the connection went. ${unique()}`;
+    const answered = `No, it didn't go. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const admin = await signedInApi(idp, "admin");
@@ -831,21 +867,32 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       },
       { timeout: 20_000, interval: 50 }
     );
-    const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const heard = person.provider.requests.map(({ body }) => {
+      const text = JSON.stringify(body);
+      return {
+        message: text.includes("Did it go?"),
+        why: text.includes("connection.disconnected"),
+      };
+    });
+    const shown = await shownLast(conversation);
 
     expect({
-      asked: person.provider.requests.length,
-      heard: {
-        message: last.includes("Did it go?"),
-        why: last.includes("connection.disconnected"),
+      heard,
+      // The turn's one answer: the press's first, then the message's.
+      shown: {
+        decided: count(shown, decided),
+        answered: count(shown, answered),
+        inOrder: count(shown, inJson(`${decided}\n\n${answered}`)),
       },
-      shown: count(await shownLast(conversation), answered),
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
-      asked: 2,
-      heard: { message: true, why: true },
-      shown: 1,
+      heard: [
+        { message: false, why: false },
+        { message: false, why: true },
+        { message: true, why: true },
+      ],
+      shown: { decided: 1, answered: 1, inOrder: 1 },
       sent: { calls: 0, sent: [] },
       waiting: [],
     });
@@ -1939,6 +1986,122 @@ describe(
         waiting: await waitingFor(person),
         sent: await sentCalls(mail),
       }).toStrictEqual({ asked: true, waiting: 0, sent: 0 });
+    });
+  }
+);
+
+/**
+ * A member in Teams whose turn holds a mail to Ben on a card, then answers
+ * `answered`: the card's ID, and the write it shows.
+ */
+const onCard = async (answered: string) => {
+  const { person, mail } = await mailing((send) => [
+    saying("It waits for you.", send(ben)),
+    says(answered),
+  ]);
+  await post(
+    messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+  );
+  const card = await lastCard(person.teams.conversation);
+  const [write] = await heldFor(person, "chat_app");
+  if (write === undefined) {
+    throw new Error("Expected a held write");
+  }
+  return { person, mail, card, write };
+};
+
+/** Until `answered` is posted once in `conversation`. */
+const answeredIn = async (conversation: string, answered: string) => {
+  await vi.waitFor(
+    async () => {
+      expect(count(await shownLast(conversation), answered)).toBe(1);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
+};
+
+/** What edit `edited` of a card shows of how it ended. */
+const endShown = (edited: string | undefined, line: string) => ({
+  line: edited?.includes(inJson(line)),
+  write: edited?.includes("ben@acme.test"),
+  buttons: [confirmAction, cancelAction].filter(
+    (action) => edited?.includes(action) === true
+  ),
+});
+
+describe(
+  "a Teams card of a change that ended other than by a press on it",
+  setUpTime,
+  () => {
+    it.each([
+      ["is confirmed in Grasp", "confirm", "allDone", 1],
+      ["is declined in Grasp", "decline", "cancelled", 0],
+      ["has its day end", "expire", "expired", 0],
+    ] as const)(
+      "shows in place how it ended once its change %s, with no button left, edited once",
+      async (_how, end, line, sends) => {
+        const answered = `It ended. ${unique()}`;
+        const { person, mail, card, write } = await onCard(answered);
+        const { conversation } = person.teams;
+        if (end === "expire") {
+          // Its day over by connect's clock: the wake at that time asks
+          // connect after it.
+          await connectDb()
+            .prepare("UPDATE pending_actions SET ends_at = ? WHERE id = ?")
+            .bind(Date.now() - 1, write.id)
+            .run();
+          const object = await conversationObject(person);
+          await object.askAfterHeld(person.userId);
+        } else if (end === "confirm") {
+          await person.api.pendingActions.confirm(write.id, write.inputHash);
+        } else {
+          await person.api.pendingActions.decline(write.id);
+        }
+        await answeredIn(conversation, answered);
+        await vi.waitFor(
+          async () => {
+            await expect(editsOf(conversation, card)).resolves.toHaveLength(1);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+        const edits = await editsOf(conversation, card);
+        const { calls } = await mail.did();
+
+        expect({
+          shown: endShown(edits[0], say(line, "en")),
+          edits: edits.length,
+          sent: calls,
+        }).toStrictEqual({
+          shown: { line: true, write: true, buttons: [] },
+          edits: 1,
+          sent: sends,
+        });
+      }
+    );
+
+    it("shows how it ended once Teams takes the edit it refused for a while", async () => {
+      const answered = `Not sent. ${unique()}`;
+      const { person, card, write } = await onCard(answered);
+      const { conversation } = person.teams;
+      // Teams refuses the next edit in the chat as too many requests.
+      await providers().fetch(botConnectorEditsUrl, {
+        method: "POST",
+        body: JSON.stringify({ conversation, count: 1 }),
+      });
+      await person.api.pendingActions.decline(write.id);
+      await answeredIn(conversation, answered);
+      await retriedUntil(await conversationObject(person), async () => {
+        await expect(editsOf(conversation, card)).resolves.toHaveLength(1);
+      });
+      const edits = await editsOf(conversation, card);
+
+      expect({
+        shown: endShown(edits[0], say("cancelled", "en")),
+        edits: edits.length,
+      }).toStrictEqual({
+        shown: { line: true, write: true, buttons: [] },
+        edits: 1,
+      });
     });
   }
 );

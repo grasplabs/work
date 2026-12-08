@@ -2990,10 +2990,13 @@ export class ChatHarness {
    * agent searches the brain itself). Once, by its ID, however often it is
    * sent. Waits while the turn is still on its way to pi. False when the
    * turn takes no more (it ended, or settles now): its Workspace asks it
-   * as a turn of its own. While the run waits on its person's decision on
-   * a change its code held (held-steps.ts `heldWaits`), pi keeps it queued:
-   * the run answers it after it read how the person decided, the chat
-   * asking connect after it first.
+   * as a turn of its own. Sent while a change its code held waits on its
+   * person (pending-write.ts), it is a follow-up instead (pi's `followUp`):
+   * pi keeps it queued until the run that waits has read how the person
+   * decided, the chat asking connect after it first, and answered that;
+   * then it starts the turn's next run, which answers it on its own, as
+   * Claude Code and Codex answer a message typed during an approval after
+   * the turn that asked.
    */
   async queueQuestion(
     turnId: string,
@@ -3017,6 +3020,10 @@ export class ChatHarness {
       return false;
     }
     const input = questionInput(question);
+    // While a change waits on its person, a follow-up: answered in a run
+    // of its own once the run that waits has answered how it ended.
+    const whenBusy: "steer" | "followUp" =
+      this.#write.get() === undefined ? "steer" : "followUp";
     const queued = this.#conversation.submit(
       {
         ...input,
@@ -3024,7 +3031,7 @@ export class ChatHarness {
         // the one before it (`#showNew`).
         entry: { ...input.entry, data: { ...input.entry.data, queued: true } },
         requestId,
-        whenBusy: "steer",
+        whenBusy,
         // Kept through Send now's stop, which then places it (`sendNow`);
         // every other stop withdraws it (`#halt`).
         onAbort: "keep",

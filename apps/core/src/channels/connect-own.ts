@@ -69,7 +69,7 @@ const keptSchema = z.object({
 export type KeptAsk = z.infer<typeof keptSchema>;
 
 /** Chat state, where the door keeps its own. */
-const chatState = (env: Env) =>
+export const chatState = (env: Env) =>
   durableObjectState(inJurisdiction(env, env.CHAT_STATE));
 
 /** A member as connect needs them, or `undefined` when they no longer are one. */

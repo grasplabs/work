@@ -1,6 +1,10 @@
 import { agentErrors } from "@grasp-os/shared/agent";
 import { connectErrors, wasTaken } from "@grasp-os/shared/connect";
-import type { ConnectionPerson, PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ConnectionPerson,
+  HeldCall,
+  PendingAction,
+} from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { ChatRef } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -27,6 +31,7 @@ import {
   wholeAlone,
 } from "./cards.tsx";
 import type {
+  HeldWritesCard,
   HeldWriteView,
   Press,
   PressLine,
@@ -104,7 +109,11 @@ export const pressedTtlMs = 30 * 24 * 60 * 60 * 1000;
 
 const secondsInMinute = 60;
 
-/** What marks a card pressed, by its message: one press runs, once. */
+/**
+ * What marks a card pressed, by its message in its thread: one press runs,
+ * once. A card of held writes by its conversation's own thread (`pressedIn`),
+ * which its conversation reads too (`endedCard`).
+ */
 export const pressedKey = (
   platform: string,
   { threadId, messageId }: Pick<ActionEvent, "threadId" | "messageId">
@@ -164,24 +173,34 @@ type StillHeld = { view: HeldWriteView; at: number } & (
 
 /**
  * The conversation of `userId`'s a press on `platform` in thread `threadId`
- * was made in, as the door keeps it (channel-threads.ts): that thread's;
- * on Slack, where a card's press names the card's own thread, else the
- * direct message's, which is its channel (door.ts `slackThreadOf`).
+ * was made in, as the door keeps it (channel-threads.ts), with its own
+ * thread: that thread; on Slack, where a card's press names the card's own
+ * thread, else the direct message's, which is its channel (door.ts
+ * `slackThreadOf`).
  */
 const pressedIn = async (
   env: Env,
   userId: string,
   platform: CardPress["platform"],
   threadId: string
-): Promise<ChatRef | undefined> =>
-  (await channelThreadFound(env, { userId, platform, threadId })) ??
-  (platform === "slack"
-    ? await channelThreadFound(env, {
-        userId,
-        platform,
-        threadId: threadId.replace(/[^:]*$/u, ""),
-      })
-    : undefined);
+): Promise<{ ref: ChatRef; threadId: string } | undefined> => {
+  const threads =
+    platform === "slack"
+      ? [threadId, threadId.replace(/[^:]*$/u, "")]
+      : [threadId];
+  for (const thread of threads) {
+    // oxlint-disable-next-line no-await-in-loop -- the card's own thread first
+    const ref = await channelThreadFound(env, {
+      userId,
+      platform,
+      threadId: thread,
+    });
+    if (ref !== undefined) {
+      return { ref, threadId: thread };
+    }
+  }
+  return undefined;
+};
 
 /** Whether a connection's write `held` was held in conversation `here`. */
 const heldHere = (held: PendingAction, here: ChatRef): boolean =>
@@ -374,6 +393,72 @@ const stopLineOf = (error: unknown): PressLine => {
     return "stopped";
   }
   return stopReasons[error.code] ?? "stopped";
+};
+
+/** How a write on a card ended, and the line its card says of it. */
+interface WriteEnd {
+  state: Exclude<WriteState, "held">;
+  line: PressLine;
+}
+
+/** How a write that ended so shows, by connect's state of it. */
+const endsAs = {
+  done: { state: "done", line: "allDone" },
+  declined: { state: "notRun", line: "cancelled" },
+  expired: { state: "notRun", line: "expired" },
+  unknown: { state: "unknown", line: "unknownOutcome" },
+} as const satisfies Record<string, WriteEnd>;
+
+/**
+ * How a connection's write ended, as connect's one record of it says
+ * (`HeldCall`), the way its card shows it: what became of it, and the line
+ * a press that ended so says. None while it waits or is being sent. A
+ * service's own refusal has no words of it there, so it says only that it
+ * didn't work.
+ */
+const endOf = (call: HeldCall): WriteEnd | undefined => {
+  if (call.state === "waiting" || call.state === "sending") {
+    return undefined;
+  }
+  if (call.state === "resolved") {
+    return call.reason === "connect.resolved_done"
+      ? endsAs.done
+      : { state: "failed", line: "stopped" };
+  }
+  if (call.state === "failed") {
+    const code = call.reason ?? "";
+    return {
+      state: "failed",
+      line:
+        code !== "connect.action_failed" && Object.hasOwn(stopReasons, code)
+          ? (stopReasons[code] ?? "stopped")
+          : "stopped",
+    };
+  }
+  return endsAs[call.state];
+};
+
+/**
+ * Card `shows` once every write on it ended elsewhere than on it (decided
+ * in Grasp, declined as its turn stopped, or its day over), as `calls`,
+ * connect's records of them in the card's order, say: each as it ended,
+ * no button left, and the line of the first not made at its foot, as a
+ * press that ended so says. None while any still waits.
+ */
+export const endedCard = (
+  shows: HeldWritesCard,
+  calls: readonly HeldCall[]
+): HeldWritesCard | undefined => {
+  const ends = calls.map(endOf);
+  if (ends.length !== shows.writes.length || ends.includes(undefined)) {
+    return undefined;
+  }
+  const writes = shows.writes.map((write, at) => ({
+    ...write,
+    state: ends[at]?.state ?? write.state,
+  }));
+  const first = ends.find((end) => end?.state !== "done");
+  return { ...shows, writes, outcome: first?.line ?? "allDone" };
 };
 
 /**
@@ -584,9 +669,20 @@ const theirsToRun = async (
     locale,
     confirm,
   }: { press: Press; locale: ChannelLocale; confirm: boolean }
-): Promise<{ identity: Identity; held: StillHeld[] } | undefined> => {
-  const pressed = pressedKey(platform, event);
-  if ((await state.get(pressed)) !== null) {
+): Promise<
+  { identity: Identity; held: StillHeld[]; pressed: string } | undefined
+> => {
+  // The conversation it was pressed in, whose writes alone it decides, and
+  // its card marked by that conversation's thread.
+  const found = await pressedIn(env, userId, platform, event.threadId);
+  const pressed =
+    found === undefined
+      ? undefined
+      : pressedKey(platform, {
+          threadId: found.threadId,
+          messageId: event.messageId,
+        });
+  if (pressed !== undefined && (await state.get(pressed)) !== null) {
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
@@ -596,8 +692,7 @@ const theirsToRun = async (
     return undefined;
   }
   const { identity, person } = member;
-  // The conversation it was pressed in, whose writes alone it decides.
-  const here = await pressedIn(env, userId, platform, event.threadId);
+  const here = found?.ref;
   const named =
     here === undefined
       ? null
@@ -605,7 +700,7 @@ const theirsToRun = async (
           platform,
           locale,
         });
-  if (here === undefined || named === null) {
+  if (here === undefined || pressed === undefined || named === null) {
     // Gone: lapsed and declined by connect's clock, or decided or changed;
     // or not theirs to press. Its conversation asks connect after what it
     // waits on, should it have heard nothing of it (a drop, a word lost).
@@ -634,7 +729,7 @@ const theirsToRun = async (
     await sayThere(event, "alreadyAnswered", locale);
     return undefined;
   }
-  return { identity, held };
+  return { identity, held, pressed };
 };
 
 /**
@@ -676,7 +771,7 @@ export const pressCard = async (
   if (pressed === undefined) {
     return;
   }
-  const { identity, held } = pressed;
+  const { identity, held, pressed: key } = pressed;
   // As the card showed them, what the model wrote inert (held.ts).
   const writes: HeldWriteView[] = held.map(({ view }) => view);
   const shown = (outcome?: PressOutcome) => ({
@@ -689,7 +784,7 @@ export const pressCard = async (
     if (!(await declineEach(env, identity, platform, held))) {
       // Not declined: the card stays as it was, to press again, and the
       // press isn't kept, as for a Confirm that couldn't be checked.
-      await state.delete(pressedKey(platform, event));
+      await state.delete(key);
       await sayThere(event, "failed", locale);
       return;
     }
@@ -724,7 +819,7 @@ export const pressCard = async (
           ...errorFields(error),
         });
         // oxlint-disable-next-line no-await-in-loop -- once, then out
-        await state.delete(pressedKey(platform, event));
+        await state.delete(key);
         // oxlint-disable-next-line no-await-in-loop -- once, then out
         await editCard(event, {
           ...shown(),

@@ -13,6 +13,7 @@ import { keepAudience } from "../chat-audiences.ts";
 import type { ToolCall } from "../chat-tool-events.ts";
 import { channelConversation } from "../durable-objects.ts";
 import { heldWritesCards } from "./cards.tsx";
+import type { HeldWritesCard } from "./cards.tsx";
 import {
   offerConnectOwn,
   ownMicrosoftNeed,
@@ -234,8 +235,9 @@ const notTaken = async (
  * they run, nothing changing until the person presses Confirm, each kept
  * with the request `requestId`, so a press on it is that request's; the
  * card to confirm warns of mail one of its writes was held after
- * (`mailed`, by their IDs). Each card with the writes it shows, every
- * write that still waits, and which of those are writes to an App.
+ * (`mailed`, by their IDs). Each card with the writes it shows and what
+ * it shows, every write that still waits, and which of those are writes
+ * to an App.
  */
 export const heldCards = async (
   env: Env,
@@ -257,7 +259,7 @@ export const heldCards = async (
   since: number,
   shown: readonly string[]
 ): Promise<{
-  cards: { card: PostableCard; writes: string[] }[];
+  cards: { card: PostableCard; shows: HeldWritesCard; writes: string[] }[];
   waiting: string[];
   apps: string[];
 }> => {
@@ -405,31 +407,49 @@ const adapterFor = async (env: Env, platform: string) => {
 };
 
 /**
+ * A conversation posted to through its platform's adapter: what it posts
+ * comes back with the platform's ID for it, by which it is edited.
+ */
+export interface ChannelPoster extends Conversation {
+  post: (message: string | PostableCard) => Promise<{ id: string }>;
+  /** Edits its message `messageId` in place, to show `message`. */
+  edit: (messageId: string, message: PostableCard) => Promise<void>;
+}
+
+/**
  * What posts in `platform`'s conversation `threadId` through its adapter:
- * a post it refused as forbidden is counted as the app uninstalled
- * (`uninstalled`: Teams answers 403 to a bot no longer in the chat, which
- * its adapter throws as a `PermissionError`). Throws what posting threw.
+ * a post or edit it refused as forbidden is counted as the app
+ * uninstalled (`uninstalled`: Teams answers 403 to a bot no longer in the
+ * chat, which its adapter throws as a `PermissionError`). Throws what
+ * posting threw.
  */
 export const channelPoster = async (
   env: Env,
   platform: ChatChannel,
   threadId: string
-): Promise<Conversation> => {
+): Promise<ChannelPoster> => {
   const adapter = await adapterFor(env, platform);
   if (adapter === undefined) {
     throw new Error(`No adapter posts to ${platform}`);
   }
+  const counted = async <T>(send: () => Promise<T>): Promise<T> => {
+    try {
+      return await send();
+    } catch (error) {
+      if (error instanceof Error && error.name === "PermissionError") {
+        await countSignal(env, platform, "uninstalled");
+      }
+      throw error;
+    }
+  };
   return {
     id: threadId,
-    post: async (content) => {
-      try {
-        return await adapter.postMessage(threadId, content);
-      } catch (error) {
-        if (error instanceof Error && error.name === "PermissionError") {
-          await countSignal(env, platform, "uninstalled");
-        }
-        throw error;
-      }
+    post: async (content) =>
+      await counted(async () => await adapter.postMessage(threadId, content)),
+    edit: async (messageId, content) => {
+      await counted(
+        async () => await adapter.editMessage(threadId, messageId, content)
+      );
     },
     startTyping: async () => {
       await adapter.startTyping(threadId);

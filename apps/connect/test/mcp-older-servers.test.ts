@@ -849,6 +849,62 @@ describe("a connector whose server speaks only older revisions", () => {
     });
   });
 
+  it("keeps why a chat's call was refused unsent when its handshake is answered 429, for the chat to read, and holds the chat's call made again for its person, which then goes through", async () => {
+    clock();
+    const server = olderServer();
+    let limiting = false;
+    server.first = (_request, { method }) =>
+      limiting && method === "initialize"
+        ? new Response("Too Many Requests", {
+            status: 429,
+            headers: { "retry-after": "30" },
+          })
+        : undefined;
+    const anna = someone();
+    const [connectionId = ""] = await connected(server.url, [anna]);
+    const agent = chatAgent(anna);
+    // No key of its own, as a chat's code calls: connect makes one, under
+    // which the chat reads how it ended (pending.ts `keyMadeFor`).
+    const call = {
+      connectionId,
+      action: "create_note",
+      input: { title: "Agenda" },
+    };
+    await callAs(agent, call);
+    const [listed] = await exports.default.listPendingActions(anna, "grasp");
+    limiting = true;
+
+    const confirmed = await retryable(confirmHeld(anna, agent, call, listed));
+    const { state, reason } = await exports.default.heldCall({
+      agentId: agent.subject.type === "agent" ? agent.subject.agentId : "",
+      onBehalfOf: anna.userId,
+      workspaceId: "workspace-1",
+      chatId: "chat-1",
+      id: listed?.id ?? "",
+    });
+    limiting = false;
+    vi.setSystemTime(Date.now() + 30_000);
+    const again = await callAsIs(agent, call);
+    const [heldAgain] = await exports.default.listPendingActions(anna, "grasp");
+    const confirmedAgain = await confirmHeld(anna, agent, call, heldAgain);
+
+    expect({
+      confirmed,
+      read: { state, reason },
+      again: again.pending === undefined ? "ran" : "held",
+      heldAgain: heldAgain?.id === listed?.id ? "the same" : "a new one",
+      wrote: confirmedAgain.output,
+      ran: server.ran.map(({ tool }) => tool),
+    }).toStrictEqual({
+      confirmed: { code: "connect.rate_limited", retryAfterSeconds: 30 },
+      read: { state: "failed", reason: "connect.rate_limited" },
+      again: "held",
+      heldAgain: "a new one",
+      wrote: JSON.stringify({ created: "Agenda" }),
+      ran: ["create_note"],
+    });
+  });
+
   it("is refused as a server Grasp can't speak to, not as a key it refused, when a key is added for one that speaks no version Grasp does", async () => {
     clock();
     const server = olderServer();

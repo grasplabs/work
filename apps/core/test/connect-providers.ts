@@ -709,7 +709,10 @@ const slackAnswer = async (request, url) => {
     return Response.json({ ok: true, user_id: ${JSON.stringify(slackApp.botUserId)}, bot_id: "BSTEPHEN", team_id: "TACME" });
   }
   if (method === "chat.postMessage") {
-    return Response.json({ ok: true, channel: fields.channel, ts: String(Date.now() / 1000) });
+    // Kept with the call, as the ID an edit of the message names.
+    const ts = String(Date.now() / 1000);
+    slackCalls[slackCalls.length - 1].ts = ts;
+    return Response.json({ ok: true, channel: fields.channel, ts });
   }
   if (method === "users.info") {
     const user = slackPeople.has(fields.user) ? slackPeople.get(fields.user) : slackPerson(fields.user);
