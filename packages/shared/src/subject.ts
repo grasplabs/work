@@ -18,8 +18,8 @@ export type Subject = z.infer<typeof subjectSchema>;
 
 /**
  * The kinds of subject a chat works on and is asked about: an App or a
- * workflow. A client connector's draft is written through `drafts`, never
- * by a chat yet.
+ * workflow. A client connector's draft, which a chat's agent writes too,
+ * is no chat's work: no chat lists it or is asked about it.
  */
 export const chatSubjectKinds = [
   "app",

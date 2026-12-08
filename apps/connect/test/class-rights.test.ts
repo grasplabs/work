@@ -538,6 +538,8 @@ describe("Google Workspace", () => {
         ...googleSignIn,
         googleScope("gmail.readonly"),
         googleScope("calendar.events.readonly"),
+        // The calendar sync's read of the person's entry for it.
+        googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly")
       )
     );

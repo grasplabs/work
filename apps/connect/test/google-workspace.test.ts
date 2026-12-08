@@ -1408,6 +1408,7 @@ const readOnlyCalendar = [
   "https://www.googleapis.com/auth/userinfo.profile",
   "https://www.googleapis.com/auth/gmail.modify",
   "https://www.googleapis.com/auth/calendar.events.readonly",
+  "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
   "https://www.googleapis.com/auth/drive.readonly",
 ].join(" ");
 
@@ -1600,7 +1601,7 @@ describe("the Google Workspace connector's calendar writes", () => {
       { classes: readingClasses }
     );
     const connection = { id, person };
-    // Google refuses the calendar list a grant without its right.
+    // Google refuses a grant without the right to write events.
     google.failNext(403, {
       error: {
         code: 403,

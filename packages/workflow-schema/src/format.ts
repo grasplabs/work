@@ -461,8 +461,8 @@ export type WaitStep =
  * Waits for an event sent to the run through event permission `events`,
  * of `eventType` or any of a list of types, each one its contract admits:
  * `ctx.events.<events>.waitFor`. With `match`, only one of the events an
- * event source sends (a webhook) whose data has, at `match.field`, the
- * value `match.equals` gives. Its result is the first such event (once the
+ * event source sends (a webhook) or a connection reports whose data has,
+ * at `match.field`, the value `match.equals` gives. Its result is the first such event (once the
  * run started, or while it waited), as the host minted it, or
  * `{ timedOut: true }` when none came within its timeout. A timeout is an
  * outcome a later step reads (`<id>.timedOut`), never a failure; the
@@ -656,7 +656,7 @@ export const stateDeclarationDescription = `What the workflow keeps between its 
 
 /** What an event wait is, to whoever writes one: the schema's description. */
 export const waitForEventDescription =
-  "Waits for an event sent to the run: `events` names an event permission and `eventType` one or a list of the types its contract admits. To wait for a webhook event about this run's own thing (a payment for the invoice it sent, say), give `match: { field, equals }`: `field` a JSON Pointer into the event's data (`/invoice`), `equals` the text, number or boolean it must be, usually an expression (`{ $expr: \"send.invoice\" }`); Grasp matches it, and an event that came up to a day before the wait is taken first. An event wait names its `timeout`, at most a year, and its result is `{ timedOut: false, event: { id, type, source, subject?, time, data } }`, or `{ timedOut: true }` when no event came in time: a timeout is no failure, so read `<id>.timedOut` before `<id>.event.data`. To wait for a reply to the run's mail, give the mail `inbox.<events>` (the run's reply address for that permission, or `undefined` when it has none) as its reply-to address, then wait on the same permission. Any failure of an event wait fails the run; no `try` catches it: its permission revoked, the run's person no longer active, or a test run's wait limit. The run checks its permission again on every replay, so a catch would let a replay after a revocation take a path the run never took.";
+  "Waits for an event sent to the run: `events` names an event permission and `eventType` one or a list of the types its contract admits. To wait for a webhook event or a connection's event about this run's own thing (a payment for the invoice it sent, a reply to its mail, say), give `match: { field, equals }`: `field` a JSON Pointer into the event's data (`/invoice`), `equals` the text, number or boolean it must be, usually an expression (`{ $expr: \"send.invoice\" }`); Grasp matches it, and an event that came up to a day before the wait is taken first. An event wait names its `timeout`, at most a year, and its result is `{ timedOut: false, event: { id, type, source, subject?, time, data } }`, or `{ timedOut: true }` when no event came in time: a timeout is no failure, so read `<id>.timedOut` before `<id>.event.data`. To wait for a reply to the run's mail, give the mail `inbox.<events>` (the run's reply address for that permission, or `undefined` when it has none) as its reply-to address, then wait on the same permission. Any failure of an event wait fails the run; no `try` catches it: its permission revoked, the run's person no longer active, or a test run's wait limit. The run checks its permission again on every replay, so a catch would let a replay after a revocation take a path the run never took.";
 
 /**
  * Who a decision asks: a person or a team by ID, or everyone with a role,

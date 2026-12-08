@@ -32,8 +32,8 @@ import { admittedFrom, readCall } from "./call-admission.ts";
 import type { AdmittedCall } from "./call-admission.ts";
 import { callDraftOn } from "./draft-runs.ts";
 import { appHost, inJurisdiction } from "./durable-objects.ts";
-import { deliveryAt, leaseKey } from "./page-delivery.ts";
-import type { LeasedBuild, PageLease } from "./page-delivery.ts";
+import { deliveryAt, runKey } from "./page-delivery.ts";
+import type { FrameBuild, FrameRun } from "./page-delivery.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { storeToldSchema, storeWatchUrl } from "./store-watches.ts";
 import { Subscription } from "./subscription.ts";
@@ -127,7 +127,7 @@ import { followObject } from "./upstream.ts";
 // - Results cross people or builds: a connection is one session's, and
 //   one read is shared only by subscriptions of the same App, build,
 //   person and canonical request on it; the build is the one the
-//   subscribing frame's own lease names, never another frame's.
+//   subscribing frame's own mark names, never another frame's.
 // - A push tells of a write the person can't see (a row their rules
 //   hide): a read again whose result is the one shown, by the digest of
 //   its canonical JSON, under the same roles, pushes nothing (`#publish`).
@@ -331,7 +331,7 @@ interface Listener {
   /** Told once it is let go of, however that happens. */
   readonly ended: (() => void) | undefined;
   /**
-   * The frame that follows it (pages-rpc.ts), whose own mutations wait
+   * The frame that follows it (app-frame-rpc.ts), whose own mutations wait
    * for it (`settled`).
    */
   readonly holder: object | undefined;
@@ -341,7 +341,7 @@ interface Listener {
 interface Evaluation {
   readonly key: string;
   readonly app: AppId;
-  readonly build: PageLease | undefined;
+  readonly build: FrameRun | undefined;
   readonly request: string;
   readonly listeners: Set<Listener>;
   /** How many pushes it made: each push's `Snapshot.seq` and revision. */
@@ -514,7 +514,7 @@ export interface LiveReads<By extends Reader> {
    * one round trip: a failure nobody expected (the database away for a
    * moment) is thrown, never answered as a lost role.
    */
-  access: (by: By, app: AppId, build: PageLease | undefined) => Promise<Access>;
+  access: (by: By, app: AppId, build: FrameRun | undefined) => Promise<Access>;
   /**
    * Whether a read a write caused may run now, within `by`'s budget of
    * live reads.
@@ -546,7 +546,7 @@ export interface LiveReads<By extends Reader> {
   evaluate: (
     by: By,
     app: AppId,
-    build: PageLease | undefined,
+    build: FrameRun | undefined,
     request: string,
     deadline: number,
     refusalsKept: Set<string>,
@@ -591,7 +591,7 @@ const releaseAccess = async (
   env: Env,
   by: Identity,
   app: AppId,
-  build: LeasedBuild | undefined
+  build: FrameBuild | undefined
 ): Promise<Access> => {
   let admitted: AdmittedCall;
   try {
@@ -635,7 +635,7 @@ const draftAccess = async (
 };
 
 /**
- * What a page's live query reads, as its lease names it (page-delivery.ts):
+ * What a page's live query reads, as its frame runs it (page-delivery.ts):
  * the App's draft on its preview's test store (draft-runs.ts), or the App's
  * current release, admitted on the gate's look that let the read in
  * (`looked`), whose role check and build's trust check it passed; the
@@ -645,13 +645,13 @@ const evaluatePage = async (
   env: Env,
   by: Identity,
   app: AppId,
-  lease: PageLease | undefined,
+  run: FrameRun | undefined,
   request: string,
   deadline: number,
   refusalsKept: Set<string>,
   looked: Access
 ): Promise<EvaluatedQuery> => {
-  if (lease?.kind === "draft") {
+  if (run?.kind === "draft") {
     let reads: EvaluatedQuery["reads"];
     const answer = await callDraftOn(env, by, app, request, {
       deadline,
@@ -680,7 +680,7 @@ const evaluatePage = async (
 /**
  * A page's live reads: as the person behind the connection's session
  * (`check`), their access looked at before each push (`releaseAccess`,
- * `draftAccess`), read from what the frame's lease runs on
+ * `draftAccess`), read from what the frame runs on
  * (`evaluatePage`), and charged to the person's live reads of the App.
  */
 export const pageReads = (
@@ -688,10 +688,10 @@ export const pageReads = (
   check: SessionCheck
 ): LiveReads<Identity> => ({
   check,
-  access: async (by, app, lease) =>
-    lease?.kind === "draft"
+  access: async (by, app, run) =>
+    run?.kind === "draft"
       ? await draftAccess(env, by, app)
-      : await releaseAccess(env, by, app, lease?.build),
+      : await releaseAccess(env, by, app, run?.build),
   // A guest's access is read before every push (GRA-2235).
   uncached: (by) => by.guest === true,
   admit: async (by, app) => await appHost(env, app).admitLiveRead(by.userId),
@@ -725,7 +725,7 @@ const storeOf = (env: Env, storeId: StoreId) =>
  */
 const keyOf = (
   app: AppId,
-  build: PageLease | undefined,
+  build: FrameRun | undefined,
   userId: string,
   request: string
 ): string => {
@@ -737,7 +737,7 @@ const keyOf = (
   } catch {
     // Keyed by its text.
   }
-  return canonicalJson([app, leaseKey(build), userId, call]);
+  return canonicalJson([app, runKey(build), userId, call]);
 };
 
 /**
@@ -747,7 +747,7 @@ const keyOf = (
  */
 const listKeyOf = (
   app: AppId,
-  build: PageLease | undefined,
+  build: FrameRun | undefined,
   userId: string,
   request: string
 ): string => {
@@ -875,19 +875,19 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   /**
    * Follows the query `request` names of `app` for `by`, its results
    * pushed to `onSnapshot`, as the build `build` the subscribing
-   * frame's lease names (see the header). The caller admitted the
+   * frame runs (see the header). The caller admitted the
    * request and checked the build's trust.
    */
   subscribe(
     by: By,
     app: AppId,
-    build: PageLease | undefined,
+    build: FrameRun | undefined,
     request: string,
     onSnapshot: SnapshotCallback,
     /**
      * Told once the subscription ends, released or ended by core (a
      * refusal, a store that can't be watched): what holds it for a frame
-     * forgets it then (pages-rpc.ts).
+     * forgets it then (app-frame-rpc.ts).
      */
     ended?: () => void,
     /** The frame that follows it, whose mutations wait for it (`settled`). */
@@ -953,7 +953,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
    * Resolves once frame `holder` shows `commit`, a mutation of App `app`
    * it made, in every query it follows that read a table the commit
    * changed: what core waits for before it answers the frame's call
-   * (pages-rpc.ts), so a page that awaits a mutation shows its change
+   * (app-frame-rpc.ts), so a page that awaits a mutation shows its change
    * when it resumes (see the header). Each such query either took a
    * push of a read at or past the commit, or read the same, or stops
    * holding the answer up: closed, released, failed, or deferred (waiting
@@ -1061,7 +1061,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
   #start(
     key: string,
     app: AppId,
-    build: PageLease | undefined,
+    build: FrameRun | undefined,
     request: string
   ): Evaluation {
     const evaluation: Evaluation = {
@@ -1503,7 +1503,7 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     } catch (error) {
       return { refusal: refusalResult(error) };
     }
-    const key = canonicalJson([app, leaseKey(build)]);
+    const key = canonicalJson([app, runKey(build)]);
     let looked: Access;
     try {
       const look = this.#look(

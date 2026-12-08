@@ -6,11 +6,7 @@ import {
 import { toHex } from "@grasp-os/shared/encoding";
 import { streamRetentionMs } from "@grasp-os/shared/function-limits";
 import type { Json } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLeaseHeader,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
+import { appFunctionPath } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -36,8 +32,9 @@ import {
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
+import { enteredFrame, frameCall, fromOwnFrame } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
+import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
 // A company's webhooks for an App (core's app-webhooks.ts, connect's
@@ -171,18 +168,12 @@ const openNotes = async () => {
   ]);
   const { app, version } = await notesApp(builder);
   await makeLive(env, await builder.api.whoami(), app, version);
-  const { lease } = await builder.api.pages.open(app);
+  const frame = await enteredFrame(await builder.api.pages.open(app));
   const release = await loadRelease(env, app, version);
-  return { builder, admin, app, lease, release };
+  return { builder, admin, app, frame, release };
 };
 
 type Open = Awaited<ReturnType<typeof openNotes>>;
-
-/** Who sends a form: a person, with the page they opened. */
-interface Sender {
-  builder: Person;
-  lease: string;
-}
 
 /** The open App's store, which a mutation commits its form to. */
 const storeOf = ({ release }: Open) => {
@@ -234,22 +225,20 @@ const storeHandsOver = async (open: Open): Promise<void> => {
 
 /** `sent`, without waiting for the store to hand anything over. */
 const sentOnly = async (
-  { builder, app, lease, release }: Open,
+  { frame, release }: Open,
   path: string,
   input: Json,
   key?: string,
-  by?: Sender
+  by?: AppFrame
 ): Promise<unknown> => {
-  const sender = by ?? { builder, lease };
-  const answer: unknown = await sender.builder.api.pages
-    .frame(app, sender.lease)
-    .call(
-      JSON.stringify({
-        reference: { name: path, kind: release.app.functions[path]?.kind },
-        args: input,
-        ...(key === undefined ? {} : { idempotencyKey: key }),
-      })
-    );
+  const answer: unknown = await frameCall(
+    by ?? frame,
+    JSON.stringify({
+      reference: { name: path, kind: release.app.functions[path]?.kind },
+      args: input,
+      ...(key === undefined ? {} : { idempotencyKey: key }),
+    })
+  );
   return typeof answer === "object" && answer !== null
     ? Reflect.get(answer, "result")
     : undefined;
@@ -257,7 +246,7 @@ const sentOnly = async (
 
 /**
  * Sends `input` to `path` as the open page does, under `key` if given:
- * as its builder, or as `by` with the page they opened. A mutation's
+ * as its builder, or from `by`, the frame of a page someone else opened. A mutation's
  * form is handed over by its store before it answers.
  */
 const sent = async (
@@ -265,7 +254,7 @@ const sent = async (
   path: string,
   input: Json,
   key?: string,
-  by?: Sender
+  by?: AppFrame
 ): Promise<unknown> => {
   const result = await sentOnly(open, path, input, key, by);
   if (open.release.app.functions[path]?.kind === "mutation") {
@@ -280,21 +269,15 @@ const sent = async (
  * (`attach`): its result, as the last line says it.
  */
 const streamed = async (
-  { builder, app, lease, release }: Open,
+  { frame, release }: Open,
   what: "stream" | "attach",
   path: string,
   input: Json,
   key: string
 ): Promise<unknown> => {
-  const response = await routed(`${appFunctionPath}/${app}/${what}`, {
+  const response = await fromOwnFrame(frame, `${appFunctionPath}/${what}`, {
     method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: builder.session,
-      [pagePersonHeader]: builder.userId,
-      [pageLeaseHeader]: lease,
-    },
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
       reference: { name: path, kind: release.app.functions[path]?.kind },
       args: input,
@@ -881,7 +864,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       id: user.userId,
       role: "user",
     });
-    const { lease } = await user.api.pages.open(open.app);
+    const userFrame = await enteredFrame(await user.api.pages.open(open.app));
     const url = receiver();
     await open.builder.api.apps.webhooks.add(open.app, {
       url,
@@ -890,10 +873,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
 
     const answers = [
       await sent(open, "notes.create", { title: "Builder" }, "shared"),
-      await sent(open, "notes.create", { title: "User" }, "shared", {
-        builder: user,
-        lease,
-      }),
+      await sent(open, "notes.create", { title: "User" }, "shared", userFrame),
       await sent(open, "notes.add", { title: "Action" }, "shared"),
     ];
     await drainWebhookDeliveries(env);
@@ -1262,21 +1242,19 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
     });
     const input = { title: "Left", pauseMs: 300 };
 
-    const response = await routed(`${appFunctionPath}/${open.app}/stream`, {
-      method: "POST",
-      headers: {
-        origin: clientOrigin,
-        "content-type": "application/json",
-        cookie: open.builder.session,
-        [pagePersonHeader]: open.builder.userId,
-        [pageLeaseHeader]: open.lease,
-      },
-      body: JSON.stringify({
-        reference: referenceOf(open, "notes.write"),
-        args: input,
-        idempotencyKey: "gone-s",
-      }),
-    });
+    const response = await fromOwnFrame(
+      open.frame,
+      `${appFunctionPath}/stream`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          reference: referenceOf(open, "notes.write"),
+          args: input,
+          idempotencyKey: "gone-s",
+        }),
+      }
+    );
     // Its first progress read, then the page closes.
     const reader = response.body?.getReader();
     const first = await reader?.read();
@@ -1363,8 +1341,9 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       url,
       events: ["form_sent"],
     });
-    const preview = await open.builder.api.apps.preview.open(open.app);
-    const drafted = { builder: open.builder, lease: preview.lease ?? "" };
+    const drafted = await enteredFrame(
+      await open.builder.api.apps.preview.open(open.app)
+    );
     const added = await sentOnly(
       open,
       "notes.add",
@@ -1373,7 +1352,7 @@ describe("an App's webhooks", { timeout: 120_000 }, () => {
       drafted
     );
     const streamedOut = await streamed(
-      { ...open, lease: drafted.lease },
+      { ...open, frame: drafted },
       "stream",
       "notes.write",
       { title: "Streamed" },

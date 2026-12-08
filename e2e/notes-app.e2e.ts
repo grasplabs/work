@@ -1,16 +1,12 @@
 import { readFile } from "node:fs/promises";
 
+import { appFilesPath } from "@grasp-os/shared/app-file-limits";
 import { expect } from "@playwright/test";
 import type { FrameLocator, Page } from "@playwright/test";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
 import { test } from "./csp.ts";
-import {
-  fileViewFiles,
-  linksFiles,
-  notesAppFiles,
-  unaskedDownloadFiles,
-} from "./notes-app.ts";
+import { fileViewFiles, linksFiles, notesAppFiles } from "./notes-app.ts";
 import {
   apiOf,
   endSession,
@@ -28,9 +24,10 @@ import {
 // function-bound create form and a record editor with explicit Save.
 // What a lost answer, a cancelled save or a reused key does is core's
 // own test, through the same client (apps/core/test/page-client*.test.ts).
-// A page whose connection is made again as someone else is stopped before
-// anything it holds is sent as them (its calls go over that connection
-// alone); one whose person signed out is emptied too.
+// A page whose connection is made again as someone else loads again as
+// them, and a save its frame sends again runs as the person whose App
+// cookie it holds, never as them; one whose person signed out is emptied
+// too.
 
 /**
  * A builder's new Notes App of `files`, released, and shared with
@@ -166,57 +163,55 @@ test("a person creates, loads, edits and deletes notes, and two saves of differe
   await expect(reloaded.getByText("No notes yet.")).toBeVisible();
 });
 
-test("a page whose page connects again as someone else is stopped, and the page loads again as them, sending nothing of the first person's", async ({
+test("a page whose page connects again as someone else is stopped, and the page loads again as them, with nothing of the first person's", async ({
   pageOf,
 }) => {
-  // Someone else may use the App, so a save sent again under their cookie
-  // would run, and commit, as them.
+  // Someone else may use the App, so a save that committed as them would
+  // show on their page.
   const { first, next } = peopleIn("notesAppSwitch");
   const app = await notesApp(first, next);
   const page = await pageOf(first);
 
-  // The page's one connection (this route has no shell), dropped at will,
-  // and refused while the browser's cookie changes hands. Saves (a call
-  // under an idempotency key) are lost on the way while the first
-  // person's save is uncertain, the connection dropping with each; after
-  // that, every save that reaches core is counted.
-  let drop: (() => Promise<void>) | undefined;
-  let refuse = false;
+  // The frame's own connection to its App loses saves (a call under an
+  // idempotency key), closing with each, while the first person's save is
+  // uncertain; the frame keeps its own App cookie, the first person's.
   let loseSaves = true;
   let lost = 0;
-  const reached: string[] = [];
+  await page.routeWebSocket(/\/_grasp\/live/u, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage(async (message) => {
+      if (loseSaves && String(message).includes("idempotencyKey")) {
+        lost += 1;
+        await socket.close();
+        return;
+      }
+      server.send(message);
+    });
+  });
+  // The page's own connection, dropped at will, and refused while the
+  // browser's cookie changes hands.
+  let drop: (() => Promise<void>) | undefined;
+  let refuse = false;
   await page.routeWebSocket("**/rpc", async (socket) => {
     if (refuse) {
       await socket.close();
       return;
     }
-    const server = socket.connectToServer();
+    socket.connectToServer();
     drop = async () => {
       await socket.close();
     };
-    socket.onMessage(async (message) => {
-      const sent = String(message);
-      if (sent.includes("idempotencyKey")) {
-        if (loseSaves) {
-          lost += 1;
-          await socket.close();
-          return;
-        }
-        reached.push(sent);
-      }
-      server.send(message);
-    });
   });
 
   const appPage = await openNotes(page, app);
   await expect(appPage.getByText("No notes yet.")).toBeVisible();
   // The first person's save: its answer lost, so the client sends it again
-  // under the same key until the host answers.
+  // under the same key until the App answers.
   await createNote(appPage, "Mine");
   await expect.poll(() => lost).toBeGreaterThan(0);
 
-  // The connection drops, and the browser's cookie becomes someone else's
-  // (another tab signed in as them) before it connects again.
+  // The page's connection drops, and the browser's cookie becomes someone
+  // else's (another tab signed in as them) before it connects again.
   const reloaded = page.waitForEvent("load", { timeout: 20_000 });
   refuse = true;
   await drop?.();
@@ -224,16 +219,14 @@ test("a page whose page connects again as someone else is stopped, and the page 
   loseSaves = false;
   refuse = false;
 
-  // Connected again as them: the tab's connection ends, the page is
-  // stopped before anything else, and the page loads again, for the person
-  // signed in now, without the first person's note. Nothing the first
-  // person's page held reached core.
+  // Connected again as them: the page loads again, for the person signed
+  // in now. The save the frame sent again ran as the first person, if at
+  // all, so their notes, read by their owner only, show none of it.
   await reloaded;
   const theirs = page.frameLocator('iframe[title="App"]');
   await expect(theirs.getByText("No notes yet.")).toBeVisible({
     timeout: 20_000,
   });
-  expect(reached).toStrictEqual([]);
 });
 
 test("a page whose person signed out is stopped and the page loads again, so nothing of theirs stays on it", async ({
@@ -273,9 +266,6 @@ test("a page whose person signed out is stopped and the page loads again, so not
   );
 });
 
-/** How long the activation a page has as a page opens can last. */
-const openingActivationMs = 5000;
-
 /** A 1×1 PNG, as a person's file picker hands it over. */
 const pixel = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -289,11 +279,6 @@ test("a person attaches a file to a note, previews and downloads it, and removes
   const app = await notesApp(builder);
   const page = await pageOf(builder);
   const appPage = await openNotes(page, app);
-  // Playwright's checks give the page activation as the page opens,
-  // which the page takes for the click that opened it: one that admits
-  // no download for as long as it can last (page-files.ts). The
-  // person's clicks below keep the page's activation going all the while.
-  await page.waitForTimeout(openingActivationMs);
   await createNote(appPage, "Trip");
   await appPage.getByRole("button", { name: "Edit Trip" }).click();
   const attachments = appPage.getByRole("region", { name: "Attachments" });
@@ -354,26 +339,6 @@ test("a person attaches a file to a note, previews and downloads it, and removes
   ).toHaveText("Removed photo.png.");
 });
 
-test("a page can't download a file nobody clicked for", async ({ pageOf }) => {
-  const { builder } = peopleIn("notesApp");
-  const app = await notesApp(builder, undefined, unaskedDownloadFiles());
-  const page = await pageOf(builder);
-  await page.goto(`/apps/${app}/full`);
-  const appPage = page.frameLocator('iframe[title="App"]');
-  // Nothing touches the page while the page waits to download: Playwright
-  // runs its checks with a user gesture, which would count as a click.
-  await page.waitForTimeout(12_000);
-  // A while after opening, with no click: refused by the page.
-  await expect(
-    appPage.getByRole("status", { name: "Unasked download" })
-  ).toHaveText("file.gesture_required", { timeout: 20_000 });
-  // After a click it goes on to core, which knows no such file.
-  await appPage.getByRole("button", { name: "Download" }).click();
-  await expect(
-    appPage.getByRole("status", { name: "Asked download", exact: true })
-  ).toHaveText("file.not_found");
-});
-
 /** Opens the file view page of `app`, its heading shown. */
 const openFiles = async (page: Page, app: string): Promise<FrameLocator> => {
   await page.goto(`/apps/${app}/full`);
@@ -404,9 +369,11 @@ test("a file whose page lost the App's data shows the refusal, and isn't read ag
   // person is left with is the page's, not the page's own, which shows
   // only until then.
   await revokeNewestRelease(app);
+  // A read of a file (its description, its preview), never the upload
+  // below, which may be what brings the refusal.
   let reads = 0;
   page.on("request", (request) => {
-    if (request.url().includes("/files/files/")) {
+    if (request.url().includes(`${appFilesPath}/files/files/`)) {
       reads += 1;
     }
   });
@@ -460,7 +427,7 @@ test("a page opens its declared help site on a click, with no opener or referrer
   const { builder } = peopleIn("notesApp");
   const app = await notesApp(builder, undefined, linksFiles());
   // An admin judged its data fine to go out in a link: a click opens one
-  // at once (core's app-link-route.ts; otherwise each link is confirmed).
+  // at once (core's page-links.ts; otherwise each link is confirmed).
   await ordinaryData(app);
   const page = await pageOf(builder);
   // The help site, as the browser reaches it: what each visit sent.
@@ -476,9 +443,6 @@ test("a page opens its declared help site on a click, with no opener or referrer
     });
   });
   const appPage = await openLinks(page, app);
-  // The activation Playwright gave the page as it opened is the page's
-  // own: it admits no link for as long as it can last (page-files.ts).
-  await page.waitForTimeout(openingActivationMs);
   const dialog = page.getByRole("alertdialog");
 
   // A click in the page: opened at once, in a tab of its own.

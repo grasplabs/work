@@ -15,7 +15,7 @@ import { definedWith, withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles, referenceTo } from "./notes-client-app.ts";
-import type { Opened } from "./page-client.ts";
+import type { FrameSocket, Opened } from "./page-client.ts";
 import {
   clientFor,
   eventually,
@@ -32,8 +32,8 @@ import {
   titles,
   until,
 } from "./page-client.ts";
+import { enteredFrame, frameSocket } from "./page-frames.ts";
 import { person as actingAs } from "./sealed-apps.ts";
-import { openRpc } from "./sign-in.ts";
 
 // A page's save is done when the page shows it: core answers a mutation
 // only once every query the page follows that its commit changed was
@@ -223,9 +223,9 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const opened = await openedApp(sharedApp);
     const api = apiOf(opened.release);
     const { rename } = sharedOf(opened);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const id = await writer.mutation(api.create, { title: "Draft" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const list = reading(client, api.list, pageArgs);
     await eventually(() => {
@@ -263,10 +263,10 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const opened = await openedApp(sharedApp);
     const api = apiOf(opened.release);
     const { rename } = sharedOf(opened);
-    const { client: writer } = clientFor(opened);
+    const { client: writer } = clientFor(opened.frame);
     const one = await writer.mutation(api.create, { title: "One" });
     const two = await writer.mutation(api.create, { title: "Two" });
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const list = reading(client, api.list, pageArgs);
     await eventually(() => {
@@ -293,7 +293,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
   it("answers at once a save no list on the page reads, and one whose list the page stops following while it waits", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     // Who calls: read from the organization, which no save moves.
     const user = reading(client, { name: "people.user" }, {});
@@ -318,7 +318,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     await saved;
     network.releasePushes();
 
-    const { client: reader } = clientFor(opened);
+    const { client: reader } = clientFor(opened.frame);
     await expect(titles(reader, api)).resolves.toStrictEqual([
       "Left",
       "Unread",
@@ -335,7 +335,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     reads.state.budget.open = false;
     reads.state.value = "after";
 
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "New" });
     await reads.settled();
     const pushedWhenSettled = reads.pushed.length;
@@ -351,7 +351,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
   it("reads a list again for a save the store never told it of, and answers once the page took it", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "Before" });
     const reads = testReads(opened);
     await eventually(() => {
@@ -381,7 +381,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     reads.state.value = "after";
     const gate = reads.holdNextPushAtGate();
 
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "New" });
     const settled = (async () => {
       await reads.settled();
@@ -413,7 +413,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const taking = Promise.withResolvers<null>();
     reads.state.taking = taking.promise;
     reads.state.value = "after";
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "New" });
     await until(() => reads.pushed.length === 2);
 
@@ -440,7 +440,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
   it("refuses a save's answer once the page's version is turned off while the save waits for its list, keeping the save", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const list = reading(client, api.list, pageArgs);
     await eventually(() => {
@@ -478,9 +478,10 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const answer = await saved;
 
     // What the App holds, read on the version current now.
-    const { lease } = await opened.builder.api.pages.open(opened.app);
     const reader = new GraspClient(
-      pageTransport({ ...opened, lease }, opened.pages)
+      pageTransport(
+        await enteredFrame(await opened.builder.api.pages.open(opened.app))
+      )
     );
     expect({
       first: typeof first,
@@ -496,13 +497,12 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
   it("completes a save whose connection drops while core waits for the page to take its list, on the connection made again, saving it once", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const first = await openRpc(opened.cookie);
-    const connections = { made: 1 };
+    const sockets: FrameSocket[] = [];
     const network = slowNetwork(
-      pageTransport(opened, first.core.authenticate().pages, async () => {
-        connections.made += 1;
-        const { core } = await openRpc(opened.cookie);
-        return { pages: core.authenticate().pages };
+      pageTransport(opened.frame, async () => {
+        const socket = await frameSocket(opened.frame);
+        sockets.push(socket);
+        return socket;
       })
     );
     const client = new GraspClient(network.transport);
@@ -515,16 +515,16 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const saved = client.mutation(api.create, { title: "Eggs" });
     // Committed: core waits for the page to take the list with it.
     await until(() => network.heldPushes() > 0);
-    first.socket.close();
+    sockets[0]?.socket.close();
     network.releasePushes();
     await saved;
 
     await eventually(() => {
       expect(shown(list.now())).toStrictEqual(["Eggs"]);
     });
-    const { client: reader } = clientFor(opened);
+    const { client: reader } = clientFor(opened.frame);
     expect({
-      connections: connections.made,
+      connections: sockets.length,
       stored: await titles(reader, api),
     }).toStrictEqual({ connections: 2, stored: ["Eggs"] });
   });
@@ -533,7 +533,7 @@ describe("a save is done when the page shows it", { timeout: 120_000 }, () => {
     const opened = await openedApp(sharedApp);
     const { tasks, addTask } = sharedOf(opened);
     const { client: theirs } = await memberOf(opened);
-    const network = slowNetwork(pageTransport(opened, opened.pages));
+    const network = slowNetwork(pageTransport(opened.frame));
     const client = new GraspClient(network.transport);
     const list = reading(client, tasks, {});
     await eventually(() => {

@@ -26,6 +26,7 @@ const step = (
   label: null,
   detail: null,
   guarded: false,
+  app: null,
   next: { kind: "continue" },
   scopes,
 });

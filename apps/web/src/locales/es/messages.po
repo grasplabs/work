@@ -538,6 +538,10 @@ msgstr "{count, plural, one {Descartó # evento de una conexión desconectada an
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {De tu última ejecución de {workflow}, versión {version}, que salió bien el {ended}.} other {De tus últimas # ejecuciones de {workflow}, versión {version}, que salieron todas bien, la última el {ended}.}}"
 
+#: src/activity/audit-words.ts
+msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
+msgstr "{count, plural, one {Dejó de entregar # evento a las ejecuciones en espera un día después de que llegara} other {Dejó de entregar # eventos a las ejecuciones en espera un día después de que llegaran}}"
+
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
 msgstr "{count, plural, one {Aún no se puede publicar: # problema} other {Aún no se puede publicar: # problemas}}"
@@ -1942,7 +1946,7 @@ msgstr "A un campo de este tipo no se le puede dar un valor aquí. Hazlo opciona
 msgid "a figure"
 msgstr "un número"
 
-#: src/pages/page-files.ts
+#: src/error-words.ts
 msgid "A file is downloaded only when you ask for it, with a click."
 msgstr "Un archivo solo se descarga cuando lo pides, con un clic."
 
@@ -2031,10 +2035,6 @@ msgstr "Una página que abre tu equipo"
 #: src/brain/opportunities-page.tsx
 msgid "A person approves"
 msgstr "Una persona aprueba"
-
-#: src/pages/page-files.ts
-msgid "A preview keeps no files."
-msgstr "Una vista previa no guarda archivos."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -3229,6 +3229,10 @@ msgstr "Responde las preguntas del equipo con lo que sabe la empresa."
 #: src/connections/add-connector.tsx
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Cualquier app con su propio servidor MCP. Grasp guarda el acceso en tu implantación, y cada persona la conecta desde su página."
+
+#: src/workflows/binding-approvals.tsx
+msgid "Any event its connection reports of the types its contract admits"
+msgstr "Cualquier evento que informe su conexión, de los tipos que admite su contrato"
 
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its webhook source sends of the types its contract admits"
@@ -6309,8 +6313,16 @@ msgid "Didn’t arrive"
 msgstr "No llegó"
 
 #: src/activity/audit-words.ts
+msgid "Didn't hand a connection's event to the run waiting for it"
+msgstr "No entregó un evento de una conexión a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
 msgid "Didn't hand a webhook event to the run waiting for it"
 msgstr "No entregó un evento de webhook a la ejecución que lo esperaba"
+
+#: src/activity/audit-words.ts
+msgid "Didn't keep a connection's event: it keeps as many as it may"
+msgstr "No guardó un evento de una conexión: ya guarda todos los que puede"
 
 #: src/activity/audit-words.ts
 msgid "Didn't keep a webhook event: its source keeps as many as it may"
@@ -10487,6 +10499,10 @@ msgstr "¿Dejar que {workflow} se inicie cuando llegue un correo?"
 #: src/activity/pending.tsx
 msgid "Let {workflow} start when its webhook is called?"
 msgstr "¿Dejar que {workflow} se inicie cuando se llame a su webhook?"
+
+#: src/activity/audit-words.ts
+msgid "Let a connection's events no run waited for expire"
+msgstr "Dejó caducar eventos de una conexión que ninguna ejecución esperaba"
 
 #: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
@@ -18116,10 +18132,6 @@ msgstr "Ese archivo está vacío."
 msgid "That is as long as the interview can run today. Come back tomorrow to go on."
 msgstr "La entrevista no puede durar más por hoy. Vuelve mañana para seguir."
 
-#: src/pages/page-files.ts
-msgid "That isn't a file call."
-msgstr "Esa no es una llamada de archivo."
-
 #: src/error-words.ts
 msgid "That isn't a time zone Grasp knows."
 msgstr "Grasp no conoce esa zona horaria."
@@ -18650,6 +18662,10 @@ msgstr "Los eventos que admite su contrato"
 msgid "The fastest way is to use our built-in setup; it’s ready right away. If your company prefers its own provider, you can enter your API key here instead."
 msgstr "Lo más rápido es usar nuestro sistema integrado, que ya está listo. Si tu empresa prefiere su propio proveedor, puedes introducir aquí tu clave API."
 
+#: src/pages/page-saves.ts
+msgid "The file wasn't saved. Try again."
+msgstr "El archivo no se guardó. Vuelve a intentarlo."
+
 #: src/error-words.ts
 msgid "The file's text couldn't be read just now. Attach it again in a moment."
 msgstr "No se ha podido leer el texto del archivo ahora mismo. Vuelve a adjuntarlo en un momento."
@@ -18982,10 +18998,6 @@ msgstr "El equipo en {field}"
 #: src/apps/reset-test-data.tsx
 msgid "The test data wasn't reset. Try again."
 msgstr "Los datos de prueba no se restablecieron. Inténtalo de nuevo."
-
-#: src/pages/page-files.ts
-msgid "The upload was cancelled."
-msgstr "La subida se ha cancelado."
 
 #: src/apps/data-model-changes.tsx
 msgid "The values of {from} in {table} move to {to}."
@@ -19441,6 +19453,10 @@ msgid "This App isn't allowed to open links to this site."
 msgstr "Esta aplicación no puede abrir enlaces a este sitio."
 
 #: src/error-words.ts
+msgid "This App keeps no records, so it keeps no files."
+msgstr "Esta App no guarda registros, así que tampoco guarda archivos."
+
+#: src/error-words.ts
 msgid "This App keeps what people outside the company send it, through an email address or a webhook, so it can't be shared with a guest. It can still be shared with people in the company."
 msgstr "Esta aplicación guarda lo que le envían personas de fuera de la empresa a través de una dirección de correo o un webhook, así que no se puede compartir con un invitado. Aún se puede compartir con personas de la empresa."
 
@@ -19701,7 +19717,6 @@ msgstr "Esto no se terminó en el servicio, así que no ha cambiado nada. Vuelve
 msgid "This didn't load"
 msgstr "Esto no se cargó"
 
-#: src/pages/page-files.ts
 #: src/pages/page-links.ts
 msgid "This didn't reach Grasp. Try again."
 msgstr "Esto no llegó a Grasp. Vuelve a intentarlo."
@@ -19777,6 +19792,10 @@ msgstr "Este archivo es demasiado grande. Un documento puede ocupar hasta {chatF
 #: src/error-words.ts
 msgid "This file is too large. A file can be up to {chatFileMax} MB with up to 1 MB of text, and an image up to {pictureMax} MB and {picturePixels} pixels on each side."
 msgstr "Este archivo es demasiado grande. Un archivo puede ocupar hasta {chatFileMax} MB, con hasta 1 MB de texto, y una imagen hasta {pictureMax} MB y {picturePixels} píxeles por lado."
+
+#: src/error-words.ts
+msgid "This file no longer exists, or it isn't shared with you."
+msgstr "Este archivo ya no existe o no se ha compartido contigo."
 
 #: src/error-words.ts
 msgid "This file seems damaged, or isn't the type its name says. Check it and upload it again."
@@ -20063,6 +20082,14 @@ msgstr "Esta solicitud cambió desde que la abriste. Vuelve a cargar la página 
 #: src/error-words.ts
 msgid "This request no longer exists. Reload the page."
 msgstr "Esta solicitud ya no existe. Vuelve a cargar la página."
+
+#: src/error-words.ts
+msgid "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it."
+msgstr "Esta ejecución no puede esperar eventos de una conexión personal hasta que su propietario apruebe que este flujo de trabajo la use. Pide al propietario de la conexión que lo apruebe."
+
+#: src/error-words.ts
+msgid "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again."
+msgstr "Esta ejecución no puede esperar ese evento: Grasp ya escucha tantos eventos como puede. Pide a un administrador que quite los disparadores o aprobaciones que nadie usa y vuelve a ejecutarla."
 
 #: src/error-words.ts
 msgid "This run couldn't use the App it calls: the App isn't published, no longer has what the workflow uses, or the person it runs for can't open it."
@@ -20613,10 +20640,6 @@ msgstr "Hay demasiadas aplicaciones abiertas en esta pestaña. Cierra algunas y 
 #: src/error-words.ts
 msgid "Too many events for one export. Narrow the time range or the filter."
 msgstr "Demasiados eventos para una exportación. Acota el periodo o el filtro."
-
-#: src/pages/page-files.ts
-msgid "Too many files are moving at once. Try again shortly."
-msgstr "Se están transfiriendo demasiados archivos a la vez. Inténtalo de nuevo en un momento."
 
 #: src/error-words.ts
 msgid "Too many interviews are running right now. Try again in a few minutes."

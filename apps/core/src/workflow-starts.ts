@@ -52,7 +52,11 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
-import { approvalServing, requireTargetServes } from "./workflow-bindings.ts";
+import {
+  approvalServing,
+  listensAsApproved,
+  requireTargetServes,
+} from "./workflow-bindings.ts";
 import { buildOf } from "./workflow-builds.ts";
 import type { SealedBuild } from "./workflow-builds.ts";
 import { frozenParams } from "./workflow-params.ts";
@@ -60,6 +64,7 @@ import { isPaused } from "./workflow-pause.ts";
 import { bindingsOf, requireWorkflowRole } from "./workflow-resources.ts";
 import { workflowRoleSql } from "./workflow-roles.ts";
 import { readableStateOf } from "./workflow-state.ts";
+import type { EventListen } from "./workflows/event-waits.ts";
 import { triggeredAccountClaimed } from "./workflows/quotas.ts";
 import type { LineagePlace } from "./workflows/quotas.ts";
 import { frozenBindingsOf } from "./workflows/resource-authority.ts";
@@ -657,9 +662,10 @@ const frozenBindings = async (
     }
     // The approved target can still serve it now, as it could when it was
     // approved: the same answer, so no approval outlives its target.
+    let served: EventListen | undefined;
     try {
       // oxlint-disable-next-line no-await-in-loop -- one target per binding
-      await requireTargetServes(env, id, binding, approval.target);
+      served = await requireTargetServes(env, id, binding, approval.target);
     } catch (error) {
       if (isExpectedError(error)) {
         throw workflowResourceErrors.create("workflow.binding_unapproved", {
@@ -668,9 +674,23 @@ const frozenBindings = async (
       }
       throw error;
     }
+    if (
+      served !== undefined &&
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      !(await listensAsApproved(env, approval.id, served))
+    ) {
+      throw workflowResourceErrors.create("workflow.binding_unapproved", {
+        issues: [
+          `${binding.alias}: Its connection now reads these events differently than when it was approved. Approve it again.`,
+        ],
+      });
+    }
     frozen.push({ ...binding, approval: approval.id, target: approval.target });
     required.approvals.push(approval.id);
-    if ("permissionId" in approval.target) {
+    if (
+      "permissionId" in approval.target &&
+      approval.target.permissionId !== undefined
+    ) {
       required.permissions.push(approval.target.permissionId);
     }
   }

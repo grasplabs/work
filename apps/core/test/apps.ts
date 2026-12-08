@@ -174,8 +174,9 @@ type Builder = Pick<Awaited<ReturnType<typeof signedInApi>>, "api">;
 /**
  * Classifies the App's data as ordinary, as an admin does
  * (`DataPolicyApi.classify`): code core didn't serve, a call with no
- * lease, then gets it too. For tests that call an App's functions without
- * a page's lease, which aren't about that (page-delivery.test.ts is).
+ * build's mark, then gets it too. For tests that call an App's functions
+ * without a frame core served, which aren't about that
+ * (page-delivery.test.ts is).
  */
 export const ordinaryData = async (app: string): Promise<void> => {
   await env.DB.prepare(
@@ -259,7 +260,7 @@ export const standInLive = async (app: string): Promise<void> => {
  * A fixture that seeds a live version directly, never a publish: commits
  * `files` as the App's next version (`commitApp`: no draft, no check)
  * and makes it live as a publish does (`makeLive`), with its data classified as
- * ordinary (`ordinaryData`), so a call without a page's lease reaches it
+ * ordinary (`ordinaryData`), so a call without a build's mark reaches it
  * too. For tests about anything but publishing, versions, bindings or
  * approvals, which publish from the draft (`publishApp`).
  */
