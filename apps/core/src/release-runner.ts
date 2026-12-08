@@ -846,7 +846,13 @@ const isStandIn = async (
     return false;
   }
   const tag: unknown = Reflect.get(answer, "tag");
-  if (Reflect.get(answer, "unloaded") !== parts[2] || typeof tag !== "string") {
+  // A SHA-256 HMAC is 32 bytes, 43 characters in base64url: anything
+  // else is no tag, never decoded.
+  if (
+    Reflect.get(answer, "unloaded") !== parts[2] ||
+    typeof tag !== "string" ||
+    tag.length !== 43
+  ) {
     return false;
   }
   try {

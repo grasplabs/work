@@ -33,6 +33,13 @@ export const sandboxOwnerHeader = "x-grasp-sandbox-owner";
  */
 export const sandboxSubOwnerHeader = "x-grasp-sandbox-sub-owner";
 
+/**
+ * Marks the supervisor's refusal of a call as one before the call started:
+ * nothing of the App's code ran for it. Any other answer but its own may
+ * come after.
+ */
+export const sandboxUnstartedHeader = "x-grasp-sandbox-unstarted";
+
 /** Marks a call's answer as the supervisor's verdict on the App's code. */
 export const sandboxVerdictHeader = "x-grasp-sandbox-verdict";
 

@@ -29,6 +29,7 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
+import { sandboxUnstartedHeader } from "../apps/core/src/sandbox-headers.ts";
 import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
 import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";
@@ -187,6 +188,8 @@ const callSupervisor = async (
   return {
     status: response.statusCode,
     verdict: response.headers[verdictHeader],
+    /** Whether it says it refused the call before the call started. */
+    unstarted: response.headers[sandboxUnstartedHeader] === "1",
     answer:
       response.statusCode === 200
         ? answerSchema.parse(JSON.parse(text))
@@ -314,6 +317,16 @@ describe("the sandbox supervisor", () => {
       expect(path.dirname(supervisor.socket)).toBe(supervisor.dir);
       // No sandbox process holds a TCP socket to be reached on.
       expect(supervisor.pids().map(tcpSockets)).toStrictEqual([""]);
+    });
+  });
+
+  it("makes its package builder's folder its own, mode 0700, so no other user reaches a build core keeps", async () => {
+    await withSupervisor({}, (supervisor) => {
+      expect(
+        statSync(path.join(supervisor.dir, "builder"))
+          .mode.toString(8)
+          .slice(-3)
+      ).toBe("700");
     });
   });
 
@@ -555,6 +568,7 @@ describe("the sandbox supervisor", () => {
         deadlineMs: 2000,
       });
       expect(refused.status).toBe(503);
+      expect(refused.unstarted).toBeTruthy();
       expect(refused.ms).toBeLessThan(500);
       await Promise.all([busy, waiting]);
     });
@@ -573,6 +587,7 @@ describe("the sandbox supervisor", () => {
         waitMs: 500,
       });
       expect(waited.status).toBe(503);
+      expect(waited.unstarted).toBeTruthy();
       expect(waited.ms).toBeLessThan(1500);
       await busy;
     });
@@ -713,6 +728,8 @@ describe("the sandbox supervisor", () => {
       await withFakeProc(status, async ({ socket }, events) => {
         const result = await callSupervisor(socket, slowCall);
         expect(result.status).toBe(503);
+        // Its process failed as the call ran: it may have started.
+        expect(result.unstarted).toBeFalsy();
         expect(events).toContainEqual(
           expect.objectContaining({
             event: "sandbox.memory_unreadable",
@@ -811,6 +828,7 @@ describe("the sandbox supervisor", () => {
     await supervisor.stop();
     const result = await call;
     expect(result.status).toBe(503);
+    expect(result.unstarted).toBeFalsy();
     expect(supervisor.stats().crashed).toBe(0);
   });
 

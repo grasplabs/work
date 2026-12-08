@@ -133,6 +133,7 @@ import {
   sandboxParentHeader,
   sandboxProgramHeader,
   sandboxSubOwnerHeader,
+  sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
 } from "../apps/core/src/sandbox-headers.ts";
@@ -191,6 +192,9 @@ export const subOwnerHeader = sandboxSubOwnerHeader;
 export const parentHeader = sandboxParentHeader;
 export const programHeader = sandboxProgramHeader;
 export const verdictHeader = sandboxVerdictHeader;
+
+/** Sent with a refusal of a call before it started (`sandboxUnstartedHeader`). */
+const unstarted = { [sandboxUnstartedHeader]: "1" };
 
 /** What the supervisor is told; every field but `workerd` has a default. */
 export interface SandboxSupervisorOptions {
@@ -1226,7 +1230,7 @@ class SandboxPool {
   ): Promise<void> {
     // Refused unread past what the pool serves and lets wait.
     if (this.#full()) {
-      send(response, 503, refusal("The sandbox is full."));
+      send(response, 503, refusal("The sandbox is full."), unstarted);
       request.resume();
       return;
     }
@@ -1251,7 +1255,12 @@ class SandboxPool {
     const waitMs =
       millisOf(request, waitHeader, settings.maxWaitMs) ?? settings.maxWaitMs;
     if (deadlineMs === undefined) {
-      send(response, 400, refusal(`A call needs ${deadlineHeader}.`));
+      send(
+        response,
+        400,
+        refusal(`A call needs ${deadlineHeader}.`),
+        unstarted
+      );
       request.resume();
       return;
     }
@@ -1264,7 +1273,7 @@ class SandboxPool {
     });
     const body = await readBytes(request, settings.maxCallBytes);
     if (body === undefined) {
-      send(response, 413, refusal("The call is too large."));
+      send(response, 413, refusal("The call is too large."), unstarted);
       return;
     }
     const host = await this.#acquire(
@@ -1275,7 +1284,12 @@ class SandboxPool {
         this.#counts.abandoned += 1;
         return;
       }
-      send(response, 503, refusal("No sandbox process came free in time."));
+      send(
+        response,
+        503,
+        refusal("No sandbox process came free in time."),
+        unstarted
+      );
       return;
     }
     // Gone while a process came free: its call never starts.
@@ -1300,7 +1314,12 @@ class SandboxPool {
     if (!linked) {
       this.#busy -= 1;
       this.#release(host);
-      send(response, 503, refusal("The call's package files aren't stored."));
+      send(
+        response,
+        503,
+        refusal("The call's package files aren't stored."),
+        unstarted
+      );
       return;
     }
     // A process serves one call, then goes: whatever the App's code left
@@ -2942,8 +2961,10 @@ const answerStore = async (
       send(response, 200, "{}");
     } else if (outcome === "changed") {
       send(response, 422, refusal("The file isn't the bytes it was named by."));
-    } else {
+    } else if (outcome === "full") {
       send(response, 503, refusal("The sandbox's file store is full."));
+    } else {
+      send(response, 503, refusal("The sandbox couldn't store the file."));
     }
     return true;
   }
@@ -3101,7 +3122,8 @@ const servedBuilder = (
   { packagesUrl = npmRegistry, builderDir }: Partial<Settings>
 ): ServedBuilder => {
   const workDir = builderDir ?? path.join(dir, "builder");
-  mkdirSync(workDir, { recursive: true });
+  // Its own: no sandbox process, should one escape, reaches its builds.
+  mkdirSync(workDir, { recursive: true, mode: 0o700 });
   const builder = serveBuilder({
     workDir,
     packagesUrl,

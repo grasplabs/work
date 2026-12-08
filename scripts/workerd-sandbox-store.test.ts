@@ -269,6 +269,32 @@ describe("App package files on the on-prem sandbox", () => {
     });
   }, 60_000);
 
+  it("answers a file its disk fails to take as the sandbox being unavailable, not as bytes other than named, and takes it once the disk does", async () => {
+    const file = fileOf(203);
+    const folder = path.join(supervisor.dir, "files");
+    const { mode } = statSync(folder);
+    // Its folder can't be written: as a disk out of space or failing.
+    chmodSync(folder, 0o500);
+    let failing: number;
+    try {
+      failing = await stored(file);
+    } finally {
+      chmodSync(folder, mode);
+    }
+    const afterFailing = held();
+    const again = await stored(file);
+
+    expect({ failing, afterFailing, again }).toStrictEqual({
+      failing: 503,
+      afterFailing: {
+        counted: afterFailing.onDisk,
+        onDisk: afterFailing.onDisk,
+        parts: 0,
+      },
+      again: 200,
+    });
+  }, 60_000);
+
   it("never holds more than its bound while files come in at once, and keeps a file sent again once it was let go of", async () => {
     // Full: every file it held before is the oldest, and goes first.
     const filling = Array.from({ length: storeBytes / maxFileBytes }, (_, at) =>

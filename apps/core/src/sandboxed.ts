@@ -4,7 +4,11 @@ import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { z } from "zod";
 
-import { sandboxDeadlineHeader, sandboxWaitHeader } from "./sandbox-headers.ts";
+import {
+  sandboxDeadlineHeader,
+  sandboxUnstartedHeader,
+  sandboxWaitHeader,
+} from "./sandbox-headers.ts";
 import { sandbox } from "./sandbox.ts";
 import type { PackageFiles, ServerPackage } from "./server-packages.ts";
 
@@ -352,12 +356,17 @@ const onHost = async (
   }
   // Only the supervisor's own answer speaks for the App's code: anything
   // else (its refusals, a proxy's 504) is the sandbox being unavailable.
-  // Its refusals all come before the call starts.
+  // Unstarted only where the supervisor says it refused before the call
+  // started; its process failing as the call ran, or a proxy, may come
+  // after.
   if (response.status !== 200) {
     await response.body?.cancel();
     throw new SandboxUnavailableError(
       `The sandbox host answered ${response.status}.`,
-      { status: response.status, started: false }
+      {
+        status: response.status,
+        started: !response.headers.has(sandboxUnstartedHeader),
+      }
     );
   }
   let body: unknown;

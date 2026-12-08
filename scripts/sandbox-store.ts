@@ -42,27 +42,43 @@ export const maxFileBytes = 16 * 1024 * 1024;
 /** A file's name in the store: its bytes' SHA-256, in hex. */
 export const sha256Pattern = /^[0-9a-f]{64}$/u;
 
-/** How storing a file went: stored (or kept already), not the bytes named, or no room. */
-export type Stored = "stored" | "changed" | "full";
+/**
+ * How storing a file went: stored (or kept already), not the bytes
+ * named, no room, or the disk failing to take it (no space left on it,
+ * an I/O error).
+ */
+export type Stored = "stored" | "changed" | "full" | "unavailable";
 
 /** Counts its bytes and hashes them as they pass, failing past `most`. */
 const hashing = (
   most: number
-): { pass: Transform; digest: () => string; bytes: () => number } => {
+): {
+  pass: Transform;
+  digest: () => string;
+  bytes: () => number;
+  /** What it fails with past `most`: the file's own fault. */
+  larger: Error;
+} => {
   const hash = createHash("sha256");
   let bytes = 0;
+  const larger = new Error("The file is larger than it said.");
   const pass = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       bytes += chunk.byteLength;
       if (bytes > most) {
-        done(new Error("The file is larger than it said."));
+        done(larger);
         return;
       }
       hash.update(chunk);
       done(null, chunk);
     },
   });
-  return { pass, digest: () => hash.digest("hex"), bytes: () => bytes };
+  return {
+    pass,
+    digest: () => hash.digest("hex"),
+    bytes: () => bytes,
+    larger,
+  };
 };
 
 /** The store of package files in `dir`. */
@@ -138,7 +154,15 @@ export class PackageStore {
       this.#touch(sha256, kept);
       return "stored";
     }
-    if (!this.#roomFor(size)) {
+    let room: boolean;
+    try {
+      room = this.#roomFor(size);
+    } catch {
+      // A file to let go of the disk wouldn't remove: kept, as counted.
+      body.resume();
+      return "unavailable";
+    }
+    if (!room) {
       body.resume();
       return "full";
     }
@@ -164,6 +188,9 @@ export class PackageStore {
   ): Promise<Stored> {
     const part = path.join(this.#dir, `${sha256}.${randomUUID()}.part`);
     const counted = hashing(size);
+    // Not the bytes named only past its size, or of another size or hash
+    // once read whole; anything else that fails (the disk full or failing
+    // as it is written or renamed, the body cut short) is the store's.
     let outcome: Stored = "changed";
     try {
       await pipeline(
@@ -172,14 +199,16 @@ export class PackageStore {
         createWriteStream(part, { flags: "wx", mode: 0o400 })
       );
       if (counted.bytes() === size && counted.digest() === sha256) {
-        outcome = "full";
+        outcome = "unavailable";
         renameSync(part, this.#pathOf(sha256));
         this.#files.set(sha256, size);
         this.#received += 1;
         return "stored";
       }
-    } catch {
-      // Cut short, past its size, or not renamed: not kept.
+    } catch (error) {
+      if (error !== counted.larger) {
+        outcome = "unavailable";
+      }
     }
     this.#bytes -= size;
     rmSync(part, { force: true });
