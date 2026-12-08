@@ -1,7 +1,6 @@
-import { fileChannel, declaredWorkflows } from "@grasp-os/runtime/host";
+import { declaredWorkflows } from "@grasp-os/runtime/host";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
-import { pagePersonHeader } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { runFileLimits } from "@grasp-os/shared/run-files";
@@ -28,19 +27,13 @@ import { handFiles } from "../src/workflows/start-files.ts";
 import type { StartFile } from "../src/workflows/start-files.ts";
 import { testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
+import { pageOf } from "./app-files.ts";
 import { commitApp } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, seal } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import {
-  outcome,
-  refusalCode,
-  routed,
-  signedInApi,
-  unique,
-} from "./sign-in.ts";
+import { outcome, refusalCode, signedInApi, unique } from "./sign-in.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // A page's start handing its run a file of the App (GRA-885; the
@@ -204,28 +197,6 @@ const reviewsApp = async () => {
     workflow: workflow.id,
     release,
     start: { name: "workflows.review.mutations.start", kind: "mutation" },
-  };
-};
-
-/**
- * `person`'s open page of `app`: its lease, its frame on the page's
- * connection, and its file channel.
- */
-const pageOf = async (person: Person, app: string) => {
-  const { lease } = await person.api.pages.open(app);
-  const fetch = async (path: string, init: RequestInit) => {
-    const headers = new Headers(init.headers);
-    headers.set("origin", clientOrigin);
-    headers.set("cookie", person.session);
-    headers.set(pagePersonHeader, person.userId);
-    return await routed(path, { ...init, headers });
-  };
-  const named = async () => await Promise.resolve(person.userId);
-  return {
-    lease,
-    fetch,
-    frame: person.api.pages.frame(app, lease),
-    channel: fileChannel({ app, lease, person: named, fetch }),
   };
 };
 

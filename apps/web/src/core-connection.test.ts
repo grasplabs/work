@@ -379,7 +379,6 @@ describe("the tab's one connection to core", () => {
 
     const seen = [await first.link.session(), await second.link.session()];
     expect(seen).toStrictEqual([shell, shell]);
-    await expect(first.link.person()).resolves.toBe("one");
 
     // A frame that leaves takes nothing from the others.
     first.leave();
@@ -491,7 +490,7 @@ describe("the tab's one connection to core", () => {
     }
   );
 
-  it("ends for every frame once a frame is told by core the browser's session is someone else's", async () => {
+  it("ends for every frame once the browser's session turns out to be someone else's", async () => {
     const { core, opened, ended } = tab([one]);
     await core.session();
     const first = frameOn(core);
@@ -499,7 +498,7 @@ describe("the tab's one connection to core", () => {
     const gone = frameOn(core);
     gone.leave();
 
-    first.end("principal-changed");
+    core.end("principal-changed");
 
     expect({
       told: [first.told, second.told, gone.told],
@@ -514,7 +513,7 @@ describe("the tab's one connection to core", () => {
     });
 
     // Once only: ending again tells nobody twice.
-    second.end("principal-changed");
+    core.end("principal-changed");
     expect({ told: first.told, ended }).toStrictEqual({
       told: ["principal-changed"],
       ended: ["page reloads"],

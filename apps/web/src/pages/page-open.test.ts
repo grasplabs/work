@@ -1,3 +1,4 @@
+import type { PageBridge } from "@grasp-os/runtime/page";
 // @vitest-environment happy-dom
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -5,29 +6,19 @@ import type { PageBundle } from "@grasp-os/shared/pages";
 import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { CoreConnection } from "../core-connection.ts";
 import { coreStandIn } from "../test-core.ts";
-import type { FrameTarget } from "./page-bridge.ts";
 import { runPage, runPreview } from "./page-host.ts";
 import type { PageState } from "./page-host.ts";
 
 // An App's page, or a preview of its draft, opening in its frame, on a
 // stand-in core that records each thing it is asked, in order: core opens
-// the build, the frame's document loads and boots, and the page's first
-// call goes over the frame's own way to its App (`pages.frame`). For a
-// leased build that way is asked for as core opened it, beside the
-// frame's document, so the first call never waits a round for it; a
-// version of a draft opened read-only has no lease, and asks nothing.
+// the build, and the frame's document loads and boots with the port of
+// the page's bridge, which its acts come on too. The frame's calls go to
+// its App's own address, so the page asks core nothing more for them.
 
 const bundle: PageBundle = {
   app: appIdSchema.parse("notes"),
@@ -35,7 +26,6 @@ const bundle: PageBundle = {
   version: 1,
   artifact: "artifact",
   frame: { address: "https://app.example", code: "code", key: "key" },
-  lease: "lease",
 };
 
 /** No decision or link is confirmed here. */
@@ -65,14 +55,9 @@ const onOpened = (): void => {
 
 const stops: (() => void)[] = [];
 
-/**
- * Ada's tab on a stand-in core whose `pages.frame` answers as `frame`
- * says (its `n`th ask, from 1), and whose preview of the draft has
- * `previewLease`, with what core was asked, in order.
- */
-const tabOn = (frame: (n: number) => Promise<void>, previewLease?: string) => {
+/** Ada's tab on a stand-in core, with what core was asked, in order. */
+const tabOn = () => {
   const asked: string[] = [];
-  let frames = 0;
   const session = {
     whoami: async () => await Promise.resolve({ userId: "ada" }),
     apps: {
@@ -85,7 +70,6 @@ const tabOn = (frame: (n: number) => Promise<void>, previewLease?: string) => {
             artifact: bundle.artifact,
             frame: bundle.frame,
             revision: 1,
-            ...(previewLease === undefined ? {} : { lease: previewLease }),
           });
         },
         started: async () => {
@@ -97,25 +81,6 @@ const tabOn = (frame: (n: number) => Promise<void>, previewLease?: string) => {
       open: async () => {
         asked.push("pages.open");
         return await Promise.resolve(bundle);
-      },
-      frame: async (_app: string, lease: string) => {
-        frames += 1;
-        asked.push(`pages.frame ${lease}`);
-        await frame(frames);
-        return {
-          call: async (request: string) => {
-            asked.push(`call ${request}`);
-            return await Promise.resolve({ result: { ok: true, value: 1 } });
-          },
-          delivery: async () => await Promise.resolve("open"),
-          close: async () => {
-            asked.push("frame closed");
-            await Promise.resolve();
-          },
-          [Symbol.dispose]: () => {
-            // Nothing to let go of.
-          },
-        };
       },
       watchVersion: async () =>
         await Promise.resolve({
@@ -191,7 +156,10 @@ const opening = (core: CoreConnection, preview = false) => {
       })
     );
   };
-  const boot = async (): Promise<RpcStub<FrameTarget>> => {
+  const boot = async (): Promise<{
+    bridge: RpcStub<PageBridge>;
+    ports: number;
+  }> => {
     const load =
       new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
     tell({ type: pageFrameReady, load, supported: true });
@@ -207,144 +175,45 @@ const opening = (core: CoreConnection, preview = false) => {
     if (bridge === undefined) {
       throw new Error("The page handed the frame its bridge");
     }
-    return new RpcSession<FrameTarget>(portTransport(bridge)).getRemoteMain();
+    return {
+      bridge: new RpcSession<PageBridge>(portTransport(bridge)).getRemoteMain(),
+      ports: ports?.length ?? 0,
+    };
   };
   return { frame, states, boot };
 };
 
 describe("an App's page opening", () => {
-  beforeEach(() => {
-    // What the page reads of the person's acts, which happy-dom lacks.
-    Object.defineProperty(navigator, "userActivation", {
-      configurable: true,
-      value: { isActive: false },
-    });
-  });
-
   afterEach(() => {
     for (const stop of stops.splice(0)) {
       stop();
     }
     document.body.replaceChildren();
-    Reflect.deleteProperty(navigator, "userActivation");
   });
 
-  it("asks for the frame's way to its App as core opens the build, before the frame boots, so the first call waits on nothing more", async () => {
-    const { core, asked } = tabOn(async () => {
-      await Promise.resolve();
-    });
-    const { frame, boot } = opening(core);
+  it("opens the build and hands the frame its bridge's port alone, asking core nothing for the frame's calls, a preview's alike", async () => {
+    const page = tabOn();
+    const app = opening(page.core);
     await vi.waitFor(() => {
-      expect(frame.getAttribute("src")).not.toBeNull();
+      expect(app.frame.getAttribute("src")).not.toBeNull();
     });
-    await vi.waitFor(() => {
-      expect(asked).toContain("pages.frame lease");
-    });
-    // Its document asked for, the frame not booted yet.
-    const beforeBoot = [...asked];
-    const target = await boot();
-    const answered = await target.callFunction("first");
-    expect({ beforeBoot, asked, answered }).toStrictEqual({
-      beforeBoot: ["pages.open", "pages.frame lease"],
-      asked: ["pages.open", "pages.frame lease", "call first"],
-      answered: { result: { ok: true, value: 1 } },
-    });
-  });
+    const appBooted = await app.boot();
+    const appAt = await appBooted.bridge.location();
 
-  it("asks once more at the first call when core refused it as the build opened, and lets go of it once the frame stops before it boots", async () => {
-    // Refused the first time: the frame's call asks again, and is answered.
-    const refused = tabOn(async (n) => {
-      await Promise.resolve();
-      if (n === 1) {
-        throw Object.assign(new Error("Not now."), { code: "page.not_found" });
-      }
-    });
-    const first = opening(refused.core);
-    await vi.waitFor(() => {
-      expect(refused.asked).toContain("pages.frame lease");
-    });
-    const firstTarget = await first.boot();
-    const answered = await firstTarget.callFunction("first");
-
-    // Stopped before its frame boots: what core made for it is let go of.
-    const stopped = tabOn(async () => {
-      await Promise.resolve();
-    });
-    const second = opening(stopped.core);
-    await vi.waitFor(() => {
-      expect(stopped.asked).toContain("pages.frame lease");
-    });
-    stops.pop()?.();
-    await vi.waitFor(() => {
-      expect(stopped.asked).toContain("frame closed");
-    });
-
-    expect({
-      refused: refused.asked,
-      answered,
-      failed: first.states.some(({ status }) => status === "failed"),
-      stopped: stopped.asked,
-      stoppedStates: second.states,
-    }).toStrictEqual({
-      refused: [
-        "pages.open",
-        "pages.frame lease",
-        "pages.frame lease",
-        "call first",
-      ],
-      answered: { result: { ok: true, value: 1 } },
-      failed: false,
-      stopped: ["pages.open", "pages.frame lease", "frame closed"],
-      stoppedStates: [],
-    });
-  });
-
-  it("asks for a draft's preview's way to its App as core opens it, and none for a version opened read-only, which has no lease", async () => {
-    const leased = tabOn(async () => {
-      await Promise.resolve();
-    }, "draft-lease");
-    const draft = opening(leased.core, true);
+    const preview = tabOn();
+    const draft = opening(preview.core, true);
     await vi.waitFor(() => {
       expect(draft.frame.getAttribute("src")).not.toBeNull();
     });
-    await vi.waitFor(() => {
-      expect(leased.asked).toContain("pages.frame draft-lease");
-    });
-    // Its document asked for, the frame not booted yet.
-    const beforeBoot = [...leased.asked];
-    const draftTarget = await draft.boot();
-    const answered = await draftTarget.callFunction("first");
-
-    const unleased = tabOn(async () => {
-      await Promise.resolve();
-    });
-    const version = opening(unleased.core, true);
-    const versionTarget = await (async () => {
-      await vi.waitFor(() => {
-        expect(version.frame.getAttribute("src")).not.toBeNull();
-      });
-      return await version.boot();
-    })();
-    const refused: unknown = await versionTarget
-      .callFunction("first")
-      .catch((error: unknown) =>
-        typeof error === "object" && error !== null && "code" in error
-          ? error.code
-          : String(error)
-      );
+    const draftBooted = await draft.boot();
+    const draftAt = await draftBooted.bridge.location();
 
     expect({
-      beforeBoot,
-      leased: leased.asked,
-      answered,
-      unleased: unleased.asked,
-      refused,
+      app: { asked: page.asked, ports: appBooted.ports, at: appAt },
+      preview: { asked: preview.asked, ports: draftBooted.ports, at: draftAt },
     }).toStrictEqual({
-      beforeBoot: ["apps.preview.open", "pages.frame draft-lease"],
-      leased: ["apps.preview.open", "pages.frame draft-lease", "call first"],
-      answered: { result: { ok: true, value: 1 } },
-      unleased: ["apps.preview.open"],
-      refused: "app.preview_outdated",
+      app: { asked: ["pages.open"], ports: 1, at: "/" },
+      preview: { asked: ["apps.preview.open"], ports: 1, at: "/" },
     });
   });
 });

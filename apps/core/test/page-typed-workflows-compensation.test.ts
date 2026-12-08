@@ -20,10 +20,10 @@ import { auditedDuring } from "./sign-in.ts";
 
 // A page's typed `useWorkflow` through the real host (spec 10.4,
 // page-workflows.ts; the threat model is on GRA-626): its starts and
-// controls as calls of the workflow reference's mutations, relayed over
-// the page's connection to core, and its run and whether it may start one as the
+// controls as calls of the workflow reference's mutations, sent over
+// the frame's socket to its App, and its run and whether it may start one as the
 // reference's `run` and `canStart` queries, followed live through the
-// frame's own capability (`pages.frame`), each answer and push checked by
+// frame's own socket to its App, each answer and push checked by
 // the descriptors the SDK generates.
 
 mockIdpWith(idp);
@@ -47,8 +47,8 @@ const compensatedRun = async (
   const { builder, app, reference, workflow } = await boundApp({
     hold: "1 hour",
   });
-  const lease = await pageOf(builder, app);
-  const channel = pageRuns(builder, app, lease, reference);
+  const frame = await pageOf(builder, app);
+  const channel = pageRuns(frame, reference);
   const handle = await channel.start({ who: "Ada" });
   await sleeping(handle.runId, "hold:task");
   const holds = gate();
@@ -162,8 +162,8 @@ describe(
       const { builder, app, reference, workflow } = await boundApp({
         hold: "1 hour",
       });
-      const lease = await pageOf(builder, app);
-      const channel = pageRuns(builder, app, lease, reference);
+      const frame = await pageOf(builder, app);
+      const channel = pageRuns(frame, reference);
       const { runId } = await channel.start({ who: "Ada" });
       await sleeping(runId, "hold:task");
       const holds = gate();

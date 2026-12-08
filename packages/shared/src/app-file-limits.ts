@@ -4,8 +4,18 @@ import { platformLimits } from "./platform-limits.ts";
 // with nothing but the platform's limits imported: the runtime in every
 // page's frame carries them, and can't bring Zod along.
 
-/** Where core's file channel is: `<path>/<app>/<resource alias>/…`. */
-export const appFilesPath = "/api/app-files";
+/**
+ * Where core's file channel is, on an App's own address (core's
+ * app-file-route.ts): `<path>/<resource alias>/…`.
+ */
+export const appFilesPath = "/_grasp/files";
+
+/**
+ * A file's part its bytes are saved from (`GET …/files/<file>/save`, with
+ * the link core signed for it): a frame of Grasp's page's own follows it
+ * to the browser's own download, never the App's frame.
+ */
+export const fileSavePart = "save";
 
 /** The header a chunk carries its SHA-256 in, as lower-case hex. */
 export const fileChunkHashHeader = "x-grasp-chunk-sha256";
@@ -31,6 +41,12 @@ export const fileLimits = {
   chunkSendMs: platformLimits.appFileChunkSendMs,
   uploadMs: platformLimits.appFileUploadMs,
   orphanMs: platformLimits.appFileOrphanMs,
+  /**
+   * How long the address a file is saved from holds (core's app-hosts.ts
+   * `saveAddressOf`): Grasp's page follows it at once, and once more,
+   * within it, after the frame renewed its cookie.
+   */
+  saveAddressMs: 30_000,
   /** Longest file name, in characters. */
   nameLength: 200,
   /**
@@ -39,17 +55,6 @@ export const fileLimits = {
    * that registers can always mutate.
    */
   resources: 64,
-  /**
-   * Transfers the page runs for one frame at once: a page that starts
-   * more is refused, so one frame never floods the page.
-   */
-  frameTransfers: 4,
-  /**
-   * Calls of one frame that wait, in order, for one of its transfers to
-   * end (a list of files each reading its own, say); past these a call is
-   * refused (`file.busy`).
-   */
-  frameQueued: 64,
 } as const;
 
 /**
@@ -466,68 +471,3 @@ export interface FileDescription {
   readonly mimeType: FileType;
   readonly size: number;
 }
-
-/** A failure, as the page answers it to the frame. */
-export interface FileFailure {
-  readonly code: string;
-  readonly message: string;
-}
-
-/**
- * What a frame sends over its file port: an upload of a file it picked
- * (its `Blob`, handed over, never read in the frame), its cancellation, a
- * caller that stopped waiting, and reads, downloads and deletions of
- * files by ID. Each names its call, so the page's answers find it.
- * Untrusted: the page reads each against `frameFileMessageSchema`
- * (app-files.ts) before anything else.
- */
-export type FrameFileMessage =
-  | {
-      readonly type: "upload";
-      readonly call: number;
-      readonly resource: string;
-      readonly file: Blob;
-      readonly name: string;
-    }
-  | { readonly type: "cancel" | "stop"; readonly call: number }
-  | {
-      readonly type: "read" | "download";
-      readonly call: number;
-      readonly resource: string;
-      readonly file: string;
-    }
-  | {
-      readonly type: "delete";
-      readonly call: number;
-      readonly resource: string;
-      readonly file: string;
-      readonly idempotencyKey?: string;
-    };
-
-/**
- * What the page answers over the file port: an upload's progress, and
- * each call's outcome. A read's answer carries the file's preview, a
- * `Blob` the frame shows through a URL of its own, or none. Trusted by
- * the frame: the page is what the frame's whole session goes through.
- */
-export type PageFileMessage =
-  | {
-      readonly type: "progress";
-      readonly call: number;
-      readonly phase: "uploading" | "verifying";
-      readonly bytesUploaded: number;
-      readonly bytesTotal: number;
-    }
-  | { readonly type: "uploaded"; readonly call: number; readonly file: string }
-  | {
-      readonly type: "read";
-      readonly call: number;
-      readonly description: FileDescription;
-      readonly preview: Blob | null;
-    }
-  | { readonly type: "done"; readonly call: number }
-  | {
-      readonly type: "failed";
-      readonly call: number;
-      readonly error: FileFailure;
-    };

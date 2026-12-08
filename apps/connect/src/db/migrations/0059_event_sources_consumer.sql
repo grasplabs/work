@@ -1,0 +1,1 @@
+ALTER TABLE `event_sources` ADD `consumer` text DEFAULT 'workflows' NOT NULL;

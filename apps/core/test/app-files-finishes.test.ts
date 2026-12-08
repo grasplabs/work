@@ -31,8 +31,8 @@ const { openedApp } = appsOf(mockIdp());
 
 describe("an App's files", { timeout: 120_000 }, () => {
   it("answers a finish waiting behind a check that never reported back before the page gives up", async () => {
-    const { app, release, page, builder } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { release, page, builder } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -56,8 +56,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a finish whose check failed with that failure, though ending its claim failed too", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(
@@ -133,8 +133,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("answers a finish that waited for a check that rejected the bytes with the rejection", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     // The whole is declared as other bytes than the chunk sent.
@@ -210,8 +210,8 @@ describe("an App's files", { timeout: 120_000 }, () => {
   });
 
   it("lets the next finish check an upload at once when a check failed before it could say", async () => {
-    const { app, page } = await openedApp();
-    const raw = rawChannel(page, app);
+    const { page } = await openedApp();
+    const raw = rawChannel(page);
     const bytes = png(100);
     const sha = await sha256(bytes);
     const file = await begunFile(

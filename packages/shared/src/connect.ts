@@ -25,7 +25,7 @@ import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
-import { eventTypeSchema } from "./workflows.ts";
+import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
 
 export { catalogGroups } from "./connect-names.ts";
 export type { CatalogGroup } from "./connect-names.ts";
@@ -2836,6 +2836,57 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
+/** Most connections core names for the Brain at once (`syncBrainSources`). */
+export const brainConnectionsMax = eventListenersMax;
+
+/** Most syncs core names for the Brain at once (`syncBrainSources`). */
+export const brainSyncsMax = 100;
+
+/**
+ * What the Brain reads, as core names it, all of it each time
+ * (`syncBrainSources`): the connections it reads into the Brain, by its
+ * own rules (an audience, no erasure under way, not closed by a
+ * disconnect), and the release syncs of Brain items it takes, each by its
+ * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
+ * those syncs on those connections, each only where its own rules let it
+ * (its events.ts): a sync core no longer names stops as one the release no
+ * longer declares as the Brain's does.
+ */
+export const brainSourcesSchema = z.strictObject({
+  connections: z.array(connectionIdSchema).max(brainConnectionsMax),
+  syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+});
+
+/** What core names for the Brain (`brainSourcesSchema`). */
+export type BrainSources = z.infer<typeof brainSourcesSchema>;
+
+/**
+ * Which stream of its source a page of the Brain's was read from, as its
+ * parts say (`brainPagePartSchema`): a listing from the start
+ * (`listing`), the daily relist included, which reads the source in full
+ * again; the changes since the last page (`changes`); or what a finished
+ * listing or relist didn't see, deleted (`deletions`). Connect deletes
+ * what a listing didn't see itself, as `deletions` pages, so no listing's
+ * end asks core to take out what it didn't name.
+ */
+export const brainPageStreams = ["listing", "changes", "deletions"] as const;
+
+/**
+ * The payload of an event of a page of the Brain's sources
+ * (`takeBrainPages`): a part of the page (`records.changed`), with the
+ * stream it was read from (`stream`) and whether that stream has more
+ * pages after this one (`more`). A listing's end is always told: its
+ * last page, `more` false, has at least one part, with no records where
+ * nothing it saw changed.
+ */
+export const brainPagePartSchema = recordsChangedSchema.extend({
+  stream: z.enum(brainPageStreams),
+  more: z.boolean(),
+});
+
+/** A part of a page of the Brain's sources, as its event carries it. */
+export type BrainPagePart = z.infer<typeof brainPagePartSchema>;
+
 /**
  * What core tells connect each minute (`ConnectApi.syncEventSources`):
  * who listens for events where, and the classes on for anyone, as a
@@ -3479,15 +3530,41 @@ export interface ConnectApi
     part: string | null
   ) => Promise<boolean>;
   /**
-   * The connector events due for delivery: the oldest whose triggers
-   * haven't started, at most `connectorEventsTakeMax`, then as many at
-   * most whose routing core put off (`triggered`), each connection's
-   * oldest first. Taking removes nothing: core settles them with
+   * The connector events due for delivery to workflows, never one of the
+   * Brain's pages (`takeBrainPages`): the oldest whose triggers haven't
+   * started, at most `connectorEventsTakeMax`, then as many at most whose
+   * routing core put off (`triggered`), each connection's oldest first.
+   * Taking removes nothing: core settles them with
    * `ackConnectorEvents`.
    */
   takeConnectorEvents: () => Promise<OutboxedConnectorEvent[]>;
   /** Settles taken events; IDs already settled are ignored. */
   ackConnectorEvents: (ack: ConnectorEventsAck) => Promise<void>;
+  /**
+   * Reads the release syncs of Brain items core takes (`syncs`) on
+   * `connections` for the Brain, and only there: starts a source of each
+   * where connect's rules let it (a sync of the whole connection, or a
+   * place an admin picked on a shared one), stops every other source of
+   * the Brain's, then reads the pages due into the Brain's own lane of the
+   * outbox, with reads, requests and time of its own. Core names every
+   * connection and sync each time, so one it no longer names stops at this
+   * call, its pages waiting in the outbox with it. Never a workflow's
+   * source, nor its events.
+   */
+  syncBrainSources: (sources: BrainSources) => Promise<void>;
+  /**
+   * The oldest events of the Brain's sources' pages that are due, at most
+   * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
+   * core settles them with `ackBrainPages`, and the ack of a page's last
+   * event commits the page.
+   */
+  takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
+  /**
+   * Settles taken events of the Brain's; IDs settled already, or a
+   * workflow's, are ignored. The Brain puts no event off, so an ack naming
+   * any `triggered` or `expired` is refused.
+   */
+  ackBrainPages: (ack: ConnectorEventsAck) => Promise<void>;
 }
 
 /** Why connecting or disconnecting an account didn't work. */

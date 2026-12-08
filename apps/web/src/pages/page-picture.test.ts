@@ -1,4 +1,3 @@
-import { bridgeTransport } from "@grasp-os/runtime/page";
 import type { PageBridge } from "@grasp-os/runtime/page";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
@@ -53,9 +52,13 @@ const framed = (write: WriteSamples, signal?: AbortSignal) => {
   closes.push(
     openBridge(
       port1,
-      pictureTarget(reads, () => {
-        problems.push("reported");
-      }),
+      pictureTarget(
+        reads,
+        () => {
+          problems.push("reported");
+        },
+        1
+      ),
       () => {}
     ),
     () => {
@@ -80,11 +83,6 @@ const outcome = async (call: Promise<unknown>): Promise<unknown> => {
   }
 };
 
-/** What a frame does with a stream's frames: nothing here. */
-const ignoreFrame = async (): Promise<void> => {
-  await Promise.resolve();
-};
-
 describe(pictureTarget, () => {
   afterEach(() => {
     for (const close of closes.splice(0)) {
@@ -101,30 +99,19 @@ describe(pictureTarget, () => {
     const { page } = framed(core.write);
 
     const first = await Promise.all([
-      outcome(page.callFunction(request("invoices.list"))),
-      outcome(page.callFunction(request("invoices.count"))),
+      outcome(page.sample(request("invoices.list"))),
+      outcome(page.sample(request("invoices.count"))),
     ]);
-    const followed: unknown[] = [];
-    const { promise: snapshot, resolve } = Promise.withResolvers<null>();
-    const watched = await bridgeTransport(() => page).watch(
-      request("invoices.byStage"),
-      (pushed) => {
-        followed.push(pushed);
-        resolve(null);
-      },
-      () => {}
-    );
-    await snapshot;
-    watched.release();
-    const again = await outcome(page.callFunction(request("invoices.list")));
-    const late = await outcome(page.callFunction(request("invoices.total")));
+    const followed = await outcome(page.sample(request("invoices.byStage")));
+    const again = await outcome(page.sample(request("invoices.list")));
+    const late = await outcome(page.sample(request("invoices.total")));
 
     expect({ first, followed, again, late, asked: core.asked }).toStrictEqual({
       first: [
         { ok: true, value: [{ supplier: "Noordwind BV", amount: 1840 }] },
         { ok: true, value: 3 },
       ],
-      followed: [{ revision: 1, result: { ok: true, value: { open: 2 } } }],
+      followed: { ok: true, value: { open: 2 } },
       again: { ok: true, value: [{ supplier: "Noordwind BV", amount: 1840 }] },
       // Past the second call: nothing, and no call more.
       late: { ok: true, value: null },
@@ -138,28 +125,13 @@ describe(pictureTarget, () => {
 
     const answers = {
       // Core wrote none for it: nothing.
-      unwritten: await outcome(page.callFunction(request("invoices.gone"))),
-      mutation: await outcome(
-        page.callFunction(request("invoices.pay", "mutation"))
-      ),
-      action: await outcome(
-        page.callFunction(request("invoices.send", "action"))
-      ),
-      stream: await outcome(
-        page.streamFunction(
-          "stream",
-          request("invoices.send", "action"),
-          ignoreFrame
-        )
-      ),
-      cancel: await outcome(
-        page.cancelStream(request("invoices.send", "action"))
-      ),
+      unwritten: await outcome(page.sample(request("invoices.gone"))),
+      mutation: await outcome(page.sample(request("invoices.pay", "mutation"))),
+      action: await outcome(page.sample(request("invoices.send", "action"))),
+      link: await outcome(page.openLink("help", "https://help.example.com")),
       decide: await outcome(page.decide("run-1", "approve", { secret })),
       location: await outcome(page.location()),
-      report: await outcome(
-        page.report({ kind: "error", message: secret, stack: secret })
-      ),
+      report: await outcome(page.reported("error")),
     };
 
     expect({ answers, problems }).toStrictEqual({
@@ -167,11 +139,10 @@ describe(pictureTarget, () => {
         unwritten: { ok: true, value: null },
         mutation: "function.not_found",
         action: "function.not_found",
-        stream: "function.not_found",
-        cancel: "function.not_found",
+        link: "link.unavailable",
         decide: "function.not_found",
         location: "/",
-        report: undefined,
+        report: { appVersion: 1 },
       },
       // A problem the page reports: no picture is taken.
       problems: ["reported"],
@@ -183,7 +154,7 @@ describe(pictureTarget, () => {
     const core = coreWriting(null);
     const { page, reads } = framed(core.write);
 
-    const answered = await outcome(page.callFunction(request("invoices.list")));
+    const answered = await outcome(page.sample(request("invoices.list")));
 
     expect({ answered, failed: reads.failed() }).toStrictEqual({
       answered: { ok: true, value: null },
@@ -196,7 +167,7 @@ describe(pictureTarget, () => {
     const stopped = new AbortController();
     const { page, reads } = framed(core.write, stopped.signal);
 
-    const reading = outcome(page.callFunction(request("invoices.list")));
+    const reading = outcome(page.sample(request("invoices.list")));
     // Its read has crossed the port: the gather wait is under way.
     await vi.waitFor(() => {
       expect(reads.calls()).toBe(1);
