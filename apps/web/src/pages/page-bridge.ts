@@ -27,7 +27,6 @@ import type { TokenBucket } from "@grasp-os/shared/token-bucket";
 import { RpcSession, RpcStub } from "capnweb";
 
 import { errorMessage } from "../error-words.ts";
-import type { Renewal } from "./page-saves.ts";
 
 // What a page's frame reaches through its port, and nothing else: what is
 // Grasp's page's alone (a decision confirmed in its dialog, a link opened,
@@ -64,9 +63,14 @@ export interface FrameTarget {
    * A running App's alone: saves file `file` of the App's files resource
    * `resource`, names the bridge checked, for the person's click in the
    * frame, taken before anything is awaited (page-host.ts); refused at
-   * its address, the frame's `renewal` renews its cookie (page-saves.ts).
+   * its address, `renew` has the frame renew its cookie (page-saves.ts),
+   * or fails for a frame that handed no renewal.
    */
-  save?: (resource: string, file: string, renewal: Renewal) => Promise<void>;
+  save?: (
+    resource: string,
+    file: string,
+    renew: () => Promise<void>
+  ) => Promise<void>;
   /**
    * A key that renews the frame's cookie at its own App's address, which
    * the target knows: never one the frame names (core's `pages.renew`).
@@ -150,7 +154,7 @@ const isDroppedCallback = (value: unknown): value is RpcStub<DroppedCallback> =>
 
 type RenewCallback = () => Promise<void>;
 
-/** A stub the frame passed to renew its cookie, once a save was refused at its address. */
+/** A stub the frame passed to renew its cookie, once a save is refused at its address. */
 const isRenewCallback = (value: unknown): value is RpcStub<RenewCallback> =>
   value instanceof RpcStub;
 
@@ -244,6 +248,8 @@ class Bridge extends FrameRpcTarget implements PageBridge {
   #refreshed = false;
   /** Lets go of the heartbeat the frame holds (`keepAlive`), while it does. */
   #alive: (() => void) | undefined;
+  /** What renews the frame's cookie, once it handed it (`renewal`). */
+  #renewal: RpcStub<RenewCallback> | undefined;
 
   constructor(target: FrameTarget, cleanups: (() => void)[]) {
     super();
@@ -293,31 +299,37 @@ class Bridge extends FrameRpcTarget implements PageBridge {
    * whose page saves nothing (a preview's, a picture's). The person's
    * click is the target's to take, before anything is awaited.
    */
-  async save(resource: unknown, file: unknown, renew: unknown): Promise<void> {
+  async save(resource: unknown, file: unknown): Promise<void> {
     this.#request();
     const { save } = this.#target;
     const named = {
       resource: fileResourceSchema.safeParse(resource),
       file: fileIdSchema.safeParse(file),
     };
-    if (
-      save === undefined ||
-      !named.resource.success ||
-      !named.file.success ||
-      !isRenewCallback(renew)
-    ) {
+    if (save === undefined || !named.resource.success || !named.file.success) {
       throw pageErrors.create("page.invalid");
     }
-    // Held past this call, for a refusal at the address: until the save
-    // is done with (page-saves.ts).
+    await save(named.resource.data, named.file.data, async () => {
+      const renew = this.#renewal;
+      if (renew === undefined) {
+        throw new Error("The frame handed no renewal.");
+      }
+      await renew();
+    });
+  }
+
+  /**
+   * Once per frame: what renews its cookie, held until the frame goes,
+   * for every save core refuses at its address.
+   */
+  renewal(renew: unknown): void {
+    if (this.#renewal !== undefined || !isRenewCallback(renew)) {
+      return;
+    }
     const toFrame = renew.dup();
-    await save(named.resource.data, named.file.data, {
-      renew: async () => {
-        await toFrame();
-      },
-      release: () => {
-        toFrame[Symbol.dispose]();
-      },
+    this.#renewal = toFrame;
+    this.#cleanups.push(() => {
+      toFrame[Symbol.dispose]();
     });
   }
 

@@ -1,4 +1,6 @@
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { toast } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -26,23 +28,18 @@ import { inWords } from "../error-words.ts";
 // the hidden frame loads; an attachment loads nothing. So a hidden
 // frame's `load` is a refusal: the page knows it, the frame can't (its
 // socket may have been closed as the session ended, or never open). So
-// the page has the frame renew its cookie (`Renewal`) and follows the
-// same address once more: it names the person, not a session, and is the
-// same save of the same click. Refused again, its frame goes and the
-// person is told. One more try, never a loop; the App's code can't make
-// one, as only a load of core's refusal does. The App heard its save
-// handed on already: no browser says a download began.
+// the page has the frame renew its cookie (`renew`, the frame's renewal
+// it handed once, page-bridge.ts) and follows the same address once more:
+// it names the person, not a session, and is the same save of the same
+// click. Only a renewal that succeeded within the address's time, while
+// the frame is there, is followed by that one more try; refused again,
+// or with no renewal in time, its frame goes and the person is told. So
+// the person always hears within the address's time, and nothing is
+// followed after it. The App's code can't cause a try: only a load of
+// core's refusal does. The App heard its save handed on already: no
+// browser says a download began.
 
 const notSaved = msg`The file wasn't saved. Try again.`;
-
-/**
- * What the frame does once core refused its save at its address: renews
- * its cookie (`renew`), and lets go of the page's hold on it (`release`).
- */
-export interface Renewal {
-  readonly renew: () => Promise<void>;
-  readonly release: () => void;
-}
 
 /** What a running App's frame's saves take: the person's click, and core's address. */
 export interface SaveSource {
@@ -58,13 +55,13 @@ export interface FileSaves {
    * Saves file `file` of `resource` for the person's click in the frame:
    * resolves once the hidden frame follows core's address; refused, in
    * the person's words, without a click or with core's refusal. Refused
-   * at the address, the frame's `renewal` renews its cookie first, and
+   * at the address, `renew` has the frame renew its cookie first, and
    * the address is followed once more.
    */
   readonly save: (
     resource: string,
     file: string,
-    renewal: Renewal
+    renew: () => Promise<void>
   ) => Promise<void>;
   /** Removes the hidden frames: nothing more is saved. */
   readonly close: () => void;
@@ -100,9 +97,8 @@ const savingFrame = (
 /** The saves of one running App's frame (see the header). */
 export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
   const frames: HTMLIFrameElement[] = [];
-  /** The frame's renewals the page holds: each until its save is done with. */
-  const renewals = new Set<Renewal>();
-  let closed = false;
+  /** Aborted by `close`: ends a wait on a renewal at once. */
+  const closing = new AbortController();
   const remove = (frame: HTMLIFrameElement): void => {
     const index = frames.indexOf(frame);
     if (index !== -1) {
@@ -110,60 +106,56 @@ export const fileSaves = ({ take, address }: SaveSource): FileSaves => {
     }
     frame.remove();
   };
-  const release = (renewal: Renewal): void => {
-    if (renewals.delete(renewal)) {
-      renewal.release();
+  const tell = (): void => {
+    if (!closing.signal.aborted) {
+      toast.error(i18n._(notSaved));
     }
   };
   /** Refused again, after the renewal: the person is told. */
   const told = (frame: HTMLIFrameElement): void => {
     remove(frame);
-    if (!closed) {
-      toast.error(i18n._(notSaved));
-    }
+    tell();
   };
-  /** Refused at `at`: the frame renews its cookie, and `at` is followed once more. */
+  /**
+   * Refused at `at`, which core answered at `answered`: the frame renews
+   * its cookie within the address's time left, and `at` is followed once
+   * more; with no renewal in that time, the person is told.
+   */
   const renewing =
-    (at: string, renewal: Renewal) =>
+    (at: string, answered: number, renew: () => Promise<void>) =>
     (frame: HTMLIFrameElement): void => {
       remove(frame);
       void (async () => {
         try {
-          await renewal.renew();
+          await withinTime(
+            renew,
+            fileLimits.saveAddressMs - (Date.now() - answered),
+            closing.signal
+          );
         } catch {
-          // Not renewed: the address is refused again, and the person told.
-        } finally {
-          release(renewal);
+          tell();
+          return;
         }
-        if (!closed) {
+        if (!closing.signal.aborted) {
           frames.push(savingFrame(at, told));
         }
       })();
     };
   return {
-    save: async (resource, file, renewal) => {
-      renewals.add(renewal);
-      try {
-        if (!take()) {
-          throw inWords(fileErrors.create("file.gesture_required"));
-        }
-        const at = await address(resource, file);
-        // Closed meanwhile: `close` let go of the renewal too.
-        if (!closed) {
-          frames.push(savingFrame(at, renewing(at, renewal)));
-        }
-      } catch (error) {
-        release(renewal);
-        throw error;
+    save: async (resource, file, renew) => {
+      if (!take()) {
+        throw inWords(fileErrors.create("file.gesture_required"));
       }
+      const at = await address(resource, file);
+      if (closing.signal.aborted) {
+        return;
+      }
+      frames.push(savingFrame(at, renewing(at, Date.now(), renew)));
     },
     close: () => {
-      closed = true;
+      closing.abort();
       for (const frame of frames.splice(0)) {
         frame.remove();
-      }
-      for (const renewal of renewals) {
-        release(renewal);
       }
     },
   };

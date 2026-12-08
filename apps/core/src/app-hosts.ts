@@ -1,5 +1,9 @@
 import type { AppAddressKind } from "@grasp-os/shared/app-addresses";
-import { appFilesPath, fileSavePart } from "@grasp-os/shared/app-file-limits";
+import {
+  appFilesPath,
+  fileLimits,
+  fileSavePart,
+} from "@grasp-os/shared/app-file-limits";
 import { appErrors } from "@grasp-os/shared/apps";
 import {
   fromBase64Url,
@@ -1243,9 +1247,6 @@ const frameRequestResponse = async (
   return await frameProblemResponse(request, env, caller, requestId);
 };
 
-/** How long the address a file is saved from holds: Grasp's page follows it at once. */
-const saveMs = 30_000;
-
 /** A file of an App's files resource, as its address names it. */
 interface NamedFile {
   readonly resource: string;
@@ -1276,12 +1277,12 @@ const saveParts = (
  * Where Grasp's page saves `named`, a file of App `app` the person
  * `userId` may read now (pages-rpc.ts `saveFile`), from the build the
  * page opened: the file's own address on the App's published address
- * (`saveResponse`), with the build, until when it holds (`saveMs`), and
- * core's MAC over those, the host and the person. The person, not a
- * session: what follows it presents the frame's cookie, whose session
- * needn't be the one the page asked on (the person signed in again
- * elsewhere), so it saves for any session of theirs signed in now at
- * that address. Stored nowhere: it saves nothing without that person's
+ * (`saveResponse`), with the build, until when it holds
+ * (`fileLimits.saveAddressMs`), and core's MAC over those, the host and
+ * the person. The person, not a session: what follows it presents the
+ * frame's cookie, whose session needn't be the one the page asked on (the
+ * person signed in again elsewhere), so it saves for any session of
+ * theirs signed in now at that address. Stored nowhere: it saves nothing without that person's
  * cookie there, and nothing after its time.
  */
 export const saveAddressOf = async (
@@ -1292,7 +1293,7 @@ export const saveAddressOf = async (
   named: NamedFile
 ): Promise<string> => {
   const { origin, host } = await appAddress(env, app, "published");
-  const until = Date.now() + saveMs;
+  const until = Date.now() + fileLimits.saveAddressMs;
   const address = new URL(
     `${appFilesPath}/${encodeURIComponent(named.resource)}/files/${encodeURIComponent(named.file)}/${fileSavePart}`,
     origin

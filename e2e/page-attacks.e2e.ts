@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 
 import { appFilesPath, fileSavePart } from "@grasp-os/shared/app-file-limits";
+import { pageRenewPath } from "@grasp-os/shared/page-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
 import type {
@@ -1515,7 +1516,8 @@ const isSave = (url: URL): boolean =>
 /**
  * Opens the page of a saving App of its own (attack-apps.ts) on `page`
  * and uploads a picture there, counting every file the browser saves from
- * then on, and every time Grasp's page follows a save's address. Its own
+ * then on, and noting in turn every time Grasp's page follows a save's
+ * address ("save") and the frame posts a renewal of its cookie ("renew"). Its own
  * App, so no other test's saves count against what this one may ask.
  */
 const uploadedIn = async (
@@ -1524,15 +1526,19 @@ const uploadedIn = async (
   appPage: FrameLocator;
   saves: Download[];
   followed: () => number;
+  asked: string[];
 }> => {
   const saves: Download[] = [];
   page.on("download", (download) => {
     saves.push(download);
   });
-  let followed = 0;
+  const asked: string[] = [];
   page.on("request", (request) => {
-    if (isSave(new URL(request.url()))) {
-      followed += 1;
+    const url = new URL(request.url());
+    if (isSave(url)) {
+      asked.push("save");
+    } else if (url.pathname === pageRenewPath) {
+      asked.push("renew");
     }
   });
   const app = await releaseApp(builder, "Saving", savingAppFiles());
@@ -1546,7 +1552,14 @@ const uploadedIn = async (
     /^[\da-f-]{36}$/u,
     { timeout: 60_000 }
   );
-  return { appPage, saves, followed: () => followed };
+  // From here on: a renewal while the page opened isn't a save's.
+  asked.length = 0;
+  return {
+    appPage,
+    saves,
+    followed: () => asked.filter((one) => one === "save").length,
+    asked,
+  };
 };
 
 /** The files the browser saved, `count` of them: each one's name and bytes. */
@@ -1930,7 +1943,7 @@ test("a save core refuses at its address is followed once more after the frame r
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
-  const { appPage, saves, followed } = await uploadedIn(page);
+  const { appPage, saves, asked } = await uploadedIn(page);
   // The first follow as core didn't sign it: core refuses it there, as it
   // does once the session the frame's cookie names ended.
   let refused = 0;
@@ -1949,11 +1962,12 @@ test("a save core refuses at its address is followed once more after the frame r
 
   expect({
     saved: await savedFiles(saves, 1),
-    followed: followed(),
+    asked,
     refused,
   }).toStrictEqual({
     saved: [{ name: "photo.png", bytes: pixel }],
-    followed: 2,
+    // The frame renewed before the page followed once more.
+    asked: ["save", "renew", "save"],
     refused: 1,
   });
   await expect(page.getByText("The file wasn't saved. Try again.")).toHaveCount(

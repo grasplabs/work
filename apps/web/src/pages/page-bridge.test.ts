@@ -16,17 +16,11 @@ import {
 
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import type { Renewal } from "./page-saves.ts";
 
 // The page's bridge, from the frame's end of a real `MessagePort`: a
 // page that sends more, bigger and deeper than it may, and a page that
 // stops it. What the bridge passes on is stood in for; what core itself
 // refuses is tested there.
-
-/** A frame's renewal for a save, never called. */
-const noRenewal = async (): Promise<void> => {
-  await Promise.resolve();
-};
 
 /** What a card picture's read is answered with unless a test says otherwise. */
 const nullAnswer = { result: { ok: true, value: null } };
@@ -38,7 +32,7 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
   const reports: string[] = [];
   const links: unknown[][] = [];
   const saves: string[][] = [];
-  const saveRenewals: Renewal[] = [];
+  const saveRenewals: (() => Promise<void>)[] = [];
   const renewals: string[] = [];
   const navigations: { href: string; push: boolean }[] = [];
   const followers: ((href: string) => void)[] = [];
@@ -62,9 +56,9 @@ const coreStandIn = (answer: unknown = nullAnswer) => {
       links.push([resource, url]);
       await Promise.resolve();
     },
-    save: async (resource, file, renewal) => {
+    save: async (resource, file, renew) => {
       saves.push([resource, file]);
-      saveRenewals.push(renewal);
+      saveRenewals.push(renew);
       await Promise.resolve();
     },
     renew: async () => {
@@ -792,14 +786,9 @@ describe("the page's bridge to a page", () => {
         ["attachments", { file }],
       ].map(
         async ([resource, named]) =>
-          await outcome(
-            frame.page.save(unchecked(resource), unchecked(named), noRenewal)
-          )
+          await outcome(frame.page.save(unchecked(resource), unchecked(named)))
       )
     );
-    for (const renewal of frame.saveRenewals) {
-      renewal.release();
-    }
     frame.close();
 
     expect({ asked, saves: frame.saves }).toStrictEqual({
@@ -817,26 +806,52 @@ describe("the page's bridge to a page", () => {
     });
   });
 
-  it("hands a save the frame's renewal, which renews in the frame once called until let go, and refuses a save without one", async () => {
+  it("takes the frame's renewal once, renews through it for each refused save, holds nothing per save, and lets go of it with the frame", async () => {
     const frame = framed();
     const file = "00000000-0000-4000-8000-000000000001";
-    let renewedInFrame = 0;
-    const without = await outcome(
-      frame.page.save("attachments", file, unchecked(null))
+    const inFrame = { renewed: 0, released: 0, other: 0 };
+    const renewal = Object.assign(
+      async () => {
+        inFrame.renewed += 1;
+        await Promise.resolve();
+      },
+      {
+        [Symbol.dispose]: () => {
+          inFrame.released += 1;
+        },
+      }
     );
-    await frame.page.save("attachments", file, async () => {
-      renewedInFrame += 1;
+    // Before the frame hands one, a refused save has nothing to renew.
+    await frame.page.save("attachments", file);
+    const unhanded = await outcome(
+      frame.saveRenewals[0]?.() ?? Promise.resolve()
+    );
+    await frame.page.renewal(renewal);
+    // A second one is never taken.
+    await frame.page.renewal(async () => {
+      inFrame.other += 1;
       await Promise.resolve();
     });
-    const [renewal] = frame.saveRenewals;
-    await renewal?.renew();
-    renewal?.release();
+    await Promise.all(
+      [1, 2, 3].map(async () => {
+        await frame.page.save("attachments", file);
+      })
+    );
+    for (const renew of frame.saveRenewals.slice(1)) {
+      // oxlint-disable-next-line no-await-in-loop -- one renewal after another
+      await renew();
+    }
+    // Many saves later, the frame's one renewal is all the page holds.
+    const held = { ...inFrame };
     frame.close();
+    await vi.waitFor(() => {
+      expect(inFrame.released).toBe(1);
+    });
 
-    expect({ without, saves: frame.saves, renewedInFrame }).toStrictEqual({
-      without: "page.invalid",
-      saves: [["attachments", file]],
-      renewedInFrame: 1,
+    expect({ unhanded, held, saves: frame.saves.length }).toStrictEqual({
+      unhanded: "refused",
+      held: { renewed: 3, released: 0, other: 0 },
+      saves: 4,
     });
   });
 
@@ -851,11 +866,7 @@ describe("the page's bridge to a page", () => {
       portTransport(port2)
     ).getRemoteMain();
     const refused = await outcome(
-      preview.save(
-        "attachments",
-        "00000000-0000-4000-8000-000000000001",
-        noRenewal
-      )
+      preview.save("attachments", "00000000-0000-4000-8000-000000000001")
     );
     const key = await frame.page.renew();
     close();

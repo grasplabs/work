@@ -89,7 +89,8 @@ const mark = "artifact.1.mac";
  * `frameLink` meets them, core closing each socket as `codes` says, one
  * code for each socket opened in turn: what was opened, offering what,
  * each key the page handed (`key`, at once unless given), each renewal
- * posted with it, and each save the page was asked for.
+ * posted with it, and each save the page was asked for, which core refuses
+ * at its address: the page has the frame renew through what it registered.
  */
 const closingSockets = (
   codes: readonly number[],
@@ -107,9 +108,10 @@ const closingSockets = (
     return await Promise.resolve(Response.json({}));
   });
   let keys = 0;
+  let registered: (() => Promise<void>) | undefined;
   const bridge: Pick<
     PageBridge,
-    "words" | "keepAlive" | "letGo" | "renew" | "save"
+    "words" | "keepAlive" | "letGo" | "renew" | "save" | "renewal"
   > = {
     words: async (_code, message) => await Promise.resolve(message),
     keepAlive: () => {
@@ -123,13 +125,15 @@ const closingSockets = (
       asked.push("key");
       return await (key?.() ?? Promise.resolve(`key-${keys}`));
     },
-    // Core refused the save at its address: the page has the frame renew.
-    save: async (_resource, _file, renew) => {
+    save: async () => {
       asked.push("save");
-      await renew();
+      await registered?.();
+    },
+    renewal: (renew) => {
+      registered = renew;
     },
   };
-  // SAFETY: the link asks the page for these five methods alone.
+  // SAFETY: the link asks the page for these six methods alone.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   const page = (): RpcStub<PageBridge> => bridge as RpcStub<PageBridge>;
   const link = frameLink(mark, page);
@@ -390,6 +394,54 @@ describe("a frame's own link to its App", () => {
       "key",
       `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
     ]);
+  });
+
+  it("connects at once after a save's renewal, though a socket saw the session end before it", async () => {
+    const { transport, asked } = closingSockets([
+      frameSocketClosed.sessionEnded,
+    ]);
+    await failure(transport.call("{}"));
+
+    await transport.files?.download("files", "file-1");
+    await failure(transport.call("{}"));
+
+    expect(asked).toStrictEqual([
+      "socket",
+      "save",
+      "key",
+      `${pageRenewPath} ${JSON.stringify({ key: "key-1" })}`,
+      "socket",
+    ]);
+  });
+
+  it("fails a call with the refusal for good that came while its connection's renewal failed, connecting no more", async () => {
+    const key = Promise.withResolvers<string>();
+    const { link, transport, asked } = closingSockets(
+      [held, frameSocketClosed.sessionEnded],
+      async () => await key.promise
+    );
+    await link.live();
+    link.again();
+    await failure(transport.call("{}"));
+    const renewing = failure(transport.call("{}"));
+    await vi.waitFor(() => {
+      expect(asked).toContain("key");
+    });
+
+    core.open[0]?.closeWith(frameSocketClosed.refused);
+    key.reject(new Error("The page is gone."));
+    const call = await renewing;
+    const next = await failure(transport.call("{}"));
+
+    expect({
+      call,
+      next,
+      sockets: asked.filter((one) => one === "socket"),
+    }).toStrictEqual({
+      call: "request.forbidden",
+      next: "request.forbidden",
+      sockets: ["socket", "socket"],
+    });
   });
 
   it("fails a call with the refusal for good that came while its connection renewed, connecting no more", async () => {

@@ -77,7 +77,7 @@ export interface FrameLink {
   /**
    * Renews the cookie, once however many ask together: what Grasp's page
    * asks once core refused a save at its address, which the page's hidden
-   * frame follows with the cookie (`PageBridge.save`).
+   * frame follows with the cookie (`PageBridge.renewal`).
    */
   readonly renew: () => Promise<void>;
   /** Reports a problem of the page at `path`, a draft's preview's at `at`. */
@@ -106,6 +106,11 @@ export const frameLink = (
   page: () => RpcStub<PageBridge>
 ): FrameLink => {
   /**
+   * Whether the session the cookie named ended, which a socket's close
+   * says: renewed before the next connection. Any renewal ends it.
+   */
+  let ended = false;
+  /**
    * A new cookie for the person signed in on the page now: a key the
    * page asks core for, posted to the address's renewal (core's
    * app-hosts.ts `renewResponse`); none once `signal` gave up on it, so
@@ -123,6 +128,7 @@ export const frameLink = (
     if (!answer.ok) {
       throw lostError();
     }
+    ended = false;
   };
   /** A renewal under way, which every request that needs one waits on. */
   let renewing: Promise<void> | undefined;
@@ -176,8 +182,6 @@ export const frameLink = (
     return await once();
   };
   let current: Promise<Live> | undefined;
-  /** Whether the session the cookie named ended: renewed before the next connection. */
-  let ended = false;
   /** Core's refusal for good, once it closed a socket with one. */
   let refused: Error | undefined;
   /** Each connection's refusal, once core closed its socket for one. */
@@ -199,11 +203,10 @@ export const frameLink = (
     try {
       if (ended) {
         await renew();
-        ended = false;
       }
     } catch {
       forget();
-      throw lostError();
+      throw refused ?? lostError();
     }
     if (refused !== undefined) {
       forget();
@@ -570,6 +573,11 @@ export const frameTransport = (
     }
     return response;
   };
+  // Once: what renews the frame's cookie, which the page asks once core
+  // refused a save at its address, followed with that cookie.
+  void quietly(async () => {
+    await page().renewal(link.renew);
+  });
   return {
     call: async (request) => {
       if (sample !== undefined) {
@@ -678,10 +686,7 @@ export const frameTransport = (
     files: filesInWords(
       page,
       channelFiles(fileChannel(link.fetch), async (resource, file) => {
-        // The page's hidden frame presents the frame's cookie: once core
-        // refused the save there, the page has it renewed and follows the
-        // address once more.
-        await page().save(resource, file, link.renew);
+        await page().save(resource, file);
       })
     ),
     links: {

@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { toast } from "@grasp-os/ui/components/toast";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { fileSaves } from "./page-saves.ts";
-import type { Renewal } from "./page-saves.ts";
 
 // A running App's saves, as the page makes them (page-saves.ts): only
 // for the person's click, from the address core answered, each through a
@@ -22,24 +22,28 @@ const hiddenFrames = (): { sandbox: string | null; src: string }[] =>
   }));
 
 /**
- * The frame's renewal of its cookie, as the page holds it for a save:
- * how often the frame renewed (`resolve` ends each), and was let go of.
+ * The frame's renewal of its cookie, as the page asks it: how often it was
+ * asked, each ended by the test (`renewing`).
  */
 const renewalOf = () => {
-  const done = { renewed: 0, released: 0 };
+  const done = { renewed: 0 };
   const renewing: PromiseWithResolvers<null>[] = [];
-  const renewal: Renewal = {
-    renew: async () => {
-      done.renewed += 1;
-      const one = Promise.withResolvers<null>();
-      renewing.push(one);
-      await one.promise;
-    },
-    release: () => {
-      done.released += 1;
-    },
+  const renew = async (): Promise<void> => {
+    done.renewed += 1;
+    const one = Promise.withResolvers<null>();
+    renewing.push(one);
+    await one.promise;
   };
-  return { renewal, done, renewing };
+  return { renew, done, renewing };
+};
+
+/** Core's address for every save. */
+const savedAt = async (): Promise<string> =>
+  await Promise.resolve("https://app.example/save");
+
+/** Core's refusal at its address, as the hidden frame `at` loads it. */
+const refuse = (at = 0): void => {
+  document.querySelectorAll("iframe")[at]?.dispatchEvent(new Event("load"));
 };
 
 /** What `promise` settled as: undefined, or its refusal's code. */
@@ -69,15 +73,15 @@ describe("a running App's saves, as the page makes them", () => {
       },
     });
 
-    const { renewal, done } = renewalOf();
-    const refused = await outcome(saves.save("attachments", file, renewal));
+    const refused = await outcome(
+      saves.save("attachments", file, renewalOf().renew)
+    );
     saves.close();
 
-    expect({ refused, asked, frames: hiddenFrames(), done }).toStrictEqual({
+    expect({ refused, asked, frames: hiddenFrames() }).toStrictEqual({
       refused: "file.gesture_required",
       asked: [],
       frames: [],
-      done: { renewed: 0, released: 1 },
     });
   });
 
@@ -89,20 +93,13 @@ describe("a running App's saves, as the page makes them", () => {
         await Promise.resolve(`https://app.example/${resource}/${named}`),
     });
 
-    const first = renewalOf();
-    const second = renewalOf();
-    await saves.save("attachments", file, first.renewal);
-    await saves.save("photos", file, second.renewal);
+    const { renew } = renewalOf();
+    await saves.save("attachments", file, renew);
+    await saves.save("photos", file, renew);
     const saving = hiddenFrames();
-    const held = [first.done.released, second.done.released];
     saves.close();
 
-    expect({
-      saving,
-      after: hiddenFrames(),
-      held,
-      released: [first.done.released, second.done.released],
-    }).toStrictEqual({
+    expect({ saving, after: hiddenFrames() }).toStrictEqual({
       // Two saves in a row: the second cancels no download of the first.
       saving: [
         {
@@ -115,9 +112,6 @@ describe("a running App's saves, as the page makes them", () => {
         },
       ],
       after: [],
-      // Each renewal held until the App's frame is gone.
-      held: [0, 0],
-      released: [1, 1],
     });
   });
 
@@ -136,9 +130,9 @@ describe("a running App's saves, as the page makes them", () => {
     });
 
     const refused = await outcome(
-      refusing.save("attachments", file, renewalOf().renewal)
+      refusing.save("attachments", file, renewalOf().renew)
     );
-    const waiting = late.save("attachments", file, renewalOf().renewal);
+    const waiting = late.save("attachments", file, renewalOf().renew);
     late.close();
     answer.resolve("https://app.example/save");
     await waiting;
@@ -152,15 +146,12 @@ describe("a running App's saves, as the page makes them", () => {
 
   it("has the frame renew its cookie once core refused a save at its address, and follows the same address once more, telling the person nothing", async () => {
     const told = vi.spyOn(toast, "error").mockReturnValue("told");
-    const saves = fileSaves({
-      take: () => true,
-      address: async () => await Promise.resolve("https://app.example/save"),
-    });
-    const { renewal, done, renewing } = renewalOf();
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew, done, renewing } = renewalOf();
     try {
-      await saves.save("attachments", file, renewal);
+      await saves.save("attachments", file, renew);
       // Core's refusal is a document: the hidden frame loads it.
-      document.querySelector("iframe")?.dispatchEvent(new Event("load"));
+      refuse();
       const whileRenewing = hiddenFrames();
       renewing[0]?.resolve(null);
       await vi.waitFor(() => {
@@ -177,7 +168,7 @@ describe("a running App's saves, as the page makes them", () => {
         followed: [
           { sandbox: "allow-downloads", src: "https://app.example/save" },
         ],
-        done: { renewed: 1, released: 1 },
+        done: { renewed: 1 },
         told: 0,
       });
     } finally {
@@ -188,20 +179,17 @@ describe("a running App's saves, as the page makes them", () => {
 
   it("tells the person once the address is refused again after the renewal, and follows it no more", async () => {
     const told = vi.spyOn(toast, "error").mockReturnValue("told");
-    const saves = fileSaves({
-      take: () => true,
-      address: async () => await Promise.resolve("https://app.example/save"),
-    });
-    const { renewal, done, renewing } = renewalOf();
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew, done, renewing } = renewalOf();
     try {
-      await saves.save("attachments", file, renewal);
-      document.querySelector("iframe")?.dispatchEvent(new Event("load"));
+      await saves.save("attachments", file, renew);
+      refuse();
       renewing[0]?.resolve(null);
       await vi.waitFor(() => {
         expect(hiddenFrames()).toHaveLength(1);
       });
       // An address past its time, a file gone: refused again.
-      document.querySelector("iframe")?.dispatchEvent(new Event("load"));
+      refuse();
 
       expect({
         told: told.mock.calls.map(([words]): unknown => words),
@@ -210,11 +198,79 @@ describe("a running App's saves, as the page makes them", () => {
       }).toStrictEqual({
         told: ["The file wasn't saved. Try again."],
         frames: [],
-        done: { renewed: 1, released: 1 },
+        done: { renewed: 1 },
       });
     } finally {
       saves.close();
       told.mockRestore();
+    }
+  });
+
+  it("tells the person at once, and follows nothing, when the frame couldn't renew", async () => {
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew, renewing } = renewalOf();
+    try {
+      await saves.save("attachments", file, renew);
+      refuse();
+      renewing[0]?.reject(new Error("The frame handed no renewal."));
+      await vi.waitFor(() => {
+        expect(told).toHaveBeenCalledOnce();
+      });
+
+      expect(hiddenFrames()).toStrictEqual([]);
+    } finally {
+      saves.close();
+      told.mockRestore();
+    }
+  });
+
+  it("tells the person once the address's time is up while the frame renews, and follows nothing, however late the renewal ends", async () => {
+    vi.useFakeTimers();
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew, renewing } = renewalOf();
+    try {
+      await saves.save("attachments", file, renew);
+      refuse();
+      await vi.advanceTimersByTimeAsync(fileLimits.saveAddressMs - 1);
+      const before = told.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(1);
+      const atTheEnd = told.mock.calls.length;
+      renewing[0]?.resolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect({ before, atTheEnd, frames: hiddenFrames() }).toStrictEqual({
+        before: 0,
+        atTheEnd: 1,
+        frames: [],
+      });
+    } finally {
+      saves.close();
+      told.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("follows nothing more and tells nobody once the App's frame is gone while it renews", async () => {
+    vi.useFakeTimers();
+    const told = vi.spyOn(toast, "error").mockReturnValue("told");
+    const saves = fileSaves({ take: () => true, address: savedAt });
+    const { renew, renewing } = renewalOf();
+    try {
+      await saves.save("attachments", file, renew);
+      refuse();
+      saves.close();
+      renewing[0]?.resolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect({
+        frames: hiddenFrames(),
+        told: told.mock.calls.length,
+      }).toStrictEqual({ frames: [], told: 0 });
+    } finally {
+      told.mockRestore();
+      vi.useRealTimers();
     }
   });
 });
