@@ -20,6 +20,7 @@ import {
   markTaken,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainSourcesHeld,
   ActionShape,
   Catalog,
   CatalogLogo,
@@ -438,8 +439,8 @@ export default class Connect
   // connections the Brain reads and the syncs it takes, then takes the pages read, applies them to
   // the Brain, and settles them; never a workflow's.
 
-  async syncBrainSources(sources: unknown): Promise<void> {
-    await syncBrainSources(this.env, sources);
+  async syncBrainSources(sources: unknown): Promise<BrainSourcesHeld> {
+    return await syncBrainSources(this.env, sources);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {

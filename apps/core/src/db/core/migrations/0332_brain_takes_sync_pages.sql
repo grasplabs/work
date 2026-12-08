@@ -11,6 +11,8 @@ CREATE TABLE `brain_sync_sequences` (
 	`feed` text NOT NULL,
 	`place` text NOT NULL,
 	`sequence` integer NOT NULL,
+	`source` text NOT NULL,
+	`listed` integer NOT NULL,
 	PRIMARY KEY(`connection_id`, `feed`, `place`)
 );
 --> statement-breakpoint
