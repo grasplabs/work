@@ -114,6 +114,8 @@ export interface HostedHarness {
   parked: () => string[];
   /** The records of the turns it settled (`ChatHost.keepTurnRecord`), in order. */
   records: () => ChatTurn[];
+  /** The words of each question a stop not its person's handed back (`ChatHost.dropped`), in order. */
+  dropped: () => string[];
   /** The object's SQL, to read what it keeps. */
   sql: SqlStorage;
   /** The object's keys, as pi's storage keeps its own among them. */
@@ -166,6 +168,7 @@ export const withHostedHarness = async <T>(
     const shown: (HeldStepCalls | null)[] = [];
     const parked: string[] = [];
     const records: ChatTurn[] = [];
+    const dropped: string[] = [];
     let queued: string[] = [];
     let running: boolean | undefined;
     let opened: ChatHarness | undefined;
@@ -226,6 +229,9 @@ export const withHostedHarness = async <T>(
       },
       heard: (held) => {
         conversation.heard(held);
+      },
+      dropped: (questions) => {
+        dropped.push(...questions.map(({ text }) => text));
       },
       heldChanged: () => {
         // As a page following the chat reads it again.
@@ -319,6 +325,7 @@ export const withHostedHarness = async <T>(
         running: () => running,
         parked: () => parked,
         records: () => records,
+        dropped: () => dropped,
         sql: state.storage.sql,
         kv: state.storage.kv,
         settled,

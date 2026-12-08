@@ -5,6 +5,7 @@ import type {
   ChatHeldStep,
   ChatQuestion,
   ChatSummary,
+  ChatHandedBack,
   ChatListUpdate,
   ChatMessage,
   ChatStop,
@@ -240,6 +241,52 @@ const opened = async (
 /** The box to ask in, if the page has one. */
 const box = (): HTMLElement | null =>
   document.querySelector<HTMLElement>('[role="textbox"]');
+
+/** A chat whose answer an unplanned failure cut off, with no reason, handing back `handedBack`. */
+const cutWith = (handedBack: ChatHandedBack): ChatUpdate => ({
+  messages: [
+    {
+      id: 1,
+      role: "user",
+      text: "France?",
+      at: "2026-11-01T08:00:00.000Z",
+    },
+    {
+      id: 2,
+      role: "assistant",
+      text: "Par",
+      code: [],
+      tools: [],
+      end: "cut_off",
+      at: "2026-11-01T08:01:00.000Z",
+    },
+  ],
+  partial: null,
+  running: false,
+  stopped: null,
+  handedBack,
+  cutOff: true,
+  worked: [],
+  waits: { at: 1, waiting: [], more: {}, refused: [] },
+});
+
+/** Empties the box, as its person deleting all of it does. */
+const emptied = async (): Promise<void> => {
+  await act(async () => {
+    const into = box();
+    if (into === null) {
+      throw new Error("No box to empty");
+    }
+    into.replaceChildren();
+    into.dispatchEvent(
+      new InputEvent("input", {
+        bubbles: true,
+        inputType: "deleteContentBackward",
+      })
+    );
+    await Promise.resolve();
+  });
+};
 
 const typed = async (text: string): Promise<void> => {
   await act(async () => {
@@ -1038,24 +1085,45 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("puts back in the box, once, before what is typed, the question a stop not the person's dropped", async () => {
-    await opened(
-      "chat-a",
-      undefined,
-      endedAs({ end: "failed", text: "" }, true, {
-        code: "agent.held_unheard",
-        message: "Core's English.",
-        dropped: ["Can Cleo have a copy?"],
-      })
-    );
+  it("puts back in the box, once, before what is typed, the questions a stop not the person's dropped, also when the answer only reads cut off", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+      await Promise.resolve();
+      update = onUpdate;
+      onUpdate(cutWith({ id: "back-1", dropped: ["Can Cleo have a copy?"] }));
+      return await Promise.withResolvers<never>().promise;
+    });
     await settled();
     const handedBack = box()?.textContent;
     await typed(" Thanks.");
     await settled();
+    const typedAfter = box()?.textContent;
+    // The person empties the box; the chat is sent again, the same
+    // hand-back with it: nothing comes back.
+    await emptied();
+    await act(async () => {
+      update?.(cutWith({ id: "back-1", dropped: ["Can Cleo have a copy?"] }));
+      await Promise.resolve();
+    });
+    await settled();
+    const sentAgain = box()?.textContent;
+    // A later stop's hand-back comes in all the same.
+    await act(async () => {
+      update?.(cutWith({ id: "back-2", dropped: ["And Ben?"] }));
+      await Promise.resolve();
+    });
+    await settled();
 
-    expect({ handedBack, box: box()?.textContent }).toStrictEqual({
+    expect({
+      handedBack,
+      typedAfter,
+      sentAgain,
+      later: box()?.textContent,
+    }).toStrictEqual({
       handedBack: "Can Cleo have a copy?",
-      box: "Can Cleo have a copy? Thanks.",
+      typedAfter: "Can Cleo have a copy? Thanks.",
+      sentAgain: "",
+      later: "And Ben?",
     });
   });
 

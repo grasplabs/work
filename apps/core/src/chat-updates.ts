@@ -3,6 +3,7 @@ import type {
   ChatPartial,
   ChatPartialUpdate,
   ChatProvenance,
+  ChatHandedBack,
   ChatQueued,
   ChatStop,
   ChatToolEvent,
@@ -23,6 +24,8 @@ export interface ChatState {
   /** The questions sent meanwhile that its turn hasn't taken yet. */
   queued: ChatQueued[];
   stopped: ChatStop | null;
+  /** What a stop not its person's dropped of what was queued, handed back; `null` once another question starts. */
+  handedBack: ChatHandedBack | null;
   /** Whether its last turn ended cut off, for Continue to pick up. */
   cutOff: boolean;
   /** How often what waits changed, over the chat's life: what `waits` is read again on, never sent. */
@@ -157,6 +160,7 @@ export class ChatUpdates {
       running,
       queued,
       stopped,
+      handedBack,
       cutOff,
       worked,
       provenance,
@@ -182,6 +186,7 @@ export class ChatUpdates {
       running,
       ...(queued.length === 0 ? {} : { queued }),
       stopped,
+      ...(handedBack === null ? {} : { handedBack }),
       cutOff,
       ...(workedNow === this.#workedSent ? {} : { worked }),
       checking,

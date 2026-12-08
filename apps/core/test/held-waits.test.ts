@@ -32,6 +32,7 @@ import {
   decidedTurnEnded,
   heldStepIn,
   model,
+  pausedReply,
   readResult,
   refusingCallsOf,
   restartObject,
@@ -675,6 +676,63 @@ describe(
           { role: "assistant", text: "Cleo wasn't copied." },
         ],
       });
+    });
+
+    it("answers what was sent once the decision came after what was queued while it waited, never before it", async () => {
+      const first = "Copy Cleo in too?";
+      const second = "And Dan?";
+      // The decision's answer is held while it is written, so the second
+      // message comes as the run goes on, the first still queued.
+      const decided = pausedReply(says("Sent to Ben."), 2);
+      const { person, chat } = await setUp(
+        [],
+        sendStep,
+        decided.reply,
+        says("Cleo wasn't copied."),
+        says("Dan wasn't either.")
+      );
+      try {
+        const shown = await followed(person, chat.chat.id);
+        await chat.ask("Send Ben the mail.");
+        await person.api.chats.send(chat.chat.id, { text: first, model });
+        await vi.waitFor(() => {
+          expect(shown.queued).toStrictEqual([first]);
+        });
+        const held = await waitingOne(person, chat.chat.id);
+        await person.api.chats.decide(chat.chat.id, [
+          { id: held.id, decision: "approve", inputHash: held.inputHash },
+        ]);
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(2);
+          },
+          { timeout: 20_000 }
+        );
+        await person.api.chats.send(chat.chat.id, { text: second, model });
+        await vi.waitFor(() => {
+          expect(shown.queued).toStrictEqual([first, second]);
+        });
+        decided.release();
+        await vi.waitFor(
+          async () => {
+            expect(
+              saidFrom(await transcript(chat.stub, chat.chat.id), first)
+            ).toHaveLength(4);
+          },
+          { timeout: 20_000, interval: 50 }
+        );
+
+        expect(
+          saidFrom(await transcript(chat.stub, chat.chat.id), first)
+        ).toStrictEqual([
+          { role: "user", text: first },
+          { role: "assistant", text: "Cleo wasn't copied." },
+          { role: "user", text: second },
+          { role: "assistant", text: "Dan wasn't either." },
+        ]);
+      } finally {
+        decided.release();
+      }
     });
 
     it("is waited on through an eviction of its object, which wakes for the decision and goes on", async () => {
@@ -1627,7 +1685,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           .toArray()
           .map(({ outcome }) => outcome),
         stopped: end.stopped,
-        dropped: end.dropped,
+        dropped: hosted.dropped(),
         code: hosted.records().at(-1)?.code,
         waits: waitsOn(hosted),
         requests: chat.provider.requests.length,

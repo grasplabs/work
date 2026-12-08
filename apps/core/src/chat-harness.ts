@@ -227,6 +227,14 @@ export interface ChatHost {
    * connect decided it, until its person's next question.
    */
   heard: (held: PendingWriteRow) => void;
+  /**
+   * A stop that answers nobody with them (the turn's guard, a restart that
+   * carried a stop on) dropped `questions`, queued into its turn, oldest
+   * first: they go back to whoever sent them, as a person's own Stop hands
+   * back what it dropped (`ChatHarness.abort`). Told once, whatever the
+   * reason and whoever waits on the turn.
+   */
+  dropped: (questions: DroppedQuestion[]) => void;
   /** What the chat keeps of its own beside pi (`ChatOwn`). */
   own: ChatOwn;
 }
@@ -390,11 +398,15 @@ export interface TurnEnd {
   /** Why it failed, in the gateway's words. */
   error?: string;
   stopped?: TurnStop;
-  /**
-   * The words of the questions queued into it that its stop dropped,
-   * oldest first: handed back to its person, as their own Stop does.
-   */
-  dropped?: string[];
+}
+
+/**
+ * A question queued into a turn that a stop dropped, unanswered: its
+ * words, and the key its asker sent it with, if any.
+ */
+export interface DroppedQuestion {
+  text: string;
+  key?: string;
 }
 
 /**
@@ -1024,6 +1036,19 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
   });
 };
 
+/** The key a question was sent with, by its entry's data (`questionInput`): none for none. */
+const keyIn = (data: InboxQuestion["data"]): string | undefined => {
+  const key: unknown =
+    typeof data === "object" && data !== null && !Array.isArray(data)
+      ? data.key
+      : undefined;
+  return typeof key === "string" ? key : undefined;
+};
+
+/** The words of `dropped`, in order. */
+const wordsOf = (dropped: readonly DroppedQuestion[]): string[] =>
+  dropped.map(({ text }) => text);
+
 /** A queued question as the chat shows it: its person's own words. */
 const queuedOf = ({ id, content }: InboxQuestion): ChatQueued => ({
   id: String(id),
@@ -1585,12 +1610,6 @@ export class ChatHarness {
   /** Why the turn under way was stopped, if it was. */
   #stopped: TurnStop | undefined;
   /**
-   * The words of the questions queued into the turn that its stop (not
-   * its person's) dropped, oldest first, once it dropped them: what its
-   * end hands back (`TurnEnd.dropped`), as their Stop hands them back.
-   */
-  #stopDropped: Promise<string[]> | undefined;
-  /**
    * The runs the turn's guard last found withheld (`#guard`): what a turn
    * it stopped for them withholds once it ended. A check that failed
    * leaves it as it was, so nothing is withheld for good for an outage.
@@ -1973,7 +1992,6 @@ export class ChatHarness {
     // A turn claimed afresh: no stop of one before it marks it.
     if (this.#active === undefined) {
       this.#stopped = undefined;
-      this.#stopDropped = undefined;
     }
     this.#active = request.turnId;
     const opened = Promise.withResolvers<boolean>();
@@ -2539,7 +2557,6 @@ export class ChatHarness {
       throw agentErrors.create("agent.busy");
     }
     this.#stopped = undefined;
-    this.#stopDropped = undefined;
     const continues = request.continues !== undefined;
     // Where a continue's own entries begin: after the chat's newest now.
     const newest = continues ? await this.#newest() : undefined;
@@ -2900,7 +2917,9 @@ export class ChatHarness {
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (stopped?.turnId === request.turnId) {
       this.#close(request.turnId);
-      await this.#halt();
+      // Its person's Stop was cut off with the restart, before it could
+      // hand back what it dropped: handed back now.
+      this.#handBack(await this.#halt());
       await this.#keepStop(request.turnId, await this.#newest());
       await this.#settle(
         request.turnId,
@@ -3112,7 +3131,7 @@ export class ChatHarness {
     }
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (stopped?.turnId === turnId || this.#stopped !== undefined) {
-      await this.#withdraw();
+      this.#handBack(await this.#withdraw());
       return;
     }
     try {
@@ -3127,38 +3146,45 @@ export class ChatHarness {
 
   /**
    * Stops the chat's run, and drops the questions queued into it: pi keeps
-   * them through a stop (`onAbort: "keep"`), for Send now alone. The words
-   * of those it dropped, oldest first.
+   * them through a stop (`onAbort: "keep"`), for Send now alone. Those it
+   * dropped, oldest first.
    */
-  async #halt(): Promise<string[]> {
+  async #halt(): Promise<DroppedQuestion[]> {
     await this.#conversation.abort(context);
     return await this.#withdraw();
   }
 
   /**
    * Stops the chat's run for its stop (`#stopped`), not its person's: the
-   * questions queued into it it dropped are its end's to hand back
-   * (`#endOf`).
+   * questions queued into it that it dropped go back (`ChatHost.dropped`).
    */
   async #haltStopped(): Promise<void> {
-    const halting = this.#halt();
-    this.#stopDropped = halting;
-    await halting;
+    this.#handBack(await this.#halt());
+  }
+
+  /** Hands back `dropped`, questions a stop not answered with them dropped (`ChatHost.dropped`). */
+  #handBack(dropped: DroppedQuestion[]): void {
+    if (dropped.length > 0) {
+      this.#host.dropped(dropped);
+    }
   }
 
   /**
    * Withdraws every question pi holds queued: settled unanswered, never
-   * asked. The words of those it withdrew, oldest first: not one pi placed
-   * meanwhile.
+   * asked. Those it withdrew, oldest first: not one pi placed meanwhile.
    */
-  async #withdraw(): Promise<string[]> {
-    const dropped: string[] = [];
+  async #withdraw(): Promise<DroppedQuestion[]> {
+    const dropped: DroppedQuestion[] = [];
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       const queued = await this.#harness.submission(question.id, context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       if ((await queued?.abort(context)) === "aborted") {
-        dropped.push(queuedOf(question).text);
+        const key = keyIn(question.data);
+        dropped.push({
+          text: queuedOf(question).text,
+          ...(key === undefined ? {} : { key }),
+        });
       }
     }
     return dropped;
@@ -3617,7 +3643,7 @@ export class ChatHarness {
    */
   async abort(turnId?: string): Promise<string[]> {
     if (turnId === undefined) {
-      return await this.#halt();
+      return wordsOf(await this.#halt());
     }
     await this.#conversation.commit(async (tx) => {
       // Only the chat's turn, under way or the last its record holds: a
@@ -3640,7 +3666,7 @@ export class ChatHarness {
     }
     this.#close(turnId);
     await Promise.allSettled(this.#joining);
-    return await this.#halt();
+    return wordsOf(await this.#halt());
   }
 
   async close(): Promise<void> {
@@ -3693,12 +3719,14 @@ export class ChatHarness {
     // As a person's stop: the questions on their way are in pi first, so
     // the stop drops them with what it holds queued; then only if it is
     // still the chat's turn.
-    const halting = (async () => {
-      await Promise.allSettled(this.#joining);
-      return this.#active === turnId ? await this.#halt() : [];
-    })();
-    this.#stopDropped = halting;
-    this.#host.waitUntil(halting);
+    this.#host.waitUntil(
+      (async () => {
+        await Promise.allSettled(this.#joining);
+        if (this.#active === turnId) {
+          await this.#haltStopped();
+        }
+      })()
+    );
   }
 
   /** The turn that held write `id`, while the chat still waits on it. */
@@ -4070,13 +4098,7 @@ export class ChatHarness {
   async #endOf(settled: SettledSubmissionRecord): Promise<TurnEnd> {
     const stopped = this.#stopped;
     if (stopped !== undefined) {
-      const dropped = (await this.#stopDropped) ?? [];
-      return {
-        outcome: "failed",
-        answer: "",
-        stopped,
-        ...(dropped.length === 0 ? {} : { dropped }),
-      };
+      return { outcome: "failed", answer: "", stopped };
     }
     if (settled.type === "write") {
       return { outcome: "failed", answer: "" };

@@ -58,6 +58,7 @@ import { piTablePrefix } from "./chat-entries.ts";
 import type {
   ChatHarness,
   ChatHost,
+  DroppedQuestion,
   HeldCheck,
   openViewer,
   QueuedQuestion,
@@ -352,6 +353,11 @@ export interface ConversationSurface {
    */
   heldEnded?: (id: string) => void;
   /**
+   * A stop not its person's dropped `questions`, queued into its turn,
+   * unanswered (`ChatHost.dropped`): they go back to whoever sent them.
+   */
+  dropped?: (questions: DroppedQuestion[]) => void;
+  /**
    * What the conversation is, as the record that holds it says now
    * (`factsOrNone`): its person, where it came through and its thread;
    * `undefined` once it holds it no more. May throw: the caller is
@@ -550,6 +556,7 @@ export class AgentConversation {
       queued: [],
       waiting: null,
       stopped: null,
+      handedBack: null,
       cutOff: ctx.storage.kv.get(cutOffKey) === true,
       held: ctx.storage.kv.get<number>(heldKey) ?? 0,
       checking: false,
@@ -614,6 +621,9 @@ export class AgentConversation {
       },
       heldChanged: () => {
         this.#bump("held");
+      },
+      dropped: (questions) => {
+        this.#surface.dropped?.(questions);
       },
       said: (said) => {
         this.#surface.said?.(said);
@@ -2633,8 +2643,9 @@ export class AgentConversation {
       throw agentErrors.create("agent.chat_not_found");
     }
     // The next question starts: why the last one stopped is shown no more,
-    // nor the step whose decision the last one read.
+    // nor what it handed back, nor the step whose decision the last one read.
     this.shown.stopped = null;
+    this.shown.handedBack = null;
     const decided = this.#decided();
     if (decided !== undefined && decided.turnId !== request.turnId) {
       this.#ctx.storage.kv.delete(decidedKey);
@@ -3296,7 +3307,7 @@ export class AgentConversation {
         started
       );
       if (end.stopped !== undefined) {
-        throw turnStopError(end.stopped, end.dropped);
+        throw turnStopError(end.stopped);
       }
       return { end };
     } finally {

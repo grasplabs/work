@@ -1959,4 +1959,74 @@ describe("a linked person's held write in Slack, on a paused connection", () => 
       sent: { calls: 0, sent: [] },
     });
   });
+
+  it("is offered again on a new card, which shows how its change ended once declined in Grasp", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = bindingOf("MAIL");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    const { slackUser, api } = await linkedPerson();
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Agenda" })} }); return "held";`
+      ),
+      says("It waits for you to confirm it.")
+    );
+    const message = messageFrom(slackUser);
+    message.event.text = "Mail ben@acme.test the agenda.";
+    await post(message, { caught: false });
+    const { channel } = message.event;
+    const cards = async () => {
+      const sent = await slackSawIn(channel);
+      return sent.filter(
+        ({ method, fields }) =>
+          method === "chat.postMessage" &&
+          JSON.stringify(fields).includes(confirmAction)
+      );
+    };
+    const [first] = await cards();
+    await pause(mail.id, Date.now() + 30_000);
+    await post(
+      pressFrom(slackUser, {
+        channel,
+        value:
+          first === undefined ? "" : (slackCardOf(first.fields).confirm ?? ""),
+      }),
+      { form: true }
+    );
+    const [, again] = await cards();
+    const [held] = await heldFor({ api }, "chat_app");
+    if (again?.ts === undefined || held === undefined) {
+      throw new Error("Expected the write offered again on a new card");
+    }
+
+    await api.pendingActions.decline(held.id);
+    const edits = await vi.waitFor(
+      async () => {
+        const sent = await slackSawIn(channel);
+        const found = sent.filter(
+          ({ method, fields }) =>
+            method === "chat.update" && fields.ts === again.ts
+        );
+        expect(found).toHaveLength(1);
+        return found;
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const [edited] = edits.map(({ fields }) => slackCardOf(fields));
+
+    expect({
+      cancelled: edited?.texts.some((text) =>
+        text.includes(say("cancelled", "en"))
+      ),
+      buttons: edited?.confirm,
+    }).toStrictEqual({ cancelled: true, buttons: undefined });
+  });
 });

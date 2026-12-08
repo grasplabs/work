@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
+import { ChatCodeRuns } from "../src/chat-code-runs.ts";
 import { personalWorkspaceId } from "../src/chats-rpc.ts";
 import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
@@ -83,6 +84,11 @@ const follow = async (person: Person, chatId: string) => {
         .flatMap((message) => (message.role === "user" ? [message.key] : [])),
     }),
     running: () => last()?.running ?? false,
+    /** How its last turn ended short, and what a stop handed back. */
+    ended: () => ({
+      stopped: last()?.stopped ?? null,
+      handedBack: last()?.handedBack?.dropped ?? [],
+    }),
     /** The answer being written, as far as it got. */
     writing: () => partial?.text,
   };
@@ -664,6 +670,84 @@ describe("a question sent while the agent answers", slow, () => {
       });
     } finally {
       first.release();
+    }
+  });
+
+  it("is handed back to the tab when the turn it was queued into stops on a failure nobody planned, after the chat's object restarted with it queued", async () => {
+    const ann = await signedInApi(idp, "user");
+    const cut = pausedReply(says("Never."), 2);
+    const provider = await fakeProvider(cut.reply, says("Short."));
+    const chat = await startedChat(ann, "Failed");
+    const id = personalWorkspaceId(ann.userId);
+    // The turn's check of what the chat may read breaks as the turn is set
+    // up again: not a refusal in words, an error nobody planned for. Told
+    // by a flag, never a promise: the chat's object runs in its own context.
+    const breaks = { armed: false };
+    // oxlint-disable-next-line typescript/unbound-method -- called with its object below
+    const reading = ChatCodeRuns.prototype.runSourceRows;
+    const runSourceRows = vi
+      .spyOn(ChatCodeRuns.prototype, "runSourceRows")
+      .mockImplementation(function runSourceRows(this: ChatCodeRuns) {
+        if (
+          breaks.armed &&
+          (new Error("A read's caller").stack ?? "").includes("guardOf")
+        ) {
+          throw new Error("The chat's reads broke.");
+        }
+        return reading.call(this);
+      });
+    try {
+      await ann.api.chats.send(chat.id, { text: "Tell me all.", model });
+      await vi.waitFor(
+        () => {
+          expect(provider.requests).toHaveLength(1);
+        },
+        { timeout: 10_000 }
+      );
+      await ann.api.chats.send(chat.id, { text: "Just the gist.", model });
+      // Both objects restart: nobody waits on the turn any more, and the
+      // chat's object takes it up again on its own.
+      await restart(workspace(env, id));
+      const session = chatSession(env, {
+        workspaceId: id,
+        chatId: chatIdSchema.parse(chat.id),
+      });
+      await restart(session);
+      breaks.armed = true;
+      // Its heartbeat wakes it, as the platform's alarm does.
+      await runDurableObjectAlarm(
+        chatSession(env, {
+          workspaceId: id,
+          chatId: chatIdSchema.parse(chat.id),
+        })
+      );
+      const tab = await follow(ann, chat.id);
+      await vi.waitFor(
+        () => {
+          expect(tab.ended().handedBack).toHaveLength(1);
+          expect(tab.running()).toBeFalsy();
+        },
+        { timeout: 20_000 }
+      );
+
+      expect({
+        ended: tab.ended(),
+        queued: tab.queued(),
+        requests: provider.requests.length,
+      }).toStrictEqual({
+        // No reason in words to show, and what was sent meanwhile comes
+        // back all the same.
+        ended: {
+          stopped: null,
+          handedBack: ["Just the gist."],
+        },
+        queued: [],
+        requests: 1,
+      });
+    } finally {
+      breaks.armed = false;
+      runSourceRows.mockRestore();
+      cut.release();
     }
   });
 

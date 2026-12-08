@@ -47,7 +47,7 @@ import { takeRequest } from "./channels/stephen-requests.ts";
 import { channelLocales, say } from "./channels/words.ts";
 import type { ChannelLocale } from "./channels/words.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
-import { answersAlone, droppedBy } from "./chat-turn.ts";
+import { answersAlone } from "./chat-turn.ts";
 import { ConversationObject } from "./conversation-object.ts";
 import { modelFailureOf } from "./models.ts";
 import { packagesDecidedNote } from "./packages/requests.ts";
@@ -293,6 +293,19 @@ export class ChannelConversation extends ConversationObject {
       }
       this.#deliver();
     },
+    // What its person sent while the turn worked that a stop dropped goes
+    // unanswered: they are told so once, in the language they sent it in
+    // (`#droppedLine`).
+    dropped: (questions) => {
+      if (this.conversation.erased()) {
+        return;
+      }
+      this.ctx.storage.kv.put(
+        droppedLineKey,
+        askedBy(questions[0]?.key ?? null).locale
+      );
+      this.#deliver();
+    },
     factsOf: async (ref) => {
       this.#row = await channelThreadAt(this.ownEnv, ref);
       return this.#row?.facts;
@@ -466,15 +479,6 @@ export class ChannelConversation extends ConversationObject {
     // Every turn that answers the message adds what it did, until its
     // answers are posted: a turn after one whose answer is still to go
     // never takes that one's calls from its request (`heardRequest`).
-    // What its person sent meanwhile that its stop dropped goes
-    // unanswered: they are told so once (`#droppedLine`).
-    if (
-      "stopped" in end &&
-      droppedBy(end.stopped).length > 0 &&
-      !this.conversation.erased()
-    ) {
-      this.ctx.storage.kv.put(droppedLineKey, askedBy(key).locale);
-    }
     const before = this.#ends.get(key)?.calls ?? [];
     this.#ends.set(key, {
       calls: "stopped" in end ? before : [...before, ...end.end.calls],

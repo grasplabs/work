@@ -57,12 +57,7 @@ import type {
   Shown,
   TurnTold,
 } from "./chat-transcript.ts";
-import {
-  droppedBy,
-  proposedTitle,
-  stopReason,
-  turnStopReason,
-} from "./chat-turn.ts";
+import { proposedTitle, stopReason, turnStopReason } from "./chat-turn.ts";
 import type { Question, TurnListed } from "./chat-turn.ts";
 import { ChatUpdates } from "./chat-updates.ts";
 import type { ChatState } from "./chat-updates.ts";
@@ -224,6 +219,15 @@ export class ChatSession extends ConversationObject {
     },
     kept: () => {
       this.#tellList();
+      this.#watchChanged();
+    },
+    // Back to the page, which puts them into its box once, as it does
+    // what its person's Stop dropped (`cancel`).
+    dropped: (questions) => {
+      this.conversation.shown.handedBack = {
+        id: crypto.randomUUID(),
+        dropped: questions.map(({ text }) => text),
+      };
       this.#watchChanged();
     },
     // A settled turn, a step that waits and what a turn said are shown
@@ -1029,12 +1033,7 @@ export class ChatSession extends ConversationObject {
   #turnEnded(chatId: ChatId): TurnEnded {
     return (turnId, end) => {
       if ("stopped" in end && this.conversation.lastTurn === turnId) {
-        // With what it dropped of what was queued, for the page to hand
-        // back, as its person's Stop does (`cancel`).
-        const stop = turnStopReason(chatId, end.stopped);
-        const dropped = droppedBy(end.stopped);
-        this.conversation.shown.stopped =
-          stop === null || dropped.length === 0 ? stop : { ...stop, dropped };
+        this.conversation.shown.stopped = turnStopReason(chatId, end.stopped);
         this.#watchChanged();
       }
     };

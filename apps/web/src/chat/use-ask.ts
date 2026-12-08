@@ -5,7 +5,7 @@ import {
   chatFileTypeOf,
   seedTitleOf,
 } from "@grasp-os/shared/chat";
-import type { ChatMake, ChatStart, ChatStop } from "@grasp-os/shared/chat";
+import type { ChatMake, ChatStart } from "@grasp-os/shared/chat";
 import type { ModelEffort, ModelEfforts } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useRouteContext } from "@tanstack/react-router";
@@ -331,12 +331,8 @@ export const useAsk = (
   // Whether the box that sent it is still on the page: once it goes, this
   // one takes back what failed (`takesBack`).
   const senderHere = useSenderHere(here);
-  const {
-    messages,
-    queued,
-    running,
-    stopped: stop,
-  } = useFollowedChat(chatId).view;
+  const { messages, queued, running, handedBack } =
+    useFollowedChat(chatId).view;
   // What a stop dropped of what was queued behind the answer comes back
   // into the box, the oldest first and before what is typed there, as
   // Codex hands queued messages back on an interrupt: never what the box
@@ -356,19 +352,16 @@ export const useAsk = (
           };
     });
   };
-  // A stop not the person's (the chat's guard, a source taken away) hands
-  // back what it dropped as their Stop does, once.
-  const handedBack = useRef<ChatStop | null>(null);
+  // A stop not the person's (the chat's guard, a source taken away, an
+  // unplanned failure) hands back what it dropped as their Stop does: each
+  // hand-back once, however often the chat is sent again.
+  const handBackTaken = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      stop === null ||
-      stop === handedBack.current ||
-      (stop.dropped ?? []).length === 0
-    ) {
+    if (handedBack === null || handedBack.id === handBackTaken.current) {
       return;
     }
-    handedBack.current = stop;
-    handBack(stop.dropped ?? []);
+    handBackTaken.current = handedBack.id;
+    handBack(handedBack.dropped);
   });
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which

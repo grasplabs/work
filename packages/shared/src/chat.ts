@@ -1236,12 +1236,19 @@ export interface ChatStop {
   code: string;
   message: string;
   details?: { requestId: string };
-  /**
-   * The words of the questions queued while it worked that the stop
-   * dropped, oldest first, for the page to hand back, as `cancel` does:
-   * only with a turn's stop that wasn't its person's.
-   */
-  dropped?: string[];
+}
+
+/**
+ * The questions queued while a turn worked that a stop not its person's
+ * dropped, unanswered (the turn's guard, a source taken away, one that ran
+ * too long, an unplanned failure, a restart): their words, oldest first,
+ * for the page to hand back, as `cancel` hands back what the person's own
+ * Stop dropped. `id` tells one hand-back from the next, so the page takes
+ * each once.
+ */
+export interface ChatHandedBack {
+  id: string;
+  dropped: string[];
 }
 
 /**
@@ -1378,6 +1385,12 @@ export interface ChatUpdate {
    * and not over a restart.
    */
   stopped: ChatStop | null;
+  /**
+   * What the last stop not the person's dropped of what was queued
+   * (`ChatHandedBack`): until the next question starts, and not over a
+   * restart. Left out when there is none.
+   */
+  handedBack?: ChatHandedBack;
   /**
    * Whether the chat's last turn ended short of an answer, failed or cut
    * off, and not by its person's stop: `continueTurn` picks it up from

@@ -209,8 +209,8 @@ export const turnQuestion = (
   ...(built === undefined ? {} : { built }),
 });
 
-/** The error a turn its guard stopped ends with (`turnStopError`). */
-const stopErrorOf = (stop: TurnStop): Error => {
+/** What a turn its guard stopped ends with, as its person reads it. */
+export const turnStopError = (stop: TurnStop): Error => {
   switch (stop) {
     case "history_revoked": {
       return agentErrors.create("agent.history_revoked");
@@ -241,35 +241,6 @@ const stopErrorOf = (stop: TurnStop): Error => {
     }
   }
 };
-
-/** The words a stop dropped, by the error it ends its turn with (`turnStopError`). */
-const droppedOn = new WeakMap<object, readonly string[]>();
-
-/**
- * What a turn its guard stopped ends with, as its person reads it, with
- * the words of the questions queued into it that the stop dropped
- * (`droppedBy`).
- */
-export const turnStopError = (
-  stop: TurnStop,
-  dropped: readonly string[] = []
-): Error => {
-  const error = stopErrorOf(stop);
-  if (dropped.length > 0) {
-    droppedOn.set(error, dropped);
-  }
-  return error;
-};
-
-/**
- * The words of the questions queued into a turn that its stop dropped,
- * oldest first, by the error the turn ended with (`turnStopError`): none
- * for any other.
- */
-export const droppedBy = (error: unknown): string[] =>
-  typeof error === "object" && error !== null
-    ? [...(droppedOn.get(error) ?? [])]
-    : [];
 
 /** Logs `error`, an unplanned one that stopped a turn of chat `chatId`: the log line's request ID. */
 const loggedFailure = (chatId: ChatId, error: unknown): string => {
