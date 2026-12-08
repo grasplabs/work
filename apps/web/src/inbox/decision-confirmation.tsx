@@ -204,9 +204,9 @@ export const DecisionConfirmDialog = ({
   pending: PendingConfirmation | undefined;
   source: AnswerSource;
   /**
-   * Where focus goes as Confirm closes it, if not back to what opened it
-   * (the kit's): a card whose answer buttons wait on the answer, and which
-   * goes with it, keeps it on its own heading.
+   * Where focus goes once Confirm closes it, if not back to what opened it
+   * (the kit's): a card whose answer buttons are off while the answer is
+   * on its way keeps it on its own heading (decision-card.tsx).
    */
   afterConfirm?: () => HTMLElement | undefined;
   /** Called with the question confirmed: only that one is answered. */
@@ -217,10 +217,14 @@ export const DecisionConfirmDialog = ({
   const { t } = useLingui();
   const cancelId = useId();
   const [ready, setReady] = useState<PendingConfirmation>();
-  // Whether the question open now was confirmed: Cancel and Escape aren't.
+  // Whether the question shown last was confirmed: Cancel and Escape
+  // aren't. Read as the dialog's closing ends, after its exit transition,
+  // so only a new question puts it back.
   const confirmed = useRef(false);
   useEffect(() => {
-    confirmed.current = false;
+    if (pending !== undefined) {
+      confirmed.current = false;
+    }
     const timer = setTimeout(() => {
       setReady(pending);
     }, confirmDelayMs);

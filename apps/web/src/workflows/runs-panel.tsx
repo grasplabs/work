@@ -106,7 +106,7 @@ const landIn = (
           ?.closest('[data-slot="side-panel"]')
           ?.querySelector<HTMLElement>('[data-slot="side-panel-header"] h2'))
       : (card.querySelector<HTMLElement>(usable) ??
-        card.querySelector<HTMLElement>('[data-slot="card-title"]'));
+        card.querySelector<HTMLElement>("[data-item-heading]"));
   if (next === null || next === undefined) {
     return;
   }
@@ -387,7 +387,6 @@ export const WorkflowRunsPanel = ({
                     <DecisionCard
                       decision={decision}
                       held={pause.held}
-                      keepsFocus
                       key={decision.id}
                       level={4}
                       onAnswered={(said) => {

@@ -759,6 +759,9 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
   const core = useCore();
   const { busy, failure, run: act } = useCoreAction();
   const [pending, setPending] = useState<PendingConfirmation>();
+  // Where focus goes once an answer is confirmed: Undo, in the answer
+  // buttons' place.
+  const undoButton = useRef<HTMLButtonElement>(null);
   const { waits } = run.run;
   const { held, hold, undo } = useGrace<PendingConfirmation>({
     seconds: graceSeconds,
@@ -812,7 +815,7 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
             ? t`Approved in ${left} s`
             : t`Rejected in ${left} s`}
         </span>
-        <Button onClick={undo} size="sm" variant="outline">
+        <Button onClick={undo} ref={undoButton} size="sm" variant="outline">
           <Trans context="take an answer back before it counts">Undo</Trans>
         </Button>
       </span>
@@ -874,6 +877,7 @@ const WaitsOnYou = ({ run }: { run: LaneRun }) => {
         </span>
       )}
       <DecisionConfirmDialog
+        afterConfirm={() => undoButton.current ?? undefined}
         onCancel={() => {
           setPending(undefined);
         }}

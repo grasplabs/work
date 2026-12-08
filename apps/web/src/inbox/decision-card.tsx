@@ -11,6 +11,7 @@ import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import { ClockIcon, Icon } from "@grasp-os/ui/lib/icons";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
@@ -100,31 +101,13 @@ const outcomeOf = (decision: DecisionView): string => {
  * The decision, as the prototype's card: what is asked, where it comes
  * from, until when, and the answers core offers, or how it ended.
  */
-/** The heading of card `card`, able to take focus from code, never a Tab stop. */
-const headingOf = (card: HTMLElement | null): HTMLElement | undefined => {
-  const heading = card?.querySelector<HTMLElement>('[data-slot="card-title"]');
-  if (heading === null || heading === undefined) {
-    return undefined;
-  }
-  heading.tabIndex = -1;
-  return heading;
-};
-
 export const DecisionCard = ({
   decision,
   held = false,
   level = 2,
-  keepsFocus = false,
   onAnswered,
 }: {
   decision: DecisionView;
-  /**
-   * Whether focus stays on the card as Confirm closes, on its heading,
-   * while its answer is on its way: where the place around it moves focus
-   * on itself once the card goes (workflows/runs-panel.tsx). Else it goes
-   * back where the kit sends it.
-   */
-  keepsFocus?: boolean;
   /** Its heading's level in the page's outline: under a panel's section, 4. */
   level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
@@ -146,7 +129,10 @@ export const DecisionCard = ({
   };
   const [comment, setComment] = useState("");
   const [pending, setPending] = useState<PendingConfirmation>();
-  const card = useRef<HTMLElement>(null);
+  // Where focus stays as Confirm closes, its answer buttons off while
+  // the answer is on its way: the card's heading, through the outcome or
+  // a refusal; a place that lets the card go moves it on from there.
+  const heading = useRef<HTMLDivElement>(null);
   const { busy, failure, run } = useCoreAction();
   const open = current.status === "open";
   const [commenting, setCommenting] = useState(false);
@@ -241,7 +227,7 @@ export const DecisionCard = ({
   return (
     <>
       <DecisionConfirmDialog
-        {...(keepsFocus ? { afterConfirm: () => headingOf(card.current) } : {})}
+        afterConfirm={() => heading.current ?? undefined}
         onCancel={() => {
           setPending(undefined);
         }}
@@ -253,9 +239,17 @@ export const DecisionCard = ({
       />
       <div {...stylex.props(styles.card)}>
         <Card asChild>
-          <section ref={card}>
+          <section>
             <CardHeader>
-              <CardTitle level={level}>{current.description}</CardTitle>
+              {/* Where focus lands once an answer is confirmed. */}
+              <div
+                data-item-heading
+                ref={heading}
+                tabIndex={-1}
+                {...stylex.props(focusRingText)}
+              >
+                <CardTitle level={level}>{current.description}</CardTitle>
+              </div>
             </CardHeader>
             <CardContent>
               <div {...stylex.props(styles.stack)}>

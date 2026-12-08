@@ -764,7 +764,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
 });
 
 /** The build of the draft at `revision`, as the watch tells it. */
-const builtAt = (revision: number): Required<Omit<DraftTold, "build">> => ({
+const builtAt = (revision: number): Required<DraftTold> => ({
   revision,
   preview: { refresh: pagesAt(revision) },
 });

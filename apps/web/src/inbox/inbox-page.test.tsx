@@ -2,11 +2,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import {
   appIdSchema,
   connectionIdSchema,
   permissionIdSchema,
+  runIdSchema,
   triggerIdSchema,
+  workflowIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type {
@@ -203,6 +206,8 @@ const shown = async ({
   answers = taken,
   gapClosed = false,
   people = new Map<string, string>(),
+  decisions = [],
+  recorded = Promise.resolve(),
 }: {
   asked?: GapAskedNotification[];
   stopped?: EventsStoppedNotification[];
@@ -215,10 +220,15 @@ const shown = async ({
   gapClosed?: boolean;
   /** The people the directory knows, by ID. */
   people?: ReadonlyMap<string, string>;
+  /** Decisions that wait on the person, each approved once confirmed. */
+  decisions?: DecisionView[];
+  /** What an answer to a decision waits for before core records it. */
+  recorded?: Promise<unknown>;
 }) => {
   windowOf(width);
   let open = asked;
   let waits = requests;
+  let undecided = decisions;
   const answered: string[] = [];
   // Every answer to a Brain question that reached core, taken or not.
   const tried: string[] = [];
@@ -247,13 +257,38 @@ const shown = async ({
       return await answering.decline(id);
     },
   };
+  const decided = {
+    review: async (id: string, response: { approved: boolean }) =>
+      await Promise.resolve({
+        state: "review",
+        decision: undecided.find((each) => each.id === id),
+        response,
+      }),
+    confirm: async () =>
+      await Promise.resolve({ confirmation: "confirmation-1" }),
+    answer: async (id: string) => {
+      await recorded;
+      const decision = undecided.find((each) => each.id === id);
+      undecided = undecided.filter((each) => each.id !== id);
+      answered.push(`approve ${id}`);
+      return {
+        ...decision,
+        status: "approved",
+        decided: {
+          by: { userId: "user-1", name: "Ada" },
+          at: "2026-11-17T12:00:00.000Z",
+        },
+      };
+    },
+  };
   const core = {
     withSession: async <T,>(
       action: (session: {
         brain: typeof brain;
         permissions: typeof permissions;
+        decisions: typeof decided;
       }) => Promise<T>
-    ): Promise<T> => await action({ brain, permissions }),
+    ): Promise<T> => await action({ brain, permissions, decisions: decided }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const inbox = createRoute({
@@ -263,17 +298,22 @@ const shown = async ({
     loader: async (): Promise<{
       asked: GapAskedNotification[];
       requests: Permission[];
+      decisions: DecisionView[];
     }> => {
       await Promise.resolve();
-      return { asked: open, requests: waits };
+      return { asked: open, requests: waits, decisions: undecided };
     },
   });
   const Inbox = () => {
     const {
       asked: notifications,
       requests: pending,
-    }: { asked: GapAskedNotification[]; requests: Permission[] } =
-      inbox.useLoaderData();
+      decisions: waitingOn,
+    }: {
+      asked: GapAskedNotification[];
+      requests: Permission[];
+      decisions: DecisionView[];
+    } = inbox.useLoaderData();
     const { item } = inbox.useSearch();
     const waiting = {
       held: { state: "ready", data: [] },
@@ -301,7 +341,7 @@ const shown = async ({
           directory: { people, teams: new Map(), apps: new Map() },
         },
       },
-      decisions: { state: "ready", data: [] },
+      decisions: { state: "ready", data: waitingOn },
       heldStarts: { state: "ready", data: [] },
       bindings: { state: "ready", data: [] },
     } satisfies Waiting;
@@ -522,6 +562,21 @@ const twoRequests = (): Permission[] => [
   requestOf("1", "Ledger"),
   requestOf("2", "Payroll"),
 ];
+
+/** A decision a run of Invoices waits on the person for, asking `description`. */
+const decisionOf = (id: string, description: string): DecisionView => ({
+  id,
+  workflowResource: {
+    id: workflowResourceIdSchema.parse("wr-1"),
+    name: "Invoices",
+  },
+  workflow: workflowIdSchema.parse("invoices"),
+  run: runIdSchema.parse(`run-${id}`),
+  description,
+  status: "open",
+  expiresAt: "2026-11-20T09:00:00.000Z",
+  revision: `revision-${id}`,
+});
 
 /** Core's reason for an answer to a request answered already. */
 const stale = "Someone already answered this request.";
@@ -760,6 +815,64 @@ describe("the inbox", () => {
       said: "Approved: Grant app-2: read on Connection invoices?",
     });
   });
+
+  it.each([
+    [
+      "the next decision",
+      {
+        decisions: [
+          decisionOf("decision-1", "Pay Globex?"),
+          decisionOf("decision-2", "Pay Initech?"),
+        ],
+      },
+      "Pay Initech?",
+    ],
+    [
+      "the next request",
+      {
+        decisions: [decisionOf("decision-1", "Pay Globex?")],
+        requests: [requestOf("1", "Ledger")],
+      },
+      "Grant app-1: read on Connection invoices?",
+    ],
+  ] as const)(
+    "approves a decision once confirmed, its heading keeping focus until it is recorded, and focus goes on to the heading of %s",
+    async (_next, waiting, heading) => {
+      const { promise: recorded, resolve } = Promise.withResolvers<boolean>();
+      const page = await shown({
+        decisions: [...waiting.decisions],
+        requests: "requests" in waiting ? [...waiting.requests] : [],
+        recorded,
+      });
+      await press("Approve");
+      // Past the confirmation's delay.
+      await act(async () => {
+        await sleep(1100);
+      });
+      await press("Confirm");
+      // The answer comes back after the closed dialog has settled, as it
+      // does over the network.
+      await act(async () => {
+        await sleep(0);
+      });
+      const onItsWay = focused();
+      await act(async () => {
+        resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+
+      expect({
+        answered: page.answered,
+        onItsWay,
+        focus: focused(),
+      }).toStrictEqual({
+        answered: ["approve decision-1"],
+        onItsWay: "Pay Globex?",
+        focus: heading,
+      });
+    }
+  );
 
   it("asks a trigger's start as a workflow approval by the workflow's name, Allow its yes, the one after it held back a moment, and declines one still asked", async () => {
     const page = await shown({

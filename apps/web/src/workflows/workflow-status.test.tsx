@@ -49,6 +49,9 @@ let pauses = 0;
 /** Why core refuses the next pause, if it does. */
 let refusal: string | undefined;
 
+/** Why core refuses the next resume, if it does. */
+let resumeRefusal: string | undefined;
+
 const workflowResources = {
   get: async (): Promise<WorkflowResource> => await Promise.resolve(stored),
   pause: async (): Promise<WorkflowResource> => {
@@ -64,6 +67,11 @@ const workflowResources = {
   },
   resume: async (): Promise<WorkflowResource> => {
     await Promise.resolve();
+    if (resumeRefusal !== undefined) {
+      const why = resumeRefusal;
+      resumeRefusal = undefined;
+      throw new Error(why);
+    }
     stored = { ...stored, paused: false };
     return stored;
   },
@@ -102,7 +110,11 @@ const General = () => {
   );
 };
 
-const opened = async (): Promise<void> => {
+/**
+ * General opened on the workflow, `paused` or not as core reads it: reads
+ * it again (`reread`) as the page does once it changes elsewhere.
+ */
+const opened = async (paused = false) => {
   stored = {
     id: "wf-invoices",
     namespace: "acme",
@@ -112,11 +124,12 @@ const opened = async (): Promise<void> => {
     currentVersion: 1,
     role: "builder",
     process: null,
-    paused: false,
+    paused,
     createdAt: "2026-12-01T09:00:00.000Z",
   };
   pauses = 0;
   refusal = undefined;
+  resumeRefusal = undefined;
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -143,6 +156,14 @@ const opened = async (): Promise<void> => {
     await opening.load();
   });
   await settled();
+  return {
+    reread: async (): Promise<void> => {
+      await act(async () => {
+        await opening.invalidate();
+      });
+      await settled();
+    },
+  };
 };
 
 const button = (name: string): HTMLButtonElement | undefined =>
@@ -150,9 +171,15 @@ const button = (name: string): HTMLButtonElement | undefined =>
     (each) => each.textContent.trim() === name
   );
 
+/** Presses the button `name`, focused first as a press does. */
 const press = async (name: string): Promise<void> => {
+  const pressed = button(name);
+  if (pressed === undefined) {
+    throw new TypeError(`No ${name} button`);
+  }
   await act(async () => {
-    button(name)?.click();
+    pressed.focus();
+    pressed.click();
     await Promise.resolve();
   });
   await settled();
@@ -292,6 +319,26 @@ describe("pausing a workflow from its settings", () => {
     expect({ refused, again: question()?.alert }).toStrictEqual({
       refused: "Grasp couldn't reach the workflow. Try again.",
       again: "",
+    });
+  });
+
+  it("says why beside Resume when core refuses to resume it, and nothing of it once it runs again", async () => {
+    const { reread } = await opened(true);
+    resumeRefusal = "Grasp couldn't reach the workflow. Try again.";
+    await press("Resume");
+    const refused = document.querySelector('[role="alert"]')?.textContent;
+    // Someone else resumes it, and the page reads it again.
+    stored = { ...stored, paused: false };
+    await reread();
+
+    expect({
+      refused,
+      page: page(),
+      after: document.querySelector('[role="alert"]')?.textContent,
+    }).toStrictEqual({
+      refused: "Grasp couldn't reach the workflow. Try again.",
+      page: { status: "Status: running", offers: "Pause" },
+      after: undefined,
     });
   });
 });

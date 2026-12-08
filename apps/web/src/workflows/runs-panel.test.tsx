@@ -581,10 +581,15 @@ describe("a workflow's runs beside its canvas", () => {
     });
     const before = waitingCards();
     // The person starts a comment on the second before answering the first.
+    const comment = [...document.querySelectorAll("button")].findLast(
+      (each) => each.textContent.trim() === "Add a comment"
+    );
+    if (comment === undefined) {
+      throw new TypeError("No Add a comment button");
+    }
     await act(async () => {
-      [...document.querySelectorAll("button")]
-        .findLast((each) => each.textContent.trim() === "Add a comment")
-        ?.click();
+      comment.focus();
+      comment.click();
       await Promise.resolve();
     });
     await settled();
@@ -670,11 +675,13 @@ describe("a workflow's runs beside its canvas", () => {
       get: async () => await Promise.resolve(wait),
     });
     await act(async () => {
+      button("Decline").focus();
       button("Decline").click();
       await Promise.resolve();
     });
     // Pressed again while the first is under way.
     await act(async () => {
+      button("Decline").focus();
       button("Decline").click();
       await Promise.resolve();
     });

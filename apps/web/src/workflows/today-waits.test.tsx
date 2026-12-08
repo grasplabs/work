@@ -136,7 +136,7 @@ const opened = async (
   await settle();
 };
 
-/** Presses the button whose text is `label`. */
+/** Presses the button whose text is `label`, focused first as a press does. */
 const press = async (label: string): Promise<void> => {
   const button = [...document.querySelectorAll("button")].find(
     (each) => each.textContent.trim() === label
@@ -145,6 +145,7 @@ const press = async (label: string): Promise<void> => {
     throw new TypeError(`No ${label} button`);
   }
   await act(async () => {
+    button.focus();
     button.click();
     await Promise.resolve();
   });
@@ -282,4 +283,28 @@ describe("a run of Today that waits on the reader", () => {
       });
     }
   );
+
+  it("takes focus to Undo once an approval is confirmed, where Approve was", async () => {
+    const view = {
+      id: "decision-1",
+      workflowResource: { id: "wr-1", name: "invoices" },
+      workflow: "invoices",
+      run: "run-1",
+      description: prompt,
+      status: "open",
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      revision: "revision-asked",
+    };
+    await opened(() => todayWith(), {
+      review: async (_id: string, response: { approved: boolean }) =>
+        await Promise.resolve({ state: "review", decision: view, response }),
+    });
+
+    await press("Approve");
+    // Past the confirmation's delay.
+    await waited(1100);
+    await press("Confirm");
+
+    expect(document.activeElement?.textContent.trim()).toBe("Undo");
+  });
 });

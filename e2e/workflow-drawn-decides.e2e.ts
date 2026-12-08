@@ -228,6 +228,12 @@ test("a builder draws an approval with Grasp, an admin names who answers it, the
       .getByRole("status")
       .filter({ hasText: /^Approved by Person on /u })
   ).toBeVisible(pageRead);
+  // Focus stayed on the card's heading as the dialog closed, through the outcome.
+  await expect(
+    asDecider.locator("[data-item-heading]", {
+      hasText: "Approve invoice INV-42",
+    })
+  ).toBeFocused();
 
   // The run ends with their answer: its list is read once, so read again
   // until the engine has finished it.

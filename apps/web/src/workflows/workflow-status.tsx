@@ -187,17 +187,20 @@ export const PauseControl = ({
   }
   return (
     <span ref={row} {...stylex.props(styles.row)}>
-      <ErrorText>{resuming.failure}</ErrorText>
       {paused ? (
-        <Button
-          disabled={resuming.busy}
-          onClick={resume}
-          size="sm"
-          variant="ghost"
-        >
-          <Icon icon={PlayIcon} />
-          {t`Resume`}
-        </Button>
+        <>
+          {/* Why it wasn't resumed, beside Resume alone: running again, it is moot. */}
+          <ErrorText>{resuming.failure}</ErrorText>
+          <Button
+            disabled={resuming.busy}
+            onClick={resume}
+            size="sm"
+            variant="ghost"
+          >
+            <Icon icon={PlayIcon} />
+            {t`Resume`}
+          </Button>
+        </>
       ) : (
         <AlertDialog
           onOpenChange={(next, details) => {
