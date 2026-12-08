@@ -360,39 +360,43 @@ export const useAsk = (
   // connection, after a take that failed. Straight to core, not as the
   // box's own action: it says nothing on the box and holds nothing up.
   const core = useCore();
-  const takenFor = useRef<string | undefined>(undefined);
+  // The take asked last, by its call: one that failed after another was
+  // asked clears nothing of the later one.
+  const taking = useRef<{ chatId: string } | undefined>(undefined);
   const failedOn = useRef<typeof view | undefined>(undefined);
-  const takeBack = async (id: string, on: typeof view): Promise<void> => {
+  const takeBack = async (
+    take: { chatId: string },
+    on: typeof view
+  ): Promise<void> => {
     try {
       handBack(
-        id,
+        take.chatId,
         await core.withSession(
-          async (session) => await session.chats.takeHandedBack(id)
+          async (session) => await session.chats.takeHandedBack(take.chatId)
         )
       );
     } catch {
-      // Only while it is still this chat's take: the chat open now keeps
-      // its own.
-      if (takenFor.current === id) {
-        takenFor.current = undefined;
+      if (taking.current === take) {
+        taking.current = undefined;
         failedOn.current = on;
       }
     }
   };
   useEffect(() => {
     if (!handedBack || stale === true) {
-      takenFor.current = undefined;
+      taking.current = undefined;
       return;
     }
     if (
       chatId === undefined ||
-      takenFor.current === chatId ||
+      taking.current?.chatId === chatId ||
       failedOn.current === view
     ) {
       return;
     }
-    takenFor.current = chatId;
-    void takeBack(chatId, view);
+    const take = { chatId };
+    taking.current = take;
+    void takeBack(take, view);
   });
   const reconnecting = useReconnecting(busy || running);
   // A question from the box that failed to send comes back into it, which

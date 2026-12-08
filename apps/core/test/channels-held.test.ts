@@ -2306,6 +2306,164 @@ describe("the line for what a stop dropped in Teams", setUpTime, () => {
       postedInOrder(conversation, [stoppedSays, line])
     ).resolves.toStrictEqual([stoppedSays]);
   });
+
+  it("comes once after every part of the long words of a turn stopped while its step waited, a part Teams refused for a while posted again first", async () => {
+    const subject = `Invoice ${unique()}`;
+    const parts = [
+      paragraph("The first part of a long answer"),
+      paragraph("The first part again"),
+      paragraph("The second part, SECOND-PART"),
+      paragraph("The third part, THIRD-PART"),
+    ];
+    const go = Promise.withResolvers<boolean>();
+    onTestFinished(() => {
+      go.resolve(true);
+    });
+    const asking = Promise.withResolvers<null>();
+    const { person } = await mailing((send) => [
+      {
+        ...saying(parts.join("\n\n"), send({ to: "ben@acme.test", subject })),
+        pause: {
+          at: 0,
+          until: go.promise,
+          reached: () => {
+            asking.resolve(null);
+          },
+        },
+      },
+    ]);
+    const { conversation } = person.teams;
+    // A part refused once, as Teams does for a while; the card refused for
+    // what it says, which stops the turn waiting on it.
+    await failsOnce(conversation, "SECOND-PART");
+    await failsOnce(conversation, subject, 400);
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await asking.promise;
+    const object = await conversationObject(person);
+    await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            (instance) => conversationIn(instance).shown.queued.length
+          )
+        ).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    go.resolve(true);
+    await refusedIn(conversation, "SECOND-PART");
+    await saidIn(conversation, line);
+    await deliverySettled(object);
+
+    expect({
+      order: await postedInOrder(conversation, [
+        "SECOND-PART",
+        "THIRD-PART",
+        stoppedSays,
+        line,
+      ]),
+      lines: await timesSaid(conversation, line),
+    }).toStrictEqual({
+      order: ["SECOND-PART", "THIRD-PART", stoppedSays, line],
+      lines: 1,
+    });
+  });
+
+  it("is never posted after a newer turn's answer once delivery gave up on the turn that stopped", async () => {
+    const newer = `The minutes are attached. ${unique()}`;
+    const { person, object, stop } = await stoppedWithTwoQueued(says(newer));
+    const { conversation } = person.teams;
+    // Teams refuses what the stopped turn says until delivery gives up.
+    const teams = await throttles(conversation, stoppedSays);
+    await stop();
+    await refusedIn(conversation, stoppedSays);
+    // Refused for ten minutes now, and on the next try too: it gives up.
+    await runInDurableObject(object, (_instance, state) => {
+      const now = Date.now();
+      state.storage.kv.put("delivery:posts", {
+        at: now - 1,
+        failing: { since: now - 11 * 60_000, tries: 8 },
+      });
+    });
+    await runDurableObjectAlarm(object);
+    await deliverySettled(object);
+    await teams.letGo();
+    await handOver(
+      messageFrom(person.teams, { text: "Send last year's minutes." })
+    );
+    await saidIn(conversation, newer);
+    await deliverySettled(object);
+
+    await expect(
+      postedInOrder(conversation, [line, newer])
+    ).resolves.toStrictEqual([newer]);
+  });
+
+  it("comes after the line of a turn its guard stopped as a read it rests on was revoked, for a message queued while its change waited", async () => {
+    const admin = await signedInApi(idp, "admin");
+    // A send, and a search the mail server holds until the test lets it go.
+    const mail = await mailConnection(
+      [],
+      ["MAIL_SEND", { name: "mail.search", read: true }],
+      { audience: "everyone" }
+    );
+    const binding = `MAIL${unique()}`.toUpperCase();
+    const permission = await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND", "mail.search"],
+      binding,
+    });
+    const person = await memberAnsweredBy(
+      idp,
+      await fakeProvider(
+        // The send held beside a search, and no words with the step.
+        codeStep(
+          `await Promise.all([${call(binding, "MAIL_SEND", ben)}, ${call(binding, "mail.search", { query: "hold-1" })}.catch(() => null)]); return "held";`
+        ),
+        says("Never asked.")
+      )
+    );
+    const { conversation } = person.teams;
+    await handOver(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await vi.waitFor(
+      async () => {
+        await expect(heldFor(person, "chat_app")).resolves.toHaveLength(1);
+        await expect(mail.holding()).resolves.toBeTruthy();
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    // Sent while the change waits: queued for after the run.
+    const object = await conversationObject(person);
+    await handOver(messageFrom(person.teams, { text: "Copy Cleo in too." }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            object,
+            (instance) => conversationIn(instance).shown.queued.length
+          )
+        ).resolves.toBe(1);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    await admin.api.permissions.revoke(permission);
+    await mail.release();
+    await saidIn(conversation, line);
+    await deliverySettled(object);
+    const { lines } = await reached(conversation);
+
+    expect({
+      posted: lines,
+      asked: person.provider.requests.length,
+    }).toStrictEqual({ posted: [say("accessStopped", "en"), line], asked: 1 });
+  });
 });
 
 describe("a message sent in Teams while the agent works", setUpTime, () => {

@@ -1055,7 +1055,7 @@ export class ChannelConversation extends ConversationObject {
       // oxlint-disable-next-line no-await-in-loop -- a question after the other
       const part = await this.conversation.said(after, last, true);
       locale ??= askedBy(part.asking?.key ?? null).locale;
-      said ||= part.answers.length > 0 || part.unanswered;
+      said ||= part.answers.length > 0 || part.unanswered || part.dropped;
       saved.push(...part.saved);
       after = part.through;
     } while ((after ?? 0) < last);

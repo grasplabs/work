@@ -613,10 +613,14 @@ export class ChatTranscript {
     };
   }
 
-  /** The ID of the last message the chat shows, 0 for none. */
+  /**
+   * The ID of the transcript's last message, 0 for none: where a stop
+   * dropped questions too (`#rows`), as what goes after a message is read
+   * (`answersAfter`).
+   */
   async lastId(): Promise<number> {
     let last = 0;
-    await this.#each(
+    await this.#rows(
       "descending",
       {},
       ({ id }) => {
@@ -626,6 +630,21 @@ export class ChatTranscript {
       1
     );
     return last;
+  }
+
+  /**
+   * Visits every message of the transcript, as `#each` does, where a stop
+   * dropped questions too (`ShownMessage.dropped`): what reads what goes
+   * after a message (`answersAfter`, `lastId`) reads, so both end at the
+   * same message.
+   */
+  async #rows(
+    order: "ascending" | "descending",
+    range: { after?: number; before?: number },
+    visit: (each: Shown) => boolean,
+    page?: number
+  ): Promise<void> {
+    await this.#each(order, { ...range, dropped: true }, visit, page);
   }
 
   /**
@@ -706,14 +725,10 @@ export class ChatTranscript {
       return false;
     });
     const rows: Shown[] = [];
-    await this.#each(
-      "ascending",
-      { after, before: upTo + 1, dropped: true },
-      (each) => {
-        rows.push(each);
-        return true;
-      }
-    );
+    await this.#rows("ascending", { after, before: upTo + 1 }, (each) => {
+      rows.push(each);
+      return true;
+    });
     const { groups, saved } = groupsOf(rows, opening, after);
     // The first question whose turn failed, or whose turn's stop dropped
     // what was queued into it, ends what goes now: its lines come before

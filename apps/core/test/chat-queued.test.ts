@@ -1,3 +1,4 @@
+import type { StorageWrite } from "@earendil-works/pi-durable";
 import { applyPartial } from "@grasp-os/shared/chat";
 import type {
   ChatMessage,
@@ -7,7 +8,7 @@ import type {
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { AgentConversation } from "../src/agent-conversation.ts";
 import { chatAgentId } from "../src/agent-scope.ts";
@@ -17,6 +18,7 @@ import { chatSession, workspace } from "../src/durable-objects.ts";
 import {
   chatObjectOf,
   chatOf,
+  conversationIn,
   model,
   pausedReply,
   queueIn,
@@ -27,6 +29,7 @@ import {
 import { withMembershipReads } from "./agent-code-runs.ts";
 import { allEvents } from "./audit-events.ts";
 import { withHostedHarness } from "./chat-harness-host.ts";
+import type { HostGates } from "./chat-harness-host.ts";
 import { mockIdp } from "./idp.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -144,6 +147,62 @@ const notedFor = async (personId: string, chatId: string): Promise<number> => {
       target?.id.startsWith(`${personId}/${chatId}`) === true
   ).length;
 };
+
+/** Whether `batches` keep where a stop dropped questions (chat-harness.ts `droppedKind`). */
+const keepsDropped = (batches: readonly (readonly StorageWrite[])[]): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) => write.type === "entry" && write.value.kind === "grasp.dropped"
+    )
+  );
+
+/** Whether `batches` settle a turn, keeping what its Brain is owed (chat-harness.ts `CaptureDoc`). */
+const settles = (batches: readonly (readonly StorageWrite[])[]): boolean =>
+  batches.some((writes) =>
+    writes.some(
+      (write) =>
+        write.type === "document.create" &&
+        write.record.kind === "grasp.capture" &&
+        // A turn's own, not that of an answer a question queued into it
+        // followed (`ChatHarness.#keep`).
+        write.record.key?.includes(":") === false
+    )
+  );
+
+/**
+ * What chat `chatId` said, as a chat app's delivery reads it a pass after
+ * the other (`AgentConversation.said`): each pass's answers, whether its
+ * last question went unanswered, and whether a stop dropped questions
+ * there, whose line it ends with.
+ */
+const passesOf = async (
+  stub: Awaited<ReturnType<typeof chatOf>>["stub"],
+  chatId: string
+) =>
+  await runInDurableObject(chatObjectOf(stub, chatId), async (instance) => {
+    const conversation = conversationIn(instance);
+    const last = await conversation.transcript.lastId();
+    const passes: {
+      answers: string[];
+      unanswered: boolean;
+      dropped: boolean;
+    }[] = [];
+    let after = 0;
+    while (after < last) {
+      // oxlint-disable-next-line no-await-in-loop -- a pass after the other
+      const said = await conversation.said(after, last, true);
+      passes.push({
+        answers: said.answers.map(({ text }) => text),
+        unanswered: said.unanswered,
+        dropped: said.dropped,
+      });
+      if (said.through <= after) {
+        break;
+      }
+      after = said.through;
+    }
+    return passes;
+  });
 
 /** Restarts `stub`'s object, as an eviction or a deploy does, mid-call. */
 const restart = async (
@@ -540,6 +599,171 @@ describe("a question sent while the agent answers", slow, () => {
       });
     }
   );
+
+  it("comes back once, the line for it right after the stopped answer, when the chat's object restarts as its person's Stop is kept", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const next = `Here is the gist, ${crypto.randomUUID()}.`;
+    const chat = await chatOf(userId, { hang: true }, says(next));
+    const question = "Just the gist.";
+    const gates: HostGates = {};
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const turn = await hosted.request("Tell me all.");
+        const running = (async () => {
+          try {
+            await hosted.harness().run(turn);
+          } catch {
+            // Cut short by the restart.
+          }
+        })();
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(1);
+          },
+          { timeout: 10_000 }
+        );
+        await hosted.harness().queueQuestion(turn.turnId, {
+          id: crypto.randomUUID(),
+          text: question,
+          files: [],
+        });
+        // Its person's Stop is kept (`StoppedDoc`); the object restarts
+        // before it reaches pi.
+        let cut = false;
+        gates.stored = () => {
+          if (!cut) {
+            cut = true;
+            throw new Error("The object restarted");
+          }
+        };
+        try {
+          await hosted.harness().abort(turn.turnId);
+        } catch {
+          // Cut short by the restart.
+        }
+        gates.stored = undefined;
+        // Held as the stop, set up again, keeps where it dropped the
+        // question: whatever the chat does meanwhile settles nothing.
+        const keeping = Promise.withResolvers<null>();
+        const kept = Promise.withResolvers<null>();
+        gates.committing = async (batches) => {
+          if (keepsDropped(batches)) {
+            keeping.resolve(null);
+            await kept.promise;
+          }
+        };
+        const reopening = hosted.reopen();
+        await keeping.promise;
+        await hosted.settled();
+        const settledBefore = hosted.records().length;
+        kept.resolve(null);
+        await reopening;
+        await hosted.settled();
+        await running;
+        // Asked after: answered after where the stop dropped it.
+        await hosted.harness().run(await hosted.request("And now?"));
+        await hosted.settled();
+        return {
+          cut,
+          settledBefore,
+          dropped: hosted.dropped(),
+          outcomes: hosted.records().map(({ outcome }) => outcome),
+        };
+      }
+    );
+
+    expect({
+      ...seen,
+      passes: await passesOf(chat.stub, chat.chat.id),
+    }).toStrictEqual({
+      cut: true,
+      settledBefore: 0,
+      dropped: [question],
+      outcomes: ["cancelled", "answered"],
+      passes: [
+        { answers: [""], unanswered: true, dropped: true },
+        { answers: [next], unanswered: false, dropped: false },
+      ],
+    });
+  });
+
+  it("comes back once, the turn settling only after the line for it is kept, when its person stops it as it wraps up, a follow-up's answer under way and another queued behind it", async () => {
+    const { userId } = await signedInWithRole(idp, "user");
+    const chat = await chatOf(userId, says("First."), { hang: true });
+    const following = "And the second part?";
+    const behind = "And the third?";
+    // The turn's check as it wraps up (agent-builds.ts `turnCheck`), held.
+    const checking = Promise.withResolvers<null>();
+    const checked = Promise.withResolvers<null>();
+    const events: string[] = [];
+    const gates: HostGates = {
+      committing: async (batches) => {
+        if (keepsDropped(batches)) {
+          events.push("line");
+        }
+        if (settles(batches)) {
+          events.push("settled");
+        }
+        await Promise.resolve();
+      },
+    };
+    const seen = await withHostedHarness(
+      chatObjectOf(chat.stub, chat.chat.id),
+      chat.personId,
+      gates,
+      async (hosted) => {
+        const { conversation } = hosted;
+        const worked = conversation.turnWorked.bind(conversation);
+        conversation.turnWorked = async (...args) => {
+          checking.resolve(null);
+          await checked.promise;
+          return await worked(...args);
+        };
+        onTestFinished(() => {
+          Reflect.deleteProperty(conversation, "turnWorked");
+        });
+        const turn = await hosted.request("Tell me all.");
+        const running = hosted.harness().run(turn);
+        await checking.promise;
+        await hosted.harness().queueQuestion(turn.turnId, {
+          id: crypto.randomUUID(),
+          text: following,
+          files: [],
+        });
+        // The follow-up's own answer, asked in the turn, never ends.
+        await vi.waitFor(
+          () => {
+            expect(chat.provider.requests).toHaveLength(2);
+          },
+          { timeout: 10_000 }
+        );
+        await hosted.harness().queueQuestion(turn.turnId, {
+          id: crypto.randomUUID(),
+          text: behind,
+          files: [],
+        });
+        await hosted.harness().abort(turn.turnId);
+        checked.resolve(null);
+        const end = await running;
+        await hosted.settled();
+        return { outcome: end.outcome, dropped: hosted.dropped() };
+      }
+    );
+
+    expect({
+      ...seen,
+      events,
+      passes: await passesOf(chat.stub, chat.chat.id),
+    }).toStrictEqual({
+      outcome: "cancelled",
+      dropped: [behind],
+      events: ["line", "settled"],
+      passes: [{ answers: ["First.", ""], unanswered: true, dropped: true }],
+    });
+  });
 
   it("is handed back, and never asked in the next question's turn, when the turn it was queued into is given up as lost", async () => {
     const ann = await signedInApi(idp, "user");

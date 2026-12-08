@@ -402,13 +402,9 @@ export interface TurnEnd {
   stopped?: TurnStop;
 }
 
-/**
- * A question queued into a turn that a stop dropped, unanswered: its
- * words, and the key its asker sent it with, if any.
- */
+/** A question queued into a turn that a stop dropped, unanswered: its words. */
 export interface DroppedQuestion {
   text: string;
-  key?: string;
 }
 
 /**
@@ -1004,14 +1000,13 @@ const inboxItemSchema = z.object({
       z.array(z.object({ type: z.literal("text"), text: z.string() })),
     ])
     .optional(),
-  entry: z.object({ kind: z.string(), data: z.json().optional() }).optional(),
+  entry: z.object({ kind: z.string() }).optional(),
 });
 
 /** A question pi holds queued for the turn, as `pi.inbox` has it. */
 interface InboxQuestion {
   id: SubmissionId;
   content: string | { type: "text"; text: string }[];
-  data: z.infer<ReturnType<typeof z.json>> | undefined;
   /** Queued as a follow-up (pi's `followUp`), not to steer the run. */
   followUp: boolean;
 }
@@ -1033,18 +1028,9 @@ const inboxQuestionsOf = (inbox: unknown): InboxQuestion[] => {
     return mode !== "write" &&
       content !== undefined &&
       entry?.kind === questionKind
-      ? [{ id, content, data: entry.data, followUp: mode === "followUp" }]
+      ? [{ id, content, followUp: mode === "followUp" }]
       : [];
   });
-};
-
-/** The key a question was sent with, by its entry's data (`questionInput`): none for none. */
-const keyIn = (data: InboxQuestion["data"]): string | undefined => {
-  const key: unknown =
-    typeof data === "object" && data !== null && !Array.isArray(data)
-      ? data.key
-      : undefined;
-  return typeof key === "string" ? key : undefined;
 };
 
 /** A queued question as the chat shows it: its person's own words. */
@@ -1704,7 +1690,7 @@ export class ChatHarness {
   /** The questions pi holds queued now (`pi.inbox`), oldest first. */
   #inbox: InboxQuestion[] = [];
   /** The end of the queue under way (`#endQueue`), while it is. */
-  #ending: Promise<void> | undefined;
+  #ending: Promise<unknown> | undefined;
   /** What this object saw of the turn under way, for its record. */
   #pace: Pace | undefined;
   /** A turn done whose sync failed: recorded once a sync goes through. */
@@ -1810,7 +1796,13 @@ export class ChatHarness {
           // run that failed before it, as after one that answered: the
           // turn waits for it either way, and it is never left queued
           // with nothing to place it (pi keeps it by default).
-          afterFailedRun: "continue",
+          // Not once the turn is stopped: its run, failed by the stop,
+          // keeps them for the stop to hand back (`#endQueue`).
+          afterFailedRun:
+            current.harness !== undefined &&
+            current.harness.#stopped !== undefined
+              ? "keep"
+              : "continue",
           retry: retryPolicy(asked.since),
           ...restartLimitOf(env),
         }),
@@ -2112,21 +2104,23 @@ export class ChatHarness {
     const checks: TurnChecks = { round: 1 };
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- once more only after a queued question
-      ({ settled, newest } = await this.#wrapUp(
+      const wrapped = await this.#wrapUp(
         request,
         submission,
         { settled, newest },
         checks
-      ));
+      );
       // A question queued as the turn wrapped up (its checks, its words)
-      // started a run of its own in it: the turn waits for that too, and
-      // checks what it wrote then. Then it takes no more, decided with
-      // nothing awaited between, so none slips in after.
-      if (!this.#busy()) {
-        break;
-      }
+      // started a run of its own in it, still going or already ended, or a
+      // stop ended it: the turn waits for that too, ends as its last input
+      // did, and checks what it wrote then.
       // oxlint-disable-next-line no-await-in-loop -- see above
       ({ settled, newest } = await this.#ended(request.turnId, submission));
+      // Then it takes no more, decided with nothing awaited between, so
+      // none slips in after.
+      if (!this.#busy() && settled.id === wrapped.settled.id) {
+        break;
+      }
     }
     this.#close(request.turnId);
     const end = await this.#endOf(settled);
@@ -2481,12 +2475,10 @@ export class ChatHarness {
   ): Promise<{ settled: SettledSubmissionRecord; newest?: EntryRecord }> {
     await asked.wait(context);
     await this.#conversation.waitForIdle(context);
-    // And until a stop that ended it has ended its queue (`#endQueue`):
-    // what it dropped is in the transcript before the turn settles.
-    await this.#queueEnded();
     let newest = await this.#newest();
     // And until the questions queued into it are in pi (`#joining`), and
-    // placed (`#placeHeld`).
+    // placed (`#placeHeld`); and until a stop that ended it has ended its
+    // queue (`#endQueue`), what it dropped in the transcript.
     while (this.#busy()) {
       // oxlint-disable-next-line no-await-in-loop -- until pi is idle
       await Promise.allSettled(this.#joining);
@@ -2955,9 +2947,9 @@ export class ChatHarness {
     if (stopped?.turnId === request.turnId) {
       this.#close(request.turnId);
       // Its person's Stop was cut off with the restart, before it could
-      // hand back what it dropped: handed back now.
-      await this.#endQueue();
-      await this.#keepStop(request.turnId, await this.#newest());
+      // hand back what it dropped: handed back now, and the turn's end
+      // kept, in one step.
+      await this.#endQueue(request.turnId);
       await this.#settle(
         request.turnId,
         { outcome: "cancelled", answer: "" },
@@ -3044,11 +3036,17 @@ export class ChatHarness {
 
   /**
    * Whether the turn under way has more to wait for before it settles: pi
-   * runs, a question queued into it is on its way to pi (`#joining`), or
-   * pi holds one to place (`#placeHeld`).
+   * runs, a question queued into it is on its way to pi (`#joining`), pi
+   * holds one to place (`#placeHeld`), or a stop ends its queue
+   * (`#endQueue`).
    */
   #busy(): boolean {
-    return this.#running || this.#joining.size > 0 || this.#inbox.length > 0;
+    return (
+      this.#running ||
+      this.#joining.size > 0 ||
+      this.#inbox.length > 0 ||
+      this.#ending !== undefined
+    );
   }
 
   /**
@@ -3182,9 +3180,11 @@ export class ChatHarness {
    * Places the questions pi holds queued while nothing runs, with a
    * continue: those Send now kept through its stop. A turn its person
    * stopped, or its guard did, ends its queue instead (`#endQueue`),
-   * should a restart have cut that stop off before it did.
+   * should a restart have cut that stop off before it did. Never while a
+   * stop ends it: after, with what is left.
    */
   async #placeHeld(turnId: string): Promise<void> {
+    await this.#queueEnded();
     if (this.#running || this.#inbox.length === 0) {
       return;
     }
@@ -3205,71 +3205,80 @@ export class ChatHarness {
 
   /**
    * Ends the queue of the turn that stops: the one way every stop drops
-   * what was queued into it. pi's run stops, and every question pi holds
-   * queued is withdrawn, unanswered (pi keeps them through a stop,
-   * `onAbort: "keep"`, for Send now alone). One at a time: a call while
-   * one is under way waits for it and withdraws nothing more. Their words
-   * go one way, whoever stopped the turn: to the chat's object, all of
-   * them in one call (`ChatHost.dropped`), before any caller goes on; and
-   * where the stop came, after the run's last words, an entry says how
-   * many (`droppedKind`), before the turn settles (`#ended`). Those
+   * what was queued into it, one step the turn's settling waits on. pi's
+   * run stops, and every question pi holds queued is withdrawn,
+   * unanswered (pi keeps them through a stop, `onAbort: "keep"`, and
+   * through the run a stop failed, `afterFailedRun`). Their words go one
+   * way, whoever stopped the turn: to the chat's object, all of them in
+   * one call (`ChatHost.dropped`); and where the stop came, after the
+   * run's last words, an entry says how many (`droppedKind`). Those
    * withdrawn before a later withdrawal failed go too, and the failure
-   * after them.
+   * after them. For a turn its person stopped (`stopped`) that pi never
+   * got to stop, its end follows in the same step (`#keepStop`).
+   *
+   * While it runs the turn is busy (`#busy`): nothing settles it and it
+   * takes nothing new; once it ends, the chat is synced again, so a turn
+   * nothing else waits on settles then (`#sync`). One at a time: a call
+   * while one is under way waits for it, and withdraws nothing more.
    */
-  async #endQueue(): Promise<void> {
+  async #endQueue(stopped?: string): Promise<void> {
     if (this.#ending === undefined) {
-      const ending = (async () => {
-        const dropped: DroppedQuestion[] = [];
-        try {
-          await this.#conversation.abort(context);
-          await this.#withdraw(dropped);
-        } finally {
-          if (dropped.length > 0) {
-            this.#host.dropped(dropped);
-            const written = await this.#conversation.submit(
-              {
-                type: "write",
-                entry: {
-                  kind: droppedKind,
-                  data: { count: dropped.length, at: Date.now() },
-                },
-              },
-              context
-            );
-            await written.wait(context);
-          }
-        }
-      })();
-      this.#ending = ending;
+      const ending = Promise.withResolvers<null>();
+      this.#ending = ending.promise;
       void (async () => {
         try {
-          await ending;
-        } catch {
-          // Its callers hear how it failed.
+          await this.#endNow(stopped);
+          ending.resolve(null);
+        } catch (error) {
+          ending.reject(error);
         } finally {
           this.#ending = undefined;
+          this.#syncSoon();
         }
       })();
     }
     await this.#ending;
   }
 
+  /** The step `#endQueue` runs. */
+  async #endNow(stopped: string | undefined): Promise<void> {
+    const dropped: string[] = [];
+    try {
+      await this.#conversation.abort(context);
+      await this.#withdraw(dropped);
+    } finally {
+      if (dropped.length > 0) {
+        this.#host.dropped(dropped.map((text) => ({ text })));
+        const written = await this.#conversation.submit(
+          {
+            type: "write",
+            entry: {
+              kind: droppedKind,
+              data: { count: dropped.length, at: Date.now() },
+            },
+          },
+          context
+        );
+        await written.wait(context);
+      }
+    }
+    if (stopped !== undefined) {
+      await this.#keepStop(stopped, await this.#newest());
+    }
+  }
+
   /**
    * Withdraws every question pi holds queued: settled unanswered, never
-   * asked. Each it withdrew goes into `dropped` as it is, oldest first:
+   * asked. The words of each it withdrew go into `dropped`, oldest first:
    * not one pi placed meanwhile.
    */
-  async #withdraw(dropped: DroppedQuestion[]): Promise<void> {
+  async #withdraw(dropped: string[]): Promise<void> {
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       const queued = await this.#harness.submission(question.id, context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       if ((await queued?.abort(context)) === "aborted") {
-        const key = keyIn(question.data);
-        dropped.push({
-          text: queuedOf(question).text,
-          ...(key === undefined ? {} : { key }),
-        });
+        dropped.push(queuedOf(question).text);
       }
     }
   }
@@ -3843,8 +3852,20 @@ export class ChatHarness {
     this.#host.waitUntil(
       (async () => {
         await Promise.allSettled(this.#joining);
-        if (this.#active === turnId) {
+        if (this.#active !== turnId) {
+          return;
+        }
+        try {
           await this.#endQueue();
+        } catch (error) {
+          // The turn settles all the same once pi's run ends (`#ended`),
+          // as its stop ends it; what was handed back before the failure
+          // stays handed back.
+          log.warn("chat.queue_end_failed", {
+            chatSession: this.#name,
+            turnId,
+            ...errorFields(error),
+          });
         }
       })()
     );
