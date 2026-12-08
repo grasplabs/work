@@ -1,12 +1,14 @@
+import type { PreviewAt } from "@grasp-os/shared/chat";
 import { portTransport } from "@grasp-os/shared/page-port";
 import type { PageProblem } from "@grasp-os/shared/pages";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 
-import type { ClientTransport } from "./client-transport.ts";
-
-// The frame's one way out: the page's bridge over the port the page hands
-// the frame (Cap'n Web), and the session client's transport over it.
+// What a frame asks of Grasp's page around it, over the port the page
+// hands it (Cap'n Web): only what is the page's alone. Its calls, live
+// queries, streams, files and problems go to its App's own address
+// (frame-link.ts), never through the page; a file is saved by the page,
+// which the frame can't download into (`save`).
 
 export type Theme = "light" | "dark";
 
@@ -15,48 +17,76 @@ export type Theme = "light" | "dark";
  * and failures come back as they are; a page reads them as its own data.
  */
 export interface PageBridge {
-  /**
-   * Calls one of the App's functions, for the person using the
-   * page: `request` is the call as JSON text (its reference, args and
-   * idempotency key), passed to core as it is; the answer is core's
-   * `{ result, fingerprint, manifestHash }`, the last null for an action
-   * answered by its invocation, which keeps no release. The transport the page
-   * client builds on, not a call for page code itself.
-   */
-  callFunction: (request: string) => Promise<unknown>;
-  /**
-   * Follows one of the App's streaming actions: `what` is
-   * `stream` (start it, or join it under the same key) or `attach` (read
-   * it again, never starting it), `request` as for `callFunction`.
-   * `onFrame` gets each frame core sent, one at a time, the next only once
-   * it has answered, then `{ type: "closed" }` once the connection ends
-   * without a result. Answers the subscription, to `release()` once the
-   * page stops following it. The transport the page client builds on.
-   */
-  streamFunction: (
-    what: string,
-    request: string,
-    onFrame: (frame: unknown) => Promise<void>
-  ) => Promise<{ release: () => void }>;
-  /** Cancels the streaming action's invocation `request` names, for everyone. */
-  cancelStream: (request: string) => Promise<unknown>;
-  /** Adds a problem to the App's error log. */
-  report: (problem: PageProblem) => void;
   /** Calls `onTheme` with the page's theme now and whenever it changes. */
   theme: (onTheme: (theme: Theme) => void) => void;
-  /** Answers the decision `decision` of one of the runs the App started. */
+  /**
+   * Answers the decision `decision` of one of the runs the App started,
+   * once the person confirmed it in the page's own dialog.
+   */
   decide: (run: string, decision: string, answer: unknown) => Promise<unknown>;
   /**
-   * Follows one of the App's queries: `request` is the call as
-   * `callFunction` sends it; `onSnapshot` gets each result core pushes
-   * (`{ revision, result }`), until the subscription it answers is
-   * released (`release()`) or core lets go of `onSnapshot`. The transport
-   * the page client follows queries over, not a call for page code.
+   * Opens `url` through the App's links resource `resource`, once core
+   * allowed it and the person asked for it (the page's link channel);
+   * resolves once it is open.
    */
-  watchQuery: (
-    request: string,
-    onSnapshot: (snapshot: unknown) => void
-  ) => Promise<{ release: () => Promise<void> }>;
+  openLink: (resource: string, url: string) => Promise<void>;
+  /**
+   * Saves file `file` of the App's files resource `resource` to the
+   * person's device, once the person asked for it with a click in the
+   * frame: one save for each click. Resolves once the page handed it to
+   * the browser; refused with core's refusal or the page's, in the
+   * person's words. Once core refused it at its address, which the
+   * page's hidden frame follows with the frame's cookie, the page has the
+   * frame renew that cookie (`renewal`), then follows the address once
+   * more.
+   */
+  save: (resource: string, file: string) => Promise<void>;
+  /**
+   * Once per frame: what renews its cookie, which the page calls once core
+   * refused a save at its address (`save`).
+   */
+  renewal: (renew: () => Promise<void>) => void;
+  /**
+   * A key that renews the frame's cookie at its App's address for the
+   * person signed in on the page now (core's app-hosts.ts
+   * `renewResponse`), which the frame posts there: good only with the
+   * frame's own cookie of the same person.
+   */
+  renew: () => Promise<string>;
+  /**
+   * Holds the page's heartbeat on its connection to core while a call
+   * waits on the frame's own socket (frame-link.ts): `onDropped` is
+   * called once the page finds core no longer answers, as a socket that
+   * died without saying so, so the frame lets go of its own too. One hold
+   * at a time, until `letGo`.
+   */
+  keepAlive: (onDropped: () => void) => void;
+  /** Lets go of the hold `keepAlive` took. */
+  letGo: () => void;
+  /**
+   * What core's refusal with `code` (its `message` as core said it, and
+   * for a tool that failed, what its service answered: `output`) reads as
+   * in the person's language: the page's words for it.
+   */
+  words: (code: string, message: string, output?: string) => Promise<string>;
+  /**
+   * A chat's preview's frame alone: a call was answered, failing with
+   * `code` or not (null), which may have written the preview's test data.
+   */
+  called: (code: string | null) => void;
+  /**
+   * A chat's preview's frame alone: it ran into a problem of `kind`;
+   * answers the build of the draft's page code it runs now, which its
+   * report names.
+   */
+  reported: (kind: PageProblem["kind"]) => Promise<PreviewAt>;
+  /**
+   * An App's card picture's frame alone: a made-up answer of the query
+   * `request` reads (as `PageFrameApi.call` takes one), which Grasp's page
+   * had written for the picture. The picture's frame reaches nothing of
+   * its App's.
+   */
+  sample: (request: string) => Promise<unknown>;
   /**
    * Where in the App the frame opens: the route, search and hash the page
    * carries in its own address (`/tasks/12?tab=notes`), `/` for none.
@@ -127,117 +157,6 @@ export const bridge = (): RpcStub<PageBridge> => {
   }
   return connected;
 };
-
-/** A subscription the page answered: released, and let go of, once. */
-type HeldSubscription = Awaited<ReturnType<RpcStub<PageBridge>["watchQuery"]>>;
-
-/**
- * Releases `subscription` and lets go of its stub: Cap'n Web keeps what a
- * session was handed until its stub is disposed of, so a released
- * subscription must be both.
- */
-const releaseQuietly = async (
-  subscription: HeldSubscription
-): Promise<void> => {
-  try {
-    await subscription.release();
-  } catch {
-    // Core lets go of it anyway once the page's connection does.
-  } finally {
-    subscription[Symbol.dispose]();
-  }
-};
-
-/** Runs `call` on the page, never failing the page if the page can't. */
-const quietly = async (call: () => Promise<unknown>): Promise<void> => {
-  try {
-    await call();
-  } catch {
-    // The page went away: nothing of the frame's waits on it.
-  }
-};
-
-/**
- * The session client's transport over the page's bridge `page`: calls as
- * function calls, queries followed with `watchQuery`. Core's letting go
- * of a callback reaches it as the callback's disposal (Cap'n Web
- * disposes a callback once nothing can call it any more), which the
- * client reads as a lost subscription; the subscription's stub is let go
- * of then too.
- */
-export const bridgeTransport = (
-  page: () => RpcStub<PageBridge>
-): ClientTransport => ({
-  call: async (request) => await page().callFunction(request),
-  watch: async (request, onSnapshot, onLost) => {
-    // The subscription's stub, once the page answered, and whether core
-    // let go of it first; its stub is let go of once, whichever comes.
-    const state: { held?: HeldSubscription; lost: boolean; gone: boolean } = {
-      lost: false,
-      gone: false,
-    };
-    const letGo = (): void => {
-      if (state.held !== undefined && !state.gone) {
-        state.gone = true;
-        state.held[Symbol.dispose]();
-      }
-    };
-    const callback = Object.assign(
-      (snapshot: unknown): void => {
-        onSnapshot(snapshot);
-      },
-      {
-        [Symbol.dispose]: (): void => {
-          state.lost = true;
-          letGo();
-          onLost();
-        },
-      }
-    );
-    state.held = await page().watchQuery(request, callback);
-    if (state.lost) {
-      letGo();
-    }
-    return {
-      release: () => {
-        if (state.held !== undefined && !state.gone) {
-          state.gone = true;
-          void releaseQuietly(state.held);
-        }
-      },
-    };
-  },
-  stream: async (what, request, onFrame) => {
-    const link = await page().streamFunction(what, request, async (frame) => {
-      await Promise.resolve();
-      onFrame(frame);
-    });
-    return {
-      // Released, then let go of: the page holds the subscription's stub
-      // until it is disposed, whatever became of the stream.
-      release: async () => {
-        try {
-          await link.release();
-        } finally {
-          link[Symbol.dispose]();
-        }
-      },
-    };
-  },
-  cancelStream: async (request) => await page().cancelStream(request),
-  // The page asks the person to confirm in its own dialog, then answers
-  // with the confirmation it minted (page-host.ts): the frame never
-  // holds one.
-  decisions: {
-    respond: async (run, decision, answer) =>
-      await page().decide(run, decision, answer),
-  },
-  leaveGuard: (guarded) => {
-    void quietly(async () => {
-      await page().leaveGuard(guarded);
-    });
-  },
-});
 
 /**
  * Connects the frame to the page's bridge over `port`, each message as

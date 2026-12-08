@@ -1,3 +1,4 @@
+import { frameSocketClosed } from "@grasp-os/shared/page-limits";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, onTestFinished, vi } from "vite-plus/test";
@@ -5,10 +6,9 @@ import { z } from "zod";
 
 import { retryAccessRevocations } from "../src/access-revocations.ts";
 import { appHost } from "../src/durable-objects.ts";
-import { sessionEndedCloseCode } from "../src/rpc.ts";
 import { sessionRecheckMs } from "../src/session-check.ts";
 import { apiOf } from "./notes-client-app.ts";
-import type { Opened, Pages } from "./page-client.ts";
+import type { Opened } from "./page-client.ts";
 import {
   clientFor,
   eventually,
@@ -17,6 +17,8 @@ import {
   pageFollower,
   titlesOf,
 } from "./page-client.ts";
+import { frameSocket } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { writes } from "./racing-db.ts";
 
 // Revocation's tests' helpers (page-client-revocation*.test.ts): how a
@@ -30,23 +32,26 @@ import { writes } from "./racing-db.ts";
  */
 export const deliveryWait = { timeout: sessionRecheckMs - 1000, interval: 50 };
 
-/** A raw subscription to the notes list over `pages`, once its first result arrived. */
+/**
+ * A raw subscription to the notes list over a socket of `frame`'s own,
+ * answered by core as `coreEnv` has it, once its first result arrived;
+ * with the code core closed that socket with, once it did (`closed`).
+ */
 export const followedList = async (
   opened: Opened,
-  pages: Pages,
-  lease: string
+  frame: AppFrame,
+  coreEnv: Env = env
 ) => {
   const follower = pageFollower();
-  await pages
-    .frame(opened.app, lease)
-    .watchQuery(
-      requestOf(apiOf(opened.release).list, { pagination: {} }),
-      follower.callback
-    );
+  const { api, closed } = await frameSocket(frame, { coreEnv });
+  await api.watchQuery(
+    requestOf(apiOf(opened.release).list, { pagination: {} }),
+    follower.callback
+  );
   await eventually(() => {
     expect(follower.received.at(-1)?.result.ok).toBeTruthy();
   });
-  return follower;
+  return { ...follower, closed };
 };
 
 export type Follower = Awaited<ReturnType<typeof followedList>>;
@@ -356,7 +361,9 @@ export const refusedAndLetGo = { last: "app.not_found", released: true };
  * What `follower` was last sent once core let go of it, which it must
  * within `deliveryWait`.
  */
-export const whenLetGo = async (follower: Follower) => {
+export const whenLetGo = async (
+  follower: Pick<Follower, "received" | "state">
+) => {
   await vi.waitFor(() => {
     expect(follower.state.released).toBeTruthy();
   }, deliveryWait);
@@ -371,7 +378,9 @@ export const whenLetGo = async (follower: Follower) => {
  * clock (held-clock.ts): what let go of it was told, never a session
  * reading running out.
  */
-export const whenCleared = async (follower: Follower) => {
+export const whenCleared = async (
+  follower: Pick<Follower, "received" | "state">
+) => {
   await eventually(() => {
     expect(follower.state.released).toBeTruthy();
   });
@@ -419,14 +428,13 @@ export const countedRevocations = (
   });
 
 /**
- * What a removed person's page is left with: its query refused as signed
- * out, or its whole connection ended as signed out (`closed`), which the
- * tab answers by stopping every page on it (core-connection.ts), whichever
- * came first.
+ * What a removed person's frame is left with: its query refused as signed
+ * out, or its socket closed as its session ended, which its runtime
+ * answers by renewing its cookie before it connects again (frame-link.ts),
+ * whichever came first.
  */
 export const whenSignedOut = async (
   follower: Follower,
-  closed: Promise<number>,
   /** How many pushes the page had when the person was removed. */
   before: number
 ) => {
@@ -439,10 +447,10 @@ export const whenSignedOut = async (
     return { ...letGo, dataAfter };
   }
   const code = await Promise.race([
-    closed,
+    follower.closed,
     scheduler.wait(deliveryWait.timeout).then(() => 0),
   ]);
-  return code === sessionEndedCloseCode
+  return code === frameSocketClosed.sessionEnded
     ? { ...letGo, last: "auth.unauthenticated", dataAfter }
     : { ...letGo, dataAfter };
 };
@@ -725,7 +733,7 @@ export const holdPageReads = async (
 /** What reaches `follower` once someone commits to what it read. */
 export const afterACommit = async (opened: Opened, follower: Follower) => {
   const before = follower.received.length;
-  await clientFor(opened).client.mutation(apiOf(opened.release).create, {
+  await clientFor(opened.frame).client.mutation(apiOf(opened.release).create, {
     title: "Committed after",
   });
   await scheduler.wait(1500);

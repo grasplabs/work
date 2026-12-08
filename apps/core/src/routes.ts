@@ -40,9 +40,7 @@ import { adminKickoffResponse } from "./admin-kickoff.ts";
 import { adminSnapshotResponse } from "./admin-snapshot.ts";
 import { adminSummaryResponse } from "./admin-summary.ts";
 import { aiStatusReportResponse } from "./ai-status-report.ts";
-import { appFileResponse, fileRouteOf } from "./app-file-route.ts";
 import { appHostResponse } from "./app-hosts.ts";
-import { appLinkResponse, linkRouteOf } from "./app-link-route.ts";
 import { appPictureResponse } from "./app-pictures.ts";
 import { auditExportResponse } from "./audit-rpc.ts";
 import { authBasePath } from "./auth/auth.ts";
@@ -75,7 +73,6 @@ import { onboardingSummaryResponse } from "./onboarding/summary.ts";
 import { transcriptionResponse } from "./onboarding/transcription.ts";
 import { interviewVoiceResponse } from "./onboarding/voice.ts";
 import { logoResponse } from "./organization-logo.ts";
-import { pageCallRoute } from "./page-calls.ts";
 import {
   connectVersionResponse,
   provisionProbeResponse,
@@ -198,8 +195,9 @@ const connectionRouteResponse = async (
 };
 
 /**
- * A call of an App's functions from a page's page, or a page's file
- * channel request (app-file-route.ts); `undefined` for any other path.
+ * A run's finished file, downloaded from its run sheet; `undefined` for
+ * any other path. A frame's own requests of its App go to the App's
+ * address (app-hosts.ts).
  */
 const appCallResponse = async (
   pathname: string,
@@ -207,39 +205,10 @@ const appCallResponse = async (
   env: Env,
   requestId: string
 ): Promise<Response | undefined> => {
-  // A page's call of one of its App's functions, or of a streaming
-  // action's (`<path>/<app>/<stream | attach | cancel>`).
-  const pageCall = await pageCallRoute(request, env, pathname, requestId);
-  if (pageCall !== undefined) {
-    return pageCall;
-  }
-  const linkRoute = linkRouteOf(pathname, request.method);
-  if (linkRoute === "not_found") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  if (linkRoute !== undefined) {
-    return await appLinkResponse(request, env, linkRoute, requestId);
-  }
-  // A run's finished file, downloaded from its run sheet.
   const runFile = runFileRouteOf(pathname);
-  if (runFile !== undefined) {
-    return await runFileResponse(request, env, runFile, requestId);
-  }
-  const fileRoute = fileRouteOf(pathname, request.method);
-  if (fileRoute === "not_found") {
-    return errorResponse(
-      404,
-      requestErrors.create("request.not_found"),
-      requestId
-    );
-  }
-  return fileRoute === undefined
+  return runFile === undefined
     ? undefined
-    : await appFileResponse(request, env, fileRoute, requestId);
+    : await runFileResponse(request, env, runFile, requestId);
 };
 
 /** A route's handler that takes the request alone. */
@@ -343,7 +312,7 @@ export const route = async (
   // (app-hosts.ts), and nothing of Grasp's; nor does anything else on or
   // under the Apps' domain.
   if (app) {
-    return await appHostResponse(env, request, url);
+    return await appHostResponse(env, request, url, requestId);
   }
   if (pathname === "/health") {
     // The version answering, where there is version metadata: the admin's

@@ -813,7 +813,7 @@ describe(
         id: other.userId,
         role: "builder",
       });
-      // With a page, which its preview opens, and its lease with it.
+      // With a page, which its preview opens, and its frame with it.
       const drafted = {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// Drafted.\n`,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";

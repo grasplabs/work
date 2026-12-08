@@ -1,56 +1,52 @@
-// oxlint-disable max-classes-per-file -- a connection's pages, and each frame's own way to its App on that connection, which shares its checks
-import { appErrors, appVersionSchema } from "@grasp-os/shared/apps";
+import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
+import { appErrors } from "@grasp-os/shared/apps";
 import type { App } from "@grasp-os/shared/apps";
 import type {
+  DecisionAnswerInput,
   DecisionConfirmation,
   DecisionReview,
   DecisionView,
 } from "@grasp-os/shared/decisions";
 import { authErrors, isExpectedError } from "@grasp-os/shared/errors";
-import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
+import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   jsonBytes,
+  pageBuildSchema,
   rateLimited,
   pageErrors,
   pageLimits,
-  pageHrefSchema,
-  pageProblemSchema,
 } from "@grasp-os/shared/pages";
 import type {
   OpenableApp,
+  PageBuild,
   PageDelivery,
   AppErrorLog,
   AppVersionPush,
-  QuerySnapshotPush,
   PageBundle,
-  PageFrameApi,
   PagesApi,
 } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { TokenBuckets } from "@grasp-os/shared/token-bucket";
-import { z } from "zod";
 
-import { openFrame } from "./app-hosts.ts";
+import { openFrame, renewalFor, saveAddressOf } from "./app-hosts.ts";
 import { sealedPages } from "./app-releases.ts";
-import { appFor, findVersion, getApp, listApps, usableApp } from "./apps.ts";
-import { readCall } from "./call-admission.ts";
+import { appFor, listApps, usableApp } from "./apps.ts";
 import { appHost } from "./durable-objects.ts";
 import type { GuestRpc } from "./guest-access.ts";
 import { isStub } from "./page-callbacks.ts";
 import type { PageCallback } from "./page-callbacks.ts";
-import { buildOf, pageCall } from "./page-calls.ts";
 import {
   deliveryOf,
   delivering,
-  readLease,
-  leaseFor,
   requireDelivery,
   standingOf,
 } from "./page-delivery.ts";
-import type { LeasedBuild, PageLease } from "./page-delivery.ts";
+import type { FrameBuild } from "./page-delivery.ts";
 import { stageSealedFrame } from "./page-frame.ts";
+import { pageLink } from "./page-links.ts";
 import {
   QuerySubscriptions,
   hasRoleNow,
@@ -59,7 +55,6 @@ import {
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
-import { auditStaffRoute } from "./staff-audit.ts";
 import { Subscription } from "./subscription.ts";
 import {
   confirmPageDecision,
@@ -68,37 +63,35 @@ import {
 } from "./workflows/page-decisions.ts";
 
 // What the frontend's page host reaches for the frames it runs (see
-// @grasp-os/runtime/page): an App's page to load, its server to
-// call and its current version. Next to them, never on the frame bridge
+// @grasp-os/runtime/page): an App's page to load, its current version,
+// how a frame's build stands, the decisions its runs ask on the page,
+// and a frame's cookie renewed. Next to them, never on the frame bridge
 // and for the App's builders only, its error log (`errors`): its pages'
-// problems. Pages run code nobody reviewed line by line, which the page passes on as it is, so everything
-// here takes the frame's input as untrusted and checks the person's
-// session and role on every call.
+// problems. What a frame asks of its App itself (its calls, live queries,
+// streams, files and problems) goes to the App's own address
+// (app-hosts.ts), never through the page.
 //
 // What a page may ask is bounded here and in the App's host, never only
 // on the page, which a person can change: each person's requests of an
-// App and its pages' reports by rate (`admitted`, `reportProblem`), an
-// answer by its size in bytes (`withinAnswer`). Who is asking is always the session core checked; a
+// App by rate (`admitted`), an answer by its size in bytes
+// (`withinAnswer`). Who is asking is always the session core checked; a
 // page names only its App, and has a role in it or is refused.
 //
 // Anyone with a role in the App (app-access.ts) uses its pages: opens
 // them, calls its functions, reports problems, and starts, follows and
-// answers its workflow runs (workflows/page-decisions.ts). Only its builders
-// read its error log.
+// answers its workflow runs (workflows/page-decisions.ts). Only its
+// builders read its error log.
 //
 // A page's build needs nobody's approval: it reaches only its App's
 // functions, as its viewer (page-delivery.ts says why that is enough).
-// What still keeps the App's data from a page is its release revoked,
-// or a frame core leased no build: every call here that reaches the App's
-// data or its runs passes that gate, and so does every push; only a page's own reports of its
-// problems, the App's version number and its error log, which only its
-// builders read and no frame reaches, don't. Which build a frame runs is the one
-// core leased it (`frame`), never what the frame says.
+// What still keeps the App's data from a page is its release revoked:
+// every call here that reaches the App's data or its runs passes that
+// gate. The build a decision is asked for is the one the page's own
+// bundle named (`open`), never what the frame says.
 //
 // A callback the App keeps (a page's subscription) outlives the call
 // that passed it, so each push through it checks again that the person
-// still has a role in the App (the live queries' gate, query-subscriptions.ts,
-// and `followVersion`), once per reading of the
+// still has a role in the App (`followVersion`), once per reading of the
 // connection's session (at most every `sessionRecheckMs`) per App and
 // connection. Once they don't (signed out, unshared, a team left, a role
 // changed, a source they can't read), the callback is released and
@@ -112,33 +105,6 @@ import {
  * follows over and over.
  */
 const maxVersionSubscriptions = 20;
-
-/**
- * The App `app` names, for the person, once the App's host has counted
- * this request of theirs: `page.rate_limited` past what one person's
- * pages of an App may ask (`pageLimits.requests`).
- */
-const admittedApp = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<App> => {
-  const found = await usableApp(env, by, app);
-  if (!(await appHost(env, found.id).admitRequest(by.userId))) {
-    throw rateLimited();
-  }
-  return found;
-};
-
-/** `admittedApp`, for its ID. */
-export const admitted = async (
-  env: Env,
-  by: Identity,
-  app: unknown
-): Promise<AppId> => {
-  const { id } = await admittedApp(env, by, app);
-  return id;
-};
 
 /**
  * Counts one request of the person's of App `app`'s pages (`admitted`),
@@ -156,6 +122,35 @@ export const countedRequest = async (
   }
 };
 
+/**
+ * The App `app` names, for the person, once the App's host has counted
+ * this request of theirs, before anything is read: `page.rate_limited`
+ * past what one person's pages of an App may ask
+ * (`pageLimits.requests`), `app.not_found` for what names no App.
+ */
+const admittedApp = async (
+  env: Env,
+  by: Identity,
+  app: unknown
+): Promise<App> => {
+  const named = appIdSchema.safeParse(app);
+  if (!named.success) {
+    throw appErrors.create("app.not_found");
+  }
+  await countedRequest(env, by, named.data);
+  return await usableApp(env, by, named.data);
+};
+
+/** `admittedApp`, for its ID. */
+export const admitted = async (
+  env: Env,
+  by: Identity,
+  app: unknown
+): Promise<AppId> => {
+  const { id } = await admittedApp(env, by, app);
+  return id;
+};
+
 /** `answer`, if it is no more than a page takes in one call. */
 export const withinAnswer = <Answer>(answer: Answer): Answer => {
   if (jsonBytes(answer, pageLimits.answerBytes) > pageLimits.answerBytes) {
@@ -165,15 +160,15 @@ export const withinAnswer = <Answer>(answer: Answer): Answer => {
 };
 
 /**
- * A running App's pages, built from its current version, with core's
- * lease on that build for the person: only a build that gets the App's
- * data now (its release not revoked), once this request of theirs is
- * counted (`admitted`). One that doesn't is refused before its code is
- * where a frame can load it; one that does is put there, from what its
- * release sealed, which its manifest names and is read only when its
- * frame isn't staged already (`stageSealedFrame`), and handed to the
- * frame at the App's own address with a code for this person's session
- * (`openFrame`). Which route the frame shows is its router's, from
+ * A running App's pages, built from its current version: only a build
+ * that gets the App's data now (its release not revoked), once this
+ * request of theirs is counted (`admitted`). One that doesn't is refused
+ * before its code is where a frame can load it; one that does is put
+ * there, from what its release sealed, which its manifest names and is
+ * read only when its frame isn't staged already (`stageSealedFrame`), and
+ * handed to the frame at the App's own address with a code for this
+ * person's session (`openFrame`), its document marked with that build
+ * and version. Which route the frame shows is its router's, from
  * the page's address: the routes are the App's code, which reads what it
  * is given as anyone's link (spec 10.7.7), so core never reads the
  * address.
@@ -214,8 +209,8 @@ const openPage = async (
       frame,
       artifact,
       updates: false,
+      run: { kind: "release", build },
     }),
-    lease: await leaseFor(env, by.userId, id, { kind: "release", build }),
   };
 };
 
@@ -347,6 +342,15 @@ const followVersion = (
 const openableReads = new TokenBuckets({ burst: 10, perMinute: 30 });
 
 /**
+ * How often a person's pages may ask whether a frame's build still gets
+ * its App's data (`PagesApi.delivery`), in this isolate, apart from their
+ * requests of the App: a page asks on core's own push of the App's
+ * version, or once for a request of the frame's core refused, so a page
+ * following a few new versions in two tabs never spends its next open.
+ */
+const deliveryChecks = new TokenBuckets({ burst: 20, perMinute: 60 });
+
+/**
  * The live Apps `by` may open now (`PagesApi.opensApps`): each App they
  * have a role in that is live, checked as opening it is (`usableApp`),
  * so one they would be refused (one they can't read, or for a guest one
@@ -368,36 +372,6 @@ const openableApps = async (env: Env, by: Identity): Promise<OpenableApp[]> => {
     .map(({ id, name, description }) => ({ app: id, name, description }));
 };
 
-/** Where in the App a problem happened, as the page reports it. */
-const reportedAtSchema = z.strictObject({
-  version: appVersionSchema,
-  path: pageHrefSchema,
-});
-
-const reportProblem = async (
-  env: Env,
-  by: Identity,
-  app: unknown,
-  at: unknown,
-  problem: unknown
-): Promise<void> => {
-  const { id } = await getApp(env, by, app);
-  // Counted before it is read: a report that says nothing valid, or more
-  // than is kept, costs the App's log one number at most.
-  if (!(await appHost(env, id).admitReport(by.userId))) {
-    throw rateLimited();
-  }
-  const where = pageErrors.parse("page.invalid", reportedAtSchema, at);
-  const reported = pageErrors.parse("page.invalid", pageProblemSchema, problem);
-  // One of the App's versions, or `app.version_not_found`.
-  await findVersion(env, id, where.version);
-  await appHost(env, id).logError({
-    at: new Date().toISOString(),
-    ...where,
-    ...reported,
-  });
-};
-
 const errorLog = async (
   env: Env,
   by: Identity,
@@ -406,318 +380,6 @@ const errorLog = async (
   const { id } = await appFor(env, by, app, "builder");
   return await appHost(env, id).errors();
 };
-
-/** What a frame's capability shares with its connection (`PagesRpc`). */
-interface FrameConnection {
-  readonly env: Env;
-  readonly check: SessionCheck;
-  /** Who the frame was opened for. */
-  readonly userId: string;
-  readonly app: AppId;
-  /** What core leased the frame, if the lease was core's for them. */
-  readonly lease: PageLease | undefined;
-  /** The connection's live queries, bounded for the whole tab. */
-  readonly queries: QuerySubscriptions;
-}
-
-/**
- * One frame's way to its App on the connection a tab's frames share
- * (`PagesApi.frame`): a running App's page, or a builder's preview of
- * their draft, as the frame's lease names it (page-calls.ts says how one
- * path for both is kept apart). Threat model, and how each is closed:
- *
- * - Frame A decided on frame B's build: every call is decided on the
- *   lease this frame was opened with, never on what another frame of
- *   the App runs, so a frame
- *   whose build was revoked is refused while another frame's goes on.
- * - A preview reaching the App's real data: a draft's frame reads only
- *   its draft on the throwaway store (draft-runs.ts), and starts, follows
- *   and answers no workflow run (`app.preview_side_effect`).
- * - A closed frame following on: what it follows through here (its live
- *   queries, its runs' updates, the callbacks its server calls passed)
- *   is kept in `#held`, and `close`, or the page letting go of the stub,
- *   lets go of all of it at once; a closed frame is refused every call,
- *   and its callbacks push nothing more.
- * - Another person: a call checks the connection's session as every call
- *   does, and is refused unless it is still the person the frame was
- *   opened for (`auth.principal_changed`).
- *
- * The tab's bounds (how many queries and run subscriptions, what waits
- * to be pushed) stay the connection's, as spec 11.4 sets them per tab.
- */
-export class PageFrameRpc extends CoreRpcTarget implements PageFrameApi {
-  readonly #connection: FrameConnection;
-  /** What the frame follows, let go of when it closes. */
-  readonly #held = new Set<Disposable>();
-  #closed = false;
-
-  constructor(connection: FrameConnection) {
-    super();
-    this.#connection = connection;
-  }
-
-  /**
-   * Keeps `held` until the frame closes; a frame that closed while it was
-   * being made (its call admitted, its subscription opened) lets go of it
-   * at once.
-   */
-  #keep(held: Disposable): void {
-    this.#held.add(held);
-    if (this.#closed) {
-      held[Symbol.dispose]();
-    }
-  }
-
-  /** Refuses once the frame closed (`page.invalid`). */
-  #open(): void {
-    if (this.#closed) {
-      throw pageErrors.create("page.invalid");
-    }
-  }
-
-  /** The person behind the connection, still the frame's, if it is open. */
-  async #person(): Promise<Identity> {
-    this.#open();
-    const by = await this.#connection.check();
-    // Closed while the session was checked: nothing goes on.
-    this.#open();
-    if (by.userId !== this.#connection.userId) {
-      throw authErrors.create("auth.principal_changed");
-    }
-    return by;
-  }
-
-  /** The build of the App's release the frame runs, if its lease names one. */
-  get #build(): LeasedBuild | undefined {
-    const { lease } = this.#connection;
-    return lease?.kind === "release" ? lease.build : undefined;
-  }
-
-  /**
-   * `run`, a step of one of the App's workflow runs, once this request of
-   * the person's is counted (`admitted`), if the frame's build gets the
-   * App's data now (`delivering`): never a draft's, whose preview starts,
-   * follows and answers no real run.
-   */
-  async #delivered<Answer>(
-    operation: string,
-    run: (by: Identity) => Promise<Answer>
-  ): Promise<Answer> {
-    const by = await this.#person();
-    const { env, app, lease } = this.#connection;
-    const id = await admitted(env, by, app);
-    if (lease?.kind === "draft") {
-      throw appErrors.create("app.preview_side_effect");
-    }
-    return await delivering(env, by, id, this.#build, operation, async () => {
-      // Closed while it was admitted: nothing runs.
-      this.#open();
-      return await run(by);
-    });
-  }
-
-  /**
-   * `subscription`, kept until it is released or the frame closes: the
-   * page gets a hold that releases both.
-   */
-  async #hold(
-    open: (ended: () => void) => Subscription | Promise<Subscription>
-  ): Promise<Subscription> {
-    // Told when the subscription ends on its own (a refusal, a store
-    // that can't be watched, a callback the page no longer takes): the
-    // frame forgets it then, so ended ones don't pile up while it's open.
-    const state: { hold?: Subscription; ended: boolean } = {
-      ended: false,
-    };
-    // Ended, it is still released: what holds it besides its callback (a
-    // run watch in the App's host) goes now, not at the next push.
-    const subscription = await open(() => {
-      state.ended = true;
-      void state.hold?.release();
-    });
-    const hold = new Subscription(async () => {
-      this.#held.delete(hold);
-      await subscription.release();
-    });
-    state.hold = hold;
-    if (state.ended) {
-      await hold.release();
-    } else {
-      this.#keep(hold);
-    }
-    return hold;
-  }
-
-  async delivery(): Promise<PageDelivery> {
-    const by = await this.#person();
-    const { env, app, lease } = this.#connection;
-    // The person's role in the App first, as every call's: someone who
-    // lost it hears that, never how the App's build stands. Nobody's frame
-    // of an archived App is delivered anything. A draft's reaches none of
-    // the App's data, so only its builder counts.
-    const { id } = await usableApp(
-      env,
-      by,
-      app,
-      lease?.kind === "draft" ? "builder" : "user"
-    );
-    return lease?.kind === "draft"
-      ? "open"
-      : deliveryOf(await standingOf(env, id, this.#build));
-  }
-
-  async reviewDecision(
-    run: string,
-    decision: string,
-    answer: unknown
-  ): Promise<DecisionReview> {
-    const { env, app } = this.#connection;
-    return await this.#delivered(
-      "reviewDecision",
-      async (by) =>
-        await reviewPageDecision(
-          env,
-          by,
-          { app, version: this.#build?.version },
-          run,
-          decision,
-          answer
-        )
-    );
-  }
-
-  async confirmDecision(
-    run: string,
-    decision: string,
-    revision: string,
-    answer: unknown
-  ): Promise<DecisionConfirmation> {
-    const { env, app } = this.#connection;
-    return await this.#delivered(
-      "confirmDecision",
-      async (by) =>
-        await confirmPageDecision(
-          env,
-          by,
-          { app, version: this.#build?.version },
-          run,
-          decision,
-          revision,
-          answer
-        )
-    );
-  }
-
-  async decide(
-    run: string,
-    decision: string,
-    answer: unknown,
-    confirmation?: string
-  ): Promise<DecisionView> {
-    const { env, app } = this.#connection;
-    return await this.#delivered(
-      "decide",
-      async (by) =>
-        await decidePageRun(
-          env,
-          by,
-          { app, version: this.#build?.version },
-          run,
-          decision,
-          answer,
-          confirmation
-        )
-    );
-  }
-
-  /**
-   * One call of the App's functions (page-calls.ts): `request` as the
-   * page's client wrote it. The connection's session (read again once its
-   * reading is a few seconds old), what the call is admitted on
-   * (call-admission.ts) and its count against the person's requests of
-   * the App's pages (`countedRequest`) are read together, and nothing of
-   * the call runs until all three pass. A staff member's call is in the
-   * client's audit log by its App, as each is made (staff-audit.ts). A
-   * mutation's commit is answered once the frame shows it in every query
-   * it follows that the commit changed (`QuerySubscriptions.settled`): a
-   * page that awaits it never shows what was there before.
-   */
-  async call(request: string): Promise<unknown> {
-    this.#open();
-    const { env, app, lease, check, userId, queries } = this.#connection;
-    const [by, rows] = await Promise.all([
-      this.#person(),
-      readCall(env, userId, app, buildOf(lease)),
-      countedRequest(env, { userId }, app),
-    ]);
-    await auditStaffRoute(env, by, "app.functions", { app });
-    // Counted and audited, as a request that can't be read always was.
-    if (
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes
-    ) {
-      throw pageErrors.create("page.invalid");
-    }
-    return await pageCall(env, {
-      by,
-      rows,
-      lease,
-      request,
-      // Read anew, its membership with it, never the reading the call
-      // began on: what a keyed action's answer is checked against.
-      current: async () => {
-        check.forget?.();
-        return await check();
-      },
-      settled: async (commit) => {
-        await queries.settled(app, commit, this);
-      },
-    });
-  }
-
-  async watchQuery(
-    request: string,
-    onSnapshot: (snapshot: QuerySnapshotPush) => unknown
-  ): Promise<Subscription> {
-    const by = await this.#person();
-    const { env, app, lease, queries } = this.#connection;
-    // Following is a request like any other; what core then pushes is
-    // not counted (query-subscriptions.ts bounds it).
-    const id = await admitted(env, by, app);
-    if (
-      typeof request !== "string" ||
-      request.length > functionRequestMaxBytes ||
-      !isStub(onSnapshot)
-    ) {
-      throw pageErrors.create("page.invalid");
-    }
-    // A draft's builder is checked as it is read (draft-runs.ts).
-    if (lease?.kind !== "draft") {
-      await requireDelivery(env, by, id, this.#build, {
-        operation: "watchQuery",
-        stage: "admission",
-      });
-    }
-    return await this.#hold((ended) =>
-      queries.subscribe(by, id, lease, request, onSnapshot, ended, this)
-    );
-  }
-
-  /** Lets go of everything the frame follows; refuses its calls from now on. */
-  async close(): Promise<void> {
-    this.#closed = true;
-    // Each takes itself off the set as it goes, which a set allows.
-    for (const held of this.#held) {
-      held[Symbol.dispose]();
-    }
-    this.#held.clear();
-    await Promise.resolve();
-  }
-
-  [Symbol.dispose](): void {
-    void this.close();
-  }
-}
 
 /**
  * A signed-in person's `pages`. Like the other APIs of a session, every
@@ -735,7 +397,7 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
   /** This connection's version subscriptions that haven't been released. */
   readonly #versionSubscriptions = new Set<Disposable>();
 
-  /** This connection's live queries (query-subscriptions.ts). */
+  /** How this connection follows its Apps' versions (query-subscriptions.ts). */
   readonly #queries: QuerySubscriptions;
 
   constructor(
@@ -753,10 +415,10 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     this.#check = check;
     this.#open = open;
     this.#sessionId = sessionId;
-    // A frame's live queries, pushed as the frame's person.
+    // What follows the App's version for the page (`followVersion`).
     this.#queries = new QuerySubscriptions(
       env,
-      pageReads(env, open("pages.frame"))
+      pageReads(env, open("pages.watchVersion"))
     );
   }
 
@@ -775,22 +437,200 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
     );
   }
 
-  async frame(app: string, lease: string): Promise<PageFrameRpc> {
-    const check = this.#open("pages.frame");
-    return await withPerson(check, async (by) => {
-      const { id } = await usableApp(this.#env, by, app);
-      // Core's own lease names the build and what it runs on, never the
-      // page or the frame; a lease core didn't sign for them and this App
-      // names none, and is decided as code core didn't serve.
-      return new PageFrameRpc({
-        env: this.#env,
-        check,
-        userId: by.userId,
-        app: id,
-        lease: await readLease(this.#env, by.userId, id, lease),
-        queries: this.#queries,
-      });
+  /**
+   * `answer`, once this request of the person's is counted (`admitted`),
+   * if `build` of App `app`, which the page's own bundle named, gets the
+   * App's data now (`delivering`): read before and after `answer`.
+   */
+  async #forBuild<Answer>(
+    method: GuestRpc,
+    app: string,
+    build: PageBuild,
+    operation: string,
+    answer: (by: Identity, id: AppId, named: FrameBuild) => Promise<Answer>
+  ): Promise<Answer> {
+    return await withPerson(this.#open(method), async (by) => {
+      const id = await admitted(this.#env, by, app);
+      const named: FrameBuild = pageErrors.parse(
+        "page.invalid",
+        pageBuildSchema,
+        build
+      );
+      return await delivering(
+        this.#env,
+        by,
+        id,
+        named,
+        operation,
+        async () => await answer(by, id, named)
+      );
     });
+  }
+
+  async delivery(app: string, build: PageBuild): Promise<PageDelivery> {
+    return await withPerson(this.#open("pages.delivery"), async (by) => {
+      // Counted apart from the App's requests (`deliveryChecks`), first;
+      // then the person's role in the App, as every call's: someone who
+      // lost it hears that, never how the App's build stands. Nobody's
+      // frame of an archived App is delivered anything.
+      if (!deliveryChecks.take(by.userId)) {
+        throw rateLimited();
+      }
+      const { id } = await usableApp(this.#env, by, app);
+      const named = pageErrors.parse("page.invalid", pageBuildSchema, build);
+      return deliveryOf(await standingOf(this.#env, id, named));
+    });
+  }
+
+  async reviewDecision(
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    answer: DecisionAnswerInput
+  ): Promise<DecisionReview> {
+    return await this.#forBuild(
+      "pages.reviewDecision",
+      app,
+      build,
+      "reviewDecision",
+      async (by, id, { version }) =>
+        await reviewPageDecision(
+          this.#env,
+          by,
+          { app: id, version },
+          run,
+          decision,
+          answer
+        )
+    );
+  }
+
+  async confirmDecision(
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    revision: string,
+    answer: DecisionAnswerInput
+  ): Promise<DecisionConfirmation> {
+    return await this.#forBuild(
+      "pages.confirmDecision",
+      app,
+      build,
+      "confirmDecision",
+      async (by, id, { version }) =>
+        await confirmPageDecision(
+          this.#env,
+          by,
+          { app: id, version },
+          run,
+          decision,
+          revision,
+          answer
+        )
+    );
+  }
+
+  async decide(
+    app: string,
+    build: PageBuild,
+    run: string,
+    decision: string,
+    answer: DecisionAnswerInput,
+    confirmation?: string
+  ): Promise<DecisionView> {
+    return await this.#forBuild(
+      "pages.decide",
+      app,
+      build,
+      "decide",
+      async (by, id, { version }) =>
+        await decidePageRun(
+          this.#env,
+          by,
+          { app: id, version },
+          run,
+          decision,
+          answer,
+          confirmation
+        )
+    );
+  }
+
+  async renew(address: string): Promise<string> {
+    return await withPerson(
+      this.#open("pages.renew"),
+      async (by) =>
+        await renewalFor(
+          this.#env,
+          { userId: by.userId, sessionId: this.#sessionId },
+          address
+        )
+    );
+  }
+
+  async checkLink(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string
+  ): Promise<LinkDecision> {
+    return await this.#forBuild(
+      "pages.checkLink",
+      app,
+      build,
+      "link",
+      async (by, id) => await pageLink(this.#env, by, id, { resource, url })
+    );
+  }
+
+  async openLink(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    url: string,
+    intent: LinkIntent
+  ): Promise<LinkDecision> {
+    return await this.#forBuild(
+      "pages.openLink",
+      app,
+      build,
+      "link",
+      async (by, id) =>
+        await pageLink(this.#env, by, id, { resource, url, intent })
+    );
+  }
+
+  /**
+   * The address Grasp's page saves file `file` of the App's files
+   * resource `resource` from, for the page's frame running `build`, once
+   * the person clicked to save it there: checked as a download of it is,
+   * counted against their requests, and good for 30 s (app-hosts.ts
+   * `saveAddressOf`).
+   */
+  async saveFile(
+    app: string,
+    build: PageBuild,
+    resource: string,
+    file: string
+  ): Promise<string> {
+    return await this.#forBuild(
+      "pages.saveFile",
+      app,
+      build,
+      "file",
+      async (by, id, named) => {
+        const { requireSaveable } = await import("./app-file-route.ts");
+        return await saveAddressOf(
+          this.#env,
+          id,
+          by.userId,
+          named,
+          await requireSaveable(this.#env, by, id, { resource, file })
+        );
+      }
+    );
   }
 
   async watchVersion(
@@ -817,16 +657,6 @@ export class PagesRpc extends CoreRpcTarget implements PagesApi {
         this.#queries,
         this.#versionSubscriptions
       );
-    });
-  }
-
-  async report(
-    app: string,
-    at: { version: number; path: string },
-    problem: unknown
-  ): Promise<void> {
-    await withPerson(this.#open("pages.report"), async (by) => {
-      await reportProblem(this.#env, by, app, at, problem);
     });
   }
 

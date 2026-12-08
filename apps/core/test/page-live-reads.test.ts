@@ -5,8 +5,8 @@ import { RpcStub } from "capnweb";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import type { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { openStore } from "../src/data-stores.ts";
-import { PagesRpc } from "../src/pages-rpc.ts";
 import { withFiles } from "./app-definitions.ts";
 import { commitApp } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
@@ -21,13 +21,15 @@ import {
   titlesOf,
 } from "./page-client.ts";
 import type { Opened, Push } from "./page-client.ts";
+import { enteredFrame, heldFrame } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { holdPageReads } from "./page-revocation.ts";
 import { openRpc, signedInWithRole } from "./sign-in.ts";
 import { memberRoles, newRecordId } from "./store-schemas.ts";
 
 // The gate a live query's push passes once its read is done, through
-// core's real connection object with the session's readings the test's
-// own: a release revoked while a read runs (its telling lost, as core
+// the real object core holds a frame's socket with, the session's
+// readings the test's own: a release revoked while a read runs (its telling lost, as core
 // must never rely on it) refuses the push, whether or not the session was
 // read again meanwhile and another query of the App was let in under the
 // newer reading; a look the gate kept for another query never admits a
@@ -41,33 +43,38 @@ import { memberRoles, newRecordId } from "./store-schemas.ts";
 const idp = mockSessionIdp();
 
 /**
- * The opened App's page connection, its session's readings the test's
- * (the builder's, or `who`'s), on core's database or `db`: its frames
- * follow queries as `lease` (the builder's page's, unless given) or as
- * the lease each follow names.
+ * The opened App's frames' connections as core holds them, their
+ * session's readings the test's (the builder's, or `who`'s), on core's
+ * database or `db`: each follows queries for `frame` (the builder's
+ * page's, unless given) or for the frame each follow names, on that
+ * frame's connection.
  */
 const connectionOf = async (
   opened: Opened,
   {
     db = env.DB,
     who,
-    lease = opened.lease,
-  }: { db?: D1Database; who?: Identity; lease?: string } = {}
+    frame = opened.frame,
+  }: { db?: D1Database; who?: Identity; frame?: AppFrame } = {}
 ) => {
   const reading = { who: who ?? (await opened.builder.api.whoami()) };
   const check = async (): Promise<Identity> =>
     await Promise.resolve(reading.who);
-  const pages = new PagesRpc(
-    { ...env, DB: db },
-    check,
-    () => check,
-    "no-session"
-  );
+  const held = new Map<AppFrame, PageFrameRpc>();
+  const heldFor = (as: AppFrame): PageFrameRpc => {
+    const kept =
+      held.get(as) ??
+      heldFrame(as, opened.app, check, reading.who.userId, {
+        ...env,
+        DB: db,
+      });
+    held.set(as, kept);
+    return kept;
+  };
   const followed: { release: () => Promise<void> }[] = [];
-  const follow = async (pageSize: number, as = lease) => {
+  const follow = async (pageSize: number, as = frame) => {
     const pushes: Push[] = [];
-    const frame = await pages.frame(opened.app, as);
-    const subscription = await frame.watchQuery(
+    const subscription = await heldFor(as).watchQuery(
       requestOf(apiOf(opened.release).list, { pagination: { pageSize } }),
       // The page's callback as core holds it: a stub.
       new RpcStub((push: QuerySnapshotPush) => {
@@ -87,6 +94,9 @@ const connectionOf = async (
         await subscription.release();
       })
     );
+    for (const connection of held.values()) {
+      connection.close();
+    }
   });
   return {
     follow,
@@ -163,7 +173,7 @@ const lookingDb = () => {
 
 /**
  * A guest the opened App is shared with, as their page holds it: who
- * their session says they are, and their page's lease.
+ * their session says they are, and their page's frame.
  */
 const sharedGuest = async (opened: Opened) => {
   const guest = await signedInWithRole(idp, "user");
@@ -183,8 +193,8 @@ const sharedGuest = async (opened: Opened) => {
   });
   const { core } = await openRpc(guest.session);
   const api = core.authenticate();
-  const { lease } = await api.pages.open(opened.app);
-  return { who: await api.whoami(), lease };
+  const frame = await enteredFrame(await api.pages.open(opened.app));
+  return { who: await api.whoami(), frame };
 };
 
 /**
@@ -277,9 +287,12 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
       const connection = await connectionOf(opened);
       const first = await connection.follow(7);
       const reads = await heldPageReads(opened, 7);
-      await clientFor(opened).client.mutation(apiOf(opened.release).create, {
-        title: "Held",
-      });
+      await clientFor(opened.frame).client.mutation(
+        apiOf(opened.release).create,
+        {
+          title: "Held",
+        }
+      );
       await eventually(() => {
         expect(reads.count()).toBe(1);
       });
@@ -426,7 +439,7 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
     const connection = await connectionOf(opened, {
       db: looking.db,
       who: guest.who,
-      lease: guest.lease,
+      frame: guest.frame,
     });
     const sizes = [5, 6, 7];
     const followed = await Promise.all(
@@ -472,7 +485,9 @@ describe("a live query's push after its read", { timeout: 120_000 }, () => {
       })
     );
     await makeLive(env, builder, opened.app, version);
-    const { lease: newer } = await opened.builder.api.pages.open(opened.app);
+    const newer = await enteredFrame(
+      await opened.builder.api.pages.open(opened.app)
+    );
     const connection = await connectionOf(opened);
     const older = await connection.follow(7);
     const current = await connection.follow(7, newer);

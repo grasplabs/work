@@ -22,7 +22,8 @@ import {
   requestOf,
   titlesOf,
 } from "./page-client.ts";
-import type { Opened, Pages } from "./page-client.ts";
+import type { Opened } from "./page-client.ts";
+import { enteredFrame, frameCall, frameWatch } from "./page-frames.ts";
 import {
   countedRevocations,
   followedList,
@@ -92,28 +93,16 @@ export const add = mutation({
   );
 
 /**
- * The App's owner's `pages`, on a connection opened now, which reads
- * their teams as they are.
+ * The desk followed by the App's owner's frame, on a socket opened now,
+ * which reads their teams as they are, once it shows `titles`.
  */
-const ownersPages = async (opened: Opened): Promise<{ pages: Pages }> => {
-  const { core } = await openRpc(opened.builder.session);
-  return { pages: core.authenticate().pages };
-};
-
-/** The desk followed on `pages`, once it shows `titles`. */
-const followedDesk = async (
-  opened: Opened,
-  pages: Pages,
-  lease: string,
-  titles: string[]
-) => {
+const followedDesk = async (opened: Opened, titles: string[]) => {
   const follower = pageFollower();
-  await pages
-    .frame(opened.app, lease)
-    .watchQuery(
-      requestOf(referenceTo(opened.release, "desk.list"), {}),
-      follower.callback
-    );
+  await frameWatch(
+    opened.frame,
+    requestOf(referenceTo(opened.release, "desk.list"), {}),
+    follower.callback
+  );
   await eventually(() => {
     expect(titlesOf(follower.received.at(-1))).toStrictEqual(titles);
   });
@@ -129,9 +118,7 @@ const recalledTeam = async (opened: Opened, team: string) => {
     binding: `BRAIN_${unique().toUpperCase().replaceAll("-", "_")}`,
   });
   // Shared with nobody: the App is its owner's alone.
-  const { pages } = await ownersPages(opened);
-  const { lease } = await pages.open(opened.app);
-  return await followedList(opened, pages, lease);
+  return await followedList(opened, opened.frame);
 };
 
 /** A shared connection only team `team` may use. */
@@ -208,8 +195,8 @@ const workflowId = (): string => `workflow_${unique().replaceAll("-", "")}`;
 
 /** The notes list followed by someone new the opened App is shared with. */
 const memberFollows = async (opened: Opened) => {
-  const { lease, member } = await memberOf(opened);
-  return await followedList(opened, member.api.pages, lease);
+  const { frame } = await memberOf(opened);
+  return await followedList(opened, frame);
 };
 
 /** Someone made a guest, the opened App shared with them, following its notes. */
@@ -229,10 +216,10 @@ const guestFollows = async (opened: Opened) => {
     id: guest.userId,
     role: "user",
   });
-  const { core } = await openRpc(guest.session);
-  const { pages } = core.authenticate();
-  const { lease } = await pages.open(opened.app);
-  return await followedList(opened, pages, lease);
+  return await followedList(
+    opened,
+    await enteredFrame(await guest.api.pages.open(opened.app))
+  );
 };
 
 /**
@@ -331,9 +318,7 @@ describe(
         await newTeam(admin, [opened.builder]),
         await newTeam(admin, [opened.builder]),
       ];
-      const { pages } = await ownersPages(opened);
-      const { lease } = await pages.open(opened.app);
-      const { client } = clientFor({ ...opened, lease }, pages);
+      const { client } = clientFor(opened.frame);
       const add = referenceTo<
         { title: string; team: string },
         unknown,
@@ -341,10 +326,7 @@ describe(
       >(opened.release, "desk.add");
       await client.mutation(add, { title: "Left", team: left });
       await client.mutation(add, { title: "Deleted", team: deleted });
-      const both = await followedDesk(opened, pages, lease, [
-        "Left",
-        "Deleted",
-      ]);
+      const both = await followedDesk(opened, ["Left", "Deleted"]);
       using _clock = heldClock();
 
       await callAuth("/organization/remove-team-member", admin.session, {
@@ -352,7 +334,7 @@ describe(
         userId: opened.builder.userId,
       });
       const afterLeaving = await whenCleared(both);
-      const one = await followedDesk(opened, pages, lease, ["Deleted"]);
+      const one = await followedDesk(opened, ["Deleted"]);
       const removed = await callAuth(
         "/organization/remove-team",
         admin.session,
@@ -650,9 +632,10 @@ describe(
       using _clock = heldClock();
 
       // Its builder's page asks: the App's first read of the Brain.
-      await reads.pages
-        .frame(reads.app, reads.lease)
-        .call(requestOf(referenceTo(reads.release, "brain.ask"), {}, "action"));
+      await frameCall(
+        reads.frame,
+        requestOf(referenceTo(reads.release, "brain.ask"), {}, "action")
+      );
       await ended(
         adminIdentity,
         reading.id,
