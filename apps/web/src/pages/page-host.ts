@@ -760,18 +760,17 @@ const runFrame = <Bundle extends FrameCode>(
         // The person's acts in the frame over a port of their own, which
         // only the frame's bootstrap holds (frame-acts.ts).
         const actPorts = new MessageChannel();
-        const acts = frameActs(actPorts.port1, () => performance.now());
-        // Asked for by the person in this frame: a click (activation) with
-        // the frame focused, never one elsewhere on the page.
+        const acts = frameActs(actPorts.port1, window);
+        // Asked for by the person in this frame: their act there, with the
+        // frame focused, never a click elsewhere on the page.
         const gesture = frameGesture(frame, {
-          events: window,
+          acts: acts.gesture,
           active: () => navigator.userActivation.isActive,
           focused: () => document.activeElement,
-          now: () => performance.now(),
         });
         cleanups.push(acts.close, gesture.close);
         const connected = source.connect(link, bundle, refused, cleanups, {
-          acted: acts.take,
+          acted: acts.entry,
           take: gesture.take,
         });
         ({ running } = connected);

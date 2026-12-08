@@ -4,7 +4,6 @@ import { functionErrors } from "@grasp-os/shared/functions";
 import { pageSandbox } from "@grasp-os/shared/pages";
 
 import { unlessAborted, wait } from "../core.ts";
-import { frameActs } from "./frame-acts.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
@@ -241,8 +240,6 @@ export const takePicture = async (
       ports: () => {
         const bridge = new MessageChannel();
         const acts = new MessageChannel();
-        // No act counts in a picture: nobody is in it.
-        const heard = frameActs(acts.port1, () => performance.now());
         cleanups.push(
           openBridge(
             bridge.port1,
@@ -257,7 +254,10 @@ export const takePicture = async (
               closed.abort();
             }
           ),
-          heard.close
+          // No act counts in a picture: nobody is in it.
+          () => {
+            acts.port1.close();
+          }
         );
         return [bridge.port2, acts.port2, picture.port2];
       },

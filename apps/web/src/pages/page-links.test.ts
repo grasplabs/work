@@ -2,6 +2,7 @@ import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
 import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { describe, expect, it } from "vite-plus/test";
 
+import { frameActs } from "./frame-acts.ts";
 import { frameGesture, linkOpener, refuseLinks } from "./page-links.ts";
 import type { LinkChannel, LinkPage } from "./page-links.ts";
 
@@ -455,159 +456,120 @@ describe("a frame's links, as the page opens them", () => {
   });
 });
 
-describe("a person's click in a frame, as a link takes it", () => {
-  it("counts a click elsewhere on the page for no frame, though the frame focuses itself, for as long as it can last", () => {
-    const events = new EventTarget();
-    const frame = {};
-    const page: { active: boolean; focused: unknown; now: number } = {
-      active: false,
-      focused: null,
-      now: 0,
-    };
-    const gesture = frameGesture(frame, {
-      events,
-      active: () => page.active,
-      focused: () => page.focused,
-      now: () => page.now,
-    });
-    try {
-      // A click inside the frame: the page has activation, the frame focus.
-      page.active = true;
-      page.focused = frame;
-      const inFrame = gesture.take();
-      // A click on the page itself, then the frame takes focus.
-      page.focused = null;
-      events.dispatchEvent(new Event("pointerdown"));
-      page.focused = frame;
-      page.now += 4000;
-      const borrowed = gesture.take();
-      // That click's activation is over; a click in the frame counts again.
-      page.now += 1000;
-      expect([inFrame, borrowed, gesture.take()]).toStrictEqual([
-        true,
-        false,
-        true,
-      ]);
-    } finally {
+/** A page frame's gesture as the page wires it, on a page to move. */
+const gestured = (mounted = new Set<object>()) => {
+  const frame = {};
+  const page: { active: boolean; focused: unknown } = {
+    active: true,
+    focused: frame,
+  };
+  const pageWindow = new EventTarget();
+  const { port1, port2 } = new MessageChannel();
+  const acts = frameActs(port1, pageWindow);
+  const gesture = frameGesture(frame, {
+    acts: acts.gesture,
+    active: () => page.active,
+    focused: () => page.focused,
+    mounted,
+  });
+  return {
+    frame,
+    page,
+    gesture,
+    /** A click on Grasp's own page, outside the frame. */
+    pageClick: () => {
+      pageWindow.dispatchEvent(new Event("pointerdown"));
+    },
+    /** A click in the frame, as its bootstrap reports it. */
+    frameClick: async (): Promise<void> => {
+      const { promise, resolve } = Promise.withResolvers<null>();
+      port1.addEventListener(
+        "message",
+        () => {
+          resolve(null);
+        },
+        { once: true }
+      );
+      port2.postMessage(null, []);
+      await promise;
+    },
+    close: () => {
       gesture.close();
+      acts.close();
+    },
+  };
+};
+
+describe("a person's click in a frame, as a link or a save takes it", () => {
+  it("takes a click in the frame right after one on the page, and each of two clicks in a row", async () => {
+    const { gesture, pageClick, frameClick, close } = gestured();
+    try {
+      pageClick();
+      await frameClick();
+      const afterPage = gesture.take();
+      await frameClick();
+      const second = gesture.take();
+      expect([afterPage, second]).toStrictEqual([true, true]);
+    } finally {
+      close();
     }
   });
 
-  it.each(["click", "auxclick"])(
-    "counts a %s on the page with no pointer event before it, as assistive technology makes one, for no frame",
-    (type) => {
-      const events = new EventTarget();
-      const frame = {};
-      const page = { now: 0 };
-      const gesture = frameGesture(frame, {
-        events,
-        active: () => true,
-        focused: () => frame,
-        now: () => page.now,
-      });
-      try {
-        page.now = 10_000;
-        events.dispatchEvent(new Event(type));
-        page.now += 4000;
-        expect(gesture.take()).toBeFalsy();
-      } finally {
-        gesture.close();
-      }
-    }
-  );
-
-  it("counts activation for a link only while the frame has the focus", () => {
-    const frame = {};
-    const page: { active: boolean; focused: unknown } = {
-      active: false,
-      focused: {},
-    };
-    const gesture = frameGesture(frame, {
-      events: new EventTarget(),
-      active: () => page.active,
-      focused: () => page.focused,
-      now: () => 0,
-    });
+  it("spends one click on one take, never two", async () => {
+    const { gesture, frameClick, close } = gestured();
     try {
-      // Activation from no input of the page's own: only focus decides.
-      page.active = true;
+      await frameClick();
+      expect([gesture.take(), gesture.take()]).toStrictEqual([true, false]);
+    } finally {
+      close();
+    }
+  });
+
+  it("takes no click once the page had one of its own after it, though the frame focuses itself", async () => {
+    const { frame, page, gesture, pageClick, frameClick, close } = gestured();
+    try {
+      await frameClick();
+      page.focused = null;
+      pageClick();
+      page.focused = frame;
+      expect(gesture.take()).toBeFalsy();
+    } finally {
+      close();
+    }
+  });
+
+  it("takes a click only with the frame focused and the page active, keeping it till then", async () => {
+    const { frame, page, gesture, frameClick, close } = gestured();
+    try {
+      await frameClick();
+      page.focused = {};
       const elsewhere = gesture.take();
       page.focused = frame;
-      expect([elsewhere, gesture.take()]).toStrictEqual([false, true]);
-    } finally {
-      gesture.close();
-    }
-  });
-
-  it("counts the click that opened a frame for none of its links, however soon the person clicks on in the frame", () => {
-    const frame = {};
-    const page = { now: 0 };
-    // The page has activation as the frame opens, which then takes focus,
-    // and the person's clicks in the frame keep the page's going.
-    const gesture = frameGesture(frame, {
-      events: new EventTarget(),
-      active: () => true,
-      focused: () => frame,
-      now: () => page.now,
-    });
-    try {
-      const opening = gesture.take();
-      page.now += 2000;
-      const soon = gesture.take();
-      page.now += 3000;
-      expect([opening, soon, gesture.take()]).toStrictEqual([
+      page.active = false;
+      const lapsed = gesture.take();
+      page.active = true;
+      expect([elsewhere, lapsed, gesture.take()]).toStrictEqual([
         false,
         false,
         true,
       ]);
     } finally {
-      gesture.close();
+      close();
     }
   });
 
-  it("counts no frame's click while another page frame is mounted, until it is gone", () => {
+  it("takes no frame's click while another page frame is mounted, until it is gone", async () => {
     const mounted = new Set<object>();
-    const frame = {};
-    const page = {
-      events: new EventTarget(),
-      focused: () => frame,
-      now: () => 10_000,
-      mounted,
-    };
-    let active = false;
-    // Mounted before the page had activation: no opening click to wait out.
-    const gesture = frameGesture(frame, { ...page, active: () => active });
-    const other = frameGesture({}, { ...page, active: () => active });
+    const { gesture, frameClick, close } = gestured(mounted);
+    const other = gestured(mounted);
     try {
-      active = true;
+      await frameClick();
       const withTwo = gesture.take();
       other.close();
       expect([withTwo, gesture.take()]).toStrictEqual([false, true]);
     } finally {
-      gesture.close();
+      close();
       other.close();
-    }
-  });
-
-  it("spends one click on one link, never two", () => {
-    const frame = {};
-    let now = 0;
-    const gesture = frameGesture(frame, {
-      events: new EventTarget(),
-      active: () => true,
-      focused: () => frame,
-      now: () => now,
-      mounted: new Set(),
-    });
-    try {
-      // Past the click that opened the frame.
-      now += 5000;
-      // Two links asked for on the one click.
-      const first = gesture.take();
-      const second = gesture.take();
-      expect([first, second]).toStrictEqual([true, false]);
-    } finally {
-      gesture.close();
     }
   });
 });

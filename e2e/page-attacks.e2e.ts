@@ -1507,9 +1507,6 @@ const pixel = Buffer.from(
   "base64"
 );
 
-/** How long one input's activation lasts at most (page-links.ts). */
-const activationLifetimeMs = 5000;
-
 /** Whether `url` is a save's address, which Grasp's page follows. */
 const isSave = (url: URL): boolean =>
   url.pathname.startsWith(`${appFilesPath}/`) &&
@@ -1539,9 +1536,6 @@ const uploadedIn = async (
     }
   });
   const app = await releaseApp(builder, "Saving", savingAppFiles());
-  // The page's clock, which the page's rule of one save for one click
-  // reads (apps/web/src/pages/page-links.ts), moved on by the test.
-  await page.clock.install();
   await open(page, pagePath(app));
   const appPage = page.frameLocator('iframe[title="App"]');
   await appPage
@@ -1552,25 +1546,21 @@ const uploadedIn = async (
     /^[\da-f-]{36}$/u,
     { timeout: 60_000 }
   );
-  // Past what activation the page had of its own as it opened can last,
-  // which counts for no frame.
-  await page.clock.fastForward(activationLifetimeMs);
   return { appPage, saves, followed: () => followed };
 };
 
-/** The one file the browser saved: its name and its bytes. */
-const savedFile = async (
-  saves: Download[]
-): Promise<{ name: string; bytes: Buffer }> => {
-  await expect.poll(() => saves.length).toBe(1);
-  const [download] = saves;
-  if (download === undefined) {
-    throw new Error("The browser saved nothing");
-  }
-  return {
-    name: download.suggestedFilename(),
-    bytes: await readFile(await download.path()),
-  };
+/** The files the browser saved, `count` of them: each one's name and bytes. */
+const savedFiles = async (
+  saves: Download[],
+  count: number
+): Promise<{ name: string; bytes: Buffer }[]> => {
+  await expect.poll(() => saves.length).toBe(count);
+  return await Promise.all(
+    saves.map(async (download) => ({
+      name: download.suggestedFilename(),
+      bytes: await readFile(await download.path()),
+    }))
+  );
 };
 
 test("a page saves the person's file once for one click, under core's name, and nothing of its own", async ({
@@ -1600,24 +1590,82 @@ test("a page saves the person's file once for one click, under core's name, and 
   );
   expect({
     unasked,
-    saved: await savedFile(saves),
+    saved: await savedFiles(saves, 1),
     followed: followed(),
   }).toStrictEqual({
     unasked: 0,
-    saved: { name: "photo.png", bytes: pixel },
+    saved: [{ name: "photo.png", bytes: pixel }],
     followed: 1,
   });
 });
 
-test("a click on Grasp's own page buys a page no save, though it takes the focus", async ({
+test("a click on Grasp's own page first, then each click on Save in the App, however quick, saves once", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const save = appPage.getByRole("button", { name: "Save", exact: true });
+  const saved = appPage.getByRole("status", { name: "Saved" });
+
+  // Grasp's own bar over the frame, the App's name, then Save at once.
+  await page.getByRole("heading", { name: "Saving", exact: true }).click();
+  await save.click();
+  await expect(saved).toHaveText("saved");
+  await expect.poll(() => saves.length).toBe(1);
+  // Then Save twice in a row, each its own click.
+  await save.click();
+  await save.click();
+
+  expect({
+    saved: await savedFiles(saves, 3),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: Array.from({ length: 3 }, () => ({
+      name: "photo.png",
+      bytes: pixel,
+    })),
+    followed: 3,
+  });
+});
+
+test("a click the App's own code makes buys it no save", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const save = appPage.getByRole("button", { name: "Save", exact: true });
+  const saved = appPage.getByRole("status", { name: "Saved" });
+  // The person's click, spent on its save: the frame keeps the focus and
+  // the page its activation.
+  await save.click();
+  await expect(saved).toHaveText("saved");
+
+  // Then the App presses and clicks Save itself, events the browser
+  // marks as made by the page's code.
+  await save.dispatchEvent("pointerdown");
+  await save.dispatchEvent("click");
+
+  await expect(saved).toHaveText("file.gesture_required");
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a click on Grasp's own page after one in the App buys the App no save, though it takes the focus", async ({
   pageOf,
 }) => {
   skipWhereAppFramesCantOpen();
   const page = await pageOf(builder);
   const { appPage, saves, followed } = await uploadedIn(page);
 
-  // The person clicks Grasp's own bar over the frame, the App's name;
-  // then, nobody acting in it, the page takes the focus and saves.
+  // The person clicks in the App, on its heading, then on Grasp's own bar
+  // over the frame, the App's name; then, nobody acting in it, the App
+  // takes the focus and saves.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
   await page.getByRole("heading", { name: "Saving", exact: true }).click();
   await appPage
     .getByRole("status", { name: "Fired later" })
@@ -1652,9 +1700,8 @@ test("a save whose answer is slow still saves, with the page standing all the wh
   await expect(appPage.getByRole("heading", { name: "Saving" })).toBeVisible();
   await route.continue();
 
-  expect(await savedFile(saves)).toStrictEqual({
-    name: "photo.png",
-    bytes: pixel,
-  });
+  expect(await savedFiles(saves, 1)).toStrictEqual([
+    { name: "photo.png", bytes: pixel },
+  ]);
   await page.unroute(isSave);
 });

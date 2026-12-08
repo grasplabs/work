@@ -265,9 +265,6 @@ test("a page whose person signed out is stopped and the page loads again, so not
   );
 });
 
-/** How long the activation a page has as a page opens can last. */
-const openingActivationMs = 5000;
-
 /** A 1×1 PNG, as a person's file picker hands it over. */
 const pixel = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -281,11 +278,6 @@ test("a person attaches a file to a note, previews and downloads it, and removes
   const app = await notesApp(builder);
   const page = await pageOf(builder);
   const appPage = await openNotes(page, app);
-  // Playwright's checks give the page activation as the page opens,
-  // which the page takes for the click that opened it: one that admits
-  // no download for as long as it can last (page-links.ts). The
-  // person's clicks below keep the page's activation going all the while.
-  await page.waitForTimeout(openingActivationMs);
   await createNote(appPage, "Trip");
   await appPage.getByRole("button", { name: "Edit Trip" }).click();
   const attachments = appPage.getByRole("region", { name: "Attachments" });
@@ -448,9 +440,6 @@ test("a page opens its declared help site on a click, with no opener or referrer
     });
   });
   const appPage = await openLinks(page, app);
-  // The activation Playwright gave the page as it opened is the page's
-  // own: it admits no link for as long as it can last (page-links.ts).
-  await page.waitForTimeout(openingActivationMs);
   const dialog = page.getByRole("alertdialog");
 
   // A click in the page: opened at once, in a tab of its own.

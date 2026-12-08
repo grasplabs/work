@@ -15,9 +15,9 @@ import { codeText } from "../error-words.ts";
 // person asked for it (decision 2 on GRA-259), and opens only the URL core
 // answered. The frame hears only whether it was opened.
 //
-// - Asked for: the person's click in this frame (`frameGesture`:
-//   activation reaching the page from the focused frame, never the page's
-//   own, one per click), taken as the frame's ask arrives. Without one, or
+// - Asked for: the person's click in this frame (`frameGesture`: a
+//   trusted act in the focused frame, newer than the page's own last
+//   input, one per act), taken as the frame's ask arrives. Without one, or
 //   for an App whose data an admin didn't classify `ordinary` (core's
 //   `confirm`), the page asks in its own dialog, naming the origin core
 //   checked, in ASCII, and then the whole URL; the frame puts nothing of
@@ -284,45 +284,14 @@ export const linkOpener = (
   };
 };
 
-/**
- * How long one input's activation lasts at most: 5 s in Chromium and
- * Firefox (HTML leaves it to the browser). The page can't tell which input
- * the activation it has came from, and every click in a frame renews it,
- * so what is the page's own, or spent on a download, lasts this long from
- * that input or download. Never "until the activation ends": a person
- * clicking on in the frame within that time keeps it from ever ending,
- * and would never be let download. A browser set to keep activation longer
- * widens this window, by as much: the accepted residual.
- */
-const activationLifetimeMs = 5000;
-
-/**
- * The events by which the page itself gains activation (a click or a key
- * on the page, outside every frame): a click or a key inside a frame
- * reaches the frame's own document, never the page's. `click` and
- * `auxclick` too: assistive technology clicks with no pointer event
- * before it.
- */
-const pageActivationEvents = [
-  "keydown",
-  "mousedown",
-  "pointerdown",
-  "pointerup",
-  "touchend",
-  "click",
-  "auxclick",
-] as const;
-
 /** What a frame's gesture is read from, as the browser shows it. */
 export interface GesturePage {
-  /** Where the page's own input arrives: its window. */
-  readonly events: EventTarget;
+  /** Spends the person's latest act in the frame (frame-acts.ts `gesture`). */
+  readonly acts: () => boolean;
   /** Whether the page has transient activation now. */
   readonly active: () => boolean;
   /** What the page has focused now. */
   readonly focused: () => unknown;
-  /** A monotonic clock, in milliseconds. */
-  readonly now: () => number;
   /**
    * The gestures of every page frame the page has mounted: the page's
    * own (`mountedFrames`) unless a test gives another.
@@ -341,57 +310,27 @@ const mountedFrames = new Set<object>();
 /**
  * Takes the person's gesture for a download or a link in `frame`, if they
  * made one: it is the only page frame mounted, the page has activation,
- * `frame` is focused, that activation isn't the page's own, and no
- * download or link spent it. A frame can focus itself, so focus
- * alone would let it borrow a click elsewhere on the page; activation the
- * page gained from its own input counts for no frame for as long as it can
- * last (`activationLifetimeMs`), and so does one a download already took:
- * one click, one download. Checking and spending read one clock, the
- * page's, so a test drives both. Returns `take`, which checks and spends
- * at once, and a function that stops listening.
+ * `frame` is focused, and the person acted in `frame` (`acts`) since the
+ * page last had input of its own, an act no download or link spent yet.
+ * Returns `take`, which checks and spends at once, and a function that
+ * forgets the frame.
  */
 export const frameGesture = (
   frame: unknown,
   page: GesturePage
 ): { readonly take: () => boolean; readonly close: () => void } => {
-  /** When the page last gained activation of its own. */
-  let ownAt = Number.NEGATIVE_INFINITY;
-  /** When a download last took the person's activation. */
-  let spentAt = Number.NEGATIVE_INFINITY;
-  const own = (): void => {
-    ownAt = page.now();
-  };
-  for (const type of pageActivationEvents) {
-    page.events.addEventListener(type, own, { capture: true });
-  }
-  // An activation the page has already, as the frame opens (a click that
-  // opened it), is the page's: it counts for the frame no more than one
-  // that comes after.
-  if (page.active()) {
-    own();
-  }
   const mounted = page.mounted ?? mountedFrames;
   const self = {};
   mounted.add(self);
   return {
-    take: () => {
-      const now = page.now();
-      const clicked =
-        mounted.size === 1 &&
-        now - ownAt >= activationLifetimeMs &&
-        now - spentAt >= activationLifetimeMs &&
-        page.active() &&
-        page.focused() === frame;
-      if (clicked) {
-        spentAt = now;
-      }
-      return clicked;
-    },
+    // A save always needs one fresh trusted act inside this App frame, newer than the page's own last input, and one act never buys two saves.
+    take: () =>
+      mounted.size === 1 &&
+      page.active() &&
+      page.focused() === frame &&
+      page.acts(),
     close: () => {
       mounted.delete(self);
-      for (const type of pageActivationEvents) {
-        page.events.removeEventListener(type, own, { capture: true });
-      }
     },
   };
 };
