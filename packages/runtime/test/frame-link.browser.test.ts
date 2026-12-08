@@ -1,3 +1,4 @@
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import {
   frameSocketClosed,
   pageLiveProtocol,
@@ -111,6 +112,62 @@ const closingSockets = (codes: readonly number[]) => {
   };
 };
 
+/**
+ * A frame's link whose cookie's session ended: each of its requests is
+ * refused (401) until a renewal is posted, then answered (`sent` counts
+ * them). Each renewal
+ * waits on the page's key (`keys`, one held answer for each time the page
+ * is asked), which the test hands over or never does.
+ */
+const endedSession = () => {
+  let renewed = false;
+  const sent = { files: 0 };
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    init.signal?.throwIfAborted();
+    if (path === pageRenewPath) {
+      renewed = true;
+      return await Promise.resolve(Response.json({}));
+    }
+    sent.files += 1;
+    return await Promise.resolve(
+      renewed ? new Response("bytes") : new Response(null, { status: 401 })
+    );
+  });
+  const keys: PromiseWithResolvers<string>[] = [];
+  const bridge: Pick<PageBridge, "renew"> = {
+    renew: async () => {
+      const key = Promise.withResolvers<string>();
+      keys.push(key);
+      return await key.promise;
+    },
+  };
+  // SAFETY: a request's renewal asks the page for this method alone.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const page = (): RpcStub<PageBridge> => bridge as RpcStub<PageBridge>;
+  return { link: frameLink(mark, page), keys, sent };
+};
+
+/** What `promise` came to so far: a status, a failure's code or "lost", or "waiting". */
+const outcome = (promise: Promise<Response>): { current: string } => {
+  const seen = { current: "waiting" };
+  void (async () => {
+    try {
+      const response = await promise;
+      seen.current = String(response.status);
+    } catch (error) {
+      if (error instanceof DOMException) {
+        seen.current = error.name;
+        return;
+      }
+      seen.current =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "lost";
+    }
+  })();
+  return seen;
+};
+
 /** How `promise` failed: its code, or "lost" for none. */
 const failure = async (promise: Promise<unknown>): Promise<string> => {
   try {
@@ -125,6 +182,7 @@ const failure = async (promise: Promise<unknown>): Promise<string> => {
 
 describe("a frame's own link to its App", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -187,4 +245,71 @@ describe("a frame's own link to its App", () => {
       });
     }
   );
+
+  it("stops a request's wait on a renewal once the request is cancelled, the renewal going on for the others", async () => {
+    const { link, keys, sent } = endedSession();
+    const waiting = outcome(link.fetch("/file", {}));
+    await vi.waitFor(() => {
+      expect(keys).toHaveLength(1);
+    });
+    const cancel = new AbortController();
+    const cancelled = outcome(link.fetch("/file", { signal: cancel.signal }));
+    // Sent, and refused: from here it waits on the renewal under way.
+    await vi.waitFor(() => {
+      expect(sent.files).toBe(2);
+    });
+    cancel.abort(new DOMException("Stopped.", "AbortError"));
+
+    await vi.waitFor(() => {
+      expect(cancelled.current).toBe("AbortError");
+    });
+    const whileHanging = waiting.current;
+    keys[0]?.resolve("key-1");
+    await vi.waitFor(() => {
+      expect(waiting.current).not.toBe("waiting");
+    });
+
+    expect({
+      whileHanging,
+      cancelled: cancelled.current,
+      waiting: waiting.current,
+      renewals: keys.length,
+    }).toStrictEqual({
+      whileHanging: "waiting",
+      cancelled: "AbortError",
+      waiting: "200",
+      renewals: 1,
+    });
+  });
+
+  it("fails the requests waiting on a renewal the page never answers as lost, in a request's time, and renews afresh for the next", async () => {
+    vi.useFakeTimers();
+    const { link, keys } = endedSession();
+    const first = outcome(link.fetch("/file", {}));
+    const second = outcome(link.fetch("/file", {}));
+
+    await vi.advanceTimersByTimeAsync(fileLimits.chunkSendMs - 1);
+    const before = { first: first.current, second: second.current };
+    await vi.advanceTimersByTimeAsync(1);
+    const lapsed = { first: first.current, second: second.current };
+    const next = outcome(link.fetch("/file", {}));
+    await vi.advanceTimersByTimeAsync(0);
+    keys[1]?.resolve("key-2");
+    await vi.advanceTimersByTimeAsync(0);
+    // The page's first key, late, changes nothing now.
+    keys[0]?.resolve("key-1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect({
+      before,
+      lapsed,
+      next: next.current,
+      renewals: keys.length,
+    }).toStrictEqual({
+      before: { first: "waiting", second: "waiting" },
+      lapsed: { first: "lost", second: "lost" },
+      next: "200",
+      renewals: 2,
+    });
+  });
 });

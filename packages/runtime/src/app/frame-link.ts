@@ -1,4 +1,6 @@
+import { fileLimits } from "@grasp-os/shared/app-file-limits";
 import type { PreviewAt } from "@grasp-os/shared/chat";
+import { withinTime } from "@grasp-os/shared/deadline";
 import { isPlainObject } from "@grasp-os/shared/json";
 import {
   appFunctionPath,
@@ -67,8 +69,9 @@ export interface FrameLink {
   readonly again: () => void;
   /**
    * One request of the frame's own at its App's address, with the mark:
-   * renewed and sent once more if the session its cookie named ended,
-   * unless its body is a stream, which is sent once.
+   * renewed and sent once more if the session its cookie named ended
+   * (its wait on the renewal stopped by its `signal` too), unless its
+   * body is a stream, which is sent once.
    */
   readonly fetch: CoreFetch;
   /** Reports a problem of the page at `path`, a draft's preview's at `at`. */
@@ -114,18 +117,38 @@ export const frameLink = (
   };
   /** A renewal under way, which every request that needs one waits on. */
   let renewing: Promise<void> | undefined;
-  /** `renewOnce`, once however many ask together. */
-  const renew = async (): Promise<void> => {
-    renewing ??= renewOnce();
-    const current = renewing;
+  /**
+   * `renewOnce`, given up on as lost after `fileLimits.chunkSendMs`, as a
+   * request of the frame's own is: the page waits out its connection to
+   * core for as long as it takes. Once it ended, however, the next asks
+   * afresh.
+   */
+  const renewal = async (): Promise<void> => {
     try {
-      await current;
+      await withinTime(renewOnce, fileLimits.chunkSendMs);
+    } catch (error) {
+      throw error instanceof DOMException && error.name === "TimeoutError"
+        ? lostError()
+        : error;
     } finally {
-      // A newer renewal, begun once this one ended, stays for its askers.
-      if (renewing === current) {
-        renewing = undefined;
-      }
+      renewing = undefined;
     }
+  };
+  /**
+   * The renewal, once however many ask together: each stops waiting once
+   * its own request is stopped (`signal`), the renewal going on for the
+   * others.
+   */
+  const renew = async (signal?: AbortSignal): Promise<void> => {
+    renewing ??= renewal();
+    const current = renewing;
+    await withinTime(
+      async () => {
+        await current;
+      },
+      fileLimits.chunkSendMs,
+      signal
+    );
   };
   const ownFetch: CoreFetch = async (path, init) => {
     const once = async (): Promise<Response> => {
@@ -140,7 +163,7 @@ export const frameLink = (
       return response;
     }
     await response.body?.cancel();
-    await renew();
+    await renew(init.signal ?? undefined);
     return await once();
   };
   let current: Promise<Live> | undefined;
