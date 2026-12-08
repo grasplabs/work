@@ -13,15 +13,19 @@
  * one naming another is refused, as a request that can't be read is.
  *
  * Each request is built by a process of its own (process.ts) in a folder
- * of its own, deleted after the answer: like a build on a person's own
- * computer, it has the machine, its heap and Rolldown's threads pinned.
- * What doesn't fit the disk or the memory is refused as too large
- * (`tooLargeToBuild`), what runs past `buildMs` as too long (`tookTooLong`,
- * never for good): both 422.
+ * of its own, deleted after the answer, one at a time, at most
+ * `waitingBuilds` waiting: like a build on a person's own computer, it
+ * has the machine, its heap and Rolldown's threads pinned. What is past
+ * the builder's own limits is refused as too large (`tooLargeToBuild`),
+ * for good; what the machine stopped (its kernel killed the process, its
+ * disk filled) as too large for now, and what runs past `buildMs` as too
+ * long (`tookTooLong`), never for good: all 422.
  *
  * A request that can't be read is 400; anything else, 404. 503
  * (`unavailable`) answers only what may pass (the registry failed or
- * stalled, a process stopped by the host), asked again later.
+ * stalled, the waiting room full, a process stopped by the host), asked
+ * again later. A build whose asker went (`request.signal`) is stopped, or
+ * never started, as is every build once the builder stops (`stop`).
  *
  * Each answer carries its log record in `logHeader`, which the gateway
  * logs as its own (a container's own output doesn't reach Workers Logs);
@@ -84,15 +88,22 @@ const logged = (record: LogRecord): [string, string] => {
 const json = (status: number, body: unknown, record: LogRecord): Response =>
   Response.json(body, { status, headers: [logged(record)] });
 
+/** Why a build's process has no answer. */
+type NoAnswer = "time" | "memory" | "killed" | "stopped";
+
 /** What a build's process came to: its answer, or why it has none. */
 interface Ran {
   answer?: BuildAnswer;
-  why?: "time" | "memory" | "stopped";
+  why?: NoAnswer;
   stderrBytes: number;
 }
 
-/** `task` built by a process of its own, within `limits`. */
-const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
+/** `task` built by a process of its own, within `limits`, killed once `signal` aborts. */
+const run = async (
+  task: BuildTask,
+  limits: BuilderLimits,
+  signal: AbortSignal
+): Promise<Ran> => {
   const child = spawn(
     process.execPath,
     [
@@ -117,9 +128,22 @@ const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
   let out = "";
   let stderrBytes = 0;
   let heapFull = false;
+  /** Killed here, for a reason of the server's own: never the machine's. */
+  let stopped = false;
+  const stop = (): void => {
+    stopped = true;
+    child.kill("SIGKILL");
+  };
+  signal.addEventListener("abort", stop, { once: true });
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
     out += text;
+    // Its answer is one line of at most `outputBytes`, or its short
+    // refusal past it (process.ts): more is not an answer, never held.
+    if (out.length > limits.outputBytes + 64 * 1024) {
+      out = "";
+      stop();
+    }
   });
   // Its own words stay out of the answer and the log (they may name
   // packages): only how much it said.
@@ -139,15 +163,23 @@ const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
   });
   child.stdin.end(JSON.stringify(task));
   const closed: unknown[] = await once(child, "close");
-  const [code, signal] = closed;
+  const [code, endedBy] = closed;
   clearTimeout(timer);
+  signal.removeEventListener("abort", stop);
   if (timedOut) {
     return { why: "time", stderrBytes };
   }
-  // Its heap full, or killed by the kernel as the machine ran out of
-  // memory (no one else kills it): the memory the build needs.
-  if (heapFull || signal === "SIGKILL") {
+  if (stopped) {
+    return { why: "stopped", stderrBytes };
+  }
+  // Its heap full: the builder's own limit, the memory the build needs.
+  if (heapFull) {
     return { why: "memory", stderrBytes };
+  }
+  // Killed by something else (the kernel, as the machine ran out of
+  // memory): no verdict on the packages.
+  if (endedBy === "SIGKILL") {
+    return { why: "killed", stderrBytes };
   }
   let printed: unknown = null;
   try {
@@ -163,12 +195,13 @@ const run = async (task: BuildTask, limits: BuilderLimits): Promise<Ran> => {
 
 /** What a build without an answer is answered: its status, body and outcome. */
 const noAnswer: Record<
-  "time" | "memory" | "stopped",
+  NoAnswer,
   [number, Record<string, string | boolean>, string]
 > = {
   // A busier moment may have caused it: never the packages' answer for good.
   time: [422, { refusal: tookTooLong, final: false }, "too long"],
   memory: [422, { refusal: tooLargeToBuild }, "too large"],
+  killed: [422, { refusal: tooLargeToBuild, final: false }, "too large"],
   stopped: [503, { unavailable: true }, "unavailable"],
 };
 
@@ -181,13 +214,15 @@ const noAnswer: Record<
  */
 export const builderServer = (place: BuilderPlace) => {
   let turn: Promise<unknown> = Promise.resolve();
-  /** `request` built in a folder of its own, in its turn. */
-  const answered = async (request: BuildTask["request"]): Promise<Response> => {
-    const before = turn;
-    const { promise: done, resolve: next } = Promise.withResolvers<boolean>();
-    turn = done;
-    await before;
-    const started = Date.now();
+  /** The builds waiting or running. */
+  let inLine = 0;
+  /** Aborted once the builder stops (`stop`). */
+  const stopping = new AbortController();
+  /** `request` built in a folder of its own, in its turn, unless `asker` went first. */
+  const answered = async (
+    request: BuildTask["request"],
+    asker: AbortSignal
+  ): Promise<Response> => {
     const log: LogRecord = {
       level: "info",
       event: "builder.built",
@@ -195,10 +230,34 @@ export const builderServer = (place: BuilderPlace) => {
       versions: Object.keys(request.lock.packages).length,
       ms: 0,
     };
+    const gone = AbortSignal.any([asker, stopping.signal]);
+    if (inLine > place.limits.waitingBuilds || gone.aborted) {
+      return json(
+        503,
+        { unavailable: true },
+        { ...log, level: "warn", outcome: "unavailable", why: "full" }
+      );
+    }
+    inLine += 1;
+    const before = turn;
+    const { promise: done, resolve: next } = Promise.withResolvers<boolean>();
+    turn = done;
+    await before;
+    const started = Date.now();
+    if (gone.aborted) {
+      inLine -= 1;
+      next(true);
+      return json(
+        503,
+        { unavailable: true },
+        { ...log, level: "warn", outcome: "unavailable", why: "gone" }
+      );
+    }
     let dir: string;
     try {
       dir = await mkdtemp(path.join(place.workDir, "build-"));
     } catch {
+      inLine -= 1;
       next(true);
       // A disk it can't write now: may pass.
       return json(
@@ -210,7 +269,8 @@ export const builderServer = (place: BuilderPlace) => {
     try {
       const { answer, why, stderrBytes } = await run(
         { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
-        place.limits
+        place.limits,
+        gone
       );
       log.ms = Date.now() - started;
       log.stderrBytes = stderrBytes;
@@ -254,12 +314,13 @@ export const builderServer = (place: BuilderPlace) => {
         } catch {
           // Left for the next start (main.ts).
         }
+        inLine -= 1;
         next(true);
       })();
     }
   };
 
-  return async (request: Request): Promise<Response> => {
+  const handle = async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && pathname === "/health") {
       return new Response("ok");
@@ -282,7 +343,7 @@ export const builderServer = (place: BuilderPlace) => {
     if (pathname === "/build") {
       const parsed = buildRequestSchema.safeParse(body);
       return parsed.success
-        ? await answered({ kind: "build", ...parsed.data })
+        ? await answered({ kind: "build", ...parsed.data }, request.signal)
         : Response.json(
             {
               error: `The request isn't a build: ${z.prettifyError(parsed.error)}`,
@@ -292,7 +353,7 @@ export const builderServer = (place: BuilderPlace) => {
     }
     const parsed = typesRequestSchema.safeParse(body);
     return parsed.success
-      ? await answered({ kind: "types", ...parsed.data })
+      ? await answered({ kind: "types", ...parsed.data }, request.signal)
       : Response.json(
           {
             error: `The request isn't a types request: ${z.prettifyError(parsed.error)}`,
@@ -300,4 +361,11 @@ export const builderServer = (place: BuilderPlace) => {
           { status: 400 }
         );
   };
+  return Object.assign(handle, {
+    /** Stops the build under way and every one waiting, once each folder is gone. */
+    stop: async (): Promise<void> => {
+      stopping.abort();
+      await turn;
+    },
+  });
 };

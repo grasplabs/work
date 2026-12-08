@@ -21,7 +21,7 @@
  *   whole group (`SIGKILL`) and starts another.
  * - A call allocates without end. Its process's resident memory is read
  *   while it runs; past `memoryLimitBytes` it's killed and the App refused.
- *   Core's own platform code (the page compiler, the package builder)
+ *   Core's own platform code (the page compiler, the connector builder)
  *   may ask for more, up to `maxMemoryLimitBytes`, never App code: only
  *   a top-level session of an owner in `platformOwners` may ask, and only
  *   core reaches this supervisor.
@@ -85,7 +85,10 @@
  * (`builderSocket`), each build a Node process of its own in a folder
  * inside it, its packages fetched from npm's registry or, air-gapped, the
  * mirror `--packages-url` names. It runs Grasp's code alone, never an
- * App's: what it bounds is its own (packages/builder/src/server.ts).
+ * App's: what it bounds is its own (packages/builder/src/server.ts: its
+ * builds' bytes and time, its waiting room, a build whose asker went);
+ * its socket is held to the same timeouts as the sandbox's, and stopping
+ * stops its build under way before its folder goes.
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
@@ -129,6 +132,8 @@ import {
   sandboxWaitHeader,
 } from "../apps/core/src/sandbox-headers.ts";
 import { npmRegistry, serveBuilder } from "../packages/builder/src/serve.ts";
+import type { ServedBuilder } from "../packages/builder/src/serve.ts";
+import { builderLimits } from "../packages/builder/src/settings.ts";
 import {
   checkUsageProbe,
   defaultUsageProbe,
@@ -216,7 +221,7 @@ export interface SandboxSupervisorOptions {
   memoryLimitBytes?: number;
   /**
    * The most a session may ask for (`memoryHeader`): core's platform code
-   * (the page compiler, the package builder) needs more than App code.
+   * (the page compiler, the connector builder) needs more than App code.
    */
   maxMemoryLimitBytes?: number;
   /**
@@ -2796,6 +2801,27 @@ const unwatchProcess = (pool: SandboxPool): void => {
   }
 };
 
+/**
+ * The package builder, in a folder of its own in `dir`, fetching from
+ * `packagesUrl` (npm's registry unless named), its socket held to the
+ * sandbox's timeouts.
+ */
+const servedBuilder = (
+  dir: string,
+  packagesUrl = npmRegistry
+): ServedBuilder => {
+  const workDir = path.join(dir, "builder");
+  mkdirSync(workDir);
+  const builder = serveBuilder({ workDir, packagesUrl });
+  // Its builds, running and waiting, each one connection, and `/version`
+  // and slack: 8.
+  builder.server.maxConnections = builderLimits.waitingBuilds + 1 + 8;
+  builder.server.keepAliveTimeout = KEEP_ALIVE_MS;
+  builder.server.headersTimeout = HEADERS_TIMEOUT_MS;
+  builder.server.requestTimeout = REQUEST_TIMEOUT_MS;
+  return builder;
+};
+
 /** Starts the supervisor, once its processes all serve. */
 export const startSandboxSupervisor = async (
   options: SandboxSupervisorOptions
@@ -2889,12 +2915,13 @@ export const startSandboxSupervisor = async (
   chmodSync(dir, 0o700);
   const socket = path.join(dir, supervisorSocket);
   const builderSocket = path.join(dir, builderSocketName);
-  const builderDir = path.join(dir, "builder");
-  mkdirSync(builderDir);
-  const builder = serveBuilder({
-    workDir: builderDir,
-    packagesUrl: settings.packagesUrl ?? npmRegistry,
-  });
+  let builder: ServedBuilder;
+  try {
+    builder = servedBuilder(dir, settings.packagesUrl);
+  } catch (error) {
+    rmSync(dir, { force: true, recursive: true });
+    throw error;
+  }
   const pool = new SandboxPool(settings, dir);
   const server: Server = createServer((request, response) => {
     void answerRequest(pool, request, response);
@@ -2945,10 +2972,11 @@ export const startSandboxSupervisor = async (
     if (server.listening) {
       server.close();
     }
-    if (builder.listening) {
-      builder.close();
-      builder.closeAllConnections();
+    if (builder.server.listening) {
+      builder.server.close();
+      builder.server.closeAllConnections();
     }
+    await builder.stop();
     await pool.stop();
     rmSync(dir, { force: true, recursive: true });
   };
@@ -2956,8 +2984,8 @@ export const startSandboxSupervisor = async (
     await pool.start();
     server.listen(socket);
     await once(server, "listening");
-    builder.listen(builderSocket);
-    await once(builder, "listening");
+    builder.server.listen(builderSocket);
+    await once(builder.server, "listening");
   } catch (error) {
     await stop();
     throw error;

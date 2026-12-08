@@ -327,10 +327,6 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
-      // Both approved for another App first: the approval made below
-      // while builds are held finds its check of them kept, asking the
-      // builder nothing.
-      await approvedFor(builder, await notesApp(builder), [chart, more]);
       await withBuilderHeld(async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the packages its pages import: it read the App's approval as it

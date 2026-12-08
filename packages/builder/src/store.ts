@@ -14,11 +14,19 @@
  * in the lock, by plain resolution, as there is no `node_modules` above
  * the build's folder.
  *
- * No package is held to a size, a file count or a depth: a build has the
- * machine: a disk that fills is the machine's error, which the build's
- * process answers for (build.ts). A registry that stalls or drips
+ * No package is held to a size, a file count or a depth of its own; a
+ * build's packages together are held to what it may download, unpack and
+ * hold in files (settings.ts), counted as they stream, past which they
+ * are too large, for good. A registry that stalls or drips
  * (`progressBytes` every `progressMs`), or a download short of or past its
  * stated length, may pass: unavailable.
+ *
+ * What is final: only what the builder finds in bytes that match the
+ * lock's integrity (an archive it can't unpack, one past its limits).
+ * Whatever the registry answers about fetching a version (a status, bytes
+ * that don't match) may be a mirror behind or a fault on the way in, so
+ * it is refused for now (`refusedForNow`), told to the agent and never
+ * kept.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -31,15 +39,22 @@ import { npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
 
+import { tooLargeToBuild } from "./settings.ts";
+import type { BuilderLimits } from "./settings.ts";
+
 /**
- * Why a package can't be used: `refused`, the same every time, or
+ * Why a package can't be used: `refused`, the same every time;
+ * `refusedForNow`, the registry's answer, which may change (above); or
  * `unavailable`, which may pass (the registry, now).
  */
 export class StoreError extends Error {
   override name = "StoreError";
-  readonly kind: "refused" | "unavailable";
+  readonly kind: "refused" | "refusedForNow" | "unavailable";
 
-  constructor(message: string, kind: "refused" | "unavailable") {
+  constructor(
+    message: string,
+    kind: "refused" | "refusedForNow" | "unavailable"
+  ) {
     super(message);
     this.kind = kind;
   }
@@ -50,11 +65,15 @@ const refusal = (message: string): StoreError =>
   new StoreError(message, "refused");
 
 /** What one build's store is held to (settings.ts). */
-export interface StoreLimits {
-  progressBytes: number;
-  progressMs: number;
-  fetchesAtOnce: number;
-}
+export type StoreLimits = Pick<
+  BuilderLimits,
+  | "progressBytes"
+  | "progressMs"
+  | "fetchesAtOnce"
+  | "downloadBytes"
+  | "unpackedBytes"
+  | "entries"
+>;
 
 /** Whether `file` is a type declaration file, which only a types request reads. */
 export const isDeclaration = (file: string): boolean =>
@@ -194,6 +213,21 @@ export const storeAt = (
       ? !isDeclaration(inner)
       : isDeclaration(inner) || inner === "package.json";
   const tree = path.join(dir, "tree");
+  /** What the build's versions came to so far, together, against `limits`. */
+  const held = { downloaded: 0, unpacked: 0, entries: 0 };
+  /** Counts `amount` more of `what`: past its limit, the packages are too large, for good. */
+  const count = (
+    what: keyof typeof held,
+    amount: number,
+    limit: number
+  ): void => {
+    held[what] += amount;
+    if (held[what] > limit) {
+      throw refusal(tooLargeToBuild);
+    }
+  };
+  /** The registry's base: a mirror's own path kept, as each version's path is joined to it. */
+  const base = packagesUrl.endsWith("/") ? packagesUrl : `${packagesUrl}/`;
   /**
    * The build's downloads that came wrong: second downloads after bytes
    * that didn't match (`refetched`) and bodies short of or past their
@@ -235,6 +269,7 @@ export const storeAt = (
       try {
         for await (const chunk of gunzip.iterator()) {
           if (Buffer.isBuffer(chunk)) {
+            count("unpacked", chunk.byteLength, limits.unpackedBytes);
             await writer.write(new Uint8Array(chunk));
           }
         }
@@ -251,6 +286,7 @@ export const storeAt = (
     const fed = feeding();
     try {
       for await (const { header, body } of decoder.readable) {
+        count("entries", 1, limits.entries);
         const inner = withinPackage(
           header.name.split("/").filter(Boolean).slice(1).join("/")
         );
@@ -295,10 +331,14 @@ export const storeAt = (
   const fetched = async (locked: LockedPackage): Promise<void> => {
     const who = `${locked.name}@${locked.version}`;
     const notApproved = (): StoreError =>
-      refusal(`${who} doesn't match its approved version.`);
+      new StoreError(
+        `${who} doesn't match its approved version.`,
+        "refusedForNow"
+      );
     const sha512 = sha512Of(locked.integrity);
     if (sha512 === undefined) {
-      throw notApproved();
+      // The lock's own integrity names no SHA-512: the same every time.
+      throw refusal(`${who} doesn't match its approved version.`);
     }
     const into = filesOf(locked);
     await mkdir(into, { recursive: true });
@@ -324,7 +364,7 @@ export const storeAt = (
       let response: Response;
       try {
         response = await fetch(
-          new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
+          new URL(npmTarballPath(locked.name, locked.version).slice(1), base),
           {
             headers: { "x-integrity": `sha512-${sha512}` },
             redirect: "error",
@@ -336,10 +376,12 @@ export const storeAt = (
       }
       if (!response.ok) {
         await response.body?.cancel();
-        // The registry's, or the mirror's, answer about the version
-        // itself: the same next time.
+        // The registry's answer about the version, never final (above).
         if (response.status === 404) {
-          throw refusal(`${who} is no longer available.`);
+          throw new StoreError(
+            `${who} is no longer available.`,
+            "refusedForNow"
+          );
         }
         throw response.status === 403 || response.status === 422
           ? notApproved()
@@ -349,9 +391,14 @@ export const storeAt = (
       try {
         sha = await downloaded(response, tarball, (bytes) => {
           moved += bytes;
+          count("downloaded", bytes, limits.downloadBytes);
         });
       } catch (error) {
-        // The disk's own (full: build.ts), else the registry's.
+        // Past the build's bytes, or the disk's own (full: build.ts), else
+        // the registry's.
+        if (error instanceof StoreError) {
+          throw error;
+        }
         throw isSystemError(error) && !stop.signal.aborted
           ? error
           : unavailable();

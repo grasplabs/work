@@ -6,7 +6,7 @@ import type {
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { needsNode, wholeEntry } from "@grasp-os/shared/packages";
+import { packageAnswerBytes, wholeEntry } from "@grasp-os/shared/packages";
 import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
@@ -113,6 +113,14 @@ const builds = async (by: Acting, app: string, graphHash: string) =>
       whole
     )
   );
+
+/** How many builds the builder was asked for while `run` ran. */
+const buildsDuring = async (run: () => Promise<unknown>): Promise<number> => {
+  const { builds: before } = await builderAsked();
+  await run();
+  const { builds: after } = await builderAsked();
+  return after - before;
+};
 
 /** `by`'s decision on `request`, on the graph it shows. */
 const decided = async (
@@ -1082,32 +1090,44 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
+  it("refuses a tarball that isn't the one the lock's integrity names where the App builds it, keeping nothing", async () => {
     const name = named("swapped");
     await publish({
       ...plain(name, "1.0.0"),
       integrity: `sha512-${"C".repeat(86)}==`,
     });
-    const { builder, app } = await appOfBuilder();
+    const { builder, app, request } = await approvedPackage(name);
 
-    const { code, details } = await failure(
-      asked(builder, app, { [name]: "^1.0.0" })
-    );
+    const said: unknown[] = [];
+    const asks = await buildsDuring(async () => {
+      for (let at = 0; at < 2; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one build after another
+        const { code, details } = await failure(
+          buildPackages(
+            env,
+            actorOf(builder),
+            { type: "app", id: app },
+            request.graphHash,
+            "worker",
+            whole
+          )
+        );
+        said.push({ code, details });
+      }
+    });
 
-    expect({
-      code,
-      details,
-      pending: await pendingOf(builder, app),
-    }).toStrictEqual({
-      code: "package.refused",
-      details: {
-        refusals: [expect.stringContaining(`${name}@1.0.0`)],
-      },
-      pending: null,
+    expect({ said, asks }).toStrictEqual({
+      said: Array.from({ length: 2 }, () => ({
+        code: "package.refused",
+        details: {
+          refusals: [`${name}@1.0.0 doesn't match its approved version.`],
+        },
+      })),
+      asks: 2,
     });
   });
 
-  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, refuses as it is asked for one it imports statically naming the package to ask for, and builds it once the App asks for that package", async () => {
+  it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, refuses one it imports statically naming the package to ask for, and builds it once the App asks for that package", async () => {
     const [name, optional, peer] = [
       named("extras"),
       named("optional"),
@@ -1129,53 +1149,42 @@ describe("building approved packages", () => {
         "now.js": `export * from ${JSON.stringify(peer)};`,
       },
     });
-    const { builder, app } = await appOfBuilder();
-    const entries = [`${name}/later`, `${name}/now`];
-
-    // Its static import of the peer can't load on a page: refused as it
-    // is asked for, nothing proposed.
-    const { code, details } = await failure(
-      asked(builder, app, { [name]: "^1.0.0" }, entries)
-    );
-    const later = await asked(builder, app, { [name]: "^1.0.0" }, [
+    const { builder, app, request } = await approvedPackage(name, [
       `${name}/later`,
+      `${name}/now`,
     ]);
-    await decided(builder, later);
+
     const { modules, chunks, refused } = await buildPackages(
       env,
       actorOf(builder),
       { type: "app", id: app },
-      later.graphHash,
+      request.graphHash,
       "browser",
       whole
     );
     // What it imports as it runs is a chunk of its own, loaded only then.
-    const module = modules[`${name}/later`] ?? "";
+    const later = modules[`${name}/later`] ?? "";
     const loaded = Object.entries(chunks)
-      .filter(([file]) => module.includes(`./${file}`))
-      .map(([, chunk]) => chunk)
+      .filter(([file]) => later.includes(`./${file}`))
+      .map(([, code]) => code)
       .join("\n");
 
     expect({
-      code,
-      details,
       built: Object.keys(modules),
       notInstalled:
-        !module.includes("MODULE_NOT_FOUND") &&
+        !later.includes("MODULE_NOT_FOUND") &&
         loaded.includes("MODULE_NOT_FOUND"),
       refused,
     }).toStrictEqual({
-      code: "package.refused",
-      details: {
-        refusals: [
+      built: [`${name}/later`],
+      notInstalled: true,
+      refused: {
+        [`${name}/now`]: [
           expect.stringContaining(
             `needs ${peer}, which the App's approved packages don't give it. Ask for ${peer} as one of the App's packages.`
           ),
         ],
       },
-      built: [`${name}/later`],
-      notInstalled: true,
-      refused: {},
     });
 
     await publish(plain(peer, "1.0.0"));
@@ -1183,7 +1192,7 @@ describe("building approved packages", () => {
       builder,
       app,
       { [name]: "^1.0.0", [peer]: "^1.0.0" },
-      entries
+      [`${name}/later`, `${name}/now`]
     );
     await decided(builder, both);
     const linked = await buildPackages(
@@ -1199,7 +1208,7 @@ describe("building approved packages", () => {
       built: Object.keys(linked.modules).toSorted(),
       refused: linked.refused,
     }).toStrictEqual({
-      built: entries,
+      built: [`${name}/later`, `${name}/now`],
       refused: {},
     });
   });
@@ -1280,12 +1289,28 @@ const dueCount = async (at: Date): Promise<number> => {
   return row?.n ?? 0;
 };
 
-/** How many builds the builder was asked for while `run` ran. */
-const buildsDuring = async (run: () => Promise<unknown>): Promise<number> => {
-  const { builds: before } = await builderAsked();
-  await run();
-  const { builds: after } = await builderAsked();
-  return after - before;
+/**
+ * What `by`'s build of App `app`'s graph `graphHash` comes to twice with
+ * the builder set to `controls` under a version of its own, and how many
+ * builds it asked for; the controls undone after.
+ */
+const buildsTwice = async (
+  by: Acting,
+  app: string,
+  graphHash: string,
+  version: string,
+  controls: BuilderControls
+): Promise<{ said: string[]; asks: number }> => {
+  await setBuilder({ version, ...controls });
+  const said: string[] = [];
+  const asks = await buildsDuring(async () => {
+    said.push(
+      await builds(by, app, graphHash),
+      await builds(by, app, graphHash)
+    );
+  });
+  await setBuilder({ versionStatus: null, build: null, madeBy: null });
+  return { said, asks };
 };
 
 /** The builder answering each build with `body`, a refusal of the whole build. */
@@ -1294,7 +1319,7 @@ const refusing = (body: unknown): BuilderControls => ({
 });
 
 describe("the package builder", () => {
-  it("refuses a package made for Node.js as it is asked for, with why, before anyone is asked to approve it", async () => {
+  it("fetches and builds nothing as packages are asked for and approved: a package made for Node.js is approved, and refused only where an App's build imports it", async () => {
     const name = named("server-only");
     await publish({
       ...plain(name),
@@ -1305,18 +1330,15 @@ describe("the package builder", () => {
     });
     const { builder, app } = await appOfBuilder();
 
-    const { code, details } = await failure(
-      asked(builder, app, { [name]: "^1.0.0" })
-    );
+    let approval: string | null = null;
+    const asks = await buildsDuring(async () => {
+      await decided(builder, await asked(builder, app, { [name]: "^1.0.0" }));
+      approval = await approvedOf(builder, app);
+    });
 
-    expect({
-      code,
-      details,
-      pending: await pendingOf(builder, app),
-    }).toStrictEqual({
-      code: "package.refused",
-      details: { refusals: [needsNode(`${name}@1.0.0`, "fs")] },
-      pending: null,
+    expect({ asks, approved: approval !== null }).toStrictEqual({
+      asks: 0,
+      approved: true,
     });
   });
 
@@ -1356,23 +1378,8 @@ describe("the package builder", () => {
   it("keeps a build only where it is the builder's answer for good, by the version it named: never one it couldn't make now, made too slowly, or made as another version", async () => {
     const name = await published();
     const { builder, app, request } = await approvedPackage(name);
-    /** What building comes to twice with `controls`, and how many builds it asked for, under a version of its own. */
-    const twice = async (version: string, controls: BuilderControls) => {
-      await setBuilder({ version, ...controls });
-      const said: string[] = [];
-      const asks = await buildsDuring(async () => {
-        said.push(
-          await builds(builder, app, request.graphHash),
-          await builds(builder, app, request.graphHash)
-        );
-      });
-      await setBuilder({
-        versionStatus: null,
-        build: null,
-        madeBy: null,
-      });
-      return { said, asks };
-    };
+    const twice = async (version: string, controls: BuilderControls) =>
+      await buildsTwice(builder, app, request.graphHash, version, controls);
 
     expect({
       busy: await twice("busy", {
@@ -1408,6 +1415,37 @@ describe("the package builder", () => {
       deployedBetween: { said: ["ok", "ok"], asks: 2 },
       tooLarge: { said: ["package.refused", "package.refused"], asks: 1 },
       built: { said: ["ok", "ok"], asks: 1 },
+    });
+  });
+
+  it("keeps nothing of an answer it can't take whole, and asks again: past what it reads of one, not JSON, not a build, or leaving out an entry asked for", async () => {
+    const name = await published();
+    const { builder, app, request } = await approvedPackage(name);
+    const twice = async (version: string, body: unknown) =>
+      await buildsTwice(builder, app, request.graphHash, version, {
+        build: { status: 200, body },
+      });
+    const unchecked = {
+      said: ["dependency.unchecked", "dependency.unchecked"],
+      asks: 2,
+    };
+
+    expect({
+      pastBytes: await twice("past-bytes", "x".repeat(packageAnswerBytes + 1)),
+      notJson: await twice("not-json", "{ not JSON"),
+      notBuild: await twice("not-a-build", { ok: true }),
+      leftOut: await twice("left-out", {
+        ok: true,
+        modules: {},
+        chunks: {},
+        refused: {},
+        commonJs: [],
+      }),
+    }).toStrictEqual({
+      pastBytes: unchecked,
+      notJson: unchecked,
+      notBuild: unchecked,
+      leftOut: unchecked,
     });
   });
 

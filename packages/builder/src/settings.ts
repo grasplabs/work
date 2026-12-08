@@ -2,12 +2,14 @@
  * What a build is held to, wherever the builder runs (a fresh container
  * per build on Cloudflare, a process on-prem): the same numbers in both.
  *
- * None is a size of a package: a build has the machine, as a build on a
- * person's own computer does, and what doesn't fit its disk or memory is
- * refused (`tooLargeToBuild`): on Cloudflare a fresh machine of one size,
- * so the same every time; on-prem, the host's. What is held is time, so no
- * build runs (or bills) for ever; the size of the answer, which core takes
- * whole; and Rolldown's threads and heap.
+ * None is a size of one package: a build's packages together are held
+ * to what fits the container's disk with room (`downloadBytes`,
+ * `unpackedBytes`, `entries`), its heap to `buildHeapMb`, its answer to
+ * what core takes whole: each measured by the builder itself, so past it
+ * the packages are too large (`tooLargeToBuild`), for good. What the
+ * machine does to a build (its disk full, its memory taken by the
+ * kernel) is no verdict on the packages: too large for now. Time is held
+ * too, so no build runs (or bills) for ever, and Rolldown's threads.
  */
 import { packageAnswerBytes } from "@grasp-os/shared/packages";
 
@@ -45,6 +47,28 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
+   * What one build may download, its versions' tarballs together: each is
+   * deleted once unpacked, so with `unpackedBytes` within the container's
+   * 4,000 MB disk, with room for the build's own output.
+   */
+  downloadBytes: number;
+  /**
+   * What one build's tarballs may unpack to, every byte of every archive
+   * counted as it streams (the files a build reads past too), so an
+   * archive that gunzips to far more than it is stops at it.
+   */
+  unpackedBytes: number;
+  /** The files and folders one build's archives may hold together: the heaviest lock tried held 160,000. */
+  entries: number;
+  /**
+   * Builds that may wait behind the one running, as many as the sandbox's
+   * calls (scripts/workerd-sandbox.ts's `maxWaiting`): past it,
+   * unavailable at once. Each holds its request, at most `requestBytes`:
+   * 128 MiB together, of the container's 2 GiB. One whose asker gave up
+   * leaves the line (server.ts).
+   */
+  waitingBuilds: number;
+  /**
    * One whole answer, modules and refusals together, as JSON: what core
    * reads of one (`packageAnswerBytes`), which it takes whole, in a
    * Worker of 128 MB (250 versions came to about 3.5 MB).
@@ -69,13 +93,17 @@ export const builderLimits: BuilderLimits = {
   progressBytes: 64 * 1024,
   progressMs: 10_000,
   fetchesAtOnce: 8,
+  downloadBytes: 1024 * 1024 * 1024,
+  unpackedBytes: 2 * 1024 * 1024 * 1024,
+  entries: 400_000,
+  waitingBuilds: 32,
   outputBytes: packageAnswerBytes,
   moduleBytes: 8 * 1024 * 1024,
   typesBytes: packageAnswerBytes,
   requestBytes: 4 * 1024 * 1024,
 };
 
-/** The refusal of a build that didn't fit the machine: its disk or its memory. */
+/** The refusal of a build too large: past the builder's own limits for good, the machine's for now. */
 export const tooLargeToBuild =
   "The App's packages are too large to build. Choose fewer or smaller packages.";
 

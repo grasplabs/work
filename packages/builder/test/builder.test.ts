@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -75,11 +76,14 @@ const cutChunked = new Set<string>();
 const changedOnce = new Set<string>();
 /** How often the stand-in was asked for each path. */
 const asked = new Map<string, number>();
+/** Says `asked` each time the stand-in is asked for a path. */
+const askedNow = new EventTarget();
 /** Slow downloads being sent now, and the most at once. */
 let sending = 0;
 let mostSending = 0;
 const registry = createServer((request, response) => {
   asked.set(request.url ?? "", (asked.get(request.url ?? "") ?? 0) + 1);
+  askedNow.dispatchEvent(new Event("asked"));
   if (hanging.has(request.url ?? "")) {
     response.writeHead(200, { "content-length": "1000000" });
     response.write("x");
@@ -234,14 +238,24 @@ const builder = (
 const ask = async (
   handle: ReturnType<typeof builder>,
   pathname: string,
-  body: object
+  body: object,
+  signal?: AbortSignal
 ): Promise<Response> =>
   await handle(
     new Request(`http://builder${pathname}`, {
       method: "POST",
       body: JSON.stringify({ contract: packageBuilderContract, ...body }),
+      ...(signal === undefined ? {} : { signal }),
     })
   );
+
+/** Once the stand-in was asked for tarball path `at` `times` times in all. */
+const askedFor = async (at: string, times: number): Promise<void> => {
+  while ((asked.get(at) ?? 0) < times) {
+    // oxlint-disable-next-line no-await-in-loop -- until the next ask
+    await once(askedNow, "asked");
+  }
+};
 
 /** The log record `response` carries (server.ts `logHeader`), its times as "a number". */
 const recordOf = (response: Response): unknown =>
@@ -442,6 +456,39 @@ const build = async (tarball: Uint8Array, limits: Partial<BuilderLimits>) =>
     target: "browser",
     imports: { subject: ["value"] },
   });
+
+/** A build of package `name`, served as one small module, for `handle`, given up on by `signal`. */
+const buildOf = async (
+  handle: ReturnType<typeof builder>,
+  name: string,
+  signal?: AbortSignal
+): Promise<Response> => {
+  const app: FixtureApp = {
+    name,
+    packages: [
+      {
+        name,
+        version: "1.0.0",
+        files: { "index.js": "export const value = 1;" },
+      },
+    ],
+    direct: { [name]: "1.0.0" },
+    imports: { [name]: ["value"] },
+    code: "",
+  };
+  return await ask(
+    handle,
+    "/build",
+    { lock: await lockOf(app), target: "browser", imports: app.imports },
+    signal
+  );
+};
+
+/** What `response` says: its status and its JSON. */
+const said = async (response: Response) => {
+  const body: unknown = await response.json();
+  return { status: response.status, body };
+};
 
 describe("the package builder", () => {
   beforeAll(async () => {
@@ -972,7 +1019,7 @@ describe("the package builder", () => {
       expect(answer.ok && Object.keys(answer.modules)).toStrictEqual(["fine"]);
     });
 
-    it("refuses a tarball that doesn't match the lock's integrity twice", async () => {
+    it("refuses a tarball that doesn't match the lock's integrity twice for now, never for good: a mirror may serve it right later", async () => {
       const lock = subjectLock(
         await tarballOf([fileEntry("index.js", "export const value = 1;")])
       );
@@ -988,6 +1035,7 @@ describe("the package builder", () => {
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toStrictEqual({
         refusal: "subject@1.0.0 doesn't match its approved version.",
+        final: false,
       });
       expect((asked.get(at) ?? 0) - before).toBe(2);
     });
@@ -1016,6 +1064,50 @@ describe("the package builder", () => {
       );
     });
 
+    it("refuses a version the registry doesn't have for now, never for good: a mirror may not have it yet", async () => {
+      const lock = subjectLock(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")])
+      );
+      served.delete(npmTarballPath("subject", "1.0.0"));
+      const response = await ask(builder(), "/build", {
+        lock,
+        target: "browser",
+        imports: { subject: ["value"] },
+      });
+
+      await expect(said(response)).resolves.toStrictEqual({
+        status: 422,
+        body: {
+          refusal: "subject@1.0.0 is no longer available.",
+          final: false,
+        },
+      });
+    });
+
+    it("fetches from a mirror whose address has a path of its own", async () => {
+      const mirror = "/artifactory/api/npm/npm-remote";
+      const tarball = await tarballOf([
+        fileEntry("package.json", manifest("subject", "index.js")),
+        fileEntry("index.js", "export const value = 1;"),
+      ]);
+      const lock = subjectLock(tarball);
+      // Served only under the mirror's own path.
+      served.delete(npmTarballPath("subject", "1.0.0"));
+      served.set(`${mirror}${npmTarballPath("subject", "1.0.0")}`, tarball);
+      const handle = builderServer({
+        packagesUrl: `${registryUrl}${mirror}`,
+        workDir: mkdtempSync(path.join(work, "builds-")),
+        limits: builderLimits,
+      });
+      const response = await ask(handle, "/build", {
+        lock,
+        target: "browser",
+        imports: { subject: ["value"] },
+      });
+
+      expect(response.status).toBe(200);
+    });
+
     it("refuses a lock that lists a version under another key, which would unpack it twice", async () => {
       const lock = subjectLock(
         await tarballOf([fileEntry("index.js", "export const value = 1;")])
@@ -1035,8 +1127,8 @@ describe("the package builder", () => {
   });
 
   describe("its defences against a hostile tarball", () => {
-    it("takes a package of any depth and size, as a build on a computer of its own does", async () => {
-      // No depth, count or size of its own: 100 folders deep builds.
+    it("takes a package of any depth and of any size up to what a build may hold, as a build on a computer of its own does", async () => {
+      // No depth of its own: 100 folders deep builds.
       const deep = await build(
         await tarballOf([
           fileEntry("package.json", manifest("subject", "index.js")),
@@ -1046,7 +1138,7 @@ describe("the package builder", () => {
         ]),
         {}
       );
-      // 64 MB of zeros, a small tarball: no size of its own.
+      // 64 MB of zeros, a small tarball: well within a build's bytes.
       const huge = await build(
         await tarballOf([
           fileEntry("package.json", manifest("subject", "index.js")),
@@ -1057,6 +1149,28 @@ describe("the package builder", () => {
       );
 
       expect([deep.status, huge.status]).toStrictEqual([200, 200]);
+    });
+
+    it("refuses, for good and in plain words, a build past what it may download, unpack or hold in files, the files it reads past counted too", async () => {
+      const files = [
+        fileEntry("package.json", manifest("subject", "index.js")),
+        fileEntry("index.js", "export const value = 1;"),
+        // Read past by a build, as declarations are: unpacked all the same.
+        fileEntry("zeros.d.ts", new Uint8Array(4 * 1024 * 1024)),
+      ];
+      const tarball = await tarballOf(files);
+      const answers = [
+        await build(tarball, { downloadBytes: tarball.byteLength - 1 }),
+        await build(tarball, { unpackedBytes: 1024 * 1024 }),
+        await build(tarball, { entries: files.length - 1 }),
+      ];
+
+      await expect(Promise.all(answers.map(said))).resolves.toStrictEqual(
+        Array.from({ length: 3 }, () => ({
+          status: 422,
+          body: { refusal: tooLargeToBuild },
+        }))
+      );
     });
 
     it("refuses an archive whose paths can't all be written, for good, never as a failure that may pass", async () => {
@@ -1277,6 +1391,33 @@ describe("the package builder", () => {
       });
     });
 
+    it("answers a build whose process something else killed as too large for now, never for good: the machine's memory isn't the packages' verdict", async () => {
+      const at = npmTarballPath("subject", "1.0.0");
+      hanging.add(at);
+      const before = asked.get(at) ?? 0;
+      const answering = build(
+        await tarballOf([fileEntry("index.js", "export const value = 1;")]),
+        { progressMs: 30_000 }
+      );
+      await askedFor(at, before + 1);
+      // The build's own process, as the kernel's OOM killer would end it.
+      const pids = execFileSync(
+        "pgrep",
+        ["-P", String(process.pid), "-f", "process.ts"],
+        { encoding: "utf-8" }
+      );
+      for (const pid of pids.split("\n").filter(Boolean)) {
+        process.kill(Number(pid), "SIGKILL");
+      }
+      const response = await answering;
+      hanging.clear();
+
+      await expect(said(response)).resolves.toStrictEqual({
+        status: 422,
+        body: { refusal: tooLargeToBuild, final: false },
+      });
+    });
+
     it("refuses an entry whose module is past its size", async () => {
       const answer = await built(fixture, builder({ moduleBytes: 10 }));
 
@@ -1378,6 +1519,56 @@ describe("the package builder", () => {
       expect({ statuses, mostSending }).toStrictEqual({
         statuses: [200, 200],
         mostSending: 1,
+      });
+    });
+
+    it("answers past its waiting room unavailable, stops the build whose asker went, and starts none whose asker went while it waited", async () => {
+      const handle = builder({ waitingBuilds: 1, progressMs: 30_000 });
+      const at = npmTarballPath("gone-running", "1.0.0");
+      hanging.add(at);
+      const before = asked.get(at) ?? 0;
+      const [running, waiting] = [new AbortController(), new AbortController()];
+      const first = buildOf(handle, "gone-running", running.signal);
+      await askedFor(at, before + 1);
+      const second = buildOf(handle, "gone-waiting", waiting.signal);
+      const past = await buildOf(handle, "past-the-room");
+      waiting.abort();
+      running.abort();
+      await Promise.allSettled([first, second]);
+      hanging.clear();
+      const after = await buildOf(handle, "after-them");
+
+      expect({
+        past: await said(past),
+        waitingFetched: asked.get(npmTarballPath("gone-waiting", "1.0.0")) ?? 0,
+        after: after.status,
+      }).toStrictEqual({
+        past: { status: 503, body: { unavailable: true } },
+        waitingFetched: 0,
+        after: 200,
+      });
+    });
+
+    it("stops the build under way when it is stopped, and starts none after, leaving no folder", async () => {
+      const workDir = mkdtempSync(path.join(work, "builds-"));
+      const handle = builder({ progressMs: 30_000 }, workDir);
+      const at = npmTarballPath("stopped-running", "1.0.0");
+      hanging.add(at);
+      const before = asked.get(at) ?? 0;
+      const first = buildOf(handle, "stopped-running");
+      await askedFor(at, before + 1);
+      const second = buildOf(handle, "stopped-waiting");
+      await handle.stop();
+      hanging.clear();
+
+      expect({
+        first: await said(await first),
+        second: await said(await second),
+        left: readdirSync(workDir),
+      }).toStrictEqual({
+        first: { status: 503, body: { unavailable: true } },
+        second: { status: 503, body: { unavailable: true } },
+        left: [],
       });
     });
 

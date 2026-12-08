@@ -6,9 +6,11 @@
  * that folder for the server to read.
  *
  * Its answer is one line of JSON (`buildAnswerSchema`): the build's
- * answer, or why it can't be made: a refusal (a package's, or the
- * machine's disk or memory too small: `tooLargeToBuild`), or unavailable,
- * which may pass (the registry, a broken disk).
+ * answer, or why it can't be made: a refusal, for good (a package's, or
+ * past the builder's own limits: `tooLargeToBuild`) or for now (the
+ * registry's answer about a version, the machine's disk or memory full:
+ * `final: false`), or unavailable, which may pass (the registry, a
+ * broken disk).
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -80,7 +82,7 @@ export type BuildAnswer = z.infer<typeof buildAnswerSchema>;
 /** Where a types request's object is written, in the build's folder. */
 export const typesFile = (dir: string): string => path.join(dir, "types");
 
-/** The system codes of a machine too small for the build: a full disk, memory it couldn't get. */
+/** The system codes of a machine too small for the build now: a full disk, memory it couldn't get. */
 const tooLargeCodes = new Set(["ENOSPC", "EDQUOT", "ENOMEM"]);
 
 /** `task` built: its answer, or why it can't be made (above). */
@@ -118,19 +120,23 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     );
     return { status: 200, body: undefined, outcome: "built", downloads };
   } catch (error) {
-    if (error instanceof StoreError && error.kind === "refused") {
+    if (error instanceof StoreError && error.kind !== "unavailable") {
       return {
         status: 422,
-        body: { refusal: error.message },
-        outcome: "refused",
+        body:
+          error.kind === "refused"
+            ? { refusal: error.message }
+            : { refusal: error.message, final: false },
+        outcome: error.message === tooLargeToBuild ? "too large" : "refused",
         downloads,
       };
     }
     const code = isSystemError(error) ? String(codeOf(error)) : undefined;
     if (code !== undefined && tooLargeCodes.has(code)) {
+      // The machine's, not the packages' verdict: for now.
       return {
         status: 422,
-        body: { refusal: tooLargeToBuild },
+        body: { refusal: tooLargeToBuild, final: false },
         outcome: "too large",
         why: code,
         downloads,

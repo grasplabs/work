@@ -137,9 +137,27 @@ const controlsSchema = z.object({
     .object({ status: z.number(), body: z.unknown() })
     .nullable()
     .optional(),
+  typesAnswer: z
+    .object({ status: z.number(), body: z.unknown() })
+    .nullable()
+    .optional(),
   madeBy: z.string().nullable().optional(),
   hold: z.boolean().optional(),
 });
+
+/** An answer a test sets: its status and its body, as JSON, or as it is where it is text. */
+interface Fixed {
+  status: number;
+  body: unknown;
+}
+
+/** `fixed`, named as made by builder version `version`. */
+const answerOf = (fixed: Fixed, version: string): Response => {
+  const headers = { "x-builder-version": version };
+  return typeof fixed.body === "string"
+    ? new Response(fixed.body, { status: fixed.status, headers })
+    : Response.json(fixed.body, { status: fixed.status, headers });
+};
 
 /** What one runtime's builder answers and counts. */
 interface BuilderState {
@@ -147,7 +165,9 @@ interface BuilderState {
   /** `GET /version` answered with this status and nothing readable. */
   versionStatus: number | null;
   /** Each build answered with this instead of building. */
-  build: { status: number; body: unknown } | null;
+  build: Fixed | null;
+  /** Each types request answered with this instead of gathering them. */
+  typesAnswer: Fixed | null;
   /** The version each build's and types' answer names, other than `version`. */
   madeBy: string | null;
   /** Each build held until this is set false again. */
@@ -189,6 +209,7 @@ const fresh = (): BuilderState => ({
   version: runVersion,
   versionStatus: null,
   build: null,
+  typesAnswer: null,
   madeBy: null,
   hold: false,
   asked: 0,
@@ -250,6 +271,10 @@ export const packageBuilderService = async (
   }
   if (pathname === "/types") {
     state.types += 1;
+    if (state.typesAnswer !== null) {
+      await request.body?.cancel();
+      return answerOf(state.typesAnswer, state.madeBy ?? state.version);
+    }
   }
   if (pathname === "/build") {
     state.builds += 1;
@@ -261,10 +286,7 @@ export const packageBuilderService = async (
     await promise;
     if (state.build !== null) {
       await request.body?.cancel();
-      return Response.json(state.build.body, {
-        status: state.build.status,
-        headers: { "x-builder-version": state.madeBy ?? state.version },
-      });
+      return answerOf(state.build, state.madeBy ?? state.version);
     }
   }
   return await versioned(

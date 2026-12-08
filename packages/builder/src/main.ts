@@ -23,13 +23,27 @@ import { builderServer } from "./server.ts";
 import { builderLimits } from "./settings.ts";
 import { readyWorkDir } from "./work-dir.ts";
 
-/** A handler's answer to `incoming`, passed on as it streams: never held whole here. */
+/** Whether `outgoing` can still be answered: never twice, never once its asker went. */
+const open = (outgoing: ServerResponse): boolean =>
+  !outgoing.headersSent && !outgoing.destroyed;
+
+/**
+ * A handler's answer to `incoming`, passed on as it streams: never held
+ * whole here. Its request's signal aborts once its asker goes before the
+ * answer is sent, so a build nobody waits for stops (server.ts).
+ */
 const answer = async (
   handle: (request: Request) => Promise<Response>,
   incoming: IncomingMessage,
   outgoing: ServerResponse,
   body: Buffer
 ): Promise<void> => {
+  const asker = new AbortController();
+  outgoing.on("close", () => {
+    if (!outgoing.writableFinished) {
+      asker.abort();
+    }
+  });
   let response: Response;
   try {
     response = await handle(
@@ -42,10 +56,17 @@ const answer = async (
           incoming.method === "GET" || incoming.method === "HEAD"
             ? undefined
             : new Uint8Array(body),
+        signal: asker.signal,
       })
     );
   } catch {
-    outgoing.writeHead(500).end();
+    if (open(outgoing)) {
+      outgoing.writeHead(500).end();
+    }
+    return;
+  }
+  if (!open(outgoing)) {
+    await response.body?.cancel();
     return;
   }
   outgoing.writeHead(
@@ -76,17 +97,28 @@ export const createBuilderHttpServer = (
   createServer((incoming, outgoing) => {
     const parts: Buffer[] = [];
     let size = 0;
+    let past = false;
     incoming.on("data", (part: Buffer) => {
+      if (past) {
+        return;
+      }
       size += part.byteLength;
       if (size > requestBytes) {
-        outgoing.writeHead(413).end();
+        // Answered once; whatever more of it comes is dropped.
+        past = true;
+        parts.length = 0;
+        if (open(outgoing)) {
+          outgoing.writeHead(413).end();
+        }
         incoming.destroy();
         return;
       }
       parts.push(part);
     });
     incoming.on("end", () => {
-      void answer(handle, incoming, outgoing, Buffer.concat(parts));
+      if (!past) {
+        void answer(handle, incoming, outgoing, Buffer.concat(parts));
+      }
     });
   });
 

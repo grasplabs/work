@@ -7,10 +7,6 @@ import type { DependencySubject } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  entryLoads,
-  entryPackage,
-  graspLockHash,
-  packageBuildAnswerSchema,
   packageErrors,
   packageTypesBlobSchema,
   packageTypesLockSchema,
@@ -26,7 +22,7 @@ import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { waitUntil } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { z } from "zod";
+import type { z } from "zod";
 
 import { auditedBatch, outboxed } from "../audit-outbox.ts";
 import type { OutboxEnv } from "../audit-outbox.ts";
@@ -40,9 +36,10 @@ import {
   latestApproval,
 } from "./approvals.ts";
 import {
+  builderRunMs,
   builderVersion,
-  builderWaitMs,
   builtByBuilder,
+  keptOutcomeOf,
   typesByBuilder,
 } from "./builder.ts";
 import type { BuildOutcome, BuilderEnv, PackageTarget } from "./builder.ts";
@@ -63,7 +60,9 @@ export type PackageBuildEnv = BuilderEnv &
 //
 // - Building what nobody approved: the lock comes from the approval alone
 //   (`approvedLock`); a graph that is pending, denied or revoked builds
-//   nothing.
+//   nothing, and nothing is fetched or built as packages are asked for. A
+//   package that can't be built is told to the agent in plain words when
+//   an App builds it after its approval.
 // - Other bytes than approved: the builder checks each tarball's SHA-512
 //   against the lock's integrity, the one the approval's hash covers,
 //   before a byte of it is unpacked, and refuses the build otherwise.
@@ -97,18 +96,13 @@ interface Bundled {
   commonJs: string[];
 }
 
-/** A build's outcome as kept: as the builder answered it (`BuildOutcome`). */
-const keptOutcomeSchema = z.union([
-  z.object({ built: packageBuildAnswerSchema }),
-  z.object({ refusal: z.string(), final: z.boolean() }),
-]);
-
 /**
- * The builds asked for now, by their key: two that ask for the same build
- * at once share one call of the builder (`sharedRun`), as pages.ts
- * shares a page build.
+ * The builds and the types asked for now, by their key: two that ask for
+ * the same at once share one call of the builder (`sharedRun`), as
+ * pages.ts shares a page build.
  */
-const packageBuilds = new Map<string, SharedRun<string>>();
+const packageBuilds = new Map<string, SharedRun<BuildOutcome>>();
+const packageTypeRuns = new Map<string, SharedRun<PackageTypes>>();
 
 /**
  * Each entry of `imports` (lock `lock`'s, graph `graphHash`) built into one
@@ -140,78 +134,35 @@ const bundleCached = async (
     [graphHash, target, imports],
     `builder-${version}`
   );
-  const text = await sharedRun(
+  const outcome = await sharedRun(
     packageBuilds,
     key,
-    builderWaitMs,
-    async (): Promise<string> => {
+    builderRunMs,
+    async (): Promise<BuildOutcome> => {
       const kept = await readCache(env, key);
       if (kept !== undefined) {
-        return kept;
+        return keptOutcomeOf(kept);
       }
-      const { outcome, keep } = await builtByBuilder(
+      const made = await builtByBuilder(
         env,
         { lock, target, imports },
         version
       );
-      const made = JSON.stringify(outcome satisfies BuildOutcome);
-      if (keep) {
-        // Kept before it is answered, so whoever asks next finds it.
-        await writeCache(env, key, made);
+      if (made.keep) {
+        // Kept as it came, before it is answered, so whoever asks next
+        // finds it.
+        await writeCache(env, key, made.text);
       }
-      return made;
+      return made.outcome;
     }
   );
-  const outcome = keptOutcomeSchema.parse(JSON.parse(text));
   if ("refusal" in outcome) {
     throw packageErrors.create("package.refused", {
       refusals: [outcome.refusal],
     });
   }
   const { modules, chunks, refused, commonJs } = outcome.built;
-  if (
-    asked.some(
-      (entry) =>
-        !Object.hasOwn(modules, entry) && !Object.hasOwn(refused, entry)
-    )
-  ) {
-    throw new Error("The package builder left out an entry.");
-  }
   return { modules, chunks, refused, commonJs };
-};
-
-/**
- * Checks, as packages are asked for (`asked`, by name), that each entry
- * of theirs in `lock` loads where an App runs it, built by the package
- * builder for a page and for server code, taking nothing of it but what
- * it does as it loads: one that loads in neither (a package made for
- * Node.js, say) is `package.refused` with why, before anyone is asked to
- * approve it; one for server code alone, or pages alone, is an App's to
- * import there, its build saying why where it can't; the builder unavailable
- * is `dependency.unchecked`, to try again. What it can't know is decided
- * at each build: what the App's code takes of each entry.
- */
-export const checkPackages = async (
-  env: PackageBuildEnv,
-  lock: GraspLock,
-  asked: readonly string[]
-): Promise<void> => {
-  const graphHash = await graspLockHash(lock);
-  const imports = Object.fromEntries(
-    lock.entries
-      .filter((entry) => asked.includes(entryPackage(entry)))
-      .map((entry) => [entry, [entryLoads]])
-  );
-  const [page, server] = await Promise.all([
-    bundleCached(env, graphHash, lock, "browser", imports),
-    bundleCached(env, graphHash, lock, "worker", imports),
-  ]);
-  const refusals = Object.entries(page.refused)
-    .filter(([entry]) => entry in server.refused)
-    .flatMap(([, why]) => why);
-  if (refusals.length > 0) {
-    throw packageErrors.create("package.refused", { refusals });
-  }
 };
 
 /**
@@ -392,7 +343,7 @@ interface TypesKeys {
 }
 
 /** `TypesKeys` of graph `graphHash` under `env`'s builder's version now. */
-export const typesKeysOf = async (
+const typesKeysOf = async (
   env: PackageBuildEnv,
   graphHash: string
 ): Promise<TypesKeys & { version: string }> => {
@@ -407,18 +358,29 @@ export const typesKeysOf = async (
 
 /**
  * A types object (`[u32 length][the list][each file]`) as a check is
- * handed it: its list, and its files' bytes; `head` names it.
+ * handed it: its list, and its files' bytes; `head` names it. Thrown
+ * where its lengths don't add up: its list past its end, or its files'
+ * sizes other than the bytes after the list.
  */
 const typesOfObject = (object: Uint8Array, head: TypesHead): PackageTypes => {
-  const length = new DataView(
-    object.buffer,
-    object.byteOffset,
-    object.byteLength
-  ).getUint32(0, true);
+  const length =
+    object.byteLength < 4
+      ? Number.POSITIVE_INFINITY
+      : new DataView(
+          object.buffer,
+          object.byteOffset,
+          object.byteLength
+        ).getUint32(0, true);
+  if (4 + length > object.byteLength) {
+    throw new Error("The package types object isn't whole.");
+  }
   const list = packageTypesSchema.parse(
     JSON.parse(new TextDecoder().decode(object.subarray(4, 4 + length)))
   );
   const blob = object.subarray(4 + length);
+  if (list.files.reduce((sum, [, size]) => sum + size, 0) !== blob.byteLength) {
+    throw new Error("The package types object isn't whole.");
+  }
   return { ...list, size: blob.byteLength, sha256: head.sha256, blob };
 };
 
@@ -486,39 +448,34 @@ const keptPackageTypes = async (
     : await withKeptBlob(env, graphHash, entry);
 };
 
-/** How many times making a graph's types is tried, and the pause before the second (doubled before each after). */
-const typesTries = 3;
-const typesPauseMs = 500;
-
 /**
  * Makes the types of App `app`'s approved graph `graphHash` ready for its
  * checks: pinned (`pinnedTypesOf`), gathered by the package builder into
- * one object, and kept with a small entry in the build cache, under the
- * builder's version. Run once a graph is approved, and by a check that
- * finds them not ready, never in its way. What fails just now is tried
- * again a few times, then thrown, nothing kept: the next check starts it
- * again.
+ * one object, checked whole, and kept with a small entry in the build
+ * cache, under the builder's version; two that ask at once share one
+ * call of the builder (`sharedRun`). Run once a graph is approved, and by
+ * a check that finds them not ready, never in its way. What fails is
+ * thrown, nothing kept, and never tried again here: the next check
+ * starts it again.
  */
 export const preparePackageTypes = async (
   env: PackageBuildEnv,
   app: string,
   graphHash: string
 ): Promise<PackageTypes> => {
+  const kept = await keptPackageTypes(env, graphHash);
+  if (kept !== undefined) {
+    return kept;
+  }
   const subject: DependencySubject = { type: "app", id: app };
-  for (let tried = 1; ; tried += 1) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- one try after another
-      const kept = await keptPackageTypes(env, graphHash);
-      if (kept !== undefined) {
-        return kept;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const { lock } = await approvedLock(env, subject, graphHash);
-      // oxlint-disable-next-line no-await-in-loop -- as above
+  const { lock } = await approvedLock(env, subject, graphHash);
+  const { key, blobKey, version } = await typesKeysOf(env, graphHash);
+  return await sharedRun(
+    packageTypeRuns,
+    key,
+    builderRunMs,
+    async (): Promise<PackageTypes> => {
       const types = await pinnedTypesOf(env, subject, graphHash, lock);
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      const { key, blobKey, version } = await typesKeysOf(env, graphHash);
-      // oxlint-disable-next-line no-await-in-loop -- as above
       const { bytes, keep } = await typesByBuilder(
         env,
         { lock, types },
@@ -526,32 +483,17 @@ export const preparePackageTypes = async (
       );
       const head: TypesHead = {
         size: bytes.byteLength,
-        // oxlint-disable-next-line no-await-in-loop -- as above
         sha256: await sha256HexOfBytes(bytes),
       };
       const made = typesOfObject(bytes, head);
       if (keep) {
         // The object first: a head is kept only once what it names is.
-        // oxlint-disable-next-line no-await-in-loop -- as above
         await env.FILES.put(blobKey, bytes);
-        // oxlint-disable-next-line no-await-in-loop -- as above
         await writeCache(env, key, JSON.stringify(head));
       }
       return made;
-    } catch (error) {
-      if (tried >= typesTries) {
-        throw error;
-      }
-      log.warn("packages.types_retried", {
-        app,
-        graphHash,
-        tried,
-        ...errorFields(error),
-      });
-      // oxlint-disable-next-line no-await-in-loop -- a pause before the next try
-      await scheduler.wait(typesPauseMs * 2 ** (tried - 1));
     }
-  }
+  );
 };
 
 /** `preparePackageTypes`, its failure logged, never thrown: for `waitUntil`. */

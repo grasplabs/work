@@ -16,7 +16,6 @@ import {
 
 import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
-import { checkPackages } from "./build.ts";
 import { resolveGraph } from "./graph.ts";
 import { lookalikeFindings } from "./lookalikes.ts";
 import { scanPackages } from "./malware.ts";
@@ -108,11 +107,6 @@ export const resolveDependencies = async (
   ]
     .toSorted((a, b) => findingGravity[b.severity] - findingGravity[a.severity])
     .slice(0, dependencyMaxFindings);
-  // A graph that can't be built never reaches a builder: the agent is told
-  // which package to change. Nothing is checked when nothing is added.
-  if (intent.dependencies.length > 0) {
-    await checkPackages(env, lock, Object.keys(asked));
-  }
   await admit?.();
   const proposed = await propose(
     env,

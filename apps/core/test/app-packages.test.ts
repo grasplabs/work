@@ -12,7 +12,10 @@ import { draftOf, saveDraft } from "../src/app-drafted.ts";
 import { callAppFunction } from "../src/app-functions.ts";
 import { buildCachePrefix } from "../src/build-cache.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
-import { preparePackageTypes, typesKeysOf } from "../src/packages/build.ts";
+import {
+  packageTypesKept,
+  preparePackageTypes,
+} from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
@@ -59,6 +62,7 @@ import {
   rescannedUntil,
 } from "./npm.ts";
 import { builderAsked, setBuilder } from "./package-builder.ts";
+import type { BuilderControls } from "./package-builder.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import { auditedDuring, outcome } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -90,6 +94,24 @@ const withoutCachedBundles = (files: R2Bucket): R2Bucket =>
       };
     },
   });
+
+/** What R2 key `key` holds of a graph's kept package types: their small entry, or their object. */
+const keptTypesAs = (key: string): "entry" | "object" | undefined => {
+  if (!key.startsWith(buildCachePrefix) || !key.includes("/package-types/")) {
+    return undefined;
+  }
+  return key.endsWith(".blob") ? "object" : "entry";
+};
+
+/** Forgets every graph's kept package types. */
+const forgetKeptTypes = async (): Promise<void> => {
+  const listed = await env.FILES.list({ prefix: buildCachePrefix });
+  await env.FILES.delete(
+    listed.objects
+      .map(({ key }) => key)
+      .filter((key) => keptTypesAs(key) !== undefined)
+  );
+};
 
 /** The compiler released anew: nothing kept under its version is found. Whether more was kept than one listing holds. */
 const released = async (): Promise<boolean> => {
@@ -339,14 +361,65 @@ const shown = double("2");`),
     ]);
   });
 
-  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
+  it("make a graph's types once for every check asking at once, and ask no more after an answer that refuses them, can't be had now, can't be read or names another builder", async () => {
     const name = await typed();
     const fixture = await appWith(
       withPage(showing("const shown = 1;")),
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const { key, blobKey } = await typesKeysOf(env, request.graphHash);
+    /** Two makings of the types at once under builder version `version` set to `controls`: types asked for, how each ended, and whether they are kept. */
+    const madeWith = async (version: string, controls: BuilderControls) => {
+      await setBuilder({ version, ...controls });
+      const { types: before } = await builderAsked();
+      const made = await Promise.allSettled(
+        [1, 2].map(
+          async () =>
+            await preparePackageTypes(env, fixture.app, request.graphHash)
+        )
+      );
+      const { types: after } = await builderAsked();
+      await setBuilder({ typesAnswer: null, madeBy: null });
+      return {
+        asked: after - before,
+        made: made.map(({ status }) => status),
+        kept: await packageTypesKept(env, request.graphHash),
+      };
+    };
+    const failed = { asked: 1, made: ["rejected", "rejected"], kept: false };
+
+    expect({
+      refused: await madeWith("refused", {
+        typesAnswer: { status: 422, body: { refusal: "Not these types." } },
+      }),
+      busy: await madeWith("busy", {
+        typesAnswer: { status: 503, body: { unavailable: true } },
+      }),
+      unreadable: await madeWith("unreadable", {
+        typesAnswer: { status: 200, body: "not a types object" },
+      }),
+      otherBuilder: await madeWith("other-builder", { madeBy: "rolled-back" }),
+      made: await madeWith("made", {}),
+    }).toStrictEqual({
+      refused: failed,
+      busy: failed,
+      unreadable: failed,
+      otherBuilder: {
+        asked: 1,
+        made: ["fulfilled", "fulfilled"],
+        kept: false,
+      },
+      made: { asked: 1, made: ["fulfilled", "fulfilled"], kept: true },
+    });
+  });
+
+  it("tell whether the App's package types are kept from their small entry as a gate starts, reading their blob only where a check runs", async () => {
+    const name = await typed();
+    const fixture = await appWith(
+      withPage(showing("const shown = 1;")),
+      "Charts"
+    );
+    await withTypes(fixture, [name]);
     const { id: chatId } = await startedChat(fixture.owner, "Charts");
     const writer = await agentWriting(fixture.owner, chatId);
     /** What of the graph's kept types the gate of a write of `changes` reads. */
@@ -359,8 +432,8 @@ const shown = double("2");`),
         get: (target, property): unknown => {
           if (property === "get") {
             return async (...args: Parameters<typeof target.get>) => {
-              read.entry += Number(args[0] === key);
-              read.blob += Number(args[0] === blobKey);
+              read.entry += Number(keptTypesAs(args[0]) === "entry");
+              read.blob += Number(keptTypesAs(args[0]) === "object");
               return await target.get(...args);
             };
           }
@@ -405,8 +478,7 @@ const shown = double("2");`)
       withPage(showing("const shown = 1;")),
       "Charts"
     );
-    const request = await withTypes(fixture, [name]);
-    const { blobKey } = await typesKeysOf(env, request.graphHash);
+    await withTypes(fixture, [name]);
     // Their object gone, as storage answers this build; what it writes there
     // counted.
     let madeAgain = 0;
@@ -416,13 +488,13 @@ const shown = double("2");`)
         get: (target, property): unknown => {
           if (property === "get") {
             return async (...args: Parameters<typeof target.get>) =>
-              await (args[0] === blobKey
+              await (keptTypesAs(args[0]) === "object"
                 ? Promise.resolve(null)
                 : target.get(...args));
           }
           if (property === "put") {
             return async (...args: Parameters<typeof target.put>) => {
-              madeAgain += Number(args[0] === blobKey);
+              madeAgain += Number(keptTypesAs(args[0]) === "object");
               return await target.put(...args);
             };
           }
@@ -459,8 +531,7 @@ const shown = double("2");`)
       withPage(showing("const shown = 1;")),
       "Charts"
     );
-    const request = await withTypes(fixture, [name]);
-    const { blobKey } = await typesKeysOf(env, request.graphHash);
+    await withTypes(fixture, [name]);
     // Storage failing on the types' blob alone.
     const failing = {
       ...env,
@@ -468,7 +539,7 @@ const shown = double("2");`)
         get: (target, property): unknown => {
           if (property === "get") {
             return async (...args: Parameters<typeof target.get>) => {
-              if (args[0] === blobKey) {
+              if (keptTypesAs(args[0]) === "object") {
                 throw new Error("R2 timed out.");
               }
               return await target.get(...args);
@@ -504,12 +575,10 @@ const shown = triple("3");`)
       "Charts"
     );
     const request = await withTypes(fixture, [name]);
-    const { key } = await typesKeysOf(env, request.graphHash);
     /** Forgets what was kept of the graph's types, and with `pin` what was pinned. */
     const forget = async (pin: boolean) => {
       await Promise.all([
-        env.FILES.delete(key),
-        env.FILES.delete(key.replace(/\.json$/u, ".blob")),
+        forgetKeptTypes(),
         ...(pin
           ? [
               env.DB.prepare("DELETE FROM package_types WHERE graph_hash = ?")
@@ -568,9 +637,9 @@ const shown = triple("3");`)
         get: (target, property): unknown => {
           if (property === "get") {
             return async (...args: Parameters<typeof target.get>) =>
-              await (args[0].startsWith(key.slice(0, key.lastIndexOf("/")))
-                ? Promise.resolve(null)
-                : target.get(...args));
+              await (keptTypesAs(args[0]) === undefined
+                ? target.get(...args)
+                : Promise.resolve(null));
           }
           const value: unknown = Reflect.get(target, property);
           return typeof value === "function" ? value.bind(target) : value;
@@ -585,6 +654,11 @@ const shown = triple("3");`)
     const loose = checkedAs(
       await buildPages(notReady, files.files, fixture.app)
     );
+    // The preparation that build started, shared, or one of its own: the
+    // registry still down, it fails, and the next starts anew.
+    await expect(
+      preparePackageTypes(down, fixture.app, request.graphHash)
+    ).rejects.toMatchObject({ code: "package.registry_unavailable" });
     const pinned = await preparePackageTypes(
       env,
       fixture.app,
@@ -1061,20 +1135,36 @@ export const Route = createFileRoute("/")({
     }).toStrictEqual({ pages: true, server: true });
   });
 
-  it("never give a page a React of a package's own: one whose entry reaches for a React DOM of its own is refused as it is asked for, with why", async () => {
+  it("never give a page a React of a package's own", async () => {
     const page = await chart();
-    const fixture = await appWith(appFiles(page, page), "Charts");
+    const fixture = await appWith(
+      withFiles(appFiles(page, page), {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { renderToString } from ${JSON.stringify(`${page}/server`)};
 
-    const asked = approved(fixture, [page], [page, `${page}/server`]);
+export const Route = createFileRoute("/")({ component: () => <p>{String(renderToString)}</p> });
+`,
+      }),
+      "Charts"
+    );
+    await approved(fixture, [page], [page, `${page}/server`]);
 
-    await expect(asked).rejects.toMatchObject({
-      code: "package.refused",
-      details: {
-        refusals: [
-          `${page}@1.0.0 imports react-dom/server, which the kit's React doesn't have.`,
-        ],
-      },
-    });
+    const pages = await buildPages(
+      env,
+      withFiles(appFiles(page, page), {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { renderToString } from ${JSON.stringify(`${page}/server`)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{String(renderToString)}</p> });
+`,
+      }).files,
+      fixture.app
+    );
+
+    expect({
+      built: pages.ok,
+      said: saidOf(pages).includes(`${page}/server`),
+    }).toStrictEqual({ built: false, said: true });
   });
 
   it("reach no network from server code: the isolate has none", async () => {
@@ -1131,6 +1221,34 @@ export const Route = createFileRoute("/")({
       saved: "error",
       said: true,
     });
+  });
+
+  it("say why an approved package can't run where the App imports it, as its pages and server code compile", async () => {
+    const name = named("nodeish");
+    await publish({
+      name,
+      version: "1.0.0",
+      manifest: { type: "module", main: "index.js", license: "MIT" },
+      files: {
+        "index.js":
+          'import { readFileSync } from "fs";\nexport const Bars = () => null;\nexport const double = (n) => n * 2;\nexport const reach = () => readFileSync("x");',
+      },
+    });
+    const files = appFiles(name, name);
+    const fixture = await appWith(files, "Charts");
+    await approved(fixture, [name]);
+
+    const pages = await buildPages(env, files.files, fixture.app);
+    const code = await buildAppCode(env, files.files, fixture.app);
+    const says = "needs Node.js's fs module";
+
+    // The builder's words, quoted: what the package's files said is in them.
+    const quoted = "The package builder said:";
+
+    expect({
+      pages: saidOf(pages).includes(says) && saidOf(pages).includes(quoted),
+      code: saidOf(code).includes(says) && saidOf(code).includes(quoted),
+    }).toStrictEqual({ pages: true, code: true });
   });
 
   it("replaced by a later approval, are still scanned while a kept release bundles them in its pages, and withdrawn once it is swept", async () => {

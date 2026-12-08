@@ -12,13 +12,13 @@ import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema } from "./ids.ts";
 import { canonicalJson } from "./json.ts";
 
-// npm packages as the registry has them, as connect fetches them for core.
-// Connect is the only part of core's deployment that talks to the
-// registry: core asks it for a package's metadata, advisories and malware
-// reports, and gets back data it checks again; the package builder
-// (packages/builder) fetches the tarballs of an approved lock itself. What
-// a package's metadata or bytes say is the package's own words, never
-// instructions.
+// npm packages as the registry has them. Core asks connect for a
+// package's metadata, advisories and malware reports, and gets back data
+// it checks again; the package builder (packages/builder) fetches the
+// tarballs of an approved lock itself, through the gateway's package store
+// hosted and the registry or a mirror of it on-prem, each checked against
+// the lock's integrity. What a package's metadata or bytes say is the
+// package's own words, never instructions.
 
 /** What connect reads of the registry, at most, per answer. */
 export const registryLimits = {
@@ -78,7 +78,8 @@ export const npmVersionSchema = z.strictObject({
   /**
    * Install scripts its metadata names (`preinstall`, `install`,
    * `postinstall`), or `hasInstallScript` when the registry only says
-   * there are some. The tarball's own package.json is checked too.
+   * there are some. None is ever run: the builder only reads a
+   * package's files.
    */
   installScripts: z.array(z.string().max(32)).max(8),
   /** Whether it builds native code (`gypfile`, a binding.gyp). */
@@ -276,10 +277,13 @@ export const checkTypesBytes = 8 * 1024 * 1024;
  * The most the package builder answers one request with, and core reads
  * of it: a build's modules and refusals as JSON (250 versions came to
  * about 3.5 MB), or a lock's types object (`checkTypesBytes` of files
- * and their list). Core counts it as it reads and holds it whole, in a
- * Worker of 128 MB (apps/core's src/packages/builder.ts).
+ * and their list). Core holds a build's answer about five times at its
+ * peak, in a Worker of 128 MiB: its text, the text parsed, and as it
+ * keeps it the MAC's JSON and bytes and the copy it stores
+ * (apps/core's src/packages/builder.ts, src/build-cache.ts). 12 MiB is
+ * 60 MiB at that peak; 32 would be 160, past the Worker.
  */
-export const packageAnswerBytes = 32 * 1024 * 1024;
+export const packageAnswerBytes = 12 * 1024 * 1024;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";

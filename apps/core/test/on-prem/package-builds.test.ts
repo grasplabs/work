@@ -34,9 +34,8 @@ describe("an App's approved packages on-prem", () => {
         pages.ok &&
         "modules" in pages &&
         Object.keys(pages.modules).some((name) => name.startsWith(pageModule)),
-      // The check of what was asked for, for a page and for server code,
-      // and the pages' build and the server code's.
+      // The pages' build and the server code's.
       kept: kept.objects.length,
-    }).toStrictEqual({ built: true, bundled: true, kept: 4 });
+    }).toStrictEqual({ built: true, bundled: true, kept: 2 });
   });
 });

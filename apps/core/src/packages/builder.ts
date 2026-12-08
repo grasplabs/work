@@ -23,7 +23,12 @@ import { z } from "zod";
 // process. What could go wrong, and what stops it:
 //
 // - A builder that answers past what core holds: every answer is read as
-//   it streams, its bytes counted, and dropped past `packageAnswerBytes`.
+//   it streams, its bytes counted, and dropped past `packageAnswerBytes`
+//   (its version's past `versionAnswerBytes`); an answer is decoded and
+//   parsed once, and kept as it came, never written out again.
+// - An answer that isn't whole (not JSON, not a build, an entry asked for
+//   left out, a types object whose lengths don't add up): unavailable,
+//   never kept.
 // - A builder that never answers: core gives up on it after
 //   `builderWaitMs`, the builder's own five minutes and a margin; on
 //   Cloudflare the gateway then destroys its container.
@@ -53,8 +58,20 @@ export interface BuilderEnv {
  */
 export const builderWaitMs = 6 * 60 * 1000;
 
+/**
+ * How long one shared run of a build or of types may take before a
+ * request waiting on it takes it for abandoned and starts its own
+ * (shared-runs.ts): the builder's wait, from inside the run, and a minute
+ * for what the run does around it (the version, the cache's read and
+ * write), so a waiter never replaces a run still within its own wait.
+ */
+export const builderRunMs = builderWaitMs + 60 * 1000;
+
 /** How long core waits for the builder's version, which no build is behind. */
 const versionWaitMs = 30_000;
+
+/** The most core reads of the builder's version: `{ "version": … }`, 128 characters at most. */
+const versionAnswerBytes = 1024;
 
 /** The header each answer names the version of the builder that made it in. */
 const versionHeader = "x-builder-version";
@@ -91,6 +108,19 @@ const refusalSchema = z.object({
   final: z.literal(false).optional(),
 });
 
+/** A build's answer as kept: its 200's body, or its final 422's. */
+const keptAnswerSchema = z.union([packageBuildAnswerSchema, refusalSchema]);
+
+/** What `answer` (`keptAnswerSchema`) says. */
+const outcomeOf = (answer: z.infer<typeof keptAnswerSchema>): BuildOutcome =>
+  "refusal" in answer
+    ? { refusal: answer.refusal, final: answer.final === undefined }
+    : { built: answer };
+
+/** A build's outcome from what was kept of its answer (`builtByBuilder`'s `text`). */
+export const keptOutcomeOf = (text: string): BuildOutcome =>
+  outcomeOf(keptAnswerSchema.parse(JSON.parse(text)));
+
 /**
  * The builder couldn't answer now: logged (`why`, and the answer's status
  * where there was one), and `dependency.unchecked`, which says to try
@@ -110,11 +140,14 @@ const unavailable = (
 };
 
 /**
- * `response`'s body, read as it streams, at most `packageAnswerBytes`:
- * past it, or should the stream fail (core gave up on it, the builder
- * went), the builder is unavailable.
+ * `response`'s body, read as it streams, at most `limit` bytes: past it,
+ * or should the stream fail (core gave up on it, the builder went), the
+ * builder is unavailable.
  */
-const bodyOf = async (response: Response): Promise<Uint8Array> => {
+const bodyOf = async (
+  response: Response,
+  limit = packageAnswerBytes
+): Promise<Uint8Array> => {
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   const reader = response.body?.getReader();
@@ -130,7 +163,7 @@ const bodyOf = async (response: Response): Promise<Uint8Array> => {
         throw new TypeError("A piece of the answer isn't bytes.");
       }
       bytes += piece.byteLength;
-      if (bytes > packageAnswerBytes) {
+      if (bytes > limit) {
         // oxlint-disable-next-line no-await-in-loop -- the last of the loop
         await reader?.cancel();
         throw unavailable("too large", { status: response.status, bytes });
@@ -190,7 +223,9 @@ export const builderVersion = async (env: BuilderEnv): Promise<string> => {
       ...errorFields(error),
     });
   }
-  const text = new TextDecoder().decode(await bodyOf(response));
+  const text = new TextDecoder().decode(
+    await bodyOf(response, versionAnswerBytes)
+  );
   let parsed: z.ZodSafeParseResult<z.infer<typeof versionSchema>> | undefined;
   try {
     parsed = versionSchema.safeParse(JSON.parse(text));
@@ -216,50 +251,55 @@ const madeBy = (response: Response, version: string): boolean =>
 /**
  * What `env`'s builder makes of `request` (a lock, a target and what an
  * App imports of it), core having keyed it by builder version `version`:
- * the outcome, and whether it may be kept, for as long as the builder is
- * that version (`keep`): its modules and a refusal for good, made by that
- * version. Logged as `packages.built`, with how long it took.
- * `dependency.unchecked` where the builder couldn't answer now.
+ * the outcome; its answer's text as it came (`text`, what is kept); and
+ * whether it may be kept, for as long as the builder is that version
+ * (`keep`): its modules, every entry asked for among them or refused, and
+ * a refusal for good, made by that version. Logged as `packages.built`,
+ * with how long it took. `dependency.unchecked` where the builder
+ * couldn't answer now, or answered what isn't whole.
  */
 export const builtByBuilder = async (
   env: BuilderEnv,
   request: Extract<BuildRequest, { target: unknown }>,
   version: string
-): Promise<{ outcome: BuildOutcome; keep: boolean }> => {
+): Promise<{ outcome: BuildOutcome; text: string; keep: boolean }> => {
   const started = Date.now();
   const response = await asked(env, "/build", request);
-  const bytes = await bodyOf(response);
+  if (response.status !== 200 && response.status !== 422) {
+    await response.body?.cancel();
+    throw unavailable("refused the request", { status: response.status });
+  }
+  const text = new TextDecoder().decode(await bodyOf(response));
   const ms = Date.now() - started;
-  let body: unknown;
+  let parsed: z.ZodSafeParseResult<z.infer<typeof keptAnswerSchema>>;
   try {
-    body = JSON.parse(new TextDecoder().decode(bytes));
+    parsed = keptAnswerSchema.safeParse(JSON.parse(text));
   } catch {
-    body = undefined;
+    throw unavailable("not JSON", { status: response.status, ms });
   }
-  if (response.status === 200) {
-    const built = packageBuildAnswerSchema.safeParse(body);
-    if (!built.success) {
-      throw unavailable("other shape", { status: 200, ms });
-    }
-    log.info("packages.built", { outcome: "built", ms });
-    return {
-      outcome: { built: built.data },
-      keep: madeBy(response, version),
-    };
+  const outcome = parsed.success ? outcomeOf(parsed.data) : undefined;
+  const whole =
+    outcome !== undefined &&
+    (response.status === 200
+      ? "built" in outcome &&
+        Object.keys(request.imports)
+          .filter((entry) => request.lock.entries.includes(entry))
+          .every(
+            (entry) =>
+              Object.hasOwn(outcome.built.modules, entry) ||
+              Object.hasOwn(outcome.built.refused, entry)
+          )
+      : "refusal" in outcome);
+  if (!whole) {
+    throw unavailable("other shape", { status: response.status, ms });
   }
-  const refused = refusalSchema.safeParse(body);
-  if (response.status === 422 && refused.success) {
-    const final = refused.data.final === undefined;
-    log.info("packages.built", {
-      outcome: final ? "refused" : "too long",
-      ms,
-    });
-    return {
-      outcome: { refusal: refused.data.refusal, final },
-      keep: final && madeBy(response, version),
-    };
-  }
-  throw unavailable("refused the request", { status: response.status, ms });
+  const final = "built" in outcome || outcome.final;
+  log.info("packages.built", {
+    outcome: "built" in outcome ? "built" : "refused",
+    final: String(final),
+    ms,
+  });
+  return { outcome, text, keep: final && madeBy(response, version) };
 };
 
 /**
@@ -276,14 +316,26 @@ export const typesByBuilder = async (
   version: string
 ): Promise<{ bytes: Uint8Array; keep: boolean }> => {
   const response = await asked(env, "/types", request);
+  if (response.status !== 200 && response.status !== 422) {
+    await response.body?.cancel();
+    throw unavailable("refused the request", { status: response.status });
+  }
   const bytes = await bodyOf(response);
   if (response.status === 200) {
     return { bytes, keep: madeBy(response, version) };
   }
-  if (response.status === 422) {
-    throw new Error(
-      `The package builder refused the types: ${new TextDecoder().decode(bytes).slice(0, 500)}`
+  let refused: z.ZodSafeParseResult<z.infer<typeof refusalSchema>>;
+  try {
+    refused = refusalSchema.safeParse(
+      JSON.parse(new TextDecoder().decode(bytes))
     );
+  } catch {
+    throw unavailable("not JSON", { status: 422 });
   }
-  throw unavailable("refused the request", { status: response.status });
+  if (!refused.success) {
+    throw unavailable("other shape", { status: 422 });
+  }
+  throw new Error(
+    `The package builder refused the types: ${refused.data.refusal}`
+  );
 };

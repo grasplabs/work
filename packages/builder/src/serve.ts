@@ -26,24 +26,62 @@ import { readyWorkDir } from "./work-dir.ts";
 /** The header each build's and types' answer names its builder's version in. */
 export const versionHeader = "x-builder-version";
 
+const required = createRequire(import.meta.url);
+
+/** A module's own imports of the shared package, and of files beside it. */
+const importsPattern =
+  /from "(?<imported>@grasp-os\/shared\/[\w-]+|\.\.?\/[\w./-]+)"/gu;
+
 /**
- * This builder's version: the hash of its code, of the shared code it
- * reads requests with, and of the versions of what it builds with, so it
- * changes when what it makes may.
+ * Every file of this program (its own folder: files only), and each
+ * module of the shared package it reaches, their own imports followed:
+ * what it makes depends on these alone, beside the versions of what it
+ * builds with. Each by a name that doesn't say where it is installed:
+ * on-prem runs this folder as it is in the release's source, never
+ * bundled, and the shared package is found as Node resolves it.
  */
-export const ownVersion = (): string => {
-  const hash = createHash("sha256");
-  const files = [
-    ...readdirSync(import.meta.dirname)
-      .toSorted()
-      .map((name) => path.join(import.meta.dirname, name)),
-    path.join(import.meta.dirname, "../../shared/src/packages.ts"),
-  ];
+export const ownSources = (): (readonly [name: string, file: string])[] => {
+  const own = import.meta.dirname;
+  const shared = path.dirname(required.resolve("@grasp-os/shared/packages"));
+  const files = readdirSync(own, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(own, entry.name));
+  const seen = new Set(files);
   for (const file of files) {
-    hash.update(`${path.basename(file)}\0`).update(readFileSync(file));
+    for (const { groups } of readFileSync(file, "utf-8").matchAll(
+      importsPattern
+    )) {
+      const spec = groups?.imported ?? "";
+      const reached = spec.startsWith("@")
+        ? required.resolve(spec)
+        : path.resolve(path.dirname(file), spec);
+      if (!seen.has(reached)) {
+        seen.add(reached);
+        files.push(reached);
+      }
+    }
   }
-  const required = createRequire(import.meta.url);
-  for (const name of ["rolldown", "modern-tar"]) {
+  return files
+    .map((file) => {
+      const [where, root] = file.startsWith(`${own}${path.sep}`)
+        ? ["builder", own]
+        : ["shared", shared];
+      return [`${where}/${path.relative(root, file)}`, file] as const;
+    })
+    .toSorted(([a], [b]) => (a < b ? -1 : 1));
+};
+
+/** The hash of `sources` (each by its name and bytes) and of `packages`' installed versions. */
+const versionOf = (
+  sources: readonly (readonly [name: string, file: string])[],
+  packages: readonly string[]
+): string => {
+  const hash = createHash("sha256");
+  for (const [name, file] of sources) {
+    const bytes = readFileSync(file);
+    hash.update(`${name}\0${bytes.byteLength}\0`).update(bytes);
+  }
+  for (const name of packages) {
     const { version } = z
       .object({ version: z.string() })
       .parse(required(`${name}/package.json`));
@@ -51,6 +89,14 @@ export const ownVersion = (): string => {
   }
   return hash.digest("hex");
 };
+
+/**
+ * This builder's version: the hash of its sources (`ownSources`) and of
+ * the versions of what it builds with, so it changes when what it makes
+ * may, and is the same every time it starts.
+ */
+export const ownVersion = (): string =>
+  versionOf(ownSources(), ["rolldown", "modern-tar"]);
 
 /**
  * `handle`, answering `GET /version` with `version` itself, and naming it
@@ -75,6 +121,13 @@ export const versioned =
 /** npm's registry, where the builder fetches packages unless told otherwise. */
 export const npmRegistry = "https://registry.npmjs.org";
 
+/** A builder served: its HTTP server, and how it stops its builds. */
+export interface ServedBuilder {
+  server: Server;
+  /** Stops the build under way and every one waiting (server.ts `stop`). */
+  stop: () => Promise<void>;
+}
+
 /**
  * The builder, versioned, as an HTTP server (not yet listening): each
  * build in `workDir`, its packages fetched from `packagesUrl`.
@@ -85,18 +138,20 @@ export const serveBuilder = ({
 }: {
   workDir: string;
   packagesUrl: string;
-}): Server =>
-  createBuilderHttpServer(
-    versioned(
-      builderServer({
-        workDir: readyWorkDir(workDir),
-        packagesUrl,
-        limits: builderLimits,
-      }),
-      ownVersion()
+}): ServedBuilder => {
+  const builder = builderServer({
+    workDir: readyWorkDir(workDir),
+    packagesUrl,
+    limits: builderLimits,
+  });
+  return {
+    server: createBuilderHttpServer(
+      versioned(builder, ownVersion()),
+      builderLimits.requestBytes
     ),
-    builderLimits.requestBytes
-  );
+    stop: builder.stop,
+  };
+};
 
 if (import.meta.main) {
   const workDir =
@@ -104,5 +159,5 @@ if (import.meta.main) {
   serveBuilder({
     workDir,
     packagesUrl: process.env.PACKAGES_URL ?? npmRegistry,
-  }).listen(Number(process.env.PORT ?? "8080"), "127.0.0.1");
+  }).server.listen(Number(process.env.PORT ?? "8080"), "127.0.0.1");
 }

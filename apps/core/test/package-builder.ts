@@ -15,8 +15,10 @@ export interface BuilderControls {
   version?: string;
   /** `GET /version` answered with this status, nothing readable: the gateway without one (503). */
   versionStatus?: number | null;
-  /** Each build answered with this, instead of building: a refusal, or 503 or 429. */
+  /** Each build answered with this, instead of building: a refusal, or 503 or 429; a string body as it is. */
   build?: { status: number; body: unknown } | null;
+  /** Each types request answered with this, instead of gathering them; a string body as it is. */
+  typesAnswer?: { status: number; body: unknown } | null;
   /** The version its answers name, other than the one `GET /version` says: a deploy in between. */
   madeBy?: string | null;
   /** Each build held until this is set false again. */
