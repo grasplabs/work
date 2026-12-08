@@ -300,7 +300,12 @@ export interface Attachment {
   part: Part;
 }
 
-/** A message's attachments, without their content. */
+/**
+ * A message's attachments, without their content: each named part with
+ * bytes, behind an attachment ID or inline (`data`, which Gmail gives a
+ * small one), or, where its body was read without its data, a size above
+ * zero, so a message read without its bodies has the same attachments.
+ */
 export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
   partsOf(payload).flatMap((part) => {
     const { partId, filename, mimeType, body, headers } = part;
@@ -308,7 +313,9 @@ export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
       partId === undefined ||
       filename === undefined ||
       filename === "" ||
-      (body?.attachmentId === undefined && body?.data === undefined)
+      (body?.attachmentId === undefined &&
+        body?.data === undefined &&
+        (body?.size ?? 0) === 0)
     ) {
       return [];
     }
@@ -318,7 +325,7 @@ export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
         id: partId,
         name: filename,
         contentType: mimeType ?? null,
-        size: body.size ?? 0,
+        size: body?.size ?? 0,
         isInline: disposition.trim().toLowerCase().startsWith("inline"),
         part,
       },

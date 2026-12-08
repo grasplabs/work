@@ -61,7 +61,9 @@ export const nextOf = (token: string | undefined): string | null =>
  * the one file or message at all
  * (https://developers.google.com/workspace/drive/api/guides/handle-errors,
  * https://developers.google.com/workspace/gmail/api/guides/handle-errors):
- * Drive's download quota of a file (`downloadQuotaExceeded`), a token
+ * Drive's download quota of a file (`downloadQuotaExceeded`), a use limit
+ * reached (`quotaExceeded`, which errors.ts leaves a refusal, as it may
+ * last hours, but which passes and is no refusal of the item), a token
  * Google no longer takes (a 401's `authError`, or the newer APIs'
  * `UNAUTHENTICATED`) and one without the scope (`insufficientPermissions`,
  * `ACCESS_TOKEN_SCOPE_INSUFFICIENT`), which hold for every item alike.
@@ -69,6 +71,7 @@ export const nextOf = (token: string | undefined): string | null =>
  */
 const passingRefusals: ReadonlySet<string> = new Set([
   "downloadquotaexceeded",
+  "quotaexceeded",
   "autherror",
   "unauthenticated",
   "insufficientpermissions",

@@ -323,6 +323,12 @@ const noteText = async (
       returns: NoteText,
     });
   }
+  if (id === "detailed" || id === "overdetailed") {
+    return await api.get("/notes/{note}/details", {
+      path: { note: id === "detailed" ? id : "secret" },
+      returns: NoteText,
+    });
+  }
   if (id === "summed" || id === "oversummed") {
     return await api.get("/pipelines/{pipeline}/notes/{item}/summary", {
       path: { pipeline: place, item: id === "summed" ? id : "secret" },
@@ -384,11 +390,13 @@ export default defineConnector({
       readOnly: true,
       reach: "company",
       resource: "pipeline",
-      // Its notes' summaries too: a content read of the pipeline's notes
-      // may send them, `{item}` bound to the notes it reads.
+      // Its notes' summaries and details too: a content read of the
+      // pipeline's notes may send them, `{item}` and `{note}` bound to the
+      // notes it reads.
       routes: [
         "GET /pipelines/{pipeline}/deals",
         "GET /pipelines/{pipeline}/notes/{item}/summary",
+        "GET /notes/{note}/details",
       ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
@@ -540,7 +548,8 @@ export default defineConnector({
     // free parameter), `elsewhere` under a note nobody asked for;
     // `odd;one`, an ID no shape splits, reads an attachment of note n1;
     // and `summed` its summary through the read action's own route,
-    // `oversummed` the summary of `secret` there.
+    // `oversummed` the summary of `secret` there; `detailed` its details
+    // through another route of it, `overdetailed` those of `secret`.
     "pipeline.notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",

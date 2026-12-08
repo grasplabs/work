@@ -74,11 +74,15 @@ import type { Part } from "./mime.ts";
 // Where a page stops: within one call's 50 requests (the profile, one of
 // Gmail's pages, then one read per message) and a page's 100 records and
 // 100 deleted IDs. Where they run out inside one of Gmail's pages, the
-// next page reads the same Gmail page again and skips what was said
-// (`skip`): Gmail's page tokens name the same page each time they are
-// read. Each message is said once per Gmail page, as its last change
-// there has it, so a page never holds an ID both as a record and as
-// deleted.
+// next page reads the same Gmail page again and goes on after the entry
+// said last (`after`), by its key, never by a count: Gmail's page may
+// have changed in between, a message deleted out of the listing's or a
+// new history record changing a message said already. Where that entry
+// is no longer there, it reads the page from its start again, and the
+// index tells core only what changed. Each message is said once per
+// Gmail page, as its last change there has it, keyed by that change, so
+// a page never holds an ID both as a record and as deleted, and a later
+// change to a message said already is said again.
 
 const profileRoute = `${ownMailbox}/profile`;
 const historyRoute = `${ownMailbox}/history`;
@@ -215,24 +219,18 @@ const Token = v.string().min(1);
 /**
  * Where a read goes on: in the listing, which began at the history ID
  * `start`, or in the history from `start`; in Gmail's page `token` (null:
- * its first), past the `skip` entries of it already said.
+ * its first), after the entry of it keyed `after` (null: from its start).
  */
+const InPage = v.object({
+  start: Token,
+  token: Token.nullable(),
+  after: Token.nullable(),
+});
 const Checkpoint = v.union(
-  v.object({
-    listing: v.object({
-      start: Token,
-      token: Token.nullable(),
-      skip: v.number().integer().min(0),
-    }),
-  }),
-  v.object({
-    history: v.object({
-      start: Token,
-      token: Token.nullable(),
-      skip: v.number().integer().min(0),
-    }),
-  })
+  v.object({ listing: InPage }),
+  v.object({ history: InPage })
 );
+type At = Infer<typeof InPage>;
 type Position = Infer<typeof Checkpoint>;
 
 /** Starts a new listing: the checkpoint isn't one to go on from. */
@@ -290,7 +288,7 @@ const messageOf = async (
 ): Promise<Message | null> => {
   try {
     return await api.get(messageRoute, {
-      path: { id },
+      path: { message: id },
       query: { format: "full", fields },
       returns: MessageSchema,
     });
@@ -303,8 +301,12 @@ const messageOf = async (
 };
 
 /** Whether `message` went away (the bin, spam) or isn't sent yet (a draft). */
-const isAway = (message: Message): boolean =>
-  (message.labelIds ?? []).some((label) => awayLabels.has(label));
+/** Whether `labelIds` hold a label of messages that aren't synced. */
+const isAwayIn = (labelIds: readonly string[] | null | undefined): boolean =>
+  (labelIds ?? []).some((label) => awayLabels.has(label));
+
+/** Whether `message` went away (the bin, spam) or isn't sent yet (a draft). */
+const isAway = (message: Message): boolean => isAwayIn(message.labelIds);
 
 /** A message's attachments kept as items: the first `maxAttachments`. */
 const keptAttachments = (message: Message) =>
@@ -352,77 +354,95 @@ const itemsOf = (
   ];
 };
 
-/** What a page does with one message: read it as it now is, or say it went. */
+/**
+ * What a page does with one message: read it as it now is, or say it
+ * went; keyed by what names it in Gmail's page (`key`), which a page goes
+ * on after.
+ */
 interface Entry {
+  key: string;
   id: string;
   act: "read" | "gone";
 }
 
 /**
  * The history's records as entries, each message once, as its last change
- * in the page has it: arrived, deleted, into the bin or spam and out of
- * it again; other labels change nothing it says.
+ * in the page has it (arrived, deleted, into the bin or spam and out of it
+ * again; other labels change nothing it says), in the order of those last
+ * changes, each keyed by its record's ID and the message's.
  */
 const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
-  const last = new Map<string, Entry["act"]>();
+  const last = new Map<string, Entry>();
+  const change = (record: string, id: string, act: Entry["act"]): void => {
+    // Out of its place, then in again at the end: ordered by this change.
+    last.delete(id);
+    last.set(id, { key: `${record}.${id}`, id, act });
+  };
   for (const record of history ?? []) {
     for (const { message } of record.messagesAdded ?? []) {
-      last.set(message.id, "read");
+      change(record.id, message.id, "read");
     }
     for (const { message } of record.messagesDeleted ?? []) {
-      last.set(message.id, "gone");
+      change(record.id, message.id, "gone");
     }
     for (const { message, labelIds } of record.labelsAdded ?? []) {
-      if ((labelIds ?? []).some((label) => awayLabels.has(label))) {
-        last.set(message.id, "gone");
+      if (isAwayIn(labelIds)) {
+        change(record.id, message.id, "gone");
       }
     }
     for (const { message, labelIds } of record.labelsRemoved ?? []) {
-      if ((labelIds ?? []).some((label) => awayLabels.has(label))) {
-        last.set(message.id, "read");
+      if (isAwayIn(labelIds)) {
+        change(record.id, message.id, "read");
       }
     }
   }
-  return [...last].map(([id, act]) => ({ id, act }));
+  return [...last.values()];
 };
 
 /**
- * What `entries` say, from the `skip`-th on, within a page's requests,
- * records and deleted IDs: and the entry the next page starts at, or null
- * where all were said. A message is read as it now is; one Gmail no longer
- * has, or that went to the bin or spam, is deleted in changes and left out
- * of a listing. An ID no path can carry is never read: it is left out.
+ * What `entries` say after the one keyed `after` (all of them where it is
+ * null or no longer there), within a page's requests, records and deleted
+ * IDs: and the key of the entry said last, which the next page goes on
+ * after, or `done` where all were said. A message is read as it now is;
+ * one Gmail no longer has, or that went to the bin or spam, is deleted in
+ * changes and left out of a listing. An ID no path can carry is never
+ * read, and a message Gmail answers as another is never said: each is
+ * left out.
  */
 const saidOf = async (
   api: Api,
   { owner, changes }: { owner: string; changes: boolean },
   entries: readonly Entry[],
-  skip: number
+  after: string | null
 ): Promise<{
   records: InferInput<typeof brainItem>[];
   deleted: string[];
-  stop: number | null;
+  after: string | null;
+  done: boolean;
 }> => {
   const records: InferInput<typeof brainItem>[] = [];
   const deleted: string[] = [];
   let requests = requestsPerRead - requestsPerPage;
-  for (let at = skip; at < entries.length; at += 1) {
-    const entry = entries[at];
-    if (entry === undefined) {
-      break;
-    }
+  let last = after;
+  const stopped = () => ({ records, deleted, after: last, done: false });
+  const from =
+    after === null ? 0 : entries.findIndex(({ key }) => key === after) + 1;
+  for (const entry of entries.slice(from)) {
     let gone: string[] = [];
     if (entry.act === "gone") {
       gone = [entry.id];
     } else if (isPathSegment(entry.id)) {
       if (requests < 1) {
-        return { records, deleted, stop: at };
+        return stopped();
       }
       requests -= 1;
       // oxlint-disable-next-line no-await-in-loop -- one message after another, within the page's requests
       const found = await messageOf(api, pageMessageFields, entry.id);
       if (found === null) {
         gone = [entry.id];
+      } else if (found.id !== entry.id) {
+        // Answered as another message than the one asked for: none of it
+        // is said, as a content read gives it none.
       } else if (isAway(found)) {
         gone = [
           entry.id,
@@ -431,7 +451,7 @@ const saidOf = async (
       } else {
         const items = itemsOf(owner, found);
         if (records.length + items.length > maxPageIds) {
-          return { records, deleted, stop: at };
+          return stopped();
         }
         records.push(...items);
       }
@@ -439,18 +459,19 @@ const saidOf = async (
     // A listing says what there is: what went away is left out of it.
     if (changes && gone.length > 0) {
       if (deleted.length + gone.length > maxPageIds) {
-        return { records, deleted, stop: at };
+        return stopped();
       }
       deleted.push(...gone);
     }
+    last = entry.key;
   }
-  return { records, deleted, stop: null };
+  return { records, deleted, after: last, done: true };
 };
 
 /** One page of the listing of every message, from `position`. */
 const listed = async (
   api: Api,
-  position: { start: string; token: string | null; skip: number } | null
+  position: At | null
 ): Promise<SyncPage<typeof brainItem>> => {
   const { owner, historyId } = await mailboxOf(api);
   const start = position?.start ?? historyId;
@@ -466,19 +487,23 @@ const listed = async (
     returns: Listing,
   });
   const entries = (page.messages ?? []).map(({ id }): Entry => ({
+    key: id,
     id,
     act: "read",
   }));
-  const { records, stop } = await saidOf(
+  const said = await saidOf(
     api,
     { owner, changes: false },
     entries,
-    position?.skip ?? 0
+    position?.after ?? null
   );
-  if (stop !== null) {
+  const { records } = said;
+  if (!said.done) {
     return {
       records,
-      checkpoint: JSON.stringify({ listing: { start, token, skip: stop } }),
+      checkpoint: JSON.stringify({
+        listing: { start, token, after: said.after },
+      }),
       hasMore: true,
     };
   }
@@ -488,14 +513,14 @@ const listed = async (
     ? {
         records,
         checkpoint: JSON.stringify({
-          history: { start, token: null, skip: 0 },
+          history: { start, token: null, after: null },
         }),
         hasMore: false,
       }
     : {
         records,
         checkpoint: JSON.stringify({
-          listing: { start, token: next, skip: 0 },
+          listing: { start, token: next, after: null },
         }),
         hasMore: true,
       };
@@ -504,7 +529,7 @@ const listed = async (
 /** One page of the history from `position`. */
 const changed = async (
   api: Api,
-  { start, token, skip }: { start: string; token: string | null; skip: number }
+  { start, token, after }: At
 ): Promise<SyncPage<typeof brainItem>> => {
   const { owner } = await mailboxOf(api);
   let page: Infer<typeof History>;
@@ -527,17 +552,20 @@ const changed = async (
     }
     throw error;
   }
-  const { records, deleted, stop } = await saidOf(
+  const said = await saidOf(
     api,
     { owner, changes: true },
     historyEntries(page.history),
-    skip
+    after
   );
-  if (stop !== null) {
+  const { records, deleted } = said;
+  if (!said.done) {
     return {
       records,
       deleted,
-      checkpoint: JSON.stringify({ history: { start, token, skip: stop } }),
+      checkpoint: JSON.stringify({
+        history: { start, token, after: said.after },
+      }),
       hasMore: true,
     };
   }
@@ -547,7 +575,7 @@ const changed = async (
         records,
         deleted,
         checkpoint: JSON.stringify({
-          history: { start: page.historyId, token: null, skip: 0 },
+          history: { start: page.historyId, token: null, after: null },
         }),
         hasMore: false,
       }
@@ -555,7 +583,7 @@ const changed = async (
         records,
         deleted,
         checkpoint: JSON.stringify({
-          history: { start, token: next, skip: 0 },
+          history: { start, token: next, after: null },
         }),
         hasMore: true,
       };
@@ -617,9 +645,18 @@ const partBytes = async (
   }
 };
 
-/** The parts a request reads: those whose bytes aren't inline. */
+/**
+ * Whether `partBytes` sends a request for `part`: its bytes aren't inline
+ * and its attachment ID is one a path can carry.
+ */
+const isFetched = ({ body }: Part): boolean =>
+  body?.data === undefined &&
+  body?.attachmentId !== undefined &&
+  isPathSegment(body.attachmentId);
+
+/** How many of `parts` `partBytes` sends a request for. */
 const fetched = (parts: readonly Part[]): number =>
-  parts.filter(({ body }) => body?.data === undefined).length;
+  parts.filter(isFetched).length;
 
 /** What one item's content read gives: its content, or "later", and the requests it took. */
 interface Read {
@@ -628,35 +665,53 @@ interface Read {
 }
 
 /**
+ * What is left of a read for one item: room, requests, and time, by
+ * `now` (the clock, passed in) before `deadline`.
+ */
+interface Left {
+  room: number;
+  requests: number;
+  deadline: number;
+  now: () => number;
+}
+
+/**
  * A message's own content (mime.ts `messageContent`): none past
  * `maxItemBytes` (by Gmail's sizes before any download, and by its bytes
- * after), "later" where it takes more requests or room than are left.
+ * after), nor where its downloads would take more requests than a whole
+ * read has; "later" where it takes more requests or room than are left,
+ * or the deadline passes before a download.
  */
 const bodyOf = async (
   api: Api,
   message: Message,
-  {
-    room,
-    requests,
-    deadline,
-  }: { room: number; requests: number; deadline: number }
+  { room, requests, deadline, now }: Left
 ): Promise<Read> => {
   const payload = message.payload ?? undefined;
   const parts = bodyParts(payload);
   const said = parts.reduce((sum, { body }) => sum + (body?.size ?? 0), 0);
-  if (said > maxItemBytes) {
+  // The message's own read, then one per download: past a whole read's
+  // requests it never fits, however early in a read it comes.
+  if (said > maxItemBytes || 1 + fetched(parts) > requestsPerRead) {
     return { content: null, requests: 1 };
   }
   if (
     fetched(parts) > requests ||
     base64Length(said) + contentOverheadBytes > room ||
-    Date.now() >= deadline
+    now() >= deadline
   ) {
     return { content: "later", requests: 1 };
   }
   const bodies: { part: Part; bytes: Uint8Array }[] = [];
   let size = 0;
+  let requested = 1;
   for (const part of parts) {
+    if (isFetched(part)) {
+      if (now() >= deadline) {
+        return { content: "later", requests: requested };
+      }
+      requested += 1;
+    }
     // oxlint-disable-next-line no-await-in-loop -- one part after another, within the read's room
     const bytes = await partBytes(api, message.id, part);
     if (bytes !== null) {
@@ -664,7 +719,6 @@ const bodyOf = async (
       bodies.push({ part, bytes });
     }
   }
-  const requested = 1 + fetched(parts);
   if (size > maxItemBytes) {
     return { content: null, requests: requested };
   }
@@ -680,11 +734,7 @@ const bodyOf = async (
 const attachmentOf = async (
   api: Api,
   { message, part }: { message: Message; part: string },
-  {
-    room,
-    requests,
-    deadline,
-  }: { room: number; requests: number; deadline: number }
+  { room, requests, deadline, now }: Left
 ): Promise<Read> => {
   const found = attachmentsOf(message.payload ?? undefined).find(
     ({ id }) => id === part
@@ -695,7 +745,7 @@ const attachmentOf = async (
   if (
     fetched([found.part]) > requests ||
     base64Length(found.size) + contentOverheadBytes > room ||
-    Date.now() >= deadline
+    now() >= deadline
   ) {
     return { content: "later", requests: 1 };
   }
@@ -723,11 +773,7 @@ const attachmentOf = async (
  * "later" where it would take the read past `room`, its requests or
  * `deadline`; and the requests it took.
  */
-const contentOf = async (
-  api: Api,
-  id: string,
-  left: { room: number; requests: number; deadline: number }
-): Promise<Read> => {
+const contentOf = async (api: Api, id: string, left: Left): Promise<Read> => {
   const [messageId = "", part, ...rest] = id.split("/");
   if (
     !isPathSegment(messageId) ||
@@ -778,43 +824,42 @@ const contentOf = async (
 };
 
 /**
- * The content of `ids`, one item at a time, in order, while time,
- * requests and room last. The IDs left
- * out are the Brain's to ask for again. Exported for connect's test of
- * its deadline alone, which the isolate sets itself and no test can pass.
+ * The content of `ids`, one item at a time, in order, while time on the
+ * clock `now`, requests and room last. The IDs left out are the Brain's
+ * to ask for again. Exported for connect's tests of its deadline, which
+ * the isolate sets itself and no test can pass, on a clock they move.
  */
-export const gmailContent = async (
-  { ids, deadline }: { ids: readonly string[]; deadline: number },
-  api: Api
-): Promise<BrainContent[]> => {
-  const read: BrainContent[] = [];
-  let requests = requestsPerRead;
-  let room = maxReadBytes;
-  for (const id of ids) {
-    // Out of time, of a request for the next item, or of room for even an
-    // item without content: nothing more is asked.
-    if (
-      Date.now() >= deadline ||
-      requests < 1 ||
-      room <= contentOverheadBytes
-    ) {
-      break;
+export const gmailContentOn =
+  (now: () => number) =>
+  async (
+    { ids, deadline }: { ids: readonly string[]; deadline: number },
+    api: Api
+  ): Promise<BrainContent[]> => {
+    const read: BrainContent[] = [];
+    let requests = requestsPerRead;
+    let room = maxReadBytes;
+    for (const id of ids) {
+      // Out of time, of a request for the next item, or of room for even an
+      // item without content: nothing more is asked.
+      if (now() >= deadline || requests < 1 || room <= contentOverheadBytes) {
+        break;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
+      const each = await contentOf(api, id, {
+        room,
+        requests,
+        deadline,
+        now,
+      });
+      if (each.content === "later") {
+        break;
+      }
+      requests -= each.requests;
+      read.push({ id, content: each.content });
+      room -= sizeOf(each.content);
     }
-    // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
-    const each = await contentOf(api, id, {
-      room,
-      requests,
-      deadline,
-    });
-    if (each.content === "later") {
-      break;
-    }
-    requests -= each.requests;
-    read.push({ id, content: each.content });
-    room -= sizeOf(each.content);
-  }
-  return read;
-};
+    return read;
+  };
 
 /** A person's own mailbox: every message, its arrivals and what went away. */
 export const gmailItems = sync({
@@ -841,14 +886,15 @@ export const gmailItems = sync({
     }
     return await changed(api, position.history);
   },
-  // A message by its ID through the action's own route (`messages/{id}`),
-  // which connect's egress holds to the account's own mailbox, not to the
-  // IDs asked for: the code reads only those. An attachment through the message asked for, its
-  // attachment ID as Gmail gives it on that read (`free`).
+  // A message by its ID through the action's own route
+  // (`messages/{message}`), which connect's egress holds to the messages
+  // asked for, as it holds the attachment route; an attachment through the
+  // message asked for, its attachment ID as Gmail gives it on that read
+  // (`free`).
   content: {
     routes: [`GET ${attachmentRoute}`],
     itemId: ["{message}", "{message}/{part}"],
     free: "attachment",
-    read: gmailContent,
+    read: gmailContentOn(() => Date.now()),
   },
 });

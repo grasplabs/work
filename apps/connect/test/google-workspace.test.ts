@@ -684,11 +684,22 @@ describe("the Google Workspace connector's Gmail tools", () => {
     const named = await outcome(
       call(connection, "gmail.users.me.messages.list", { userId: invoices })
     );
+    // Its event names the mailbox it read, the connection's own.
+    const events = await audit.events();
+    const audited = events
+      .filter(
+        ({ action, target, detail }) =>
+          action === "connection.call" &&
+          target?.id === connection.id &&
+          detail.outcome === "ok"
+      )
+      .map(({ detail }) => detail.mailbox);
     expect({
       provenance: listed.provenance,
       sent,
       named,
       sentSince: paths().length - sent.length,
+      audited,
     }).toStrictEqual({
       provenance: [messageId("me", 1), messageId("me", 2)],
       sent: [
@@ -699,6 +710,7 @@ describe("the Google Workspace connector's Gmail tools", () => {
       // A mailbox named is input it doesn't take: refused, nothing sent.
       named: "connect.action_failed",
       sentSince: 0,
+      audited: [connection.person.email.toLowerCase()],
     });
   });
 

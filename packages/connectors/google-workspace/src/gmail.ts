@@ -58,11 +58,13 @@ const userIdArg = v.string().max(256).segment();
  * (`gmail.users.me.messages.list`) reads only these, and so does the sync of
  * the person's own mailbox for the Brain (gmail-items.ts), which reads
  * through that tool's routes. A user's token reaches its own mailbox
- * only, so `me` is no alias of another: it is the connection's own.
+ * only, so `me` is no alias of another: it is the connection's own. A
+ * message is `{message}`, as the sync's items name it, so connect's
+ * egress holds a content read of the sync to the messages asked for.
  */
 export const ownMailbox = `${gmailHost}/gmail/v1/users/me`;
 export const ownMessages = `${ownMailbox}/messages`;
-export const ownMessage = `${ownMessages}/{id}`;
+export const ownMessage = `${ownMessages}/{message}`;
 
 /**
  * What each Gmail tool's description says of its mailbox, as no argument
@@ -128,21 +130,25 @@ const defaultMaxResults = 10;
 /** Message reads a list sends at once. */
 const concurrentReads = 5;
 
-/** A message's metadata, or `null` if it's gone since it was listed. */
-/** How one message of a mailbox is read: its route, and its mailbox's part of the path. */
+/**
+ * How one message of a mailbox is read: its route, its mailbox's part of
+ * the path, and the parameter that names the message.
+ */
 interface MessageRoute {
   route: string;
   path: Readonly<Record<string, string>>;
+  param: "id" | "message";
 }
 
+/** A message's metadata, or `null` if it's gone since it was listed. */
 const metadataOf = async (
   api: Api,
-  { route, path }: MessageRoute,
+  { route, path, param }: MessageRoute,
   id: string
 ): Promise<ListedMessage | null> => {
   try {
     return await api.get(route, {
-      path: { ...path, id },
+      path: { ...path, [param]: id },
       query: { format: "metadata", metadataHeaders: summaryHeaders },
       returns: listedMessage,
     });
@@ -156,15 +162,11 @@ const metadataOf = async (
 
 /**
  * A page of a mailbox's messages with their metadata, listed through
- * `list` and each read through `one`, within the path `path` names.
+ * `list` and each read as `one` says, within the path its `path` names.
  */
 const messagesPage = async (
   api: Api,
-  {
-    list,
-    one,
-    path,
-  }: { list: string; one: string; path: Record<string, string> },
+  { list, one }: { list: string; one: MessageRoute },
   {
     labelIds,
     q,
@@ -178,7 +180,7 @@ const messagesPage = async (
   }
 ) => {
   const listed = await api.get(list, {
-    path,
+    path: one.path,
     query: { maxResults, q, labelIds, pageToken },
     returns: v.object({
       messages: v.array(v.object({ id: v.string() })).optional(),
@@ -194,7 +196,7 @@ const messagesPage = async (
     const read = await Promise.all(
       ids
         .slice(start, start + concurrentReads)
-        .map(async (id) => await metadataOf(api, { route: one, path }, id))
+        .map(async (id) => await metadataOf(api, one, id))
     );
     items.push(...read.filter((each) => each !== null));
   }
@@ -315,7 +317,10 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
       checkAddressed("userId", userId);
       return await messagesPage(
         api,
-        { list: messages, one: message, path: { userId } },
+        {
+          list: messages,
+          one: { route: message, path: { userId }, param: "id" },
+        },
         args
       );
     },
@@ -342,7 +347,10 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     handler: async (args, api) =>
       await messagesPage(
         api,
-        { list: ownMessages, one: ownMessage, path: {} },
+        {
+          list: ownMessages,
+          one: { route: ownMessage, path: {}, param: "message" },
+        },
         args
       ),
   }),
