@@ -11,26 +11,32 @@ import type {
   SyncMode,
   SyncPollResult,
 } from "@grasp-os/runtime/connector";
-import { connectErrors, connectionErrors } from "@grasp-os/shared/connect";
+import {
+  brainPagePartSchema,
+  connectErrors,
+  connectionErrors,
+} from "@grasp-os/shared/connect";
+import type { BrainPagePart } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import type { Json } from "@grasp-os/shared/json";
 import { log } from "@grasp-os/shared/log";
 import {
   maxEventDataBytes,
-  maxEventIdLength,
   maxEventPayloadLength,
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
 import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
-import { and, eq, not } from "drizzle-orm";
+import { and, eq, ne, not, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { brainMayRead } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
 import { contentServer } from "./connectors.ts";
-import { connections, eventSources } from "./db/schema.ts";
+import { connectorEvents, connections, eventSources } from "./db/schema.ts";
 import {
   declaredSyncOf,
   pollDeclaredSync,
@@ -90,7 +96,10 @@ import { pausedWait } from "./tokens.ts";
 // 4. Kept by events.ts in one batch with its audit event: the page's
 //    changed records and deleted IDs as `records.changed`, in as many
 //    parts as keep each within what core takes of an event
-//    (`maxEventPayloadLength`), and where the source stands.
+//    (`maxEventPayloadLength`), and where the source stands. A page of
+//    the Brain's says too which stream it was read from and whether more
+//    of it follow (`brainPagePartSchema`), and a listing's end is told
+//    the Brain even where nothing it saw changed, so core knows it ended.
 // 5. Committed only once core took the whole page: by connect's ack that
 //    removes the page's last event from the outbox (events.ts
 //    `ackConnectorEvents`, `commitTakenPage`). A page with no events never
@@ -232,8 +241,10 @@ const utf8Length = (text: string): number =>
 
 /**
  * The most bytes of a part's JSON around its records and IDs: the widest
- * sequence, and part numbers no wider than a page's records and IDs, as
- * each part holds one at least. All ASCII.
+ * sequence, part numbers no wider than a page's records and IDs, as each
+ * part holds one at least, and a page of the Brain's widest stream,
+ * whether more follow, whether it ends a complete listing and its source,
+ * a UUID (`brainPagePartSchema`). All ASCII.
  */
 const partBaseLength = utf8Length(
   JSON.stringify({
@@ -242,7 +253,11 @@ const partBaseLength = utf8Length(
     parts: 2 * maxPollEvents,
     records: [],
     deleted: [],
-  })
+    stream: "deletions",
+    more: false,
+    complete: false,
+    source: "00000000-0000-0000-0000-000000000000",
+  } satisfies BrainPagePart)
 );
 
 /**
@@ -252,15 +267,15 @@ const partBaseLength = utf8Length(
 const recordLengthMax = maxEventDataBytes + 1;
 
 /**
- * The most bytes a deleted ID takes in a part: at most `maxEventIdLength`
- * UTF-16 units, each at worst six bytes of JSON (a control character's
- * `\u` and four digits; any other unit takes three at most), its quotes
- * and its comma.
+ * The most bytes a deleted ID takes in a part: at most
+ * `syncItemLimits.idLength` UTF-16 units, each at worst six bytes of JSON
+ * (a control character's `\u` and four digits; any other unit takes three
+ * at most), its quotes and its comma.
  */
-const idLengthMax = 6 * maxEventIdLength + 3;
+const idLengthMax = 6 * syncItemLimits.idLength + 3;
 
 /**
- * The most parts a page is written as (`partsOf`): 40 at these limits. A
+ * The most parts a page is written as (`partsOf`): 47 at these limits. A
  * part is closed only when the next record or ID wouldn't fit, so each but
  * the last holds more than the cap less its base and the largest item, of
  * a page's `maxPollEvents` records and as many IDs at most. Events.ts
@@ -284,13 +299,37 @@ const idOf = (record: Record<string, Json>): string => {
   return id;
 };
 
+/**
+ * The record `record` of `sync` is part of, as a Brain item names it
+ * (`partOf`: an attachment's message), for the index to take it with that
+ * one; null for one that names none or itself, which core takes as
+ * none, and for any record of a sync that carries no Brain items, whose
+ * fields mean what its connector says.
+ */
+const partOfRecord = (
+  sync: DeclaredEvent,
+  record: Record<string, Json>
+): string | null => {
+  const { partOf } = record;
+  return sync.declared.record === "brainItem" &&
+    typeof partOf === "string" &&
+    partOf !== "" &&
+    partOf !== idOf(record)
+    ? partOf
+    : null;
+};
+
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
   /** The stream it was read from, or `deletions` for a page of a listing's deletions. */
   stream: IndexStream | "deletions";
   /** The page's `records.changed` events: none when nothing changed. */
   events: ReadEvent[];
-  /** The IDs of the records it changed and deleted, for the audit log. */
+  /**
+   * The IDs of the records it changed and deleted, for the audit log,
+   * which names one longer than an event's ID by its hash (events.ts
+   * `eventIdOf`).
+   */
   provenance: string[];
   changed: number;
   deleted: number;
@@ -517,14 +556,53 @@ export const relistReadAt = async (
 };
 
 /**
+ * What each part of a page of the Brain's says of the page beside its
+ * records (`brainPagePartSchema`): the stream it was read from, a relist
+ * told as the listing it is, whether that stream has more pages, whether
+ * it ends a listing that saw every record of its place, and some, and the
+ * source that read it.
+ */
+type BrainTold = Pick<BrainPagePart, "stream" | "more" | "complete" | "source">;
+
+/**
+ * What a page of `source`, read from `stream` with `hasMore` after it,
+ * tells core beside its records: for a source of the Brain's, its stream,
+ * whether more follow, whether it ends a listing that saw every record of
+ * its place, and some (`complete`: as its index deletes what that listing
+ * didn't see, sync-index.ts `endsComplete`, core may take out what it
+ * didn't name), and the source itself (`BrainTold`), so core knows a
+ * source started again, its index erased, from the one it applied pages
+ * of; nothing for a workflow's, whose triggers get its records alone
+ * (`recordsChangedSchema`).
+ */
+const toldOf = (
+  source: Pick<EventSource, "consumer" | "id">,
+  stream: IndexStream | "deletions",
+  { hasMore, complete }: { hasMore: boolean; complete: boolean }
+): BrainTold | undefined => {
+  if (source.consumer !== "brain") {
+    return undefined;
+  }
+  return {
+    stream: stream === "relist" ? "listing" : stream,
+    more: hasMore,
+    complete,
+    source: source.id,
+  };
+};
+
+/**
  * `changes` as the payloads of one page, `sequence`: as many parts as keep
  * each within `maxEventPayloadLength` bytes of UTF-8 JSON, each record and
- * ID in one of them, in order, each checked as core reads it.
+ * ID in one of them, in order, each checked as core reads it, with what a
+ * page of the Brain's says beside them (`told`). One part at least, with
+ * no records where `changes` has none.
  */
 const partsOf = (
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">
-): RecordsChanged[] => {
+  changes: Pick<RecordsChanged, "records" | "deleted">,
+  told: BrainTold | undefined
+): (RecordsChanged | BrainPagePart)[] => {
   // Each part is at most its base and its records' and IDs' JSON, a
   // comma each, all counted in bytes.
   let current: Pick<RecordsChanged, "records" | "deleted"> = {
@@ -553,14 +631,12 @@ const partsOf = (
   for (const id of changes.deleted) {
     partFor(id).deleted.push(id);
   }
-  return parts.map((part, at) =>
-    recordsChangedSchema.parse({
-      sequence,
-      part: at + 1,
-      parts: parts.length,
-      ...part,
-    })
-  );
+  return parts.map((part, at) => {
+    const payload = { sequence, part: at + 1, parts: parts.length, ...part };
+    return told === undefined
+      ? recordsChangedSchema.parse(payload)
+      : brainPagePartSchema.parse({ ...payload, ...told });
+  });
 };
 
 /**
@@ -637,32 +713,49 @@ const pageDigest = async (page: ReadPage): Promise<string> =>
   );
 
 /**
- * Whether `connection` is still there to read for: not removed, nor its
- * owner's erasure begun.
+ * Whether `source` of `connection` is still there to read for, as its
+ * page is about to be staged: its connection not removed nor
+ * disconnected, nor its owner's erasure begun; and a source of the
+ * Brain's still where it may read (brain-places.ts `brainMayRead`), so a
+ * place an admin unpicked while the vendor answered stages nothing.
  */
 const stillReadFor = async (
   env: Env,
-  connection: Connection
+  connection: Connection,
+  source: EventSource
 ): Promise<boolean> =>
   (await drizzle(env.DB)
     .select({ id: connections.id })
     .from(connections)
     .where(
-      and(eq(connections.id, connection.id), not(ownerErased(connection.id)))
+      and(
+        eq(connections.id, connection.id),
+        ne(connections.status, "disconnected"),
+        not(ownerErased(connection.id)),
+        source.consumer === "brain"
+          ? brainMayRead({
+              connectionId: source.connectionId,
+              type: source.type,
+              resource: source.resource,
+            })
+          : undefined
+      )
     )
     .get()) !== undefined;
 
 /**
  * Events `pageId.part` of a page staged as `sequence`, telling core of
- * `changes`, each ID `digest.part` (`pageDigest`).
+ * `changes`, and of what a page of the Brain's says beside them (`told`),
+ * each ID `digest.part` (`pageDigest`).
  */
 const eventsOf = (
   digest: string,
   pageId: string,
   sequence: number,
-  changes: Pick<RecordsChanged, "records" | "deleted">
+  changes: Pick<RecordsChanged, "records" | "deleted">,
+  told: BrainTold | undefined
 ): ReadEvent[] =>
-  partsOf(sequence, changes).map((payload) => ({
+  partsOf(sequence, changes, told).map((payload) => ({
     id: `${digest}.${payload.part}`,
     key: `${pageId}.${payload.part}`,
     payload,
@@ -685,10 +778,13 @@ const deletionsRead = async (
   });
   return {
     stream: "deletions",
-    events: eventsOf(digest, page.pageId, page.sequence, {
-      records: [],
-      deleted: page.deleted,
-    }),
+    events: eventsOf(
+      digest,
+      page.pageId,
+      page.sequence,
+      { records: [], deleted: page.deleted },
+      toldOf(source, "deletions", { hasMore: page.hasMore, complete: false })
+    ),
     provenance: page.deleted,
     changed: 0,
     deleted: page.deleted.length,
@@ -825,13 +921,14 @@ export const readSyncPage = async (
     }
     return await restartOf(index, source, began, error);
   }
-  if (!(await stillReadFor(env, connection))) {
+  if (!(await stillReadFor(env, connection, source))) {
     return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
       id: idOf(record),
       hash: await recordHash(record),
+      partOf: partOfRecord(sync, record),
     }))
   );
   const staged = await index.stage({
@@ -856,7 +953,16 @@ export const readSyncPage = async (
   const records = page.records.filter((record) => changed.has(idOf(record)));
   const gone = new Set(staged.deleted);
   const deleted = page.deleted.filter((id) => gone.has(id));
-  const told = records.length + deleted.length > 0;
+  const brain = toldOf(source, began.stream, {
+    hasMore: page.hasMore,
+    complete: staged.complete === true,
+  });
+  // A listing's end is told the Brain even where nothing it saw changed,
+  // so core knows the listing ended (`brainPagePartSchema`): its relist's
+  // too, a listing to core. Never an empty page of changes.
+  const told =
+    records.length + deleted.length > 0 ||
+    (brain?.stream === "listing" && !page.hasMore);
   const read = told
     ? await pageDigest({
         source,
@@ -869,7 +975,13 @@ export const readSyncPage = async (
       })
     : "";
   const events = told
-    ? eventsOf(read, staged.pageId, staged.sequence, { records, deleted })
+    ? eventsOf(
+        read,
+        staged.pageId,
+        staged.sequence,
+        { records, deleted },
+        brain
+      )
     : [];
   return {
     stream: began.stream,
@@ -951,10 +1063,30 @@ export const pageOfEvent = (eventId: string): string =>
 // go wrong, which the tests start from:
 //
 // - Content read through a connection for something the Brain never
-//   synced: only IDs the source's index holds are read (`held`), those the
-//   sync listed and core took. Any other is answered as not held
-//   (`notHeld`), never sent: a page core hasn't taken yet, or an item
-//   deleted since, is a race, not a fault.
+//   synced: only IDs the source's index holds are read (`held`): those
+//   its committed pages told core, and those of the one page of the
+//   source the Brain's lane of the outbox holds for core, taken and not
+//   yet settled (`pagesHeldFor`), so core reads a page's content before
+//   it acks it, and keeps nothing owed of its own. Any other is answered
+//   as not held (`notHeld`), never sent: a page core hasn't taken yet, or
+//   an item deleted since, is a race, not a fault.
+// - Content of a place the Brain may no longer read, or never could: the
+//   statement that finds the source checks, as the read's guard, the one
+//   rule of where the Brain reads (brain-places.ts `brainMayRead`, as
+//   every other step of its sources does), so an unpick, or a release
+//   that makes the sync one the Brain no longer reads there, refuses the
+//   read at once, before the next sync stops the source.
+// - Content of a page the Brain doesn't hold: the outbox's pages are read
+//   for the source found alone, which is the Brain's, so never another
+//   source's page, a workflow's or one at another place. The index serves
+//   a page's records only while that page is the one it has staged, in
+//   the transaction that reads them (`held`): a page discarded (core
+//   rejected it, or it failed too often, events.ts `discardPage`) is no
+//   longer staged, whether or not its events have gone yet; one replaced
+//   by a later read is another page; one committed is the index's
+//   records. The page's events gone while it is still staged (an ack
+//   between removing them and its commit) leave it not held until the
+//   commit lands: the race answers not held, never content.
 // - Content of a place no longer synced, or of a source that ended: only
 //   a source still listened for is read (its `event_sources` row, in the
 //   same read as the connection), and its index answers for that source
@@ -1037,6 +1169,32 @@ const checkedContents = (
 };
 
 /**
+ * The pages of the source `source` of `connectionId` whose events wait in
+ * the outbox, by their outbox keys (`[source, "<page>.<part>"]`, `pageOfEvent`): of a
+ * source of the Brain's, the page its lane holds for core, taken and not
+ * yet settled, one at most (events.ts keeps a source's page only while
+ * none of its other pages is there).
+ */
+const pagesHeldFor = async (
+  db: D1Database,
+  connectionId: string,
+  source: string
+): Promise<string[]> => {
+  const rows = await drizzle(db)
+    .select({
+      event: sql<string>`json_extract(${connectorEvents.key}, '$[1]')`,
+    })
+    .from(connectorEvents)
+    .where(
+      and(
+        eq(connectorEvents.connectionId, connectionId),
+        sql`json_extract(${connectorEvents.key}, '$[0]') = ${source}`
+      )
+    );
+  return [...new Set(rows.map(({ event }) => pageOfEvent(event)))];
+};
+
+/**
  * Reads the content of the items `request` names, of a release's sync of
  * Brain items on a connection, in a fresh isolate of its connector (the
  * threat model above), those its source's index holds; the others are
@@ -1072,10 +1230,11 @@ export const readSyncContent = async (
   if ((field === null) !== (place === "")) {
     throw syncErrors.create("sync.invalid");
   }
-  // Only a source still listened for, read as that source: a place no
+  // Only a source the Brain still reads, read as that source: a place no
   // longer synced is read no more (events.ts `stopSource` erases its
   // index, then deletes its row), and the index answers for the source it
-  // names, never for one erased (sync-index.ts `held`).
+  // names, never for one erased (sync-index.ts `held`). Only where the
+  // Brain may read it now, in the same statement (`brainMayRead`).
   const found = await drizzle(env.DB)
     .select({ connection: connections, source: eventSources.id })
     .from(connections)
@@ -1084,11 +1243,20 @@ export const readSyncContent = async (
       and(
         eq(eventSources.connectionId, connections.id),
         eq(eventSources.type, type),
-        eq(eventSources.resource, place)
+        eq(eventSources.resource, place),
+        eq(eventSources.consumer, "brain")
       )
     )
     .where(
-      and(eq(connections.id, connectionId), not(ownerErased(connectionId)))
+      and(
+        eq(connections.id, connectionId),
+        not(ownerErased(connectionId)),
+        brainMayRead({
+          connectionId: eventSources.connectionId,
+          type: eventSources.type,
+          resource: eventSources.resource,
+        })
+      )
     )
     .get();
   const connection = found?.connection;
@@ -1107,7 +1275,11 @@ export const readSyncContent = async (
     connectionId,
     feed: type,
     place,
-  }).held(found.source, ids);
+  }).held(
+    found.source,
+    ids,
+    await pagesHeldFor(env.DB, connectionId, found.source)
+  );
   // A source erased here ended, its row going next: nothing of it is read.
   if (holds === "erased") {
     throw syncErrors.create("sync.not_found");

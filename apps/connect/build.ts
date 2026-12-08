@@ -589,7 +589,6 @@ const theOldKit: OldKit = {
       "index.ts",
       "calendar-sync.ts",
       "graph-sync.ts",
-      "library-sync.ts",
       "mail-sync.ts",
       "onedrive-sync.ts",
     ].map((file) => path.join(packages, "microsoft-365/src", file)),

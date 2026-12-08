@@ -329,6 +329,7 @@ describe("connecting a connector whose server takes a key", () => {
     await press(button("Connect Keyed"));
     expect(asked).toStrictEqual([
       {
+        source: "connector",
         provider: id,
         scope: "personal",
         key: "key-0001",
@@ -588,6 +589,7 @@ describe("connecting an app that signs in with a login", () => {
       fields: ["userName", "password", "tenantKey"],
       account: "userName",
     },
+    sharedOnly: true as const,
   };
   const [erp] = integrationsOf([erpEntry], []);
 
@@ -644,6 +646,7 @@ describe("connecting an app that signs in with a login", () => {
       partly: true,
       asked: [
         {
+          source: "native",
           provider: "erp",
           scope: "shared",
           fields: {
@@ -717,6 +720,7 @@ describe("connecting an app that signs in with a login", () => {
     await press(button("Connect Erp"));
     expect(asked).toStrictEqual([
       {
+        source: "native",
         provider: "erp",
         scope: "shared",
         fields: {
@@ -749,6 +753,43 @@ describe("connecting an app that signs in with a login", () => {
     });
   });
 
+  it("connects on Enter at a server of the company's own only once its address is typed, not while it is spaces alone", async () => {
+    const [atServer] = integrationsOf(
+      [{ ...erpEntry, hosts: [{ template: "{host}", under: null }] }],
+      []
+    );
+    const asked: unknown[] = [];
+    await opened(atServer, {
+      connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+        asked.push(request);
+        return await Promise.reject(new Error("Not now"));
+      },
+    });
+    await type(field("Server address"), "   ");
+    await fillIn();
+    await enter(field("userName"));
+    const blank = asked.length;
+    await type(field("Server address"), "erp.acme.test");
+    await enter(field("userName"));
+    expect({ blank, asked }).toStrictEqual({
+      blank: 0,
+      asked: [
+        {
+          source: "native",
+          provider: "erp",
+          scope: "shared",
+          fields: {
+            userName: "erp-user",
+            password,
+            tenantKey: "tenant-secret",
+          },
+          hosts: { "{host}": "erp.acme.test" },
+          returnTo: "/connectors/native:erp",
+        },
+      ],
+    });
+  });
+
   it("is listed as connecting with sign-in details", async () => {
     await opened(erp, {}, admin, "row");
     expect(
@@ -778,6 +819,7 @@ describe("connecting an app that signs in with a login", () => {
       title: true,
       asked: [
         {
+          source: "native",
           provider: "erp",
           scope: "shared",
           fields: {
@@ -799,6 +841,202 @@ describe("connecting an app that signs in with a login", () => {
       canConnect(erp, admin),
       canConnect(erp, { ...admin, role: "user" }),
     ]).toStrictEqual([true, false]);
+  });
+});
+
+/** Core refusing every attempt with `code`, recording each request. */
+const refusing = (code: string, asked: unknown[]) => ({
+  connectWithKey: async (request: unknown): Promise<{ url: string }> => {
+    asked.push(request);
+    return await Promise.reject(Object.assign(new Error("Refused"), { code }));
+  },
+});
+
+describe("connecting an app at an address of the company's own", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  /** An app at a server only an admin names, for the company. */
+  const serverEntry = {
+    ...entry("native", "ledger", "Ledger"),
+    auth: "key" as const,
+    hosts: [{ template: "{host}", under: null }],
+    sharedOnly: true as const,
+  };
+  const [ledger] = integrationsOf([serverEntry], []);
+
+  /** An app at the company's own name under the vendor's. */
+  const [books] = integrationsOf(
+    [
+      {
+        ...entry("native", "books", "Books"),
+        auth: "key" as const,
+        hosts: [{ template: "{company}.books.test", under: "books.test" }],
+      },
+    ],
+    []
+  );
+
+  it("asks an admin for the server's address beside the key, says the key goes there, and sends both, for the company, once both are typed", async () => {
+    const asked: unknown[] = [];
+    await opened(ledger, refusing("connection.provider_unavailable", asked));
+    const shown = inputs();
+    const said = document.body.textContent.includes(
+      "Grasp sends the key to this server. Enter your company's own Ledger server."
+    );
+    await type(field("Server address"), " erp.acme.test ");
+    const hostOnly = button("Connect Ledger")?.disabled;
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Ledger"));
+    expect({
+      shown,
+      said,
+      choice: document.body.textContent.includes("Just for you"),
+      hostOnly,
+      asked,
+    }).toStrictEqual({
+      shown: [
+        ["Server address", "text", "off"],
+        ["Key", "password", "off"],
+      ],
+      said: true,
+      choice: false,
+      hostOnly: true,
+      asked: [
+        {
+          source: "native",
+          provider: "ledger",
+          scope: "shared",
+          key: "key-0001",
+          hosts: { "{host}": "erp.acme.test" },
+          returnTo: "/connectors/native:ledger",
+        },
+      ],
+    });
+  });
+
+  it("connects on Enter in the address or the key once both are typed, once, and not before", async () => {
+    const asked: unknown[] = [];
+    await opened(ledger, refusing("connection.provider_unavailable", asked));
+    await type(field("Server address"), "erp.acme.test");
+    await enter(field("Server address"));
+    const hostOnly = asked.length;
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await enter(field("Server address"));
+    expect({ hostOnly, asked: asked.length }).toStrictEqual({
+      hostOnly: 0,
+      asked: 1,
+    });
+  });
+
+  it("says what to enter when the address isn't one Grasp can use, and keeps the address to put right", async () => {
+    await opened(ledger, refusing("connection.host_invalid", []));
+    await type(field("Server address"), "10.0.0.8:8443");
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Ledger"));
+    expect({
+      said: document.body.textContent.includes(
+        "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used."
+      ),
+      kept: field("Server address")?.value,
+    }).toStrictEqual({ said: true, kept: "10.0.0.8:8443" });
+  });
+
+  it("is connected at a whole server's address by an admin alone, and at a name under the vendor's by anyone, for themselves", () => {
+    const member: Identity = { ...admin, role: "user" };
+    if (ledger === undefined || books === undefined) {
+      throw new Error("No integration");
+    }
+    expect([
+      canConnect(ledger, admin),
+      canConnect(ledger, member),
+      canConnect(books, member),
+    ]).toStrictEqual([true, false, true]);
+  });
+
+  it("asks a member for their company's address under the vendor's name, and names that name when the address isn't under it", async () => {
+    const asked: unknown[] = [];
+    await opened(books, refusing("connection.host_invalid", asked), {
+      ...admin,
+      role: "user",
+    });
+    const shown = inputs();
+    const described = document.body.textContent.includes(
+      "Your company's address at books.test."
+    );
+    await type(field("Books address"), "acme.other.test");
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Books"));
+    expect({
+      shown,
+      described,
+      said: document.body.textContent.includes(
+        "Grasp can't use that address. Enter your company's address at books.test, such as acme.books.test, without https:// or a path."
+      ),
+      asked,
+    }).toStrictEqual({
+      shown: [
+        ["Books address", "text", "off"],
+        ["Key", "password", "off"],
+      ],
+      described: true,
+      said: true,
+      asked: [
+        {
+          source: "native",
+          provider: "books",
+          scope: "personal",
+          key: "key-0001",
+          hosts: { "{company}.books.test": "acme.other.test" },
+          returnTo: "/connectors/native:books",
+        },
+      ],
+    });
+  });
+
+  it("names the domain of each of several addresses under vendors' names, and says to enter each as its field says when one isn't one Grasp can use, never a whole server's example", async () => {
+    const [twice] = integrationsOf(
+      [
+        {
+          ...entry("native", "books", "Books"),
+          auth: "key" as const,
+          hosts: [
+            { template: "{company}.books.test", under: "books.test" },
+            { template: "{company}.files.test", under: "files.test" },
+          ],
+        },
+      ],
+      []
+    );
+    if (twice === undefined) {
+      throw new Error("No integration");
+    }
+    await opened(twice, refusing("connection.host_invalid", []));
+    const labels = [...document.querySelectorAll("label")]
+      .map(({ textContent }) => textContent)
+      .filter((text) => text.includes("address"));
+    const addresses = document.querySelectorAll('input[type="text"]');
+    await type(addresses.item(0), "acme.books.test");
+    await type(addresses.item(1), "acme.other.test");
+    await type(document.querySelector('input[type="password"]'), "key-0001");
+    await press(button("Connect Books"));
+    const text = document.body.textContent;
+    expect({
+      labels,
+      each: text.includes(
+        "Grasp can't use one of these addresses. Enter each as the line under its field says, without https:// or a path."
+      ),
+      wholeServer: text.includes("erp.example.com"),
+    }).toStrictEqual({
+      labels: ["Books address at books.test", "Books address at files.test"],
+      each: true,
+      wholeServer: false,
+    });
   });
 });
 
@@ -838,6 +1076,7 @@ describe("connecting as one of Grasp's staff", () => {
       offered: { personal: false },
       asked: [
         {
+          source: "connector",
           provider: id,
           scope: "shared",
           key: "key-0001",
@@ -885,6 +1124,7 @@ describe("connecting a connector reached through the company network", () => {
     await press(button("Connect Ledger"));
     expect(asked).toStrictEqual([
       {
+        source: "connector",
         provider: id,
         scope: "shared",
         key: "key-0001",

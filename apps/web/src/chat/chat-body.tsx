@@ -1,5 +1,5 @@
 import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatWaits } from "@grasp-os/shared/chat";
+import type { ChatHeldStep, ChatWaits } from "@grasp-os/shared/chat";
 import { Button } from "@grasp-os/ui/components/button";
 import { MessageSkeleton } from "@grasp-os/ui/components/message";
 import {
@@ -20,6 +20,7 @@ import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
+import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -141,17 +142,86 @@ const continuesNow = (
 const stopSaid = ({ stopped }: Pick<ChatView, "stopped">): string | null =>
   stopped === null ? null : failureText(stopped, "own");
 
-/** The steps whose calls wait for the person's OK now (`ChatHeldStep`), by their call's ID. */
-const heldStepsOf = (waits: ChatWaits | undefined): ReadonlySet<string> => {
+/** How a held step's change stands (`heldStepsOf`). */
+const heldStatusOf = ({ calls }: ChatHeldStep): HeldStatus => {
+  if (calls.some(({ state }) => state === "waiting")) {
+    return "waiting";
+  }
+  return calls.some(({ state }) => state === "sending") ? "running" : "done";
+};
+
+/**
+ * The step that holds a change for the person (`ChatHeldStep`), by its
+ * call's ID, as the change stands in connect's record: waiting for them
+ * while a call of it does, being sent while one is, else decided. The
+ * card says how each call was decided.
+ */
+const heldStepsOf = (
+  waits: ChatWaits | undefined
+): ReadonlyMap<string, HeldStatus> => {
   const steps = waits === undefined ? undefined : waitingOf(waits, "step");
-  return new Set(
+  return new Map(
     steps === undefined || !("found" in steps)
       ? []
-      : steps.found
-          .filter(({ calls }) => calls.some(({ state }) => state === "waiting"))
-          .map(({ step }) => step)
+      : steps.found.map((step) => [step.step, heldStatusOf(step)])
   );
 };
+
+/**
+ * Whether a change waits for the person's decision (`ChatHeldStep`): a
+ * call of the step that holds it waits, not one already being sent.
+ */
+const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
+  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
+  return (
+    steps !== undefined &&
+    "found" in steps &&
+    steps.found.some(({ calls }) =>
+      calls.some(({ state }) => state === "waiting")
+    )
+  );
+};
+
+/**
+ * Whether no change waits for the person, as far as the page knows: the
+ * step that holds one read (`waits`, none until core first sends it, and
+ * not refused), and nothing in it waiting (`changeWaitsIn`). Core refuses
+ * a new question until a change that waits is decided.
+ */
+const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
+  waits !== undefined &&
+  "found" in waitingOf(waits, "step") &&
+  !changeWaitsIn(waits);
+
+/**
+ * The chat's answer while it hasn't ended, which its box offers Stop for:
+ * Grasp works on it (`running`), or its run waits on the person's decision
+ * on a change (`changeWaitsIn`), waiting, not working. A stop ends it
+ * either way, and the answer's end declines the change; a message sent
+ * meanwhile queues.
+ */
+const answerUnderWay = (
+  view: Pick<ChatView, "running" | "waits">
+): AnswerUnderWay | undefined => {
+  if (view.running) {
+    return "working";
+  }
+  return changeWaitsIn(view.waits) ? "waiting" : undefined;
+};
+
+/**
+ * Whether the question a stop cut short can be asked again now: once no
+ * turn is under way, and nothing waits (`nothingWaits`), whatever stopped
+ * the turn.
+ */
+const asksAgain = (view: Pick<ChatView, "running" | "waits">): boolean =>
+  !view.running && nothingWaits(view);
+
+/** `retry`, the answer's Ask again, while nothing waits (`nothingWaits`). */
+const whileAsked = (
+  view: Pick<ChatView, "waits">,
+  retry: () => void
+): (() => void) | undefined => (nothingWaits(view) ? retry : undefined);
 
 /** Whether the chat's box shows how hard its model thinks (`showsThinking`). */
 const thinkingShownIn = ({ composer }: GlobalChat): boolean =>
@@ -178,8 +248,8 @@ const useForYou = ({
     // A held App write confirmed: the agent reads how it ended and goes
     // on, in a turn the person's own message starts, as for approved
     // packages: the decision itself reaches it as a note (GRA-2224). A
-    // held connection write needs none: the step that held it waits for it
-    // and goes on in the same turn.
+    // held connection write needs none: the chat goes on by itself in a
+    // turn that hears what became of it.
     onConfirmed: () => {
       if (!view.running) {
         void ask(t`Confirmed. Carry on.`);
@@ -286,13 +356,13 @@ export const ChatConversation = ({
         older={older}
         pending={pending}
         // Ask again goes as its answer is drawn anew: the person is taken
-        // to the box, not left on the page.
-        onRetry={() => {
+        // to the box, not left on the page. Not while a change waits.
+        onRetry={whileAsked(view, () => {
           if (lastQuestion !== undefined) {
             focusBox();
             void ask(lastQuestion.text);
           }
-        }}
+        })}
         // It goes on in the answer it cut off: the person is taken to the
         // box, as the button goes. Not while a question is on its way.
         onContinue={
@@ -318,6 +388,7 @@ export const ChatConversation = ({
         }
         sourceNames={sourceNames}
         held={heldStepsOf(view.waits)}
+        changeWaits={changeWaitsIn(view.waits)}
         tools={view.tools}
         build={{
           model: composer.model,
@@ -333,7 +404,9 @@ export const ChatConversation = ({
             {/* A question stopped before the agent answered that can't be
               continued (Build it's, which never got under way) is asked
               again from here: it may be the chat's first. */}
-            {stopped !== null && !view.running && lastQuestion !== undefined ? (
+            {stopped !== null &&
+            asksAgain(view) &&
+            lastQuestion !== undefined ? (
               <div>
                 <Button
                   // It goes as the question runs again: the box takes the focus.
@@ -391,6 +464,7 @@ export const ChatFooter = ({
     pendingCard(view.messages, view.running) === undefined
       ? words.placeholder
       : t`Change something about the plan`;
+  const answer = answerUnderWay(view);
   // When the running turn began: its question's time.
   const turnSince = view.running
     ? view.messages.findLast(({ role }) => role === "user")?.at
@@ -424,7 +498,7 @@ export const ChatFooter = ({
         // chat a question made from this draft keeps it, and its cursor.
         key={`${box} ${placeholder}`}
         placeholder={placeholder}
-        running={view.running}
+        {...(answer === undefined ? {} : { answer })}
       />
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>

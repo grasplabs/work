@@ -99,6 +99,7 @@ const areaCodes: [string, string][] = [
     "connection.brain_erasing": true,
     "connection.provider_unavailable": true,
     "connection.flow_invalid": true,
+    "connection.host_invalid": true,
     "connection.provider_refused": true,
     "connection.provider_forbidden": true,
     "connection.provider_pending": true,

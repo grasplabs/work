@@ -1,6 +1,7 @@
 import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
+import { calendarItems } from "./calendar-items.ts";
 import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
@@ -48,7 +49,9 @@ const SendAsList = v.object({
  * Asked by class (connect's provider-rights.ts):
  * - Always: the sign-in, and the groups the account is in, which core
  *   counts the person in a copied reader list's group by.
- * - Read own: reading their mailbox.
+ * - Read own: reading their mailbox, and their own primary calendar
+ *   (`calendar.events.readonly`, and the calendar list that says whose it
+ *   is), which the Brain's calendar sync reads.
  * - Change own: labelling and drafting mail (`gmail.modify`), putting an
  *   event in their own calendar (`calendar.events`, and the calendar list
  *   that says which is theirs) and drafts in their own Drive (`drive.file`:
@@ -140,15 +143,27 @@ const googleAuth = auth.oauth2({
       googleScope("cloud-identity.groups.readonly"),
     ],
     classes: {
-      "read-own": [googleScope("gmail.readonly")],
+      // The Brain's calendar sync reads the person's own primary calendar
+      // and their entry for it (calendarList.get), as its read action
+      // (`calendar.calendars.primary.events.list`) is read own.
+      "read-own": [
+        googleScope("gmail.readonly"),
+        googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
+      ],
       "change-own": [
         googleScope("gmail.modify"),
         googleScope("calendar.events"),
         googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.file"),
       ],
+      // `calendar.calendarlist.readonly` came here while the calendar
+      // sync ran under read company; no read company tool reads the
+      // calendar list now, and whether the scope leaves the class is a
+      // decision of its own.
       "read-company": [
         googleScope("calendar.events.readonly"),
+        googleScope("calendar.calendarlist.readonly"),
         googleScope("drive.readonly"),
       ],
       "change-company": [],
@@ -252,9 +267,14 @@ export default withNativeSyncs(
       ...sheetsTools,
       ...draftTools,
     },
-    // The picked shared drives on the declared sync, beside their native
-    // sync until GRA-2311's cutover (drive-items.ts).
-    events: { "shared-drives-declared": sharedDriveItems },
+    events: {
+      // The person's own calendar on the declared sync, beside its native
+      // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+      calendar: calendarItems,
+      // The picked shared drives on the declared sync, beside their native
+      // sync until GRA-2311's cutover (drive-items.ts).
+      "shared-drives-declared": sharedDriveItems,
+    },
   }),
   [driveSync, gmailSync, calendarSync, sharedDriveSync]
 );

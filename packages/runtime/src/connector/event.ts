@@ -1,4 +1,5 @@
 import { isRecord } from "@grasp-os/shared/json";
+import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 
 import { builtOnce } from "#connector-manifest";
 
@@ -392,9 +393,9 @@ interface CheckedRecord {
 /**
  * A record as `events/poll` answers it for a sync, from what its read
  * answered, checked as if it came from anyone: a value its `record`
- * takes, with an `id` of at most `maxEventIdLength` characters, at most
- * `maxEventDataBytes` of it as the JSON it is answered as. Undefined for
- * anything else.
+ * takes, with an `id` of at most `syncItemLimits.idLength` characters,
+ * at most `maxEventDataBytes` of it as the JSON it is answered as.
+ * Undefined for anything else.
  */
 const recordOf = (
   record: AnySchema,
@@ -411,7 +412,7 @@ const recordOf = (
   }
   const { id } = checked.value;
   return isNonEmptyString(id) &&
-    id.length <= maxEventIdLength &&
+    id.length <= syncItemLimits.idLength &&
     utf8Bytes(JSON.stringify(checked.value)) <= maxEventDataBytes
     ? { id, value: checked.value }
     : undefined;
@@ -419,7 +420,7 @@ const recordOf = (
 
 /** Whether `value` is a record's ID, as a page names one. */
 const isRecordId = (value: unknown): value is string =>
-  isNonEmptyString(value) && value.length <= maxEventIdLength;
+  isNonEmptyString(value) && value.length <= syncItemLimits.idLength;
 
 /**
  * `value` as a record's ID, read with the record's own `id` schema

@@ -14,6 +14,7 @@ import type {
   AgentWake,
   OwnAgentsUsage,
 } from "@grasp-os/shared/agents";
+import { isUnderAppsDomain } from "@grasp-os/shared/app-addresses";
 import { actorOf } from "@grasp-os/shared/audit";
 import { deploymentConfig } from "@grasp-os/shared/config";
 import {
@@ -266,19 +267,45 @@ type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 
 /**
  * What the frontend sends to connect with what the person typed, one of
- * them: a connector's key, or a login app's fields by name. The key's own
- * form, and which fields a login takes, are connect's to check.
+ * them: a key, for a connector or a native app, or a login app's fields
+ * by name; and a native app's host for each of its host templates. The
+ * key's own form, which fields a login takes and whether each host fits
+ * its template are connect's to check.
  */
 const connectWithKeyRequestSchema = z
   .strictObject({
+    source: z.enum(["native", "connector"]),
     provider: connectorIdSchema,
     scope: connectionScopeSchema,
     key: z.string().optional(),
     fields: z.record(z.string(), z.string()).optional(),
+    hosts: z.record(z.string(), z.string()).optional(),
     returnTo: z.string().default("/"),
   })
   .refine(({ key, fields }) => (key === undefined) !== (fields === undefined));
 type ConnectWithKeyRequest = Parameters<ConnectionsApi["connectWithKey"]>[0];
+
+/**
+ * Whether `host`, as typed for an app's own server, is this deployment's:
+ * its own address or a name under it, or under the domain its Apps are
+ * served from. Only core knows them; connect refuses the platform's own
+ * zones, and everything else a vendor's server can't be, for every
+ * deployment alike (runtime's connector/hosts.ts). A typed host is ASCII
+ * as connect takes it, so compared in lower case.
+ */
+const isOwnHost = (
+  env: Pick<Env, "APPS_ORIGIN">,
+  origin: string,
+  host: string
+): boolean => {
+  const name = host.toLowerCase();
+  const own = new URL(origin).hostname;
+  return (
+    name === own ||
+    name.endsWith(`.${own}`) ||
+    (env.APPS_ORIGIN !== undefined && isUnderAppsDomain(env.APPS_ORIGIN, name))
+  );
+};
 
 /**
  * The person as connect needs them: who, their role, and the accounts they
@@ -492,6 +519,28 @@ export const hiddenEntries = async (env: Env): Promise<Set<string>> => {
     })
     .from(hiddenConnectors);
   return new Set(rows.map(({ source, id }) => entryKey(source, id)));
+};
+
+/**
+ * Which catalog entries `role`'s catalog lists (`listedTo`): every one to
+ * an admin, who chooses what is offered; to anyone else, those an admin
+ * hasn't hidden. With the keys of those hidden (`hidden`), for an admin's
+ * view of what is offered. The one rule for whatever names an entry to a
+ * person: the catalog, an entry's tools, a workflow step's app.
+ */
+export const catalogListing = async (
+  env: Env,
+  role: string
+): Promise<{
+  hidden: ReadonlySet<string>;
+  listedTo: (source: CatalogSource, id: string) => boolean;
+}> => {
+  const hidden = await hiddenEntries(env);
+  return {
+    hidden,
+    listedTo: (source, id) =>
+      isAdmin(role) || !hidden.has(entryKey(source, id)),
+  };
 };
 
 /**
@@ -941,22 +990,49 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success || back === undefined) {
       throw connectionErrors.create("connection.invalid");
     }
-    const { provider, scope, key, fields } = parsed.data;
-    const source = fields === undefined ? "connector" : "native";
-    // Fields go only to a native app the catalog lists that is no suite:
-    // one that signs in with a login, whose fields connect checks against
-    // it (an app that signs in with a key takes none). A suite signs in at
-    // its provider.
-    if (fields !== undefined && isSuiteProvider(provider)) {
+    const { source, provider, scope, key, fields, hosts } = parsed.data;
+    // What is typed goes only to an app the catalog lists that is no
+    // suite, which signs in at its provider: a connector takes a key; a
+    // native app a key or a login's fields, and its hosts, which connect
+    // checks against it.
+    if (
+      (source === "connector" &&
+        (fields !== undefined || hosts !== undefined)) ||
+      (source === "native" && isSuiteProvider(provider))
+    ) {
       throw connectionErrors.create("connection.invalid");
     }
     await requireListed(this.#env, source, provider);
     await requireOffered(this.#env, person, { source, id: provider, scope });
+    // Only for a connection this person may make (their own, or an
+    // admin's for the company): connect refuses and records the others
+    // by role, as it does wherever they point.
+    if (
+      hosts !== undefined &&
+      (scope === "personal" || isAdmin(person.role)) &&
+      Object.values(hosts).some((host) =>
+        isOwnHost(this.#env, config.origin, host)
+      )
+    ) {
+      await keepAuditEvent(this.#env, drizzle(this.#env.DB), {
+        actor: actorOf(person),
+        action: "connection.connect",
+        detail: {
+          source,
+          provider,
+          scope,
+          outcome: "refused",
+          reason: "connection.host_invalid",
+        },
+      });
+      throw connectionErrors.create("connection.host_invalid");
+    }
     const { connectionId } = await this.#env.CONNECT.connectWithKey({
       person,
       provider,
       scope,
       ...(fields === undefined ? { key } : { fields }),
+      ...(hosts === undefined ? {} : { hosts }),
     });
     back.searchParams.set("connection", connectionId);
     return { url: back.href };
@@ -1189,20 +1265,19 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
 
   async catalog(): Promise<OfferedCatalog> {
     return await withPerson(this.#check, async ({ role }) => {
-      const [catalog, hidden] = await Promise.all([
+      const [catalog, { hidden, listedTo }] = await Promise.all([
         this.#env.CONNECT.catalog(),
-        hiddenEntries(this.#env),
+        catalogListing(this.#env, role),
       ]);
-      const entries = catalog.entries.map((entry) => ({
-        ...entry,
-        offered: !hidden.has(entryKey(entry.source, entry.id)),
-      }));
       return {
         ...catalog,
         // Admins choose what is offered, so they see what isn't.
-        entries: isAdmin(role)
-          ? entries
-          : entries.filter(({ offered }) => offered),
+        entries: catalog.entries
+          .filter(({ source, id }) => listedTo(source, id))
+          .map((entry) => ({
+            ...entry,
+            offered: !hidden.has(entryKey(entry.source, entry.id)),
+          })),
       };
     });
   }
@@ -1594,12 +1669,8 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     // A hidden entry isn't in anyone's catalog but an admin's, so to
     // everyone else it has no tools either: as for an entry there isn't.
     const entry = catalogSourceSchema.safeParse(source);
-    if (
-      !isAdmin(role) &&
-      entry.success &&
-      typeof id === "string" &&
-      (await isHidden(this.#env, entry.data, id))
-    ) {
+    const { listedTo } = await catalogListing(this.#env, role);
+    if (entry.success && typeof id === "string" && !listedTo(entry.data, id)) {
       throw connectErrors.create("connect.catalog_entry_not_found");
     }
     return await this.#env.CONNECT.catalogTools({

@@ -326,6 +326,50 @@ export const callAs = async (
 export const connectWith = (vars: Partial<Env>): Connect =>
   new Connect(createExecutionContext(), { ...env, ...vars });
 
+/** A method of an index, as a steered one calls on to it. */
+export type IndexMethod = (...args: unknown[]) => Promise<unknown>;
+
+/**
+ * Connect, each sync index it reaches steered: a method `steer` names
+ * runs as it says, given the index's own.
+ */
+export const steeredIndexes = (
+  steer: Partial<
+    Record<string, (own: IndexMethod, args: unknown[]) => Promise<unknown>>
+  >,
+  vars: Partial<Env> = {}
+) =>
+  connectWith({
+    ...vars,
+    SYNC_INDEX: new Proxy(env.SYNC_INDEX, {
+      get: (namespace, property): unknown =>
+        property === "getByName"
+          ? (name: string) =>
+              new Proxy(namespace.getByName(name), {
+                get: (stub, method): unknown => {
+                  const own: unknown = Reflect.get(stub, method, stub);
+                  if (typeof own !== "function") {
+                    return own;
+                  }
+                  const call: IndexMethod = async (...args) => {
+                    const answer: unknown = await Reflect.apply(
+                      own,
+                      stub,
+                      args
+                    );
+                    return answer;
+                  };
+                  const steered =
+                    typeof method === "string" ? steer[method] : undefined;
+                  return steered === undefined
+                    ? call
+                    : async (...args: unknown[]) => await steered(call, args);
+                },
+              })
+          : Reflect.get(namespace, property, namespace),
+    }),
+  });
+
 /**
  * Runs connect's clock tasks once, as its alarm does every minute, on an
  * env with `vars`, for now.
@@ -481,16 +525,16 @@ export const stateOf = (url: URL): string =>
   url.searchParams.get("state") ?? "";
 
 /**
- * Connects an account end to end, as `person`'s browser and core would:
- * start, consent at the provider as `account`, come back with the code.
+ * Finishes the flow `person` started at `url`, as their browser and core
+ * would once `account` consented at the provider.
  */
-export const connectAccount = async (
+export const finishFlow = async (
   providers: ReturnType<typeof fakeProviders>,
   person: ConnectionPerson,
+  url: URL,
   account: Account,
-  options: StartOptions = {}
+  options: Pick<StartOptions, "classes" | "sharedMailbox"> = {}
 ): Promise<string> => {
-  const url = await startAs(person, { provider: account.provider, ...options });
   // As core sends them back: what the consent started with.
   const { connectionId } = await exports.default.finishConnection({
     person,
@@ -501,6 +545,24 @@ export const connectAccount = async (
   });
   return connectionId;
 };
+
+/**
+ * Connects an account end to end, as `person`'s browser and core would:
+ * start, consent at the provider as `account`, come back with the code.
+ */
+export const connectAccount = async (
+  providers: ReturnType<typeof fakeProviders>,
+  person: ConnectionPerson,
+  account: Account,
+  options: StartOptions = {}
+): Promise<string> =>
+  await finishFlow(
+    providers,
+    person,
+    await startAs(person, { provider: account.provider, ...options }),
+    account,
+    options
+  );
 
 /**
  * Connect's audit outbox, emptied before each test of the file: `events()`

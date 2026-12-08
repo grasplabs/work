@@ -228,9 +228,10 @@ export {
 export {
   filledHost,
   fitsTemplate,
-  hostOf,
   hostTemplateOf,
+  originHostOf,
   requestHost,
+  typedHostOf,
 } from "./hosts.ts";
 export type {
   AccountLookup,

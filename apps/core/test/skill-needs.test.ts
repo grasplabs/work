@@ -42,7 +42,7 @@ const agentOf = (userId: string) =>
 
 /** What the chat's code returned of a skill: whether it was selected, and read. */
 const said = (selected: boolean, read: string): string =>
-  returnedText(JSON.stringify({ selected, read }));
+  returnedText({ selected, read });
 
 /** Every string in `value`, however deep: what a request to the model carried. */
 const stringsIn = (value: unknown): string[] => {
@@ -108,13 +108,11 @@ describe("what a skill needs", setUpTime, () => {
     // The chat's code: which of these skills are selected, and whether the
     // one that needs mail is read.
     const step = codeStep(
-      `export default async (self, env) => {
-        const { skills } = await env.skillsSelect({ task: "the tender" });
+      `const { skills } = await tools.skillsSelect({ task: "the tender" });
         const selected = skills.map(({ name }) => name).filter((name) => name.endsWith(${JSON.stringify(suffix)})).sort();
         let read = "read";
-        try { await env.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(needing)}, version: 1 } }); } catch { read = "refused"; }
-        return JSON.stringify({ selected, read });
-      };`
+        try { await tools.skillsRead({ skill: { scope: "person", name: ${JSON.stringify(needing)}, version: 1 } }); } catch { read = "refused"; }
+        return JSON.stringify({ selected, read });`
     );
     const chat = await chatOf(
       author.userId,
@@ -125,7 +123,7 @@ describe("what a skill needs", setUpTime, () => {
     );
     await chat.ask("Send the tender.");
     // A shared mailbox everyone may use: the agent holds it with no grant
-    // (GRA-2322), as `env.connectionsList()` lists it.
+    // (GRA-2322), as `tools.connectionsList()` lists it.
     await mailConnection([], mailWithSearch, { audience: "everyone" });
     await chat.ask("Send the tender.");
     const results = await codeResults(chat.stub, chat.chat.id);
@@ -143,13 +141,11 @@ describe("what a skill needs", setUpTime, () => {
       },
     }).toStrictEqual({
       results: [
-        returnedText(JSON.stringify({ selected: [plain], read: "refused" })),
-        returnedText(
-          JSON.stringify({
-            selected: [plain, needing].toSorted(),
-            read: "read",
-          })
-        ),
+        returnedText({ selected: [plain], read: "refused" }),
+        returnedText({
+          selected: [plain, needing].toSorted(),
+          read: "read",
+        }),
       ],
       listed: {
         needing: [false, false, true, true],
@@ -231,13 +227,11 @@ describe("what a skill needs", setUpTime, () => {
     await admin.api.skills.approve(share.id);
     // The chat's code: whether the skill is selected, and read.
     const step = codeStep(
-      `export default async (self, env) => {
-        const { skills } = await env.skillsSelect({ task: "mail the board" });
+      `const { skills } = await tools.skillsSelect({ task: "mail the board" });
         const selected = skills.some(({ name }) => name === ${JSON.stringify(name)});
         let read = "read";
-        try { await env.skillsRead({ skill: { scope: "company", name: ${JSON.stringify(name)}, version: 1 } }); } catch { read = "refused"; }
-        return JSON.stringify({ selected, read });
-      };`
+        try { await tools.skillsRead({ skill: { scope: "company", name: ${JSON.stringify(name)}, version: 1 } }); } catch { read = "refused"; }
+        return JSON.stringify({ selected, read });`
     );
     // One agent of the person's own workspace, granted mail everywhere,
     // in their own web chat, a thread others share, then their own chat

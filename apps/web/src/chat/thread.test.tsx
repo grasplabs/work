@@ -21,6 +21,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { HeldStatus } from "./chat-states.ts";
 import type { PendingQuestion } from "./pending-question.ts";
 import { ChatThread } from "./thread.tsx";
 import { newLineRow } from "./unread.ts";
@@ -83,7 +84,7 @@ const thread = async (
   /** Whether the box under it shows how hard the model thinks. */
   thinkingControl?: boolean,
   /** The steps waiting for the person's OK, as the page passes them. */
-  held?: ReadonlySet<string>,
+  held?: ReadonlyMap<string, HeldStatus>,
   /** What waits for the person, as the page passes it. */
   forYou?: ReactNode
 ): Promise<void> => {
@@ -139,7 +140,7 @@ const thread = async (
         sources={sources}
         pending={pending}
         sourceNames={sourceNames ?? new Map()}
-        held={held ?? new Set()}
+        held={held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
       />
@@ -302,6 +303,34 @@ const stoppedShown = () => ({
     ...(answer()?.querySelectorAll('[data-slot="message-response"]') ?? []),
   ].map((response) => response.textContent),
 });
+
+/** The first step line a thread of `messages` shows, with `decided` as connect decided its calls. */
+const shownWith = async (
+  messages: readonly ChatMessage[],
+  partial: ChatPartial | null,
+  decided: ReadonlyMap<string, HeldStatus>
+): Promise<string | undefined> => {
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  await thread(
+    messages,
+    partial,
+    [],
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    decided
+  );
+  return firstStep().line;
+};
 
 describe(ChatThread, () => {
   afterEach(() => {
@@ -753,7 +782,7 @@ describe(ChatThread, () => {
     ]);
   });
 
-  it("says Thought while its words arrive, then how long it worked once they are kept", async () => {
+  it("says how long it worked up to its last kept reply while its words arrive, then all of it once they are kept", async () => {
     const first: ChatMessage = {
       id: 2,
       role: "assistant",
@@ -792,8 +821,73 @@ describe(ChatThread, () => {
     ]);
 
     expect({ writing, saved: firstStep().line }).toStrictEqual({
-      writing: "Thought",
+      writing: "Thought for 5s",
       saved: "Thought for 9s",
+    });
+  });
+
+  it("never says it worked less as the same run answers after its person decided a change it held: what it worked before the wait, then with the answer, never the wait", async () => {
+    const held: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [
+        {
+          callId: "call-1",
+          code: "return 1;",
+          description: "Putting the call-back in your calendar",
+        },
+      ],
+      tools: [],
+      reasoning: { text: "Put it in.", ms: 2000 },
+      end: "done",
+      at: "2026-10-27T09:00:09.000Z",
+    };
+    // Core keeps the step's result as it holds the change.
+    const result: ChatMessage = {
+      id: 3,
+      role: "result",
+      callId: "call-1",
+      text: '{"pending":{"id":"held"}}',
+      failed: false,
+      at: "2026-10-27T09:00:09.000Z",
+    };
+    // Decided, its run still parked; then the same run answers the next
+    // morning, its words arriving; then they are kept.
+    const parked = await shownWith(
+      [asked, held, result],
+      null,
+      new Map([["call-1", "done"]])
+    );
+    const answering = await shownWith(
+      [asked, held, result],
+      { text: "Done: it's in", code: [], tools: [], reasoning: "" },
+      new Map()
+    );
+    const answered = await shownWith(
+      [
+        asked,
+        held,
+        result,
+        {
+          id: 4,
+          role: "assistant",
+          text: "Done: it's in your calendar.",
+          code: [],
+          tools: [],
+          end: "done",
+          durationMs: 3800,
+          at: "2026-10-28T08:14:04.000Z",
+        },
+      ],
+      null,
+      new Map()
+    );
+
+    expect({ parked, answering, answered }).toStrictEqual({
+      parked: "Thought for 9s",
+      answering: "Thought for 9s",
+      answered: "Thought for 13s",
     });
   });
 
@@ -1068,8 +1162,12 @@ describe(ChatThread, () => {
             ms: 2000,
           },
           code: [
-            { callId: "count", code: "return 12;" },
-            { callId: "send", code: "await env.mail.send();" },
+            { callId: "count", code: "return 12;", description: "" },
+            {
+              callId: "send",
+              code: "await tools.mailSend();",
+              description: "",
+            },
           ],
           tools: [
             {
@@ -1125,7 +1223,7 @@ describe(ChatThread, () => {
       undefined,
       undefined,
       // The last code step's call waits for the person's OK.
-      new Set(["send"])
+      new Map([["send", "waiting"]])
     );
     const closed = {
       line: firstStep().line,
@@ -1254,7 +1352,13 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "await env.brainRecall();" }],
+          code: [
+            {
+              callId: "run",
+              code: "await tools.brainRecall();",
+              description: "",
+            },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1357,7 +1461,13 @@ describe(ChatThread, () => {
           id: 2,
           role: "assistant",
           text: "",
-          code: [{ callId: "run", code: "return await env.gmail.list();" }],
+          code: [
+            {
+              callId: "run",
+              code: "return await tools.gmailList();",
+              description: "",
+            },
+          ],
           tools: [],
           end: "done",
           at,
@@ -1442,7 +1552,8 @@ describe(ChatThread, () => {
         code: [
           {
             callId: "call",
-            code: "await env.buildCall({ app: 'app_1', method: 'notes.list' })",
+            code: "await tools.buildCall({ app: 'app_1', method: 'notes.list' })",
+            description: "",
           },
         ],
         tools: [

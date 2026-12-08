@@ -500,6 +500,7 @@ describe("a connector made from a URL", slow, () => {
     await expect(
       outcome(
         person.api.connections.connectWithKey({
+          source: "connector",
           provider: id,
           scope: "personal",
           key: "lin-key-0001",
@@ -519,11 +520,11 @@ describe("a connector made from a URL", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const offered = (await env.connectionsAvailable()).find((each) => each.connectionId === ${JSON.stringify(connectionId)}); return await env.requestConnection({ connectionId: offered.connectionId, actions: offered.actions.filter((action) => action === "list_issues"), binding: "LINEAR", reason: "To find your open issues." }); };`
+        `const offered = (await tools.connectionsAvailable()).find((each) => each.connectionId === ${JSON.stringify(connectionId)}); return await tools.requestConnection({ connectionId: offered.connectionId, actions: offered.actions.filter((action) => action === "list_issues"), binding: "LINEAR", reason: "To find your open issues." });`
       ),
       says("It waits for you."),
       codeStep(
-        'export default async (self, env) => { const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output; };'
+        'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
       says("Found them.")
     );
@@ -557,7 +558,7 @@ describe("a connector made from a URL", slow, () => {
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(admin, id, "shared");
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
-    const listing = `export default async (self, env) => { try { const { output } = await env.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action: "list_issues", input: { limit: 1 } }); return output; } catch (error) { return error.message; } };`;
+    const listing = `try { const { output } = await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action: "list_issues", input: { limit: 1 } }); return output; } catch (error) { return error.message; }`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(listing),
@@ -604,12 +605,10 @@ describe("a connector made from a URL", slow, () => {
       connectionId,
       choices: [{ tool: "list_issues", choice: "read" }],
     });
-    const reading = `export default async (self, env) => {
-      const listed = (await env.connectionsList()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
-      const [found] = await env.connectionsSearch({ queries: ["linear issues"] });
-      const offered = (await env.connectionsAvailable()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
-      return JSON.stringify({ listed, closed: found.closed ?? [], offered });
-    };`;
+    const reading = `const listed = (await tools.connectionsList()).filter((each) => each.name === "Linear" || each.name === ${JSON.stringify(connectionId)});
+      const [found] = await tools.connectionsSearch({ queries: ["linear issues"] });
+      const offered = (await tools.connectionsAvailable()).filter((each) => each.connectionId === ${JSON.stringify(connectionId)}).map(({ account, closed }) => ({ account, closed }));
+      return { listed, closed: found.closed ?? [], offered };`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(reading),
@@ -624,8 +623,8 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("And now?");
 
     const results = await codeResults(chats.stub, chat.chat.id);
-    const [before, after] = results.map(({ text }): unknown =>
-      JSON.parse(String(readResult(text).returned))
+    const [before, after] = results.map(
+      ({ text }): unknown => readResult(text).returned
     );
     // A connection to a connector names no account (connect's
     // connector-providers.ts `ownAccount`): none, open to them or not.
@@ -685,10 +684,10 @@ describe("a connector made from a URL", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const all = await env.connectionsAvailable(); return JSON.stringify(all.filter((each) => [${JSON.stringify(connectionId)}, ${JSON.stringify(mail.id)}].includes(each.connectionId)).map(({ connectionId, actions }) => ({ connectionId, actions })).toSorted((a, b) => a.actions.length - b.actions.length)); };`
+        `const all = await tools.connectionsAvailable(); return all.filter((each) => [${JSON.stringify(connectionId)}, ${JSON.stringify(mail.id)}].includes(each.connectionId)).map(({ connectionId, actions }) => ({ connectionId, actions })).toSorted((a, b) => a.actions.length - b.actions.length);`
       ),
       codeStep(
-        `export default async (self, env) => await env.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
+        `return await tools.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
       ),
       says("One of them is down.")
     );
@@ -697,12 +696,10 @@ describe("a connector made from a URL", slow, () => {
 
     const steps = await codeResults(chats.stub, chat.chat.id);
     const [offered, asked] = steps.map(({ text }) => text);
-    expect(returnedOf(offered)).toBe(
-      JSON.stringify([
-        { connectionId, actions: [] },
-        { connectionId: mail.id, actions: ["mail.send", "mail.search"] },
-      ])
-    );
+    expect(returnedOf(offered)).toStrictEqual([
+      { connectionId, actions: [] },
+      { connectionId: mail.id, actions: ["mail.send", "mail.search"] },
+    ]);
     expect(asked).toBe(
       returnedText(
         "This connection stopped working and needs to be connected again."
@@ -728,10 +725,10 @@ describe("a connector made from a URL", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const all = await env.connectionsAvailable(); return String(all.find((each) => each.connectionId === ${JSON.stringify(connectionId)})?.actions.includes("list_issues")); };`
+        `const all = await tools.connectionsAvailable(); return all.find((each) => each.connectionId === ${JSON.stringify(connectionId)})?.actions.includes("list_issues") ?? null;`
       ),
       codeStep(
-        `export default async (self, env) => await env.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
+        `return await tools.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." }).then(() => "asked", (error) => error.message);`
       ),
       says("It is down.")
     );
@@ -749,7 +746,7 @@ describe("a connector made from a URL", slow, () => {
       ),
       asked,
     }).toStrictEqual({
-      offered: "true",
+      offered: true,
       markedAsItsTools: true,
       asked: returnedText(
         "This connection stopped working and needs to be connected again."
@@ -819,11 +816,11 @@ describe("the built-in Linear", slow, () => {
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { const offered = (await env.connectionsAvailable()).find((each) => each.connectionId === ${JSON.stringify(connectionId)}); return await env.requestConnection({ connectionId: offered.connectionId, actions: offered.actions.filter((action) => action === "list_issues"), binding: "LINEAR", reason: "To find your open issues." }); };`
+        `const offered = (await tools.connectionsAvailable()).find((each) => each.connectionId === ${JSON.stringify(connectionId)}); return await tools.requestConnection({ connectionId: offered.connectionId, actions: offered.actions.filter((action) => action === "list_issues"), binding: "LINEAR", reason: "To find your open issues." });`
       ),
       says("It waits for you."),
       codeStep(
-        'export default async (self, env) => { const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output; };'
+        'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
       says("Found them.")
     );
@@ -864,13 +861,13 @@ const failedListing = async (
   const chats = await personalChatsOf(
     person.userId,
     codeStep(
-      `export default async (self, env) => await env.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });`
+      `return await tools.requestConnection({ connectionId: ${JSON.stringify(connectionId)}, actions: ["list_issues"], binding: "LINEAR", reason: "To find your open issues." });`
     ),
     says("It waits for you."),
     codeStep(
       caught
-        ? `export default async (self, env) => { try { await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return "answered"; } catch (error) { return \`output=\${error.details?.output?.length}\`; } };`
-        : `export default async (self, env) => { const { output } = await env.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return output; };`
+        ? `try { await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return "answered"; } catch (error) { return error.message; }`
+        : `const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: ${JSON.stringify(input)} }); return output;`
     ),
     says("Linear couldn't do that.")
   );
@@ -965,9 +962,10 @@ describe("a vendor's own error", slow, () => {
     const listing = await failedListing({ team: "x".repeat(5000) }, true);
     const { modelRead } = await listing.look();
     const said = `Team not found: ${"x".repeat(5000)}`;
-    expect(/output=(?<length>\d+)/u.exec(modelRead)?.groups?.length).toBe(
-      String(JSON.stringify(`${said.slice(0, 800)}…`).length)
-    );
+    expect(serverSaid(modelRead)).toStrictEqual({
+      marked: true,
+      quoted: `${said.slice(0, 800)}…`,
+    });
   });
 
   it("hands code that catches it nothing of words that are only blanks", async () => {
@@ -984,7 +982,7 @@ describe("a vendor's own error", slow, () => {
       }),
     });
     const { modelRead } = await listing.look();
-    expect(modelRead).toContain("output=undefined");
+    expect(serverSaid(modelRead).quoted).toBeUndefined();
   });
 
   it("reaches them cut short before a character that would run on past the limit", async () => {
@@ -1033,7 +1031,7 @@ describe("a vendor's own error", slow, () => {
 });
 
 describe("an app that isn't a connector", slow, () => {
-  it("can't be started or connected with a key through core, though its key works at the app", async () => {
+  it("can't be started or connected with a key as a connector through core, though its key works at the app", async () => {
     const member = await signedInApi(idp, "user");
     // The key would sign in at the app, were connect asked: its recorded
     // answers take any key.
@@ -1046,6 +1044,7 @@ describe("an app that isn't a connector", slow, () => {
     );
     const keyed = await outcome(
       member.api.connections.connectWithKey({
+        source: "connector",
         provider: "sample-key",
         scope: "personal",
         key: "sample-key-0001",

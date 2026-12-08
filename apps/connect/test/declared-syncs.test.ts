@@ -4,17 +4,27 @@ import {
   syncPageLimits,
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
+import { brainPagePartSchema } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
-import { eraseIndexOf } from "../src/declared-syncs.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
+import type { SourceConsumer } from "../src/db/schema.ts";
+import { declaredSyncOf, declaredSyncTypes } from "../src/declared-events.ts";
+import {
+  commitTakenPage,
+  eraseIndexOf,
+  pageOfEvent,
+  readSyncPage,
+  syncPositionOf,
+} from "../src/declared-syncs.ts";
+import { requestBudget } from "../src/event-kinds.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import { someone } from "./connect.ts";
@@ -161,6 +171,12 @@ const noteAnswer = (pathname: string): Response | undefined => {
   return undefined;
 };
 
+/** A pipeline's notes as the sample CRM lists them now, and those it says were deleted since. */
+let pipelineNotes: {
+  data: { id: string; attachments: string[] }[];
+  deleted: string[];
+} = { data: [], deleted: [] };
+
 /** Where the sample CRM keeps its notes' files, which it redirects to. */
 const notesStorage = "dl.files.sample-deals.test";
 
@@ -170,6 +186,9 @@ const { sent } = fakeInternet((_request, url) => {
   // The sample CRM (fixtures/sample-deals): its account lookup, and
   // whatever its pipeline sync reads.
   if (url.hostname === sampleDealsHost) {
+    if (/^\/api\/v2\/pipelines\/\d+\/notes$/u.test(url.pathname)) {
+      return Response.json(pipelineNotes);
+    }
     // A note's text, its summary or an attachment, and a note's file,
     // which the app redirects to its storage for.
     const noted = noteAnswer(url.pathname);
@@ -637,20 +656,23 @@ describe("a vendor's answer that something is gone", () => {
 // that carries no Brain items, or isn't the release's; more IDs than a
 // page may request.
 
-const notes = "sample-deals/pipeline.notes";
+const notes = "sample-deals/pipeline-notes";
 
 /**
- * Has connection `id`'s notes of pipeline `place` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`
- * for that source, through its own stage and commit, as the listing's one
- * page read there would, once core took it. The source's ID.
+ * Has connection `id`'s notes of pipeline `place` read, as a source of
+ * `consumer`'s (the Brain's, unless said) at a place an admin picked:
+ * the source, made now or before.
  */
-const listed = async (
+const notesSource = async (
   id: string,
   place: string,
-  ids: readonly string[]
-): Promise<string> => {
+  consumer: SourceConsumer = "brain"
+) => {
   const now = new Date();
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId: id, feed: "pipeline-notes", place, pickedAt: now })
+    .onConflictDoNothing();
   await drizzle(env.DB)
     .insert(eventSources)
     .values({
@@ -658,6 +680,7 @@ const listed = async (
       connectionId: id,
       type: notes,
       resource: place,
+      consumer,
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -665,7 +688,7 @@ const listed = async (
     .onConflictDoNothing();
   // The source listened for there, made now or before.
   const source = await drizzle(env.DB)
-    .select({ id: eventSources.id })
+    .select()
     .from(eventSources)
     .where(
       and(
@@ -678,6 +701,22 @@ const listed = async (
   if (source === undefined) {
     throw new Error("No source listened for");
   }
+  return source;
+};
+
+/**
+ * Has connection `id`'s notes of pipeline `place` read, as `notesSource`
+ * has it, and its index hold `ids` for that source, through its own stage
+ * and commit, as the listing's one page read there would, once core took
+ * it. The source's ID.
+ */
+const listed = async (
+  id: string,
+  place: string,
+  ids: readonly string[],
+  consumer: SourceConsumer = "brain"
+): Promise<string> => {
+  const source = await notesSource(id, place, consumer);
   const index = syncIndex(env, { connectionId: id, feed: notes, place });
   const at = await index.checkpoint("listing");
   const staged = await index.stage({
@@ -700,6 +739,54 @@ const listed = async (
   }
   await index.commit(staged.pageId);
   return source.id;
+};
+
+/**
+ * One page of connection `id`'s notes of pipeline `place`, read where its
+ * index stands, staged and committed as once core took its events: what
+ * it told core, the records' IDs and the IDs deleted.
+ */
+const notesRead = async (id: string, place: string) => {
+  const source = await notesSource(id, place);
+  const connection = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, id))
+    .get();
+  const sync = declaredSyncOf(notes);
+  if (connection === undefined || sync === undefined) {
+    throw new Error("No connection or sync to read");
+  }
+  const now = Date.now();
+  const read = await readSyncPage(
+    env,
+    sync,
+    source,
+    connection,
+    requestBudget(50),
+    { readAt: now, leaseEnds: now + 60_000 },
+    await syncPositionOf(env, source, now)
+  );
+  if (!("events" in read)) {
+    throw new Error(`Not read: ${JSON.stringify(read)}`);
+  }
+  const keys = new Set(read.events.map(({ key = "" }) => pageOfEvent(key)));
+  await Promise.all(
+    keys.size === 0
+      ? [read.commit()]
+      : [...keys].map(
+          async (pageId) => await commitTakenPage(env, source, pageId)
+        )
+  );
+  const payloads = read.events.map(({ payload }) =>
+    brainPagePartSchema.parse(payload)
+  );
+  return {
+    records: payloads.flatMap(({ records }) =>
+      records.map(({ id: each }) => each)
+    ),
+    deleted: payloads.flatMap(({ deleted }) => deleted),
+  };
 };
 
 /** What connect answers core's read of `ids` of `type` in `place`, or the code it refused with. */
@@ -729,6 +816,40 @@ const noteRequests = (): string[] =>
     .map(({ host: to, path }) => `${to}${path}`);
 
 describe("a sync of Brain items' content", () => {
+  // The notes the sample CRM lists, as one test left them: none.
+  beforeEach(() => {
+    pipelineNotes = { data: [], deleted: [] };
+  });
+
+  it("tells core again of a note's attachments when the note comes back, which its deletion took with it", async () => {
+    const id = await crmConnected();
+    pipelineNotes = {
+      data: [
+        { id: "n1", attachments: ["a", "b"] },
+        { id: "n2", attachments: [] },
+      ],
+      deleted: [],
+    };
+    const listing = await notesRead(id, "7");
+    // The note deleted: core takes its attachments out with it.
+    pipelineNotes = { data: [{ id: "n2", attachments: [] }], deleted: ["n1"] };
+    const gone = await notesRead(id, "7");
+    // And back, as it was.
+    pipelineNotes = {
+      data: [
+        { id: "n1", attachments: ["a", "b"] },
+        { id: "n2", attachments: [] },
+      ],
+      deleted: [],
+    };
+    const back = await notesRead(id, "7");
+    expect({ listing, gone, back }).toStrictEqual({
+      listing: { records: ["n1", "n1/a", "n1/b", "n2"], deleted: [] },
+      gone: { records: [], deleted: ["n1"] },
+      back: { records: ["n1", "n1/a", "n1/b"], deleted: [] },
+    });
+  });
+
   it("reads nothing for a source whose index was erased as it stopped, and for one picked again at the place only what that one listed", async () => {
     const id = await crmConnected();
     const first = await listed(id, "7", ["a", "b"]);
@@ -800,17 +921,23 @@ describe("a sync of Brain items' content", () => {
     });
   });
 
-  it("refuses another pipeline, none, or one no longer synced, sending nothing", async () => {
+  it("refuses another pipeline, none, one a workflow's source reads, or one no longer synced, sending nothing", async () => {
     const id = await crmConnected();
     await listed(id, "7", ["a"]);
     await listed(id, "8", ["a"]);
+    await listed(id, "6", ["a"], "workflows");
     const before = noteRequests().length;
     const refused = {
       elsewhere: await contentOf(id, ["a"], { place: "9" }),
       noPlace: await contentOf(id, ["a"], { place: "" }),
+      readForWorkflows: await contentOf(id, ["a"], { place: "6" }),
     };
-    // No trigger listens for the notes any more: core drops their sources.
-    await exports.default.syncEventSources([]);
+    // The Brain no longer reads the connection: connect stops its sources.
+    await exports.default.syncBrainSources({
+      connections: [],
+      syncs: declaredSyncTypes(),
+      dropped: [],
+    });
     expect({
       ...refused,
       dropped: await contentOf(id, ["a"], { place: "8" }),
@@ -818,6 +945,7 @@ describe("a sync of Brain items' content", () => {
     }).toStrictEqual({
       elsewhere: "sync.not_found",
       noPlace: "sync.invalid",
+      readForWorkflows: "sync.not_found",
       dropped: "sync.not_found",
       sent: [],
     });
@@ -940,7 +1068,7 @@ describe("a sync of Brain items' content", () => {
         type: "sample-deals/pipeline.deals",
       }),
       fromUrl: await contentOf(id, ["a"], {
-        type: `mcp_${"0".repeat(32)}/pipeline.notes`,
+        type: `mcp_${"0".repeat(32)}/pipeline-notes`,
       }),
       other: await contentOf(id, ["a"], { type: "pipedrive/deals", place: "" }),
       tooMany: await contentOf(id, many),

@@ -41,7 +41,7 @@ export const useWhyNoConnect = () => {
     // One that waits for the client the company registers at its vendor
     // stays so however many it had before a release moved it.
     return integration.companyClient === "needed" ||
-      ((integration.source === "composio" || integration.login !== undefined) &&
+      ((integration.source === "composio" || integration.sharedOnly === true) &&
         integration.connections.length === 0)
       ? t`An admin connects this for everyone.`
       : undefined;

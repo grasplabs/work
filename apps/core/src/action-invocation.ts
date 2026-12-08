@@ -105,8 +105,8 @@ export interface InvocationOpen {
   readonly app: AppId;
   /**
    * Whether it runs on the App's draft (draft-runs.ts), as it is when its
-   * run starts, rather than the App's current release: from core's lease,
-   * never the request.
+   * run starts, rather than the App's current release: from the address
+   * and core's mark, never the request.
    */
   readonly draft?: true;
   /** The object's own name (`invocationName`), which the App's object holds. */

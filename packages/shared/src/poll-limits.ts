@@ -29,7 +29,8 @@ export const maxEventDataBytes = 16 * 1024;
 export const maxPollEvents = 100;
 
 /**
- * Longest event ID a poll answers, its record's version included; and
- * longest ID of a record a sync reads.
+ * Longest event ID a poll answers, its record's version included. A
+ * record a sync reads is named by an ID as long as a native sync's item
+ * (`syncItemLimits.idLength`).
  */
 export const maxEventIdLength = 512;

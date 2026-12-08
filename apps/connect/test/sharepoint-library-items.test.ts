@@ -7,7 +7,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -16,7 +15,7 @@ import { z } from "zod";
 
 import { nativeConnector } from "../src/bundled-connectors.ts";
 import { eventServer } from "../src/connectors.ts";
-import { connections, eventSources } from "../src/db/schema.ts";
+import { connections, eventSources, syncPicks } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
 import {
@@ -43,12 +42,11 @@ import type { Entry } from "./sharepoint-graph.ts";
 
 // The Microsoft 365 connector's picked SharePoint libraries as the Brain's
 // items (library-items.ts), declared with `sync`, through connect's real
-// isolate and egress, against the Graph fake the native sync it replaces
-// (library-sync.ts) is tested on. What it must never do comes first: say
-// of an item anything the native sync doesn't (an ID, a version, a title,
-// a time, who changed it, its readers), so the cutover adds the Brain's
-// items again or leaves old ones behind; read a OneDrive; offer another
-// library than the native sync does; keep reading from a delta token
+// isolate and egress, against a Graph fake that follows the reference
+// pages. What it must never do comes first: say of an item anything but
+// its ID, its version, its title, when and by whom it changed and no
+// readers, which the Brain keeps its items by; read a OneDrive; offer a
+// library of a personal site; keep reading from a delta token
 // Graph no longer knows; answer no content for a file whose read was
 // refused as a whole; read past a content read's bounds or its request
 // budget; send the token to SharePoint's storage.
@@ -56,12 +54,11 @@ import type { Entry } from "./sharepoint-graph.ts";
 const providers = fakeProviders();
 const { internet, sentToGraph } = sharePointGraph();
 
-/** The native sync, and the declared one until the cutover renames it. */
-const nativeFeed = "libraries";
-const declared = "libraries-declared";
+/** The sync, by the name the admins' picks are kept by. */
+const declared = "libraries";
 const declaredType = `microsoft-365/${declared}`;
 
-/** A Microsoft account an admin connected for the company, both syncs' libraries picked. */
+/** A Microsoft account an admin connected for the company, `picked` picked. */
 const sharedConnection = async (picked: readonly string[] = []) => {
   reset();
   const admin = someone("admin");
@@ -75,8 +72,8 @@ const sharedConnection = async (picked: readonly string[] = []) => {
     await exports.default.pickSyncPlaces({
       person: admin,
       connectionId,
-      feed: nativeFeed,
-      from: await heldPicks(connectionId, nativeFeed),
+      feed: declared,
+      from: await heldPicks(connectionId, declared),
       places: [...picked],
       audience: { kind: "everyone" },
     });
@@ -230,47 +227,9 @@ const readOn = async (connectionId: string, place: string, kept: Kept) => {
   }
 };
 
-/** What the native sync on `connectionId` says of `place` from `cursor` until nothing more is due. */
-const nativeRead = async (
-  connectionId: string,
-  place: string,
-  cursor: string | null
-) => {
-  const items: SyncItem[] = [];
-  let at = cursor;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const read = await exports.default.readSyncPage({
-      connectionId,
-      feed: nativeFeed,
-      place,
-      cursor: at,
-    });
-    items.push(...read.items);
-    at = read.cursor;
-    if (!read.more) {
-      return { items, cursor: at };
-    }
-  }
-};
-
-/** A library's items as the native sync's reader keeps them: by ID, the last word on each. */
-const keptNatively = (
-  kept: Map<string, SyncItem>,
-  items: readonly SyncItem[]
-): void => {
-  for (const item of items) {
-    if (item.gone) {
-      kept.delete(item.id);
-    } else {
-      kept.set(item.id, item);
-    }
-  }
-};
-
 /**
- * Has the declared sync's `place` on `connectionId` listened for, as a
- * trigger's listener has core make its source, and its index hold `ids`,
+ * Has the declared sync's `place` on `connectionId` read for the Brain,
+ * as a source of the Brain's, and its index hold `ids`,
  * as a page core took would.
  */
 const held = async (
@@ -286,10 +245,16 @@ const held = async (
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
     })
+    .onConflictDoNothing();
+  // Read only where an admin picked it.
+  await drizzle(env.DB)
+    .insert(syncPicks)
+    .values({ connectionId, feed: declared, place, pickedAt: now })
     .onConflictDoNothing();
   const source = await drizzle(env.DB)
     .select({ id: eventSources.id })
@@ -366,38 +331,6 @@ const contentsOf = async (
   return new Map(read.contents.map(({ id, content }) => [id, content]));
 };
 
-/**
- * Each item of a library, as the native sync's reader and the declared
- * sync's would keep it, field by field, with its content: by ID, sorted.
- */
-const nativeView = (kept: Map<string, SyncItem>) =>
-  [...kept.values()]
-    .flatMap((item) => (item.gone ? [] : [item]))
-    .map(
-      ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      }) => ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      })
-    )
-    .toSorted((one, other) => one.id.localeCompare(other.id));
-
 const declaredView = async (
   connectionId: string,
   place: string,
@@ -440,6 +373,39 @@ const choicesRead = async (
   }
 };
 
+const xlsx =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/**
+ * A file as the sync says it with its content, by the defaults of
+ * `fileIn` unless `fields` says otherwise.
+ */
+const itemOf = (
+  id: string,
+  fields: {
+    title?: string;
+    version?: string;
+    changedAt?: string;
+    changedBy?: string;
+    contentType?: string;
+    text?: string;
+  } = {}
+) => ({
+  id,
+  kind: "file",
+  version: fields.version ?? `"{${id}},1"`,
+  changedAt: fields.changedAt ?? "2026-11-10T09:00:00Z",
+  title: fields.title ?? `${id}.pdf`,
+  readers: null,
+  changedBy: fields.changedBy ?? "5d33dd65-0000-4000-8000-000000000001",
+  partOf: null,
+  content: {
+    type: "file",
+    contentType: fields.contentType ?? "application/pdf",
+    base64: btoa(fields.text ?? `bytes of ${id}`),
+  },
+});
+
 /** A folder of `library`, with its own ID. */
 const folderIn = (
   library: typeof salesDocs,
@@ -455,7 +421,7 @@ const folderIn = (
 });
 
 describe("the picked SharePoint libraries as the Brain's items", () => {
-  it("says of every item what the native sync says, field by field, through a listing, an edit, a deletion, moves and folders", async () => {
+  it("says of each file its ID, version, title, when and by whom it changed, no readers, and its content, through a listing, an edit, a deletion, moves and folders", async () => {
     const { connectionId } = await sharedConnection([
       salesDocs.id,
       legalDocs.id,
@@ -513,12 +479,6 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
     }
 
     // The first listing of each.
-    const nativeA = new Map<string, SyncItem>();
-    const nativeB = new Map<string, SyncItem>();
-    const listedA = await nativeRead(connectionId, a.id, null);
-    const listedB = await nativeRead(connectionId, b.id, null);
-    keptNatively(nativeA, listedA.items);
-    keptNatively(nativeB, listedB.items);
     const keptA = fresh();
     const keptB = fresh();
     await readOn(connectionId, a.id, keptA);
@@ -531,15 +491,14 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       b: await declaredView(connectionId, b.id, keptB),
     };
     expect(first).toStrictEqual({
-      a: nativeView(nativeA),
-      b: nativeView(nativeB),
+      a: [
+        itemOf("contract"),
+        itemOf("moving", { title: "Moving.pdf" }),
+        itemOf("plan", { title: "Plan.docx" }),
+        itemOf("q3", { title: "Q3 report.xlsx", contentType: xlsx }),
+      ],
+      b: [itemOf("nda")],
     });
-    expect(first.a.map(({ id }) => id)).toStrictEqual([
-      "contract",
-      "moving",
-      "plan",
-      "q3",
-    ]);
 
     // An edit, a deletion, a move within the library, a move to the
     // other picked library (the same ID there), a folder renamed and one
@@ -581,37 +540,40 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
       u2: { entries: [], end: "u2" },
     };
     sharePoint.contents.plan = "the plan, again";
-    const changedA = await nativeRead(connectionId, a.id, listedA.cursor);
-    const changedB = await nativeRead(connectionId, b.id, listedB.cursor);
-    keptNatively(nativeA, changedA.items);
-    keptNatively(nativeB, changedB.items);
     const changesA = await readOn(connectionId, a.id, keptA);
     await readOn(connectionId, b.id, keptB);
     const after = {
       a: await declaredView(connectionId, a.id, keptA),
       b: await declaredView(connectionId, b.id, keptB),
     };
-    expect(after).toStrictEqual({
-      a: nativeView(nativeA),
-      b: nativeView(nativeB),
-    });
     expect({
-      a: after.a.map(({ id, version }) => [id, version]),
-      b: after.b.map(({ id }) => id),
+      ...after,
       // Gone from the sales library: deleted, moved to the legal one
       // (which carries it), a folder.
       deleted: changesA.flatMap(({ deleted }) => deleted ?? []).toSorted(),
     }).toStrictEqual({
       a: [
-        ["plan", '"{plan},2"'],
-        ["q3", '"{q3},2"'],
+        itemOf("plan", {
+          title: "Plan v2.docx",
+          version: '"{plan},2"',
+          changedAt: "2026-11-18T08:30:00.123Z",
+          changedBy: "0a6f7c3e-0000-4000-8000-000000000002",
+          text: "the plan, again",
+        }),
+        itemOf("q3", {
+          title: "Q3 report.xlsx",
+          version: '"{q3},2"',
+        }),
       ],
-      b: ["moving", "nda"],
+      b: [
+        itemOf("moving", { title: "Moving.pdf", version: '"{moving},2"' }),
+        itemOf("nda"),
+      ],
       deleted: ["contract", "moving", "old"],
     });
   });
 
-  it("offers the libraries the native sync offers, with the same IDs, titles and sites, never a OneDrive", async () => {
+  it("offers the document libraries of the sites the account finds, never a OneDrive nor a library of a personal site", async () => {
     const { admin, connectionId } = await sharedConnection();
     // A document library on someone's OneDrive site, beside the OneDrive.
     sharePoint.drives[personalSite] = [
@@ -631,12 +593,10 @@ describe("the picked SharePoint libraries as the Brain's items", () => {
         within,
       }));
     };
-    const native = await choicesOf(nativeFeed);
-    await expect(choicesOf(declared)).resolves.toStrictEqual(native);
-    expect(native?.map(({ place }) => place)).toStrictEqual([
-      "b!sales-docs",
-      "b!sales-contracts",
-      "b!legal-docs",
+    await expect(choicesOf(declared)).resolves.toStrictEqual([
+      { place: "b!sales-docs", title: "Documents", within: "Sales" },
+      { place: "b!sales-contracts", title: "Contracts", within: "Sales" },
+      { place: "b!legal-docs", title: "Documents", within: "Legal" },
     ]);
   });
 

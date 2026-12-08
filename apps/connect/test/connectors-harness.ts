@@ -256,16 +256,19 @@ export const tools = bundled.flatMap(({ manifest }) => {
   // says; Pipedrive, generated from its spec, there for its sync alone
   // (declared-syncs.test.ts), whose tools are its generator's;
   // `sample-places`, there for its syncs' places alone
-  // (declared-sync-places.test.ts); and `sample-login-host`, there for
-  // the catalog to leave out alone (catalog.test.ts), whose one tool is
-  // the sample login app's.
+  // (declared-sync-places.test.ts); `sample-login-host`, there for the
+  // catalog to leave out alone (catalog.test.ts), whose one tool is the
+  // sample login app's; and `sample-books`, there for a host under its
+  // vendor's domain (egress-credentials.test.ts), whose account is looked
+  // up at a host this harness doesn't answer for.
   if (
     !parsed.success ||
     parsed.data.mcp !== undefined ||
     parsed.data.name === "sample-relay" ||
     parsed.data.name === "pipedrive" ||
     parsed.data.name === "sample-places" ||
-    parsed.data.name === "sample-login-host"
+    parsed.data.name === "sample-login-host" ||
+    parsed.data.name === "sample-books"
   ) {
     return [];
   }

@@ -4,7 +4,11 @@ import { readingFileOf, signOf } from "./sign.ts";
 
 // What Grasp is doing while it works on a question (sign.ts).
 
-const step = (callId: string) => ({ callId, code: "return 1;" });
+const step = (callId: string) => ({
+  callId,
+  code: "return 1;",
+  description: "",
+});
 const nothingRan = () => false;
 /** A read the answer called, as the thread shows it. */
 const toolRead = (callId: string) => ({

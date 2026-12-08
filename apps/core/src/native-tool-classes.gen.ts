@@ -13,6 +13,7 @@ export const nativeToolClasses: Readonly<
     "calendar.calendars.events.create": "change-own",
     "calendar.calendars.events.get": "read-company",
     "calendar.calendars.events.list": "read-company",
+    "calendar.calendars.primary.events.list": "read-own",
     "drive.files.get": "read-company",
     "drive.files.list": "read-company",
     "gmail.users.drafts.create": "change-own",
@@ -38,6 +39,7 @@ export const nativeToolClasses: Readonly<
     "me.calendarView.list": "read-own",
     "me.chats.list": "read-others",
     "me.chats.messages.list": "read-others",
+    "me.drive.items.content.download": "read-own",
     "me.drive.root.content.upload": "change-own",
     "me.onenote.pages.get": "read-own",
     "me.onenote.sections.list": "read-own",
@@ -139,7 +141,7 @@ export const nativeMailTools: Readonly<
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
   "google": ["calendar", "drive", "gmail", "shared-drives"],
-  "microsoft": ["calendar", "drive", "libraries", "mail"],
+  "microsoft": ["calendar", "drive", "mail"],
 };
 
 /**

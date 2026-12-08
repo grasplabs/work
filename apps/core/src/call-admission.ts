@@ -21,7 +21,7 @@ import { memberFrom, memberReads } from "./auth/identity.ts";
 import type { Member } from "./auth/identity.ts";
 import { listedStoreRead } from "./data-stores.ts";
 import { standingFrom, standingRead } from "./page-delivery.ts";
-import type { LeasedBuild, Standing } from "./page-delivery.ts";
+import type { FrameBuild, Standing } from "./page-delivery.ts";
 
 // How a call of an App's functions is let in: everything it is admitted
 // on, read in one batch, and so as one snapshot of the database in one
@@ -77,7 +77,7 @@ export const readCall = async (
   env: Pick<Env, "DB" | "SIGN_IN">,
   userId: string,
   app: string,
-  build?: LeasedBuild
+  build?: FrameBuild
 ) => {
   const db = drizzle(env.DB);
   const current = currentVersionSql(app);

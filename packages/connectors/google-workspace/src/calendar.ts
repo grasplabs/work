@@ -1,5 +1,5 @@
 import { page, tool, ToolError, v } from "@grasp-os/sdk/connector";
-import type { ConnectorTool, Infer } from "@grasp-os/sdk/connector";
+import type { Api, ConnectorTool, Infer } from "@grasp-os/sdk/connector";
 
 import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 
@@ -19,6 +19,14 @@ import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 // hold no organization's data, so they are left out rather than widening
 // what a parameter may hold.
 //
+// The person's own. `calendar.calendars.primary.events.list` reads the
+// signed-in person's primary calendar by Google's own `primary` keyword
+// ("the primary calendar of the currently logged in user", events.list's
+// reference), on a route that names it literally, so it takes no calendar
+// and can reach no one else's: reach own. It is the read action of the
+// Brain's calendar sync (calendar-items.ts), which a person's own
+// connection runs whole.
+//
 // Writes. `calendar.calendars.events.create` puts an event in the person's
 // own calendar only, with nobody invited. `calendar.events` would let it
 // write any calendar shared with the person, so before it writes it reads
@@ -34,11 +42,14 @@ import { apisHost, checkAddressed, googleScope, nextOf } from "./google.ts";
 const events = `${apisHost}/calendar/v3/calendars/{calendarId}/events`;
 const event = `${events}/{eventId}`;
 
+/** The signed-in person's own primary calendar's events, by Google's keyword. */
+export const primaryEvents = `${apisHost}/calendar/v3/calendars/primary/events`;
+
 /** The person's own entry for a calendar: whether it is their primary. */
 const calendarEntry = `${apisHost}/calendar/v3/users/me/calendarList/{calendarId}`;
 
 /** A calendar's ID: one address (`checkAddressed`), never Google's alias `primary`. */
-const calendarArg = v.string().min(3).max(256).segment();
+export const calendarArg = v.string().min(3).max(256).segment();
 
 const time = v.object({
   dateTime: v.string().optional(),
@@ -86,6 +97,14 @@ const eventPage = v.object({
   items: v.array(listedEvent).optional(),
   nextPageToken: v.string().optional(),
 });
+
+/** What a list of events in a range takes, but its calendar. */
+const rangeArgs = {
+  timeMin: v.string().datetime(),
+  timeMax: v.string().datetime(),
+  maxResults: v.number().integer().min(1).max(100).optional(),
+  pageToken: v.string().min(1).max(4096).optional(),
+};
 
 /** Refuses an answer with an event that isn't cancelled but lacks a time. */
 const checkTimes = (
@@ -155,49 +174,75 @@ const calendarListEntry = v.object({
   primary: v.boolean().optional(),
 });
 
+/**
+ * The events of the calendar `route` with `path` names that fall in a
+ * range, recurring ones as their occurrences, earliest first, in UTC.
+ */
+const eventsInRange = async (
+  api: Api,
+  route: string,
+  path: Readonly<Record<string, string>>,
+  {
+    timeMin,
+    timeMax,
+    maxResults,
+    pageToken,
+  }: {
+    timeMin: string;
+    timeMax: string;
+    maxResults?: number | undefined;
+    pageToken?: string | undefined;
+  }
+) => {
+  if (Date.parse(timeMax) <= Date.parse(timeMin)) {
+    throw new ToolError("The range must end after it starts", {
+      code: "invalid",
+    });
+  }
+  const { items = [], nextPageToken } = await api.get(route, {
+    path,
+    query: {
+      timeMin,
+      timeMax,
+      singleEvents: true,
+      orderBy: "startTime",
+      timeZone: "UTC",
+      maxResults: maxResults ?? 25,
+      pageToken,
+    },
+    returns: eventPage,
+  });
+  checkTimes(items);
+  return { items, next: nextOf(nextPageToken) };
+};
+
 export const calendarTools: Readonly<Record<string, ConnectorTool>> = {
   "calendar.calendars.events.list": tool({
     description:
       "Lists the events of a calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
-    args: {
-      calendarId: calendarArg,
-      timeMin: v.string().datetime(),
-      timeMax: v.string().datetime(),
-      maxResults: v.number().integer().min(1).max(100).optional(),
-      pageToken: v.string().min(1).max(4096).optional(),
-    },
+    args: { calendarId: calendarArg, ...rangeArgs },
     returns: page(listedEvent),
     readOnly: true,
     reach: "company",
     resource: "calendarId",
     scopes: [googleScope("calendar.events.readonly")],
     routes: [`GET ${events}`],
-    handler: async (
-      { calendarId, timeMin, timeMax, maxResults, pageToken },
-      api
-    ) => {
+    handler: async ({ calendarId, ...range }, api) => {
       checkAddressed("calendarId", calendarId);
-      if (Date.parse(timeMax) <= Date.parse(timeMin)) {
-        throw new ToolError("The range must end after it starts", {
-          code: "invalid",
-        });
-      }
-      const { items = [], nextPageToken } = await api.get(events, {
-        path: { calendarId },
-        query: {
-          timeMin,
-          timeMax,
-          singleEvents: true,
-          orderBy: "startTime",
-          timeZone: "UTC",
-          maxResults: maxResults ?? 25,
-          pageToken,
-        },
-        returns: eventPage,
-      });
-      checkTimes(items);
-      return { items, next: nextOf(nextPageToken) };
+      return await eventsInRange(api, events, { calendarId }, range);
     },
+  }),
+  "calendar.calendars.primary.events.list": tool({
+    description:
+      "Lists the events of the person's own primary calendar that fall between timeMin and timeMax, recurring ones as their occurrences, earliest first, in UTC.",
+    args: rangeArgs,
+    returns: page(listedEvent),
+    readOnly: true,
+    reach: "own",
+    scopes: [googleScope("calendar.events.readonly")],
+    routes: [`GET ${primaryEvents}`],
+    handler: async (range, api) =>
+      await eventsInRange(api, primaryEvents, {}, range),
   }),
   "calendar.calendars.events.get": tool({
     description:

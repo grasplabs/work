@@ -123,13 +123,22 @@ describe("the catalog", () => {
     expect(
       listed.entries.map(({ source, id, name }) => [source, id, name])
     ).toStrictEqual([
+      // The tests' apps that sign in with a key or a login, among the
+      // suites, by how many tools each has, then by name.
+      ["native", "pipedrive", "Pipedrive"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
-      // The tests' apps that sign in with a login, among the suites, by how
-      // many tools each has, then by name.
       ["native", "sample-login", "Sample login app"],
+      ["native", "sample-places", "Sample places"],
+      ["native", "sample-deals", "Sample deals"],
+      ["native", "sample-key", "Sample key app"],
+      ["native", "sample-relay", "Sample relay"],
+      ["native", "sample-erp", "Sample ERP"],
+      ["native", "sample-host", "Sample host app"],
+      ["native", "sample-books", "Sample books app"],
       ["native", "sample-cookie", "Sample cookie ERP"],
       ["native", "sample-cookie-expiry", "Sample cookie ERP with an expiry"],
+      ["native", "sample-login-host", "Sample login app on a host of its own"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
       ["connector", "canva", "Canva"],
@@ -175,6 +184,7 @@ describe("the catalog", () => {
         ...(categories.length === 0 ? [] : [categories]),
       ])
     ).toStrictEqual([
+      ["pipedrive", null, undefined, "Other"],
       [
         "microsoft",
         null,
@@ -190,8 +200,16 @@ describe("the catalog", () => {
         ["Productivity"],
       ],
       ["sample-login", null, undefined, "Other"],
+      ["sample-places", null, undefined, "Other"],
+      ["sample-deals", null, undefined, "Other"],
+      ["sample-key", null, undefined, "Other"],
+      ["sample-relay", null, undefined, "Other"],
+      ["sample-erp", null, undefined, "Other"],
+      ["sample-host", null, undefined, "Other"],
+      ["sample-books", null, undefined, "Other"],
       ["sample-cookie", null, undefined, "Other"],
       ["sample-cookie-expiry", null, undefined, "Other"],
+      ["sample-login-host", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
       ["canva", null, [], "Design and media", ["Design"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
@@ -226,16 +244,25 @@ describe("the catalog", () => {
         .filter(({ source }) => source === "native")
         .map(({ id, signInHost }) => [id, signInHost])
     ).toStrictEqual([
+      ["pipedrive", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],
+      ["sample-places", undefined],
+      ["sample-deals", undefined],
+      ["sample-key", undefined],
+      ["sample-relay", undefined],
+      ["sample-erp", undefined],
+      ["sample-host", undefined],
+      ["sample-books", undefined],
       ["sample-cookie", undefined],
       ["sample-cookie-expiry", undefined],
+      ["sample-login-host", undefined],
       ["sample-tenant", "login.sample-tenant.test"],
     ]);
   });
 
-  it("lists an app that signs in with a login by the names of its fields and the one that names the account, for an admin to type, never one on a host set per connection nor one that takes an API key", async () => {
+  it("lists an app that signs in with a login by the names of its fields and the one that names the account, for an admin to type, for the company alone", async () => {
     const { entries } = await exports.default.catalog();
     expect(entries.find(({ id }) => id === "sample-login")).toStrictEqual({
       source: "native",
@@ -248,10 +275,69 @@ describe("the catalog", () => {
       description: null,
       auth: "key",
       login: { fields: ["userName", "password"], account: "userName" },
+      sharedOnly: true,
     });
+  });
+
+  it("lists an app that signs in with a key or a login with each of its host templates, one at a whole host for the company alone, and none that signs in with OAuth and is no suite", async () => {
+    const { entries } = await exports.default.catalog();
+    const typed = new Set([
+      "sample-key",
+      "sample-books",
+      "sample-host",
+      "sample-login-host",
+    ]);
     expect(
-      ["sample-login-host", "sample-key", "sample-host", "sample-erp"].filter(
-        (left) => entries.some(({ id }) => id === left)
+      entries
+        .filter(({ id }) => typed.has(id))
+        .map(({ id, auth, login, hosts, sharedOnly }) => ({
+          id,
+          auth,
+          login: login !== undefined,
+          hosts,
+          sharedOnly,
+        }))
+        .toSorted((one, other) => one.id.localeCompare(other.id))
+    ).toStrictEqual([
+      // Its account names no address to prove someone's own: the
+      // company's alone, as a login's.
+      {
+        id: "sample-books",
+        auth: "key",
+        login: false,
+        hosts: [
+          {
+            template: "{company}.sample-books.test",
+            under: "sample-books.test",
+          },
+        ],
+        sharedOnly: true,
+      },
+      {
+        id: "sample-host",
+        auth: "key",
+        login: false,
+        hosts: [{ template: "{host}", under: null }],
+        sharedOnly: true,
+      },
+      {
+        id: "sample-key",
+        auth: "key",
+        login: false,
+        hosts: undefined,
+        sharedOnly: undefined,
+      },
+      {
+        id: "sample-login-host",
+        auth: "key",
+        login: true,
+        hosts: [{ template: "{host}", under: null }],
+        sharedOnly: true,
+      },
+    ]);
+    expect(
+      ["sample-oauth", "sample-company"].filter((left) =>
+        entries.some(({ source, id }) => source === "native" && id === left)
       )
     ).toStrictEqual([]);
   });
@@ -271,11 +357,20 @@ describe("the catalog", () => {
   it("lists toolkits Composio holds no app for as taking a key where they take one, else as needing the organization's own, and leaves out those without tools or an account, and items it can't read", async () => {
     const { entries } = await exports.default.catalog();
     expect(entries.map(({ id, auth }) => [id, auth])).toStrictEqual([
+      ["pipedrive", "key"],
       ["microsoft", "managed"],
       ["google", "managed"],
       ["sample-login", "key"],
+      ["sample-places", "key"],
+      ["sample-deals", "key"],
+      ["sample-key", "key"],
+      ["sample-relay", "key"],
+      ["sample-erp", "key"],
+      ["sample-host", "key"],
+      ["sample-books", "key"],
       ["sample-cookie", "key"],
       ["sample-cookie-expiry", "key"],
+      ["sample-login-host", "key"],
       ["sample-tenant", "managed"],
       ["canva", "managed"],
       ["linear", "managed"],
@@ -334,7 +429,8 @@ describe("the catalog", () => {
           return (toolCount ?? 0) > 0 && tools.length === toolCount;
         })
     );
-    expect(counts).toStrictEqual([true, true, true, true, true, true]);
+    expect(counts).toHaveLength(15);
+    expect(counts.every(Boolean)).toBeTruthy();
   });
 
   it("lists only the native providers while connect has no Composio key", async () => {
@@ -361,7 +457,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 12]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 21]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -374,7 +470,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 12,
+      entries: 21,
       readPastCap: false,
       readAll: false,
     });
@@ -535,11 +631,10 @@ describe("a catalog entry's tools", () => {
       { source: "composio", id: "no_count" },
       { source: "composio", id: "no_account" },
       { source: "native", id: "hubspot" },
-      // Apps of the release the catalog leaves out: one that signs in with
-      // an API key, and one that signs in with a login on a host set per
-      // connection.
-      { source: "native", id: "sample-key" },
-      { source: "native", id: "sample-login-host" },
+      // Apps of the release the catalog leaves out: ones that sign in with
+      // OAuth and are no suite, one of them on a host set per connection.
+      { source: "native", id: "sample-oauth" },
+      { source: "native", id: "sample-company" },
     ] as const;
     const ends = await Promise.all(
       requests.map(

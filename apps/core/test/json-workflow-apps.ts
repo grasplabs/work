@@ -15,6 +15,8 @@ import { boundIn, testApp } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { grantReviewed, release } from "./apps.ts";
 import type { Idp } from "./idp.ts";
+import { enteredFrame, frameApi } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { liveStatus, runObject } from "./runs.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { publishAs } from "./workflow-publishing.ts";
@@ -672,27 +674,41 @@ export const jsonWorkflowAppsOf = (idp: Idp) => {
   return { signedIn, boundApp };
 };
 
-/** A page of `person`'s on the App, opened: its frame's lease. */
-export const pageOf = async (person: Person, app: string): Promise<string> => {
-  const { lease } = await person.api.pages.open(app);
-  return lease;
+/** A page of `person`'s on the App, opened: its frame. */
+export const pageOf = async (person: Person, app: string): Promise<AppFrame> =>
+  await enteredFrame(await person.api.pages.open(app));
+
+/** Each frame's socket to its App, opened at its first use, as its runtime keeps one. */
+const sockets = new Map<AppFrame, ReturnType<typeof frameApi>>();
+
+/** `frame`'s socket to its App. */
+const socketOf = async (frame: AppFrame) => {
+  const socket = sockets.get(frame) ?? frameApi(frame);
+  sockets.set(frame, socket);
+  return await socket;
 };
 
-/** A call of the page's, over its frame on the page's connection: its answer. */
+/** A call of the page's, over its frame's socket: its answer. */
 export const called = async (
-  person: Person,
-  app: string,
-  lease: string,
+  frame: AppFrame,
   request: string
-): Promise<unknown> => await person.api.pages.frame(app, lease).call(request);
+): Promise<unknown> => {
+  const api = await socketOf(frame);
+  return await api.call(request);
+};
 
-/** Follows `request` raw on `person`'s page: what reached the page. */
-export const following = async (
-  person: Person,
-  app: string,
-  lease: string,
-  request: unknown
+/** Follows `request` on a page's frame's socket, each push to `onPush`. */
+export const watched = async (
+  frame: AppFrame,
+  request: unknown,
+  onPush: (push: unknown) => void
 ) => {
+  const api = await socketOf(frame);
+  return await api.watchQuery(JSON.stringify(request), onPush);
+};
+
+/** Follows `request` raw on a page's frame's socket: what reached the page. */
+export const following = async (frame: AppFrame, request: unknown) => {
   const received: { revision: number; outcome: unknown }[] = [];
   const callback = Object.assign(
     (push: unknown): void => {
@@ -710,9 +726,7 @@ export const following = async (
       },
     }
   );
-  const subscription = await person.api.pages
-    .frame(app, lease)
-    .watchQuery(JSON.stringify(request), callback);
+  const subscription = await watched(frame, request, callback);
   return { received, subscription };
 };
 

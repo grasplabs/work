@@ -81,11 +81,13 @@ export const useAppAddress = (
       if (!isAppPath(address, router.state.location.pathname)) {
         return;
       }
+      // The App moved already: the address follows, which no check of
+      // leaving the page stops (newer-build.ts, page-frame.tsx).
       const target = pageHref(address, next);
       if (push) {
-        router.history.push(target);
+        router.history.push(target, undefined, { ignoreBlocker: true });
       } else {
-        router.history.replace(target);
+        router.history.replace(target, undefined, { ignoreBlocker: true });
       }
     },
     own: (pathname) => isAppPath(address, pathname),

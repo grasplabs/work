@@ -4,6 +4,7 @@ import type { QuerySnapshotPush } from "@grasp-os/shared/pages";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
+import { enteredFrame, frameWatch } from "./page-frames.ts";
 import { livePushes, notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   chatWithDraft,
@@ -15,9 +16,10 @@ import {
 import { openRpc, signedInApi } from "./sign-in.ts";
 
 // A builder's preview of an App's draft on their tab's one connection to
-// core, as the page has it: the open, the frame's own way to its App, the
-// draft's follow and each build of it pushed there, all on the connection
-// the tab signed in on once. Threat model, each tried below:
+// core, as the page has it: the open, the draft's follow and each build of
+// it pushed there, all on the connection the tab signed in on once, and
+// the frame's own socket to its App at the draft's address. Threat model,
+// each tried below:
 //
 // - Someone who stops building the App while their preview is open keeps
 //   hearing the draft's writes, being pushed its builds, or reading its
@@ -65,10 +67,7 @@ const notesServer = (marker: string): string =>
  */
 const previewOn = async (on: Person, app: string) => {
   const opened = await on.api.apps.preview.open(app);
-  const { lease } = opened;
-  if (lease === undefined) {
-    throw new Error("The preview opened with no lease.");
-  }
+  const frame = await enteredFrame(opened);
   const heard: number[] = [];
   const built: PreviewRefresh[] = [];
   const hear = revisionsInto(heard);
@@ -91,18 +90,17 @@ const previewOn = async (on: Person, app: string) => {
     { builds: true }
   );
   const live = livePushes();
-  await on.api.pages
-    .frame(app, lease)
-    .watchQuery(
-      await requestFor(
-        { app: opened.app, revision: opened.revision },
-        "notes.titles"
-      ),
-      (push: QuerySnapshotPush) => {
-        live.push(push);
-      }
-    );
-  return { opened, heard, built, followed, live, lease };
+  await frameWatch(
+    frame,
+    await requestFor(
+      { app: opened.app, revision: opened.revision },
+      "notes.titles"
+    ),
+    (push: QuerySnapshotPush) => {
+      live.push(push);
+    }
+  );
+  return { opened, heard, built, followed, live, frame };
 };
 
 describe(

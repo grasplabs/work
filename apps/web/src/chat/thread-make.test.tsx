@@ -163,7 +163,7 @@ const thread = async (
     }, []);
     return (
       <ChatThread
-        held={new Set()}
+        held={new Map()}
         sourceNames={new Map()}
         build={{
           model: "openai/gpt-5",

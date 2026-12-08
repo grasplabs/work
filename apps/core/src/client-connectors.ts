@@ -1,27 +1,39 @@
+import type { Diagnostic } from "@grasp-os/compiler";
 import { actorOf } from "@grasp-os/shared/audit";
 import type { AuditEntry } from "@grasp-os/shared/audit";
 import {
   clientConnectorErrors,
   clientConnectorFileChangesSchema,
+  clientConnectorFiles,
+  clientConnectorFromSpecSchema,
   clientConnectorLimits,
   clientConnectorTitleSchema,
+  isSpecPath,
+  specPathOf,
 } from "@grasp-os/shared/client-connectors";
-import type { ClientConnectorId } from "@grasp-os/shared/client-connectors";
+import type {
+  ClientConnector,
+  ClientConnectorFromSpecAnswer,
+  ClientConnectorId,
+} from "@grasp-os/shared/client-connectors";
 import { clientConnectorIdSchema } from "@grasp-os/shared/connect";
-import { draftErrors } from "@grasp-os/shared/drafts";
-import type { Draft } from "@grasp-os/shared/drafts";
+import { draftCheckMaxProblems, draftErrors } from "@grasp-os/shared/drafts";
+import type { Draft, DraftCheck, DraftProblem } from "@grasp-os/shared/drafts";
 import { toHex } from "@grasp-os/shared/encoding";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { requireBuilder } from "@grasp-os/shared/roles";
-import { and, eq, isNull } from "drizzle-orm";
+import { requireBuilder, roleErrors } from "@grasp-os/shared/roles";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { auditedBatch, outboxed, outboxedIfChanged } from "./audit-outbox.ts";
+import { auditedBatch, outboxedIfChanged } from "./audit-outbox.ts";
+import { memberOf } from "./auth/identity.ts";
 import type { Acting } from "./auth/identity.ts";
+import { activeMember } from "./auth/membership-sql.ts";
+import { checkConnector, generateConnectorTools } from "./connector-check.ts";
 import { clientConnectors } from "./db/core/schema.ts";
 import { eraseDraft } from "./draft-erasures.ts";
 import { targetTypes } from "./draft-store.ts";
-import type { Live } from "./draft-store.ts";
+import type { ChatWriter, Live } from "./draft-store.ts";
 import type { DraftKind } from "./drafts.ts";
 import { connectorDraft } from "./durable-objects.ts";
 import { filesOfObject, writeToObject } from "./object-drafts.ts";
@@ -33,8 +45,10 @@ import { pathCollisions } from "./path-collisions.ts";
 // own object (connector-draft.ts, the store draft-store.ts), as an App's
 // and a workflow's are, with the same revisions, conflicts, checkpoints
 // and audit; its row in core's database holds only what is read across
-// connectors. Checking a draft, recording answers into it and sealing it
-// come later; nothing publishes one yet.
+// connectors. A draft is checked (`checkConnectorDraft`): type-checked
+// against the connector SDK and built, in the sandbox
+// (connector-check.ts). Recording answers into it and sealing it come
+// later; nothing publishes one yet.
 //
 // Threat model, and how each is closed:
 //
@@ -57,13 +71,16 @@ import { pathCollisions } from "./path-collisions.ts";
 //   (`clientConnectorLimits`), checked against the draft read at the
 //   revision a write is over, which the store then lands it on or
 //   refuses; a draft over them may still shrink.
-
-/** A client connector as its builders see it. */
-export interface ClientConnector {
-  id: ClientConnectorId;
-  title: string;
-  createdAt: string;
-}
+// - A hostile spec (huge, nested deep, `$ref` cycles, YAML aliases, a
+//   `$ref` to a URL): no larger than a draft may be (2,000,000
+//   characters), and read only by the spec reader, in an isolate of its
+//   own with no network, whose bounds stop it as the spec's own failure
+//   (connector-check.ts). Core parses none of it; it is kept in the draft
+//   as text, and only the generator's code is written beside it.
+// - Generated or written code that is hostile: checked and built only in
+//   the sandbox, its build importing nothing but the connector SDK and its
+//   own files; nothing here runs it. What connect will run is decided in
+//   connect, never by this check.
 
 /** The audit entry of `action` on connector `id` by `by`. */
 const entryOf = (
@@ -85,6 +102,18 @@ const newId = (): ClientConnectorId =>
   clientConnectorIdSchema.parse(
     `cc_${toHex(crypto.getRandomValues(new Uint8Array(16)))}`
   );
+
+/**
+ * What is live of a connector whose draft is at `generation`: nothing, as
+ * a connector has no version yet.
+ */
+const liveAt = (generation: number): Live => ({
+  version: null,
+  madeWith: null,
+  generation,
+  fromRevision: null,
+  by: null,
+});
 
 /**
  * Connector `input`, live, for `by`, who must build (`requireBuilder`):
@@ -114,16 +143,7 @@ const liveFor = async (
   if (row === undefined) {
     throw notFound();
   }
-  return {
-    id: parsed.data,
-    live: {
-      version: null,
-      madeWith: null,
-      generation: row.generation,
-      fromRevision: null,
-      by: null,
-    },
-  };
+  return { id: parsed.data, live: liveAt(row.generation) };
 };
 
 /**
@@ -142,40 +162,6 @@ export const connectorDrafted = async (
   return { subject, live, object: () => connectorDraft(env, id) };
 };
 
-/**
- * Creates a connector titled `title` for `by`, who must build, with an
- * empty draft: its ID, minted here, is its connector's name and provider
- * too.
- */
-export const createClientConnector = async (
-  env: Env,
-  by: Acting,
-  title: unknown
-): Promise<ClientConnector> => {
-  requireBuilder(by);
-  const parsed = clientConnectorErrors.parse(
-    "connector.invalid",
-    clientConnectorTitleSchema,
-    title
-  );
-  const id = newId();
-  const createdAt = new Date();
-  const db = drizzle(env.DB);
-  await auditedBatch(env, db, [
-    db.insert(clientConnectors).values({
-      id,
-      title: parsed,
-      createdBy: by.userId,
-      createdAt,
-    }),
-    outboxed(
-      db,
-      entryOf(by, "client_connector.created", id, { title: parsed })
-    ),
-  ]);
-  return { id, title: parsed, createdAt: createdAt.toISOString() };
-};
-
 /** How large a draft's files are, against `clientConnectorLimits`. */
 const sizeOf = (
   files: ReadonlyMap<string, string>
@@ -188,9 +174,307 @@ const sizeOf = (
 };
 
 /**
+ * Refuses a draft of size `after`, once `before`, as `connector.too_large`
+ * where it is over `clientConnectorLimits` and grew: a draft over them may
+ * still shrink.
+ */
+const refuseGrowth = (
+  before: { files: number; length: number },
+  after: { files: number; length: number }
+): void => {
+  const over =
+    after.files > clientConnectorLimits.files ||
+    after.length > clientConnectorLimits.totalLength;
+  if (over && (after.files > before.files || after.length > before.length)) {
+    throw clientConnectorErrors.create("connector.too_large", {
+      files: after.files,
+      maxFiles: clientConnectorLimits.files,
+      length: after.length,
+      maxLength: clientConnectorLimits.totalLength,
+    });
+  }
+};
+
+/** A connector's row, as its builders list it. */
+const listed = {
+  id: clientConnectors.id,
+  title: clientConnectors.title,
+  createdBy: clientConnectors.createdBy,
+  createdAt: clientConnectors.createdAt,
+};
+
+/** `row` as its builders read it. */
+const connectorOf = (row: {
+  id: string;
+  title: string;
+  createdBy: string;
+  createdAt: Date;
+}): ClientConnector => ({
+  id: clientConnectorIdSchema.parse(row.id),
+  title: row.title,
+  createdBy: row.createdBy,
+  createdAt: row.createdAt.toISOString(),
+});
+
+/**
+ * The company's connectors not deleted, newest first, for `by`, who must
+ * build: all of them, as a company has a few.
+ */
+export const listClientConnectors = async (
+  env: Env,
+  by: Acting
+): Promise<ClientConnector[]> => {
+  requireBuilder(by);
+  const rows = await drizzle(env.DB)
+    .select(listed)
+    .from(clientConnectors)
+    .where(isNull(clientConnectors.deletedAt))
+    // Of two made in one millisecond, the later made first.
+    .orderBy(desc(clientConnectors.createdAt), desc(sql`rowid`));
+  return rows.map(connectorOf);
+};
+
+/** Connector `input`, not deleted, for `by`, who must build. */
+export const readClientConnector = async (
+  env: Env,
+  by: Acting,
+  input: unknown
+): Promise<ClientConnector> => {
+  requireBuilder(by);
+  const id = clientConnectorIdSchema.safeParse(input);
+  const row = id.success
+    ? await drizzle(env.DB)
+        .select(listed)
+        .from(clientConnectors)
+        .where(
+          and(
+            eq(clientConnectors.id, id.data),
+            isNull(clientConnectors.deletedAt)
+          )
+        )
+        .get()
+    : undefined;
+  if (row === undefined) {
+    throw notFound();
+  }
+  return connectorOf(row);
+};
+
+/**
+ * Adds connector `id`, titled `title`, for `by`, while they build as the
+ * row lands: the check is part of the insert, so one demoted or removed
+ * since their call was let in adds nothing (`role.forbidden`).
+ */
+const inserted = async (
+  env: Env,
+  by: Acting,
+  id: ClientConnectorId,
+  title: string
+): Promise<ClientConnector> => {
+  const createdAt = new Date();
+  const db = drizzle(env.DB);
+  const [added] = await auditedBatch(env, db, [
+    db
+      .insert(clientConnectors)
+      .select(
+        sql`SELECT ${id}, ${title}, ${by.userId}, ${createdAt.getTime()}, NULL, NULL, 0, NULL, NULL WHERE ${activeMember(env, by.userId, ["admin", "builder"])}`
+      )
+      .returning({ id: clientConnectors.id }),
+    outboxedIfChanged(
+      db,
+      entryOf(by, "client_connector.created", id, { title })
+    ),
+  ]);
+  if (added.length === 0) {
+    throw roleErrors.create("role.forbidden");
+  }
+  return {
+    id,
+    title,
+    createdBy: by.userId,
+    createdAt: createdAt.toISOString(),
+  };
+};
+
+/**
+ * Creates a connector titled `title` for `by`, who must build, with an
+ * empty draft: its ID, minted here, is its connector's name and provider
+ * too.
+ */
+export const createClientConnector = async (
+  env: Env,
+  by: Acting,
+  title: unknown
+): Promise<ClientConnector> => {
+  requireBuilder(by);
+  return await inserted(
+    env,
+    by,
+    newId(),
+    clientConnectorErrors.parse(
+      "connector.invalid",
+      clientConnectorTitleSchema,
+      title
+    )
+  );
+};
+
+/** Whose share of the sandbox a builder's connector work is. */
+const whoseOf = (by: Acting): string => `connector:${by.userId}`;
+
+/** The errors of `diagnostics`, as a builder reads them: warnings never fail. */
+const problemsOf = (diagnostics: readonly Diagnostic[]): DraftProblem[] =>
+  diagnostics
+    .filter(({ severity }) => severity === "error")
+    .map(({ file, line, message }) => ({
+      at: file ?? null,
+      line: line ?? null,
+      message,
+    }));
+
+/**
+ * How a chat's agent writes a connector's draft: as the turn and code
+ * step `chat` names, from the run's own record, and admitted by `admit`
+ * right before the write is sent, after every read and the slow work
+ * before it: a run that ended or was revoked meanwhile writes nothing.
+ */
+export interface AgentWrite {
+  chat?: () => Promise<ChatWriter>;
+  admit?: () => Promise<void>;
+}
+
+/**
+ * Creates a connector from its vendor's OpenAPI spec for `by`, who must
+ * build (`ClientConnectorsApi.createFromSpec`): its tools generated from
+ * the spec in the sandbox (connector-check.ts), then the connector made
+ * with the spec and those tools as its draft's first files. The module
+ * that exports it (`clientConnectorFiles.entry`) is its builders' to
+ * write: no spec says whose account a key is. Nothing is created when the
+ * spec gives no tools, or it and they are more than a draft holds, nor
+ * for one who no longer builds once they are generated (their role read
+ * again then). A chat's agent's (`AgentWrite`) is admitted right before
+ * its draft is written, after the tools were generated, as its turn's.
+ */
+export const createClientConnectorFromSpec = async (
+  env: Env,
+  by: Acting,
+  input: unknown,
+  { chat, admit }: AgentWrite = {}
+): Promise<ClientConnectorFromSpecAnswer> => {
+  requireBuilder(by);
+  const { title, spec, url, scheme, reach } = clientConnectorErrors.parse(
+    "connector.invalid",
+    clientConnectorFromSpecSchema,
+    input
+  );
+  const answer = await generateConnectorTools(
+    env,
+    whoseOf(by),
+    new TextEncoder().encode(spec),
+    url,
+    {
+      ...(scheme === undefined ? {} : { scheme }),
+      ...(reach === undefined ? {} : { reach }),
+    }
+  );
+  if (!answer.ok) {
+    return { ok: false, problems: problemsOf(answer.diagnostics) };
+  }
+  const files = new Map([
+    [specPathOf(spec), spec],
+    [clientConnectorFiles.tools, answer.source],
+  ]);
+  refuseGrowth({ files: 0, length: 0 }, sizeOf(files));
+  // The chat's agent's turn and code step, before `admit`, which stays
+  // the last check of the run before the write.
+  const writer = await chat?.();
+  await admit?.();
+  // Read again after the generation, which may take a minute: one who no
+  // longer builds, or left, creates nothing.
+  requireBuilder((await memberOf(env, by.userId)) ?? { role: "" });
+  // Its draft first, in an object no row names yet and nobody reaches but
+  // through one, then its row: a write that fails leaves nothing anyone
+  // sees, and one past it leaves the connector whole. Its draft is at the
+  // generation a new row starts at. An insert that fails for any other
+  // reason than the role (the database away) leaves a draft object no row
+  // names and a `draft.saved` event of a connector that never was: nobody
+  // reaches either. That is accepted over a row hidden until its draft is
+  // written, which would take a migration.
+  const id = newId();
+  await writeToObject(
+    {
+      subject: { kind: "connector", id },
+      live: liveAt(0),
+      object: () => connectorDraft(env, id),
+    },
+    by,
+    {
+      revision: 0,
+      changes: Object.fromEntries(files),
+      detail: { files: files.size },
+      ...(writer === undefined ? {} : { chat: writer }),
+    }
+  );
+  let connector: ClientConnector;
+  try {
+    connector = await inserted(env, by, id, title);
+  } catch (error) {
+    // No longer one who builds as the row would land: its draft goes too,
+    // so nothing of the creation is left.
+    if (roleErrors.codeOf(error) === "role.forbidden") {
+      await eraseDraft(env, "connector", id).catch((error_: unknown) => {
+        // Unreachable all the same: no row names it.
+        log.warn("draft.unerased", {
+          kind: "connector",
+          id,
+          ...errorFields(error_),
+        });
+      });
+    }
+    throw error;
+  }
+  return {
+    ok: true,
+    connector,
+    tools: answer.tools,
+    skipped: [...answer.skipped],
+    moreSkipped: answer.moreSkipped,
+  };
+};
+
+/**
+ * Connector `input`'s draft checked for `by`, who must build: its code
+ * (every file but its spec, `isSpecPath`) type-checked against the
+ * connector SDK and built from its entry, in the sandbox
+ * (`checkConnector`). It passes once both do; its first
+ * `draftCheckMaxProblems` problems are listed. Throws as the sandbox does
+ * when it had no room: no verdict on the draft.
+ */
+export const checkConnectorDraft = async (
+  env: Env,
+  by: Acting,
+  input: unknown
+): Promise<DraftCheck> => {
+  const drafted = await connectorDrafted(env, by, input);
+  const read = await filesOfObject(drafted);
+  const checked = await checkConnector(env, whoseOf(by), {
+    files: Object.fromEntries(
+      Object.entries(read.files).filter(([path]) => !isSpecPath(path))
+    ),
+    entry: clientConnectorFiles.entry,
+  });
+  return {
+    revision: read.revision,
+    passed: checked.code !== undefined,
+    problems: problemsOf(checked.diagnostics).slice(0, draftCheckMaxProblems),
+  };
+};
+
+/**
  * Writes `changes` into connector `input`'s draft over `revision`, the one
- * `by` read, as their own checkpoint: only while they build and it isn't
- * deleted. `draft.conflict` once another change landed; `connector.too_large`
+ * `by` read, as their own checkpoint or their chat's agent's turn
+ * (`AgentWrite`, admitted after the draft is read): only while they build
+ * and it isn't deleted. `draft.conflict` once another change landed; `connector.too_large`
  * when it would grow the draft past `clientConnectorLimits`;
  * `connector.invalid` when a path it adds can't exist on a disk beside
  * another (`pathCollisions`).
@@ -200,7 +484,8 @@ export const writeConnectorDraft = async (
   by: Acting,
   input: unknown,
   revision: number,
-  changes: unknown
+  changes: unknown,
+  { chat, admit }: AgentWrite = {}
 ): Promise<Draft> => {
   requireBuilder(by);
   const parsed = clientConnectorErrors.parse(
@@ -227,19 +512,7 @@ export const writeConnectorDraft = async (
       files.set(path, content);
     }
   }
-  const after = sizeOf(files);
-  const over =
-    after.files > clientConnectorLimits.files ||
-    after.length > clientConnectorLimits.totalLength;
-  // Only growth is refused: a draft over the limits may still shrink.
-  if (over && (after.files > before.files || after.length > before.length)) {
-    throw clientConnectorErrors.create("connector.too_large", {
-      files: after.files,
-      maxFiles: clientConnectorLimits.files,
-      length: after.length,
-      maxLength: clientConnectorLimits.totalLength,
-    });
-  }
+  refuseGrowth(before, sizeOf(files));
   // Paths only a case-sensitive disk tells apart, or a file where another
   // path makes a folder: as an App's are (apps.ts `checkPaths`).
   const collisions = pathCollisions(files.keys(), added);
@@ -248,10 +521,13 @@ export const writeConnectorDraft = async (
       issues: collisions,
     });
   }
+  const writer = await chat?.();
+  await admit?.();
   return await writeToObject(drafted, by, {
     revision,
     changes: parsed,
     detail: { files: Object.keys(parsed).length },
+    ...(writer === undefined ? {} : { chat: writer }),
   });
 };
 
@@ -293,7 +569,7 @@ export const deleteClientConnector = async (
 /**
  * A client connector as drafts see it (drafts.ts): its draft, written by
  * the company's builders while it isn't deleted. It has no versions yet:
- * sealing one comes with its check.
+ * sealing one comes with proposing it.
  */
 export const connectorKind: DraftKind = {
   kind: "connector",

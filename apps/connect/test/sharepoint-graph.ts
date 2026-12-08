@@ -1,8 +1,8 @@
 import { fakeInternet } from "./internet.ts";
 
 // Microsoft Graph as SharePoint's document libraries answer it, mocked at
-// its host for the Microsoft 365 connector's syncs of them
-// (library-sync.ts, library-items.ts), and SharePoint's storage a file's
+// its host for the Microsoft 365 connector's sync of them
+// (library-items.ts), and SharePoint's storage a file's
 // download is redirected to. It follows the reference pages: each call
 // answers only the query options its page lists, and a `$select` only of
 // the resource's properties. Each test sets what SharePoint holds

@@ -16,6 +16,7 @@ import type {
 } from "@grasp-os/shared/chat";
 import { foldOf, hasEvery, searchWordsOf } from "@grasp-os/shared/chat-search";
 import type { ConnectionPerson } from "@grasp-os/shared/connect";
+import { toHex } from "@grasp-os/shared/encoding";
 import { internalErrors } from "@grasp-os/shared/errors";
 import {
   chatIdSchema,
@@ -69,6 +70,7 @@ import {
   chatRequestKeys,
   chats,
   deletedChats,
+  keptEventPayloads,
   memoryUses,
 } from "./db/workspace/schema.ts";
 import { callObject, chatSession, CoreObject } from "./durable-objects.ts";
@@ -207,6 +209,13 @@ const erasingKey = "erasing";
  * this object. Never what decides a turn: that object does.
  */
 const runningKeyPrefix = "running:";
+
+/**
+ * This person's own key for what core keeps of their personal
+ * connections' events in D1 (`keyedHashes`): random, made on first use,
+ * never leaving this object, and gone with its storage at their erasure.
+ */
+const eventKeyKey = "event-key";
 
 /** A held write, as its chat's agent knows it: the ID its call answered with. */
 const heldSchema = z.strictObject({
@@ -1048,6 +1057,7 @@ export class Workspace extends CoreObject {
    * which stays up for it (chat-session.ts).
    */
   override async alarm(): Promise<void> {
+    await this.expireEventPayloads();
     await this.#finishDeletes();
     // Audit events the log didn't take yet go first: a turn may run long.
     await this.#drainAudit(loneNotesPerDrain);
@@ -1106,6 +1116,135 @@ export class Workspace extends CoreObject {
       DO UPDATE SET used_at = max(used_at, excluded.used_at)`,
       JSON.stringify(used.map(({ store, memory }) => [store, memory])),
       Date.now()
+    );
+  }
+
+  /**
+   * The HMAC-SHA-256 of each of `values` under this person's own key
+   * (`eventKeyKey`), made on first use: how core keeps the match hashes of
+   * their personal connections' events and waits in D1
+   * (workflows/event-waits.ts `keyedIn`), so nobody who reads D1 can
+   * confirm a guess of what they hold. The key never leaves this object.
+   * Refused once their erasure began (`#erasing`): no key is made in an
+   * object being emptied. Core also reads D1's record of their erasure,
+   * which outlives this object's own mark, before and after asking, and
+   * has the key forgotten should it have begun meanwhile
+   * (`forgetEventKey`).
+   */
+  async keyedHashes(values: readonly string[]): Promise<string[]> {
+    if (this.#erasing) {
+      throw new Error("This person's data is being erased");
+    }
+    let raw = this.ctx.storage.kv.get<Uint8Array>(eventKeyKey);
+    if (raw === undefined) {
+      // Made and kept with no await between: two first uses make one key.
+      raw = crypto.getRandomValues(new Uint8Array(32));
+      this.ctx.storage.kv.put(eventKeyKey, raw);
+    }
+    const key = await crypto.subtle.importKey(
+      "raw",
+      raw,
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const encoder = new TextEncoder();
+    return await Promise.all(
+      values.map(async (value) =>
+        toHex(
+          new Uint8Array(
+            await crypto.subtle.sign("HMAC", key, encoder.encode(value))
+          )
+        )
+      )
+    );
+  }
+
+  /**
+   * Forgets this person's own key (`keyedHashes`): once core finds their
+   * erasure began after it asked for it, so no key outlives it.
+   */
+  forgetEventKey(): void {
+    this.ctx.storage.kv.delete(eventKeyKey);
+  }
+
+  /**
+   * Keeps `data`, the payload of an event a personal connection of this
+   * person's reported, under `id`, the ID core's D1 keeps the event's
+   * checks under (workflows/event-waits.ts `kept`), until `expiresAt`
+   * (milliseconds): once, the first payload kept under an ID staying.
+   * The alarm deletes it then (`expireEventPayloads`). Nothing once their
+   * erasure began (`#erasing`): nothing of theirs lands after it.
+   */
+  async keepEventPayload(
+    id: string,
+    data: string,
+    expiresAt: number
+  ): Promise<void> {
+    if (this.#erasing) {
+      return;
+    }
+    this.#db
+      .insert(keptEventPayloads)
+      .values({ id, data, expiresAt: new Date(expiresAt) })
+      .onConflictDoNothing()
+      .run();
+    await this.#alarmBy(expiresAt);
+  }
+
+  /**
+   * Deletes the payloads past their time at `now` (milliseconds), and sets
+   * the alarm for the next one's: as the alarm goes, and as a test passes
+   * its clock. However its event's deletion in D1 went, none outlives its
+   * day here.
+   */
+  async expireEventPayloads(now = Date.now()): Promise<void> {
+    this.#db
+      .delete(keptEventPayloads)
+      .where(lte(keptEventPayloads.expiresAt, new Date(now)))
+      .run();
+    const next = this.#db
+      .select({ at: keptEventPayloads.expiresAt })
+      .from(keptEventPayloads)
+      .orderBy(asc(keptEventPayloads.expiresAt))
+      .limit(1)
+      .get();
+    if (next !== undefined) {
+      await this.#alarmBy(next.at.getTime());
+    }
+  }
+
+  /**
+   * The payload kept under `id` (`keepEventPayload`), unless it is past its
+   * time or gone: what core hands a run of this person's once its wait took
+   * the event in D1, which decided that it may.
+   */
+  keptEventPayload(id: string): string | undefined {
+    return this.#db
+      .select({ data: keptEventPayloads.data })
+      .from(keptEventPayloads)
+      .where(
+        and(
+          eq(keptEventPayloads.id, id),
+          gt(keptEventPayloads.expiresAt, new Date())
+        )
+      )
+      .get()?.data;
+  }
+
+  /**
+   * Deletes the payloads kept under `ids`: as core deletes their events
+   * (expired, or their connection disconnected). One statement however
+   * many, as each a bound value would pass the object's bound on a
+   * statement's variables (100).
+   */
+  deleteEventPayloads(ids: readonly string[]): void {
+    if (ids.length === 0) {
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "DELETE FROM kept_event_payloads WHERE id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(ids)
     );
   }
 
@@ -2082,10 +2221,10 @@ export class Workspace extends CoreObject {
 
   /**
    * Tells `personId`'s own chat that connect decided a call it had held
-   * for them (pending-actions.ts), so the code step that waits on it reads
-   * how it ended and goes on (`ChatSession.heldDecided`): from connect,
-   * but for a call that ended with its day, which connect keeps as
-   * declined. Told twice, the step reads it once. No turn starts here.
+   * for them (pending-actions.ts), so it reads how it ended and stops
+   * waiting on it (`ChatSession.heldDecided`): `outcome`, as connect told
+   * it. Told twice, the chat reacts once: its run, which waited on it, goes
+   * on.
    */
   async heldDecided(
     chatId: unknown,
@@ -2099,7 +2238,7 @@ export class Workspace extends CoreObject {
       throw agentErrors.create("agent.chat_not_found");
     }
     await this.#toSession(chat.id, async (session) => {
-      await session.heldDecided(personId, id, outcome === "expired");
+      await session.heldDecided(personId, id, outcome);
     });
   }
 
@@ -2150,7 +2289,7 @@ export class Workspace extends CoreObject {
     await this.#note(
       chat.id,
       decision === "granted"
-        ? `The connection you asked for as "${name}" was granted, in this chat only: \`env.connectionsCall({ connection: "${name}", … })\` works now.`
+        ? `The connection you asked for as "${name}" was granted, in this chat only: \`tools.connectionsCall({ connection: "${name}", … })\` works now.`
         : `The connection you asked for as "${name}" was denied: this chat can't use it. Don't ask for it again unless the person says so.`
     );
   }
