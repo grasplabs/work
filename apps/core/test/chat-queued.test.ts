@@ -503,8 +503,6 @@ describe("a question sent while the agent answers", slow, () => {
       // The push that follows the stop says the chat keeps it.
       await tab.until(() => tab.ended().handedBack);
       await settled(tab);
-      // Nothing is asked after the stop.
-      await scheduler.wait(500);
       const [record] = await turnRecordsOf(chat.id, 1);
       const taken = await Promise.all([
         ann.api.chats.takeHandedBack(chat.id),
@@ -533,6 +531,7 @@ describe("a question sent while the agent answers", slow, () => {
         // The question, its recall step, and the stopped answer.
         reloaded: ["user", "assistant", "result", "assistant"],
         queued: [],
+        // Nothing asked after the stop, by the turn's end.
         requests: 1,
         record: { outcome: "cancelled", queued: 0 },
       });
@@ -649,6 +648,10 @@ describe("a question sent while the agent answers", slow, () => {
         // question: whatever the chat does meanwhile settles nothing.
         const keeping = Promise.withResolvers<null>();
         const kept = Promise.withResolvers<null>();
+        // Let go should the test fail first, so nothing hangs.
+        onTestFinished(() => {
+          kept.resolve(null);
+        });
         gates.committing = async (batches) => {
           if (keepsDropped(batches)) {
             keeping.resolve(null);
@@ -698,6 +701,10 @@ describe("a question sent while the agent answers", slow, () => {
     // The turn's check as it wraps up (agent-builds.ts `turnCheck`), held.
     const checking = Promise.withResolvers<null>();
     const checked = Promise.withResolvers<null>();
+    // Let go should the test fail first, so nothing hangs.
+    onTestFinished(() => {
+      checked.resolve(null);
+    });
     const events: string[] = [];
     const gates: HostGates = {
       committing: async (batches) => {

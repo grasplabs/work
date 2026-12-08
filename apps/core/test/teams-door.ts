@@ -249,29 +249,25 @@ const reachedSchema = z.object({
  * the conversation's roster.
  */
 export const reached = async (conversation: string) => {
-  const response = await providers().fetch(botConnectorPostedUrl);
+  const url = new URL(botConnectorPostedUrl);
+  url.searchParams.set("conversation", conversation);
+  const response = await providers().fetch(url);
   const { posted, asked, refused, held } = reachedSchema.parse(
     await response.json()
   );
-  const activities = posted
-    .filter((each) => each.conversation === conversation)
-    .map(({ activity }) => activity);
+  const activities = posted.map(({ activity }) => activity);
   return {
     activities,
     /** Each post with its id, and each edit with the id it replaced. */
-    sent: posted.filter((each) => each.conversation === conversation),
+    sent: posted,
     lines: activities
       .filter(({ type }) => type === "message")
       .map(({ text }) => text),
-    asked: asked.filter((key) => key.startsWith(`${conversation} `)),
+    asked,
     /** What Teams failed of the posts there (`failsOnce`, `throttles`), by what each held. */
-    refused: refused
-      .filter((each) => each.conversation === conversation)
-      .map(({ holding }) => holding),
+    refused: refused.map(({ holding }) => holding),
     /** The posts there Teams holds back now (`holdsBack`), by what each holds. */
-    held: held
-      .filter((each) => each.conversation === conversation)
-      .map(({ holding }) => holding),
+    held: held.map(({ holding }) => holding),
   };
 };
 

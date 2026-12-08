@@ -2475,7 +2475,6 @@ export class ChatHarness {
   ): Promise<{ settled: SettledSubmissionRecord; newest?: EntryRecord }> {
     await asked.wait(context);
     await this.#conversation.waitForIdle(context);
-    let newest = await this.#newest();
     // And until the questions queued into it are in pi (`#joining`), and
     // placed (`#placeHeld`); and until a stop that ended it has ended its
     // queue (`#endQueue`), what it dropped in the transcript.
@@ -2488,11 +2487,11 @@ export class ChatHarness {
       await this.#conversation.waitForIdle(context);
       // oxlint-disable-next-line no-await-in-loop -- see above
       await this.#queueEnded();
-      // oxlint-disable-next-line no-await-in-loop -- until pi is idle
-      newest = await this.#newest();
     }
     const last = await this.#lastInputOf(turnId);
     const settled = await (last ?? asked).wait(context);
+    // As of its last input's end: the newest entry by then.
+    const newest = await this.#newest();
     return newest === undefined ? { settled } : { settled, newest };
   }
 

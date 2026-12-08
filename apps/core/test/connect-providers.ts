@@ -332,9 +332,11 @@ export const botConnectorMembersUrl =
 export const botConnectorEditsUrl = "https://bot-connector-control.test/edits";
 
 /**
- * Where tests read what reached the Bot Connector, in order: `{ posted,
- * asked }`, the activities it took (`{ conversation, activity }` each) and
- * the roster reads (`<conversation id> <user id>` each).
+ * Where tests read what reached the Bot Connector in one conversation
+ * (`?conversation=`), in order: `{ posted, asked, refused, held }`, the
+ * activities it took (`{ conversation, activity }` each), the roster reads
+ * (`<conversation id> <user id>` each), and the posts Teams failed or
+ * holds back there.
  */
 export const botConnectorPostedUrl =
   "https://bot-connector-control.test/posted";
@@ -1170,8 +1172,8 @@ const handler = {
       }
       return new Response(null, { status: 204 });
     }
-    if (url.href === ${JSON.stringify(botConnectorPostedUrl)}) {
-      return Response.json({ posted: botConnector.posted, asked: botConnector.asked, refused: botConnector.refused, held: botConnector.held });
+    if (url.origin + url.pathname === ${JSON.stringify(botConnectorPostedUrl)}) {
+      return Response.json(botConnector.reachedIn(url.searchParams.get("conversation") ?? ""));
     }
     if (url.hostname === "login.botframework.com") {
       return botFramework.answer(request);

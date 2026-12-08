@@ -961,9 +961,11 @@ export class ChannelConversation extends ConversationObject {
             const doubled = doublingMs(retryFirstMs, tries, retryMostMs);
             const spread = spreadOf(`${this.ctx.id.toString()}:${tries}`);
             // Given up past its window (`#giveUp`): due again in a minute,
-            // should that fail first, never at a time already past.
+            // should that fail first, never at a time already past. In
+            // whole milliseconds, as the alarm keeps its time: a fraction
+            // would wake it a tick before the post is due (`#pass`).
             return within
-              ? Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2))
+              ? Math.ceil(Math.max(afterMs ?? 0, doubled * (0.5 + spread / 2)))
               : retryMostMs;
           }
         );

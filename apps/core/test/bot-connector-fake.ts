@@ -267,15 +267,23 @@ export const botConnectorFake = (bot: {
   };
 
   return {
-    posted,
-    asked,
-    refused,
-    /** The posts held back now (`holdOnce`), by what each holds. */
-    get held() {
-      return slow
-        .filter(({ met, letGo }) => met && !letGo)
-        .map(({ conversation, holding }) => ({ conversation, holding }));
-    },
+    /**
+     * What reached the Bot Connector in `conversation` alone, in order:
+     * its posts and edits, its roster reads, what Teams failed there
+     * (`failing`, `throttled`), and the posts it holds back now
+     * (`holdOnce`), by what each holds.
+     */
+    reachedIn: (conversation: string) => ({
+      posted: posted.filter((each) => each.conversation === conversation),
+      asked: asked.filter((key) => key.startsWith(`${conversation} `)),
+      refused: refused.filter((each) => each.conversation === conversation),
+      held: slow
+        .filter(
+          (each) =>
+            each.conversation === conversation && each.met && !each.letGo
+        )
+        .map(({ holding }) => ({ conversation, holding })),
+    }),
     /** Teams holds back, until let go, the next post in `conversation` holding `holding`. */
     holdOnce: (conversation: string, holding: string) => {
       slow.push({ conversation, holding, met: false, letGo: false });

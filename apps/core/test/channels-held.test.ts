@@ -230,6 +230,70 @@ const restart = async (stub: DurableObjectStub): Promise<void> => {
 };
 
 /**
+ * Tries again what Teams refused for a while in `object`'s conversation,
+ * as its alarm does once the pause is over (channel-conversation.ts
+ * `#later`), until `done` holds. Core's clock moves on only to the end
+ * of the pause, a few seconds at most: connect accepts a capability that
+ * far ahead (`capabilityClockSkewMs`), so a turn still calling it meanwhile
+ * isn't refused. The clock is real again after.
+ */
+const retriedWhenDue = async (
+  object: DurableObjectStub,
+  done: () => Promise<void>
+): Promise<void> => {
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  try {
+    // Not `vi.waitFor`, which would read the clock this moves.
+    for (let tries = 1; ; tries += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      const due = await runInDurableObject(
+        object,
+        (instance) => conversationIn(instance).marks.of("posts")?.at ?? 0
+      );
+      if (due > Date.now()) {
+        vi.setSystemTime(due);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await runDurableObjectAlarm(object);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one try after another
+        await done();
+        return;
+      } catch (error) {
+        if (tries >= 50) {
+          throw error;
+        }
+      }
+      // oxlint-disable-next-line no-await-in-loop -- one try after another
+      await scheduler.wait(50);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/** Whether a card of held writes was posted in `conversation` after the card `after`, when given. */
+const cardAfter = async (
+  conversation: string,
+  after?: string
+): Promise<boolean> => {
+  const { sent } = await reached(conversation);
+  const from =
+    after === undefined ? 0 : sent.findIndex(({ id }) => id === after) + 1;
+  return sent
+    .slice(from)
+    .some(
+      ({ id, editOf, activity }) =>
+        id !== undefined &&
+        editOf === undefined &&
+        JSON.stringify(activity).includes(confirmAction)
+    );
+};
+
+/**
  * The ID of the newest card of held writes posted in `conversation`,
  * after the card `after` when given, once there is one.
  */
@@ -606,9 +670,14 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     // again later, and the first never twice.
     await failsOnce(conversation, "SECOND-PART");
 
-    await post(
+    const { settled } = await handOver(
       messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
     );
+    await refusedIn(conversation, "SECOND-PART");
+    await retriedWhenDue(await conversationObject(person), async () => {
+      await expect(cardAfter(conversation)).resolves.toBeTruthy();
+    });
+    await settled();
 
     const { activities } = await reached(conversation);
     const messages = activities
@@ -714,7 +783,14 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
     await post(message);
     const first = await lastCard(conversation);
-    await post(pressOn(person.teams, await pressFor(person, first)));
+    const { settled } = await handOver(
+      pressOn(person.teams, await pressFor(person, first))
+    );
+    await refusedIn(conversation, "REFUSED-WORDS");
+    await retriedWhenDue(await conversationObject(person), async () => {
+      await expect(cardAfter(conversation, first)).resolves.toBeTruthy();
+    });
+    await settled();
     // The next step's words are refused once; they go again, and its card
     // after them, so the person can still decide what it waits on.
     const second = await lastCard(conversation, first);
@@ -940,7 +1016,14 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     const first = await lastCard(conversation);
     // Teams refuses the next step's card once.
     await failsOnce(conversation, "cleo@acme.test");
-    await post(pressOn(person.teams, await pressFor(person, first)));
+    const { settled } = await handOver(
+      pressOn(person.teams, await pressFor(person, first))
+    );
+    await refusedIn(conversation, "cleo@acme.test");
+    await retriedWhenDue(await conversationObject(person), async () => {
+      await expect(cardAfter(conversation, first)).resolves.toBeTruthy();
+    });
+    await settled();
     const second = await lastCard(conversation, first);
     await post(pressOn(person.teams, await pressFor(person, second)));
     const carried = await carriedOn(conversation, second, "Both are sent.");
@@ -2356,7 +2439,9 @@ describe("the line for what a stop dropped in Teams", setUpTime, () => {
     );
     go.resolve(true);
     await refusedIn(conversation, "SECOND-PART");
-    await saidIn(conversation, line);
+    await retriedWhenDue(object, async () => {
+      await expect(postedWith(conversation, line)).resolves.toBeTruthy();
+    });
     await deliverySettled(object);
 
     expect({
