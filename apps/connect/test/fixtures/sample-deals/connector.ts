@@ -549,11 +549,33 @@ export default defineConnector({
     // `odd;one`, an ID no shape splits, reads an attachment of note n1;
     // and `summed` its summary through the read action's own route,
     // `oversummed` the summary of `secret` there; `detailed` its details
-    // through another route of it, `overdetailed` those of `secret`.
-    "pipeline.notes": sync({
+    // through another route of it, `overdetailed` those of `secret`. Read
+    // at the pipelines an admin picks, as the Brain reads a shared
+    // connection.
+    "pipeline-notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
       place: v.string().segment(),
+      choices: {
+        routes: ["GET /pipelines"],
+        list: async (_, api) => {
+          const { pipelines } = await api.get("/pipelines", {
+            returns: v.object({
+              pipelines: v.array(
+                v.object({ id: v.string(), name: v.string() })
+              ),
+            }),
+          });
+          return {
+            choices: pipelines.map(({ id, name }) => ({
+              place: id,
+              title: name,
+              within: null,
+            })),
+            cursor: null,
+          };
+        },
+      },
       record: brainItem,
       read: async () =>
         await Promise.resolve({

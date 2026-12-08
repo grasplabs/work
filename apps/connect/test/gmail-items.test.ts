@@ -5,9 +5,9 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
+import { brainPagePartSchema } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
 import type { SyncItem } from "@grasp-os/shared/sync";
-import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -591,8 +591,8 @@ const keptNatively = (
 };
 
 /**
- * The declared sync's source of `place` on `connectionId`, as a
- * listener has core make it: made now or before.
+ * The declared sync's source of `place` on `connectionId`, the
+ * Brain's, as its lane makes it: made now or before.
  */
 const sourceOf = async (connectionId: string, place: string) => {
   const now = new Date();
@@ -603,6 +603,7 @@ const sourceOf = async (connectionId: string, place: string) => {
       connectionId,
       type: declaredType,
       resource: place,
+      consumer: "brain",
       pollAt: now,
       createdAt: now,
       updatedAt: now,
@@ -698,7 +699,7 @@ const toldOnce = async (connectionId: string) => {
         )
   );
   const payloads = read.events.map(({ payload }) =>
-    recordsChangedSchema.parse(payload)
+    brainPagePartSchema.parse(payload)
   );
   return {
     records: payloads.flatMap(({ records }) => records.map(({ id }) => id)),

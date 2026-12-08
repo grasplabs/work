@@ -399,6 +399,7 @@ describe("the native tools on by default", () => {
         "google calendar.calendars.events.create",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",
+        "google gmail.users.me.messages.list",
         "google gmail.users.messages.attachments.get",
         "google gmail.users.messages.get",
         "google gmail.users.messages.list",
