@@ -197,12 +197,17 @@ describe("the Google Workspace connector's scoping", () => {
     );
     // Drive and Sheets have no path per drive: their tools hold a call to
     // the drive themselves (tested below). Drafts name no resource: they go
-    // in the person's own Drive, under `drive.file` (tested below).
+    // in the person's own Drive, under `drive.file` (tested below). The
+    // own mailbox's list names none: Google's `me`, the connected
+    // account's own mailbox, is every path it reads (tested below).
     const unbound = routes
       .filter(
         ({ name, resource, path }) =>
           !(
             (name === "upload.drive.files.create" && resource === null) ||
+            (name === "gmail.users.me.messages.list" &&
+              resource === null &&
+              path.startsWith("/gmail/v1/users/me/")) ||
             (resource === "userId" &&
               path.startsWith("/gmail/v1/users/{userId}/")) ||
             (resource === "calendarId" &&
@@ -225,6 +230,7 @@ describe("the Google Workspace connector's scoping", () => {
         ...Object.keys(calendarInputs),
         ...Object.keys(driveInputs),
         "upload.drive.files.create",
+        "gmail.users.me.messages.list",
       ].toSorted()
     );
     expect(manifest.hosts).toStrictEqual([
@@ -667,6 +673,33 @@ describe("the Google Workspace connector's Gmail tools", () => {
         headers: ["Subject", "From", "To", "Cc", "Message-ID"],
       }))
     );
+  });
+
+  it("list the connected account's own messages under Google's me, naming no mailbox, nor taking one", async () => {
+    const connection = await connected();
+    const listed = await resultOf(
+      call(connection, "gmail.users.me.messages.list", { maxResults: 2 })
+    );
+    const sent = paths().toSorted();
+    const named = await outcome(
+      call(connection, "gmail.users.me.messages.list", { userId: invoices })
+    );
+    expect({
+      provenance: listed.provenance,
+      sent,
+      named,
+      sentSince: paths().length - sent.length,
+    }).toStrictEqual({
+      provenance: [messageId("me", 1), messageId("me", 2)],
+      sent: [
+        "/gmail/v1/users/me/messages",
+        `/gmail/v1/users/me/messages/${messageId("me", 1)}`,
+        `/gmail/v1/users/me/messages/${messageId("me", 2)}`,
+      ],
+      // A mailbox named is input it doesn't take: refused, nothing sent.
+      named: "connect.action_failed",
+      sentSince: 0,
+    });
   });
 
   it("page through Gmail's page token on their own route", async () => {

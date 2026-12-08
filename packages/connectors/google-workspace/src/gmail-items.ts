@@ -16,18 +16,11 @@ import type {
 import { addressesOf } from "@grasp-os/sdk/connector/formats";
 
 import {
-  message as messageRoute,
-  messages as messagesRoute,
-  userIdArg,
-  users,
+  ownMailbox,
+  ownMessage as messageRoute,
+  ownMessages as messagesRoute,
 } from "./gmail.ts";
-import {
-  checkAddressed,
-  gmailHost,
-  isLastingRefusal,
-  isPathSegment,
-  nextOf,
-} from "./google.ts";
+import { isLastingRefusal, isPathSegment, nextOf } from "./google.ts";
 import {
   attachmentsOf,
   bodyParts,
@@ -48,11 +41,12 @@ import type { Part } from "./mime.ts";
 // (GRA-2311, which deletes gmail-sync.ts) connect's tests hold both to the
 // same items and content (gmail-items.test.ts).
 //
-// Which mailbox: the place, the mailbox's address, as the person's
-// listener names it, never Google's alias `me` (`checkAddressed`). Every
-// page and every content read first reads the mailbox's profile and goes
-// no further unless Google says it is that address's own: its owner is
-// its one reader, as core keeps a person's mail in their own store.
+// Which mailbox: the connected account's own, as Google's `me` names
+// it, through the tool that names no mailbox (`gmail.users.me.messages.list`):
+// the sync takes no place, so the Brain reads it on a person's own
+// connection alone, as theirs. Every page reads the mailbox's profile
+// first, and its owner, the address Google gives, is each item's one
+// reader, as core keeps a person's mail in their own store.
 //
 // How it reads (Gmail's "Synchronize clients with Gmail",
 // https://developers.google.com/workspace/gmail/api/guides/sync): the
@@ -67,8 +61,8 @@ import type { Part } from "./mime.ts";
 // read; one taken out of the bin or spam comes back. A message's version
 // is its ID: its content never changes, and a label change (read,
 // starred, archived, moved to another label) is no change to what it
-// says, so it is left alone: the place is the whole mailbox, and no label
-// is a place. Where Gmail still gives a message that went away, its
+// says, so it is left alone: the sync reads the whole mailbox, and no
+// label is a place. Where Gmail still gives a message that went away, its
 // attachments go with it by their IDs; one deleted for good goes by its
 // own ID alone, its attachments `partOf` it.
 //
@@ -86,23 +80,15 @@ import type { Part } from "./mime.ts";
 // there has it, so a page never holds an ID both as a record and as
 // deleted.
 
-const profileRoute = `${users}/profile`;
-const historyRoute = `${users}/history`;
+const profileRoute = `${ownMailbox}/profile`;
+const historyRoute = `${ownMailbox}/history`;
 
 /**
  * An attachment of a message: Gmail's attachment ID changes on every read
  * of the message, so the content read looks it up through the message
  * (`free`), and connect's egress holds `{message}` to the IDs asked for.
- * The mailbox is Google's `me`, the token's own: the runtime takes a free
- * parameter under an item's parts alone, not under the place's
- * `{userId}` too, though the egress binds both. It is the place's
- * mailbox: every content read first reads the place's profile, and Gmail
- * answers a user's token for its own mailbox only (another's is refused as
- * a delegation), so the profile answers only where the place is the
- * token's own address, and `mailboxOf` checks Google says so. A personal
- * sync's connection is its owner's own account.
  */
-const attachmentRoute = `${gmailHost}/gmail/v1/users/me/messages/{message}/attachments/{attachment}`;
+const attachmentRoute = `${messagesRoute}/{message}/attachments/{attachment}`;
 
 /** Every request one call of the connector may send (connect's `connectorIsolateRequests`). */
 const requestsPerRead = 50;
@@ -276,27 +262,21 @@ const codeOf = (error: unknown): string | undefined =>
   error instanceof ToolError ? error.details?.code : undefined;
 
 /**
- * The mailbox `userId`'s owner, as its readers name them, and where its
- * history stands now: once Google says the mailbox is that address's own.
+ * The mailbox's owner, as its readers name them: the address Google gives
+ * it, in lower case; and where its history stands now.
  * https://developers.google.com/workspace/gmail/api/reference/rest/v1/users/getProfile
  */
 const mailboxOf = async (
-  api: Api,
-  userId: string
+  api: Api
 ): Promise<{ owner: string; historyId: string }> => {
-  checkAddressed("userId", userId);
   const profile = await api.get(profileRoute, {
-    path: { userId },
     query: { fields: profileFields },
     returns: Profile,
   });
-  const owner = profile.emailAddress.toLowerCase();
-  if (owner !== userId.toLowerCase()) {
-    throw new ToolError("This sync reads the person's own mailbox only", {
-      code: "failed",
-    });
-  }
-  return { owner, historyId: profile.historyId };
+  return {
+    owner: profile.emailAddress.toLowerCase(),
+    historyId: profile.historyId,
+  };
 };
 
 /**
@@ -305,12 +285,12 @@ const mailboxOf = async (
  */
 const messageOf = async (
   api: Api,
-  { userId, fields }: { userId: string; fields: string },
+  fields: string,
   id: string
 ): Promise<Message | null> => {
   try {
     return await api.get(messageRoute, {
-      path: { userId, id },
+      path: { id },
       query: { format: "full", fields },
       returns: MessageSchema,
     });
@@ -415,11 +395,7 @@ const historyEntries = (history: Infer<typeof History>["history"]): Entry[] => {
  */
 const saidOf = async (
   api: Api,
-  {
-    userId,
-    owner,
-    changes,
-  }: { userId: string; owner: string; changes: boolean },
+  { owner, changes }: { owner: string; changes: boolean },
   entries: readonly Entry[],
   skip: number
 ): Promise<{
@@ -444,11 +420,7 @@ const saidOf = async (
       }
       requests -= 1;
       // oxlint-disable-next-line no-await-in-loop -- one message after another, within the page's requests
-      const found = await messageOf(
-        api,
-        { userId, fields: pageMessageFields },
-        entry.id
-      );
+      const found = await messageOf(api, pageMessageFields, entry.id);
       if (found === null) {
         gone = [entry.id];
       } else if (isAway(found)) {
@@ -478,15 +450,13 @@ const saidOf = async (
 /** One page of the listing of every message, from `position`. */
 const listed = async (
   api: Api,
-  userId: string,
   position: { start: string; token: string | null; skip: number } | null
 ): Promise<SyncPage<typeof brainItem>> => {
-  const { owner, historyId } = await mailboxOf(api, userId);
+  const { owner, historyId } = await mailboxOf(api);
   const start = position?.start ?? historyId;
   const token = position?.token ?? null;
   // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list
   const page = await api.get(messagesRoute, {
-    path: { userId },
     query: {
       q: "-in:drafts",
       maxResults: gmailPageSize,
@@ -501,7 +471,7 @@ const listed = async (
   }));
   const { records, stop } = await saidOf(
     api,
-    { userId, owner, changes: false },
+    { owner, changes: false },
     entries,
     position?.skip ?? 0
   );
@@ -534,15 +504,13 @@ const listed = async (
 /** One page of the history from `position`. */
 const changed = async (
   api: Api,
-  userId: string,
   { start, token, skip }: { start: string; token: string | null; skip: number }
 ): Promise<SyncPage<typeof brainItem>> => {
-  const { owner } = await mailboxOf(api, userId);
+  const { owner } = await mailboxOf(api);
   let page: Infer<typeof History>;
   try {
     // https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list
     page = await api.get(historyRoute, {
-      path: { userId },
       query: {
         startHistoryId: start,
         maxResults: gmailPageSize,
@@ -561,7 +529,7 @@ const changed = async (
   }
   const { records, deleted, stop } = await saidOf(
     api,
-    { userId, owner, changes: true },
+    { owner, changes: true },
     historyEntries(page.history),
     skip
   );
@@ -747,7 +715,7 @@ const attachmentOf = async (
 };
 
 /**
- * The content of the item `id` of the mailbox `userId`: a message's text,
+ * The content of the item `id` of the mailbox: a message's text,
  * or an attachment's file (`<message>/<part>`); null where none is
  * readable (an ID no path can carry or of no item's shape, a message Gmail
  * no longer has or that went to the bin or spam, one refused for a reason
@@ -757,7 +725,6 @@ const attachmentOf = async (
  */
 const contentOf = async (
   api: Api,
-  userId: string,
   id: string,
   left: { room: number; requests: number; deadline: number }
 ): Promise<Read> => {
@@ -771,11 +738,7 @@ const contentOf = async (
   }
   let message: Message | null;
   try {
-    message = await messageOf(
-      api,
-      { userId, fields: messageFields },
-      messageId
-    );
+    message = await messageOf(api, messageFields, messageId);
   } catch (error) {
     if (codeOf(error) === "too_large" || isLastingRefusal(error)) {
       return { content: null, requests: 1 };
@@ -816,23 +779,16 @@ const contentOf = async (
 
 /**
  * The content of `ids`, one item at a time, in order, while time,
- * requests and room last, after the mailbox's own profile. The IDs left
+ * requests and room last. The IDs left
  * out are the Brain's to ask for again. Exported for connect's test of
  * its deadline alone, which the isolate sets itself and no test can pass.
  */
 export const gmailContent = async (
-  {
-    ids,
-    args,
-    deadline,
-  }: { ids: readonly string[]; args: { place: string }; deadline: number },
+  { ids, deadline }: { ids: readonly string[]; deadline: number },
   api: Api
 ): Promise<BrainContent[]> => {
-  // The mailbox is still the person's own, as each page checks, before
-  // any of its mail is read.
-  await mailboxOf(api, args.place);
   const read: BrainContent[] = [];
-  let requests = requestsPerRead - 1;
+  let requests = requestsPerRead;
   let room = maxReadBytes;
   for (const id of ids) {
     // Out of time, of a request for the next item, or of room for even an
@@ -845,7 +801,7 @@ export const gmailContent = async (
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- one item after another, within the read's room
-    const each = await contentOf(api, args.place, id, {
+    const each = await contentOf(api, id, {
       room,
       requests,
       deadline,
@@ -863,13 +819,14 @@ export const gmailContent = async (
 /** A person's own mailbox: every message, its arrivals and what went away. */
 export const gmailItems = sync({
   description: "The mail of a person's own mailbox, for the Brain",
-  action: "gmail.users.messages.list",
-  place: userIdArg,
-  // The mailbox's profile and its history, each bound to the place by
-  // connect's egress (`{userId}`), as the action's own routes are.
+  // The tool that names no mailbox: the sync takes no place, and is read
+  // on a person's own connection alone.
+  action: "gmail.users.me.messages.list",
+  // The mailbox's profile and its history, the connected account's own,
+  // as the action's routes are.
   routes: [`GET ${profileRoute}`, `GET ${historyRoute}`],
   record: brainItem,
-  read: async ({ checkpoint, mode, args: { place } }, api) => {
+  read: async ({ checkpoint, mode }, api) => {
     const position =
       checkpoint === null ? null : checkpointPosition(checkpoint);
     if (mode === "listing") {
@@ -877,16 +834,16 @@ export const gmailItems = sync({
       if (position !== null && !("listing" in position)) {
         throw new Error("Not a listing's checkpoint");
       }
-      return await listed(api, place, position?.listing ?? null);
+      return await listed(api, position?.listing ?? null);
     }
     if (position === null || !("history" in position)) {
       throw new Error("Not a checkpoint of changes");
     }
-    return await changed(api, place, position.history);
+    return await changed(api, position.history);
   },
   // A message by its ID through the action's own route (`messages/{id}`),
-  // which connect's egress holds to the mailbox only: the code reads only
-  // the IDs asked for. An attachment through the message asked for, its
+  // which connect's egress holds to the account's own mailbox, not to the
+  // IDs asked for: the code reads only those. An attachment through the message asked for, its
   // attachment ID as Gmail gives it on that read (`free`).
   content: {
     routes: [`GET ${attachmentRoute}`],

@@ -30,7 +30,8 @@ import type { Part } from "./mime.ts";
 
 // Gmail, one mailbox per call, always as `/gmail/v1/users/{userId}` with
 // the mailbox's address, never `me`, so a call's capability binds every
-// request to its mailbox. Google lets a person's token reach their own
+// request to its mailbox; but for `gmail.users.me.messages.list`, which names
+// none and reads the connected account's own (`ownMailbox`). Google lets a person's token reach their own
 // mailbox only; the binding still holds each call to the one a permission
 // names. Labels aren't a scope: a permission is for a whole mailbox.
 // Reading, labelling and drafting stay in the person's own mailbox
@@ -39,12 +40,9 @@ import type { Part } from "./mime.ts";
 // or to spam: Gmail deletes either for good after 30 days, and spam
 // reports its sender to Google.
 
-// The mailbox, its messages and one message: exported for the Gmail sync
-// of Brain items (gmail-items.ts), which reads through the list tool's
-// routes as they are declared here.
-export const users = `${gmailHost}/gmail/v1/users/{userId}`;
-export const messages = `${users}/messages`;
-export const message = `${messages}/{id}`;
+const users = `${gmailHost}/gmail/v1/users/{userId}`;
+const messages = `${users}/messages`;
+const message = `${messages}/{id}`;
 const attachment = `${messages}/{messageId}/attachments/{id}`;
 const labels = `${users}/labels`;
 const modify = `${message}/modify`;
@@ -52,7 +50,19 @@ const send = `${messages}/send`;
 const drafts = `${users}/drafts`;
 
 /** A mailbox: its address (`checkAddressed`). Google's `me` alias isn't one. */
-export const userIdArg = v.string().max(256).segment();
+const userIdArg = v.string().max(256).segment();
+
+/**
+ * The connected account's own mailbox, as Google's `me` names it, its
+ * messages and one message: the one tool that takes no mailbox
+ * (`gmail.users.me.messages.list`) reads only these, and so does the sync of
+ * the person's own mailbox for the Brain (gmail-items.ts), which reads
+ * through that tool's routes. A user's token reaches its own mailbox
+ * only, so `me` is no alias of another: it is the connection's own.
+ */
+export const ownMailbox = `${gmailHost}/gmail/v1/users/me`;
+export const ownMessages = `${ownMailbox}/messages`;
+export const ownMessage = `${ownMessages}/{id}`;
 
 /**
  * What each Gmail tool's description says of its mailbox, as no argument
@@ -119,14 +129,20 @@ const defaultMaxResults = 10;
 const concurrentReads = 5;
 
 /** A message's metadata, or `null` if it's gone since it was listed. */
+/** How one message of a mailbox is read: its route, and its mailbox's part of the path. */
+interface MessageRoute {
+  route: string;
+  path: Readonly<Record<string, string>>;
+}
+
 const metadataOf = async (
   api: Api,
-  userId: string,
+  { route, path }: MessageRoute,
   id: string
 ): Promise<ListedMessage | null> => {
   try {
-    return await api.get(message, {
-      path: { userId, id },
+    return await api.get(route, {
+      path: { ...path, id },
       query: { format: "metadata", metadataHeaders: summaryHeaders },
       returns: listedMessage,
     });
@@ -136,6 +152,53 @@ const metadataOf = async (
     }
     throw error;
   }
+};
+
+/**
+ * A page of a mailbox's messages with their metadata, listed through
+ * `list` and each read through `one`, within the path `path` names.
+ */
+const messagesPage = async (
+  api: Api,
+  {
+    list,
+    one,
+    path,
+  }: { list: string; one: string; path: Record<string, string> },
+  {
+    labelIds,
+    q,
+    maxResults = defaultMaxResults,
+    pageToken,
+  }: {
+    labelIds?: string[] | undefined;
+    q?: string | undefined;
+    maxResults?: number | undefined;
+    pageToken?: string | undefined;
+  }
+) => {
+  const listed = await api.get(list, {
+    path,
+    query: { maxResults, q, labelIds, pageToken },
+    returns: v.object({
+      messages: v.array(v.object({ id: v.string() })).optional(),
+      nextPageToken: v.string().optional(),
+    }),
+  });
+  // No more than a page, a few at a time; one deleted since it was
+  // listed (404) is left out.
+  const ids = (listed.messages ?? []).slice(0, maxResults).map(({ id }) => id);
+  const items: ListedMessage[] = [];
+  for (let start = 0; start < ids.length; start += concurrentReads) {
+    // oxlint-disable-next-line no-await-in-loop -- a few reads at a time
+    const read = await Promise.all(
+      ids
+        .slice(start, start + concurrentReads)
+        .map(async (id) => await metadataOf(api, { route: one, path }, id))
+    );
+    items.push(...read.filter((each) => each !== null));
+  }
+  return { items, next: nextOf(listed.nextPageToken) };
 };
 
 /**
@@ -248,36 +311,40 @@ export const gmailTools: Readonly<Record<string, ConnectorTool>> = {
     scopes: [googleScope("gmail.readonly")],
     // Gmail lists IDs only; each message's metadata is one more request.
     routes: [`GET ${messages}`, `GET ${message}`],
-    handler: async (
-      { userId, labelIds, q, maxResults = defaultMaxResults, pageToken },
-      api
-    ) => {
+    handler: async ({ userId, ...args }, api) => {
       checkAddressed("userId", userId);
-      const listed = await api.get(messages, {
-        path: { userId },
-        query: { maxResults, q, labelIds, pageToken },
-        returns: v.object({
-          messages: v.array(v.object({ id: v.string() })).optional(),
-          nextPageToken: v.string().optional(),
-        }),
-      });
-      // No more than a page, a few at a time; one deleted since it was
-      // listed (404) is left out.
-      const ids = (listed.messages ?? [])
-        .slice(0, maxResults)
-        .map(({ id }) => id);
-      const items: ListedMessage[] = [];
-      for (let start = 0; start < ids.length; start += concurrentReads) {
-        // oxlint-disable-next-line no-await-in-loop -- a few reads at a time
-        const read = await Promise.all(
-          ids
-            .slice(start, start + concurrentReads)
-            .map(async (id) => await metadataOf(api, userId, id))
-        );
-        items.push(...read.filter((each) => each !== null));
-      }
-      return { items, next: nextOf(listed.nextPageToken) };
+      return await messagesPage(
+        api,
+        { list: messages, one: message, path: { userId } },
+        args
+      );
     },
+  }),
+  // The connected account's own mailbox, naming none: the read the sync of
+  // the person's own mailbox for the Brain is carried by (gmail-items.ts),
+  // which is read on a person's own connection only, of a sync that takes
+  // no place. Its class is the list tool's, by the same declaration.
+  "gmail.users.me.messages.list": tool({
+    description:
+      "Lists messages in the connected account's own mailbox, newest first, with their metadata: those with every label in labelIds (a label ID from gmail.users.labels.list, or a system one such as INBOX or UNREAD) and matching q, a Gmail search such as 'from:billing has:attachment after:2026/09/01'.",
+    args: {
+      labelIds: labelIdsArg,
+      q: v.string().min(1).max(512).optional(),
+      maxResults: v.number().integer().min(1).max(25).optional(),
+      pageToken: v.string().min(1).max(4096).optional(),
+    },
+    returns: page(listedMessage),
+    readOnly: true,
+    mail: true,
+    reach: "own",
+    scopes: [googleScope("gmail.readonly")],
+    routes: [`GET ${ownMessages}`, `GET ${ownMessage}`],
+    handler: async (args, api) =>
+      await messagesPage(
+        api,
+        { list: ownMessages, one: ownMessage, path: {} },
+        args
+      ),
   }),
   "gmail.users.messages.get": tool({
     description: `Gets one message of a mailbox with its headers, its body as text (bodyType html for its HTML part), and its attachments' parts, names, types and sizes (read one with gmail.users.messages.attachments.get). The body is null when the message has no text or HTML body. ${mailboxNamed}`,
