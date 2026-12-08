@@ -407,6 +407,7 @@ const TeamsList = ({
   // gives focus back to what opened it.
   const landing = useRef<HTMLElement>(undefined);
   const remove = async (team: OrganizationTeam): Promise<void> => {
+    const { name } = team;
     const at = teams.findIndex(({ id }) => id === team.id);
     const beside = teams[at + 1] ?? teams[at - 1];
     const refused = await removal.run(
@@ -420,7 +421,7 @@ const TeamsList = ({
             : names.current.get(beside.id)) ?? undefined;
         setDeleting({ team, open: false });
       },
-      t`${team.name} couldn't be deleted. Try again.`
+      t`${name} couldn't be deleted. Try again.`
     );
     if (refused !== undefined) {
       setDeleting((was) =>
