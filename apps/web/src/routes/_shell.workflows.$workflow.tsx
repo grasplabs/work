@@ -50,7 +50,6 @@ import {
   PageNotLoaded,
 } from "../frame/page-states.tsx";
 import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
-import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -183,41 +182,29 @@ const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     : null;
 
 /**
- * Where a new workflow Build it made stands, for its builders: being set
- * up while Grasp's agent draws its first draft in the chat beside it,
- * until a draft passes; not set up once the agent's turn ended without
- * one: seen ending here, or answered after the Build it that made it, so
- * a turn over before the page came, or a reload, lands there too. Any
- * other workflow, one with a version or a draft that passed, is ready,
- * and stays so while the page is open.
+ * Whether a new workflow is being set up, for its builders: while Grasp's
+ * agent works on it in the chat beside it, until a draft passes. Else its
+ * page as it is, an empty canvas when nothing came of it: the chat says
+ * what happened. Any other workflow, one with a version or a draft that
+ * passed, shows as it is, and stays so while the page is open.
  */
-const useSetUp = (
+const useSettingUp = (
   resource: WorkflowResource,
   latest: WorkflowDraft | undefined,
-  chat: { busy: boolean; built: boolean }
-): SetUp => {
-  // The workflow whose agent was seen at work on this page.
-  const [worked, setWorked] = useState<string>();
+  busy: boolean
+): boolean => {
   // The workflow whose draft was seen passing on this page.
   const [passed, setPassed] = useState<string>();
-  if (chat.busy && worked !== resource.id) {
-    setWorked(resource.id);
-  }
   if (testableOf(latest) !== null && passed !== resource.id) {
     setPassed(resource.id);
   }
-  if (
-    resource.role !== "builder" ||
-    resource.currentVersion !== null ||
-    passed === resource.id ||
-    testableOf(latest) !== null
-  ) {
-    return "ready";
-  }
-  if (chat.busy) {
-    return "setting-up";
-  }
-  return chat.built || worked === resource.id ? "failed" : "ready";
+  return (
+    busy &&
+    resource.role === "builder" &&
+    resource.currentVersion === null &&
+    passed !== resource.id &&
+    testableOf(latest) === null
+  );
 };
 
 /**
@@ -549,11 +536,7 @@ const WorkflowResourceView = ({
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(
-    view === undefined ? built : undefined,
-    label,
-    resource.currentVersion === null
-  );
+  const chat = useChatAbout(view === undefined ? built : undefined, label);
   // Read as the page loaded, so its draft shows from its first render.
   const { draft: shared, reread } = useDraft(built, chat.worked, {
     seed: read.shared,
@@ -594,13 +577,13 @@ const WorkflowResourceView = ({
       search: to,
     });
   };
-  const setUp = useSetUp(resource, latest, chat);
-  if (setUp !== "ready") {
+  const settingUp = useSettingUp(resource, latest, chat.busy);
+  if (settingUp) {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
-        <SettingUp failed={setUp === "failed"} name={chat.title ?? label} />
+        <SettingUp name={chat.title ?? label} />
       </ItemShell>
     );
   }

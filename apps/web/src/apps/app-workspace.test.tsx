@@ -4,7 +4,6 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
-  ChatHistoryPage,
   ChatQuestion,
   ChatUpdate,
   ChatWork,
@@ -335,60 +334,6 @@ type Watch = (
   received: (update: ChatUpdate) => void
 ) => Promise<unknown>;
 
-/** The chat's earlier pages each state reads back through. */
-const earlierFor =
-  (state: string) =>
-  async (before: number): Promise<ChatHistoryPage> => {
-    if (state === "failsDeciding") {
-      return await Promise.withResolvers<never>().promise;
-    }
-    if (state === "failsUnread") {
-      throw new Error("The page couldn't be read.");
-    }
-    if (state === "failsPastCap") {
-      // Back without end, its Build it never among them.
-      return {
-        messages: [
-          {
-            id: before - 1,
-            role: "user",
-            text: "And then?",
-            at: "2026-10-20T08:00:00.000Z",
-          },
-        ],
-        older: true,
-      };
-    }
-    return await Promise.resolve({
-      messages: [
-        {
-          id: 1,
-          role: "user",
-          text: state === "failsEarlier" ? "Build it" : "Make me one.",
-          ...(state === "failsEarlier"
-            ? {
-                built: {
-                  app: { id: "invoice-desk", name: "Invoices" },
-                  plan: "plan-1",
-                },
-              }
-            : {}),
-          at: "2026-10-20T08:00:00.000Z",
-        },
-        {
-          id: 2,
-          role: "assistant",
-          text: "Invoices is set up.",
-          code: [],
-          tools: [],
-          end: "done",
-          at: "2026-10-20T08:01:00.000Z",
-        },
-      ],
-      older: false,
-    });
-  };
-
 /** The workspace's views, as its address names them (`?view=`). */
 const views = ["preview", "code", "data", "settings"] as const;
 
@@ -426,10 +371,7 @@ const opened = async (
   /** A checkpoint or a version History opened read-only, if any. */
   shown?: ReadOnlyShown,
   /** How wide the preview is drawn, as the address says (`?width=`); by default as wide as there is room. */
-  width?: PreviewWidth,
-  /** The chat's pages before the one its watch sends (`ChatsApi.history`); by default not yet. */
-  earlier: (before: number) => Promise<ChatHistoryPage> = async () =>
-    await Promise.withResolvers<never>().promise
+  width?: PreviewWidth
 ) => {
   // The App's chat: core never answers `forSubject` here. A chat that is
   // followed sends nothing yet and worked on nothing.
@@ -448,7 +390,7 @@ const opened = async (
       await Promise.resolve();
     },
     summary: async () => await Promise.withResolvers<never>().promise,
-    history: async (_chatId: string, before: number) => await earlier(before),
+    history: async () => await Promise.withResolvers<never>().promise,
   };
   const { drafts: kept, versions, ...rest } = apps;
   const withReview = { ...rest, review: changes };
@@ -1077,24 +1019,6 @@ const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
   );
   return access?.textContent ?? "";
 };
-
-/** A watch of the chat that sends `update` once `answer` settles. */
-const watchSending =
-  (update: ChatUpdate, answer: Promise<unknown> = Promise.resolve()) =>
-  async (
-    _chat: string,
-    _after: number | null,
-    received: (update: ChatUpdate) => void
-  ) => {
-    await answer;
-    received(update);
-    return await Promise.resolve(watching());
-  };
-
-const shownAs = () => ({
-  notReady: says("Invoices isn't ready yet"),
-  controls: document.querySelector('[aria-label="Reload"]') !== null,
-});
 
 /** The bar's controls: each one's name, and where a link goes. */
 const barControls = (): string[] =>
@@ -3525,239 +3449,57 @@ describe(AppWorkspace, () => {
     });
   });
 
-  /** A new App shown as its normal page, Reload and all. */
-  const shownReady = {
-    settingUp: false,
-    notReady: false,
-    controls: true,
-    asked: [],
-  };
-  /** A new App shown as not ready, its Try again asking in the chat. */
-  const shownNotReady = {
-    settingUp: false,
-    notReady: true,
-    controls: false,
-    asked: ["Try again to set up Invoices."],
-  };
-
   it.each([
-    ["runs", undefined, shownReady],
-    ["fails", "page.build_failed", shownNotReady],
-    ["failsEarlier", "page.build_failed", shownNotReady],
-    // No Build it of it in the whole chat: not set up here, so shown as
-    // ready, never "isn't ready yet".
-    ["failsNotBuiltHere", "page.build_failed", shownReady],
-    // Not decided yet, its Build it past the most read back, or the read
-    // back failed: "isn't ready yet", never a broken preview.
-    ["failsDeciding", "page.build_failed", shownNotReady],
-    ["failsPastCap", "page.build_failed", shownNotReady],
-    ["failsUnread", "page.build_failed", shownNotReady],
+    ["ran", undefined],
+    ["failed", "page.build_failed"],
   ] as const)(
-    "shows a new App once Grasp's turn is over, however it is opened, and asks again in the chat when its preview failed, its Build it on an earlier page too (%s)",
-    async (state, refusal, expected) => {
-      // Each its own chat: nothing of this one carried to the next, however
-      // it ends.
+    "shows a new App as its page once Grasp's turn is over, never a failure screen of its own, whether its preview %s",
+    async (state, refusal) => {
+      // Each its own chat: nothing of this one carried to the next.
       onTestFinished(() => {
         forgetActiveChats();
       });
       const core = new PreviewingCore(refusal);
       socketsTo(core);
-      const { sent } = await opened(
+      await opened(
         fakeApps({ currentVersion: null }).apps,
         builder,
         `chat-${state}`,
         // Grasp's turn after the Build it that made the App, over.
         async (_chat, _after, received) => {
-          received(
-            state.startsWith("fails") && state !== "fails"
-              ? {
-                  // A page of later turns: the Build it lies on an earlier
-                  // one, which the page reads back to.
-                  messages: [
-                    {
-                      id: 41,
-                      role: "user",
-                      text: "And the totals?",
-                      at: "2026-10-20T09:00:00.000Z",
-                    },
-                    {
-                      id: 42,
-                      role: "assistant",
-                      text: "Here they are.",
-                      code: [],
-                      tools: [],
-                      end: "done",
-                      at: "2026-10-20T09:01:00.000Z",
-                    },
-                  ],
-                  older: true,
-                  partial: null,
-                  running: false,
-                  stopped: null,
-                  cutOff: false,
-                  worked: wrote(1),
-                }
-              : {
-                  messages: [
-                    {
-                      id: 1,
-                      role: "user",
-                      text: "Build it",
-                      built: {
-                        app: { id: "invoice-desk", name: "Invoices" },
-                        plan: "plan-1",
-                      },
-                      at: "2026-10-20T08:00:00.000Z",
-                    },
-                    {
-                      id: 2,
-                      role: "assistant",
-                      text: "Invoices is set up.",
-                      code: [],
-                      tools: [],
-                      end: "done",
-                      at: "2026-10-20T08:01:00.000Z",
-                    },
-                  ],
-                  partial: null,
-                  running: false,
-                  stopped: null,
-                  cutOff: false,
-                  worked: wrote(1),
-                }
-          );
+          received({
+            messages: [],
+            partial: null,
+            running: false,
+            stopped: null,
+            cutOff: false,
+            worked: wrote(1),
+          });
           return await Promise.resolve(watching());
         },
         undefined,
         async () => await Promise.resolve(draftOf("invoice-desk")),
         undefined,
-        async () => await Promise.resolve(changesOf()),
-        undefined,
-        undefined,
-        undefined,
-        earlierFor(state)
+        async () => await Promise.resolve(changesOf())
       );
       await act(async () => {
         await core.reached;
       });
       await settled();
-      if (state === "failsNotBuiltHere") {
-        // Not ready while it reads back, until the chat's start shows no
-        // Build it of it.
-        await vi.waitFor(() => {
-          if (says("Invoices isn't ready yet")) {
-            throw new Error("Not decided yet");
-          }
-        });
-      }
-      const notReady = says("Invoices isn't ready yet");
-      if (notReady) {
-        const again = reachable("Try again");
-        if (again !== undefined) {
-          await press(again);
-        }
-      }
       const shown = {
         settingUp: says("Setting up Invoices…"),
-        notReady,
         controls: document.querySelector('[aria-label="Reload"]') !== null,
-        asked: sent.map(({ question }) => question.text),
+        failure: says("The preview didn't start"),
       };
       takenDown();
 
-      expect(shown).toStrictEqual(expected);
+      expect(shown).toStrictEqual({
+        settingUp: false,
+        controls: true,
+        failure: refusal !== undefined,
+      });
     }
   );
-
-  it("shows a new App whose preview failed as not ready while the tab shows its chat as kept from before its Build it, until the chat's own watch answers", async () => {
-    const chatId = "chat-kept";
-    const chatUpdate = {
-      partial: null,
-      running: false,
-      stopped: null,
-      cutOff: false,
-      worked: wrote(1),
-    } as const;
-    // A first visit: the chat whole, from before its Build it. The tab
-    // keeps that view as the page closes.
-    socketsTo(new PreviewingCore("page.build_failed"));
-    await opened(
-      fakeApps({ currentVersion: null }).apps,
-      builder,
-      chatId,
-      watchSending({
-        ...chatUpdate,
-        messages: [
-          {
-            id: 1,
-            role: "user",
-            text: "Make me one.",
-            at: "2026-10-20T08:00:00.000Z",
-          },
-        ],
-        older: false,
-      })
-    );
-    await settled();
-    takenDown();
-    // Its watch stopped, the view kept.
-    await settled();
-    // Back after the Build it: its watch answers later, its Build it on an
-    // earlier page than the one it sends.
-    const answer = Promise.withResolvers<boolean>();
-    const core = new PreviewingCore("page.build_failed");
-    socketsTo(core);
-    await opened(
-      fakeApps({ currentVersion: null }).apps,
-      builder,
-      chatId,
-      watchSending(
-        {
-          ...chatUpdate,
-          messages: [
-            {
-              id: 41,
-              role: "user",
-              text: "And the totals?",
-              at: "2026-10-20T09:00:00.000Z",
-            },
-            {
-              id: 42,
-              role: "assistant",
-              text: "Here they are.",
-              code: [],
-              tools: [],
-              end: "done",
-              at: "2026-10-20T09:01:00.000Z",
-            },
-          ],
-          older: true,
-        },
-        answer.promise
-      ),
-      undefined,
-      async () => await Promise.resolve(draftOf("invoice-desk")),
-      undefined,
-      async () => await Promise.resolve(changesOf()),
-      undefined,
-      undefined,
-      undefined,
-      earlierFor("failsEarlier")
-    );
-    await act(async () => {
-      await core.reached;
-    });
-    await settled();
-    const kept = shownAs();
-    answer.resolve(true);
-    await settled();
-    const answered = shownAs();
-
-    expect({ kept, answered }).toStrictEqual({
-      kept: { notReady: true, controls: false },
-      answered: { notReady: true, controls: false },
-    });
-  });
 
   it("says what to do next over a newly made App, once, until it is dismissed, and never over one its team has", async () => {
     markMade("invoice-desk");
