@@ -199,7 +199,11 @@ export const BrainPending = () => {
   const page = useBrainPage();
   return (
     <div
-      {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
+      {...stylex.props(
+        page === "map"
+          ? brainStyles.canvasBody
+          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+      )}
     >
       <div {...stylex.props(brainStyles.page)}>
         <BrainBody page={page} />

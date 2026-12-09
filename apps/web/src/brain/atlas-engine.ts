@@ -119,7 +119,7 @@ const SPINE_UP: [number, number, number][] = [
   [0, -1.6, -0.385],
 ];
 /** The small brain that says where you are, inside a region: how far down it sits (across, it is in the middle of the legend), and its size in pixels per unit. */
-export const MINI = { y: 60, scale: 46, near: 9 };
+export const MINI = { y: 96, scale: 46, near: 9 };
 /**
  * Going into a note: the camera goes in on its neuron until the soma takes this share of the
  * canvas's smaller side, for this long; then its dots are handed over, at least this many, to

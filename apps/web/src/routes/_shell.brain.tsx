@@ -135,12 +135,17 @@ const BrainLayout = () => {
     noteId === undefined
       ? undefined
       : brain.notes.find((candidate) => candidate.id === noteId);
+  const isMap = shown.route === "/brain/";
   const noteCrumbs = note
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;
   return (
     <div
-      {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
+      {...stylex.props(
+        isMap
+          ? brainStyles.canvasBody
+          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+      )}
     >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>

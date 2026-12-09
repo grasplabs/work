@@ -28,6 +28,7 @@ import { useBrainThinking } from "../brain/thinking/brain-thinking.ts";
 import { ThinkingDive } from "../brain/thinking/dive.tsx";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
+import { useChatBarShown } from "../chat/global-chat.tsx";
 
 // The brain's own address: the brain as an atlas, as in the prototype
 // (`routes/brain/index.tsx`). The prototype's chat at its foot, which tells
@@ -38,8 +39,10 @@ import type { ChatLayout } from "../chat/chat-layout.ts";
 // over the atlas (brain/thinking/*), the legend stepping aside; "See it in
 // the brain" plays an answer's thinking again (`?think=`).
 
-/** What the brain keeps clear, in pixels: a little along the top and the sides; and the chat's bar along the bottom. The legend's corner, top left, depends on the region's groups. */
-const CLEAR = { top: 12, bottom: 64 };
+/** What the full-bleed brain keeps clear, in pixels: top for the floating pill, bottom for the chat bar when docked at the foot. */
+const CLEAR_TOP = 52;
+const CLEAR_BOTTOM_BAR = 84;
+const CLEAR_BOTTOM_PLAIN = 16;
 
 /** Nothing is lit by the chat: the brain fires what it holds. */
 const LIT: string[] = [];
@@ -206,6 +209,11 @@ const keyOnControl = (event: KeyboardEvent): boolean =>
  */
 const AtlasPage = () => {
   const chatLayout = useChatLayout();
+  const chatBar = useChatBarShown();
+  const clear = {
+    top: CLEAR_TOP,
+    bottom: chatBar ? CLEAR_BOTTOM_BAR : CLEAR_BOTTOM_PLAIN,
+  };
   const { workspace: ws, brain: read } = useBrainData();
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/brain/" });
@@ -361,7 +369,7 @@ const AtlasPage = () => {
         atlas={atlas}
         brain={brain}
         clear={{
-          ...CLEAR,
+          ...clear,
           corner: legendCorner(groups.length),
           right: 0,
         }}
@@ -387,7 +395,7 @@ const AtlasPage = () => {
       >
         {/* Grasp's thinking: a dive into the brain over the atlas, which rests under it. */}
         <ThinkingDive
-          clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
+          clear={{ ...clear, right: diveClearOf(chatLayout) }}
           onOpen={open}
           still={reduce}
           thought={thinking.thought}
@@ -398,8 +406,14 @@ const AtlasPage = () => {
 };
 
 const page = stylex.create({
-  // The toolbar, then the atlas filling the rest.
-  column: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 },
+  // Full-bleed atlas filling the entire card, with the combined controls floating top-left.
+  column: {
+    position: "relative",
+    display: "flex",
+    flexDirection: "column",
+    flex: 1,
+    minHeight: 0,
+  },
 });
 
 export const Route = createFileRoute("/_shell/brain/")({
