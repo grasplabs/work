@@ -46,7 +46,6 @@ import type { Swept } from "./cleanup.ts";
 import { derivedHmacKey } from "./derived-keys.ts";
 import { appPreview } from "./durable-objects.ts";
 import { allInOrder } from "./in-order.ts";
-import { forgetManifests } from "./packages/build.ts";
 import {
   packageFileKey,
   packageFilesVouchMs,
@@ -388,12 +387,11 @@ const frameManifestSchema = z
     preview: z.boolean(),
   })
   .refine(
-    ({ entry, kit, lazyKit, app, integrity, packages, packageGraph }) =>
+    ({ entry, kit, lazyKit, app, integrity, packages }) =>
       Object.hasOwn(app, entry) &&
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
       lazyKit.every((file) => Object.values(kit).includes(file)) &&
-      !sharesAnAddress(app, packages) &&
-      (packageGraph !== undefined || Object.keys(packages).length === 0)
+      !sharesAnAddress(app, packages)
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -837,11 +835,6 @@ const namedPackageFiles = async (
   const files = Object.entries(packages);
   if (files.some(([, { size }]) => size > frameObjectMaxBytes)) {
     throw oversizedBuild();
-  }
-  if (graph === undefined && files.length > 0) {
-    // A build no compile makes (its packages are of an approved graph),
-    // so core's own fault: nothing staged.
-    throw new Error("A build loads package files of no package graph.");
   }
   return Object.fromEntries(
     await Promise.all(
@@ -1344,11 +1337,8 @@ const stageAll = async (
  * as the sweep never takes it (`heldMark`); otherwise recently enough
  * (`frameVouchMs`) that nothing of it is near the sweep's limit. One that
  * names core's copies of the builder's package files, held or not, only
- * while they are far from the sweep's limit too (`packageFilesVouchMs`):
- * past it, it counts as stale, so the build is made and staged again, its
- * package manifest read anew, which the builder answers again, putting
- * the files again, once that is too old (packages/files.ts
- * `packageManifestMaxAgeMs`). One `head` and one MAC, nothing hashed.
+ * within `packageFilesVouchMs`: past it, the build is made and staged
+ * again. One `head` and one MAC, nothing hashed.
  * What its frame's document serves is checked as it serves it all the
  * same (`pageFrameResponse`).
  */
@@ -1615,8 +1605,9 @@ export const dropManifestListing = async (
   ) {
     return;
   }
-  if ("packageFile" in gone) {
-    await forgetManifests(env, [listed.data.packagesManifest ?? null]);
+  if ("packageFile" in gone && listed.data.packagesManifest !== undefined) {
+    // Thrown: the frame's manifest goes only once this one went.
+    await env.FILES.delete(listed.data.packagesManifest);
   }
   await env.FILES.delete(key);
 };
@@ -1668,17 +1659,8 @@ const moduleHeaders = {
 };
 
 /**
- * What a frame asking for `owner`'s package file `sha256`, of package
- * graph `graph`, staged in `scope`, is answered now, when it isn't
- * served: once the graph is revoked, the words a person reads
- * (`harmfulPackage`). One of a published build, at the release's artifact
- * `generation`, only while a release of the App in force holds it at
- * that generation (release-in-force.ts `releasedFileStanding`), a 404
- * otherwise, nothing read from storage: held at another generation now
- * (its release's artifacts gone, then sealed again by a later one), the
- * manifest naming it at the old one goes too (`dropManifestOf`), so the
- * frame's next start stages it at the generation held now. Undefined
- * while it is served.
+ * What a frame's ask for `owner`'s package file is answered while it is
+ * out of force (`packageFileResponse`), or undefined while it is served.
  */
 const packageFileOutOfForce = async (
   env: Env,
@@ -1715,24 +1697,18 @@ const packageFileOutOfForce = async (
  * frame's import map points the file's address at it, or null when the
  * path isn't one's. Served only when core's MAC in its name is the one
  * core made for `owner`'s frame of that scope, SHA-256, graph and
- * generation (`packageSubject`): another App's, another address's,
- * scope's or file's is a 404, and nothing is dropped; and only while it
- * is in force (`packageFileOutOfForce`). Then read from where it is kept,
- * never copied: a draft's from core's copy of the builder's
- * (packages/files.ts), a published build's from its release's artifact,
- * and served as it streams, never read here, only when storage recorded
- * its bytes as they were put as of that SHA-256, which the browser checks
- * them against again (`packageIntegrity`). One gone, of other bytes or
- * larger than core stages is a 404, logged. The manifest of the
- * packages a draft's build read is forgotten, then the manifest of its
- * frame naming the file goes (`dropManifestOf`), before the 404 is
- * answered: nothing else, so the frame fails to start as any frame does,
- * and its "Try again" builds the draft afresh, the builder putting the
- * file again; a file of the builder's not its bytes is deleted. A
- * release's artifact a release in force holds is never deleted here, and
- * nothing else changes: staging again couldn't put it back, and nothing a
- * frame asks for is kept, so the version opens again once storage has the
- * artifact again.
+ * generation (`packageSubject`), else a 404, nothing dropped; and only
+ * while it is in force: never once its graph is revoked
+ * (`harmfulPackage`), and a published build's only while a release of the
+ * App in force holds it at that generation (release-in-force.ts
+ * `releasedFileStanding`; held at another now, the manifest naming the
+ * old one goes, `dropManifestOf`). Then streamed from where it is kept,
+ * never copied, when storage recorded it as that SHA-256, which the
+ * browser checks again (`packageIntegrity`). A draft's file gone or not
+ * its bytes is a 404, logged, its frame's manifest dropped
+ * (`dropManifestOf`), so the frame fails to start as any does and its
+ * "Try again" builds the draft afresh, the builder putting the file
+ * again. A release's artifact is never deleted here.
  */
 const packageFileResponse = async (
   env: Env,

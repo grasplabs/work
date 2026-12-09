@@ -53,7 +53,7 @@ export const packageManifestMaxAgeMs = packageFilesKeepMs / 2;
 
 /**
  * A package file missing where core keeps it, or not the bytes its
- * manifest names: whoever stages or seals it forgets the manifest that
+ * manifest names: whoever loads or seals it forgets the manifest that
  * names it (build.ts `forgetManifests`), so the next build asks the
  * builder again, which puts the file again.
  */
@@ -79,17 +79,16 @@ export const recordedAs = (
 
 /**
  * Streams package file `sha256` of `size` bytes from where core keeps it
- * (`packageFileKey`) to `key`, with `options`: storage to storage, a
- * piece at a time, and checked by storage against `sha256` as it is put.
- * `PackageFileGoneError` where the file is missing, of another size, or not
- * those bytes, as storage recorded them or as they streamed (deleted
+ * (`packageFileKey`) to `key`: storage to storage, a piece at a time,
+ * and checked by storage against `sha256` as it is put.
+ * `PackageFileGoneError` where the file is missing, of another size, or
+ * not those bytes, as storage recorded them or as they streamed (deleted
  * then, where core keeps it, so the builder puts it again; logged).
  */
 export const copyPackageFile = async (
   env: { FILES: Pick<R2Bucket, "get" | "put" | "delete"> },
   { sha256, size }: { readonly sha256: string; readonly size: number },
-  key: string,
-  options: Omit<R2PutOptions, "sha256" | "md5"> = {}
+  key: string
 ): Promise<void> => {
   const from = packageFileKey(sha256);
   const kept = await env.FILES.get(from);
@@ -119,7 +118,7 @@ export const copyPackageFile = async (
   });
   const [piped, put] = await Promise.allSettled([
     kept.body.pipeThrough(hashing).pipeTo(body.writable),
-    env.FILES.put(key, body.readable, { ...options, sha256 }),
+    env.FILES.put(key, body.readable, { sha256 }),
   ]);
   if (put.status === "rejected" || piped.status === "rejected") {
     if (

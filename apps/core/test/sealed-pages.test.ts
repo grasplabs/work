@@ -293,15 +293,6 @@ const hello = async (by: Identity, app: string) => {
   return answer.result;
 };
 
-/**
- * Where App `app`'s published build `artifact`'s frame manifest is staged
- * in R2: under the App's own frame of it (page-frame.ts `publishedFrame`).
- */
-/**
- * A published App whose page loads an approved package of `count` files
- * beside its entry, each loaded as the page asks for it: its builder, its
- * ID and its pages' artifact.
- */
 /** The App's files with a page loading the first of package `parts`' parts, on a button saying `label`. */
 const partsPage = (parts: string, label: string): TestSource =>
   withFiles(files, {

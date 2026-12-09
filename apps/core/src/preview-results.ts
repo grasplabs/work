@@ -44,7 +44,9 @@ const resultKey = "built";
 
 /**
  * Where the object keeps the draft the build kept was built from, while
- * that build loads files of the App's packages (`keptFrom`).
+ * that build loads files of the App's packages (`keptFrom`): one value,
+ * well under the 8 MB one takes (Cloudflare's limits page) for a draft
+ * within the App's limits and a definition of at most a MiB.
  */
 const keptFromKey = "built-from";
 
@@ -123,6 +125,8 @@ type Answer<Said> = (said?: Said) => void;
  */
 export class PreviewResults<Said> {
   readonly #storage: SyncKvStorage;
+  /** The object's storage, whose transactions `keep` writes in. */
+  readonly #durable: DurableObjectStorage;
   /** What runs after each pass, before the next (`prepare`). */
   readonly #after: () => Promise<void>;
   #running: Promise<void> | undefined;
@@ -136,8 +140,9 @@ export class PreviewResults<Said> {
   #begun: number | undefined;
   #discarded = false;
 
-  constructor(storage: SyncKvStorage, after: () => Promise<void>) {
-    this.#storage = storage;
+  constructor(storage: DurableObjectStorage, after: () => Promise<void>) {
+    this.#durable = storage;
+    this.#storage = storage.kv;
     this.#after = after;
   }
 
@@ -177,7 +182,8 @@ export class PreviewResults<Said> {
    * Keeps `result` as the last build that built, the one before let go of
    * (`letGo`), unless the App was removed, or what decides it changed
    * since its build began at `generation` (`drop`): then it is of what no
-   * longer holds.
+   * longer holds. With it, the draft it was built from, `from`, or none:
+   * both written in one transaction, so neither stands without the other.
    */
   keep(
     result: Omit<PreviewResult, "format">,
@@ -187,12 +193,14 @@ export class PreviewResults<Said> {
     if (!this.holds(generation)) {
       return;
     }
-    this.#replace({ ...result, format: previewResultFormat });
-    if (from === undefined) {
-      this.#storage.delete(keptFromKey);
-    } else {
-      this.#storage.put(keptFromKey, from);
-    }
+    this.#durable.transactionSync(() => {
+      this.#replace({ ...result, format: previewResultFormat });
+      if (from === undefined) {
+        this.#storage.delete(keptFromKey);
+      } else {
+        this.#storage.put(keptFromKey, from);
+      }
+    });
     this.#failed = undefined;
   }
 

@@ -2,7 +2,6 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -217,7 +216,7 @@ const namesOf = (names: Record<string, string>): string[] =>
     .map((name) => name.split("/").at(-1)?.replace(/\.js$/u, "") ?? "")
     .toSorted();
 
-/** Which R2 call, of which key, a hold or a failure of `watchedR2` is for. */
+/** Which R2 call, of which key, a hold of `watchedR2` is for. */
 type R2Call = (
   call: "get" | "head" | "put" | "delete",
   key: unknown
@@ -231,22 +230,20 @@ type R2Call = (
 /**
  * R2 in every isolate of the test's runtime, as long as the test runs:
  * the first call each of `holds` matches held until that hold's
- * `release` (`at` answers once it is), the first each of `fails`
- * matches failing, and the calls under way counted, a held one only once
- * let go.
+ * `release` (`at` answers once it is).
  */
 const watchedR2 = <Held extends string>({
-  holds = {},
-  fails = [],
+  holds,
 }: {
-  holds?: Partial<Record<Held, R2Call>>;
-  fails?: R2Call[];
+  holds: Record<Held, R2Call>;
 }) => {
   const { FILES: files } = env;
-  const held = Object.entries<R2Call | undefined>(holds).map(
-    ([name, matches]) => ({ name, matches, reached: false, released: false })
-  );
-  const state = { underWay: 0, failed: new Set<number>() };
+  const held = Object.entries<R2Call>(holds).map(([name, matches]) => ({
+    name,
+    matches,
+    reached: false,
+    released: false,
+  }));
   const holdOf = (name: Held) => held.find((each) => each.name === name);
   env.FILES = new Proxy(files, {
     get: (target, property): unknown => {
@@ -264,7 +261,7 @@ const watchedR2 = <Held extends string>({
       }
       return async (...args: unknown[]): Promise<unknown> => {
         const hold = held.find(
-          (each) => !each.reached && each.matches?.(property, args[0]) === true
+          (each) => !each.reached && each.matches(property, args[0])
         );
         if (hold !== undefined) {
           hold.reached = true;
@@ -273,20 +270,8 @@ const watchedR2 = <Held extends string>({
             await scheduler.wait(5);
           }
         }
-        const failing = fails.findIndex(
-          (matches, at) => !state.failed.has(at) && matches(property, args[0])
-        );
-        state.underWay += 1;
-        try {
-          if (failing !== -1) {
-            state.failed.add(failing);
-            throw new Error("R2 failed the call.");
-          }
-          const done: unknown = await Reflect.apply(value, target, args);
-          return done;
-        } finally {
-          state.underWay -= 1;
-        }
+        const done: unknown = await Reflect.apply(value, target, args);
+        return done;
       };
     },
   });
@@ -297,70 +282,37 @@ const watchedR2 = <Held extends string>({
     env.FILES = files;
   });
   return {
-    files,
     /** Answers once the call `name` holds was made, held. */
     at: async (name: Held): Promise<void> => {
       await until(() => holdOf(name)?.reached === true);
     },
-    reached: (name: Held) => holdOf(name)?.reached === true,
-    released: (name: Held) => holdOf(name)?.released === true,
     release: (name: Held) => {
       const hold = holdOf(name);
       if (hold !== undefined) {
         hold.released = true;
       }
     },
-    /**
-     * Once no call is under way but those held, and a turn of App
-     * `app`'s preview object found none begun: whatever the object does
-     * without waiting for a held call has run to its end by then.
-     */
-    quiet: async (app: AppId): Promise<void> => {
-      for (;;) {
-        // oxlint-disable-next-line no-await-in-loop -- until nothing more began
-        await until(() => state.underWay === 0);
-        // A turn of the object: what the last call let go of runs to its
-        // next call, or to its end, before it.
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await runInDurableObject(previewOf(app), () => {
-          // Nothing: the turn itself.
-        });
-        if (state.underWay === 0) {
-          return;
-        }
-      }
-    },
   };
 };
 
 /**
- * `PreviewResults`' `method` called from now on, each call made as it
- * was: a build beginning (`begin`), or keeping what it built or not
- * (`keep`). `called(count)` answers once it was `count` times; `calls`
- * says how many so far.
+ * Builds keeping what they built (`PreviewResults`' `keep`) from now on,
+ * each call made as it was: `called(count)` answers once it was `count`
+ * times.
  */
-const resultsCalled = (method: "begin" | "keep") => {
+const keepsCalled = () => {
   const state = { calls: 0 };
   // oxlint-disable-next-line typescript/unbound-method -- called with its results below
-  const { begin, keep } = PreviewResults.prototype;
-  const spy =
-    method === "begin"
-      ? vi
-          .spyOn(PreviewResults.prototype, "begin")
-          .mockImplementation(function begun(this: PreviewResults<unknown>) {
-            const generation = begin.call(this);
-            state.calls += 1;
-            return generation;
-          })
-      : vi
-          .spyOn(PreviewResults.prototype, "keep")
-          .mockImplementation(function kept(
-            this: PreviewResults<unknown>,
-            ...args: Parameters<PreviewResults<unknown>["keep"]>
-          ) {
-            keep.apply(this, args);
-            state.calls += 1;
-          });
+  const { keep } = PreviewResults.prototype;
+  const spy = vi
+    .spyOn(PreviewResults.prototype, "keep")
+    .mockImplementation(function kept(
+      this: PreviewResults<unknown>,
+      ...args: Parameters<PreviewResults<unknown>["keep"]>
+    ) {
+      keep.apply(this, args);
+      state.calls += 1;
+    });
   onTestFinished(() => {
     spy.mockRestore();
   });
@@ -368,7 +320,6 @@ const resultsCalled = (method: "begin" | "keep") => {
     called: async (count: number): Promise<void> => {
       await until(() => state.calls >= count);
     },
-    calls: () => state.calls,
   };
 };
 
@@ -403,45 +354,31 @@ export const Route = createFileRoute("/")({ component: () => <p>{typeof part}${w
 /**
  * An App's preview whose page loads both files of a package
  * (`twoFilePackage`), opened once, both files then gone from where the
- * builder keeps them, as the sweep takes them (`sweep`, which takes them
- * again): the frame's asks for them (`ask`), the manifest of packages its
- * build read, and the frame an open answers (`loaded`), with whether
- * every file of it is served.
+ * builder keeps them, as the sweep takes them: the frame's asks for them
+ * (`ask`), and the frame an open answers (`loaded`), with whether every
+ * file of it is served.
  */
 const sweptPreview = async () => {
   const builder = await signedInApi(idp, "builder");
   const app = await notesApp(builder);
   const parted = await twoFilePackage();
   // The approval's own work in the background reaches no preview
-  // (`approvedQuietly`): none of it lands as the test holds a recovery.
-  // The write after builds the draft against the approval.
+  // (`approvedQuietly`): the write after builds the draft against it.
   await approvedQuietly(builder, app, [parted]);
-  const revision = await writeDraft(builder, app, {
+  await writeDraft(builder, app, {
     "src/routes/index.tsx": deskParted(parted),
   });
-  const opened = await builder.api.apps.preview.open(app);
-  const staged = await env.FILES.get(frameKey(opened.artifact));
-  const { packagesManifest } = z
-    .object({ packagesManifest: z.string() })
-    .parse(await staged?.json());
-  const frame = await loadFrame(opened);
+  const frame = await loadFrame(await builder.api.apps.preview.open(app));
   const files = Object.keys(frame?.packages ?? {});
-  const sweep = async () => {
-    await env.FILES.delete(
-      files.map((file) =>
-        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
-      )
-    );
-  };
-  await sweep();
+  await env.FILES.delete(
+    files.map((file) =>
+      packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+    )
+  );
   return {
     builder,
-    sweep,
     app,
-    revision,
     parted,
-    artifact: opened.artifact,
-    packagesManifest,
     files,
     ask: async (file = ""): Promise<number> => {
       const response = await fromFrame(file, frame?.cookie ?? "");
@@ -1637,7 +1574,7 @@ export const Route = createFileRoute("/")({
 
   it("serves every file at the second Try again when a frame's ask for a file gone comes as an edit's build, which read the manifest naming it, stages a frame of its own: the first opens on that build, its asks let it go", async () => {
     const swept = await sweptPreview();
-    const keeps = resultsCalled("keep");
+    const keeps = keepsCalled();
     const r2 = watchedR2<"staging">({
       holds: {
         // The edit's build as it writes its frame's manifest: past its

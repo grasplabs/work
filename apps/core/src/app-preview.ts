@@ -376,7 +376,7 @@ export class AppPreview extends CoreObject {
 
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
-    this.ctx.storage.kv,
+    this.ctx.storage,
     async () => {
       await this.#deleteLetGo();
     }
@@ -1526,13 +1526,8 @@ export class AppPreview extends CoreObject {
   /**
    * Lets go of the frame of the build kept when it lists `gone`, one of
    * its App modules or package files, gone or not as core staged it
-   * (page-frame.ts `dropManifestOf`): its manifest goes, so the next open
-   * builds the draft as it is again and stages every module of it, the
-   * draft unchanged. A package file's forgets the manifest of the
-   * packages its build read first (`dropManifestListing`), so that build
-   * asks the builder again, which puts the file again. Nothing else: the
-   * frame that asked fails as any start does, and its "Try again" opens
-   * on that build.
+   * (page-frame.ts `dropManifestListing`): its manifest goes, so the next
+   * open builds the draft as it is again, the draft unchanged.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();

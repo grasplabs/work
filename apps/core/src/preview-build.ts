@@ -157,13 +157,14 @@ export const stagedPreview = async (
 
 /**
  * What `attempt` (a build of a preview, whose references inspect its
- * server code, which loads the App's packages' files, and its staging)
- * answers, made once more where a file of the App's packages was gone as
- * it was read (`PackageFileGoneError`): the manifest that named it
- * forgotten first (packages/build.ts `forgetManifests`), so the build
- * asks the builder again, which puts the file again. A file gone again is
- * thrown as it is, its manifest forgotten too: the preview couldn't be
- * built now, which is never the App's own doing.
+ * server code, which loads the App's packages' files; its staging names
+ * them and reads none) answers, made once more where a file of the App's
+ * packages was gone as it was read (`PackageFileGoneError`): the
+ * manifest that named it forgotten first (packages/build.ts
+ * `forgetManifests`), so the build asks the builder again, which puts the
+ * file again. A file gone again is thrown as it is, its manifest
+ * forgotten too: the preview couldn't be built now, which is never the
+ * App's own doing.
  */
 export const withPackageFilesAgain = async <T>(
   env: Env,
