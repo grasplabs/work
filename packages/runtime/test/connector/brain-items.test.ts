@@ -431,6 +431,75 @@ describe("a sync of Brain items' definition", () => {
     );
   });
 
+  it("keeps its content routes off its own routes under its read action's too, where the action has no resource and the egress takes those first", () => {
+    /** A sync of every document's readers, reading each under `GET /docs/{item}`, its content sending `routes`. */
+    const underRead = (routes: `GET ${string}`[]) =>
+      defineConnector({
+        name: "folders",
+        title: "Folders",
+        hosts: [host],
+        auth: auth.apiKey({
+          header: "x-api-token",
+          account: { url: `https://${host}/me`, id: "/id", email: "/email" },
+          ownReader: "subject",
+        }),
+        tools: {
+          "docs.read": tool({
+            description: "Reads any document by its ID",
+            readOnly: true,
+            reach: "company",
+            routes: ["GET /docs/{item}"],
+            args: { item: v.string().segment() },
+            returns: Text,
+            handler: async (args, api) =>
+              await api.get("/docs/{item}", {
+                path: { item: args.item },
+                returns: Text,
+              }),
+          }),
+        },
+        events: {
+          docs: sync({
+            description: "Every document, with who may read it",
+            action: "docs.read",
+            routes: ["GET /docs/{item}/readers"],
+            record: brainItem,
+            content: { routes, read: async () => await Promise.resolve([]) },
+            read: async () =>
+              await Promise.resolve({
+                records: [],
+                checkpoint: "c",
+                hasMore: false,
+              }),
+          }),
+        },
+      });
+    expect(
+      underRead(["GET /docs/{item}/text"]).manifest.events?.docs
+    ).toMatchObject({
+      routes: [{ method: "GET", host, path: "/docs/{item}/readers" }],
+      content: { routes: [{ method: "GET", host, path: "/docs/{item}/text" }] },
+    });
+    expect(() => underRead(["GET /docs/{item}/readers"])).toThrow(
+      "docs: its content route GET /docs/{item}/readers overlaps GET /docs/{item}/readers, a route of its read action or its own"
+    );
+    const manifest = structuredClone(
+      underRead(["GET /docs/{item}/text"]).manifest
+    );
+    manifest.events?.docs?.content?.routes.push({
+      method: "GET",
+      host,
+      path: "/docs/{item}/readers",
+    });
+    expect(
+      connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said)
+    ).toStrictEqual([
+      "A content route overlaps none of its read action's routes or its sync's own",
+    ]);
+  });
+
   it("lets a content route name its free parameter once, last, under an item's parts alone", () => {
     const parts = withShapes(partShapes, partRoutes, "download");
     expect(parts.manifest.events?.docs?.content).toMatchObject({

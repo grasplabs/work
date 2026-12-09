@@ -50,8 +50,8 @@ export interface SmokeOptions {
  * 2026). A try that starts just before the end may take its whole
  * `defaultAttemptTimeoutMs` after it.
  */
-const defaultWindowMs = 120_000;
-const defaultSmokeDelayMs = 5000;
+export const defaultWindowMs = 120_000;
+export const defaultSmokeDelayMs = 5000;
 const defaultAttemptTimeoutMs = 10_000;
 
 /** What core's `/health` answers: the version answering (core's src/routes.ts). */

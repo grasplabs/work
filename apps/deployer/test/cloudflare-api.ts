@@ -219,6 +219,28 @@ const connectAnswering = (
 };
 
 /**
+ * The version and release `core` answers the probe as: an isolate of
+ * another upload's first (`probeAnswersFirst`), then `answeringVersion`
+ * or its live version's, and the release it names instead (`asRelease`)
+ * or the one its deploy named (`named`).
+ */
+const answeringAs = (
+  core: CoreState,
+  live: VersionState,
+  named: string | null,
+  asRelease: string | null | undefined
+): { version: string; release: string | null } => {
+  const [early, ...later] = core.probeAnswersFirst ?? [];
+  core.probeAnswersFirst = later;
+  return (
+    early ?? {
+      version: core.answeringVersion ?? live.id,
+      release: asRelease === undefined ? named : asRelease,
+    }
+  );
+};
+
+/**
  * What a client's core answers the admin's provisioning probe with, as
  * core does (core's src/provision-probe.ts), once the signature checks
  * out with the key its live version's auth secret gives and the request
@@ -273,23 +295,25 @@ const answerProbe = async (
     .extend({ id: z.string() })
     .array()
     .parse(bindings.filter(({ type }) => type === "d1"));
+  const down = new Set(probe.down);
+  // A database that doesn't answer names no migration, as core's does.
   const schema = Object.fromEntries(
     await Promise.all(
       databases.map(async ({ name, id }): Promise<[string, string | null]> => [
         name,
-        account.d1.some(({ uuid }) => uuid === id)
+        !down.has(name) && account.d1.some(({ uuid }) => uuid === id)
           ? await lastMigrationOf(id)
           : null,
       ])
     )
   );
-  const down = new Set(probe.down);
   const clock = (name: "core" | "connect") =>
     probe.clocksDown?.includes(name) === true
       ? null
       : { armed: true, tasks: clockTaskNames[name] };
+  const answering = answeringAs(core, live, named, probe.asRelease);
   return Response.json({
-    version: core.answeringVersion ?? live.id,
+    version: answering.version,
     ...(probe.noConnectVersion === true
       ? {}
       : { connectVersion: connectAnswering({ account, core }, live) }),
@@ -298,7 +322,7 @@ const answerProbe = async (
     ...(probe.beforeRelease === true
       ? {}
       : {
-          release: probe.asRelease === undefined ? named : probe.asRelease,
+          release: answering.release,
           schema: { ...schema, ...probe.schemaAt },
         }),
     bindings: Object.fromEntries(
