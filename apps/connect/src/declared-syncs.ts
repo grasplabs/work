@@ -1108,7 +1108,8 @@ export const pageOfEvent = (eventId: string): string =>
 //   read action's resource bound to the place where a route names it
 //   (where none does, the connector's code alone holds it there, as the
 //   runtime's `ownRouteProblem` says), `{item}` in those routes to the
-//   IDs read, and a content route's `{item}` and the parts of an ID
+//   IDs read (a sync's own route under a route of its action's, where the
+//   action has no resource, among them), and a content route's `{item}` and the parts of an ID
 //   (`content.itemId`) bound together to one ID read, never one ID's part
 //   with another's, nor a part of no ID read (`contentServer`).
 // - A free parameter reaching past the item: only the one the sync

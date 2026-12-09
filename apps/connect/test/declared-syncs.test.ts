@@ -576,6 +576,63 @@ describe("a declared sync", () => {
     });
   });
 
+  it("lets a sync of no place read under its action's route for any item that route reaches, and nothing further under it, at the egress", async () => {
+    const id = await crmConnected();
+    const followers = { id, connector: "sample-deals", sync: "deal.followers" };
+    const pageOf = async (cursor: string | null) => {
+      const mode: "listing" | "changes" =
+        cursor === null ? "listing" : "changes";
+      return syncPollResultSchemaOf({ mode, cursor }).parse(
+        await pollSync(followers, mode, cursor)
+      );
+    };
+    // Through the SDK's API: its own route, under the action's.
+    const read = await pageOf(null);
+    // Past it, as code that skips the SDK could.
+    const probed = await pageOf(
+      JSON.stringify({
+        probe: [
+          "/api/v2/deals/2/followers",
+          "/api/v2/deals/2",
+          "/api/v2/deals/2/followers/3",
+          "/api/v2/deals/2/participants",
+          "/api/v2/pipelines/7/followers",
+          "POST /api/v2/deals/2/followers",
+        ],
+      })
+    );
+    expect({
+      read: read.records,
+      probed: probed.records,
+      sent: sent
+        .filter(({ host: to }) => to === sampleDealsHost)
+        .map(({ method, path }) => `${method} ${path}`)
+        .filter((each) => !each.includes("/users/me"))
+        .toSorted(),
+    }).toStrictEqual({
+      read: [{ id: "/api/v2/deals/1/followers", status: 200 }],
+      probed: [
+        // Its own route, for another deal: the action reaches any.
+        { id: "/api/v2/deals/2/followers", status: 200 },
+        // Its action's route.
+        { id: "/api/v2/deals/2", status: 200 },
+        // Further under the deal than its own route: a second parameter.
+        { id: "/api/v2/deals/2/followers/3", status: 403 },
+        // Another part of the deal, which it never declared.
+        { id: "/api/v2/deals/2/participants", status: 403 },
+        // Followers of what the action doesn't read.
+        { id: "/api/v2/pipelines/7/followers", status: 403 },
+        // A write to its own route: it only reads.
+        { id: "POST /api/v2/deals/2/followers", status: 403 },
+      ],
+      sent: [
+        "GET /api/v2/deals/1/followers",
+        "GET /api/v2/deals/2",
+        "GET /api/v2/deals/2/followers",
+      ],
+    });
+  });
+
   it("isn't offered as an event a trigger can listen for", async () => {
     const { id } = await connected();
     const offered = await exports.default.connectionEvents(id);
