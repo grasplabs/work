@@ -724,13 +724,15 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed", async () => {
+  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed, after the decision's", async () => {
+    const decided = `Cancelled. ${unique()}`;
     const answered = `Not sent, as you asked. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const { conversation } = person.teams;
@@ -779,10 +781,17 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const decision = JSON.stringify(person.provider.requests[1]?.body ?? "");
 
     expect({
       during,
       asked: person.provider.requests.length,
+      // The decision answered first, and posted, the message after it.
+      decision: {
+        decided: decision.includes("<decided"),
+        message: decision.includes("Don't send it after all."),
+        posted: count(await shownLast(conversation), decided),
+      },
       heard: {
         message: last.includes("Don't send it after all."),
         decided: last.includes("<decided"),
@@ -792,7 +801,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
       during: { asked: 1, waiting: 1 },
-      asked: 2,
+      asked: 3,
+      decision: { decided: true, message: false, posted: 1 },
       heard: { message: true, decided: true },
       shown: 1,
       sent: { calls: 0, sent: [] },
@@ -800,13 +810,79 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it", async () => {
+  it("posts nothing at all, as on main, when the chat stops a turn while it is set up again (its person no longer a member) with a message queued while its change waited: the message is never asked, and kept in the conversation as not answered", async () => {
+    const queued = `Copy Cleo in too. ${unique()}`;
+    const { person, mail } = await mailing((send) => [
+      saying("It waits for you.", send(ben)),
+      says("Never asked."),
+    ]);
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(conversation);
+    await handOver(messageFrom(person.teams, { text: queued }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(await conversationObject(person), (instance) =>
+            conversationIn(instance).shown.queued.map(({ text }) => text)
+          )
+        ).resolves.toStrictEqual([queued]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const before = await reached(conversation);
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(person.userId)
+      .run();
+    // Evicted, as an idle object is: opened again, the turn that waits is
+    // set up again, and stops for them.
+    await restart(await conversationObject(person));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            await conversationObject(person),
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const kept = await runInDurableObject(
+      await conversationObject(person),
+      async (instance) => {
+        const shown = await conversationIn(instance).transcript.between();
+        return shown.flatMap(({ shown: { message } }) =>
+          message.role === "unanswered" ? [message.content] : []
+        );
+      }
+    );
+    const after = await reached(conversation);
+
+    expect({
+      posted: after.sent.length - before.sent.length,
+      kept,
+      asked: person.provider.requests.length,
+      sent: await mail.did(),
+    }).toStrictEqual({
+      posted: 0,
+      kept: [queued],
+      asked: 1,
+      sent: { calls: 0, sent: [] },
+    });
+  });
+
+  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it after the decision's answer", async () => {
+    const decided = `Not sent. ${unique()}`;
     const answered = `Not sent: the connection went. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const admin = await signedInApi(idp, "admin");
@@ -832,9 +908,16 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const decision = JSON.stringify(person.provider.requests[1]?.body ?? "");
 
     expect({
       asked: person.provider.requests.length,
+      // The decision answered first, and posted, the message after it.
+      decision: {
+        why: decision.includes("connection.disconnected"),
+        message: decision.includes("Did it go?"),
+        posted: count(await shownLast(conversation), decided),
+      },
       heard: {
         message: last.includes("Did it go?"),
         why: last.includes("connection.disconnected"),
@@ -843,7 +926,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
-      asked: 2,
+      asked: 3,
+      decision: { why: true, message: false, posted: 1 },
       heard: { message: true, why: true },
       shown: 1,
       sent: { calls: 0, sent: [] },

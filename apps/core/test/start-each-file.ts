@@ -1,7 +1,8 @@
 /**
  * Runs before each test file. Files share a runtime, one per Vitest worker
  * (`isolate: false` in vite.config.ts), so each starts from empty storage,
- * the env as configured, real timers, no spies, the databases at the
+ * the env as configured, real timers, no spies, the package builder as it
+ * is (package-builder.ts), the databases at the
  * committed migrations, and the files of the model core ships in
  * `MODEL_FILES`, as a deployment's deploy put them there. Module state in
  * core's isolate carries over, as it does between requests in
@@ -33,6 +34,7 @@ import { traceD1Calls } from "./d1-calls.ts";
 import { stopModelProviders } from "./model-provider.ts";
 import { loadEachImportItself } from "./module-loads.ts";
 import { endTest, waitingOnNow } from "./open-sockets.ts";
+import { resetBuilder } from "./package-builder.ts";
 import { clearAlarms, resetStorage } from "./reset-storage.ts";
 import { inAttempt } from "./test-attempts.ts";
 import { connectDb, testBinding } from "./test-env.ts";
@@ -89,6 +91,8 @@ const startEmpty = async (): Promise<void> => {
   await brainWorkForgotten();
 
   vi.restoreAllMocks();
+  // The package builder as it is: nothing a file before set or counted.
+  await resetBuilder();
 
   await applyD1Migrations(
     env.DB,

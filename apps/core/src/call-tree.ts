@@ -116,4 +116,9 @@ export interface RunnerCall {
   readonly tree: CallTree;
   /** Whether the function is nested in another of the call's. */
   readonly nested: boolean;
+  /**
+   * When the call's time is up, in ms since the epoch: what the runner
+   * waits for, before the App's code starts, is bounded by it.
+   */
+  readonly deadline?: number;
 }

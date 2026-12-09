@@ -12,6 +12,7 @@ import {
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import type { ChannelSigningKeys } from "@grasp-os/shared/channel-keys";
 import {
+  clientConnectorIdSchema,
   confirmActionSchema,
   connectCallSchema,
   connectErrors,
@@ -20,6 +21,7 @@ import {
   markTaken,
 } from "@grasp-os/shared/connect";
 import type {
+  BrainSourcesHeld,
   ActionShape,
   Catalog,
   CatalogLogo,
@@ -296,6 +298,20 @@ const auditFailure = async (env: Env, record: CallRecord): Promise<void> => {
   }
 };
 
+/**
+ * Which version of a client's connector a call ran, or would have, and
+ * why it wasn't run, for its audit event (`CallRecord`). Only a client's:
+ * a release's connectors change with the release, which the log has.
+ */
+const versionAudited = ({
+  provider,
+  connectorVersion,
+  versionRefused,
+}: CallProgress): Pick<CallRecord, "connectorVersion" | "versionRefused"> =>
+  clientConnectorIdSchema.safeParse(provider).success
+    ? { connectorVersion, versionRefused }
+    : {};
+
 /** How a call that returned ended, for the audit log. */
 const callOutcome = ({
   failed,
@@ -441,8 +457,8 @@ export default class Connect
   // connections the Brain reads and the syncs it takes, then takes the pages read, applies them to
   // the Brain, and settles them; never a workflow's.
 
-  async syncBrainSources(sources: unknown): Promise<void> {
-    await syncBrainSources(this.env, sources);
+  async syncBrainSources(sources: unknown): Promise<BrainSourcesHeld> {
+    return await syncBrainSources(this.env, sources);
   }
 
   async takeBrainPages(): Promise<OutboxedConnectorEvent[]> {
@@ -691,7 +707,8 @@ export default class Connect
 
   // A client's connectors (src/client-connectors.ts, GRA-2455): versions
   // core proposes from a draft, numbered here, each live only once an
-  // admin approves it. Nothing runs them yet.
+  // admin approves it, and then run as a release's connector is
+  // (src/connector-lookup.ts).
 
   async proposeConnectorVersion(
     request: unknown
@@ -1220,6 +1237,7 @@ export default class Connect
         recovery: progress.recovery,
         pendingActionId: held?.id,
         mailbox: progress.mailbox,
+        ...versionAudited(progress),
       });
       throw reason === "connect.outcome_unknown"
         ? unknownOutcome(lost ? undefined : detailsOf(error))
@@ -1242,6 +1260,7 @@ export default class Connect
       recovery: done.recovery,
       provenance: done.result.provenance,
       provider: progress.provider,
+      ...versionAudited(progress),
       pendingActionId: done.pending?.id ?? held?.id,
       mailbox: progress.mailbox,
     };

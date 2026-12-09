@@ -162,15 +162,13 @@ export interface Lookups {
   answered: Map<string, string>;
 }
 
-/** Each of `bundled`'s entries' module, by its digest. */
-export const entryDigests = async (
+/** Each of `bundled`'s entries' file, by its address: what names its code. */
+export const entryDigests = (
   bundled: BundledPackages | undefined
-): Promise<ReadonlyMap<string, string>> =>
+): ReadonlyMap<string, string> =>
   new Map(
-    await Promise.all(
-      Object.entries(bundled?.modules ?? {}).map(
-        async ([entry, code]) => [entry, await sha256Hex(code)] as const
-      )
+    [...(bundled?.entries ?? [])].map(
+      ([entry, { address }]) => [entry, address] as const
     )
   );
 
@@ -284,7 +282,7 @@ const resolutionOf = (
     packageModuleIn(packages, name) ?? null,
     packageModuleIn(typedPackages, name) ?? null,
     entries.get(name) ?? null,
-    bundled?.commonJs.has(name) ?? false,
+    bundled?.entries.get(name)?.commonJs ?? false,
   ];
   // What isn't an approved package's (the kit's modules, mostly) said
   // with what it is: the answers past the last that isn't its default.
@@ -354,7 +352,7 @@ export const resolvedAlike = (
  */
 export const pageSources = (
   app: Readonly<Record<string, string>>,
-  /** The flat names of the App's approved packages' modules (`packageModulesByName`). */
+  /** The flat names of the App's approved packages' entries (`packageModuleNames`). */
   packages: Iterable<string> = []
 ): {
   sources: [string, string][];

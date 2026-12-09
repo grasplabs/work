@@ -480,6 +480,12 @@ const oauth2SignInSchema = z
     ownReader: ownReaderSchema.optional(),
     /** The kind of the organization's own tenant, which pins the flow to it. */
     tenant: z.enum(tenantKindNames).optional(),
+    /**
+     * Tenants of that kind that are no organization's, which no flow is
+     * pinned to or held to: neither a pinned flow at one nor a token for
+     * one from a flow for any organization connects.
+     */
+    refusedTenants: z.array(z.string()).min(1).max(16).optional(),
     /** What a consent asks for by tool class; without it, all of `scopes`. */
     rights: rightsSchema.optional(),
     /** A prefix a token answer may put on a scope, stripped as they're compared. */
@@ -554,6 +560,15 @@ const oauth2SignInSchema = z
       ),
     // Never an organization's tenant, which a pinned flow names.
     "A flow for any organization signs in at no organization's tenant, on the same endpoints"
+  )
+  .refine(
+    ({ tenant, refusedTenants }) =>
+      refusedTenants === undefined ||
+      (tenant !== undefined &&
+        refusedTenants.every((each) => tenantKinds[tenant].test(each))),
+    // As connect gets a tenant, lowercase: one written otherwise would
+    // never match, and refuse nothing.
+    "A refused tenant is a tenant of the pinned sign-in's kind"
   )
   .refine(
     ({ idToken, hostsFrom }) =>

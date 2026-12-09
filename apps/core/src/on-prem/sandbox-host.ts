@@ -29,18 +29,25 @@
 
 import { hasNodeModules, quietModules } from "@grasp-os/shared/quiet-isolate";
 
-import { sessionResponse } from "./sandbox-session.ts";
+import {
+  packageModules,
+  packageRefsOf,
+  sessionResponse,
+} from "./sandbox-session.ts";
 import { isolateSettings } from "./sandbox-settings.ts";
 
 /** What the workerd config gives this Worker. */
 interface SandboxHostEnv {
   LOADER: WorkerLoader;
+  /** This process's own folder, read-only: its call's package files. */
+  FILES: Fetcher;
 }
 
-/** The isolate's code: its modules, and which is its main one. */
+/** The isolate's code: its modules, its package files, and which is its main one. */
 interface IsolateCode {
   mainModule: string;
   modules: Record<string, string>;
+  packages: { name: string; sha256: string }[];
 }
 
 /** One call: the isolate's code, and which entrypoint method to call with what. */
@@ -79,9 +86,11 @@ const callOf = (body: unknown): SandboxCall | undefined => {
   }
   const { worker, entrypoint, method, args, asyncContext = false } = body;
   const { mainModule, modules } = worker;
+  const packages = packageRefsOf(worker.packages);
   if (
     typeof mainModule !== "string" ||
     !isStringRecord(modules) ||
+    packages === undefined ||
     typeof entrypoint !== "string" ||
     typeof method !== "string" ||
     !Array.isArray(args) ||
@@ -90,7 +99,7 @@ const callOf = (body: unknown): SandboxCall | undefined => {
     return undefined;
   }
   return {
-    worker: { mainModule, modules },
+    worker: { mainModule, modules, packages },
     entrypoint,
     method,
     args,
@@ -101,7 +110,8 @@ const callOf = (body: unknown): SandboxCall | undefined => {
 /** Runs `call` in an isolate of its own: no env, no network, no cache. */
 const run = async (
   env: SandboxHostEnv,
-  { worker, entrypoint, method, args, asyncContext }: SandboxCall
+  { worker, entrypoint, method, args, asyncContext }: SandboxCall,
+  packaged: Record<string, string>
 ): Promise<SandboxAnswer> => {
   try {
     const settings = {
@@ -115,9 +125,13 @@ const run = async (
       ...settings,
       mainModule: worker.mainModule,
       // Printing nothing to the process's output, the deployment's logs.
-      modules: quietModules(worker.mainModule, worker.modules, {
-        nodejsCompat: hasNodeModules(settings),
-      }),
+      modules: quietModules(
+        worker.mainModule,
+        { ...packaged, ...worker.modules },
+        {
+          nodejsCompat: hasNodeModules(settings),
+        }
+      ),
       env: {},
       globalOutbound: null,
     })).getEntrypoint(entrypoint);
@@ -172,7 +186,16 @@ export default {
         status: 400,
       });
     }
-    const answer = await run(env, call);
+    let packaged: Record<string, string>;
+    try {
+      packaged = await packageModules(env.FILES, call.worker.packages);
+    } catch {
+      // Nothing of the call ran: the sandbox, not the App.
+      return new Response("The call's package files aren't here.", {
+        status: 503,
+      });
+    }
+    const answer = await run(env, call, packaged);
     try {
       return Response.json(answer);
     } catch {

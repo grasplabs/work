@@ -220,13 +220,18 @@ export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
  */
 export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 
+/** A client connector's ID as a pattern's part: `clientConnectorIdSchema`, and a contract's connector. */
+const clientConnectorIdPattern = "cc_[0-9a-f]{32}";
+
 /**
  * A connector a client builds in Grasp (GRA-1378): `cc_` and 32 random
  * hex digits, which core makes for its draft. Its manifest's name and
  * provider are this ID, so it never takes a suite's, a built-in's or a
  * URL-made connector's name: none of those has this form.
  */
-export const clientConnectorIdSchema = z.string().regex(/^cc_[0-9a-f]{32}$/u);
+export const clientConnectorIdSchema = z
+  .string()
+  .regex(new RegExp(`^${clientConnectorIdPattern}$`, "u"));
 
 /**
  * A connector served through its vendor's MCP server: one made from a
@@ -293,6 +298,15 @@ export const connectorKeyHeaderSchema = z
 const connectorClientSchema = z.strictObject({
   id: z.string().min(1).max(512),
   secret: z.string().min(1).max(4096).optional(),
+});
+
+/**
+ * The client a company registered at a built-in's vendor, as an admin
+ * enters it: its ID and its secret, which such a client always has.
+ */
+export const builtInClientSchema = z.strictObject({
+  id: z.string().trim().min(1).max(512),
+  secret: z.string().trim().min(1).max(4096),
 });
 
 /**
@@ -634,6 +648,16 @@ export const startConnectionSchema = z.strictObject({
    * mailboxes' rights too. Absent from a core that predates it: not asked.
    */
   sharedMailbox: z.boolean().optional(),
+  /**
+   * For a built-in that signs in with a client each company registers
+   * (`registration: "client"`), the one an admin entered: on its first
+   * connection in the deployment, once a release moved its server
+   * (`CatalogEntry.companyClient` "needed"), or in place of the one it
+   * holds, when everyone signed in through that one signs in again. Kept
+   * as the connector's state, its secret sealed. Only an admin gives one;
+   * any other start takes none.
+   */
+  client: builtInClientSchema.optional(),
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
@@ -776,10 +800,16 @@ export const connectWithKeySchema = z
   .strictObject({
     person: connectionPersonSchema,
     /**
-     * An app's provider, or an HR platform's read-only admin connection,
-     * which no connector's calls use.
+     * An app's provider, a client's connector by its ID (its own
+     * provider), or an HR platform's read-only admin connection, which no
+     * connector's calls use.
      */
-    provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      clientConnectorIdSchema,
+      hrProviderSchema,
+      connectorIdSchema,
+    ]),
     scope: connectionScopeSchema,
     /** Printable ASCII only: it goes into a request header as it is. */
     key: z
@@ -811,7 +841,11 @@ export const connectWithKeySchema = z
      * another host takes signing in again. Connect checks each against its
      * template.
      */
-    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+    // A host as long as the URL it may be typed as: one that is no host,
+    // or too long for one, is refused as such (`connection.host_invalid`).
+    hosts: z
+      .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
+      .optional(),
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
@@ -1023,32 +1057,55 @@ export interface ListedConnection extends ConnectionSummary {
 
 /**
  * Whether Grasp signs in to `connection` again itself: a native suite's
- * (`suite`), a native app's whose catalog entry signs in with a login
- * (`entry.login`), or a connector's made from a URL. Any other is
- * connected anew, or not here at all.
+ * (`suite`), a native app's whose catalog entry signs in with what an
+ * admin or person types (`entry.auth` `key`: a key, or a login), or a
+ * connector's made from a URL. Any other is connected anew, or not here
+ * at all.
+ *
+ * Not yet one at an address of the company's own (`entry.hosts`): nothing
+ * shows the address a connection uses, so signing in again would start
+ * from empty address fields, and a mistyped one would make a second
+ * connection while this one kept waiting. It is disconnected and
+ * connected anew until connection lists show each connection's host.
  */
 export const signsInAgainHere = (
   connection: Pick<ListedConnection, "source" | "suite">,
-  entry: Pick<CatalogEntry, "login"> | undefined
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+      }
+    | undefined
 ): boolean =>
   (connection.source === "native" &&
-    (connection.suite === true || entry?.login !== undefined)) ||
+    (connection.suite === true ||
+      (entry?.auth === "key" && entry.hosts === undefined))) ||
   connection.source === "connector";
 
 /**
  * Whether a person can sign in again to `connection`: whoever may
  * disconnect it (its owner, or an admin for a shared one), only one Grasp
  * signs in to again itself (`signsInAgainHere`), and only while its
- * catalog entry, `entry`, is offered.
+ * catalog entry, `entry`, is offered. While a built-in waits for the
+ * company's client (`companyClient` "needed"), only an admin, who enters
+ * it as they sign in: anyone else's sign-in can only be refused.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+        companyClient?: CatalogEntry["companyClient"];
+        offered: boolean;
+      }
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&
   entry?.offered === true &&
-  (connection.scope === "personal" || isAdmin(person.role));
+  (connection.scope === "personal" || isAdmin(person.role)) &&
+  (entry.companyClient !== "needed" || isAdmin(person.role));
 
 /**
  * An account at a suite a person connected as their own: the provider,
@@ -1199,19 +1256,38 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     provider: string;
     scope: ConnectionScope;
     returnTo?: string;
+    /**
+     * An admin's client for a built-in that signs in with the company's
+     * own (`CatalogEntry.companyClient`): the ID its vendor issued the
+     * company, and its secret.
+     */
+    client?: { id: string; secret: string };
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
-   * connector whose server takes a key in a header, with the `key`; or a
-   * native app that signs in with a login (`CatalogEntry.login`), with
-   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * connector whose server takes a key in a header, or a native app that
+   * signs in with an API key, with the `key`; or a native app that signs
+   * in with a login (`CatalogEntry.login`), with each of its `fields` by
+   * name; a native app's `hosts` with either. Core passes them on to
+   * connect and keeps,
    * logs and audits nothing of them. The answer is where to send the
    * browser next, the app's page by default, with the connection.
    */
   connectWithKey: (
     request: {
+      /**
+       * Where the catalog lists it: a native app (a key or a login's
+       * fields) or a connector (a key).
+       */
+      source: "native" | "connector";
       provider: string;
       scope: ConnectionScope;
+      /**
+       * A native app's host for each of its host templates
+       * (`CatalogEntry.hosts`), by template: connect checks each against
+       * its template and seals it with the key or fields.
+       */
+      hosts?: Readonly<Record<string, string>>;
       returnTo?: string;
     } & (
       | { key: string; fields?: never }
@@ -1575,6 +1651,15 @@ export interface CatalogEntry {
   companyNetwork?: string;
 
   /**
+   * For a built-in that signs in with a client each company registers at
+   * its vendor (`registration: "client"`): "needed" while the deployment
+   * has none for the server it names now, when an admin enters it as they
+   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
+   * connect it before that; "entered" once one is kept, which an admin can
+   * enter again in its place.
+   */
+  companyClient?: "needed" | "entered";
+  /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown
    * where people connect it: any public host can draw a sign-in page.
@@ -1588,6 +1673,29 @@ export interface CatalogEntry {
    * `ConnectionsApi.connectWithKey`'s `fields`.
    */
   login?: CatalogLogin;
+  /**
+   * For a native app whose connector declares host templates, each of
+   * them, given a host as it is connected (`ConnectionsApi.connectWithKey`'s
+   * `hosts`): many business systems live at a company's own address.
+   */
+  hosts?: CatalogHost[];
+  /**
+   * Set where only an admin connects it, as a shared connection: a native
+   * app that signs in with a login, or whose host is a whole one
+   * (`CatalogHost.under` null), which could name any server.
+   */
+  sharedOnly?: true;
+}
+
+/**
+ * One of an app's host templates (runtime/connector's `hostTemplateOf`):
+ * `template` as `hosts` names it, and the fixed name the host goes under
+ * (`{company}.example.com` → `example.com`), or null for a whole host
+ * (`{host}`), which only an admin gives.
+ */
+export interface CatalogHost {
+  template: string;
+  under: string | null;
 }
 
 /** A login's fields, by name, and the one that names the account. */
@@ -2877,6 +2985,22 @@ export const brainConnectionsMax = eventListenersMax;
 /** Most syncs core names for the Brain at once (`syncBrainSources`). */
 export const brainSyncsMax = 100;
 
+/** Most places core names as dropped at once (`syncBrainSources`). */
+export const brainDroppedMax = eventListenersMax;
+
+/**
+ * A place of a sync of a connection the Brain reads, as core keeps it: the
+ * sync by its name (`feed`, as its picks are kept), not its type.
+ */
+export const brainPlaceSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  feed: z.string().min(1).max(64),
+  place: z.string().max(256),
+});
+
+/** A place of a sync of the Brain's (`brainPlaceSchema`). */
+export type BrainPlace = z.infer<typeof brainPlaceSchema>;
+
 /**
  * What the Brain reads, as core names it, all of it each time
  * (`syncBrainSources`): the connections it reads into the Brain, by its
@@ -2885,15 +3009,50 @@ export const brainSyncsMax = 100;
  * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
  * those syncs on those connections, each only where its own rules let it
  * (its events.ts): a sync core no longer names stops as one the release no
- * longer declares as the Brain's does.
+ * longer declares as the Brain's does. And the places core dropped and
+ * hasn't erased yet (`dropped`): connect reads none of them at this call,
+ * picked again or not, and stops its source there, its index erased, so
+ * core erases a place only once connect reads it no more, and a place
+ * picked again is read from nothing.
  */
 export const brainSourcesSchema = z.strictObject({
   connections: z.array(connectionIdSchema).max(brainConnectionsMax),
   syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
 });
 
 /** What core names for the Brain (`brainSourcesSchema`). */
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
+
+/**
+ * The places connect says the Brain may read of one connection's sync
+ * (`BrainSourcesHeld`), with their version, which only grows: a copy
+ * follows only a version newer than its own.
+ */
+export interface BrainSyncPlaces {
+  connectionId: string;
+  feed: string;
+  version: number;
+  places: string[];
+}
+
+/**
+ * What connect answers core's `syncBrainSources`, as it holds it once the
+ * call's sources are started and stopped: the picks of each sync of picked
+ * places core takes on each shared connection it names (`picks`, the
+ * version of the connection's picks with them, connect's fact that core's
+ * copy follows); the places of each sync of listed places core takes (a
+ * mailbox's folders) on each personal connection it names, as connect's
+ * last whole listing of them found them (`listed`, with that listing's
+ * version; none before the first); and of the places core named as
+ * dropped, those connect still reads (`held`: a stop that failed, tried
+ * again at the next call).
+ */
+export interface BrainSourcesHeld {
+  picks: BrainSyncPlaces[];
+  listed: BrainSyncPlaces[];
+  held: { connectionId: string; feed: string; place: string }[];
+}
 
 /**
  * Which stream of its source a page of the Brain's was read from, as its
@@ -2909,14 +3068,22 @@ export const brainPageStreams = ["listing", "changes", "deletions"] as const;
 /**
  * The payload of an event of a page of the Brain's sources
  * (`takeBrainPages`): a part of the page (`records.changed`), with the
- * stream it was read from (`stream`) and whether that stream has more
- * pages after this one (`more`). A listing's end is always told: its
- * last page, `more` false, has at least one part, with no records where
- * nothing it saw changed.
+ * stream it was read from (`stream`), whether that stream has more
+ * pages after this one (`more`), whether it ends a listing that saw
+ * every record of its place, and some (`complete`: connect's index deletes
+ * what it didn't see; never an empty listing, as an outage answers one,
+ * nor a relist that left out a record it couldn't name), and the source
+ * that read it (`source`, connect's ID of it): a source started again at
+ * a place, its index erased, is another, whose first listing names all
+ * the place holds. A listing's end is always told: its last page, `more`
+ * false, has at least one part, with no records where nothing it saw
+ * changed.
  */
 export const brainPagePartSchema = recordsChangedSchema.extend({
   stream: z.enum(brainPageStreams),
   more: z.boolean(),
+  complete: z.boolean(),
+  source: z.uuid(),
 });
 
 /** A part of a page of the Brain's sources, as its event carries it. */
@@ -3583,10 +3750,11 @@ export interface ConnectApi
    * the Brain's, then reads the pages due into the Brain's own lane of the
    * outbox, with reads, requests and time of its own. Core names every
    * connection and sync each time, so one it no longer names stops at this
-   * call, its pages waiting in the outbox with it. Never a workflow's
-   * source, nor its events.
+   * call, its pages waiting in the outbox with it, as each place core names
+   * as dropped does. Never a workflow's source, nor its events. Answers
+   * the picks core's copy follows, and the dropped places it still reads.
    */
-  syncBrainSources: (sources: BrainSources) => Promise<void>;
+  syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
   /**
    * The oldest events of the Brain's sources' pages that are due, at most
    * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
@@ -3680,6 +3848,14 @@ export const connectionErrors = defineErrorFamily({
     "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
     "The service didn't accept these details. Check them and try again.",
+  /**
+   * A host given for one of an app's host templates
+   * (`connectWithKeySchema.hosts`) that isn't one it stands for: not a
+   * name (an IP address, a port, a path, userinfo, http), a special-use
+   * name, or not under the template's fixed name.
+   */
+  "connection.host_invalid":
+    "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
@@ -3714,6 +3890,16 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
+  /** Another admin entered a built-in's client at the same time: theirs stands. */
+  "connection.client_changed":
+    "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",
+  /**
+   * A built-in's vendor turned down the client the company registered
+   * (`invalid_client`, `unauthorized_client`, or scopes the app it
+   * registered doesn't have): an admin enters it again.
+   */
+  "connection.client_refused":
+    "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
   "connection.connector_exists": "This server was already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
@@ -3765,14 +3951,21 @@ export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 /**
  * A generated contract's ID: `<connector>.<family>@<major>`, or
- * `composio.<toolkit>@1`. A family is a tool's name but its last part, so
- * it is written as tool names are, and may have parts of its own
+ * `composio.<toolkit>@1`. The connector is a release's by its name, or a
+ * client's by its ID (`clientConnectorIdSchema`), never any other name with
+ * an underscore. A family is a tool's name but its last part, so it is
+ * written as tool names are, and may have parts of its own
  * (`deals.followers` of `deals.followers.list`).
  */
 export const connectorContractIdSchema = z
   .string()
   .max(256)
-  .regex(/^[a-z][a-z0-9-]{0,62}(?:\.[A-Za-z][\w-]*)+@[1-9]\d{0,5}$/u);
+  .regex(
+    new RegExp(
+      `^(?:[a-z][a-z0-9-]{0,62}|${clientConnectorIdPattern})(?:\\.[A-Za-z][\\w-]*)+@[1-9]\\d{0,5}$`,
+      "u"
+    )
+  );
 
 /** Which contract to read, and the connection that must serve it. */
 export const connectorContractRequestSchema = z.strictObject({

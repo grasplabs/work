@@ -55,6 +55,7 @@ const previewToldSchema = z.union([
       css: z.string(),
       kit: z.array(z.string()),
       kitOpened: z.int(),
+      packages: z.record(z.string(), z.string()),
       appVersion: z.int().optional(),
     }),
   }),

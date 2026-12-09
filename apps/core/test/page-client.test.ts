@@ -172,11 +172,12 @@ describe("the session client", { timeout: 120_000 }, () => {
     // write's gate before its commit reads: the App is unshared then.
     const unshare = { armed: false };
     const { db } = countingRequests(async (statements) => {
+      // The gate's batch: whether the release is in force, first, then
+      // the roles.
       if (
         unshare.armed &&
-        statements[0]?.startsWith(
-          'select "revoked_at" from "sdk_release_manifests"'
-        ) === true
+        statements.length > 1 &&
+        statements[0]?.includes("THEN 'dependency'") === true
       ) {
         unshare.armed = false;
         await opened.builder.api.apps.members.remove(opened.app, them);

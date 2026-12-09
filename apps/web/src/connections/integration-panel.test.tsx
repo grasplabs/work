@@ -172,6 +172,30 @@ const opened = async (
       entry("native", "microsoft", "Microsoft 365", {
         signInHost: "login.microsoftonline.com",
       }),
+      // An app at the company's own name under the vendor's, which takes
+      // a key: no suite, and not signed in to again until lists show its
+      // address.
+      {
+        ...entry("composio", "books", "Books", {
+          auth: "key",
+          hosts: [{ template: "{company}.books.test", under: "books.test" }],
+        }),
+        source: "native",
+        description: null,
+      },
+      // The same, connected for the whole company alone: its account
+      // lookup names no address to prove a person's own.
+      {
+        ...entry("composio", "ledgers", "Ledgers", {
+          auth: "key",
+          hosts: [
+            { template: "{company}.ledgers.test", under: "ledgers.test" },
+          ],
+          sharedOnly: true,
+        }),
+        source: "native",
+        description: null,
+      },
     ],
     connections
   ).find((each) => each.id === id);
@@ -621,6 +645,69 @@ describe("an app's panel", () => {
 
     expect(sent).toStrictEqual([{ disconnected: "c1" }]);
   });
+
+  it.each([
+    [
+      "an admin, of the company's",
+      "books",
+      "shared",
+      person(),
+      ["Connect another account", "Disconnect"],
+    ],
+    [
+      "a member, of their own",
+      "books",
+      "personal",
+      person({ role: "user" }),
+      ["Connect another account", "Disconnect"],
+    ],
+    [
+      "a member, of their own at an app now the company's alone",
+      "ledgers",
+      "personal",
+      person({ role: "user" }),
+      ["Disconnect"],
+    ],
+  ] as const)(
+    "keeps Manage for %s lapsed connection that can't be signed in to again here: disconnect it, or connect another where they may",
+    async (_who, app, scope, identity, menu) => {
+      const sent = await opened(
+        app,
+        [
+          {
+            id: "b1",
+            source: "native",
+            provider: app,
+            name: app,
+            scope,
+            status: "needs_reauth",
+            ownerUserId: scope === "personal" ? "u1" : null,
+            connectedBy: "u1",
+            connectedByName: "Ada",
+            accountName: "books-1",
+            createdAt: "2026-10-01T00:00:00.000Z",
+          },
+        ],
+        identity
+      );
+      await press(buttons("Manage")[0]);
+      const offered = [
+        ...document.querySelectorAll<HTMLElement>("[role=menuitem]"),
+      ].map((each) => each.textContent.trim());
+      await press(buttons("Disconnect")[0]);
+      await press(dialogAction("Disconnect"));
+
+      expect({
+        offered,
+        waits: document.body.textContent.includes("An admin connects this"),
+        sent,
+      }).toStrictEqual({
+        offered: menu,
+        waits: false,
+        sent: [{ disconnected: "b1" }],
+      });
+    }
+  );
 
   it("reads an app's tools again on the next open when a read failed, in the same tab", async () => {
     let reads = 0;

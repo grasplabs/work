@@ -127,6 +127,64 @@ export const nextOf = (nextLink: string | undefined): string | null => {
 };
 
 /**
+ * A token of a delta query Graph writes as a query parameter, as Outlook's
+ * (messages, mail folders, calendar views) do: a next page's `$skiptoken`
+ * (`skip`), or the round's end, its `$deltatoken` (`delta`). A drive's
+ * delta writes its token otherwise (drive-delta.ts `tokenOf`).
+ */
+export interface DeltaToken {
+  kind: "skip" | "delta";
+  value: string;
+}
+
+/**
+ * The `kind` token a link Graph handed back carries; the link itself is
+ * never followed. A link that isn't Graph's, or carries no such token,
+ * fails the read: a page whose way on can't be read passes nothing on.
+ */
+export const deltaTokenOf = (
+  link: string,
+  kind: DeltaToken["kind"]
+): DeltaToken => {
+  let url: URL;
+  try {
+    url = new URL(link);
+  } catch {
+    throw new ToolError("Graph's link isn't a URL", { code: "failed" });
+  }
+  const value = url.searchParams.get(`$${kind}token`) ?? "";
+  if (url.protocol !== "https:" || url.hostname !== graphHost || value === "") {
+    throw new ToolError("Graph's link has no token", { code: "failed" });
+  }
+  return { kind, value };
+};
+
+/**
+ * The codes Graph names a delta or skip token it no longer takes by, in
+ * lower case, as an answer's code is matched whatever its case (Graph's
+ * own pages write one code in more than one): `syncStateNotFound` ("Delta
+ * query overview", its token duration,
+ * https://learn.microsoft.com/en-us/graph/delta-query-overview: "a
+ * 40X-series error with error codes such as syncStateNotFound");
+ * `syncStateInvalid`, the same code's twin for a token Graph can't read,
+ * which no page of Microsoft's names, kept as a token it can't read is as
+ * lost (a code never sent costs nothing); and the resync codes of
+ * OneDrive's error codes
+ * (https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors)
+ * and its delta's 410
+ * (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0).
+ */
+export const tokenGoneCodes: ReadonlySet<string> = new Set([
+  "syncstatenotfound",
+  "syncstateinvalid",
+  "resyncrequired",
+  "resyncapplydifferences",
+  "resyncuploaddifferences",
+  "resyncchangesapplydifferences",
+  "resyncchangesuploaddifferences",
+]);
+
+/**
  * The query that asks for the page `at` (a `next` from `nextOf`) names:
  * none for the first page.
  */

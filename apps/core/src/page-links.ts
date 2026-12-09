@@ -13,10 +13,11 @@ import type { AppId } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { drizzle } from "drizzle-orm/d1";
 
-import { loadRelease, requireNotRevoked } from "./app-releases.ts";
+import { loadRelease } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
 import { policyOf } from "./data-policy.ts";
+import { requireInForce } from "./release-in-force.ts";
 
 // Core's side of an App's links (spec 10.7.7, 32.3): whether a running
 // App's page, through Grasp's page around its frame, may open a URL
@@ -90,7 +91,7 @@ const decided = async (
     throw versionErrors.create("version.not_sealed");
   }
   const release = await loadRelease(env, found.id, found.currentVersion);
-  await requireNotRevoked(env, found.id, found.currentVersion);
+  await requireInForce(env, found.id, found.currentVersion);
   const declared = declaredPermission(release.app, resource, "links");
   if (declared === undefined) {
     throw linkErrors.create("link.not_allowed");

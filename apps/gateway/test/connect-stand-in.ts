@@ -14,7 +14,7 @@ export const standInPage = {
   at: "2026-12-03T00:00:00.000Z",
 };
 
-/** The bytes the stand-in's `file` and `tarball` answer, as connect's `readPlaceFile` and `npmTarball` answer theirs. */
+/** The bytes the stand-in's `file` answers, as connect's `readPlaceFile` answers its, and its `bytes` answers bare. */
 export const standInBytes = [0, 1, 2, 253, 254, 255];
 
 export const connectStandInScript = `
@@ -37,7 +37,7 @@ export default class Connect extends WorkerEntrypoint {
   async file() {
     return { name: "a.pdf", bytes: new Uint8Array(bytes) };
   }
-  async tarball() {
+  async bytes() {
     return new Uint8Array(bytes);
   }
   async channelFetch() {

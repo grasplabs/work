@@ -45,6 +45,7 @@ import {
   reportProblems,
   reportTo,
 } from "./page-problems.ts";
+import { notLoaded } from "./preview-updates.ts";
 import { GraspProvider } from "./react/provider.ts";
 
 /**
@@ -320,15 +321,23 @@ export const runPage = async (
     await syncLocation(history, page, here);
     await router.load();
     const { mounted } = hooks;
+    // A module of the frame the browser couldn't load is no error of the
+    // App's code (`notLoaded`): its builders' error log hears nothing of it.
+    const directory = new URL("./", entry).href;
     createRoot(root, {
       onUncaughtError: (error) => {
         hooks.renderFailed?.();
-        report({ kind: "error", ...describe(error) });
+        if (!notLoaded(error, directory)) {
+          report({ kind: "error", ...describe(error) });
+        }
       },
       // What a boundary caught: of a structured SDK error only its code
       // and request ID, never the domain message it may carry.
       onCaughtError: (error) => {
         hooks.renderFailed?.();
+        if (notLoaded(error, directory)) {
+          return;
+        }
         report({
           kind: "error",
           ...(error instanceof GraspError
@@ -364,8 +373,13 @@ export const runPage = async (
     );
   } catch (error) {
     // A browser that keeps no cookie of the App's address is no error of
-    // the App's: its builders' error log hears nothing of it.
-    if (!(await saidNoCookie(entry, start))) {
+    // the App's (its import fails as one not loaded does, so it is asked
+    // first), nor is a module it couldn't load: its builders' error log
+    // hears nothing of either.
+    if (
+      !(await saidNoCookie(entry, start)) &&
+      !notLoaded(error, new URL("./", entry).href)
+    ) {
       report({ kind: "error", ...describe(error) });
     }
   }

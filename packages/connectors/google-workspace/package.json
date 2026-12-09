@@ -7,8 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./drive-items": "./src/drive-items.ts",
+    "./gmail-items": "./src/gmail-items.ts",
     "./errors": "./src/errors.ts",
-    "./google": "./src/google.ts"
+    "./google": "./src/google.ts",
+    "./own-drive-items": "./src/own-drive-items.ts"
   },
   "dependencies": {
     "@grasp-os/runtime": "workspace:*",

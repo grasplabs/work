@@ -54,9 +54,10 @@ declare module "vite-plus/test" {
  * syncs (`sample-sync`), three apps
  * that sign in with their own records (OAuth 2.0, an API key, and OAuth
  * 2.0 pinned to a tenant as a suite's, `sample-tenant`), a built-in
- * serving its vendor's MCP server with a key (`sample-tracker`), two on a
- * host of each client's own (`sample-host`, given with the key, and
- * `sample-company`, named by the token response), one named
+ * serving its vendor's MCP server with a key (`sample-tracker`), three on
+ * a host of each client's own (`sample-host`, a whole host given with the
+ * key, `sample-books`, the company's name under the vendor's, given with
+ * the key, and `sample-company`, named by the token response), one named
  * `composio`, whose contracts must never be served, `sample-unreached`
  * (`withUnreachedTool`), an app that declares events (`sample-deals`),
  * `sample-relay` (`withRelayConnector`), the same app's connector run on
@@ -376,6 +377,49 @@ export default defineConnector({
   );
 };
 
+/**
+ * A connector a client built in Grasp with `probe.*` tools
+ * (fixtures/client-probe/connector.ts), as core builds it from its draft,
+ * its ID and title placeholders each replaced by what a test proposes
+ * (client-connector-runs.test.ts `probeCode`).
+ */
+export const testClientProbeConnectorFile = path.join(
+  import.meta.dirname,
+  "../dist/test/client-probe-connector.js"
+);
+
+const writeClientProbeConnector = async (): Promise<void> => {
+  const { connectorBuilder } =
+    await import("@grasp-os/compiler/build-connectors");
+  const { mcpConnectorEntry } =
+    await import("@grasp-os/compiler/connector-source");
+  const source = readFileSync(
+    path.join(import.meta.dirname, "fixtures/client-probe/connector.ts"),
+    "utf-8"
+  );
+  const built = await (
+    await connectorBuilder()
+  )({
+    entry: mcpConnectorEntry,
+    read: (file) => (file === mcpConnectorEntry ? source : undefined),
+  });
+  if (!built.ok) {
+    throw new Error(built.refusals.join("\n"));
+  }
+  const { id, title } = clientConnectorPlaceholders;
+  for (const placeholder of [id, title]) {
+    if (built.code.split(JSON.stringify(placeholder)).length !== 2) {
+      throw new Error(
+        `${placeholder} isn't in the built probe connector once, as written`
+      );
+    }
+  }
+  writeFileSync(
+    testClientProbeConnectorFile,
+    `export default ${JSON.stringify(built.code)};\n`
+  );
+};
+
 /** What a live recording run records, as the build below writes it for the setup. */
 const recordingFile = path.join(
   import.meta.dirname,
@@ -400,7 +444,9 @@ const buildTestConnectors = async (): Promise<void> => {
     path.join(import.meta.dirname, "fixtures/sample-erp-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-tenant-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-mcp-key-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-mcp-client-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-host-connector.ts"),
+    path.join(import.meta.dirname, "fixtures/sample-books-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-company-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-connector.ts"),
     path.join(import.meta.dirname, "fixtures/sample-login-host-connector.ts"),
@@ -427,6 +473,7 @@ const buildTestConnectors = async (): Promise<void> => {
   withSuiteDeals(testConnectorsFile);
   await writeUrlConnector();
   await writeClientConnector();
+  await writeClientProbeConnector();
   writeFileSync(recordingFile, JSON.stringify(recorded));
 };
 

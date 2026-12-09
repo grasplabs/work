@@ -1,4 +1,9 @@
-import { packageTypesSchema } from "@grasp-os/shared/packages";
+import { toHex } from "@grasp-os/shared/encoding";
+import {
+  checkTypesBytes,
+  packageTypesSchema,
+  sha256Schema,
+} from "@grasp-os/shared/packages";
 /**
  * The type checker, as it runs in an isolate of its own: it type-checks
  * the App files it is handed against the kit's type chunks, with tsrs
@@ -44,12 +49,51 @@ const requestSchema = z.strictObject({
   connector: z.literal(true).optional(),
   packages: packageTypesSchema
     .extend({
-      size: z.number().int().min(0),
-      sha256: z.string().max(64),
-      blob: z.instanceof(Uint8Array),
+      size: z.number().int().min(0).max(checkTypesBytes),
+      sha256: sha256Schema,
     })
     .optional(),
 });
+
+/** How much of the package types' blob one read asks core for. */
+const readBytes = 1024 * 1024;
+
+/**
+ * Reads `length` bytes of the stored package types' blob at `offset`
+ * (core's range reader over storage, packages/build.ts).
+ */
+type ReadTypes = (offset: number, length: number) => Promise<unknown>;
+
+/** What reads a check's package types where it was handed no reader: none, for types of no files. */
+const noReader: ReadTypes = async () => {
+  await Promise.resolve();
+  throw new TypeError("A check of package types needs their reader.");
+};
+
+/**
+ * The blob of `packages` as `read` gives it, a range at a time, checked
+ * against its SHA-256: the checker holds the blob, never core's object.
+ */
+const readBlob = async (
+  { size, sha256 }: { readonly size: number; readonly sha256: string },
+  read: ReadTypes
+): Promise<Uint8Array> => {
+  const whole = new Uint8Array(size);
+  for (let offset = 0; offset < size; offset += readBytes) {
+    const length = Math.min(readBytes, size - offset);
+    // oxlint-disable-next-line no-await-in-loop -- one range at a time, so no more than one is in flight
+    const bytes = await read(offset, length);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== length) {
+      throw new TypeError("The package types couldn't be read.");
+    }
+    whole.set(bytes, offset);
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", whole));
+  if (toHex(digest) !== sha256) {
+    throw new TypeError("The package types aren't the ones asked for.");
+  }
+  return whole;
+};
 
 /** What a check answers: its run, and whether it was this isolate's first. */
 export interface TypeCheckAnswer extends TypeCheckRun {
@@ -63,13 +107,22 @@ let checks = 0;
 export default class TypeChecker extends WorkerEntrypoint {
   /** The diagnostics of `request`'s App files (type-check.ts `TypeCheckRequest`), and what the check took. */
   // RPC exposes prototype methods only, so this can't be static.
-  check(request: unknown): TypeCheckAnswer {
+  // The package types' blob, when the check has them, is read through
+  // `read` before the check starts: tsrs reads files synchronously.
+  async check(request: unknown, read?: ReadTypes): Promise<TypeCheckAnswer> {
     assertNoBindings(this.env, this.ctx.props, "The type checker");
     const cold = checks === 0;
     checks += 1;
-    return {
-      ...typeCheck(tsrsWasm, kit, requestSchema.parse(request)),
-      cold,
-    };
+    const parsed = requestSchema.parse(request);
+    // Never more of them than this isolate holds beside the check
+    // (`checkTypesBytes`, the schema's): the package builder writes none
+    // past it, typing them loosely (`tooLarge`), and core keeps no head
+    // that names more (its packages/builder.ts `typesHeadOf`).
+    const { packages } = parsed;
+    const packagesBlob =
+      packages === undefined
+        ? undefined
+        : await readBlob(packages, read ?? noReader);
+    return { ...typeCheck(tsrsWasm, kit, parsed, packagesBlob), cold };
   }
 }

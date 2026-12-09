@@ -102,8 +102,9 @@ export const bearer = (accessToken: string): Credential => ({
 
 /**
  * The row of a connector a provider was read from, as far as a release's
- * move changes it (connector-providers.ts `prepareBuiltIn`): a token or
- * key read with the provider is that server's only while the row still
+ * move or an admin's client entered again changes it
+ * (connector-providers.ts `prepareBuiltIn`): a token or key read with the
+ * provider is that server's, and its client's, only while the row still
  * holds this.
  */
 export interface ConnectorServer {
@@ -111,6 +112,7 @@ export interface ConnectorServer {
   url: string;
   auth: string;
   header: string | null;
+  clientId: string | null;
 }
 
 /** A provider people connect with the OAuth authorization code flow. */
@@ -126,7 +128,11 @@ export interface OAuthProviderConfig {
    * provider (the suites). An app has none: its tenant is always `""`.
    */
   pinned: boolean;
-  /** Whether `tenant` is a tenant of this provider's kind. */
+  /**
+   * Whether `tenant` is a tenant of this provider's kind, and none it
+   * refuses (`refusedTenants`): what a pinned flow may name, and what a
+   * flow for any organization may be held to.
+   */
   isTenant: (tenant: string) => boolean;
   authorizationEndpoint: (tenant: string) => string;
   tokenEndpoint: (tenant: string) => string;
@@ -312,6 +318,13 @@ export interface ApiKeyProviderConfig {
   hostTemplates?: readonly string[];
   /** Only shared connections, never a person's own (the HR platform's). */
   sharedOnly?: boolean;
+  /**
+   * For a client's connector, the version whose sign-in this is: its live
+   * version as read (connector-providers.ts `clientProviderOf`). A key
+   * checked by it is kept only while that version is still live (oauth.ts
+   * `flowStands`).
+   */
+  liveVersion?: string;
   /**
    * For a connector whose server sits inside the company's own network,
    * the one address it is reached at (company-network.ts): its
@@ -645,10 +658,14 @@ export const appProvider = ({
       account: async (key, _owner, send, given) =>
         await accountAt(signIn.account, credential(key), send, given),
       hostTemplates: templates,
-      ...(sharedOnly ? { sharedOnly } : {}),
+      // An account whose lookup names no address can't be proved a
+      // person's own (`keepAccount`): the company's alone, as a login's.
+      ...(sharedOnly || signIn.account.email === undefined
+        ? { sharedOnly: true }
+        : {}),
     };
   }
-  const { account, idToken, tenant } = signIn;
+  const { account, idToken, tenant, refusedTenants = [] } = signIn;
   const userinfoUrl = idToken?.userinfo;
   const userinfo =
     idToken === undefined || userinfoUrl === undefined
@@ -661,13 +678,16 @@ export const appProvider = ({
             each,
             accountId
           );
+  const isTenant = (each: string): boolean =>
+    tenant === undefined
+      ? each === ""
+      : tenantKinds[tenant].test(each) && !refusedTenants.includes(each);
   return {
     kind: "oauth",
     id: provider,
     server,
     pinned: tenant !== undefined,
-    isTenant: (each) =>
-      tenant === undefined ? each === "" : tenantKinds[tenant].test(each),
+    isTenant,
     // Only a tenant `isTenant` takes fills them (sign-in.ts).
     authorizationEndpoint: (each) =>
       withTenant(signIn.authorizationEndpoint, each),
@@ -725,13 +745,18 @@ export const appProvider = ({
               : undefined;
             return typeof id === "string" && id !== "" ? id : undefined;
           },
+          // No account is in a tenant that isn't one: not in "", which a
+          // flow for any organization is held to when its token names
+          // none, though a claim may say "" too; nor in a refused one.
           account: async (
             { idToken: token }: TokenSet,
             each: string,
             clientId: string
           ) =>
             await Promise.resolve(
-              idTokenAccount(idToken, token, each, clientId)
+              isTenant(each)
+                ? idTokenAccount(idToken, token, each, clientId)
+                : null
             ),
           ...(userinfo === undefined
             ? {}
@@ -765,20 +790,20 @@ export const appProvider = ({
 };
 
 /**
- * The organization the claim `name` of `idToken` names, when it is a
- * tenant of the `kind` its provider has: what a directory's flow for any
+ * The organization the claim `name` of `idToken` names, when it is one
+ * a pinned flow could name (`isTenant`): what a directory's flow for any
  * organization is then held to (`openTenant`). The account check reads the
  * rest of the token as for a pinned flow.
  */
 const tenantClaim = (
   idToken: string | undefined,
   name: string,
-  kind: keyof typeof tenantKinds
+  isTenant: (tenant: string) => boolean
 ): string | null => {
   const claims = idTokenClaims(idToken);
   const value = isRecord(claims) ? claimOf(claims, name) : undefined;
   const tenant = typeof value === "string" ? value.toLowerCase() : undefined;
-  return tenant !== undefined && tenantKinds[kind].test(tenant) ? tenant : null;
+  return tenant !== undefined && isTenant(tenant) ? tenant : null;
 };
 
 /**
@@ -832,7 +857,7 @@ const extraGrantProvider = (
   if (grant === undefined) {
     return undefined;
   }
-  const { tenant: kind, scopeAliases = {}, scopePrefix } = signIn;
+  const { scopeAliases = {}, scopePrefix } = signIn;
   const { anyTenant } = grant;
   // What the suite's consent asks for at a renewal is the suite's alone.
   const { renewalRequires: _suites, accountWideGrant, ...suiteConfig } = config;
@@ -871,7 +896,7 @@ const extraGrantProvider = (
           openTenant: {
             at: anyTenant.at,
             of: ({ idToken }: TokenSet) =>
-              tenantClaim(idToken, anyTenant.claim, kind),
+              tenantClaim(idToken, anyTenant.claim, config.isTenant),
           },
         }),
     client: (env) =>

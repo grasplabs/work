@@ -113,6 +113,9 @@ type Result = Extract<ChatMessage, { role: "result" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
 type Asked = Extract<ChatMessage, { role: "user" }>;
 
+/** A question a stop withdrew before it was asked. */
+type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
+
 const styles = stylex.create({
   // The thread takes the room the chat gives it; the scroller is as tall as its box.
   room: {
@@ -149,6 +152,9 @@ const styles = stylex.create({
   dayRule: { flexGrow: 1, flexBasis: 0, alignSelf: "center" },
   // A loading pair: the person's question over Grasp's answer.
   pair: { display: "grid", gap: space["6"] },
+  // The questions a stop withdrew, as far apart as rows of their own are
+  // (MessageScrollerItem's room above and below each).
+  unanswered: { display: "grid", gap: space["4"] },
   // Its press, over the first message, in the middle. Over its row's room
   // (MessageScrollerItem's padding), not in it: the press stands where it
   // did when the row had no box of its own.
@@ -639,6 +645,17 @@ type Row =
     }
   | { kind: "pending"; id: string; at?: undefined; question: PendingQuestion }
   | AnswerTurn
+  | {
+      /**
+       * The questions a stop withdrew before they were asked,
+       * oldest first: part of that stop, so one block under it, never
+       * split by a day line nor taken for a question of a turn.
+       */
+      kind: "unanswered";
+      id: string;
+      at?: undefined;
+      messages: Unanswered[];
+    }
   | { kind: "after"; id: string; at?: undefined; children: ReactNode }
   | {
       kind: "queued";
@@ -864,10 +881,58 @@ const answerRow = (
 const withoutAsked = ({ asked: _refused, ...reply }: Answer): Answer => reply;
 
 /**
+ * Takes the questions a stop withdrew off the end of `rows`, where they
+ * end it, to put back once a reply is in: they stay under the stop's
+ * answer, whichever entry pi kept first.
+ */
+const withdrawnOff = (rows: Row[]): Row[] =>
+  rows.at(-1)?.kind === "unanswered" ? rows.splice(-1) : [];
+
+/** `rows` with `message`, a question a stop withdrew: in the block that ends them, else a block of its own. */
+const addWithdrawn = (rows: Row[], message: Unanswered): void => {
+  const last = rows.at(-1);
+  if (last?.kind === "unanswered") {
+    last.messages.push(message);
+  } else {
+    rows.push({
+      kind: "unanswered",
+      id: `u${message.id}`,
+      messages: [message],
+    });
+  }
+};
+
+/**
+ * `rows` with `reply`: joined to the answer that ends them, else an answer
+ * of its own (`again`: to a question asked again); over the questions a
+ * stop withdrew that end them (`withdrawnOff`).
+ */
+const addReply = (rows: Row[], reply: Answer, again: boolean): void => {
+  const withdrawn = withdrawnOff(rows);
+  const answer = rows.at(-1);
+  if (!again && answer?.kind === "answer") {
+    answer.replies.push(reply);
+  } else {
+    const question = lastAsked(rows);
+    rows.push(
+      answerRow(
+        answerRowId(question.id, question.answers),
+        reply.at,
+        [reply],
+        null,
+        again
+      )
+    );
+  }
+  rows.push(...withdrawn);
+};
+
+/**
  * The thread's rows: each question, then its replies as one answer, the
  * reply being written joined to it. A question asked again
  * after it was stopped or failed is drawn once, as the references draw a
- * retry: its new answer follows the one that stopped, under it.
+ * retry: its new answer follows the one that stopped, under it. The
+ * questions a stop withdrew, one block under the stop's answer.
  */
 const rowsOf = (
   messages: readonly ChatMessage[],
@@ -880,7 +945,9 @@ const rowsOf = (
   let again = false;
   const keys = new Set<string>();
   for (const message of messages) {
-    if (message.role === "user" && asksAgain(rows, message)) {
+    if (message.role === "unanswered") {
+      addWithdrawn(rows, message);
+    } else if (message.role === "user" && asksAgain(rows, message)) {
       again = true;
     } else if (message.role === "user") {
       again = false;
@@ -900,21 +967,7 @@ const rowsOf = (
         message.asked === undefined || askedOf(message, messages) !== undefined
           ? message
           : withoutAsked(message);
-      const last = rows.at(-1);
-      if (!again && last?.kind === "answer") {
-        last.replies.push(reply);
-      } else {
-        const question = lastAsked(rows);
-        rows.push(
-          answerRow(
-            answerRowId(question.id, question.answers),
-            message.at,
-            [reply],
-            null,
-            again
-          )
-        );
-      }
+      addReply(rows, reply, again);
       again = false;
     }
   }
@@ -922,6 +975,7 @@ const rowsOf = (
     return rows;
   }
   // Grasp works on the last question: its answer goes on, or begins.
+  const withdrawn = withdrawnOff(rows);
   const last = rows.at(-1);
   if (!again && last?.kind === "answer") {
     last.partial = partial;
@@ -939,6 +993,7 @@ const rowsOf = (
       )
     );
   }
+  rows.push(...withdrawn);
   return rows;
 };
 
@@ -1067,16 +1122,19 @@ const AnsweredOnceDecided = () => (
  * What the person asked, in their bubble: their answers to the agent's
  * questions (`asked`, the reply before it) as each question and its
  * answer; anything else as they wrote it. One asked after the step whose
- * change waits (`waits`) says it is answered once they decide.
+ * change waits (`waits`) says it is answered once they decide. One sent
+ * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
  */
 const Question = ({
   message,
   asked,
   waits = false,
+  unanswered = false,
 }: {
   message: { text: string; files?: readonly CardFile[]; at: string };
   asked: Answer["asked"];
   waits?: boolean;
+  unanswered?: boolean;
 }) => {
   const answered =
     asked === undefined ? undefined : answeredOf(asked, message.text);
@@ -1108,6 +1166,11 @@ const Question = ({
         </Bubble>
         <SentAt at={message.at} />
         {waits ? <AnsweredOnceDecided /> : null}
+        {unanswered ? (
+          <Text color="muted" size="sm">
+            <Trans>Not answered</Trans>
+          </Text>
+        ) : null}
       </MessageContent>
     </Message>
   );
@@ -1720,7 +1783,10 @@ const afterRow = (children: ReactNode): Row | undefined =>
  * after it, never under the answer before while core's copy of the
  * question is on its way; then what is queued behind the answer, and the
  * question on its way among them when it was sent while Grasp answered;
- * then what the thread shows after (`after`).
+ * then what the thread shows after (`after`). With nothing on its way
+ * nor queued, the questions a stop withdrew as the thread ends come last,
+ * under what it shows after: the line that says why the turn stopped.
+ * Anything queued since (a turn gone on) comes after them.
  */
 const withLast = (
   rows: Row[],
@@ -1731,7 +1797,16 @@ const withLast = (
 ): Row[] => {
   const ending = after === undefined ? [] : [after];
   if (pending === undefined) {
-    return [...rows, ...queuedRows, ...ending];
+    const withdrawn =
+      queuedRows.length === 0 && rows.at(-1)?.kind === "unanswered"
+        ? rows.slice(-1)
+        : [];
+    return [
+      ...rows.slice(0, rows.length - withdrawn.length),
+      ...queuedRows,
+      ...ending,
+      ...withdrawn,
+    ];
   }
   if (pending.queues) {
     // On its way, it may yet be a question of its own, which declines
@@ -2177,6 +2252,18 @@ export const ChatThread = ({
                         ) : null}
                         {row.kind === "answer" ? (
                           <AnswerRow context={contextOf(row)} turn={row} />
+                        ) : null}
+                        {row.kind === "unanswered" ? (
+                          <div {...stylex.props(styles.unanswered)}>
+                            {row.messages.map((message) => (
+                              <Question
+                                asked={undefined}
+                                key={message.id}
+                                message={message}
+                                unanswered
+                              />
+                            ))}
+                          </div>
                         ) : null}
                         {row.kind === "queued" ? (
                           <QueuedQuestion row={row} />

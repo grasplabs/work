@@ -70,6 +70,12 @@ export const heldOutcomes: Record<
     "The person confirmed it, but carrying it out failed, so it may not have been done. It no longer waits for them; don't ask for it again unless they say so.",
 };
 
+/** How a held App call that no longer waits ended. */
+export type HeldAppCallEnd = Exclude<
+  (typeof heldAppCalls.$inferSelect)["status"],
+  "waiting"
+>;
+
 /** A row as its callers read it: its request as it was held. */
 const rowOf = (
   chat: ChatRef,
@@ -193,6 +199,24 @@ export class ChatHeldCalls {
       .limit(heldAppCallsPage)
       .all()
       .map((row) => rowOf(this.#chat(), row));
+  }
+
+  /**
+   * `personId`'s hold `id` once it no longer waits, its request emptied,
+   * and how it ended; `undefined` while it waits, or for none.
+   */
+  ended(
+    personId: string,
+    id: string
+  ): { row: HeldAppCallRow; status: HeldAppCallEnd } | undefined {
+    const row = this.#db
+      .select()
+      .from(heldAppCalls)
+      .where(and(eq(heldAppCalls.id, id), eq(heldAppCalls.personId, personId)))
+      .get();
+    return row === undefined || row.status === "waiting"
+      ? undefined
+      : { row: rowOf(this.#chat(), row), status: row.status };
   }
 
   /**

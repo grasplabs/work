@@ -443,16 +443,52 @@ type EventsStoppedNotification = Extract<
   { type: "events_stopped" }
 >;
 
-/** The title of a stopped source: what it stopped hearing, at whose account when the feed named it. */
-const stoppedTitle = (mail: boolean, name: string | undefined): string => {
-  if (name === undefined) {
-    return mail
-      ? t`Your triggers stopped hearing new mail`
-      : t`Your triggers stopped hearing new files`;
+/**
+ * What a stopped source's triggers heard, by its event type: mail, a
+ * drive's files (connect's own types), or the changes any connector
+ * declares (a CRM's deals, a calendar's events).
+ */
+type Heard = "mail" | "files" | "changes";
+
+const heardOf = (event: string): Heard => {
+  if (event.endsWith(".mail.received")) {
+    return "mail";
   }
-  return mail
-    ? t`Your triggers stopped hearing new mail at ${name}`
-    : t`Your triggers stopped hearing new files at ${name}`;
+  return event.endsWith(".file.created") ? "files" : "changes";
+};
+
+/** The title of a stopped source: what it stopped hearing, at whose account when the feed named it. */
+const stoppedTitle = (heard: Heard, name: string | undefined): string => {
+  if (name === undefined) {
+    if (heard === "mail") {
+      return t`Your triggers stopped hearing new mail`;
+    }
+    return heard === "files"
+      ? t`Your triggers stopped hearing new files`
+      : t`Your triggers stopped hearing new changes`;
+  }
+  if (heard === "mail") {
+    return t`Your triggers stopped hearing new mail at ${name}`;
+  }
+  return heard === "files"
+    ? t`Your triggers stopped hearing new files at ${name}`
+    : t`Your triggers stopped hearing new changes at ${name}`;
+};
+
+/** What a stopped source's part is called: a mailbox, a drive, or a place. */
+const partLabel = (heard: Heard): string => {
+  if (heard === "mail") {
+    return t`Mailbox`;
+  }
+  return heard === "files" ? t`Drive` : t`Place`;
+};
+
+/** What a stopped source is about, where no account names it. */
+const heardContext = (heard: Heard): string => {
+  if (heard === "mail") {
+    return t`Mail`;
+  }
+  return heard === "files" ? t`Files` : t`Connection`;
 };
 
 /** What to do of a stopped source, for why connect stopped hearing it. */
@@ -460,7 +496,7 @@ const stoppedBody = (reason: EventsStoppedNotification["reason"]): string => {
   if (reason === "refused") {
     return t`The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day.`;
   }
-  // No change to the connection helps the next three. The first two are
+  // No change to the connection helps the next four. The first two are
   // the sync card's words (error-words.ts `sync.service_off`,
   // `sync.org_blocked`), one message each in the catalog.
   if (reason === "service_off") {
@@ -469,14 +505,18 @@ const stoppedBody = (reason: EventsStoppedNotification["reason"]): string => {
   if (reason === "org_blocked") {
     return t`Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp.`;
   }
+  // A rate limit only the vendor lifts: connect waits as long as it asks.
+  if (reason === "rate_limited") {
+    return t`The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it.`;
+  }
   return reason === "source_failed"
-    ? t`The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support.`
+    ? t`The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support.`
     : t`Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection.`;
 };
 
 /** Why connect stopped hearing a source where nothing on the connection helps. */
 const notOnTheConnection: ReadonlySet<EventsStoppedNotification["reason"]> =
-  new Set(["service_off", "org_blocked", "source_failed"]);
+  new Set(["service_off", "org_blocked", "source_failed", "rate_limited"]);
 
 /** A mailbox or drive the person's triggers listen to, which connect stopped hearing. */
 const stoppedEventsItems = (
@@ -488,20 +528,20 @@ const stoppedEventsItems = (
       return [];
     }
     const { at, reason, resource } = notification;
-    const mail = notification.event.endsWith(".mail.received");
+    const heard = heardOf(notification.event);
     const account = notifications.accounts?.get(notification.connection);
     const name = account?.name ?? undefined;
     return [
       {
         id: `stoppedEvents:${notification.id}`,
         kind: "stoppedEvents",
-        title: stoppedTitle(mail, name),
-        context: name ?? (mail ? t`Mail` : t`Files`),
+        title: stoppedTitle(heard, name),
+        context: name ?? heardContext(heard),
         body: [stoppedBody(reason)],
         facts: [
           ...(resource === null
             ? []
-            : [{ label: mail ? t`Mailbox` : t`Drive`, value: resource }]),
+            : [{ label: partLabel(heard), value: resource }]),
           { label: t`Stopped`, value: formatDateTime(at) },
         ],
         // Opened where something there can help, never where it can't.

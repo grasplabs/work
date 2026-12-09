@@ -387,6 +387,26 @@ const footOf = (
     heldWritesCard({ locale: "en", platform: "teams", writes, outcome })
   ).texts.at(-1);
 
+/**
+ * The first line of a Teams card of held writes, in English, and whether
+ * it anywhere asks to confirm one change or two.
+ */
+const opening = (
+  card: Omit<Parameters<typeof heldWritesCard>[0], "locale" | "platform">
+) => {
+  const { texts } = inTeams(
+    heldWritesCard({ locale: "en", platform: "teams", ...card })
+  );
+  return {
+    first: texts[0],
+    asks: texts.some(
+      (text) =>
+        text === say("heldOne", "en") ||
+        text === say("heldMany", "en", { count: 2 })
+    ),
+  };
+};
+
 describe("Stephen's cards in Teams", () => {
   it("are all within Teams' size, action, version and element limits", () => {
     expect(
@@ -480,6 +500,40 @@ describe("Stephen's cards in Teams", () => {
       tooMany: { presses: [cancelAction], links: 0, saysTooLong: true },
       running: { presses: [], links: 0, saysTooLong: false },
       ended: { presses: [], links: 0, saysTooLong: false },
+    });
+  });
+
+  it("opens with the request to confirm only while its changes wait for a decision", () => {
+    const title = (index: number) => `${index}. ${write(index).title}`;
+
+    expect({
+      waitingOne: opening({ writes: [write(1)] }),
+      waitingTwo: opening({ writes: [write(1), write(2)] }),
+      confirmed: opening({
+        writes: [write(1, { state: "done" }), write(2, { state: "done" })],
+        outcome: "allDone",
+      }),
+      cancelled: opening({
+        writes: [write(1, { state: "notRun" })],
+        outcome: "cancelled",
+      }),
+      endedThenPressed: opening({
+        writes: [write(1, { state: "done" }), write(2, { state: "notRun" })],
+      }),
+      lapsedThenPressed: opening({
+        writes: [write(1, { state: "notRun" })],
+        outcome: "expired",
+      }),
+    }).toStrictEqual({
+      waitingOne: { first: say("heldOne", "en"), asks: true },
+      waitingTwo: {
+        first: say("heldMany", "en", { count: 2 }),
+        asks: true,
+      },
+      confirmed: { first: title(1), asks: false },
+      cancelled: { first: title(1), asks: false },
+      endedThenPressed: { first: title(1), asks: false },
+      lapsedThenPressed: { first: title(1), asks: false },
     });
   });
 

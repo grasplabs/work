@@ -201,6 +201,7 @@ export {
   syncModeMetaKey,
   contentItemParameter,
   contentRowsOf,
+  itemIdPartNames,
   pathParameters,
   syncContentMethod,
   syncModes,
@@ -228,9 +229,10 @@ export {
 export {
   filledHost,
   fitsTemplate,
-  hostOf,
   hostTemplateOf,
+  originHostOf,
   requestHost,
+  typedHostOf,
 } from "./hosts.ts";
 export type {
   AccountLookup,
@@ -254,7 +256,12 @@ export {
   topNames,
   webAddressesIn,
 } from "./tool-rules.ts";
-export type { DeclaredMail, RuledTool, ToolHints } from "./tool-rules.ts";
+export type {
+  DeclaredMail,
+  RuledRoute,
+  RuledTool,
+  ToolHints,
+} from "./tool-rules.ts";
 export type { Provider, ProviderDefinition } from "./provider.ts";
 export {
   checkReadable,

@@ -51,6 +51,10 @@ const ownDescriptions: Readonly<
       words: msg`Look into the errors your software reports to Sentry.`,
       english: "Look into the errors your software reports to Sentry.",
     },
+    canva: {
+      words: msg`Find, create and edit designs in Canva.`,
+      english: "Find, create and edit designs in Canva.",
+    },
   },
 };
 

@@ -1,7 +1,10 @@
 /**
  * `vp run dev`: the frontend (localhost:5173) with core and connect behind
  * it (localhost:8787), and the fake IdP people sign in through, as the
- * client's Entra tenant (apps/core/test/idp-worker.ts). Any email at
+ * client's Entra tenant (apps/core/test/idp-worker.ts), and the package
+ * builder that builds an App's approved npm packages, a Node process on
+ * 8789 (packages/builder/src/serve.ts) core reaches through its stand-in
+ * Worker (apps/core/test/builder.wrangler.jsonc). Any email at
  * acme.test signs in; admin@acme.test joins as an admin. The page
  * compiler is built again when the kit or the compiler changes
  * (packages/compiler/watch.ts), into the assets core serves, so App pages
@@ -46,8 +49,11 @@ const start = (
 ): ChildProcess =>
   spawn(command, args, { stdio: "inherit", detached: true, env });
 
+/** The package builder's port, which its stand-in's config names too. */
+const builderPort = 8789;
+
 const children = [
-  // Core's workerd builds packages in-process, a fresh isolate each, for
+  // Core's workerd builds connectors in-process, a fresh isolate each, for
   // as long as the dev server runs (workerd-v8-flags.ts).
   start(
     "vp",
@@ -79,6 +85,12 @@ const children = [
     "--port",
     String(localIdpPort),
   ]),
+  // The package builder, its builds in a fresh folder outside the
+  // checkout, its packages from npm's registry.
+  start(process.execPath, ["packages/builder/src/serve.ts"], {
+    ...process.env,
+    PORT: String(builderPort),
+  }),
   // Core's dev script builds the compiler once, into these assets.
   start(process.execPath, ["packages/compiler/watch.ts", "apps/web/dist"]),
 ];

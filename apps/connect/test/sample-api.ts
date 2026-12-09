@@ -7,9 +7,10 @@
  * would. Tests can have it rate limit its next writes (`rateLimited`, or
  * as a 403, `refusingWrites`), carry them out and answer a refusal all the
  * same (`actingRefusals`), fail its next reads (`failingReads`), and hold
- * its next reads or writes unanswered (`holdingReads`, `holdingWrites`)
- * until they answer each (`held`).
+ * its next reads, writes or account lookups unanswered (`holdingReads`,
+ * `holdingWrites`, `holdingLookups`) until they answer each (`held`).
  */
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { beforeEach } from "vite-plus/test";
 
 import { maxEgressResponseBytes } from "../src/egress.ts";
@@ -116,6 +117,9 @@ const answer = (method: string, url: URL): Response => {
     case "/v1/probe/ok": {
       return new Response("ok");
     }
+    case "/v1/probe/unavailable": {
+      return new Response("Service Unavailable", { status: 503 });
+    }
     case "/v1/probe/redirect": {
       return Response.redirect("https://evil.test/steal", 302);
     }
@@ -171,6 +175,11 @@ export const fakeSampleApi = () => {
     holdingWrites: 0,
     /** The deal writes the sample deals app carried out. */
     dealsWritten: 0,
+    /**
+     * How many of the next account lookups of a client's connector it
+     * holds for the test to answer (`held`), its status the test's.
+     */
+    holdingLookups: 0,
   };
   /**
    * The held reads, in the order they arrived: a test answers one by
@@ -188,6 +197,7 @@ export const fakeSampleApi = () => {
     counters.holdingReads = 0;
     counters.holdingWrites = 0;
     counters.dealsWritten = 0;
+    counters.holdingLookups = 0;
     held.length = 0;
   });
   const answerItems = async (method: string, url: URL): Promise<Response> => {
@@ -239,7 +249,34 @@ export const fakeSampleApi = () => {
     }
     return answer(method, url);
   };
+  /**
+   * The account a client connector's key is for: one of its own for each
+   * key, or the one its part before a `~` names, as keys of one account
+   * (`acct~1`, `acct~2`); held first while `holdingLookups` says so.
+   */
+  const lookUp = async (request: Request): Promise<Response> => {
+    const [account = ""] = (request.headers.get("authorization") ?? "").split(
+      "~"
+    );
+    const hash = await sha256Hex(account);
+    if (counters.holdingLookups === 0) {
+      return Response.json({ id: hash.slice(0, 16) });
+    }
+    counters.holdingLookups -= 1;
+    const lookup: { answer?: ResponseInit } = {};
+    held.push(lookup);
+    while (lookup.answer === undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- waits for the test
+      await scheduler.wait(heldPollMs);
+    }
+    return Response.json({ id: hash.slice(0, 16) }, lookup.answer);
+  };
   const { sent } = fakeInternet(async (request, url) => {
+    // The account a key is for, as a client's connector looks it up
+    // (fixtures/client-probe/connector.ts): one of its own for each key.
+    if (url.hostname === sampleHost && url.pathname === "/v1/whoami") {
+      return await lookUp(request);
+    }
     if (url.hostname === sampleHost) {
       return await answerItems(request.method, url);
     }
