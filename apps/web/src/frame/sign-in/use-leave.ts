@@ -7,9 +7,9 @@ import { useGone } from "../../use-gone.ts";
  * Where the sign-in page leaves for at a press, asked of core then
  * (`ask`), and the leaving itself once core has answered (`leave`).
  * Nothing leaves once the page has gone: a person who went Back meanwhile
- * stays where they went.
+ * stays where they went. A refused sign-in comes back to `errorTo`.
  */
-export const useLeave = (returnTo: string) => {
+export const useLeave = (returnTo: string, errorTo = returnTo) => {
   const gone = useGone();
   const asked = useRef<{
     address: Promise<string | null>;
@@ -20,7 +20,7 @@ export const useLeave = (returnTo: string) => {
     asked.current = {
       address: (async () => {
         try {
-          return await signInAddress(provider, returnTo);
+          return await signInAddress(provider, returnTo, errorTo);
         } catch {
           return null;
         }

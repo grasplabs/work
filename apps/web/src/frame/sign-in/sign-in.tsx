@@ -206,6 +206,8 @@ export interface SignInProps {
   onChoose: (id: string) => void;
   /** The language, in the top corner. */
   language: ReactNode;
+  /** Keep the way chosen as this browser's "Last used"; not staff's, which no company page offers. */
+  remember?: boolean;
   /**
    * Drawn again after a sign-in that did not start: focus goes to the first
    * way in, just after the banner saying so, not to the page's body.
@@ -221,6 +223,7 @@ export const SignIn = ({
   leaving: leavingGiven,
   onChoose,
   language,
+  remember = true,
   again = false,
 }: SignInProps) => {
   const { t } = useLingui();
@@ -248,7 +251,9 @@ export const SignIn = ({
       return;
     }
     setPressed(id);
-    writeLastUsed(lastUsedKey, id);
+    if (remember) {
+      writeLastUsed(lastUsedKey, id);
+    }
     onChoose(id);
   };
   // The page's main landmark (no frame around it gives one), named by its title.
@@ -275,34 +280,36 @@ export const SignIn = ({
             {t`Log in to Grasp`}
           </Heading>
         </div>
-        <Card style={styles.card}>
-          <CardContent>
-            <div {...stylex.props(styles.ways)}>
-              <SignInWays
-                choose={choose}
-                first={first}
-                last={last}
-                leaving={leaving}
-                ways={ways}
-              />
-              {codeHref === undefined ? null : (
-                <>
-                  <div {...stylex.props(styles.or)}>
-                    <Separator decorative style={styles.line} />
-                    <span>{t`or`}</span>
-                    <Separator decorative style={styles.line} />
-                  </div>
-                  <Button asChild size="lg" variant="outline">
-                    <a href={codeHref}>
-                      <Icon icon={MailIcon} />
-                      {t`Invited as a guest? Use a code`}
-                    </a>
-                  </Button>
-                </>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        {ways.length === 0 && codeHref === undefined ? null : (
+          <Card style={styles.card}>
+            <CardContent>
+              <div {...stylex.props(styles.ways)}>
+                <SignInWays
+                  choose={choose}
+                  first={first}
+                  last={last}
+                  leaving={leaving}
+                  ways={ways}
+                />
+                {codeHref === undefined ? null : (
+                  <>
+                    <div {...stylex.props(styles.or)}>
+                      <Separator decorative style={styles.line} />
+                      <span>{t`or`}</span>
+                      <Separator decorative style={styles.line} />
+                    </div>
+                    <Button asChild size="lg" variant="outline">
+                      <a href={codeHref}>
+                        <Icon icon={MailIcon} />
+                        {t`Invited as a guest? Use a code`}
+                      </a>
+                    </Button>
+                  </>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
       <div {...stylex.props(styles.foot)}>
         <Link href={termsUrl}>{t`Terms`}</Link>

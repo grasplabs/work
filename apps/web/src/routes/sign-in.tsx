@@ -142,7 +142,13 @@ const WaysIn = ({
   // A press whose sign-in didn't start: the page again, from the start, saying so.
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState(false);
-  const { ask, leave } = useLeave(returnTo);
+  // A refused staff sign-in comes back to staff's own page, not the company's.
+  const { ask, leave } = useLeave(
+    returnTo,
+    staff
+      ? `${signInPath}?by=staff&returnTo=${encodeURIComponent(returnTo)}`
+      : returnTo
+  );
   const code = error ?? (interviewOnly ? "not_open_yet" : undefined);
   const notice = ((): SignInNotice | undefined => {
     if (!connected) {
@@ -180,6 +186,7 @@ const WaysIn = ({
       language={<LanguageButton align="end" side="bottom" />}
       leaving={leaving}
       notice={notice}
+      remember={!staff}
       // Core is asked where to go at the press, and the page leaves as
       // soon as it answers.
       onChoose={(id) => {

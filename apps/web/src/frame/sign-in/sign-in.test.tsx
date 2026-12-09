@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { GoogleLogo, MicrosoftLogo } from "../../connections/brand-logos.ts";
-import { lastUsedKey, writeLastUsed } from "./last-used.ts";
+import { lastUsedKey, readLastUsed, writeLastUsed } from "./last-used.ts";
 import { SignIn } from "./sign-in.tsx";
 import type { SignInProps } from "./sign-in.tsx";
 
@@ -93,6 +93,28 @@ describe("the sign-in page", () => {
     expect(host.textContent).toContain("Last used");
     act(() => {
       root.unmount();
+    });
+  });
+
+  it("keeps the way pressed as this browser's last used, unless told not to", async () => {
+    const kept = await drawn();
+    act(() => {
+      kept.button("Continue with Google")?.click();
+    });
+    expect(readLastUsed(lastUsedKey)).toBe("google");
+    act(() => {
+      kept.root.unmount();
+    });
+    const staffs = await drawn({
+      providers: [{ id: "grasp-staff", name: "Grasp staff", icon: GoogleLogo }],
+      remember: false,
+    });
+    act(() => {
+      staffs.button("Continue with Grasp staff")?.click();
+    });
+    expect(readLastUsed(lastUsedKey)).toBe("google");
+    act(() => {
+      staffs.root.unmount();
     });
   });
 
