@@ -36,6 +36,7 @@ import {
   syncItemSchema,
 } from "@grasp-os/shared/sync";
 import type {
+  PersonalConnection,
   SyncContent,
   SyncItem,
   SyncPage,
@@ -86,6 +87,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { localExtractor } from "./files/extract.ts";
+import { nativeBrainSyncs, nativeSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 
@@ -2383,18 +2385,13 @@ const sourceStatement = (
  * that lists places, or reads those picked on a shared connection, as the
  * row that lists them (`placesListing`), due at once when it is new. Its places are listed by that row in the queue
  * (`listPlaces`), never here: listing every mailbox's folders on every
- * run would leave no run for the pages. Returns the person's own
- * connections it listed (active, their person's erasure not begun), each
- * with its person, which core names to connect for their declared syncs
- * too (`brainConnections`): the listing core reads anyway, so naming them
- * costs no read of its own.
+ * run would leave no run for the pages.
  */
 const refreshSources = async (
   env: Env,
   db: Database,
   budget: Budget
-): Promise<Map<string, string>> => {
-  const personal = new Map<string, string>();
+): Promise<void> => {
   // What connect lists is the registry of work, which taking a page of
   // it fences (`writesOf`): kept as it comes, not fenced by a token.
   const registered: Writes["insert"] = (table, select, where) =>
@@ -2408,9 +2405,6 @@ const refreshSources = async (
     const statements = [];
     for (const listed of page.sources) {
       const of = { ...listed, personId: listed.ownerUserId };
-      if (listed.ownerUserId !== null) {
-        personal.set(listed.connectionId, listed.ownerUserId);
-      }
       statements.push(
         listed.places === "own"
           ? sourceStatement(
@@ -2424,6 +2418,52 @@ const refreshSources = async (
           : sourceStatement(registered, of, placesListing, never.getTime(), now)
       );
     }
+    const [first, ...rest] = statements;
+    if (first !== undefined) {
+      spend(budget, 1);
+      // oxlint-disable-next-line no-await-in-loop -- a page at a time
+      await db.batch([first, ...rest]);
+    }
+    after = page.next;
+  } while (after !== null);
+};
+
+/**
+ * The people's own connections connect lists now (`personalConnections`:
+ * active, of a connector of the release, their person's erasure not
+ * begun, whatever syncs it has), a page at a time, by connection: core
+ * names them to connect for their declared syncs (`brainConnections`).
+ * Each one's tenant and own account are written onto the rows of its
+ * declared syncs (no `kind`) as a native source's are kept
+ * (`sourceStatement`), in the statement that checks, as of the write,
+ * that the row is its person's, and that no disconnect closed the
+ * connection nor their erasure began: a connection connect lists is
+ * never written onto another's rows, nor onto a row core may no longer
+ * keep anything through.
+ */
+const refreshPersonal = async (
+  env: Env,
+  db: Database,
+  budget: Budget
+): Promise<Map<string, PersonalConnection>> => {
+  const personal = new Map<string, PersonalConnection>();
+  let after: string | null = null;
+  do {
+    spend(budget, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a page at a time
+    const page = await env.CONNECT.personalConnections({ after });
+    const statements = page.connections.map((listed) => {
+      personal.set(listed.connectionId, listed);
+      const { connectionId, ownerUserId, tenant, account } = listed;
+      return db
+        .update(brainSyncSources)
+        .set({ tenant, account })
+        .where(
+          sql`${brainSyncSources.connectionId} = ${connectionId} AND ${brainSyncSources.kind} IS NULL AND ${brainSyncSources.personId} = ${ownerUserId}
+            AND (${brainSyncSources.tenant} IS NOT ${tenant} OR ${brainSyncSources.account} IS NOT ${account})
+            AND NOT ${closed(connectionId)} AND NOT ${erasureBegan(ownerUserId)}`
+        );
+    });
     const [first, ...rest] = statements;
     if (first !== undefined) {
       spend(budget, 1);
@@ -3498,7 +3538,7 @@ const pagesOf = (
  * The connections the Brain reads declared syncs of, as core names them
  * to connect: each shared connection with an audience, none whose records
  * an erasure is erasing or a disconnect closed, and each person's own
- * connection connect listed this run (`personal`, from `refreshSources`:
+ * connection connect listed this run (`personal`, from `refreshPersonal`:
  * active, their person's erasure not begun). Connect stops reading any it
  * no longer names. At most `brainConnectionsMax`, a known limit: the rest
  * are left out, and logged.
@@ -3589,7 +3629,9 @@ const placeNamed = (page: BrainPage): SQL =>
  * where no disconnect closed it and their erasure hasn't begun: for the
  * whole connection (place `''`), or, for a sync of `listed` places, only
  * at a place connect's last whole listing named (`placeNamed`), which a
- * page can never add; a page of either at the other is refused. One there
+ * page can never add; a page of either at the other is refused, and with
+ * the tenant and own account connect listed it with this run, if it did
+ * as theirs (`refreshPersonal`, which keeps them since). One there
  * already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
@@ -3597,7 +3639,8 @@ const addBrainSource = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  listed: boolean
+  listed: boolean,
+  personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<"added" | "refused"> => {
   spend(budget, 1);
   const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
@@ -3629,11 +3672,14 @@ const addBrainSource = async (
     return "refused";
   }
   const person = owner.ownerUserId;
+  const known = personal.get(page.connectionId);
+  const { tenant, account } =
+    known?.ownerUserId === person ? known : { tenant: null, account: null };
   spend(budget, 1);
   await db
     .insert(brainSyncSources)
     .select(
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, ${tenant}, ${account}, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
         WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)} AND ${listed ? placeNamed(page) : sql`1 = 1`}`
     )
     .onConflictDoNothing();
@@ -3879,7 +3925,7 @@ const applyTaken = async (
   budget: Budget,
   page: BrainPage,
   { kind, listed }: Taken,
-  named: ReadonlySet<string>,
+  { named, personal }: AtConnect,
   leaseId: string
 ): Promise<PageOutcome> => {
   if (!named.has(page.connectionId)) {
@@ -3887,7 +3933,10 @@ const applyTaken = async (
   }
   let source = await takeBrainSource(db, budget, page, leaseId);
   if (source === undefined) {
-    if ((await addBrainSource(env, db, budget, page, listed)) === "refused") {
+    if (
+      (await addBrainSource(env, db, budget, page, listed, personal)) ===
+      "refused"
+    ) {
       return "refused";
     }
     source = await takeBrainSource(db, budget, page, leaseId);
@@ -3957,6 +4006,21 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
 };
 
 /**
+ * Whether the Brain reads a sync of `provider`'s connections: each native
+ * sync connect lists (`refreshSources`), and each declared sync of the
+ * Brain's items core takes (`brainSyncsTaken`).
+ */
+export const takesBrainSync = (provider: string): boolean => {
+  const declared = Object.hasOwn(nativeBrainSyncs, provider)
+    ? nativeBrainSyncs[provider]
+    : undefined;
+  return (
+    Object.hasOwn(nativeSyncs, provider) ||
+    (declared ?? []).some((type) => Object.hasOwn(brainSyncsTaken, type))
+  );
+};
+
+/**
  * The version of the picks core holds (`brainSyncPicks`) of each
  * connection's sync `picks` names, by `placeKeyOf` with no place, in one
  * statement.
@@ -4009,7 +4073,7 @@ const feedsTaken = (listed: boolean): ReadonlySet<string> =>
  */
 const followedOf = (
   answer: BrainSourcesHeld,
-  personal: ReadonlyMap<string, string>
+  personal: ReadonlyMap<string, PersonalConnection>
 ): (BrainSyncPlaces & { personId: string | null })[] => {
   const picked = feedsTaken(false);
   const listedFeeds = feedsTaken(true);
@@ -4020,7 +4084,7 @@ const followedOf = (
         : [{ ...picks, personId: null }]
     ),
     ...answer.listed.flatMap((listing) => {
-      const personId = personal.get(listing.connectionId);
+      const personId = personal.get(listing.connectionId)?.ownerUserId;
       return personId === undefined || !listedFeeds.has(listing.feed)
         ? []
         : [{ ...listing, personId }];
@@ -4032,6 +4096,8 @@ const followedOf = (
 interface AtConnect {
   /** The connections core named. */
   named: ReadonlySet<string>;
+  /** The people's own connections connect listed (`refreshPersonal`). */
+  personal: ReadonlyMap<string, PersonalConnection>;
   /** The dropped places connect reads no more, which core may erase now. */
   erasable: ReadonlySet<string>;
 }
@@ -4056,7 +4122,7 @@ const syncAtConnect = async (
   env: Env,
   db: Database,
   budget: Budget,
-  personal: ReadonlyMap<string, string>
+  personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<AtConnect | undefined> => {
   const connections = await brainConnections(db, budget, [...personal.keys()]);
   spend(budget, 1);
@@ -4111,6 +4177,7 @@ const syncAtConnect = async (
   const held = new Set(answer.held.map(placeKeyOf));
   return {
     named: new Set(connections),
+    personal,
     erasable: new Set(
       dropped.map(placeKeyOf).filter((place) => !held.has(place))
     ),
@@ -4135,7 +4202,7 @@ const applyBrainPages = async (
   db: Database,
   budget: Budget,
   leaseId: string,
-  named: ReadonlySet<string>
+  atConnect: AtConnect
 ): Promise<void> => {
   for (;;) {
     spend(budget, 1);
@@ -4168,7 +4235,7 @@ const applyBrainPages = async (
           budget,
           page,
           taken,
-          named,
+          atConnect,
           leaseId
         );
         ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
@@ -4221,7 +4288,8 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const leaseId = crypto.randomUUID();
   try {
     await completeSyncErasures(env, budget, leaseId);
-    const personal = await refreshSources(env, db, budget);
+    await refreshSources(env, db, budget);
+    const personal = await refreshPersonal(env, db, budget);
     await dropErasedPlaces(db, budget, leaseId);
     const atConnect = await syncAtConnect(env, db, budget, personal);
     await completeDroppedPlaces(
@@ -4232,7 +4300,7 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
       atConnect?.erasable ?? new Set()
     );
     if (atConnect !== undefined) {
-      await applyBrainPages(env, db, budget, leaseId, atConnect.named);
+      await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one source at a time

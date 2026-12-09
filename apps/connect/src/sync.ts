@@ -32,10 +32,13 @@ import {
   syncPlaceChoicesRequestSchema,
   syncPlaceSchema,
   syncPlacesRequestSchema,
+  personalConnectionsRequestSchema,
   syncPlacesSchema,
   syncSourcesRequestSchema,
 } from "@grasp-os/shared/sync";
 import type {
+  PersonalConnection,
+  PersonalConnectionPage,
   SyncChoices,
   SyncPage,
   SyncPlaceChoices,
@@ -47,7 +50,7 @@ import { and, asc, eq, gt, not, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { nativeConnector } from "./bundled-connectors.ts";
+import { appRecord, nativeConnector } from "./bundled-connectors.ts";
 import type { NativeConnector } from "./bundled-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
@@ -860,25 +863,46 @@ export const pickSyncPlaces = async (
 };
 
 /**
- * A page of the syncs core's sync run reads (GRA-1758), by connection ID
- * after `after`: each sync of each active native connection whose
- * connector is for the connection's provider, with its kind and how it
- * reads (`listSyncPlaces`). A person's own connection, of someone whose
- * erasure hasn't begun: its syncs of the whole account (`own`) and of
- * places it lists (`listed`). A shared connection: its syncs of places
- * an admin picks (`picked`), with no person, as it has none (GRA-1719).
- * Neither kind ever the other's syncs (`mayRead`). A page holds at most
- * `connectionOwnersMax` connections, as connect's other pages of
- * connections for core.
+ * The connection's own account as its connector says its Brain items'
+ * readers name it (`ownReader` of its provider's sign-in): by the address
+ * the sign-in verified, or by its stable ID. Null where the connector
+ * doesn't say, or the provider didn't give it.
  */
-export const listSyncSources = async (
+const ownReaderOf = ({
+  provider,
+  accountId,
+  accountEmail,
+}: {
+  provider: string;
+  accountId: string | null;
+  accountEmail: string | null;
+}): string | null => {
+  const signIn = appRecord(provider)?.signIn;
+  const by =
+    signIn?.kind === "oauth2" || signIn?.kind === "api_key"
+      ? signIn.ownReader
+      : undefined;
+  if (by === "address") {
+    return accountEmail;
+  }
+  return by === "subject" ? accountId : null;
+};
+
+/**
+ * Of the active native connections after `after`, a page as connect's
+ * pages of connections for core are (`connectionOwnersMax`): those that
+ * are shared (`shared`), or a person's own whose erasure hasn't begun,
+ * each of a connector of the release for its provider (others are left
+ * out of the page, never of the paging), and where the next page starts.
+ */
+const nativeConnectionsAfter = async (
   env: Env,
-  request: unknown
-): Promise<SyncSourcePage> => {
-  const { after } = syncErrors.parse(
-    "sync.invalid",
-    syncSourcesRequestSchema,
-    request
+  after: string | null,
+  shared: boolean
+) => {
+  const personal = and(
+    eq(connections.scope, "personal"),
+    not(erasureBegan(sql`${connections.ownerUserId}`))
   );
   const rows = await drizzle(env.DB)
     .select({
@@ -895,59 +919,101 @@ export const listSyncSources = async (
       and(
         eq(connections.serverKind, "native"),
         eq(connections.status, "active"),
-        or(
-          eq(connections.scope, "shared"),
-          and(
-            eq(connections.scope, "personal"),
-            not(erasureBegan(sql`${connections.ownerUserId}`))
-          )
-        ),
+        shared ? or(eq(connections.scope, "shared"), personal) : personal,
         after === null ? undefined : gt(connections.id, after)
       )
     )
     .orderBy(asc(connections.id))
     .limit(connectionOwnersMax);
-  const sources = rows.flatMap(
-    ({
-      id,
-      ownerUserId,
-      provider,
-      server,
-      tenant,
-      accountId,
-      accountEmail,
-    }) => {
-      const manifest = nativeConnector(server)?.manifest;
-      if (manifest?.provider !== provider) {
-        return [];
-      }
-      // A shared connection has no person, and syncs only picked places;
-      // a person's own never syncs them.
-      const shared = ownerUserId === null;
-      return Object.entries(manifest.syncs ?? {}).flatMap(
-        ([feed, sync]): SyncSource[] =>
-          (sync.places === "picked") === shared
-            ? [
-                {
-                  connectionId: id,
-                  ownerUserId,
-                  provider,
-                  tenant,
-                  // As its items' readers name it, and core's reading side
-                  // (connections.ts `personalAccounts`): Google by the
-                  // verified address, Microsoft by the object ID.
-                  account: provider === "google" ? accountEmail : accountId,
-                  feed,
-                  kind: sync.kind,
-                  places: sync.places,
-                },
-              ]
-            : []
-      );
-    }
-  );
   return {
-    sources,
+    rows: rows.flatMap((row) => {
+      const manifest = nativeConnector(row.server)?.manifest;
+      return manifest?.provider === row.provider ? [{ ...row, manifest }] : [];
+    }),
     next: rows.length < connectionOwnersMax ? null : (rows.at(-1)?.id ?? null),
+  };
+};
+
+/**
+ * A page of the syncs core's sync run reads (GRA-1758), by connection ID
+ * after `after`: each sync of each active native connection whose
+ * connector is for the connection's provider, with its kind and how it
+ * reads (`listSyncPlaces`). A person's own connection, of someone whose
+ * erasure hasn't begun: its syncs of the whole account (`own`) and of
+ * places it lists (`listed`). A shared connection: its syncs of places
+ * an admin picks (`picked`), with no person, as it has none (GRA-1719).
+ * Neither kind ever the other's syncs (`mayRead`).
+ */
+export const listSyncSources = async (
+  env: Env,
+  request: unknown
+): Promise<SyncSourcePage> => {
+  const { after } = syncErrors.parse(
+    "sync.invalid",
+    syncSourcesRequestSchema,
+    request
+  );
+  const { rows, next } = await nativeConnectionsAfter(env, after, true);
+  const sources = rows.flatMap((row) => {
+    const { id, ownerUserId, provider, tenant, manifest } = row;
+    // A shared connection has no person, and syncs only picked places;
+    // a person's own never syncs them.
+    const shared = ownerUserId === null;
+    return Object.entries(manifest.syncs ?? {}).flatMap(
+      ([feed, sync]): SyncSource[] =>
+        (sync.places === "picked") === shared
+          ? [
+              {
+                connectionId: id,
+                ownerUserId,
+                provider,
+                tenant,
+                account: ownReaderOf(row),
+                feed,
+                kind: sync.kind,
+                places: sync.places,
+              },
+            ]
+          : []
+    );
+  });
+  return { sources, next };
+};
+
+/**
+ * A page of the people's own connections whose accounts the Brain may
+ * read, by connection ID after `after`, whatever syncs their connectors
+ * have: each active one of a connector of the release for its provider,
+ * of someone whose erasure hasn't begun, with its tenant and its own
+ * account as its items' readers name it (`ownReaderOf`). One whose
+ * account can't be named so is left out: the Brain reads nothing of it
+ * it couldn't tell its own from another's.
+ */
+export const listPersonalConnections = async (
+  env: Env,
+  request: unknown
+): Promise<PersonalConnectionPage> => {
+  const { after } = syncErrors.parse(
+    "sync.invalid",
+    personalConnectionsRequestSchema,
+    request
+  );
+  const { rows, next } = await nativeConnectionsAfter(env, after, false);
+  return {
+    connections: rows.flatMap((row): PersonalConnection[] => {
+      const account = ownReaderOf(row);
+      return row.ownerUserId === null || account === null
+        ? []
+        : [
+            {
+              connectionId: row.id,
+              ownerUserId: row.ownerUserId,
+              provider: row.provider,
+              tenant: row.tenant,
+              account,
+            },
+          ];
+    }),
+    next,
   };
 };

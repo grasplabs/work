@@ -1,5 +1,10 @@
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem, SyncPageRequest } from "@grasp-os/shared/sync";
+import type {
+  PersonalConnection,
+  SyncItem,
+  SyncPageRequest,
+  SyncSource,
+} from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -9,12 +14,14 @@ import { connections, erasedPeople } from "../src/db/schema.ts";
 import {
   addConnection,
   connectAccount,
+  mailboxAccount,
   ownAccount,
   someone,
 } from "./connect.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
 import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
+import { acmeDomain, acmeTenant } from "./provider-config.ts";
 
 // Native sync's read (src/sync.ts): one page of a source's changes, read
 // by a connector's sync (here `sample-sync`, test/fixtures) against the
@@ -23,7 +30,11 @@ import { fakeProviders } from "./oauth-provider.ts";
 // read before anyone picked a place, a cursor that is a link (from core or
 // from the provider), a sync sending a request it didn't declare, a
 // connector of another provider, a connection disconnected or of someone
-// being erased.
+// being erased. And the people's own connections the Brain reads,
+// whatever syncs their connectors have (`listPersonalConnections`): never
+// a shared one, one not active or of someone being erased, nor one whose
+// connector doesn't say how its items name its account, and each with
+// its own account as its items' readers name it, never another's.
 
 const providers = fakeProviders();
 
@@ -321,5 +332,179 @@ describe("reading a page of a sync", () => {
       .values({ userId: owner?.userId ?? "", beganAt: new Date() });
     await expect(outcomeOf(firstPage(erased))).resolves.toBe("sync.not_found");
     expect(sentToProvider()).toStrictEqual([]);
+  });
+});
+
+/** Every page of what `list` lists, as core pages it. */
+const everyPage = async <T>(
+  list: (after: string | null) => Promise<{ items: T[]; next: string | null }>
+): Promise<T[]> => {
+  const listed: T[] = [];
+  let after: string | null = null;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- a page after the last
+    const page = await list(after);
+    listed.push(...page.items);
+    after = page.next;
+  } while (after !== null);
+  return listed;
+};
+
+/** Every person's own connection the Brain reads, as connect lists them. */
+const personalListed = async (): Promise<PersonalConnection[]> =>
+  await everyPage(async (after) => {
+    const page = await exports.default.personalConnections({ after });
+    return { items: page.connections, next: page.next };
+  });
+
+/** Every native sync's source, as connect lists them. */
+const sourcesListed = async (): Promise<SyncSource[]> =>
+  await everyPage(async (after) => {
+    const page = await exports.default.syncSources({ after });
+    return { items: page.sources, next: page.next };
+  });
+
+/** Of `listed`, what is of each of `ids`, in their order. */
+const listedOf = <T extends { connectionId: string }>(
+  listed: readonly T[],
+  ids: readonly string[]
+): (T | "not listed")[] =>
+  ids.map(
+    (id) => listed.find((each) => each.connectionId === id) ?? "not listed"
+  );
+
+describe("the people's own connections the Brain reads", () => {
+  it("lists each, whatever syncs its connector has, as its person's, with its own account as its items name it", async () => {
+    const [anna, ben, carl, dora] = [
+      someone(),
+      someone(),
+      someone(),
+      someone(),
+    ];
+    // Microsoft names an account among its items' readers by its object
+    // ID, Google by the address its sign-in verified.
+    const annas = await connectAccount(providers, anna, ownAccount(anna));
+    const bens = await connectAccount(
+      providers,
+      ben,
+      ownAccount(ben, "google")
+    );
+    // A connector of Microsoft's with no sync at all: listed still.
+    const carls = await connectAccount(providers, carl, ownAccount(carl));
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ server: "sample-suite-deals" })
+      .where(eq(connections.id, carls));
+    // An Entra account whose address is Anna's: Entra doesn't verify it,
+    // so it never names Dora's connection as Anna's account.
+    const doras = await connectAccount(providers, dora, {
+      ...ownAccount(dora),
+      email: anna.email,
+    });
+
+    const listed = listedOf(await personalListed(), [
+      annas,
+      bens,
+      carls,
+      doras,
+    ]);
+    const sources = await sourcesListed();
+
+    expect(listed).toStrictEqual([
+      {
+        connectionId: annas,
+        ownerUserId: anna.userId,
+        provider: "microsoft",
+        tenant: acmeTenant,
+        account: ownAccount(anna).subject,
+      },
+      {
+        connectionId: bens,
+        ownerUserId: ben.userId,
+        provider: "google",
+        tenant: acmeDomain,
+        account: ben.email,
+      },
+      {
+        connectionId: carls,
+        ownerUserId: carl.userId,
+        provider: "microsoft",
+        tenant: acmeTenant,
+        account: ownAccount(carl).subject,
+      },
+      {
+        connectionId: doras,
+        ownerUserId: dora.userId,
+        provider: "microsoft",
+        tenant: acmeTenant,
+        account: ownAccount(dora).subject,
+      },
+    ]);
+    // A native sync's source names the account as the listing does, and
+    // there is none of a connector with no sync.
+    expect({
+      bens: sources
+        .filter(({ connectionId }) => connectionId === bens)
+        .map(({ account }) => account),
+      carls: sources.filter(({ connectionId }) => connectionId === carls),
+    }).toStrictEqual({ bens: [ben.email], carls: [] });
+  });
+
+  it("leaves out a shared connection, one not active, one of someone whose erasure began, and one whose connector doesn't say how its items name its account", async () => {
+    const admin = someone("admin");
+    const company = await connectAccount(providers, admin, mailboxAccount(), {
+      scope: "shared",
+    });
+    const own = async () => {
+      const person = someone();
+      return await connectAccount(providers, person, ownAccount(person));
+    };
+    const disconnected = await own();
+    const lapsed = await own();
+    const erased = await own();
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ status: "disconnected" })
+      .where(eq(connections.id, disconnected));
+    await drizzle(env.DB)
+      .update(connections)
+      .set({ status: "needs_reauth" })
+      .where(eq(connections.id, lapsed));
+    const owner = await drizzle(env.DB)
+      .select({ userId: connections.ownerUserId })
+      .from(connections)
+      .where(eq(connections.id, erased))
+      .get();
+    await drizzle(env.DB)
+      .insert(erasedPeople)
+      .values({ userId: owner?.userId ?? "", beganAt: new Date() });
+    // An app that signs in with a key and says nothing of how its items
+    // name its account (`ownReader`).
+    const keyed = someone();
+    const unnamed = await addConnection({
+      provider: "sample-key",
+      server: "sample-key",
+      serverKind: "native",
+      scope: "personal",
+      ownerUserId: keyed.userId,
+      accountId: `key-${keyed.userId}`,
+      accountEmail: keyed.email,
+    });
+
+    expect(
+      listedOf(await personalListed(), [
+        company,
+        disconnected,
+        lapsed,
+        erased,
+        unnamed,
+      ])
+    ).toStrictEqual([
+      "not listed",
+      "not listed",
+      "not listed",
+      "not listed",
+      "not listed",
+    ]);
   });
 });

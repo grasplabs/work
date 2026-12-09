@@ -378,8 +378,8 @@ export const syncErrors = defineErrorFamily({
  * its own source (`listSyncPlaces`). With what core needs to name the
  * items' readers: the connection's person (null for a shared one, which
  * has none), provider and tenant, and its own account as its items'
- * readers name it (`account`: Google's address as its verified sign-in
- * gave it, Microsoft's object ID; null when the provider didn't say).
+ * readers name it (`account`, as `PersonalConnection`'s; null when its
+ * connector doesn't say how, or the provider didn't give it).
  */
 export interface SyncSource {
   connectionId: string;
@@ -401,5 +401,34 @@ export interface SyncSourcePage {
 
 /** What core asks for: the page of sync sources after `after`'s connection. */
 export const syncSourcesRequestSchema = z.strictObject({
+  after: z.string().min(1).max(128).nullable(),
+});
+
+/**
+ * A person's own connection whose account the Brain may read, whatever
+ * syncs its connector has: active, of a connector of the release for its
+ * provider, its person's erasure not begun. With what core names its
+ * items' readers by: its tenant, and its own account as its connector
+ * says its items' readers name it (`ownReader`: the address its sign-in
+ * verified, or its stable ID). One whose connector doesn't say, or whose
+ * account the provider didn't give, is none.
+ */
+export interface PersonalConnection {
+  connectionId: string;
+  ownerUserId: string;
+  provider: string;
+  tenant: string | null;
+  account: string;
+}
+
+/** A page of the personal connections, and where the next page starts. */
+export interface PersonalConnectionPage {
+  connections: PersonalConnection[];
+  /** The connection the next page starts after; null on the last page. */
+  next: string | null;
+}
+
+/** What core asks for: the page of personal connections after `after`'s. */
+export const personalConnectionsRequestSchema = z.strictObject({
   after: z.string().min(1).max(128).nullable(),
 });

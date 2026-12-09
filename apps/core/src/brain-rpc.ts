@@ -55,13 +55,13 @@ import {
   stepsOf,
 } from "./brain-records.ts";
 import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
+import { takesBrainSync } from "./brain-sync.ts";
 import { teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
 import { companyNameIn } from "./company-name.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
 import { catalogEntries, personOf } from "./connections.ts";
 import { organizations } from "./db/core/schema.ts";
-import { nativeSyncs } from "./native-tool-classes.gen.ts";
 import { intakeIds, ownId } from "./onboarding/brain-intake.ts";
 import type { CompanyTeam } from "./onboarding/company-teams.ts";
 import { kickoffSaid } from "./onboarding/kickoff-company.ts";
@@ -727,8 +727,9 @@ const connectionsOf = async (
     keeping.has(key) ? { keepsReads: true } : {};
   // What can tell Grasp what changed in it, beside what is done through
   // Grasp (GRA-1763): the person's own connection of a native connector
-  // with a sync. Connect syncs a shared one only in places someone
-  // picked, which none can be yet. Any other connected entry is a gap.
+  // with a sync the Brain reads (`takesBrainSync`). Connect syncs a shared
+  // one only in places someone picked, which none can be yet. Any other
+  // connected entry is a gap.
   const observing = new Set(
     activeListed
       .filter(
@@ -736,7 +737,7 @@ const connectionsOf = async (
           source === "native" &&
           scope === "personal" &&
           ownerUserId === connecting.userId &&
-          Object.hasOwn(nativeSyncs, provider)
+          takesBrainSync(provider)
       )
       .map(({ source, provider }) => entryKey(source, provider))
   );

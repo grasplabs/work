@@ -144,7 +144,20 @@ const outbox = (texts: Record<string, string>) => {
   let listed: BrainSyncPlaces[] | undefined;
   let picked: BrainSyncPlaces[] | undefined;
   let afterAnswer: (() => Promise<void>) | undefined;
+  let nativeSyncs = true;
+  let afterListing: (() => Promise<void>) | undefined;
   const given = connectWith({
+    syncSources: async (request) =>
+      nativeSyncs
+        ? await env.CONNECT.syncSources(request)
+        : { sources: [], next: null },
+    personalConnections: async (request) => {
+      const page = await env.CONNECT.personalConnections(request);
+      const meanwhile = afterListing;
+      afterListing = undefined;
+      await meanwhile?.();
+      return page;
+    },
     takeBrainPages: async () => {
       const meanwhile = beforeTake;
       beforeTake = undefined;
@@ -226,6 +239,14 @@ const outbox = (texts: Record<string, string>) => {
     afterNextAnswer: (meanwhile: () => Promise<void>) => {
       afterAnswer = meanwhile;
     },
+    /** Connect lists no native sync from the next run on, as once the last is gone. */
+    noNativeSyncs: () => {
+      nativeSyncs = false;
+    },
+    /** Runs `meanwhile` once connect listed the people's own connections, before core writes what it listed. */
+    afterNextListing: (meanwhile: () => Promise<void>) => {
+      afterListing = meanwhile;
+    },
   };
 };
 
@@ -282,6 +303,33 @@ const rowsOf = async (connectionId: string, of = feed) => {
       .array(z.object({ place: z.string(), sequence: z.number() }))
       .parse(sequences?.results ?? []),
   };
+};
+
+/** The tenant and account core keeps on each row of `connectionId`'s calendar, by place. */
+const readerNamesOf = async (connectionId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT place, tenant, account FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
+  )
+    .bind(connectionId, feed)
+    .all();
+  return z
+    .array(
+      z.object({
+        place: z.string(),
+        tenant: z.string().nullable(),
+        account: z.string().nullable(),
+      })
+    )
+    .parse(results);
+};
+
+/** Forgets the tenant and account of `connectionId`'s calendar rows, as rows added before core kept them. */
+const forgetReaderNames = async (connectionId: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE brain_sync_sources SET tenant = NULL, account = NULL WHERE connection_id = ? AND feed = ?"
+  )
+    .bind(connectionId, feed)
+    .run();
 };
 
 /** The key an item of `connectionId`'s calendar, or its sync `of`, is first added under. */
@@ -1006,6 +1054,97 @@ describe("a person's own calendar in the Brain", () => {
         active,
         disconnected: at.box.named.at(-1)?.includes(at.connectionId),
       }).toStrictEqual({ active: true, disconnected: false });
+    }
+  );
+
+  it(
+    "names a person's own connection to connect, and keeps its calendar, when connect lists no native sync of it",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      at.box.noNativeSyncs();
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 1, source: at.source },
+          { owner: at.owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+
+      expect({
+        named: at.box.named.at(-1)?.includes(at.connectionId),
+        owner: await finds(at.owner.userId, at.marker),
+        colleague: await finds(at.colleague.userId, at.marker),
+      }).toStrictEqual({ named: true, owner: true, colleague: false });
+    }
+  );
+
+  it(
+    "keeps on each person's own calendar rows their connection's tenant and own account, written again at every run, never another's",
+    setUpTime,
+    async () => {
+      const [anna, ben] = await Promise.all([ownEvent(), ownEvent()]);
+      for (const at of [anna, ben]) {
+        at.box.offer(
+          pageEvent(
+            { connectionId: at.connectionId, sequence: 1, source: at.source },
+            { owner: at.owner.userId },
+            [at.record]
+          )
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one person's run at a time
+        await run(at.box);
+      }
+      const added = {
+        anna: await readerNamesOf(anna.connectionId),
+        ben: await readerNamesOf(ben.connectionId),
+      };
+      await Promise.all(
+        [anna, ben].map(async (at) => {
+          await forgetReaderNames(at.connectionId);
+        })
+      );
+      await run(anna.box);
+
+      const own = (at: typeof anna) => [
+        { place: "", tenant: acmeTenant, account: String(at.owner.person.oid) },
+      ];
+      expect({
+        added,
+        again: {
+          anna: await readerNamesOf(anna.connectionId),
+          ben: await readerNamesOf(ben.connectionId),
+        },
+      }).toStrictEqual({
+        added: { anna: own(anna), ben: own(ben) },
+        again: { anna: own(anna), ben: own(ben) },
+      });
+    }
+  );
+
+  it(
+    "writes no tenant or account onto the rows of someone whose erasure began after connect listed their connection",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 1, source: at.source },
+          { owner: at.owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+      await forgetReaderNames(at.connectionId);
+      at.box.afterNextListing(async () => {
+        await erasureBegins(at.owner.userId);
+      });
+      await run(at.box);
+
+      await expect(readerNamesOf(at.connectionId)).resolves.toStrictEqual([
+        { place: "", tenant: null, account: null },
+      ]);
     }
   );
 });
