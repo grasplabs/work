@@ -475,6 +475,15 @@ describe("the catalog", () => {
         auth,
       }))
     ).toStrictEqual([
+      // Connect's sample apps that sign in with a key or a login, among the
+      // suites by how many tools each has (login-apps.test.ts,
+      // server-address-apps.test.ts).
+      {
+        entry: "native:pipedrive",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
       {
         entry: "native:microsoft",
         description: null,
@@ -487,12 +496,41 @@ describe("the catalog", () => {
         group: "Email and calendar",
         auth: "managed",
       },
-      // Connect's sample app that signs in with a login (login-apps.test.ts).
       {
         entry: "native:sample-login",
         description: null,
         group: "Other",
         auth: "key",
+      },
+      {
+        entry: "native:sample-deals",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
+      {
+        entry: "native:sample-key",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
+      {
+        entry: "native:sample-host",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
+      {
+        entry: "native:sample-login-host",
+        description: null,
+        group: "Other",
+        auth: "key",
+      },
+      {
+        entry: "connector:canva",
+        description: null,
+        group: "Design and media",
+        auth: "managed",
       },
       {
         entry: "connector:linear",
@@ -880,9 +918,15 @@ describe("offering catalog entries", () => {
       anna: await listed(anna.connections),
     }).toStrictEqual({
       admin: [
+        "pipedrive:true",
         "microsoft:true",
         "google:false",
         "sample-login:true",
+        "sample-deals:true",
+        "sample-key:true",
+        "sample-host:true",
+        "sample-login-host:true",
+        "canva:true",
         "linear:true",
         "notion:true",
         "sentry:true",
@@ -896,8 +940,14 @@ describe("offering catalog entries", () => {
         "web:true",
       ],
       anna: [
+        "native:pipedrive",
         "native:microsoft",
         "native:sample-login",
+        "native:sample-deals",
+        "native:sample-key",
+        "native:sample-host",
+        "native:sample-login-host",
+        "connector:canva",
         "connector:linear",
         "connector:notion",
         "connector:sentry",
@@ -998,9 +1048,15 @@ describe("offering catalog entries", () => {
       },
     ]);
     await expect(listed(anna.connections)).resolves.toStrictEqual([
+      "native:pipedrive",
       "native:microsoft",
       "native:google",
       "native:sample-login",
+      "native:sample-deals",
+      "native:sample-key",
+      "native:sample-host",
+      "native:sample-login-host",
+      "connector:canva",
       "connector:linear",
       "connector:notion",
       "connector:sentry",

@@ -34,6 +34,7 @@ import { resultRunId } from "../src/agent.ts";
 import type { ChannelConversation } from "../src/channel-conversation.ts";
 import { questionKind, ShownDoc } from "../src/chat-entries.ts";
 import type { TurnStop } from "../src/chat-harness.ts";
+import type { ShownBody } from "../src/chat-messages.ts";
 import type { ChatSession } from "../src/chat-session.ts";
 import { messageIdOf, withheldCopy } from "../src/chat-transcript.ts";
 import { turnStopError } from "../src/chat-turn.ts";
@@ -253,7 +254,7 @@ export const transcriptIn = async (
   object:
     | DurableObjectStub<ChatSession>
     | DurableObjectStub<ChannelConversation>
-): Promise<Message[]> =>
+): Promise<ShownBody[]> =>
   await runInDurableObject(object, async (instance) => {
     const kept = conversationIn(instance);
     const { transcript: shown } = kept;
@@ -266,7 +267,8 @@ export const transcriptIn = async (
     const withheld = kept.erasedRuns();
     const read = await shown.between();
     return read.map(({ shown: { message } }) => {
-      const run = resultRunId(message);
+      const run =
+        message.role === "unanswered" ? undefined : resultRunId(message);
       return run !== undefined && withheld.has(run)
         ? withheldCopy(message)
         : message;
@@ -277,7 +279,7 @@ export const transcriptIn = async (
 export const transcript = async (
   stub: WorkspaceStub,
   chatId: string
-): Promise<Message[]> => await transcriptIn(await objectOf(stub, chatId));
+): Promise<ShownBody[]> => await transcriptIn(await objectOf(stub, chatId));
 
 /** How a question a test asked ended (`askIn`), as its turn's record has it. */
 export interface Asked {
@@ -315,7 +317,7 @@ const turnRecordsOf = async (workspaceId: string, chatId: string) => {
 };
 
 /** The words of the last answer in `messages`. */
-const lastAnswerIn = (messages: readonly Message[]): string => {
+const lastAnswerIn = (messages: readonly ShownBody[]): string => {
   const last = messages.findLast(({ role }) => role === "assistant");
   return last?.role === "assistant"
     ? last.content

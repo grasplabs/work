@@ -49,8 +49,8 @@ import {
   PageLoading,
   PageNotLoaded,
 } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar, useSetUp } from "../frame/setting-up.tsx";
-import type { SetUp, SetUpChat, Shows } from "../frame/setting-up.tsx";
+import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
+import type { SetUp } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import { loadFromCore, notLoaded, nullIfRefused } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -182,32 +182,43 @@ const testableOf = (draft: WorkflowDraft | undefined): number | null =>
     ? draft.revision
     : null;
 
-/** Whether its draft has something to show (`Shows`): unknown where it couldn't be read. */
-const showsOf = (latest: WorkflowDraft | undefined): Shows => {
-  if (latest === undefined) {
-    return "unknown";
-  }
-  return testableOf(latest) === null ? "nothing" : "something";
-};
-
 /**
- * Where a new workflow Build it made stands, for its builders
- * (frame/setting-up.tsx): being set up while Grasp's agent draws its first
- * draft in the chat beside it, ready once a draft passes, not set up once
- * the agent is done without one. A draft the page couldn't read shows
- * nothing either way: the page says why itself.
+ * Where a new workflow Build it made stands, for its builders: being set
+ * up while Grasp's agent draws its first draft in the chat beside it,
+ * until a draft passes; not set up once the agent's turn ended without
+ * one: seen ending here, or answered after the Build it that made it, so
+ * a turn over before the page came, or a reload, lands there too. Any
+ * other workflow, one with a version or a draft that passed, is ready,
+ * and stays so while the page is open.
  */
-const useWorkflowSetUp = (
+const useSetUp = (
   resource: WorkflowResource,
   latest: WorkflowDraft | undefined,
-  chat: SetUpChat
-): SetUp =>
-  useSetUp({
-    id: resource.id,
-    fresh: resource.role === "builder" && resource.currentVersion === null,
-    chat,
-    shows: showsOf(latest),
-  });
+  chat: { busy: boolean; built: boolean }
+): SetUp => {
+  // The workflow whose agent was seen at work on this page.
+  const [worked, setWorked] = useState<string>();
+  // The workflow whose draft was seen passing on this page.
+  const [passed, setPassed] = useState<string>();
+  if (chat.busy && worked !== resource.id) {
+    setWorked(resource.id);
+  }
+  if (testableOf(latest) !== null && passed !== resource.id) {
+    setPassed(resource.id);
+  }
+  if (
+    resource.role !== "builder" ||
+    resource.currentVersion !== null ||
+    passed === resource.id ||
+    testableOf(latest) !== null
+  ) {
+    return "ready";
+  }
+  if (chat.busy) {
+    return "setting-up";
+  }
+  return chat.built || worked === resource.id ? "failed" : "ready";
+};
 
 /**
  * The view the page shows: the one asked for, but Runs and tests only for
@@ -538,7 +549,11 @@ const WorkflowResourceView = ({
   const view = shownView(asked, builder);
   const label = workflowLabel(resource);
   // Grasp's chat about it, docked beside its canvas for its builders, draws it.
-  const chat = useChatAbout(view === undefined ? built : undefined, label);
+  const chat = useChatAbout(
+    view === undefined ? built : undefined,
+    label,
+    resource.currentVersion === null
+  );
   // Read as the page loaded, so its draft shows from its first render.
   const { draft: shared, reread } = useDraft(built, chat.worked, {
     seed: read.shared,
@@ -579,17 +594,13 @@ const WorkflowResourceView = ({
       search: to,
     });
   };
-  const setUp = useWorkflowSetUp(resource, latest, chat);
+  const setUp = useSetUp(resource, latest, chat);
   if (setUp !== "ready") {
     return (
       <ItemShell bar={<SettingUpBar back={back} name={label} />}>
         {/* What the person calls it: its chat's title, which the plan
           named, as its own name is one for good, in core's letters. */}
-        <SettingUp
-          failed={setUp === "failed"}
-          name={chat.title ?? label}
-          retries={!chat.unreachable}
-        />
+        <SettingUp failed={setUp === "failed"} name={chat.title ?? label} />
       </ItemShell>
     );
   }

@@ -1,4 +1,3 @@
-import type { Message } from "@earendil-works/pi-ai";
 import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Storage, Wake } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
@@ -73,8 +72,10 @@ import {
 import type {
   HeldAppCallInput,
   HeldAppCallRow,
+  HeldAppCallEnd,
   HeldOutcome,
 } from "./chat-held-calls.ts";
+import type { ShownBody } from "./chat-messages.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
 import type { ChatFacts, TranscriptLog } from "./chat-transcript.ts";
@@ -368,7 +369,7 @@ export interface ConversationSurface {
    */
   turnLost: () => Promise<void>;
   /** The turn's messages the transcript just shows (`ChatHost.said`). */
-  said?: (messages: readonly Message[]) => void;
+  said?: (messages: readonly ShownBody[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
   carried?: (messageId: number, fileIds: readonly string[]) => void;
   /** One of the conversation's pictures whole (`ChatHost.picture`). */
@@ -597,17 +598,6 @@ export class AgentConversation {
           this.#surface.settled?.();
         }
       },
-      ending: (end) => {
-        try {
-          if (this.#worked.ended(end)) {
-            this.#shownWorked = undefined;
-            this.#surface.changed();
-          }
-        } catch (error) {
-          // Left unanswered: the page reads it as ready (chat-work.ts).
-          log.warn("chat.build_answer_unkept", errorFields(error));
-        }
-      },
       parked: (step) => {
         this.#surface.parked?.(step);
       },
@@ -825,6 +815,22 @@ export class AgentConversation {
       await this.#erasureChecked();
     }
     return this.#held.waiting(personId, after);
+  }
+
+  /**
+   * App write `id` held for `personId` once it no longer waits, and how it
+   * ended (`ChatHeldCalls.ended`), lapsed by `now` once its day ended: only
+   * where the chat came through `via`, where it was shown and decided.
+   */
+  async heldAppCallEnded(
+    personId: string,
+    via: ChatChannel,
+    id: string,
+    now: number
+  ): Promise<{ row: HeldAppCallRow; status: HeldAppCallEnd } | undefined> {
+    await this.ownedBy(personId, via);
+    await this.#lapseHeld(now);
+    return this.#held.ended(personId, id);
   }
 
   /** How many App writes held for `personId` wait (`heldAppCalls`, every page). */
@@ -1387,7 +1393,7 @@ export class AgentConversation {
     callId: string
   ): Promise<void> {
     await this.ownedBy(personId);
-    this.#worked.made(subject, callId);
+    this.#worked.keep(subject, { turnId: null, callId });
     this.#shownWorked = undefined;
     this.#surface.changed();
   }
@@ -3393,10 +3399,12 @@ export class AgentConversation {
 
   /**
    * Stops the turn under way, if there is one, or turn `turnId` as it
-   * starts: the words of the questions queued into it that it dropped.
+   * starts (`ChatHarness.abort`).
    */
-  async abort(turnId?: string): Promise<string[]> {
-    return await this.work(async (harness) => await harness.abort(turnId));
+  async abort(turnId?: string): Promise<void> {
+    await this.work(async (harness) => {
+      await harness.abort(turnId);
+    });
   }
 
   /**

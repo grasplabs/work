@@ -354,7 +354,7 @@ const blockOverrun =
  * into, such as a storage call that broke, counts when the platform marks
  * it `retryable`.
  */
-const brokeOnTheWay = (error: unknown): boolean => {
+export const brokeOnTheWay = (error: unknown): boolean => {
   if (!(error instanceof Error) || isExpectedError(error)) {
     return false;
   }

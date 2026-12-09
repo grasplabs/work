@@ -36,13 +36,6 @@
       "when": 1796597156102,
       "tag": "0004_pending_write",
       "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1796754544473,
-      "tag": "0005_build_answered",
-      "breakpoints": true
     }
   ]
 }

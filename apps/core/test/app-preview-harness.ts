@@ -1,4 +1,3 @@
-import { graphsOfModules } from "@grasp-os/compiler";
 import { definitionText } from "@grasp-os/runtime/definition";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
@@ -381,9 +380,27 @@ export const approvedFor = async (
   return request;
 };
 
-/** The approved package graphs the build `frame` runs bundles, by its modules' names. */
+/**
+ * `packages` approved for `app` (`approvedFor`), the approval's own work
+ * on its preview in the background (packages/requests.ts) reaching
+ * nothing (`previewsNoBuildReaches`): the test runs it itself, awaited,
+ * so none of it lands while the test counts what it builds, or after.
+ */
+export const approvedQuietly = async (
+  ...args: Parameters<typeof approvedFor>
+): Promise<DependencyRequest> => {
+  const { APP_PREVIEWS: previews } = env;
+  env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+  try {
+    return await approvedFor(...args);
+  } finally {
+    env.APP_PREVIEWS = previews;
+  }
+};
+
+/** The approved package graphs the build `frame` runs bundles, as its manifest names them. */
 export const graphsOf = (frame: LoadedFrame | null): string[] =>
-  graphsOfModules(Object.keys(frame?.addresses ?? {}));
+  frame?.packageGraph === null || frame === null ? [] : [frame.packageGraph];
 
 /** How many objects R2 holds under `prefix`. */
 export const left = async (prefix: string): Promise<number> => {

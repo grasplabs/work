@@ -1,8 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { packageLimits } from "@grasp-os/shared/packages";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -73,18 +72,6 @@ const checkMb = 128;
  * at 36; the App's files as strings alone take 6 MB (5.7 MiB).
  */
 const heldMb = 6;
-
-/**
- * What esbuild's WebAssembly memory may grow to in the package builder
- * while it builds two packages of 600 modules, each taken whole
- * (build-heap.ts `generatedPackages`), in MiB, as V8's
- * `--wasm-max-mem-pages` takes it in pages of 64 KiB. A WebAssembly
- * memory never shrinks, and Cloudflare counts all of it. Measured in
- * December 2026 under Node, eight runs: 72–81 MiB with esbuild's Go
- * runtime collecting at `GOGC=25` (patches/esbuild-wasm@0.28.2.patch),
- * and 101 MiB every run at Go's default of 100.
- */
-const esbuildMib = 90;
 
 let release = "";
 let files = "";
@@ -220,77 +207,6 @@ describe("a release's compiler and type checker", { timeout: 300_000 }, () => {
         ok: true,
         within: true,
       })),
-    });
-  });
-});
-
-describe("a release's package builder", { timeout: 120_000 }, () => {
-  it(`holds at most ${packageLimits.buildReadBytes / 1024 / 1024} MiB of reads waiting at once, reading ahead the modules of a barrel of 400 \`export *\``, () => {
-    const { assets, versionModule } = baseline();
-    const releaseFolder = path.join(
-      assets,
-      compilerAssets.directory(versionIn(versionModule))
-    );
-
-    const [read] = linesOf(
-      harnessRun(["barrel", releaseFolder]),
-      z.object({
-        ok: z.boolean(),
-        modules: z.array(z.string()),
-        blobBytes: z.number(),
-        mostWaiting: z.number(),
-      })
-    );
-
-    expect({
-      built: read?.modules,
-      // The barrel's modules together hold far more than the bound.
-      beyondBound: (read?.blobBytes ?? 0) > 2 * packageLimits.buildReadBytes,
-      withinBound: (read?.mostWaiting ?? 0) <= packageLimits.buildReadBytes,
-    }).toStrictEqual({
-      built: ["barrel"],
-      beyondBound: true,
-      withinBound: true,
-    });
-  });
-
-  it(`builds two packages of 600 modules in at most ${esbuildMib} MiB of esbuild's WebAssembly memory`, () => {
-    const { assets, versionModule } = baseline();
-    const releaseFolder = path.join(
-      assets,
-      compilerAssets.directory(versionIn(versionModule))
-    );
-    // esbuild's Go runtime can't grow its memory past the cap: should the
-    // build need more, it says "out of memory" and the process stops.
-    const run = spawnSync(
-      process.execPath,
-      [
-        `--wasm-max-mem-pages=${(esbuildMib * 1024) / 64}`,
-        harness,
-        "package",
-        releaseFolder,
-      ],
-      {
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "pipe"],
-        // Go prints every goroutine's stack as it stops.
-        maxBuffer: 16 * 1024 * 1024,
-        // A build that hangs is stopped here: the test's own limit can't
-        // fire while this call blocks its worker.
-        timeout: 100_000,
-      }
-    );
-    expect({
-      status: run.status,
-      stopped:
-        run.status === 0
-          ? undefined
-          : `${run.stdout.slice(0, 500)}${run.stderr.slice(0, 1500)}`,
-    }).toStrictEqual({ status: 0, stopped: undefined });
-    expect(JSON.parse(run.stdout)).toStrictEqual({
-      ok: true,
-      modules: ["generated-0", "generated-1"],
-      refused: {},
     });
   });
 });

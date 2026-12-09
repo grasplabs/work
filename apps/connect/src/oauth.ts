@@ -1,10 +1,11 @@
 import {
   fitsTemplate,
-  hostOf,
+  typedHostOf,
   hostTemplateOf,
 } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
+  clientConnectorIdSchema,
   connectErrors,
   connectionCallbackPath,
   connectionErrors,
@@ -65,7 +66,7 @@ import {
   readToolNames,
   toolResourcesOf,
 } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
   isConnectorId,
@@ -73,7 +74,11 @@ import {
   providerConfigFor,
   serverStands,
 } from "./connector-providers.ts";
+import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
 import {
+  brainListedPlaces,
+  brainListings,
+  clientConnectors,
   connections,
   connectionTokens,
   connectionToolChoices,
@@ -84,7 +89,11 @@ import {
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { signedInSources } from "./events.ts";
-import { exchangeCode, maxAccountField } from "./oauth-client.ts";
+import {
+  exchangeCode,
+  maxAccountField,
+  OAuthResponseError,
+} from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
@@ -238,6 +247,25 @@ const renewsInPlace = (
 const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
   scope === "personal" ? !person.staff : isAdmin(person.role);
 
+/**
+ * Whether `person` may start a connection of `scope`, with the client
+ * they `entered` for a built-in: a company's client is for its admins
+ * alone to enter.
+ */
+const mayStart = (
+  person: ConnectionPerson,
+  scope: ConnectionScope,
+  entered: EnteredClient | undefined
+): boolean =>
+  mayManage(person, scope) && (entered === undefined || isAdmin(person.role));
+
+/** The client `person` entered, if they entered one, with them. */
+const enteredBy = (
+  person: ConnectionPerson,
+  client: EnteredClient | undefined
+): EnteredBy | undefined =>
+  client === undefined ? undefined : { person, client };
+
 interface Ready {
   provider: OAuthProviderConfig;
   client: OAuthClientCredentials;
@@ -270,7 +298,8 @@ const flowContext = (stateHash: string): string => `flow:${stateHash}`;
 
 /**
  * `write`, refused as an attempt that is no longer valid when it failed
- * because the person it is for is being erased (`column` NULL then).
+ * because the person it is for is being erased, or what it was read
+ * with changed under it (`column` NULL then).
  */
 const refusingErased = async <T>(
   write: Promise<T>,
@@ -294,6 +323,10 @@ const refusingErased = async <T>(
   }
 };
 
+/** The connector's server still as `server` read it, or true for a provider no connector row backs. */
+const serverStill = (server: ConnectorServer | undefined): SQL =>
+  server === undefined ? sql`1` : serverStands(server);
+
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
   env: Env,
@@ -308,13 +341,14 @@ export const startConnection = async (
     returnTo,
     classes,
     sharedMailbox,
+    client: entered,
     ...rest
   } = connectionErrors.parse(
     "connection.invalid",
     startConnectionSchema,
     request
   );
-  if (!mayManage(person, scope)) {
+  if (!mayStart(person, scope, entered)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
       scope,
@@ -326,7 +360,7 @@ export const startConnection = async (
   if (new URL(origin).origin !== origin) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  await prepareBuiltIn(env, providerId, origin);
+  await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
@@ -365,8 +399,11 @@ export const startConnection = async (
       .values({
         stateHash,
         // NULL, which fails the insert, for someone whose erasure began: a
-        // start already under way leaves no flow of theirs behind it.
-        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)})`,
+        // start already under way leaves no flow of theirs behind it. So
+        // too where its connector's row no longer holds the server and
+        // client it was read with: a move, or a client entered again,
+        // deleted the flows started before it, and this one is too.
+        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)} AND ${serverStill(provider.connector)})`,
         provider: provider.id,
         scope,
         tenant,
@@ -568,11 +605,13 @@ const confirmedAddressOf = (
 /**
  * What a connection is connected for: its scope, and its tenant if pinned.
  * `stateHash` is the sign-in flow it came back through; `connector` the
- * connector's server a key was checked at.
+ * connector's server a key was checked at; `liveVersion` the version of a
+ * client's connector whose sign-in checked it.
  */
 type Target = Pick<FlowRow, "scope" | "tenant"> & {
   stateHash?: string;
   connector?: ConnectorServer;
+  liveVersion?: { connector: string; version: string };
 };
 
 /**
@@ -580,18 +619,33 @@ type Target = Pick<FlowRow, "scope" | "tenant"> & {
  * its connector's server (connector-providers.ts `prepareBuiltIn`)
  * deletes its sign-in flows and changes the connector's URL or how it
  * signs in, and then what a flow's code was exchanged for, or a key
- * checked at the old server or in the old header, is kept nowhere.
+ * checked at the old server or in the old header, is kept nowhere. Nor is
+ * a key a client connector's version checked once another version, or
+ * none, is live: approving or withdrawing a version as the key is looked
+ * up keeps nothing of it.
  */
-const flowStands = ({ stateHash, connector }: Target): SQL =>
+const flowStands = ({ stateHash, connector, liveVersion }: Target): SQL =>
   sql.join(
     [
       stateHash === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.stateHash} = ${stateHash})`,
-      connector === undefined ? sql`1` : serverStands(connector),
+      serverStill(connector),
+      liveVersion === undefined
+        ? sql`1`
+        : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${liveVersion.connector} AND ${clientConnectors.liveVersion} = ${liveVersion.version})`,
     ],
     sql` AND `
   );
+
+/**
+ * The version of a client's connector a connection's event names: the one
+ * whose sign-in checked its key (`Target.liveVersion`). None for any other.
+ */
+const versionDetail = ({
+  liveVersion,
+}: Target): Record<string, AuditDetailValue> =>
+  liveVersion === undefined ? {} : { connectorVersion: liveVersion.version };
 
 /** A connection's tenant: none (`null`) for an app's (`""`). */
 const tenantOf = ({ tenant }: Target): string | null =>
@@ -671,6 +725,7 @@ const storeConnection = async (
         ...companyNetworkDetail(tokens, null),
         outcome: "ok",
         ...hostsDetail(tokens),
+        ...versionDetail(flow),
       }),
     ],
     writes
@@ -737,7 +792,9 @@ const reconnect = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillWaiting },
     [
@@ -813,7 +870,9 @@ const renewInPlace = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillActive },
     [
@@ -1194,6 +1253,19 @@ const stop = async (
         .where(
           sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
         ),
+      // And connect's listing of its account's places for the Brain (a
+      // mailbox's folders), list and all: nothing reads them once it is
+      // stopped, and a connection made again is listed anew.
+      db
+        .delete(brainListedPlaces)
+        .where(
+          sql`${brainListedPlaces.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
+      db
+        .delete(brainListings)
+        .where(
+          sql`${brainListings.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
     ]
   );
   const reconnected =
@@ -1282,9 +1354,22 @@ const openOf = (
   tenant === anyTenant ? (provider.openTenant ?? null) : undefined;
 
 /**
+ * RFC 9207: whether a sign-in's answer, naming `iss`, came from the issuer
+ * the sign-in started at; if not, its code goes to no token endpoint (a
+ * mix-up of servers).
+ */
+const fromItsIssuer = (
+  { issuer }: Pick<OAuthProviderConfig, "issuer">,
+  iss: string | undefined
+): boolean =>
+  issuer === undefined ||
+  (iss === undefined ? !issuer.inAnswers : iss === issuer.id);
+
+/**
  * The flow as its tokens are held to it: for any organization, the one
- * they name. None named, or not one of the provider's kind: no account is
- * in "", so the account check refuses them (`connection.wrong_account`).
+ * they name. None named, or not one the provider takes (`isTenant`): held
+ * to "", where the account check finds no account, whatever the token's
+ * claims say (`connection.wrong_account`).
  */
 const heldTo = <Flow extends Pick<FlowRow, "tenant">>(
   open: OAuthProviderConfig["openTenant"],
@@ -1365,6 +1450,30 @@ const replaceEarlierDirectories = async (
   }
 };
 
+/** The OAuth errors of a client its provider doesn't know or allow (`signInRefusal`). */
+const clientRefusals = new Set([
+  "invalid_client",
+  "unauthorized_client",
+  "invalid_scope",
+]);
+
+/**
+ * What the provider's OAuth `error` turns a sign-in down as: one a
+ * built-in's vendor gives for the client the company registered (RFC 6749
+ * §4.1.2.1, §5.2: a client it doesn't know or allow, or scopes the app it
+ * registered lacks) says an admin enters it again; any other, that it
+ * didn't finish.
+ */
+const signInRefusal = (
+  providerId: string,
+  error: string | undefined
+): "connection.client_refused" | "connection.provider_refused" =>
+  builtIn(providerId)?.mcp.registration === "client" &&
+  error !== undefined &&
+  clientRefusals.has(error)
+    ? "connection.client_refused"
+    : "connection.provider_refused";
+
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
   env: Env,
@@ -1415,8 +1524,9 @@ const finishFlow = async (
     throw roleErrors.create("role.forbidden");
   }
   if (code === undefined || error !== undefined) {
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(flow.provider, error);
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
   const setUp = await ready(env, flow.provider);
   // A move of its connector's sign-in since the flow was taken deletes it
@@ -1431,12 +1541,7 @@ const finishFlow = async (
     throw connectionErrors.create("connection.flow_invalid");
   }
   const { provider, client, vault } = setUp;
-  // RFC 9207: the answer must come from the issuer the sign-in started at,
-  // or its code goes to no token endpoint (a mix-up of servers).
-  if (
-    provider.issuer !== undefined &&
-    (iss === undefined ? provider.issuer.inAnswers : iss !== provider.issuer.id)
-  ) {
+  if (!fromItsIssuer(provider, iss)) {
     await refuse("connection.provider_refused");
     throw connectionErrors.create("connection.provider_refused");
   }
@@ -1444,7 +1549,12 @@ const finishFlow = async (
   // A flow for any organization: exchanged where it signed in, then held,
   // as a pinned flow is, to the organization its tokens name.
   const open = openOf(provider, flow);
-  if (open === null) {
+  // A pinned flow's tenant, checked again: one the release now refuses,
+  // since the flow started, redeems no code.
+  if (
+    open === null ||
+    (open === undefined && !provider.isTenant(flow.tenant))
+  ) {
     await refuse("connection.flow_invalid");
     throw connectionErrors.create("connection.flow_invalid");
   }
@@ -1460,8 +1570,14 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(
+      provider.id,
+      exchangeError instanceof OAuthResponseError
+        ? exchangeError.oauthError
+        : undefined
+    );
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
 
   // A directory's connections before: one this flow makes new replaces
@@ -1523,8 +1639,13 @@ export const finishConnection = async (
  * since nothing tells connect the old one stopped working. Only one of
  * `scope` that the person may manage (their own if personal; any admin's
  * if shared, as checked before), so it keeps its ID and every permission
- * on it. In one write with its event, and only while it is still active.
- * Its ID if this call replaced the key.
+ * on it. In one write with its event, and only while it is still active
+ * and its flow still stands (`flowStands`). Its ID if this call replaced
+ * the key; none when no such connection holds the account. One that did
+ * as the key was checked, but no longer as it is written (disconnected,
+ * its owner's erasure begun, or its client connector's version moved), is
+ * refused as `connection.flow_invalid`, audited, with nothing kept: the
+ * key checked was for what is no longer there.
  */
 const replaceKey = async (
   env: Env,
@@ -1532,7 +1653,8 @@ const replaceKey = async (
   target: Target,
   person: ConnectionPerson,
   account: ProviderAccount,
-  tokens: Kept
+  tokens: Kept,
+  refuse: Refuse
 ): Promise<string | undefined> => {
   const held = await connectionHolding(env, provider.id, account.id);
   if (
@@ -1552,7 +1674,9 @@ const replaceKey = async (
       provider: provider.id,
       scope: held.scope,
       ...companyNetworkDetail(tokens, held.companyNetwork),
+      ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(target),
     }),
     { from: connections, where: stillActive },
     [
@@ -1601,7 +1725,11 @@ const replaceKey = async (
         .where(stillActive),
     ]
   );
-  return replaced ? held.id : undefined;
+  if (!replaced) {
+    await refuse("connection.flow_invalid", { connectionId: held.id });
+    throw connectionErrors.create("connection.flow_invalid");
+  }
+  return held.id;
 };
 
 /**
@@ -1609,7 +1737,8 @@ const replaceKey = async (
  * network (company-network.ts), if it is: the one a connector made from a
  * URL names, or the one the admin gave (`asked`) for an app whose
  * connector has one host. Refused, and audited, for a person's own
- * connection, and where the deployment has no route there.
+ * connection, for a client's connector, which v1 keeps off the company
+ * network, and where the deployment has no route there.
  */
 const keyCompanyNetwork = async (
   env: Env,
@@ -1626,7 +1755,7 @@ const keyCompanyNetwork = async (
   }
   const connector =
     provider.companyNetwork === undefined
-      ? await connectorFor(env, provider.server)
+      ? await manifestFor(env, provider.server)
       : undefined;
   const reachesOneHost =
     provider.companyNetwork !== undefined ||
@@ -1635,6 +1764,7 @@ const keyCompanyNetwork = async (
     companyNetwork === undefined ||
     (asked !== undefined && provider.companyNetwork !== undefined) ||
     scope !== "shared" ||
+    clientConnectorIdSchema.safeParse(provider.id).success ||
     !reachesOneHost
   ) {
     await refuse("connection.invalid");
@@ -1726,6 +1856,26 @@ const typedSignIn = async (
   };
 };
 
+/**
+ * What a key's or a login's connection is connected for: its scope, the
+ * connector's server a key is checked at, and the version of a client's
+ * connector whose lookup checks it, which it is kept only while live
+ * (`flowStands`).
+ */
+const keyTarget = (
+  provider: TypedProviderConfig,
+  scope: ConnectionScope
+): Target => ({
+  scope,
+  tenant: "",
+  ...(provider.connector === undefined
+    ? {}
+    : { connector: provider.connector }),
+  ...(provider.kind === "api_key" && provider.liveVersion !== undefined
+    ? { liveVersion: { connector: provider.id, version: provider.liveVersion } }
+    : {}),
+});
+
 /** The error a typed sign-in's refusal `code` is, of its own family. */
 const refusalOf = (
   code: Extract<
@@ -1736,6 +1886,45 @@ const refusalOf = (
   code === "connect.server_unsupported"
     ? connectErrors.create(code)
     : connectionErrors.create(code);
+
+/**
+ * The host given for each of `templates`, a bare host as typed
+ * (`typedHostOf`), fitting its template (`fitsTemplate`, which every
+ * request meets again in the egress); each is sealed with the key
+ * (GRA-2350). A whole
+ * host (`{host}`) makes the app shared only (`appProvider`). Refused,
+ * and audited: a host for each template and no other, or the request is
+ * malformed (`connection.invalid`); one that doesn't fit is the person's
+ * to put right (`connection.host_invalid`).
+ */
+const hostsGiven = async (
+  templates: readonly string[],
+  given: Readonly<Record<string, string>>,
+  refuse: Refuse
+): Promise<Record<string, string>> => {
+  if (
+    Object.keys(given).length !== templates.length ||
+    !templates.every((template) => Object.hasOwn(given, template))
+  ) {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
+  const hosts = Object.fromEntries(
+    Object.entries(given).map(([template, host]) => [
+      template,
+      typedHostOf(host) ?? "",
+    ])
+  );
+  if (
+    !templates.every((template) =>
+      fitsTemplate(template, hosts[template] ?? "")
+    )
+  ) {
+    await refuse("connection.host_invalid");
+    throw connectionErrors.create("connection.host_invalid");
+  }
+  return hosts;
+};
 
 /**
  * Connects an app that signs in with what the person typed: an API key,
@@ -1787,14 +1976,6 @@ export const connectWithKey = async (
   ) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  if (!givesWhatItAsks(provider, key, fields)) {
-    throw connectionErrors.create("connection.invalid");
-  }
-  // The HR platform's connection reads the whole company: the
-  // organization's, never a person's own.
-  if (provider.sharedOnly === true && scope !== "shared") {
-    throw connectionErrors.create("connection.invalid");
-  }
   const refuse: Refuse = async (
     reason,
     {
@@ -1810,27 +1991,19 @@ export const connectWithKey = async (
       connectionId
     );
   };
-  // A host for each of its connector's host templates, as a URL parser
-  // reads it, fitting the template, and nothing else; each is sealed with
-  // the key (GRA-2350). A whole host (`{host}`) makes the app shared only.
-  const templates = provider.hostTemplates ?? [];
-  const hosts = Object.fromEntries(
-    Object.entries(given).map(([template, host]) => [
-      template,
-      hostOf(host) ?? "",
-    ])
-  );
-  if (
-    Object.keys(hosts).length !== templates.length ||
-    !templates.every(
-      (template) =>
-        Object.hasOwn(hosts, template) &&
-        fitsTemplate(template, hosts[template] ?? "")
-    )
-  ) {
+  if (!givesWhatItAsks(provider, key, fields)) {
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
   }
+  // The HR platform's connection reads the whole company, and a client's
+  // connector's lookup proves no person's account: the organization's,
+  // never a person's own, refused before anything is sent.
+  if (provider.sharedOnly === true && scope !== "shared") {
+    await refuse("connection.invalid");
+    throw connectionErrors.create("connection.invalid");
+  }
+  const templates = provider.hostTemplates ?? [];
+  const hosts = await hostsGiven(templates, given, refuse);
   const companyNetwork = await keyCompanyNetwork(
     env,
     provider,
@@ -1855,20 +2028,15 @@ export const connectWithKey = async (
     ...(companyNetwork === undefined ? {} : { companyNetwork }),
     ...(templates.length === 0 ? {} : { hosts }),
   };
-  const target: Target = {
-    scope,
-    tenant: "",
-    ...(provider.connector === undefined
-      ? {}
-      : { connector: provider.connector }),
-  };
+  const target = keyTarget(provider, scope);
   const replaced = await replaceKey(
     env,
     { provider, vault },
     target,
     person,
     account,
-    kept
+    kept,
+    refuse
   );
   if (replaced !== undefined) {
     return { connectionId: replaced };

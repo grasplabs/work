@@ -1,22 +1,49 @@
 import { kitPeerVersions } from "@grasp-os/compiler";
 import type { AgentProposer } from "@grasp-os/shared/apps";
-import { actorOf } from "@grasp-os/shared/audit";
+import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import type {
   DependencyRequest,
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
+import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
-import { packageLimits, wholeEntry } from "@grasp-os/shared/packages";
-import type { NpmAdvisories, PackageImports } from "@grasp-os/shared/packages";
+import {
+  packageManifestBytes,
+  packageManifestSchema,
+  serverPackageBytes,
+  wholeEntry,
+} from "@grasp-os/shared/packages";
+import type {
+  GraspLock,
+  NpmAdvisories,
+  PackageImports,
+} from "@grasp-os/shared/packages";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import {
+  tookTooLong,
+  tooLargeToBuild,
+} from "../../../packages/builder/src/settings.ts";
 import { addMember, removeMember } from "../src/app-members.ts";
 import { removeApp } from "../src/app-removal.ts";
 import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
-import { buildPackages, checkPackages } from "../src/packages/build.ts";
+import { cacheKeyOf } from "../src/build-cache.ts";
+import { boundParametersMax } from "../src/db/d1.ts";
+import { appPackageModules, builderHoldMs } from "../src/packages/build.ts";
+import { builtByBuilder } from "../src/packages/builder.ts";
+import type {
+  BuilderFilesEnv,
+  PackageTarget,
+} from "../src/packages/builder.ts";
+import {
+  copyPackageFile,
+  PackageFileGoneError,
+  packageFileKey,
+} from "../src/packages/files.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -29,15 +56,13 @@ import {
 } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { personalWorkspaceId } from "../src/personal-workspace.ts";
-import { SandboxUnavailableError } from "../src/sandboxed.ts";
 import { personalChatsOf, says } from "./agent-chat.ts";
+import { previewsNoBuildReaches } from "./app-preview-harness.ts";
 import {
   advise,
   daysAgo,
   failure,
-  manifestEntry,
   named,
-  noise,
   osvAnswers,
   plain,
   publish,
@@ -45,8 +70,9 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
-import type { Entries } from "./npm.ts";
-import { sandboxStopping } from "./sandbox-stopping.ts";
+import { builderAsked, setBuilder } from "./package-builder.ts";
+import type { BuilderControls } from "./package-builder.ts";
+import { tellingOf } from "./page-revocation.ts";
 import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 
@@ -100,18 +126,102 @@ const removing = async (
 const whole = (entries: readonly string[]): PackageImports =>
   Object.fromEntries(entries.map((entry) => [entry, [wholeEntry]]));
 
-/** What building App `app`'s graph `graphHash` comes to. */
-const builds = async (by: Acting, app: string, graphHash: string) =>
-  await outcome(
-    buildPackages(
-      env,
-      actorOf(by),
-      { type: "app", id: app },
-      graphHash,
-      "worker",
-      whole
-    )
+/** App code for `target` importing each of `entries` whole, as `import * as` does. */
+const importing = (
+  target: PackageTarget,
+  entries: readonly string[]
+): Record<string, string> => ({
+  [target === "worker" ? "server/uses.ts" : "src/lib/uses.ts"]: `${entries
+    .map((entry, at) => `import * as p${at} from ${JSON.stringify(entry)};`)
+    .join(
+      "\n"
+    )}\nexport const used = [${entries.map((_, at) => `p${at}`).join(", ")}];\n`,
+});
+
+/** The text of package file `sha256`, as core keeps it (packages/files.ts); empty where it isn't. */
+const packageText = async (sha256: string): Promise<string> => {
+  const kept = await env.FILES.get(packageFileKey(sha256));
+  return kept === null ? "" : await kept.text();
+};
+
+/** What a build is handed of its packages (`text`), each file's code read from where core keeps it (`builtFor`). */
+const readHanded = async (text: string) => {
+  const { manifest } = z
+    .object({ manifest: packageManifestSchema })
+    .parse(JSON.parse(text));
+  const entryFiles = new Set(
+    Object.values(manifest.entries).map(({ file }) => file)
   );
+  const texts = new Map<string, string>();
+  for (const { address, sha256 } of manifest.files) {
+    // oxlint-disable-next-line no-await-in-loop -- one file's text at a time
+    texts.set(address, await packageText(sha256));
+  }
+  return {
+    modules: Object.fromEntries(
+      Object.entries(manifest.entries).map(([entry, { file }]) => [
+        entry,
+        texts.get(file) ?? "",
+      ])
+    ),
+    chunks: Object.fromEntries(
+      manifest.files
+        .filter(({ address }) => !entryFiles.has(address))
+        .map(({ address }) => [`${address}.js`, texts.get(address) ?? ""])
+    ),
+    refused: manifest.refused,
+  };
+};
+
+/**
+ * What App `app`'s build for `target` of code importing each of
+ * `entries` whole is handed of its approved packages (packages/build.ts
+ * `appPackageModules`), read: each entry's file's code (`modules`), the
+ * code of every other file, by its name in the build (`chunks`), each
+ * read from where core keeps it, and why each entry that didn't build
+ * didn't; none for an App with no approval.
+ */
+const builtFor = async (
+  app: string,
+  target: PackageTarget,
+  entries: readonly string[]
+) => {
+  const handed = await appPackageModules(
+    env,
+    app,
+    target,
+    importing(target, entries)
+  );
+  return handed === undefined
+    ? undefined
+    : await readHanded(await handed.text());
+};
+
+/**
+ * What building App `app`'s `entries` for its server comes to: the
+ * refusal's code, `ok`, or `none` where the App has no approval, so
+ * nothing of npm is handed to its build.
+ */
+const builds = async (
+  app: string,
+  entries: readonly string[]
+): Promise<string> => {
+  let built: Awaited<ReturnType<typeof builtFor>>;
+  const said = await outcome(
+    (async () => {
+      built = await builtFor(app, "worker", entries);
+    })()
+  );
+  return said === "ok" && built === undefined ? "none" : said;
+};
+
+/** How many builds the builder was asked for while `run` ran. */
+const buildsDuring = async (run: () => Promise<unknown>): Promise<number> => {
+  const { builds: before } = await builderAsked();
+  await run();
+  const { builds: after } = await builderAsked();
+  return after - before;
+};
 
 /** `by`'s decision on `request`, on the graph it shows. */
 const decided = async (
@@ -136,10 +246,6 @@ const approvedOf = async (by: Acting, app: string) => {
   return approved?.id ?? null;
 };
 
-/** Text that gzips to about `megabytes`: random base64, which gzip takes to three quarters. */
-const gzipped = (megabytes: number): string =>
-  noise(Math.ceil((megabytes * 1024 * 1024) / 0.75));
-
 /** A package `name` that was published three days ago and more. */
 const published = async (base = "dates"): Promise<string> => {
   const name = named(base);
@@ -147,75 +253,12 @@ const published = async (base = "dates"): Promise<string> => {
   return name;
 };
 
-/** Modules `m<from>.js` to `m<from + count - 1>.js`, each exporting its number. */
-const numbered = (from: number, count: number): Record<string, string> =>
-  Object.fromEntries(
-    Array.from({ length: count }, (_, at) => [
-      `m${from + at}.js`,
-      `export const v${from + at} = ${from + at};`,
-    ])
-  );
-
-/** An entry re-exporting modules `m<from>.js` to `m<from + count - 1>.js`. */
-const reExporting = (from: number, count: number): string =>
-  Array.from(
-    { length: count },
-    (_, at) => `export * from "./m${from + at}.js";`
-  ).join("\n");
-
-/** A package that keeps state, listing each copy of it that loads, as ag-grid's `ModuleRegistry` keeps its modules. */
-const storePackage = (name: string) => ({
-  name,
-  version: "1.0.0",
-  manifest: { type: "module", main: "index.js", license: "MIT" },
-  files: {
-    "index.js":
-      'globalThis.storeCopies = [...(globalThis.storeCopies ?? []), "a copy of the store"];\nexport const registered = new Set();',
-  },
-});
-
-/** What the package builder says of `name` where the App's packages are too large together. */
-const tooLargeTogether = (name: string): string =>
-  `${name} can't be added: the App's packages are too large together. Choose a smaller package, or one that does less.`;
-
-/** How many times `text` is in a build's files, its entries' modules and chunks. */
-const copiesIn = (
-  built: { modules: Record<string, string>; chunks: Record<string, string> },
-  text: string
-): number =>
-  [...Object.values(built.modules), ...Object.values(built.chunks)]
-    .join("\n")
-    .split(text).length - 1;
-
 /** An App of a new builder's whose `name` is asked for and approved. */
 const approvedPackage = async (name: string, entries?: string[]) => {
   const { builder, app } = await appOfBuilder();
   const request = await asked(builder, app, { [name]: "^1.0.0" }, entries);
   await decided(builder, request);
   return { builder, app, request };
-};
-
-/** A page's build of `entries`, taken whole, of the packages `asking` names (one at ^1.0.0, or each at its range), asked for and approved in a new App. */
-const builtWhole = async (
-  asking: string | Record<string, string>,
-  entries: string[]
-) => {
-  const { builder, app } = await appOfBuilder();
-  const request = await asked(
-    builder,
-    app,
-    typeof asking === "string" ? { [asking]: "^1.0.0" } : asking,
-    entries
-  );
-  await decided(builder, request);
-  return await buildPackages(
-    env,
-    actorOf(builder),
-    { type: "app", id: app },
-    request.graphHash,
-    "browser",
-    whole
-  );
 };
 
 /** The chat's agent, acting for `by` in their chat `chatId`. */
@@ -978,6 +1021,7 @@ describe("one current approval", () => {
     const removal = await removing(builder, app, [b]);
     const waiting = removal.status;
     await decided(builder, removal);
+    const onlyA = await builtFor(app, "worker", [a, b]);
 
     expect({
       // The same graph as the first approval, asked for again: a new
@@ -985,14 +1029,13 @@ describe("one current approval", () => {
       sameGraph: removal.graphHash === first.graphHash,
       waiting,
       current: await approvedOf(builder, app),
-      onlyA: await builds(builder, app, removal.graphHash),
-      both: await builds(builder, app, both.graphHash),
+      onlyA: Object.keys(onlyA?.modules ?? {}),
     }).toStrictEqual({
       sameGraph: true,
       waiting: "pending",
       current: removal.id,
-      onlyA: "ok",
-      both: "dependency.approval_required",
+      // What the replaced approval had is built for no build.
+      onlyA: [a],
     });
   });
 
@@ -1014,7 +1057,7 @@ describe("one current approval", () => {
       sameGraph: again.graphHash === both.graphHash,
       waiting,
       current: await approvedOf(builder, app),
-      built: await builds(builder, app, again.graphHash),
+      built: await builds(app, [a, b]),
     }).toStrictEqual({
       sameGraph: true,
       waiting: "pending",
@@ -1036,12 +1079,11 @@ describe("one current approval", () => {
 
     expect({
       current: await approvedOf(builder, app),
-      before: await builds(builder, app, first.graphHash),
-      revoked: await builds(builder, app, both.graphHash),
+      built: await builds(app, [a, b]),
     }).toStrictEqual({
       current: null,
-      before: "dependency.approval_required",
-      revoked: "dependency.revoked",
+      // Neither the approval before nor the one revoked.
+      built: "none",
     });
   });
 });
@@ -1050,41 +1092,27 @@ describe("building approved packages", () => {
   it("builds nothing nobody approved", async () => {
     const name = await published();
     const { builder, app } = await appOfBuilder();
-    const request = await asked(builder, app, { [name]: "1" });
+    await asked(builder, app, { [name]: "1" });
 
-    await expect(
-      outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      )
-    ).resolves.toBe("dependency.approval_required");
+    const asks = await buildsDuring(async () => {
+      await expect(builds(app, [name])).resolves.toBe("none");
+    });
+
+    expect(asks).toBe(0);
   });
 
   it("builds each entry of an approved graph into one module, audited as installed", async () => {
     const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
+    const { app } = await approvedPackage(name);
 
     let modules: Record<string, string> = {};
     const events = await auditedDuring(async () => {
-      ({ modules } = await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "worker",
-        whole
-      ));
+      ({ modules } = (await builtFor(app, "worker", [name])) ?? { modules });
     });
 
     expect({
       entries: Object.keys(modules),
-      exports: modules[name]?.includes(JSON.stringify(name)),
+      exports: modules[name]?.includes(name),
       audited: events.map(({ action }) => action),
     }).toStrictEqual({
       entries: [name],
@@ -1112,16 +1140,13 @@ describe("building approved packages", () => {
       },
     });
     const entries = [`${name}/a`, `${name}/b`];
-    const { builder, app, request } = await approvedPackage(name, entries);
+    const { app } = await approvedPackage(name, entries);
     const build = async () =>
-      await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "browser",
-        whole
-      );
+      (await builtFor(app, "browser", entries)) ?? {
+        modules: {},
+        chunks: {},
+        refused: {},
+      };
 
     const first = await build();
     const second = await build();
@@ -1134,7 +1159,7 @@ describe("building approved packages", () => {
     expect({
       entries: Object.keys(first.modules),
       chunks: Object.keys(first.chunks).length,
-      copies: files.join("\n").split('"shared "').length - 1,
+      copies: files.join("\n").split("shared ").length - 1,
       imported: entries.every(
         (entry) => first.modules[entry]?.includes(`./${chunk}`) === true
       ),
@@ -1148,630 +1173,38 @@ describe("building approved packages", () => {
     });
   });
 
-  it("refuses an entry that imports a stylesheet, as a build loads only JavaScript and JSON, and builds the others", async () => {
-    const name = named("styled");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        type: "module",
-        license: "MIT",
-        exports: {
-          "./styled": "./styled.js",
-          "./a": "./a.js",
-          "./b": "./b.js",
-        },
-      },
-      files: {
-        "styles.css": ".grid { color: red; }",
-        "styled.js": 'import "./styles.css";\nexport const styled = 1;',
-        "shared.js": 'export const shared = (n) => "shared " + n;',
-        "a.js":
-          'import { shared } from "./shared.js";\nexport const a = () => shared("a");',
-        "b.js":
-          'import { shared } from "./shared.js";\nexport const b = () => shared("b");',
-      },
-    });
-    const entries = [`${name}/styled`, `${name}/a`, `${name}/b`];
-    const { builder, app, request } = await approvedPackage(name, entries);
-
-    const { modules, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
-
-    expect({ built: Object.keys(modules), refused }).toStrictEqual({
-      built: [`${name}/a`, `${name}/b`],
-      refused: {
-        [`${name}/styled`]: [
-          expect.stringContaining(
-            "styles.css, which isn't JavaScript or JSON: a build loads nothing else of a package"
-          ),
-        ],
-      },
-    });
-  });
-
-  it("builds two entries of one package that share no module on their own, refuses two that share one and are too large together, saying the package is too large, and refuses an entry too large on its own alone, the others built", async () => {
-    const half = packageLimits.buildModules / 2 + 50;
-    const name = named("halves");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        type: "module",
-        license: "MIT",
-        exports: {
-          "./a": "./a.js",
-          "./b": "./b.js",
-          "./sharedA": "./shared-a.js",
-          "./sharedB": "./shared-b.js",
-          "./small": "./small.js",
-          "./tiny": "./tiny.js",
-          "./huge": "./huge.js",
-        },
-      },
-      files: {
-        ...numbered(0, 2 * half + 100),
-        "shared.js": "export const shared = 1;",
-        "a.js": reExporting(0, half),
-        "b.js": reExporting(half, half),
-        "shared-a.js": `export { shared } from "./shared.js";\n${reExporting(0, half)}`,
-        "shared-b.js": `export { shared } from "./shared.js";\n${reExporting(half, half)}`,
-        "small.js": 'import { v0 } from "./m0.js";\nexport const small = v0;',
-        "tiny.js": 'import { v0 } from "./m0.js";\nexport const tiny = v0;',
-        "huge.js": reExporting(0, packageLimits.buildModules + 10),
-      },
-    });
-    const apart = await builtWhole(name, [`${name}/a`, `${name}/b`]);
-    const sharing = await builtWhole(name, [
-      `${name}/sharedA`,
-      `${name}/sharedB`,
-    ]);
-    const alone = await builtWhole(name, [
-      `${name}/small`,
-      `${name}/tiny`,
-      `${name}/huge`,
-    ]);
-    const tooLarge = `${name} is too large to use in an App. Choose a smaller package, or one that does less.`;
-
-    expect({
-      apart: {
-        built: Object.keys(apart.modules),
-        refused: apart.refused,
-      },
-      sharing: {
-        built: Object.keys(sharing.modules),
-        chunks: Object.keys(sharing.chunks),
-        refused: sharing.refused,
-      },
-      alone: {
-        built: Object.keys(alone.modules),
-        refused: alone.refused,
-      },
-    }).toStrictEqual({
-      // One group by the first guess, too large; each builds alone and
-      // shares nothing with the other: each keeps its own build.
-      apart: {
-        built: [`${name}/a`, `${name}/b`],
-        refused: {},
-      },
-      sharing: {
-        built: [],
-        chunks: [],
-        refused: {
-          [`${name}/sharedA`]: [tooLarge],
-          [`${name}/sharedB`]: [tooLarge],
-        },
-      },
-      alone: {
-        built: [`${name}/small`, `${name}/tiny`],
-        refused: {
-          [`${name}/huge`]: [
-            expect.stringContaining(
-              `${name}/huge, taken whole, reaches more than ${packageLimits.buildModules} modules`
-            ),
-          ],
-        },
-      },
-    });
-  });
-
-  it("builds two large packages whose only link is a dependency named in a file their entries never reach, each on its own, and refuses two that really load it and are too large together, never returning either", async () => {
-    const half = packageLimits.buildModules / 2 + 50;
-    const [util, left, right, usesLeft, usesRight] = [
-      named("util"),
-      named("left"),
-      named("right"),
-      named("uses-left"),
-      named("uses-right"),
-    ];
-    await publish(plain(util, "1.0.0"));
-    for (const [name, uses] of [
-      [left, false],
-      [right, false],
-      [usesLeft, true],
-      [usesRight, true],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one package after another
-      await publish({
-        name,
-        version: "1.0.0",
-        manifest: {
-          type: "module",
-          main: "index.js",
-          license: "MIT",
-          dependencies: { [util]: "^1.0.0" },
-        },
-        files: {
-          ...numbered(0, half),
-          // Names the dependency, so the first guess joins them; nothing
-          // the entry reaches imports it.
-          "unused.js": `export * from ${JSON.stringify(util)};`,
-          "index.js": `${uses ? `export * from ${JSON.stringify(util)};\n` : ""}${reExporting(0, half)}`,
-        },
-      });
-    }
-    const apart = await builtWhole({ [left]: "^1.0.0", [right]: "^1.0.0" }, [
-      left,
-      right,
-    ]);
-    const together = await builtWhole(
-      { [usesLeft]: "^1.0.0", [usesRight]: "^1.0.0" },
-      [usesLeft, usesRight]
-    );
-
-    expect({
-      apart: {
-        built: Object.keys(apart.modules),
-        refused: apart.refused,
-      },
-      together: {
-        modules: together.modules,
-        chunks: together.chunks,
-        refused: together.refused,
-      },
-    }).toStrictEqual({
-      apart: { built: [left, right].toSorted(), refused: {} },
-      together: {
-        modules: {},
-        chunks: {},
-        refused: {
-          [usesLeft]: [tooLargeTogether(usesLeft)],
-          [usesRight]: [tooLargeTogether(usesRight)],
-        },
-      },
-    });
-  });
-
-  it("gives a large graph one copy of a package two entries keep state in, or refuses cleanly, never two copies: a grid, its React wrapper and their store beside a package of two large entries", async () => {
-    const half = packageLimits.buildModules / 2 + 50;
-    const [store, grid, gridReact, big, joined] = [
-      named("store"),
-      named("grid"),
-      named("grid-react"),
-      named("big"),
-      named("big-joined"),
-    ];
-    await publish(storePackage(store));
-    for (const [name, code] of [
-      [
-        grid,
-        `import { registered } from ${JSON.stringify(store)};\nexport const register = (name) => registered.add(name).size;`,
-      ],
-      [
-        gridReact,
-        `import { registered } from ${JSON.stringify(store)};\nexport const isRegistered = (name) => registered.has(name);`,
-      ],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one package after another
-      await publish({
-        name,
-        version: "1.0.0",
-        manifest: {
-          type: "module",
-          main: "index.js",
-          license: "MIT",
-          dependencies: { [store]: "^1.0.0" },
-        },
-        files: { "index.js": code },
-      });
-    }
-    // Two entries of 550 modules or more each that share a module: past
-    // the limits together.
-    for (const [name, uses] of [
-      [big, false],
-      [joined, true],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- as above
-      await publish({
-        name,
-        version: "1.0.0",
-        manifest: {
-          type: "module",
-          license: "MIT",
-          exports: { "./a": "./a.js", "./b": "./b.js" },
-          dependencies: { [store]: "^1.0.0" },
-        },
-        files: {
-          ...numbered(0, 2 * half),
-          "shared.js": "export const shared = 1;",
-          "a.js": `export { shared } from "./shared.js";\n${uses ? `export { registered } from ${JSON.stringify(store)};\n` : ""}${reExporting(0, half)}`,
-          "b.js": `export { shared } from "./shared.js";\n${reExporting(half, half)}`,
-        },
-      });
-    }
-    const apart = await builtWhole(
-      { [grid]: "^1.0.0", [gridReact]: "^1.0.0", [big]: "^1.0.0" },
-      [grid, gridReact, `${big}/a`, `${big}/b`]
-    );
-    const sharing = await builtWhole(
-      { [grid]: "^1.0.0", [gridReact]: "^1.0.0", [joined]: "^1.0.0" },
-      [grid, gridReact, `${joined}/a`, `${joined}/b`]
-    );
-
-    expect({
-      apart: {
-        built: Object.keys(apart.modules),
-        copies: copiesIn(apart, "a copy of the store"),
-        refused: apart.refused,
-      },
-      sharing: {
-        built: Object.keys(sharing.modules),
-        copies: copiesIn(sharing, "a copy of the store"),
-        refused: sharing.refused,
-      },
-    }).toStrictEqual({
-      apart: {
-        built: [grid, gridReact].toSorted(),
-        copies: 1,
-        refused: {
-          [`${big}/a`]: [
-            `${big} is too large to use in an App. Choose a smaller package, or one that does less.`,
-          ],
-          [`${big}/b`]: [
-            `${big} is too large to use in an App. Choose a smaller package, or one that does less.`,
-          ],
-        },
-      },
-      // The store joins them all: one group, past the limits, refused.
-      sharing: {
-        built: [],
-        copies: 0,
-        refused: Object.fromEntries(
-          [grid, gridReact, `${joined}/a`, `${joined}/b`]
-            .toSorted()
-            .map((entry) => [
-              entry,
-              [tooLargeTogether(entry.startsWith(joined) ? joined : entry)],
-            ])
-        ),
-      },
-    });
-  });
-
-  it("leaves out of a group's links a package that holds no JavaScript and a dependency the code never imports, so two large packages beside them build apart", async () => {
-    const half = packageLimits.buildModules / 2 + 50;
-    const [types, unused, left, right] = [
-      named("types"),
-      named("unused"),
-      named("left"),
-      named("right"),
-    ];
-    await publish({
-      name: types,
-      version: "1.0.0",
-      manifest: { types: "index.d.ts", license: "MIT" },
-      files: { "index.d.ts": "export type Shared = string;" },
-    });
-    await publish(plain(unused, "1.0.0"));
-    for (const name of [left, right]) {
-      // oxlint-disable-next-line no-await-in-loop -- one package after another
-      await publish({
-        name,
-        version: "1.0.0",
-        manifest: {
-          type: "module",
-          main: "index.js",
-          license: "MIT",
-          dependencies: { [types]: "^1.0.0", [unused]: "^1.0.0" },
-        },
-        files: { ...numbered(0, half), "index.js": reExporting(0, half) },
-      });
-    }
-
-    const { modules, refused } = await builtWhole(
-      { [left]: "^1.0.0", [right]: "^1.0.0" },
-      [left, right]
-    );
-
-    expect({ built: Object.keys(modules), refused }).toStrictEqual({
-      built: [left, right].toSorted(),
-      refused: {},
-    });
-  });
-
-  it("builds one copy of a package whose code reaches it in a way the search for its name misses, joining the groups its builds share, the same files whatever order the entries come in", async () => {
-    const [store, escaped, direct] = [
-      named("store"),
-      named("escaped"),
-      named("direct"),
-    ];
-    await publish(storePackage(store));
-    // Its specifier written with an escape: the same string to esbuild,
-    // never the name as the search reads text.
-    const spelt = `\\u${store.codePointAt(0)?.toString(16).padStart(4, "0")}${store.slice(1)}`;
-    for (const [name, specifier] of [
-      [escaped, `"${spelt}"`],
-      [direct, JSON.stringify(store)],
-    ] as const) {
-      // oxlint-disable-next-line no-await-in-loop -- one package after another
-      await publish({
-        name,
-        version: "1.0.0",
-        manifest: {
-          type: "module",
-          main: "index.js",
-          license: "MIT",
-          dependencies: { [store]: "^1.0.0" },
-        },
-        files: {
-          "index.js": `import { registered } from ${specifier};\nexport const ${name.replaceAll("-", "_")} = () => registered.size;`,
-        },
-      });
-    }
-
-    const first = await builtWhole(
-      { [escaped]: "^1.0.0", [direct]: "^1.0.0" },
-      [escaped, direct]
-    );
-    const second = await builtWhole(
-      { [direct]: "^1.0.0", [escaped]: "^1.0.0" },
-      [direct, escaped]
-    );
-
-    expect({
-      built: Object.keys(first.modules),
-      copies: copiesIn(first, "a copy of the store"),
-      chunks: Object.keys(first.chunks).length,
-      refused: first.refused,
-      again: { modules: second.modules, chunks: second.chunks },
-    }).toStrictEqual({
-      built: [direct, escaped].toSorted(),
-      copies: 1,
-      chunks: 1,
-      refused: {},
-      again: { modules: first.modules, chunks: first.chunks },
-    });
-  });
-
-  it("refuses a tarball that isn't the one the lock's integrity names, as it is asked for", async () => {
+  it("refuses a tarball that isn't the one the lock's integrity names where the App builds it, keeping nothing", async () => {
     const name = named("swapped");
     await publish({
       ...plain(name, "1.0.0"),
       integrity: `sha512-${"C".repeat(86)}==`,
     });
-    const { builder, app } = await appOfBuilder();
+    // Two Apps with the graph: each App's object holds what it was
+    // answered, so only the second App's ask shows nothing was kept.
+    const apps = [await approvedPackage(name), await approvedPackage(name)];
 
-    await expect(
-      outcome(asked(builder, app, { [name]: "^1.0.0" }))
-    ).resolves.toBe("package.integrity_mismatch");
-  });
+    const said: unknown[] = [];
+    const asks = await buildsDuring(async () => {
+      for (const { app, request } of apps) {
+        // oxlint-disable-next-line no-await-in-loop -- one build after another
+        const { code, details } = await failure(
+          builtFor(app, "worker", request.lock.entries)
+        );
+        said.push({ code, details });
+      }
+    });
 
-  it("reaches nothing outside the lock's own packages: no undeclared package, built-in, URL, file outside its own or link", async () => {
-    const name = named("escapes");
-    const entries = [
-      "undeclared",
-      "builtin",
-      "node",
-      "addon",
-      "remote",
-      "climbs",
-      "linked",
-    ];
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, {
-          type: "module",
-          exports: Object.fromEntries(
-            entries.map((entry) => [`./${entry}`, `./${entry}.js`])
-          ),
-        }),
-        {
-          path: "package/undeclared.js",
-          content: 'export * from "left-pad";',
+    expect({ said, asks }).toStrictEqual({
+      said: Array.from({ length: 2 }, () => ({
+        code: "package.refused",
+        // For now: a mirror may serve it right later.
+        details: {
+          refusals: [`${name}@1.0.0 doesn't match its approved version.`],
+          final: false,
         },
-        { path: "package/builtin.js", content: 'export * from "node:fs";' },
-        { path: "package/node.js", content: 'export * from "stream";' },
-        {
-          path: "package/addon.js",
-          content: 'export * from "./build/addon.node";',
-        },
-        { path: "package/build/addon.node", content: "\u007FELF" },
-        {
-          path: "package/remote.js",
-          content: 'export * from "https://example.com/x.js";',
-        },
-        { path: "package/climbs.js", content: 'export * from "../../x.js";' },
-        { path: "package/linked.js", type: "2", linkname: "/etc/passwd" },
-      ],
+      })),
+      asks: 2,
     });
-    const { builder, app, request } = await approvedPackage(
-      name,
-      entries.map((entry) => `${name}/${entry}`)
-    );
-
-    const { modules, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "worker",
-      whole
-    );
-    const entry = (base: string) => `${name}/${base}`;
-
-    expect({ built: Object.keys(modules), refused }).toStrictEqual({
-      built: [],
-      refused: {
-        [entry("undeclared")]: [
-          expect.stringContaining("left-pad, which it doesn't depend on"),
-        ],
-        [entry("builtin")]: [
-          expect.stringContaining("needs Node.js's fs module"),
-        ],
-        [entry("node")]: [
-          expect.stringMatching(
-            /needs Node\.js's stream module.*look for a browser build/u
-          ),
-        ],
-        [entry("addon")]: [
-          expect.stringContaining("build/addon.node, a native add-on"),
-        ],
-        [entry("remote")]: [
-          expect.stringContaining(
-            "https://example.com/x.js, which is never fetched"
-          ),
-        ],
-        [entry("climbs")]: [
-          expect.stringContaining("../../x.js, which isn't a file of its own"),
-        ],
-        [entry("linked")]: [
-          expect.stringContaining(
-            `${entry("linked")}, which ${name}@1.0.0 doesn't export`
-          ),
-        ],
-      },
-    });
-  });
-
-  it("reaches no package of the graph that isn't one of the importing package's own dependencies", async () => {
-    const sibling = await published("sibling");
-    const name = named("reaches");
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, { type: "module", main: "index.js" }),
-        {
-          path: "package/index.js",
-          content: `export * from ${JSON.stringify(sibling)};`,
-        },
-      ],
-    });
-    // Both in the graph, as the App's own: neither depends on the other.
-    const { builder, app } = await appOfBuilder();
-    const request = await asked(
-      builder,
-      app,
-      { [name]: "^1.0.0", [sibling]: "^1.0.0" },
-      [name]
-    );
-    await decided(builder, request);
-
-    const { modules, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "worker",
-      whole
-    );
-
-    expect({ built: Object.keys(modules), refused }).toStrictEqual({
-      built: [],
-      refused: {
-        [name]: [
-          expect.stringContaining(`${sibling}, which it doesn't depend on`),
-        ],
-      },
-    });
-  });
-
-  it("reads a package's browser field for a page and for a server: the main it replaces, and the files and Node modules its code imports", async () => {
-    const name = named("fields");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        type: "module",
-        main: "node.js",
-        license: "MIT",
-        browser: {
-          "./node.js": "./web.js",
-          "./adapters/http.js": false,
-          fs: false,
-        },
-      },
-      files: {
-        "node.js": 'import "http";\nexport const built = "for Node";',
-        "web.js":
-          'import * as http from "./adapters/http.js";\nimport fs from "fs";\nexport const built = "for the web";\nexport const left = [http, fs];',
-        "adapters/http.js": 'export * from "http";',
-      },
-    });
-    const { builder, app, request } = await approvedPackage(name);
-    const built = async (target: "browser" | "worker") => {
-      const { modules, refused } = await buildPackages(
-        env,
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        target,
-        whole
-      );
-      return {
-        web: modules[name]?.includes("for the web"),
-        node: modules[name]?.includes("for Node"),
-        refused,
-      };
-    };
-
-    expect({
-      page: await built("browser"),
-      server: await built("worker"),
-    }).toStrictEqual({
-      page: { web: true, node: false, refused: {} },
-      server: { web: true, node: false, refused: {} },
-    });
-  });
-
-  it("resolves a package's import of its own name through its own exports", async () => {
-    const name = named("itself");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        type: "module",
-        license: "MIT",
-        exports: { ".": "./index.js", "./parts": "./parts.js" },
-      },
-      files: {
-        "index.js": `export { part } from ${JSON.stringify(`${name}/parts`)};`,
-        "parts.js": 'export const part = "a part of its own";',
-      },
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    const { modules, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
-
-    expect({
-      built: modules[name]?.includes("a part of its own"),
-      refused,
-    }).toStrictEqual({ built: true, refused: {} });
   });
 
   it("builds a package that can do without an optional dependency the lock leaves out, failing as not installed where it loads it, refuses one it imports statically naming the package to ask for, and builds it once the App asks for that package", async () => {
@@ -1796,19 +1229,15 @@ describe("building approved packages", () => {
         "now.js": `export * from ${JSON.stringify(peer)};`,
       },
     });
-    const { builder, app, request } = await approvedPackage(name, [
+    const { builder, app } = await approvedPackage(name, [
       `${name}/later`,
       `${name}/now`,
     ]);
 
-    const { modules, chunks, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
+    const { modules, chunks, refused } = (await builtFor(app, "browser", [
+      `${name}/later`,
+      `${name}/now`,
+    ])) ?? { modules: {}, chunks: {}, refused: {} };
     // What it imports as it runs is a chunk of its own, loaded only then.
     const later = modules[`${name}/later`] ?? "";
     const loaded = Object.entries(chunks)
@@ -1842,14 +1271,10 @@ describe("building approved packages", () => {
       [`${name}/later`, `${name}/now`]
     );
     await decided(builder, both);
-    const linked = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      both.graphHash,
-      "browser",
-      whole
-    );
+    const linked = (await builtFor(app, "browser", [
+      `${name}/later`,
+      `${name}/now`,
+    ])) ?? { modules: {}, refused: {} };
 
     expect({
       built: Object.keys(linked.modules).toSorted(),
@@ -1857,453 +1282,6 @@ describe("building approved packages", () => {
     }).toStrictEqual({
       built: [`${name}/later`, `${name}/now`],
       refused: {},
-    });
-  });
-
-  it("checks packages while other checks never end, as ones whose requests were cancelled: none holds a place another waits for or is turned away for", async () => {
-    const holder = await published("holder");
-    const { builder, app } = await appOfBuilder();
-    const approved = await asked(builder, app, { [holder]: "^1.0.0" });
-    // Connect that takes a tarball's download and doesn't answer it until
-    // let go: the checks asking stop there, as cancelled ones would.
-    const downloads: ((error: Error) => void)[] = [];
-    const neverEnds = {
-      ...env,
-      CONNECT: new Proxy(env.CONNECT, {
-        get: (target, property): unknown =>
-          property === "npmTarball"
-            ? async () => {
-                const { promise, reject } = Promise.withResolvers<Uint8Array>();
-                downloads.push(reject);
-                return await promise;
-              }
-            : Reflect.get(target, property),
-      }),
-    };
-    const check = async (on: typeof env) => {
-      await checkPackages(on, { type: "app", id: app }, approved.lock, [
-        holder,
-      ]);
-    };
-
-    // Each observed from the start: once let go, it fails.
-    const stopped = [1, 2, 3].map(async () => await outcome(check(neverEnds)));
-    const after = await outcome(check(env));
-    for (const reject of downloads) {
-      reject(new Error("Let go by the test."));
-    }
-    const stoppedEnded = await Promise.all(stopped);
-
-    expect({
-      after,
-      stoppedFailed: stoppedEnded.every((how) => how !== "ok"),
-    }).toStrictEqual({ after: "ok", stoppedFailed: true });
-  });
-
-  it("refuses packages too large to store as they are asked for, naming the package asked for, with the limit and what to do for the agent: a tarball past one package's limit, tarballs past what one request downloads, an archive bomb, code past what one version stores, and more files than a build reads the list of", async () => {
-    const [bringer, huge, large, larger, bomb, copies, listed] = [
-      named("bringer"),
-      named("huge"),
-      named("large"),
-      named("larger"),
-      named("bomb"),
-      named("copies"),
-      named("listed"),
-    ];
-    await publish({
-      ...plain(huge),
-      files: { "index.js": "export {};", "data.txt": gzipped(16.5) },
-    });
-    // Each within one package's limit, together past one request's.
-    await publish({
-      ...plain(large),
-      files: { "index.js": "export {};", "data.txt": gzipped(12.2) },
-    });
-    await publish({
-      ...plain(larger),
-      files: { "index.js": "export {};", "data.txt": gzipped(12.6) },
-    });
-    await publish(
-      plain(bringer, "1.0.0", { dependencies: { [huge]: "^1.0.0" } })
-    );
-    await publish({
-      name: bomb,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(bomb, { type: "module", main: "index.js" }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        // Zeros gzip shrinks a thousandfold, in a file no build reads.
-        {
-          path: "package/zeros.bin",
-          zeros: packageLimits.unpackedBytes + 1024 * 1024,
-        },
-      ],
-    });
-    // One module of random text, four thousand times: gzip finds each
-    // copy in the one before, deflating each on its own can't.
-    const module = `export default ${JSON.stringify(noise(14_900))};`;
-    await publish({
-      ...plain(copies),
-      files: Object.fromEntries(
-        Array.from({ length: 4000 }, (_, at) => [`m${at}.js`, module])
-      ),
-    });
-    // Names whose list is past what a build reads of one package, each
-    // file empty.
-    const names: Entries = [
-      manifestEntry(listed, { type: "module", main: "index.js" }),
-      { path: "package/index.js", content: "export {};" },
-    ];
-    for (
-      let at = 0, left = packageLimits.indexBytes + 100_000;
-      left > 0;
-      at += 1
-    ) {
-      const length = Math.min(left, 8_000_000);
-      names.push(
-        {
-          path: "package/PaxHeader",
-          type: "x",
-          pax: { path: `package/${String(at).padEnd(length - 3, "n")}.md` },
-        },
-        { path: "package/name.md", content: "" }
-      );
-      left -= length;
-    }
-    await publish({ name: listed, version: "1.0.0", entries: names });
-    const { builder, app } = await appOfBuilder();
-    /** Why asking for `dependencies` is refused, and whether its details say `fact`. */
-    const refused = async (
-      dependencies: Record<string, string>,
-      fact: string
-    ) => {
-      const { code, details } = await failure(
-        asked(builder, app, dependencies)
-      );
-      const { fact: said, ...rest } = details;
-      return { code, ...rest, fact: String(said).includes(fact) };
-    };
-
-    expect({
-      tarball: await refused(
-        { [bringer]: "^1.0.0" },
-        `The download of ${huge}@1.0.0 is more than 16 MB`
-      ),
-      together: await refused(
-        { [large]: "^1.0.0", [larger]: "^1.0.0" },
-        "Together the packages are more than 24 MB to download"
-      ),
-      unpacked: await refused({ [bomb]: "^1.0.0" }, "more than 256 MB"),
-      stored: await refused({ [copies]: "^1.0.0" }, "more than 24 MB to store"),
-      listed: await refused({ [listed]: "^1.0.0" }, "more than 4 MB"),
-      said: await asked(builder, app, { [bomb]: "^1.0.0" })
-        .then(() => "asked")
-        .catch((error: unknown) =>
-          error instanceof Error ? error.message : ""
-        ),
-      pending: await pendingOf(builder, app),
-    }).toStrictEqual({
-      tarball: {
-        code: "dependency.too_large",
-        package: bringer,
-        limit: "tarball",
-        fact: true,
-      },
-      together: {
-        code: "dependency.too_large",
-        package: larger,
-        limit: "tarballs",
-        fact: true,
-      },
-      unpacked: {
-        code: "dependency.too_large",
-        package: bomb,
-        limit: "unpackedBytes",
-        fact: true,
-      },
-      stored: {
-        code: "dependency.too_large",
-        package: copies,
-        limit: "storedBytes",
-        fact: true,
-      },
-      listed: {
-        code: "dependency.too_large",
-        package: listed,
-        limit: "indexBytes",
-        fact: true,
-      },
-      said: `${bomb} is too large to use in an App. Choose a smaller package, or one that does less.`,
-      pending: null,
-    });
-  });
-
-  it("stores and builds a package whose declaration files alone would pass what a build reads of its file list", async () => {
-    // Declaration files whose names together are past what a build reads
-    // of one package's list of files, each empty, beside one module.
-    const name = named("declared");
-    const entries: Entries = [
-      manifestEntry(name, { type: "module", main: "index.js" }),
-      { path: "package/index.js", content: "export const answer = 42;" },
-    ];
-    for (
-      let at = 0, left = packageLimits.indexBytes + 100_000;
-      left > 0;
-      at += 1
-    ) {
-      const length = Math.min(left, 3_000_000);
-      entries.push(
-        {
-          path: "package/PaxHeader",
-          type: "x",
-          pax: { path: `package/${String(at).padEnd(length - 8, "d")}.d.ts` },
-        },
-        { path: "package/name.d.ts", content: "" }
-      );
-      left -= length;
-    }
-    await publish({ name, version: "1.0.0", entries });
-
-    const { modules, refused } = await builtWhole(name, [name]);
-
-    expect({
-      built: Object.keys(modules),
-      refused,
-      answer: modules[name]?.includes("42"),
-    }).toStrictEqual({ built: [name], refused: {}, answer: true });
-  });
-
-  it("refuses every entry once the package indexes a build reads pass what it holds, saying the packages are too large together, never that a build loads too much", async () => {
-    // Three packages, each listing one file whose name makes its index
-    // nearly 3 MB: within what a version stores, past what one build
-    // reads of indexes together.
-    const names = ["listing-a", "listing-b", "listing-c"].map((base) =>
-      named(base)
-    );
-    for (const name of names) {
-      // oxlint-disable-next-line no-await-in-loop -- one package at a time
-      await publish({
-        name,
-        version: "1.0.0",
-        entries: [
-          manifestEntry(name, { type: "module", main: "index.js" }),
-          {
-            path: "package/index.js",
-            content: `export const name = ${JSON.stringify(name)};`,
-          },
-          {
-            path: "package/PaxHeader",
-            type: "x",
-            pax: { path: `package/${"n".repeat(2_900_000)}.md` },
-          },
-          { path: "package/name.md", content: "" },
-        ],
-      });
-    }
-
-    const built = await builtWhole(
-      Object.fromEntries(names.map((name) => [name, "^1.0.0"])),
-      names
-    );
-    expect({
-      said: names.map((name) => built.refused[name]),
-      built: Object.keys(built.modules),
-    }).toStrictEqual({
-      said: names.map((name) => [tooLargeTogether(name)]),
-      built: [],
-    });
-  });
-
-  it("builds a package large only for its source maps, TypeScript, docs and a code file past what a build loads, which it never holds, and refuses an entry that imports that file", async () => {
-    const megabyte = 1024 * 1024;
-    const name = named("mapped");
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, {
-          type: "module",
-          exports: { ".": "./index.js", "./all": "./dist/everything.js" },
-        }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-        { path: "package/index.js.map", zeros: 30 * megabyte },
-        { path: "package/src/index.ts", zeros: 8 * megabyte },
-        { path: "package/README.md", zeros: 4 * megabyte },
-        // Read past and never held: no build can load a file this large.
-        { path: "package/dist/everything.js", zeros: 200 * megabyte },
-      ],
-    });
-    const { builder, app, request } = await approvedPackage(name, [
-      name,
-      `${name}/all`,
-    ]);
-
-    const { modules, refused } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "worker",
-      whole
-    );
-
-    expect({
-      built: modules[name]?.includes("42"),
-      refused: refused[`${name}/all`],
-    }).toStrictEqual({
-      built: true,
-      refused: [
-        expect.stringContaining(
-          `more than ${packageLimits.buildModules} modules or 3 MB`
-        ),
-      ],
-    });
-  });
-
-  it("builds a package whose package.json is larger than a module a build loads: it is read as metadata, never loaded", async () => {
-    const name = named("described");
-    await publish({
-      name,
-      version: "1.0.0",
-      entries: [
-        manifestEntry(name, {
-          type: "module",
-          main: "index.js",
-          description: "x".repeat(packageLimits.buildBytes + 1024),
-        }),
-        { path: "package/index.js", content: "export const answer = 42;" },
-      ],
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    const { modules } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "worker",
-      whole
-    );
-
-    expect(modules[name]?.includes("42")).toBeTruthy();
-  });
-
-  it("reads a package's browser field only up to the file resolution finds: an entry for a later extension replaces nothing", async () => {
-    const name = named("extensions");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        main: "index.js",
-        license: "MIT",
-        type: "module",
-        browser: { "./foo.json": false },
-      },
-      files: {
-        "index.js": 'export { from } from "./foo";',
-        "foo.js": 'export const from = "from foo.js";',
-        "foo.json": '{ "from": "from foo.json" }',
-      },
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    const { modules } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
-
-    expect(modules[name]?.includes("from foo.js")).toBeTruthy();
-  });
-
-  it("builds a package whose browser field leads back to itself, replacing once", async () => {
-    const name = named("circular");
-    await publish({
-      name,
-      version: "1.0.0",
-      manifest: {
-        main: "index.js",
-        license: "MIT",
-        type: "module",
-        browser: { "./index.js": name },
-      },
-      files: { "index.js": 'export const found = "found itself";' },
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    const { modules } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "browser",
-      whole
-    );
-
-    expect(modules[name]?.includes("found itself")).toBeTruthy();
-  });
-
-  it("builds a package that branches on NODE_ENV for production, with no process left to read", async () => {
-    const name = named("modes");
-    await publish({
-      ...plain(name, "1.0.0"),
-      files: {
-        "index.js":
-          'export const mode = process.env.NODE_ENV === "production" ? "production" : "development";',
-      },
-    });
-    const { builder, app, request } = await approvedPackage(name);
-
-    const { modules } = await buildPackages(
-      env,
-      actorOf(builder),
-      { type: "app", id: app },
-      request.graphHash,
-      "worker",
-      whole
-    );
-
-    expect(modules[name]?.includes("process")).toBeFalsy();
-  });
-
-  it("refuses packages that stopped the builder themselves, and says the sandbox was unavailable when a crash cut it off, or that the packages couldn't be checked when it cut off their check", async () => {
-    const name = await published();
-    const { builder, app, request } = await approvedPackage(name);
-    const build = async (stop: Parameters<typeof sandboxStopping>[0]) =>
-      await buildPackages(
-        { ...env, SANDBOX_HOST: sandboxStopping(stop).host },
-        actorOf(builder),
-        { type: "app", id: app },
-        request.graphHash,
-        "worker",
-        whole
-      );
-
-    const checkCrashed = await outcome(
-      resolveDependencies(
-        { ...env, SANDBOX_HOST: sandboxStopping({ verdict: "crashed" }).host },
-        builder,
-        {
-          app,
-          purpose: "Double the quarter's total.",
-          dependencies: [{ name: await published(), range: "^1.0.0" }],
-        }
-      )
-    );
-
-    expect({
-      memory: await outcome(build({ verdict: "memory" })),
-      crashed: await build({ verdict: "crashed" })
-        .then(() => "built")
-        .catch((error: unknown) => error instanceof SandboxUnavailableError),
-      checkCrashed,
-    }).toStrictEqual({
-      memory: "dependency.too_large",
-      crashed: true,
-      checkCrashed: "dependency.unchecked",
     });
   });
 });
@@ -2383,6 +1361,763 @@ const dueCount = async (at: Date): Promise<number> => {
   return row?.n ?? 0;
 };
 
+/**
+ * What `by`'s build of App `app`'s graph `graphHash` comes to twice with
+ * the builder set to `controls` under a version of its own, and how many
+ * builds it asked for; the controls undone after, and the clock a minute
+ * on, so what either App held of the builder's "not now" is let go of.
+ */
+const buildsTwice = async (
+  apps: readonly [Built, Built],
+  version: string,
+  controls: BuilderControls
+): Promise<{ said: string[]; asks: number; kept: boolean }> => {
+  if (!vi.isFakeTimers()) {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+  await setBuilder({ version, ...controls });
+  const said: string[] = [];
+  const asks = await buildsDuring(async () => {
+    for (const { app, request } of apps) {
+      // oxlint-disable-next-line no-await-in-loop -- one App after the other
+      said.push(await builds(app, request.lock.entries));
+    }
+  });
+  await setBuilder({ versionStatus: null, build: null, madeBy: null });
+  vi.setSystemTime(Date.now() + builderHoldMs);
+  const [{ request }] = apps;
+  const key = await cacheKeyOf(
+    "package-modules",
+    [request.graphHash, "worker", whole(request.lock.entries)],
+    `builder-${version}`
+  );
+  return { said, asks, kept: (await env.FILES.head(key)) !== null };
+};
+
+/** An App whose packages were approved (`approvedPackage`). */
+type Built = Awaited<ReturnType<typeof approvedPackage>>;
+
+/** The builder answering each build with `body`, a refusal of the whole build. */
+const refusing = (body: unknown): BuilderControls => ({
+  build: { status: 422, body },
+});
+
+describe("the package builder", () => {
+  it("fetches and builds nothing as packages are asked for and approved: a package made for Node.js is approved, and refused only where an App's build imports it", async () => {
+    const name = named("server-only");
+    await publish({
+      ...plain(name),
+      files: {
+        "index.js":
+          'import { readFileSync } from "node:fs";\nexport const read = () => readFileSync("/etc/hosts");',
+      },
+    });
+    const { builder, app } = await appOfBuilder();
+
+    let approval: string | null = null;
+    const asks = await buildsDuring(async () => {
+      await decided(builder, await asked(builder, app, { [name]: "^1.0.0" }));
+      approval = await approvedOf(builder, app);
+    });
+
+    expect({ asks, approved: approval !== null }).toStrictEqual({
+      asks: 0,
+      approved: true,
+    });
+  });
+
+  it("builds a graph once for every App, and again once the builder is another version", async () => {
+    const name = await published();
+    const first = await approvedPackage(name);
+    const second = await approvedPackage(name);
+
+    const asks = [
+      await buildsDuring(
+        async () => await builds(first.app, first.request.lock.entries)
+      ),
+      await buildsDuring(
+        async () => await builds(first.app, first.request.lock.entries)
+      ),
+      await buildsDuring(
+        async () => await builds(second.app, second.request.lock.entries)
+      ),
+    ];
+    await setBuilder({ version: "another" });
+    asks.push(
+      await buildsDuring(
+        async () => await builds(first.app, first.request.lock.entries)
+      )
+    );
+
+    expect({
+      graphs: first.request.graphHash === second.request.graphHash,
+      asks,
+    }).toStrictEqual({ graphs: true, asks: [1, 0, 0, 1] });
+  });
+
+  it("keeps a build only where it is the builder's answer for good, by the version it named: never one it couldn't make now, made too slowly, or made as another version", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+    const twice = async (version: string, controls: BuilderControls) =>
+      await buildsTwice(apps, version, controls);
+
+    expect({
+      busy: await twice("busy", {
+        build: { status: 503, body: { unavailable: true } },
+      }),
+      limited: await twice("limited", {
+        build: { status: 429, body: { unavailable: true } },
+      }),
+      slow: await twice(
+        "slow",
+        refusing({ refusal: tookTooLong, final: false })
+      ),
+      deployedBetween: await twice("deployed-between", {
+        madeBy: "rolled-back",
+      }),
+      tooLarge: await twice(
+        "too-large",
+        refusing({ refusal: tooLargeToBuild, final: true })
+      ),
+      built: await twice("built", {}),
+      // Last: its graph's builds answered as held for a minute after.
+      noVersion: await twice("no-version", { versionStatus: 503 }),
+    }).toStrictEqual({
+      busy: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
+      limited: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
+      slow: {
+        said: ["package.refused", "package.refused"],
+        asks: 2,
+        kept: false,
+      },
+      // Made by another version than asked under: nothing used or filed.
+      deployedBetween: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
+      tooLarge: {
+        said: ["package.refused", "package.refused"],
+        asks: 1,
+        kept: true,
+      },
+      built: { said: ["ok", "ok"], asks: 1, kept: true },
+      noVersion: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 0,
+        kept: false,
+      },
+    });
+  });
+
+  it("lets a refusal the builder doesn't say is final block nobody a minute on: the App that asked and another build the same graph once it builds it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const name = await published();
+    const [first, second] = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ];
+    // A "no" with nothing saying it is final: never the packages' verdict.
+    await setBuilder({
+      version: `unsure-${unique()}`,
+      ...refusing({ refusal: tooLargeToBuild }),
+    });
+    const said: string[] = [];
+    const down = await buildsDuring(async () => {
+      said.push(
+        await builds(first.app, first.request.lock.entries),
+        await builds(first.app, first.request.lock.entries)
+      );
+    });
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    const back = await buildsDuring(async () => {
+      said.push(
+        await builds(first.app, first.request.lock.entries),
+        await builds(second.app, second.request.lock.entries)
+      );
+    });
+
+    expect({ said, down, back }).toStrictEqual({
+      said: ["package.refused", "package.refused", "ok", "ok"],
+      down: 1,
+      back: 1,
+    });
+  });
+
+  it("asks the builder once for an App when its minute's hold ends: another build the App asks for meanwhile answered as held, the builder not asked again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    const { entries } = request.lock;
+    await setBuilder({
+      version: `back-${unique()}`,
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const down = await builds(app, entries);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null, hold: true });
+    const first = builds(app, entries);
+    await builderAsked({ held: 1 });
+    // The App's page asks while its server's build is with the builder.
+    const askedAgain = new AbortController();
+    const asking = (async () => {
+      try {
+        await builderAsked({ held: 2, signal: askedAgain.signal });
+        return "asked the builder again";
+      } catch {
+        return "not asked again";
+      }
+    })();
+    const second = await Promise.race([
+      outcome(builtFor(app, "browser", entries)),
+      asking,
+    ]);
+    askedAgain.abort();
+    await asking;
+    await setBuilder({ hold: false });
+
+    expect({ down, first: await first, second }).toStrictEqual({
+      down: "dependency.unchecked",
+      first: "ok",
+      second: "dependency.unchecked",
+    });
+  });
+
+  it("asks the builder its version once for an App when its minute's hold ends: another build the App asks for meanwhile answered as held", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const { APP_PREVIEWS: previews } = env;
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+    onTestFinished(() => {
+      env.APP_PREVIEWS = previews;
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    const { entries } = request.lock;
+    await setBuilder({ versionStatus: 503 });
+    const down = await builds(app, entries);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ versionStatus: null, holdVersions: true });
+    const first = builds(app, entries);
+    await builderAsked({ heldVersions: 1 });
+    const askedAgain = new AbortController();
+    const asking = (async () => {
+      try {
+        await builderAsked({ heldVersions: 2, signal: askedAgain.signal });
+        return "asked the builder again";
+      } catch {
+        return "not asked again";
+      }
+    })();
+    const second = await Promise.race([
+      outcome(builtFor(app, "browser", entries)),
+      asking,
+    ]);
+    askedAgain.abort();
+    await asking;
+    await setBuilder({ holdVersions: false });
+
+    expect({ down, first: await first, second }).toStrictEqual({
+      down: "dependency.unchecked",
+      first: "ok",
+      second: "dependency.unchecked",
+    });
+  });
+
+  it("asks the builder its version once a minute while it can't answer it: an App's builds between answered as held, the builder asked nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const { APP_PREVIEWS: previews } = env;
+    // The approval's own preparation reaches nothing: every version asked
+    // for below is a build's.
+    env.APP_PREVIEWS = previewsNoBuildReaches(previews);
+    onTestFinished(() => {
+      env.APP_PREVIEWS = previews;
+      vi.useRealTimers();
+    });
+    const { app, request } = await approvedPackage(await published());
+    await setBuilder({ versionStatus: 503 });
+    // The first, which asks.
+    const said = [await builds(app, request.lock.entries)];
+    const { versions: before } = await builderAsked();
+    for (let at = 0; at < 2; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one reload after another
+      said.push(await builds(app, request.lock.entries));
+    }
+    const { versions: held } = await builderAsked();
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ versionStatus: null });
+    said.push(await builds(app, request.lock.entries));
+    const { versions: after } = await builderAsked();
+
+    expect({ said, held: held - before, after: after - held }).toStrictEqual({
+      said: [
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "ok",
+      ],
+      held: 0,
+      after: 1,
+    });
+  });
+
+  it("keeps nothing of an answer it can't take whole, and asks again: a manifest past what it reads of one, not JSON, not a build, a refusal answered as a build, leaving out an entry asked for, a file cut short, bytes after the last, or a file other than its SHA-256", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+    const twice = async (version: string, body: string) =>
+      await buildsTwice(apps, version, { build: { status: 200, body } });
+    const unchecked = {
+      said: ["dependency.unchecked", "dependency.unchecked"],
+      asks: 2,
+      kept: false,
+    };
+    const code = "export const a = 1;\n";
+    const sha256 = await sha256Hex(code);
+    /** A manifest of one file, `code`, said to be `size` bytes with SHA-256 `named`, the entry's: its line. */
+    const manifest = (size: number, stated = sha256): string =>
+      `${JSON.stringify({
+        files: [
+          { address: sha256, sha256: stated, size, imports: [], kit: [] },
+        ],
+        entries: { [name]: { file: sha256, exports: ["a"], commonJs: false } },
+        refused: {},
+      })}\n`;
+    const leftOut = `${JSON.stringify({ files: [], entries: {}, refused: {} })}\n`;
+
+    expect({
+      pastBytes: await twice(
+        "past-bytes",
+        "x".repeat(packageManifestBytes + 1)
+      ),
+      notJson: await twice("not-json", "{ not JSON\n"),
+      notBuild: await twice("not-a-build", '{"ok":true}\n'),
+      refusal: await twice(
+        "refusal",
+        `${JSON.stringify({ refusal: tooLargeToBuild })}\n`
+      ),
+      leftOut: await twice("left-out", leftOut),
+      cutShort: await twice(
+        "cut-short",
+        manifest(code.length) + code.slice(0, 5)
+      ),
+      bytesAfter: await twice(
+        "bytes-after",
+        `${manifest(code.length)}${code}more`
+      ),
+      otherBytes: await twice(
+        "other-bytes",
+        manifest(code.length, "0".repeat(64)) + code
+      ),
+      whole: await twice("whole", manifest(code.length) + code),
+    }).toStrictEqual({
+      pastBytes: unchecked,
+      notJson: unchecked,
+      notBuild: unchecked,
+      refusal: unchecked,
+      leftOut: unchecked,
+      cutShort: unchecked,
+      bytesAfter: unchecked,
+      otherBytes: unchecked,
+      whole: { said: ["ok", "ok"], asks: 1, kept: true },
+    });
+  });
+
+  it("keeps nothing of a manifest that claims more than was asked: an entry nobody asked for, one built and refused at once, a kit module the server has none of, files past the server's total, or a refusal another builder version made", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+    const twice = async (version: string, controls: BuilderControls) =>
+      await buildsTwice(apps, version, controls);
+    const unchecked = {
+      said: ["dependency.unchecked", "dependency.unchecked"],
+      asks: 2,
+      kept: false,
+    };
+    /** An answer of `files` (their text), the first the entry's, with `entries` and `refused` beside it, and `kit` on its first file. */
+    const answer = async ({
+      files = ["export const a = 1;\n"],
+      entries = {},
+      refused = {},
+      kit = [],
+    }: {
+      files?: string[];
+      entries?: Record<string, unknown>;
+      refused?: Record<string, string[]>;
+      kit?: string[];
+    }): Promise<BuilderControls> => {
+      const listed = await Promise.all(
+        files.map(async (code, at) => ({
+          address: await sha256Hex(`${at}`),
+          sha256: await sha256Hex(code),
+          size: new TextEncoder().encode(code).byteLength,
+          imports: [],
+          kit: at === 0 ? kit : [],
+        }))
+      );
+      const [first] = listed;
+      const line = JSON.stringify({
+        files: listed,
+        entries: {
+          [name]: { file: first?.address, exports: ["a"], commonJs: false },
+          ...entries,
+        },
+        refused,
+      });
+      return { build: { status: 200, body: `${line}\n${files.join("")}` } };
+    };
+    const half = "a".repeat(serverPackageBytes / 2 + 1);
+
+    expect({
+      notAsked: await twice(
+        "not-asked",
+        await answer({
+          entries: {
+            "not-asked": {
+              file: await sha256Hex("0"),
+              exports: [],
+              commonJs: false,
+            },
+          },
+        })
+      ),
+      builtAndRefused: await twice(
+        "built-and-refused",
+        await answer({ refused: { [name]: ["Not this one."] } })
+      ),
+      kitOnServer: await twice(
+        "kit-on-server",
+        await answer({ kit: ["react.js"] })
+      ),
+      pastTotal: await twice(
+        "past-total",
+        await answer({ files: [`export const a = "${half}";\n`, half] })
+      ),
+      otherVersionsRefusal: await twice("other-versions-refusal", {
+        ...refusing({ refusal: tooLargeToBuild, final: true }),
+        madeBy: "older",
+      }),
+    }).toStrictEqual({
+      notAsked: unchecked,
+      builtAndRefused: unchecked,
+      kitOnServer: unchecked,
+      pastTotal: unchecked,
+      otherVersionsRefusal: unchecked,
+    });
+  });
+
+  it("never writes a kept answer again as it is read, so it ages with its files: a final refusal is answered as kept, the builder asked nothing", async () => {
+    const name = await published();
+    const [first, second] = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ];
+    await setBuilder({
+      version: "kept-refusal",
+      ...refusing({ refusal: tooLargeToBuild, final: true }),
+    });
+    const key = await cacheKeyOf(
+      "package-modules",
+      [first.request.graphHash, "worker", whole(first.request.lock.entries)],
+      "builder-kept-refusal"
+    );
+    const said = [await builds(first.app, first.request.lock.entries)];
+    const kept = await env.FILES.head(key);
+    const asks = await buildsDuring(async () => {
+      said.push(await builds(second.app, second.request.lock.entries));
+    });
+    const after = await env.FILES.head(key);
+
+    expect({
+      said,
+      asks,
+      rewritten: after?.uploaded.getTime() !== kept?.uploaded.getTime(),
+    }).toStrictEqual({
+      said: ["package.refused", "package.refused"],
+      asks: 0,
+      rewritten: false,
+    });
+  });
+
+  it("keeps no manifest of an answer whose stream is cut midway, and the next ask builds it", async () => {
+    const name = await published();
+    const apps = [
+      await approvedPackage(name),
+      await approvedPackage(name),
+    ] as const;
+
+    // Past its manifest line, into its files: the builder gone midway.
+    const cut = await buildsTwice(apps, "cut", { cutAt: 10 });
+    // The next ask, of Apps that hold nothing of the cut (the Apps that
+    // asked hold it a minute, as any answer for now).
+    const next = await buildsTwice(
+      [await approvedPackage(name), await approvedPackage(name)],
+      "cut",
+      { cutAt: null }
+    );
+
+    expect({ cut, next }).toStrictEqual({
+      cut: {
+        said: ["dependency.unchecked", "dependency.unchecked"],
+        asks: 2,
+        kept: false,
+      },
+      next: { said: ["ok", "ok"], asks: 1, kept: true },
+    });
+  });
+
+  it("asks the builder once for two of the same build at once, though it keeps neither", async () => {
+    const name = await published();
+    const { app, request } = await approvedPackage(name);
+    // Made as another version than asked for, so nothing is used or
+    // kept: only sharing the call explains one build.
+    await setBuilder({ version: "shared", madeBy: "rolled-back", hold: true });
+
+    const asks = await buildsDuring(async () => {
+      const both = Promise.all([
+        builds(app, request.lock.entries),
+        builds(app, request.lock.entries),
+      ]);
+      // The first build held, and the second asked the builder's version
+      // after it, on its way to the build under way.
+      await builderAsked({ held: 1, asked: 2 });
+      await setBuilder({ hold: false });
+      await expect(both).resolves.toStrictEqual([
+        "dependency.unchecked",
+        "dependency.unchecked",
+      ]);
+    });
+
+    expect(asks).toBe(1);
+  });
+});
+
+/** A lock of entry `a` alone: what an answer is read against. */
+const lock = {
+  lockfileVersion: 2,
+  registry: npmRegistryOrigin,
+  requested: {},
+  direct: {},
+  entries: ["a"],
+  packages: {},
+} satisfies GraspLock;
+const entryRequest = {
+  lock,
+  target: "browser" as const,
+  imports: { a: ["x"] },
+};
+
+/** The builder `answer` stands in for, each request answered by it, and core's storage. */
+const builderOf = (answer: () => Promise<Response>): BuilderFilesEnv => ({
+  FILES: env.FILES,
+  PACKAGE_BUILDER: {
+    ...env.PACKAGE_BUILDER,
+    fetch: answer,
+    connect: env.PACKAGE_BUILDER.connect.bind(env.PACKAGE_BUILDER),
+  },
+});
+
+describe("core's reading of the package builder's answers", () => {
+  it("streams each file into storage as it comes, a piece at a time: a file is kept once all of it came, and none before", async () => {
+    const pieces = ["export const x = ", '"', "b".repeat(64 * 1024), '";\n'];
+    const code = pieces.join("");
+    const sha256 = await sha256Hex(code);
+    const head = `${JSON.stringify({
+      files: [
+        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+      ],
+      entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      refused: {},
+    })}\n`;
+    const sent = [head, ...pieces];
+    const pulled: number[] = [];
+    let at = 0;
+    const builder = builderOf(
+      async () =>
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                pull: (controller) => {
+                  const piece = sent[at];
+                  at += 1;
+                  pulled.push(at);
+                  if (piece === undefined) {
+                    controller.close();
+                    return;
+                  }
+                  controller.enqueue(new TextEncoder().encode(piece));
+                },
+              },
+              { highWaterMark: 0 }
+            ),
+            { headers: { "x-builder-version": "now" } }
+          )
+        )
+    );
+    const before = await env.FILES.head(packageFileKey(sha256));
+
+    const answered = await builtByBuilder(builder, entryRequest, "now");
+    const kept = await env.FILES.get(packageFileKey(sha256));
+
+    expect({
+      before: before === null,
+      manifest: "line" in answered ? answered.manifest.entries : undefined,
+      kept: await kept?.text(),
+      // Every piece pulled, once, and the end.
+      pulled: pulled.length,
+    }).toStrictEqual({
+      before: true,
+      manifest: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      kept: code,
+      pulled: sent.length + 1,
+    });
+  });
+
+  it("takes an answer whose stream hands pieces of no bytes, before its files, among them and before its end, as the answer they come to", async () => {
+    const code = 'export const x = "empty pieces";\n';
+    const sha256 = await sha256Hex(code);
+    const head = `${JSON.stringify({
+      files: [
+        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+      ],
+      entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      refused: {},
+    })}\n`;
+    const sent = [head, "", code.slice(0, 10), "", code.slice(10), ""];
+    let at = 0;
+    const builder = builderOf(
+      async () =>
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>(
+              {
+                pull: (controller) => {
+                  const piece = sent[at];
+                  at += 1;
+                  if (piece === undefined) {
+                    controller.close();
+                    return;
+                  }
+                  controller.enqueue(new TextEncoder().encode(piece));
+                },
+              },
+              { highWaterMark: 0 }
+            ),
+            { headers: { "x-builder-version": "now" } }
+          )
+        )
+    );
+
+    const answered = await builtByBuilder(builder, entryRequest, "now");
+    const kept = await env.FILES.get(packageFileKey(sha256));
+
+    expect({
+      manifest: "line" in answered ? answered.manifest.entries : answered,
+      kept: await kept?.text(),
+    }).toStrictEqual({
+      manifest: { a: { file: sha256, exports: ["x"], commonJs: false } },
+      kept: code,
+    });
+  });
+
+  it("uses an answer only where the builder version it names is the one asked under: another is unchecked, its files never read", async () => {
+    let cancelled = false;
+    const builder = builderOf(
+      async () =>
+        await Promise.resolve(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              cancel: () => {
+                cancelled = true;
+              },
+            }),
+            { headers: { "x-builder-version": "rolled-back" } }
+          )
+        )
+    );
+
+    expect({
+      answered: await outcome(builtByBuilder(builder, entryRequest, "now")),
+      cancelled,
+    }).toStrictEqual({ answered: "dependency.unchecked", cancelled: true });
+  });
+});
+
+describe("the package builder's files as core keeps them", () => {
+  it("deletes one recorded as its SHA-256 whose bytes stream as others as it is copied, and says it is gone, so the builder puts it again", async () => {
+    const encoder = new TextEncoder();
+    const bytes = encoder.encode("export const kept = 1;\n");
+    const other = encoder.encode("export const kept = 2;\n");
+    const sha256 = await sha256HexOfBytes(bytes);
+    const key = packageFileKey(sha256);
+    await env.FILES.put(key, bytes, { sha256 });
+    // Storage hands other bytes than those it recorded.
+    const files: Pick<R2Bucket, "get" | "put" | "delete"> = {
+      get: async (at: string) => {
+        const kept = await env.FILES.get(at);
+        if (kept === null) {
+          return null;
+        }
+        await kept.body.cancel();
+        const body = new Blob([other]).stream();
+        return new Proxy(kept, {
+          get: (target, property): unknown =>
+            property === "body" ? body : Reflect.get(target, property, target),
+        });
+      },
+      put: async (at, value, options) =>
+        await env.FILES.put(at, value, options),
+      delete: async (keys) => {
+        await env.FILES.delete(keys);
+      },
+    };
+    /** How the copy ended: copied, or the file gone. */
+    const copy = async (): Promise<unknown> => {
+      try {
+        await copyPackageFile(
+          { FILES: files },
+          { sha256, size: bytes.byteLength },
+          "copies/kept.js"
+        );
+        return "copied";
+      } catch (error) {
+        return error instanceof PackageFileGoneError ? "gone" : error;
+      }
+    };
+    const copied = await copy();
+
+    expect({
+      copied,
+      kept: await env.FILES.head(key),
+      copy: await env.FILES.head("copies/kept.js"),
+    }).toStrictEqual({ copied: "gone", kept: null, copy: null });
+  });
+});
+
 describe("rescanning approved packages", () => {
   it("revokes what is later reported as malware, audited, tells its builders, and builds none of it again", async () => {
     const name = await published();
@@ -2399,21 +2134,12 @@ describe("rescanning approved packages", () => {
         .map(({ action }) => action),
       told: await noticesOf(builder.userId, "package_revoked"),
       status: await approvedOf(builder, app),
-      build: await outcome(
-        buildPackages(
-          env,
-          actorOf(builder),
-          { type: "app", id: app },
-          request.graphHash,
-          "worker",
-          whole
-        )
-      ),
+      build: await builds(app, [name]),
     }).toStrictEqual({
       audited: ["dependency.revoked", "dependency.malware_refused"],
       told: [{ name, advisory: "MAL-2026-40003" }],
       status: null,
-      build: "dependency.revoked",
+      build: "none",
     });
   });
 
@@ -2466,6 +2192,59 @@ describe("rescanning approved packages", () => {
       other: null,
       told: [{ name, advisory: "MAL-2026-40006" }],
     });
+  });
+
+  it("revokes a graph more Apps share than D1 binds to one statement, and tells every one of them", async () => {
+    const name = await published();
+    const first = await approvedPackage(name);
+    // As many more Apps as one statement binds, each approved with the
+    // same graph: its row copied for each.
+    const columns = await env.DB.prepare(
+      "SELECT name FROM pragma_table_info('dependency_requests')"
+    ).all<{ name: string }>();
+    const names = columns.results.map((column) => column.name);
+    const placed: Readonly<Record<string, string>> = {
+      id: "?1",
+      subject_id: "?2",
+    };
+    const copied = names.map((column) => placed[column] ?? column);
+    const others: string[] = [];
+    for (let at = 0; at < boundParametersMax; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one App after another
+      const { id } = await createApp(env, first.builder, {
+        name: `p-${unique()}`,
+      });
+      others.push(id);
+    }
+    await env.DB.batch(
+      others.map((app) =>
+        env.DB.prepare(
+          `INSERT INTO dependency_requests (${names.join(", ")}) SELECT ${copied.join(", ")} FROM dependency_requests WHERE id = ?3`
+        ).bind(crypto.randomUUID(), app, first.request.id)
+      )
+    );
+    await reportToOsv(name, "1.0.0", "MAL-2026-40007");
+    const { namespace, told } = tellingOf(env.APPS);
+    const at = rescanDue();
+
+    for (let run = 0; run < 20; run += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      await rescanPackages({ ...env, APPS: namespace }, at);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      if ((await approvedOf(first.builder, first.app)) === null) {
+        break;
+      }
+    }
+    const left = await env.DB.prepare(
+      "SELECT count(*) AS n FROM dependency_requests WHERE graph_hash = ? AND status IN ('approved', 'retired')"
+    )
+      .bind(first.request.graphHash)
+      .first<{ n: number }>();
+
+    expect({
+      inForce: left?.n,
+      untold: [first.app, ...others].filter((app) => !told.has(app)),
+    }).toStrictEqual({ inForce: 0, untold: [] });
   });
 
   it("stops on a removed App's packages: its approval is withdrawn, audited", async () => {

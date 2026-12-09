@@ -104,6 +104,8 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
             "x-grasp-organization": organization,
           },
           body: request.body,
+          // Its asker gone, so is the build: the instance stops it.
+          signal: request.signal,
         })
       );
       const passed = new Response(answer.body, answer);

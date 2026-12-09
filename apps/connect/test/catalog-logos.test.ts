@@ -84,16 +84,27 @@ describe("a catalog entry's logo", () => {
     ).toStrictEqual({
       "native:microsoft": null,
       "native:google": null,
+      "native:pipedrive": null,
       "native:sample-login": null,
+      "native:sample-key": null,
+      "native:sample-deals": null,
+      "native:sample-erp": null,
+      "native:sample-host": null,
+      "native:sample-places": null,
+      "native:sample-relay": null,
+      "native:sample-books": null,
       "native:sample-cookie": null,
       "native:sample-cookie-expiry": null,
+      "native:sample-login-host": null,
       "native:sample-tenant": null,
       // The built-ins serving their vendors' MCP servers, the tests' own
       // too, have none: the web draws theirs.
+      "connector:canva": null,
       "connector:linear": null,
       "connector:notion": null,
       "connector:sentry": null,
       "connector:sample-tracker": null,
+      "connector:sample-chat": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),
       "composio:linear": catalogLogoUrl("composio", "linear"),
       // Not on Composio's logo host over https, or no address at all.

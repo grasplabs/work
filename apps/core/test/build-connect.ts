@@ -22,7 +22,7 @@ const wrangler = path.join(connect, "node_modules/wrangler/bin/wrangler.js");
 export const connectBundle = path.join(testRun, "connect");
 
 /**
- * The native connectors core's tests bundle: the release's, and six of
+ * The native connectors core's tests bundle: the release's, and seven of
  * connect's sample connectors (its test/fixtures): the one that syncs,
  * whose items name what they are part of, as a mailbox's attachments do
  * (brain-sync.test.ts); an app that signs in with an API key, written on
@@ -30,9 +30,10 @@ export const connectBundle = path.join(testRun, "connect");
  * (resource-connectors-sdk.test.ts); Pipedrive, generated from its
  * OpenAPI spec, which an App calls too (resource-connectors-openapi.test.ts);
  * a CRM that declares events, which workflows' triggers start on
- * (declared-event-triggers.test.ts); and two apps that sign in with a
- * login, one the catalog lists and one on a host set per connection,
- * which it leaves out (login-apps.test.ts).
+ * (declared-event-triggers.test.ts); two apps that sign in with a login,
+ * one of them on a host set per connection (login-apps.test.ts); and an
+ * app that signs in with an API key on a host set per connection
+ * (server-address-apps.test.ts).
  */
 export const testConnectorEntries = (): string[] => [
   ...connectorEntries(),
@@ -42,6 +43,7 @@ export const testConnectorEntries = (): string[] => [
   path.join(connect, "test/fixtures/sample-deals/connector.ts"),
   path.join(connect, "test/fixtures/sample-login-connector.ts"),
   path.join(connect, "test/fixtures/sample-login-host-connector.ts"),
+  path.join(connect, "test/fixtures/sample-host-connector.ts"),
 ];
 
 /**

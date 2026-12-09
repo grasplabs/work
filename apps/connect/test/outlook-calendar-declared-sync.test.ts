@@ -5,7 +5,6 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -21,17 +20,16 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // Microsoft 365's calendar as the Brain's items on the declared sync
-// (calendar-items.ts), beside the native sync it replaces
-// (calendar-sync.ts), both read through connect against one Graph mocked
-// at its host: the native one through connect's sync read, the declared
-// one through a poll in a fresh isolate of the connector and the egress,
-// with each event's content read by ID as core reads it. The cutover
-// moves core from one to the other without adding the Brain's items
-// again, so the ways it can go wrong come first: an item, a version, a
-// reader or a text that differs from the native sync's; a cancelled or
-// removed event that stays; a lost token taken for a failure, or a failure
-// taken for a lost token; a page past what a page holds; a series master
-// looked up by a filter that its ID breaks out of.
+// (calendar-items.ts), read through connect against a Graph mocked at its
+// host: through a poll in a fresh isolate of the connector and the
+// egress, with each event's content read by ID as core reads it. Core
+// took the Brain's items over from the native sync this replaced under
+// the same IDs, so the ways it can go wrong come first: an item, a
+// version, a reader or a text other than the one the native sync gave
+// (each pinned below as it gave it); a cancelled or removed event that
+// stays; a lost token taken for a failure, or a failure taken for a lost
+// token; a page past what a page holds; a series master looked up by a
+// filter that its ID breaks out of.
 //
 // Graph answers only a token that holds a right its reference pages list
 // for the call (`refusal`), so a sync that needs more than the class its
@@ -228,15 +226,6 @@ const connected = async (
   return { connectionId, owner: account.subject.toLowerCase() };
 };
 
-/** A page of the native sync, as core reads it today. */
-const nativePage = async (connectionId: string, cursor: string | null) =>
-  await exports.default.readSyncPage({
-    connectionId,
-    feed: "calendar",
-    place: "own",
-    cursor,
-  });
-
 /**
  * What the declared sync on `connectionId` answers a poll in `mode` from
  * `checkpoint`, unchecked: through a fresh isolate and the egress, as
@@ -421,58 +410,24 @@ const textsOf = (
   );
 
 /**
- * What the native sync's pages leave the Brain holding of each event they
- * name, by ID: the last word of the pages on it, its item without its
- * content and `gone`, or gone; and the content it gave each.
+ * What the declared sync's pages tell the Brain, as core takes them: their
+ * records and deleted IDs, and the content of each record read by ID.
  */
-const nativeWords = (items: readonly SyncItem[]) => {
-  const records = new Map<string, Record<string, unknown> | "gone">();
-  const contents = new Map<string, unknown>();
-  for (const item of items) {
-    if (item.gone) {
-      records.set(item.id, "gone");
-      contents.delete(item.id);
-    } else {
-      const { gone: _gone, content, ...record } = item;
-      records.set(item.id, record);
-      contents.set(item.id, content);
-    }
-  }
-  return { records, contents };
-};
-
-/**
- * Both syncs' word on each event, side by side: the native sync's pages,
- * and the declared sync's records, deleted IDs and content read by ID.
- */
-const compared = async (
+const declaredWords = async (
   connectionId: string,
-  native: readonly SyncItem[],
-  declared: readonly {
+  pages: readonly {
     records: Record<string, unknown>[];
     deleted: string[];
   }[]
 ) => {
-  const { records, contents } = nativeWords(native);
-  const kept = [...records].flatMap(([, record]) =>
-    record === "gone" ? [] : [record]
-  );
-  const ids = kept.map(({ id }) => String(id));
+  const records = pages.flatMap((page) => page.records);
+  const ids = records.map(({ id }) => String(id));
   await held(connectionId, ids);
   const read = await contentOf(connectionId, ids);
   return {
-    native: {
-      records: kept,
-      gone: [...records].flatMap(([id, record]) =>
-        record === "gone" ? [id] : []
-      ),
-      contents: ids.map((id) => ({ id, content: contents.get(id) })),
-    },
-    declared: {
-      records: declared.flatMap((page) => page.records),
-      gone: declared.flatMap((page) => page.deleted),
-      contents: read.contents,
-    },
+    records,
+    gone: pages.flatMap((page) => page.deleted),
+    contents: read.contents,
   };
 };
 
@@ -541,45 +496,99 @@ const offsite = event("offsite", {
 
 const review = event("review");
 
-describe("the person's own calendar, declared as the native sync is", () => {
-  it("lists every event as the native sync does, over Graph's pages, with the same items, readers and text", async () => {
+describe("the person's own calendar as the Brain's items", () => {
+  it("lists every event over Graph's pages, with the items, readers and text the native sync gave", async () => {
     const { connectionId, owner } = await connected();
     calendar.events.set(weekly.id, weekly);
     publish({ "": { events: [review, standup, skipped, offsite], end: "t1" } });
-    const native = await nativePage(connectionId, null);
     const listed = await declaredPage(connectionId, "listing", null);
-    const both = await compared(connectionId, native.items, [listed]);
+    // A listing names no deletions: the cancelled occurrence is left out.
+    // The owner's Entra object ID, in lower case: attendees aren't readers.
+    await expect(declaredWords(connectionId, [listed])).resolves.toStrictEqual({
+      records: [
+        {
+          id: "review",
+          kind: "event",
+          version: "review-1",
+          changedAt: "2026-11-10T09:00:00.1234567Z",
+          title: "Meeting review",
+          readers: [
+            {
+              kind: "account",
+              id: owner,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+        {
+          id: "standup-1123",
+          kind: "event",
+          version: "standup-1123-1",
+          changedAt: "2026-11-10T09:00:00.1234567Z",
+          title: "Standup",
+          readers: [
+            {
+              kind: "account",
+              id: owner,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+        {
+          id: "offsite",
+          kind: "event",
+          version: "offsite-1",
+          changedAt: "2026-11-10T09:00:00.1234567Z",
+          title: "Offsite",
+          readers: [
+            {
+              kind: "account",
+              id: owner,
+            },
+          ],
+          changedBy: null,
+          partOf: null,
+        },
+      ],
+      gone: [],
+      contents: [
+        {
+          id: "review",
+          content: {
+            type: "text",
+            text: "Subject: Meeting review\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+          },
+        },
+        {
+          id: "standup-1123",
+          content: {
+            type: "text",
+            text: "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of standup-1123",
+          },
+        },
+        {
+          id: "offsite",
+          content: {
+            type: "text",
+            text: "Subject: Offsite\nStart: 2026-12-01T00:00:00.0000000 UTC\nEnd: 2026-12-02T00:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nEnd time zone: GMT Standard Time\nAll day: yes\nOrganizer: Ann <ann@acme.test>\n\nAgenda of offsite",
+          },
+        },
+      ],
+    });
     expect({
-      ...both.declared,
-      // A listing names no deletions: the cancelled occurrence is left out.
-      gone: [...both.declared.gone, skipped.id],
-    }).toStrictEqual(both.native);
-    expect({
-      ids: both.declared.records.map(({ id }) => id),
-      hasMore: [listed.hasMore, native.more],
-      readers: both.declared.records.map(({ readers }) => readers),
+      hasMore: listed.hasMore,
       // One event a Graph page: four pages and the delta link, in one of ours.
       feed: sent.filter(({ path }) => path.startsWith(deltaPath)).length,
-      standup: textsOf(both.declared.contents)[standup.id],
-    }).toStrictEqual({
-      ids: [review.id, standup.id, offsite.id],
-      hasMore: [false, false],
-      // The owner's Entra object ID, in lower case: attendees aren't readers.
-      readers: Array.from({ length: 3 }, () => [
-        { kind: "account", id: owner },
-      ]),
-      feed: 8,
-      standup:
-        "Subject: Standup\nStart: 2026-11-23T08:00:00.0000000 UTC\nEnd: 2026-11-23T08:15:00.0000000 UTC\nTime zone: W. Europe Standard Time\nRepeats: weekly, every 1 week on monday; from 2026-11-02, until 2027-06-28 (W. Europe Standard Time)\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of standup-1123",
-    });
+    }).toStrictEqual({ hasMore: false, feed: 4 });
   });
 
-  it("then follows the changes as the native sync does: an event changed, one removed, one cancelled, one changed and removed in the same round", async () => {
-    const { connectionId } = await connected();
+  it("then follows the changes: an event changed, one removed, one cancelled, one changed and removed in the same round", async () => {
+    const { connectionId, owner } = await connected();
     const lunch = event("lunch");
     const call = event("call");
     publish({ "": { events: [review, offsite, lunch, call], end: "t1" } });
-    const nativeListed = await nativePage(connectionId, null);
     const listed = await declaredPage(connectionId, "listing", null);
     publish({
       t1: {
@@ -598,23 +607,38 @@ describe("the person's own calendar, declared as the native sync is", () => {
       },
       t2: { events: [], end: "t2" },
     });
-    const nativeChanges = await nativePage(connectionId, nativeListed.cursor);
     const changes = await declaredPage(connectionId, "changes", listed.cursor);
-    const both = await compared(connectionId, nativeChanges.items, [changes]);
-    expect(both.declared).toStrictEqual(both.native);
-    expect({
-      records: both.declared.records.map(({ id, version, title }) => ({
-        id,
-        version,
-        title,
-      })),
-      gone: both.declared.gone,
-    }).toStrictEqual({
-      records: [
-        { id: "review", version: "review-2", title: "Review, an hour later" },
-      ],
-      gone: ["offsite", "call", "lunch"],
-    });
+    await expect(declaredWords(connectionId, [changes])).resolves.toStrictEqual(
+      {
+        records: [
+          {
+            id: "review",
+            kind: "event",
+            version: "review-2",
+            changedAt: "2026-11-17T09:00:00Z",
+            title: "Review, an hour later",
+            readers: [
+              {
+                kind: "account",
+                id: owner,
+              },
+            ],
+            changedBy: null,
+            partOf: null,
+          },
+        ],
+        gone: ["offsite", "call", "lunch"],
+        contents: [
+          {
+            id: "review",
+            content: {
+              type: "text",
+              text: "Subject: Review, an hour later\nStart: 2026-11-20T10:00:00.0000000 UTC\nEnd: 2026-11-20T11:00:00.0000000 UTC\nTime zone: W. Europe Standard Time\nLocation: Room 2\nOrganizer: Ann <ann@acme.test>\nAttendees: Sales <sales@acme.test>, buyer@supplier.test\n\nAgenda of review",
+            },
+          },
+        ],
+      }
+    );
     const quiet = await declaredPage(connectionId, "changes", changes.cursor);
     expect(quiet).toMatchObject({ records: [], deleted: [], hasMore: false });
   });

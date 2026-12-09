@@ -1,4 +1,8 @@
-import { fitsTemplate, hostOf, scopeToken } from "@grasp-os/runtime/connector";
+import {
+  fitsTemplate,
+  originHostOf,
+  scopeToken,
+} from "@grasp-os/runtime/connector";
 import type { AccountLookup } from "@grasp-os/runtime/connector";
 import { fromBase64Url } from "@grasp-os/shared/encoding";
 
@@ -257,7 +261,7 @@ const hostsNamed = (
     // Not textAt: its cap is an account field's, and an origin is
     // "https://" longer than the longest host, which fitsTemplate bounds.
     const named = valueAt(body, pointer);
-    const host = typeof named === "string" ? hostOf(named) : undefined;
+    const host = typeof named === "string" ? originHostOf(named) : undefined;
     if (host === undefined || !fitsTemplate(template, host)) {
       return undefined;
     }

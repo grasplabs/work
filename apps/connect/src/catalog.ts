@@ -1,4 +1,4 @@
-import { endpointHost } from "@grasp-os/runtime/connector";
+import { endpointHost, hostTemplateOf } from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import {
   catalogGroupOf,
@@ -22,11 +22,15 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
-import { listedRecord, listedRecords } from "./bundled-connectors.ts";
+import {
+  listedRecord,
+  listedRecords,
+  signsInTyped,
+} from "./bundled-connectors.ts";
 import type { AppRecord } from "./bundled-connectors.ts";
 import { ComposioError, composioKey, composioRequest } from "./composio.ts";
-import { connectorFor } from "./connector-lookup.ts";
-import type { Connector } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
+import type { ConnectorManifestOf } from "./connector-lookup.ts";
 import {
   builtIns,
   manifestOf,
@@ -34,6 +38,7 @@ import {
   storedManifest,
 } from "./connector-providers.ts";
 import { connectors, connectorVersions } from "./db/schema.ts";
+import { appProvider } from "./providers.ts";
 
 // The catalog: what an admin can connect. The native providers come from
 // this release (src/providers.ts and their connectors' manifests); Composio's
@@ -45,15 +50,15 @@ import { connectors, connectorVersions } from "./db/schema.ts";
 
 /**
  * The connector that carries out the actions of `provider`, an app the
- * catalog lists (`listedRecord`): a suite, or an app that signs in with a
- * login.
+ * catalog lists (`listedRecord`): a suite, or an app that signs in with
+ * what is typed.
  */
 const listedConnector = async (
   env: Env,
   provider: string
-): Promise<Connector | undefined> => {
+): Promise<ConnectorManifestOf | undefined> => {
   const server = listedRecord(provider)?.server;
-  return server === undefined ? undefined : await connectorFor(env, server);
+  return server === undefined ? undefined : await manifestFor(env, server);
 };
 
 /**
@@ -95,18 +100,34 @@ const shownAs = (
 /**
  * What connecting a listed app takes, as its record says: a suite signs
  * in with the deployment's own app, which connect holds, at the host of
- * its authorization endpoint; an app that signs in with a login takes its
- * fields, which an admin types (`CatalogEntry.login`): their names, never
- * a value.
+ * its authorization endpoint; any other signs in with what is typed
+ * (`auth` `key`): an API key, or a login's fields (`CatalogEntry.login`),
+ * their names, never a value; with a host for each of its connector's
+ * host templates (`CatalogEntry.hosts`). Only an admin connects it, for
+ * the company, where its provider takes shared connections alone
+ * (`appProvider`'s `sharedOnly`).
  */
 const signInOf = (
   record: AppRecord
-): Pick<CatalogEntry, "suite" | "auth" | "signInHost" | "login"> => {
+): Pick<
+  CatalogEntry,
+  "suite" | "auth" | "signInHost" | "login" | "hosts" | "sharedOnly"
+> => {
   const { signIn } = record;
-  if (signIn.kind === "login") {
+  if (signsInTyped(signIn)) {
+    const hosts = record.hosts.flatMap((template) => {
+      const parsed = hostTemplateOf(template);
+      return parsed === undefined ? [] : [{ template, under: parsed.suffix }];
+    });
+    const provider = appProvider(record);
     return {
       auth: "key",
-      login: { fields: [...signIn.fields], account: signIn.account },
+      ...(signIn.kind === "login" && {
+        login: { fields: [...signIn.fields], account: signIn.account },
+      }),
+      ...(hosts.length > 0 && { hosts }),
+      ...(provider.kind !== "oauth" &&
+        provider.sharedOnly === true && { sharedOnly: true }),
     };
   }
   // Any other the catalog lists is a suite (`listedRecords`). `{tenant}`
@@ -124,8 +145,8 @@ const signInOf = (
 
 /**
  * The apps the catalog lists (`listedRecords`: the release's suites and
- * its apps that sign in with a login), as their connectors, each found by
- * `connectorFor`, declare them: by title, as their manifests show them
+ * its apps that sign in with what is typed), as their connectors, each found by
+ * `manifestFor`, declare them: by title, as their manifests show them
  * (`shownAs`), and how each signs in (`signInOf`). They carry no
  * description: the web words the suites in each of its languages, by their
  * ids. The app that reaches the most comes first (the most tools, then by
@@ -135,7 +156,7 @@ const signInOf = (
 const nativeEntries = async (env: Env): Promise<CatalogEntry[]> => {
   const apps = await Promise.all(
     listedRecords().map(async (record) => {
-      const connector = await connectorFor(env, record.server);
+      const connector = await manifestFor(env, record.server);
       return connector === undefined
         ? []
         : [{ record, manifest: connector.manifest }];
@@ -499,8 +520,11 @@ export const lastListedToolkits = async (
  * them (`shownAs`), then those admins made from a URL, by their titles
  * alone. What connecting one takes is signing in at its server, or a key
  * its server takes in a header, and for a sign-in, the host its sign-in
- * page is on. Its tools are listed only to a connection, so none are
- * counted here. None carries a description: the web words the built-ins
+ * page is on. A built-in that signs in with a client each company
+ * registers needs an admin's client while its row isn't for the server
+ * it names, and has one entered once it is (connector-providers.ts
+ * `prepareBuiltIn`). Its tools are listed only to a connection, so none
+ * are counted here. None carries a description: the web words the built-ins
  * in each of its languages, by their ids.
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
@@ -510,6 +534,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       id: connectors.id,
       url: connectors.url,
       auth: connectors.auth,
+      registration: connectors.registration,
       authorizationEndpoint: connectors.authorizationEndpoint,
       manifest: connectorVersions.manifest,
     })
@@ -527,18 +552,21 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       : [{ name: id, title: stored.title ?? id, mcp: stored.mcp }];
   });
   return [
-    ...builtIns(),
-    ...made.map((each) => ({ ...each, catalog: undefined })),
-  ].map(({ name, title, catalog: shown, mcp }) => {
+    ...builtIns().map((each) => ({ ...each, isBuiltIn: true })),
+    ...made.map((each) => ({ ...each, catalog: undefined, isBuiltIn: false })),
+  ].map(({ name, title, catalog: shown, mcp, isBuiltIn }) => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
     // Its row's sign-in only while the row is for the server it names:
     // a release's move learns the new one on its next connection.
-    const authorizationEndpoint =
-      row?.url === mcp.url && row.auth === auth
-        ? row.authorizationEndpoint
-        : null;
+    // One that signs in with the company's client holds it only as one
+    // an admin entered (`holdsServer`).
+    const current =
+      row?.url === mcp.url &&
+      row.auth === auth &&
+      (mcp.registration !== "client" || row.registration === "preregistered");
+    const authorizationEndpoint = current ? row.authorizationEndpoint : null;
     const signInHost =
       authorizationEndpoint === null
         ? undefined
@@ -553,6 +581,12 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       description: null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
+      // A built-in's alone: one made from a URL keeps the client it was
+      // added with, which nobody enters again.
+      ...(isBuiltIn &&
+        mcp.registration === "client" && {
+          companyClient: current ? ("entered" as const) : ("needed" as const),
+        }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };
   });

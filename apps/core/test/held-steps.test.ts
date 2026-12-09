@@ -365,6 +365,49 @@ const stoppedAsPressed = async (
   };
 };
 
+/** A message's words, as the person reads them. */
+const wordsOf = (message: Message): string =>
+  typeof message.content === "string"
+    ? message.content
+    : message.content
+        .flatMap((part) => (part.type === "text" ? [part.text] : []))
+        .join("");
+
+/**
+ * What chat `chat` shows from `question` on: each question and answer, by
+ * role and words.
+ */
+const shownFrom = async (
+  chat: Awaited<ReturnType<typeof setUp>>["chat"],
+  question: string
+): Promise<{ role: string; text: string }[]> => {
+  const messages = await transcript(chat.stub, chat.chat.id);
+  const at = messages.findIndex(
+    (message) => message.role === "user" && wordsOf(message) === question
+  );
+  return at === -1
+    ? []
+    : messages
+        .slice(at)
+        .flatMap((message) =>
+          message.role === "user" || message.role === "assistant"
+            ? [{ role: message.role, text: wordsOf(message) }]
+            : []
+        );
+};
+
+/**
+ * What chat `chat` shows from `question` on that has words (`shownFrom`):
+ * a code step's call, which has none, left out.
+ */
+const saidFrom = async (
+  chat: Awaited<ReturnType<typeof setUp>>["chat"],
+  question: string
+): Promise<{ role: string; text: string }[]> => {
+  const shown = await shownFrom(chat, question);
+  return shown.filter(({ text }) => text !== "");
+};
+
 describe("a step that held calls", setUpTime, () => {
   it("refuses a script's change after one that waits, and tells the model once, in the run that waited, how the one that waited went", async () => {
     const { person, mail, chat } = await setUp(
@@ -776,19 +819,18 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("keeps what the person writes while it waits, which still waits, and answers it in the same run once they decided", async () => {
+  it("keeps what the person writes while it waits, which still waits, and once they decided answers the decision first, then what they wrote after it, in the same run", async () => {
+    const message = "No, show me the draft first.";
     const { person, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
-      says("Not sent. Here is the draft instead.")
+      says("Not sent."),
+      says("Here is the draft instead.")
     );
     const asked = await chat.ask("Send Ben the mail.");
 
     const one = await waitingOne(person, chat.chat.id);
     // Sent as the page sends it while the run waits: queued into it.
-    await person.api.chats.send(chat.chat.id, {
-      text: "No, show me the draft first.",
-      model,
-    });
+    await person.api.chats.send(chat.chat.id, { text: message, model });
     const listed = await inboxHeld(person);
     const during = {
       waiting: listed.map(({ id }) => id),
@@ -796,24 +838,44 @@ describe("a step that held calls", setUpTime, () => {
     };
     await person.api.chats.decide(chat.chat.id, [decline(one)]);
     const answer = await endOf(chat, asked);
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
 
-    const sentToModel = JSON.stringify(chat.provider.requests.at(-1)?.body);
     expect({
       during,
       answer,
+      shown: await saidFrom(chat, "Send Ben the mail."),
+      // The decision answered on its own, the message asked only after
+      // that answer.
+      asked: bodies
+        .slice(1)
+        .map((body) => [
+          body.includes("<decided"),
+          body.includes("Not sent."),
+          body.includes(message),
+        ]),
       held: decidedHeld(chat.provider),
       sent: await mail.did(),
       waiting: await inboxHeld(person),
-      steered: sentToModel.includes("No, show me the draft first."),
     }).toStrictEqual({
       during: { waiting: [one.id], requests: 1 },
-      answer: "Not sent. Here is the draft instead.",
+      answer: "Here is the draft instead.",
+      shown: [
+        { role: "user", text: "Send Ben the mail." },
+        { role: "assistant", text: "Not sent." },
+        { role: "user", text: message },
+        { role: "assistant", text: "Here is the draft instead." },
+      ],
+      asked: [
+        [true, false, false],
+        [true, true, true],
+      ],
       held: [
         { id: one.id, action: "mail.send", notRun: "the person declined it" },
       ],
       sent: { calls: 0, sent: [] },
       waiting: [],
-      steered: true,
     });
   });
 
@@ -898,9 +960,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("keeps a visit waiting when the person writes meanwhile, and visits nothing once they decline it", async () => {
+  it("keeps a visit waiting when the person writes meanwhile, visits nothing once they decline it, and answers the decline first, then what they wrote after it", async () => {
+    const message = "Don't open that page.";
     const { person, mail, chat } = await setUp(
       visitStep,
+      says("Not opened."),
       says("I won't open it.")
     );
     const asked = await chat.ask("Look the invoice up.");
@@ -911,18 +975,28 @@ describe("a step that held calls", setUpTime, () => {
     if (held === undefined) {
       throw new Error("Expected a held visit");
     }
-    await person.api.chats.send(chat.chat.id, {
-      text: "Don't open that page.",
-      model,
-    });
+    await person.api.chats.send(chat.chat.id, { text: message, model });
     const listed = await inboxHeld(person);
     await person.api.chats.decide(chat.chat.id, [decline(held)]);
     const answer = await endOf(chat, asked);
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
 
     expect({
       visits: held.visits,
       during: listed.map(({ id }) => id),
       answer,
+      shown: await saidFrom(chat, "Look the invoice up."),
+      // The decline answered on its own, the message asked only after
+      // that answer.
+      asked: bodies
+        .slice(1)
+        .map((body) => [
+          body.includes("<decided"),
+          body.includes("Not opened."),
+          body.includes(message),
+        ]),
       held: decidedHeld(chat.provider),
       searched: await mail.searched(),
       waiting: await inboxHeld(person),
@@ -930,6 +1004,16 @@ describe("a step that held calls", setUpTime, () => {
       visits: [visited],
       during: [held.id],
       answer: "I won't open it.",
+      shown: [
+        { role: "user", text: "Look the invoice up." },
+        { role: "assistant", text: "Not opened." },
+        { role: "user", text: message },
+        { role: "assistant", text: "I won't open it." },
+      ],
+      asked: [
+        [true, false, false],
+        [true, true, true],
+      ],
       held: [
         {
           id: held.id,
@@ -965,7 +1049,7 @@ describe("a step that held calls", setUpTime, () => {
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: [] },
+      stopped: true,
       asked: 0,
       sent: { calls: 0, sent: [] },
       waiting: [],
@@ -1154,7 +1238,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("takes its person's Stop at once while connect sends what the Inbox confirmed, handing back what they wrote meanwhile, and their next question reads what was sent", async () => {
+  it("takes its person's Stop at once while connect sends what the Inbox confirmed, what they wrote meanwhile never asked, and their next question reads what was sent", async () => {
     const { person, mail, chat, asked, held, confirming } =
       await sendingConfirmed();
     // Only then does the person write, queued into the run that waits, and
@@ -1187,7 +1271,7 @@ describe("a step that held calls", setUpTime, () => {
       asked: asking.length,
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: ["Actually, wait."] },
+      stopped: true,
       confirmed: "ok",
       written: "It went out.",
       readFirst: true,
@@ -1292,9 +1376,11 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("answers what its person writes after an admin disconnected its connection, which dropped the change, with no page reading the chat: the run that waits asks connect as the message comes, and answers it in the same turn", async () => {
+  it("answers what its person writes after an admin disconnected its connection, which dropped the change, with no page reading the chat: the run that waits asks connect as the message comes, answers that it wasn't sent, then the message after it, in the same turn", async () => {
+    const message = "Did it go?";
     const { person, admin, mail, chat } = await setUp(
       sendStep(mails.slice(0, 1)),
+      says("Not sent."),
       says("Not sent: the connection went.")
     );
     const asked = await chat.ask("Send Ben the mail.");
@@ -1302,37 +1388,51 @@ describe("a step that held calls", setUpTime, () => {
     await admin.api.connections.disconnect(mail.id);
     // Sent as its page sends it, an old page that reads nothing again.
     const sent = await settledOutcome(
-      person.api.chats.send(chat.chat.id, { text: "Did it go?", model })
+      person.api.chats.send(chat.chat.id, { text: message, model })
     );
     const answer = await endOf(chat, asked);
-    const last = JSON.stringify(chat.provider.requests.at(-1)?.body ?? "");
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
     const turns = await turnRecordsOf(chat.chat.id, 1);
 
     expect({
       sent,
       answer,
-      heard: {
-        message: last.includes("Did it go?"),
-        held: decidedHeld(chat.provider),
-      },
-      requests: chat.provider.requests.length,
+      shown: await saidFrom(chat, "Send Ben the mail."),
+      // Why it wasn't sent answered on its own, the message asked only
+      // after that answer.
+      asked: bodies
+        .slice(1)
+        .map((body) => [
+          body.includes("connection.disconnected"),
+          body.includes("Not sent."),
+          body.includes(message),
+        ]),
+      heard: decidedHeld(chat.provider),
       turns: turns.length,
       mails: await sentCalls(mail),
     }).toStrictEqual({
       sent: "ok",
       answer: "Not sent: the connection went.",
-      heard: {
-        message: true,
-        held: [
-          {
-            id: held.id,
-            action: "mail.send",
-            error: "connection.disconnected",
-            output: null,
-          },
-        ],
-      },
-      requests: 2,
+      shown: [
+        { role: "user", text: "Send Ben the mail." },
+        { role: "assistant", text: "Not sent." },
+        { role: "user", text: message },
+        { role: "assistant", text: "Not sent: the connection went." },
+      ],
+      asked: [
+        [true, false, false],
+        [true, true, true],
+      ],
+      heard: [
+        {
+          id: held.id,
+          action: "mail.send",
+          error: "connection.disconnected",
+          output: null,
+        },
+      ],
       turns: 1,
       mails: 0,
     });
@@ -1810,37 +1910,6 @@ describe("a step that held calls", setUpTime, () => {
     expect(seen).toStrictEqual({ step: null, opened: false });
   });
 });
-
-/** A message's words, as the person reads them. */
-const wordsOf = (message: Message): string =>
-  typeof message.content === "string"
-    ? message.content
-    : message.content
-        .flatMap((part) => (part.type === "text" ? [part.text] : []))
-        .join("");
-
-/**
- * What chat `chat` shows from `question` on: each question and answer, by
- * role and words.
- */
-const shownFrom = async (
-  chat: Awaited<ReturnType<typeof setUp>>["chat"],
-  question: string
-): Promise<{ role: string; text: string }[]> => {
-  const messages = await transcript(chat.stub, chat.chat.id);
-  const at = messages.findIndex(
-    (message) => message.role === "user" && wordsOf(message) === question
-  );
-  return at === -1
-    ? []
-    : messages
-        .slice(at)
-        .flatMap((message) =>
-          message.role === "user" || message.role === "assistant"
-            ? [{ role: message.role, text: wordsOf(message) }]
-            : []
-        );
-};
 
 // A question queued into a turn before its step held a call: the person
 // still sees it while the call waits, the model is asked nothing

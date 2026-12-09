@@ -53,13 +53,10 @@
     "@tybys/wasm-util": "catalog:",
     "es-module-lexer": "catalog:",
     "esbuild-wasm": "catalog:",
-    "fflate": "catalog:",
     "lucide-react": "catalog:",
-    "modern-tar": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "recharts": "catalog:",
-    "resolve.exports": "catalog:",
     "tailwindcss": "catalog:"
   },
   "devDependencies": {

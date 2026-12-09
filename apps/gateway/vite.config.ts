@@ -22,7 +22,7 @@ export default defineProject({
       // it where it counts).
       miniflare: {
         compatibilityDate: "2026-09-15",
-        compatibilityFlags: [],
+        compatibilityFlags: ["enable_request_signal"],
         // workerd has no jurisdictions (src/mail-quota.ts); the builder's
         // version is its deploy's (deploy-platform).
         bindings: {

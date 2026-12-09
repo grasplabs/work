@@ -1002,6 +1002,49 @@ const dueStep = async (id: string, listener: EventListener) => {
   };
 };
 
+/** An hour. */
+const anHour = 60 * 60_000;
+
+/**
+ * `reads` reads of connection `id`'s source that Pipedrive rate limits
+ * for an hour, the first now, each later one once the source is due: how
+ * each left it (failures, wait), and the hours since the first at which
+ * one told its owner.
+ */
+const limitedReads = async (
+  id: string,
+  listener: EventListener,
+  reads: number
+) => {
+  const began = Date.now();
+  const waits = new Set<string>();
+  const toldAt: number[] = [];
+  for (let read = 0; read < reads; read += 1) {
+    if (read > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- once the last was read
+      vi.setSystemTime(await pollAtOf(id));
+    }
+    // oxlint-disable-next-line no-await-in-loop -- the tells before it
+    const toldBefore = await failedAudited();
+    instead = () =>
+      Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    // oxlint-disable-next-line no-await-in-loop -- one limit a sync
+    await sync([listener]);
+    // oxlint-disable-next-line no-await-in-loop -- the source as it waits
+    const waiting = await theSource(id);
+    waits.add(JSON.stringify([waiting.failures, waiting.poll_at - Date.now()]));
+    // oxlint-disable-next-line no-await-in-loop -- the tells after it
+    const toldAfter = await failedAudited();
+    if (toldAfter.length > toldBefore.length) {
+      toldAt.push((Date.now() - began) / anHour);
+    }
+  }
+  return { waits, toldAt };
+};
+
 /**
  * A poll of a relist under way, of a source that backed off to its sixth
  * quiet poll and doesn't fail, as `dueStep` sees it: what it read and
@@ -3592,33 +3635,138 @@ describe("a sync connect reads where a listener names it", () => {
     ]);
   });
 
-  it("counts no failure while Pipedrive's rate limit holds, however long, waiting as it asks", async () => {
+  it("counts no failure while Pipedrive's rate limit holds, waiting as it asks, and tells its owner once when it has held for more than a day, until a read is kept", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
-    const waits = [];
-    for (let read = 0; read < syncFailedLimit + 2; read += 1) {
-      instead = () =>
-        Response.json(
-          { error: "Too many requests" },
-          { status: 429, headers: { "retry-after": "300" } }
-        );
-      // oxlint-disable-next-line no-await-in-loop -- one limit a sync
-      await sync([listener]);
-      // oxlint-disable-next-line no-await-in-loop -- the source as it waits
-      const waiting = await theSource(id);
-      waits.push([waiting.failures, waiting.poll_at - Date.now()]);
-      later(waiting.poll_at - Date.now());
-    }
+    // Every hour for 30 hours: a day exactly tells nothing yet.
+    const first = await limitedReads(id, listener, 30);
+    // Pipedrive answers: the listing is kept, then a page of its changes.
+    vi.setSystemTime(await pollAtOf(id));
     await sync([listener]);
+    const after = told(await delivered());
+    later();
+    await sync([listener]);
+    const kept = await theSource(id);
+    // Limited again once it is due: a fresh stretch, told again a day on.
+    vi.setSystemTime(await pollAtOf(id));
+    const second = await limitedReads(id, listener, 30);
+    const once = {
+      waits: new Set([JSON.stringify([0, anHour])]),
+      toldAt: [25],
+    };
+    const tell = [
+      "connection.events.failed",
+      { type, failures: 0, status: 429, rateLimited: true },
+    ];
     expect({
-      waits: new Set(waits.map((wait) => JSON.stringify(wait))),
+      first,
+      after,
+      kept: [kept.failures, kept.failing_told_at],
+      second,
       told: await failedAudited(),
-      after: told(await delivered()),
     }).toStrictEqual({
-      waits: new Set([JSON.stringify([0, 300_000])]),
-      told: [],
+      first: once,
       after: [{ records: ids(1, 3), deleted: [] }],
+      kept: [0, null],
+      second: once,
+      told: [tell, tell],
     });
+  });
+
+  it("starts a rate limit's day over when the key is replaced, telling nothing, and still waits as Pipedrive asked", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    // Limited every hour for 20 hours, then the key replaced.
+    const before = await limitedReads(id, listener, 21);
+    const { poll_at: due } = await theSource(id);
+    later();
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    // Limited on, every hour, to 30 hours since the first: a day since
+    // the first, but not since the key was replaced.
+    vi.setSystemTime(due);
+    const after = await limitedReads(id, listener, 10);
+    expect({
+      before: before.toldAt,
+      signedIn: signedIn.poll_at,
+      after: after.toldAt,
+      told: await failedAudited(),
+    }).toStrictEqual({
+      before: [],
+      signedIn: due,
+      after: [],
+      told: [],
+    });
+  });
+
+  it("tells of a rate limit that goes on a day after a key replaced while the read that would have told was out, and not before", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    // Limited every hour for 24 hours: a day exactly tells nothing.
+    const before = await limitedReads(id, listener, 25);
+    // The read 25 hours on: while Pipedrive answers it, the key is
+    // replaced, and then it is rate limited.
+    vi.setSystemTime(await pollAtOf(id));
+    instead = async () => {
+      sameAccount = true;
+      await exports.default.connectWithKey({
+        person,
+        provider: "pipedrive",
+        scope: "shared",
+        key: "a-pipedrive-key-again",
+      });
+      return Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    };
+    await sync([listener]);
+    const signedInAt = Date.now();
+    const signedIn = await theSource(id);
+    // Limited on, every hour, for 30 hours more.
+    vi.setSystemTime(await pollAtOf(id));
+    const after = await limitedReads(id, listener, 30);
+    const tells = await failedAudited();
+    expect({
+      before: before.toldAt,
+      signedIn: [signedIn.failing_told_at, signedIn.poll_at - signedInAt],
+      after: after.toldAt,
+      told: tells.length,
+    }).toStrictEqual({
+      before: [],
+      // Told nothing, and marked told of nothing: the read's day began
+      // with the key.
+      signedIn: [null, anHour],
+      // A day and an hour after the key was replaced.
+      after: [24],
+      told: 1,
+    });
+  });
+
+  it("keeps the wait Pipedrive asked for when the key is replaced after a rate limit of a day was told, forgetting it was told", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    const limited = await limitedReads(id, listener, 26);
+    const { poll_at: due } = await theSource(id);
+    later();
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    expect({
+      told: limited.toldAt,
+      signedIn: [signedIn.poll_at, signedIn.failing_told_at],
+    }).toStrictEqual({ told: [25], signedIn: [due, null] });
   });
 
   it("counts no failure while the connection waits to be signed in to again, however long", async () => {
@@ -4974,7 +5122,7 @@ describe("a sync connect reads where a listener names it", () => {
     ]);
   });
 
-  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting it against the relist alone, its changes read next", async () => {
+  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting no failure, its changes read next while the limit lasts", async () => {
     const { id, listener } = await listedThenDue(150);
     const { quiet: quietPolls } = await theSource(id);
     // The relist's page rate limited, what its listing asks before it not.

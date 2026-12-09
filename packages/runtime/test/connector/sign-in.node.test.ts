@@ -366,6 +366,23 @@ describe("a record pinned to a tenant, as a suite's", () => {
     });
   });
 
+  it("AP10: refuses only tenants of its kind, as connect gets them, and only when pinned", () => {
+    const personal = "9188040d-6c67-4c5b-b112-36a304b66dad";
+    expect(accepts({ refusedTenants: [personal] })).toBeTruthy();
+    // Each would refuse nothing: connect never gets such a tenant.
+    expect(
+      [
+        [personal.toUpperCase()],
+        ["consumers.example.test"],
+        [personal, ""],
+        [],
+      ].filter((refusedTenants) => accepts({ refusedTenants }))
+    ).toStrictEqual([]);
+    expect(
+      signInSchema.safeParse({ ...oauth2, refusedTenants: [personal] }).success
+    ).toBeFalsy();
+  });
+
   it("AP11: names its issuers exactly: HTTPS or a DNS name, the tenant never in the host", () => {
     expect(
       [

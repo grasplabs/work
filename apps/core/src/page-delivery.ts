@@ -1,5 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import type { OutputClass } from "@grasp-os/shared/data-policy";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
@@ -7,12 +8,15 @@ import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageDelivery } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
 import { currentVersionSql } from "./apps.ts";
 import { pagePolicies, sdkReleaseManifests } from "./db/core/schema.ts";
 import { appHost } from "./durable-objects.ts";
+import { releaseRevocationSql } from "./release-in-force.ts";
+import type { Revocation } from "./release-in-force.ts";
 
 // Whether a page gets its App's data: the one gate every way from an
 // App to a page passes (app-frame-rpc.ts, page-calls.ts), and which build
@@ -61,10 +65,12 @@ import { appHost } from "./durable-objects.ts";
 //   hands only to the document it serves that build in; another App's or
 //   address's is no mark here, and a call with no valid mark is code core
 //   didn't serve (above).
-// - A revocation while a call runs. The release's revocation is read
-//   before the App is called and again before its answer or its error is
-//   handed over (an error carries the App's own message), and before every
-//   push: a revocation that committed stops the next of them.
+// - A revocation while a call runs. Whether the release is in force (an
+//   admin's revocation, or a package graph of it revoked as malware:
+//   release-in-force.ts) is read before the App is called and again
+//   before its answer or its error is handed over (an error carries the
+//   App's own message), and before every push: a revocation that
+//   committed stops the next of them.
 // - Code other than the build running in the frame: HTML from the App's
 //   server that the page renders, a module from a string, eval. The
 //   frame's document runs its build's modules and nothing else, by its
@@ -115,18 +121,25 @@ export interface Standing {
   /** Whether core marked the caller's build: code it served. */
   served: boolean;
   /**
-   * Whether the release of the App's current version, or of the version
-   * the build was opened from, was revoked: its pages then get nothing
-   * more.
+   * Why the release of the version the build was opened from, or of the
+   * App's current version, is out of force, if one is
+   * (release-in-force.ts): its pages then get nothing more.
    */
-  releaseRevoked: boolean;
+  revocation: Revocation | null;
 }
 
 /** What `standingRead` reads, in one row. */
 interface StandingRow {
   output: OutputClass | null;
-  releaseRevoked: number;
+  opened: Revocation | null;
+  current: Revocation | null;
 }
+
+/** Why release `version` (SQL) of `app` is out of force, if it is, as SQL (`releaseRevocationSql`). */
+const revocationOf = (app: string, version: SQL): SQL<Revocation | null> =>
+  sql<Revocation | null>`(SELECT ${releaseRevocationSql(sql.raw("release"))}
+    FROM ${sdkReleaseManifests} AS release
+    WHERE release.app_id = ${app} AND release.version = ${version})`;
 
 /**
  * What core holds for `build` of `app`, as a statement to batch with
@@ -141,11 +154,8 @@ export const standingRead = (
   db
     .select({
       output: sql<OutputClass | null>`(SELECT ${pagePolicies.output} FROM ${pagePolicies} WHERE ${pagePolicies.appId} = ${app})`,
-      releaseRevoked: sql<number>`EXISTS (SELECT 1 FROM ${sdkReleaseManifests}
-        WHERE ${sdkReleaseManifests.appId} = ${app}
-          AND (${sdkReleaseManifests.version} = ${currentVersionSql(app)}
-            OR ${sdkReleaseManifests.version} = ${build?.version ?? null})
-          AND ${sdkReleaseManifests.revokedAt} IS NOT NULL)`,
+      opened: revocationOf(app, sql`${build?.version ?? null}`),
+      current: revocationOf(app, currentVersionSql(app)),
     })
     .from(sql`(SELECT 1)`);
 
@@ -156,7 +166,7 @@ export const standingFrom = (
 ): Standing => ({
   output: row?.output ?? "sensitive",
   served: build !== undefined,
-  releaseRevoked: row?.releaseRevoked === 1,
+  revocation: row?.opened ?? row?.current ?? null,
 });
 
 /**
@@ -172,17 +182,21 @@ export const standingOf = async (
 
 /**
  * Whether code with that standing gets its App's data: never once the
- * release it runs, or the App's current one, was revoked; otherwise
- * always when core served it, and when it didn't, only once an admin
- * classified the App's data `ordinary`.
+ * release it runs, or the App's current one, is out of force (`revoked`
+ * by an admin, `blocked` for a package graph revoked as malware);
+ * otherwise always when core served it, and when it didn't, only once an
+ * admin classified the App's data `ordinary`.
  */
 export const deliveryOf = ({
   output,
   served,
-  releaseRevoked,
+  revocation,
 }: Standing): PageDelivery => {
-  if (releaseRevoked) {
+  if (revocation === "version") {
     return "revoked";
+  }
+  if (revocation === "dependency") {
+    return "blocked";
   }
   return served || output === "ordinary" ? "open" : "unreviewed";
 };
@@ -260,8 +274,8 @@ export const deliveryAt = async (
 };
 
 /**
- * Refuses, with `page.revoked` or `page.unreviewed`, unless `build`
- * of `app` gets the App's data now. The refusal is recorded first.
+ * Refuses, with `page.revoked`, `dependency.revoked` or
+ * `page.unreviewed`, unless `build` of `app` gets the App's data now. The refusal is recorded first.
  * `standing` is what core holds now, when the call's admission read it
  * in the same request (call-admission.ts): not read again.
  */
@@ -279,6 +293,9 @@ export const requireDelivery = async (
     return;
   }
   await recordRefusal(env, by, app, build, held, at);
+  if (delivery === "blocked") {
+    throw dependencyErrors.create("dependency.revoked");
+  }
   throw pageErrors.create(
     delivery === "revoked" ? "page.revoked" : "page.unreviewed"
   );

@@ -479,12 +479,13 @@ describe("connector triggers", { timeout: 120_000 }, () => {
     // Its reads kept failing, as connect's own tests show it records each
     // cause (google-events.test.ts, declared-events.test.ts,
     // sync-reads.test.ts): the service isn't switched on for Grasp; the
-    // company's own settings block it; the source itself fails; or a
-    // cause that says nothing more.
+    // company's own settings block it; the source itself fails; the
+    // vendor has had a sync wait on every read for over a day; or a cause
+    // that says nothing more.
     const failed = (
       cause: Pick<
         SourceEventDetail,
-        "serviceOff" | "orgBlocked" | "failsSource"
+        "serviceOff" | "orgBlocked" | "failsSource" | "rateLimited"
       >,
       status?: number
     ) => {
@@ -511,6 +512,7 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       failed({ serviceOff: true }, 403),
       failed({ orgBlocked: true }, 403),
       failed({ failsSource: true }),
+      failed({ rateLimited: true }, 429),
       failed({}, 500),
     ];
     await Promise.all([stopped, ...failures].map(inConnectOutbox));
@@ -567,10 +569,11 @@ describe("connector triggers", { timeout: 120_000 }, () => {
       owner: told.toSorted((a, b) => a.reason.localeCompare(b.reason)),
       other: await stopsToldTo(other),
     }).toStrictEqual({
-      inLog: [true, true, true, true, true],
+      inLog: [true, true, true, true, true, true],
       owner: [
         { ...notice, reason: "failed" },
         { ...notice, reason: "org_blocked" },
+        { ...notice, reason: "rate_limited" },
         { ...notice, reason: "refused" },
         { ...notice, reason: "service_off" },
         { ...notice, reason: "source_failed" },

@@ -15,7 +15,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { starting, startTried } from "./chat-starts.ts";
-import { readOlder, readWhole, useFollowedChat } from "./chat-watch.ts";
+import { readBack, readOlder, useFollowedChat } from "./chat-watch.ts";
 import type { ChatView } from "./follow-chat.ts";
 import { useNewLine } from "./unread.ts";
 
@@ -506,7 +506,7 @@ describe("a chat shown twice from one watch", () => {
     });
   });
 
-  it("reads a chat whole for a copy, back to its start, never drawing what it read, and none once a page can't be read", async () => {
+  it("reads a chat back until what it looks for, at most so many pages, or until it is left, never drawing what it read", async () => {
     shownChat = crypto.randomUUID();
     const kept: ChatView[] = [];
     const Reader = () => {
@@ -515,7 +515,6 @@ describe("a chat shown twice from one watch", () => {
       return null;
     };
     const asked: number[] = [];
-    let refusing = false;
     const chats = {
       watch: async (
         _chatId: string,
@@ -533,15 +532,12 @@ describe("a chat shown twice from one watch", () => {
         });
         return await Promise.withResolvers<never>().promise;
       },
-      // A page of one message each, back to its start at 97; past it, none.
+      // A page of one message each, back without end.
       history: async (_chatId: string, before: number) => {
         asked.push(before);
-        if (refusing) {
-          throw new Error("Out of reach");
-        }
         return await Promise.resolve({
           messages: [message(before - 1)],
-          older: before - 1 > 97,
+          older: true,
         });
       },
     };
@@ -565,23 +561,51 @@ describe("a chat shown twice from one watch", () => {
     await vi.waitFor(() => {
       expect(kept.at(-1)?.loaded).toBeTruthy();
     });
-    const whole = await readWhole(shownChat);
-    const wholeAsked = asked.splice(0);
-    refusing = true;
-    const unread = await readWhole(shownChat);
+    // Each page looked at once, as it comes: never all read so far again.
+    let looked = 0;
+    const found = await readBack(
+      shownChat,
+      (page) => {
+        looked += page.length;
+        return page.some(({ id }) => id === 97);
+      },
+      10
+    );
+    const foundAsked = asked.splice(0);
+    const capped = await readBack(shownChat, () => false, 2);
+    const cappedAsked = asked.splice(0);
+    // Left as its first page is looked at: no page read after it.
+    const leaving = new AbortController();
+    const left = await readBack(
+      shownChat,
+      () => {
+        leaving.abort();
+        return false;
+      },
+      10,
+      leaving.signal
+    );
 
     expect({
-      whole: {
-        ids: whole?.messages.map(({ id }) => id),
-        older: whole?.older,
+      found: found?.messages.map(({ id }) => id),
+      foundAsked,
+      looked,
+      capped: {
+        ids: capped?.messages.map(({ id }) => id),
+        older: capped?.older,
       },
-      wholeAsked,
-      unread,
+      cappedAsked,
+      left,
+      leftAsked: asked,
       drawn: kept.at(-1)?.messages.map(({ id }) => id),
     }).toStrictEqual({
-      whole: { ids: [97, 98, 99, 100, 101], older: false },
-      wholeAsked: [100, 99, 98],
-      unread: undefined,
+      found: [97, 98, 99, 100, 101],
+      foundAsked: [100, 99, 98],
+      looked: 3,
+      capped: { ids: [98, 99, 100, 101], older: true },
+      cappedAsked: [100, 99],
+      left: undefined,
+      leftAsked: [100],
       drawn: [100, 101],
     });
   });

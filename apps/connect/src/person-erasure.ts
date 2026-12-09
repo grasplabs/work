@@ -8,6 +8,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { recordEvents } from "./audit.ts";
 import { dropToolkitFlowsOf } from "./composio-connections.ts";
 import {
+  brainListedPlaces,
+  brainListings,
   callChanges,
   composioCleanups,
   connections,
@@ -244,6 +246,14 @@ export const erasePersonal = async (
       db
         .delete(eventSources)
         .where(sql`${eventSources.connectionId} IN ${theirs}`),
+      // Connect's listings of their accounts' places for the Brain (their
+      // folders' IDs), the list and the listing alike.
+      db
+        .delete(brainListedPlaces)
+        .where(sql`${brainListedPlaces.connectionId} IN ${theirs}`),
+      db
+        .delete(brainListings)
+        .where(sql`${brainListings.connectionId} IN ${theirs}`),
       // The tools their connections' servers listed for them, which a
       // server may word for its person.
       db

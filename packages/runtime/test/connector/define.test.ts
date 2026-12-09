@@ -428,6 +428,17 @@ const declared = (
     handler: async () => await Promise.resolve({ sku: "a", onHand: 1 }),
   });
 
+/** What `stock`'s manifest is refused for with one sync reading `path`. */
+const syncing = (path: string) =>
+  connectorManifestSchema
+    .safeParse({
+      ...stock.manifest,
+      syncs: {
+        products: { kind: "file", routes: [{ method: "GET", host, path }] },
+      },
+    })
+    .error?.issues.map(({ message }) => message) ?? [];
+
 const connectorWithTool = (name: string, each: ReturnType<typeof tool>) => () =>
   defineConnector({
     name: "stock",
@@ -465,7 +476,7 @@ describe("a connector's definition", () => {
           args: { recipients: v.array(v.string()) },
         })
       )
-    ).toThrow("get_x: its input names people or places it reaches");
+    ).toThrow("get_x: its name or input says it reaches people");
   });
 
   it("refuses what Grasp never runs, by its name or a DELETE, and a message declared as its author's own", () => {
@@ -495,9 +506,9 @@ describe("a connector's definition", () => {
           args: { username: v.string() },
         })
       )
-    ).toThrow("notice.send: its input names people or places it reaches");
+    ).toThrow("notice.send: its name or input says it reaches people");
     expect(connectorWithTool("notice.submitDraft", addressed)).toThrow(
-      "notice.submitDraft: its input names people or places it reaches"
+      "notice.submitDraft: its name or input says it reaches people"
     );
     expect(connectorWithTool("notice.createDraft", addressed)).not.toThrow();
   });
@@ -513,9 +524,7 @@ describe("a connector's definition", () => {
           args: { to: v.string(), send: v.boolean() },
         })
       )
-    ).toThrow(
-      "notice.createDraft: its input names people or places it reaches"
-    );
+    ).toThrow("notice.createDraft: its name or input says it reaches people");
     expect(
       connectorWithTool(
         "chat.createMessage",
@@ -526,8 +535,17 @@ describe("a connector's definition", () => {
         })
       )
     ).toThrow(
-      "chat.createMessage: its input names people or places it reaches, or it writes where people talk"
+      "chat.createMessage: its name or input says it reaches people, or it writes where people talk"
     );
+    // Any change people there see: a reaction, a pin, a like.
+    for (const name of ["chats.react", "messages.pin", "messages.like"]) {
+      expect(
+        connectorWithTool(
+          name,
+          declared({ ...write, routes: ["POST /v1/notices"], args: {} })
+        )
+      ).toThrow(`${name}: its name or input says it reaches people`);
+    }
     expect(
       connectorWithTool(
         "mail.label",
@@ -542,7 +560,7 @@ describe("a connector's definition", () => {
     ).not.toThrow();
     // Not a mail tool: its user is someone a change acts on.
     expect(connectorWithTool("labels.update", tool(relabel({})))).toThrow(
-      "labels.update: its input names people or places it reaches"
+      "labels.update: its name or input says it reaches people"
     );
     // Any other user it names still is.
     expect(
@@ -550,7 +568,7 @@ describe("a connector's definition", () => {
         "labels.update",
         tool({ ...relabel({ assignee: v.string() }), mail: true })
       )
-    ).toThrow("labels.update: its input names people or places it reaches");
+    ).toThrow("labels.update: its name or input says it reaches people");
   });
 
   it("reads a mail tool with a mailbox that mails no one as sorting its own mail, whatever its name's words", () => {
@@ -567,7 +585,7 @@ describe("a connector's definition", () => {
 
   it("reads the same write as writing where people talk once it isn't mail, mails someone or has no mailbox, and as reaching others by a path that delivers", () => {
     const others =
-      "its input names people or places it reaches, or it writes where people talk";
+      "its name or input says it reaches people, or it writes where people talk";
     const refused = (define: () => unknown): boolean =>
       refusalOf(define)?.includes(others) === true;
     const { resource: _resource, ...unbound } = labelChange();
@@ -657,6 +675,27 @@ describe("a connector's definition", () => {
     ).not.toThrow();
   });
 
+  it("makes a write to a collection of what is sent to people reach others, a comment too, but not one that resolves a comment", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /repos/{o}/{r}/issues/{n}/comments",
+      "POST /v1/accounts/{a}/sms",
+      "POST /v1/posts",
+      "POST /v2/ugcPosts",
+      "POST /v1/docs/{d}/comments:batchCreate",
+    ] as const) {
+      expect(
+        connectorWithTool("notes.save", declared({ ...write, routes: [route] }))
+      ).toThrow("notes.save: a route's path delivers to people");
+    }
+    expect(
+      connectorWithTool(
+        "comments.resolve",
+        declared({ ...write, routes: ["POST /v1/comments/{id}/resolve"] })
+      )
+    ).not.toThrow();
+  });
+
   it("lets a read export a file, as Drive answers one in another format", () => {
     expect(
       connectorWithTool(
@@ -717,6 +756,114 @@ describe("a connector's definition", () => {
     ).toThrow("mail.store: a route's path delivers to people");
   });
 
+  it("makes a write to a collection of what people said reach others, whatever it is named, a draft too", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    // It posts to them with no word that delivers.
+    for (const [name, route] of [
+      ["notes.save", "POST /v1.0/chats/{c}/messages"],
+      ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages"],
+      ["notes.save", "POST /2010-04-01/Accounts/{a}/Messages.json"],
+      ["notes.save", "POST /api/chat.meMessage"],
+      ["notes.save", "PUT /v1.0/chats/{c}/mEssages"],
+      ["notes.save", "POST /v1/rooms/{r}/{id}:dms"],
+      ["notes.save", "POST /v1/spaces/{s}/messages:batchCreate"],
+      ["notes.save", "POST /v1.0/teams/{t}/channels/{c}/messages/{m}/replies"],
+      ["notes.save", "POST /v1.0/chats/{c}/messages/{m}/replies"],
+      ["notes.save", "POST /v1/comments/{id}/replies"],
+      // A segment's or a last segment's words for how or which version.
+      ["notes.save", "POST /v1/docs/{d}/comments/batch"],
+      ["notes.save", "POST /v1/docs/{d}/comments/bulk"],
+      ["notes.save", "POST /v1/chats/{c}/messages_v2"],
+      ["notes.save", "POST /chats/{c}/messages2"],
+      ["notes.save", "POST /chats/{c}/messages_latest"],
+      ["notes.save", "POST /chats/{c}/messages_new"],
+      ["notes.save", "POST /chats/{c}/messages_beta"],
+      // A verb that adds, ending its segment or its path.
+      ["notes.save", "POST /issues/{i}/comments/create"],
+      ["notes.save", "POST /issues/{i}/comments/new"],
+      ["notes.save", "POST /api/comments.add"],
+      ["notes.save", "POST /api/files.comments.add"],
+      ["notes.save", "POST /api/comments.create"],
+      ["notes.save", "POST /comments_create"],
+      ["notes.save", "POST /chats/{c}/messages/add"],
+      ["notes.save", "POST /messages/create"],
+      ["notes.save", "POST /messages/new"],
+      ["notes.save", "POST /chats/{c}/messages/create2"],
+      ["notes.save", "POST /api/comments.add2"],
+      // Such words in any case, as a vendor may read a path.
+      ["notes.save", "POST /chats/{c}/messages/cReate"],
+      ["notes.save", "POST /chats/{c}/messages/bAtch"],
+      ["notes.save", "POST /chats/{c}/messages/aDd"],
+      ["notes.save", "POST /chats/{c}/messages/nEw"],
+      // A custom method that reads and changes too, in any case, or that
+      // has more than one part.
+      ["notes.save", "POST /chats/{c}/messages:getOrCreate"],
+      ["notes.save", "POST /chats/{c}/messages:searchAndCreate"],
+      ["notes.save", "POST /chats/{c}/messages:findOrCreate"],
+      ["notes.save", "POST /chats/{c}/messages:get_and_create"],
+      ["notes.save", "POST /chats/{c}/messages:fetchAndPin"],
+      ["notes.save", "POST /chats/{c}/messages:get_cReate"],
+      ["notes.save", "POST /chats/{c}/messages:get_pOst"],
+      ["notes.save", "POST /chats/{c}/messages:get:create"],
+      // A reaction anywhere, a pin in a chat.
+      ["notes.save", "POST /chats/{c}/messages/{m}/reactions"],
+      ["notes.save", "POST /api/reactions.add"],
+      ["notes.save", "POST /chats/{c}/pins"],
+      ["notes.createDraft", "POST /v1.0/chats/{c}/MESSAGES"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...write, routes: [route] }))
+      ).toThrow(`${name}: a route's path delivers to people`);
+    }
+    // One message of it is flagged or labelled, not posted, by a mail tool
+    // that sorts its own mailbox.
+    for (const [name, route] of [
+      ["users.messages.update", "PATCH /v1/boxes/{box}/messages/{id}"],
+      [relabelName, relabelModify],
+    ] as const) {
+      expect(
+        connectorWithTool(
+          name,
+          tool({ ...labelChange(), routes: [route], mail: true })
+        )
+      ).not.toThrow();
+    }
+    // A collection named only after a word for what is said, or after
+    // templates of it, holds something else, and a search reads it.
+    for (const [name, route] of [
+      ["templates.create", "POST /v3/emailTemplates"],
+      ["mailboxes.create", "POST /v1/mailboxes"],
+      ["snippets.create", "POST /v2/mailboxes/{m}/saved-replies"],
+      ["snippets.create", "POST /v1/canned_replies"],
+      ["snippets.create", "POST /v1/quickReplies"],
+      ["notes.save", "POST /v1/messages:search"],
+      ["notes.save", "POST /v1/messages:batchGet"],
+      ["notes.save", "POST /v1/messages:bulkGet"],
+      ["notes.save", "POST /v1/docs/{d}/comments:batchSearch"],
+      // Syncing them reads them in; a pin outside a chat is a bookmark;
+      // a verb that edits what is there adds nothing.
+      ["notes.save", "POST /chats/{c}/messages_sync"],
+      ["notes.save", "POST /maps/{m}/pins"],
+      ["notes.save", "POST /v1/boxes/{b}/messages/batchModify"],
+      ["notes.save", "POST /v1/messages/{id}/create"],
+    ] as const) {
+      expect(
+        connectorWithTool(name, declared({ ...write, routes: [route] }))
+      ).not.toThrow();
+    }
+    expect(
+      connectorWithTool(
+        "notes.list",
+        declared({
+          readOnly: true,
+          reach: "own",
+          args: {},
+          routes: ["GET /v1.0/chats/{c}/messages"],
+        })
+      )
+    ).not.toThrow();
+  });
+
   it("makes a write whose path delivers, by any method, reach others", () => {
     const write = { readOnly: false, reach: "own", args: {} } as const;
     expect(
@@ -752,6 +899,24 @@ describe("a connector's definition", () => {
         declared({ ...write, routes: ["POST /api/chat.scheduleMessage"] })
       )
     ).toThrow("chat.note: a route's path delivers to people");
+  });
+
+  it("reads a name's and a path's words in any case", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    expect(
+      connectorWithTool(
+        "items.store",
+        declared({ ...write, routes: ["POST /v1/items/pOst"] })
+      )
+    ).toThrow("items.store: a route's path delivers to people");
+    expect(
+      connectorWithTool(
+        "notes.sEnd",
+        declared({ ...write, routes: ["POST /v1/notes"] })
+      )
+    ).toThrow(
+      "notes.sEnd: its name or input says it reaches people, or it writes where people talk, so it reaches others"
+    );
   });
 
   it("refuses a read whose path changes or delivers", () => {
@@ -801,6 +966,31 @@ describe("a connector's definition", () => {
     ).toThrow(
       "channel.history: it is read-only, but a route's path says it changes or delivers something"
     );
+  });
+
+  it("makes accepting or declining an invitation reach its organiser, but not cancelling a job", () => {
+    const write = { readOnly: false, reach: "own", args: {} } as const;
+    for (const route of [
+      "POST /v1.0/me/events/{id}/accept",
+      "POST /v1.0/me/events/{id}/tentativelyAccept",
+      "POST /v1.0/me/events/{id}/decline",
+      "POST /v1.0/me/events/{id}/tentativelyaccept",
+      "POST /v1.0/me/events/{id}/aCcept",
+      "POST /v1.0/me/events/{id}/dEcline",
+    ] as const) {
+      expect(
+        connectorWithTool(
+          "calendar.rsvp",
+          declared({ ...write, routes: [route] })
+        )
+      ).toThrow("calendar.rsvp: a route's path delivers to people");
+    }
+    expect(
+      connectorWithTool(
+        "jobs.cancel",
+        declared({ ...write, routes: ["POST /v1/jobs/{id}/cancel"] })
+      )
+    ).not.toThrow();
   });
 
   it("lets a draft write its reply on the vendor's draft route, never on the route that sends it", () => {
@@ -1104,22 +1294,20 @@ describe("a connector's definition", () => {
     ).toThrow("scopes");
   });
 
-  it("refuses a native sync's manifest whose path delivers to people, as it would on every run", () => {
-    expect(
-      connectorManifestSchema
-        .safeParse({
-          ...stock.manifest,
-          syncs: {
-            products: {
-              kind: "file",
-              routes: [{ method: "GET", host, path: "/api/chat.postMessage" }],
-            },
-          },
-        })
-        .error?.issues.map(({ message }) => message)
-    ).toStrictEqual([
-      "A sync runs on its own, so its paths may not deliver to people",
-    ]);
+  it("refuses a native sync's manifest whose path delivers to people, as it would on every run, but not one that reads an invitation's word as a noun", () => {
+    expect({
+      postMessage: syncing("/api/chat.postMessage"),
+      declineReasons: syncing("/v1/orders/{id}/decline-reasons"),
+      acceptLanguages: syncing("/v1/accept-languages"),
+      acceptUrl: syncing("/quotes/{id}/accept_url"),
+    }).toStrictEqual({
+      postMessage: [
+        "A sync runs on its own, so its paths may not deliver to people",
+      ],
+      declineReasons: [],
+      acceptLanguages: [],
+      acceptUrl: [],
+    });
   });
 
   it("makes the manifest connect decides by: its sign-in, routes, recovery and resource, and what each tool says it does", () => {

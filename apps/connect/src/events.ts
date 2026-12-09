@@ -26,10 +26,10 @@ import { syncPlaceSchema } from "@grasp-os/shared/sync";
 import {
   and,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   ne,
   not,
@@ -52,6 +52,11 @@ import {
   recordEventWith,
 } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
+import {
+  brainListedOf,
+  brainListedSourcesOf,
+  listBrainPlaces,
+} from "./brain-listings.ts";
 import { brainMayRead } from "./brain-places.ts";
 import type { BrainAt } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
@@ -161,7 +166,9 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // core names the connections it reads into the Brain and the syncs it
 // takes (`syncBrainSources`), and connect starts a source of each of those
 // syncs on them where the Brain's rule lets it (brain-places.ts
-// `brainMayRead`, `brainSourcesOf`), its pages going to
+// `brainMayRead`, `brainSourcesOf`; a sync of places a personal
+// connection's account lists, at each place connect's own listing of it
+// found: brain-listings.ts), its pages going to
 // the Brain's own lane of the outbox (`laneOf`), which core takes and
 // settles apart (`takeBrainPages`, `ackBrainPages`). What could go wrong,
 // and what stops it:
@@ -337,7 +344,9 @@ export const pollIntervalMs = 60_000;
 /**
  * How long a sync goes on starting polls, from when it begins polling
  * (after it has reconciled where it listens and dropped what core will
- * never get): it starts none after. A poll begun just before overruns
+ * never get; the Brain's, from before it reads its listings of places,
+ * which take a connector's share of it at most: brain-listings.ts): it
+ * starts none after. A poll begun just before overruns
  * it: a declared event's by reading, and maybe refreshing, the
  * connection's credential and then its own `pollTimeoutMs`
  * (declared-events.ts); one of connect's own types' by its token and each
@@ -985,9 +994,9 @@ const listenedFor = async (
 
 /**
  * The places `sync` could be read at on `connection`, before the Brain's
- * rule says where it may (`brainMayRead`): the whole connection (`''`),
- * its account's own address, and each place an admin picked for it
- * there, a place being one (`syncPlaceSchema`). None of a sync that isn't
+ * rule says where it may (`brainMayRead`): the whole connection (`''`)
+ * and each place an admin picked for it there, a place being one
+ * (`syncPlaceSchema`). None of a sync that isn't
  * of Brain items.
  */
 const brainCandidatesOf = (
@@ -998,9 +1007,6 @@ const brainCandidatesOf = (
   sync.declared.record === "brainItem"
     ? [
         "",
-        ...(connection.accountEmail === null || connection.accountEmail === ""
-          ? []
-          : [connection.accountEmail]),
         ...picks.flatMap(({ connectionId, feed, place }) =>
           connectionId === connection.id &&
           feed === sync.name &&
@@ -1014,10 +1020,11 @@ const brainCandidatesOf = (
 /**
  * Where the Brain reads, of the connections and syncs core names for it:
  * each release sync of Brain items core takes, at each place of it
- * (`brainCandidatesOf`)
- * the Brain's rule allows (`brainMayRead`, read in one statement), on
- * each of them connect has that isn't disconnected. A sync of picked
- * places starts only where it is still picked, as a workflow's does.
+ * (`brainCandidatesOf`; for a sync of listed places, brain-listings.ts
+ * `brainListedSourcesOf`) the Brain's rule allows (`brainMayRead`, read
+ * in one statement), on each of them connect has that isn't
+ * disconnected. A sync of picked places starts only where it is still
+ * picked, as a workflow's does.
  */
 const brainSourcesOf = async (
   env: Env,
@@ -1045,23 +1052,38 @@ const brainSourcesOf = async (
               }));
         })
   );
+  // Aliased, and its columns named by it: the rule's own subquery reads a
+  // `json_each` too (brain-places.ts `brainMayRead`).
   const candidate = sql`json_each(${JSON.stringify(
     candidates.map(({ connectionId, type, resource }) => [
       connectionId,
       type,
       resource,
     ])
-  )})`;
+  )}) AS brain_candidate`;
   const wanted: Wanted = new Map();
+  // A sync of listed places, at each place of connect's last whole
+  // listing (brain-listings.ts), by SQL alone.
+  for (const source of await brainListedSourcesOf(env, {
+    connections: ids,
+    syncs,
+  })) {
+    wanted.set(
+      keyOf(source.connectionId, source.type, source.resource),
+      source
+    );
+  }
   if (candidates.length === 0) {
     return wanted;
   }
   const rows = await drizzle(env.DB).all<{ at: number }>(
-    sql`SELECT key AS at FROM ${candidate} WHERE ${brainMayRead({
-      connectionId: sql`json_extract(value, '$[0]')`,
-      type: sql`json_extract(value, '$[1]')`,
-      resource: sql`json_extract(value, '$[2]')`,
-    })}`
+    sql`SELECT brain_candidate.key AS at FROM ${candidate} WHERE ${brainMayRead(
+      {
+        connectionId: sql`json_extract(brain_candidate.value, '$[0]')`,
+        type: sql`json_extract(brain_candidate.value, '$[1]')`,
+        resource: sql`json_extract(brain_candidate.value, '$[2]')`,
+      }
+    )}`
   );
   const allowed = new Set(rows.map(({ at }) => at));
   for (const [
@@ -1203,7 +1225,7 @@ const reconcile = async (
             sql`SELECT ${crypto.randomUUID()}, ${source.connectionId},
               ${source.type}, ${source.resource}, NULL, ${now.getTime()}, 0,
               0, NULL, NULL, ${now.getTime()}, ${now.getTime()}, NULL, NULL,
-              ${consumer}
+              ${consumer}, NULL
               WHERE EXISTS (
                   SELECT 1 FROM ${connections}
                   WHERE ${connections.id} = ${source.connectionId}
@@ -1407,18 +1429,20 @@ const failuresKept = (
 
 /**
  * What a kept read sets of its source's stretch of failing: its failures
- * (`failuresKept`) and told mark (`toldKept`), but none of either for a
- * page of the daily relist. A relist is read only while the source has
- * no failures (declared-syncs.ts `syncPositionOf`), and its pages say
- * nothing of whether the source's changes read on: a relist touches none
- * of the source's failure state, so it never ends or hides a stretch.
+ * (`failuresKept`) and told mark (`toldKept`), and the end of any rate
+ * limit it was held by (`limited_since`, `waitedOutLimit`): the vendor
+ * answered. None of these for a page of the daily relist. A relist is
+ * read only while the source has no failures (declared-syncs.ts
+ * `syncPositionOf`), and its pages say nothing of whether the source's
+ * changes read on: a relist touches none of the source's failure state,
+ * so it never ends or hides a stretch.
  */
 const stretchKept = (
   sync: Pick<KeptPage, "stream"> | undefined
-): { failures?: number | SQL; failingToldAt?: null } =>
+): { failures?: number | SQL; failingToldAt?: null; limitedSince?: null } =>
   sync?.stream === "relist"
     ? {}
-    : { failures: failuresKept(sync), ...toldKept(sync) };
+    : { failures: failuresKept(sync), ...toldKept(sync), limitedSince: null };
 
 /**
  * When a read's source is due next, as keeping it sets: at once with more
@@ -1744,7 +1768,8 @@ const keepRead = async (
 /**
  * Puts off a source whose connection is paused (`connect.rate_limited`)
  * until the pause ends, with no failure counted: its vendor asked every
- * caller to wait, not this source alone. Only while `held`, the read's
+ * caller to wait, not this source alone. A sync's read waits it out as its
+ * own rate limit instead (`waitedOutLimit`). Only while `held`, the read's
  * hold on the source (by default its cursor as read). Whether it was
  * paused.
  */
@@ -1912,40 +1937,107 @@ const failRead = async (
 };
 
 /**
- * Puts off a sync's source the vendor rate limited (`throttled`) for as
- * long as it asked, a minute if it didn't say, but a day at least for
- * one read only daily, with no failure counted, while the read holds its
- * lease (`leased`). Whether it was rate limited.
+ * How long a sync's read was rate limited for, if it was: as long as the
+ * vendor asked (`throttled`), a minute if it didn't say; or as long as
+ * its connection's pause has left (`connect.rate_limited`), which a rate
+ * limit of another read on the connection set (egress.ts): the same
+ * vendor's limit, which would otherwise reach only the first source read.
+ */
+const limitOf = (
+  error: unknown
+): { waitMs: number; sourceError?: SourceError } | undefined => {
+  if (error instanceof SourceError) {
+    return error.throttled && !error.resync && !error.failsSource
+      ? { waitMs: error.retryAfterMs ?? pollIntervalMs, sourceError: error }
+      : undefined;
+  }
+  const paused = pausedWait(error);
+  return paused === undefined ? undefined : { waitMs: paused.retryAfterMs };
+};
+
+/**
+ * Puts off a sync's source whose read was rate limited (`limitOf`) for
+ * as long as the limit asks, but a day at least for one read only daily,
+ * with no failure counted, while the read holds its lease (`leased`).
+ * Whether it was rate limited. A read of the daily relist too, which
+ * then gives way to the source's changes (`syncReadFailed`).
+ *
+ * As a rate limit counts no failure, a source limited on every read
+ * would never reach `syncFailedLimit`, however long it lasts: the source
+ * keeps when it was first limited (`limited_since`) until a read of it
+ * is kept (`stretchKept`) or its connection is signed in to again
+ * (`signedInSources`), and a limit more than a day after that tells its
+ * people as a failing source's stretch is told (`failSyncRead`): once,
+ * marked `rateLimited` (which core's connector-source-notices.ts reads).
+ * The event and the told mark (`failing_told_at`) are written in one
+ * transaction under one condition, read before the update: the lease
+ * held, the mark unset, and `limited_since` over a day old, so a sign-in
+ * that starts the day over while the read is out leaves both unwritten.
  */
 const waitedOutLimit = async (
   env: Env,
   source: EventSource,
-  sourceError: SourceError | undefined,
+  error: unknown,
   leased: SQL
 ): Promise<boolean> => {
-  if (
-    sourceError?.throttled !== true ||
-    sourceError.resync ||
-    sourceError.failsSource
-  ) {
+  const limit = limitOf(error);
+  if (limit === undefined) {
     return false;
   }
+  const { sourceError } = limit;
   log.warn("events.read_throttled", {
     type: source.type,
-    ...(sourceError.status === undefined ? {} : { status: sourceError.status }),
+    ...(sourceError?.status === undefined
+      ? {}
+      : { status: sourceError.status }),
   });
   const now = Date.now();
   // One read only daily (`syncFailedLimit`) waits its day at least.
   const least = source.failures >= syncFailedLimit ? dailyWaitMs : 0;
-  await drizzle(env.DB)
+  const dayAgo = now - dailyWaitMs;
+  const tells =
+    source.limitedSince !== null &&
+    source.limitedSince.getTime() < dayAgo &&
+    source.failingToldAt === null;
+  const update = drizzle(env.DB)
     .update(eventSources)
     .set({
-      pollAt: new Date(
-        now + Math.max(sourceError.retryAfterMs ?? pollIntervalMs, least)
-      ),
+      pollAt: new Date(now + Math.max(limit.waitMs, least)),
+      limitedSince: sql`coalesce(${eventSources.limitedSince}, ${now})`,
+      ...(tells
+        ? {
+            // As the event's condition says, on the row as it was.
+            failingToldAt: sql`CASE WHEN ${eventSources.limitedSince} < ${dayAgo} THEN coalesce(${eventSources.failingToldAt}, ${now}) ELSE ${eventSources.failingToldAt} END`,
+          }
+        : {}),
       updatedAt: new Date(now),
     })
     .where(leased);
+  if (!tells) {
+    await update;
+    return true;
+  }
+  await recordEventWith(
+    env,
+    [update],
+    sourceEntry("connection.events.failed", source, {
+      ...failedDetail(sourceError, source.failures),
+      ...({ rateLimited: true } satisfies Pick<
+        SourceEventDetail,
+        "rateLimited"
+      >),
+    }),
+    {
+      from: eventSources,
+      where:
+        and(
+          leased,
+          isNull(eventSources.failingToldAt),
+          lt(eventSources.limitedSince, new Date(dayAgo))
+        ) ?? sql`0`,
+      read: "before",
+    }
+  );
   return true;
 };
 
@@ -2001,10 +2093,10 @@ const failRelistRead = async (
  * of the daily relist is the relist's alone (`failRelistRead`): it counts
  * nothing, waits nothing and tells nothing of the source's, and is never
  * read while the source fails. Any other is held as `failRead` holds any
- * other source's but in four ways. A vendor's rate limit (`throttled`) waits
- * as long as it asked, a minute if it didn't say, and counts no failure:
- * the vendor asked every caller to call less, which says nothing of the
- * source. Each `failedLimit`th failure in a row of a stretch (the 10th,
+ * other source's but in three ways, a rate limit never reaching it: the
+ * vendor asked every caller to call less, which says nothing of the
+ * source, so it waits and counts no failure (`syncReadFailed`,
+ * `waitedOutLimit`). Each `failedLimit`th failure in a row of a stretch (the 10th,
  * 20th, and so on) gives up the listing the read began at (`began`,
  * unknown when the read failed before it knew, or when it was a restart,
  * which gave its listing up itself): the next listing starts from the
@@ -2047,9 +2139,6 @@ const failSyncRead = async (
     return false;
   }
   const sourceError = error instanceof SourceError ? error : undefined;
-  if (await waitedOutLimit(env, source, sourceError, leased)) {
-    return false;
-  }
   const now = Date.now();
   const failures = failuresAfter(source, sourceError);
   const failing = failures >= syncFailedLimit;
@@ -2128,10 +2217,15 @@ const failSyncRead = async (
  * keeps the new sign-in, under its condition `signedIn`, whose
  * `connection.reconnected` event records it. Their `poll_at` moves, so a
  * read still out with the old sign-in no longer holds its lease
- * (`failSyncRead`) and counts nothing against the new one. Sync sources
- * that weren't failing are left as they are, their reads under way too,
- * and every other source as any sign-in leaves it: its reads are held by
- * their cursor (`failRead`), not a lease a sign-in could take back.
+ * (`failSyncRead`) and counts nothing against the new one. A sync source
+ * the vendor rate limits, failing in no other way (no failures, told of
+ * its limit or not), only starts its stretch of limits over, told no
+ * more (`limited_since`, `failing_told_at`, `waitedOutLimit`): it still
+ * waits as long as the vendor asked, its read under way too. Sync sources
+ * that weren't failing or limited are left as they are, their reads
+ * under way too, and every other source as any sign-in leaves it: its
+ * reads are held by their cursor (`failRead`), not a lease a sign-in
+ * could take back.
  */
 export const signedInSources = (
   db: DrizzleD1Database,
@@ -2139,22 +2233,29 @@ export const signedInSources = (
   signedIn: SQL
 ) => {
   const now = new Date();
+  // Failing: told of its failures, or not yet. One with none is limited.
+  const failing = sql`${eventSources.failures} > 0`;
   return db
     .update(eventSources)
     .set({
       // Due now, but never the very time it had: a read whose lease ends
       // now would still hold it.
-      pollAt: sql`CASE WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
+      pollAt: sql`CASE WHEN NOT (${failing}) THEN ${eventSources.pollAt} WHEN ${eventSources.pollAt} = ${now.getTime()} THEN ${now.getTime() - 1} ELSE ${now.getTime()} END`,
       failures: 0,
       failingToldAt: null,
-      quiet: 0,
+      limitedSince: null,
+      quiet: sql`CASE WHEN ${failing} THEN 0 ELSE ${eventSources.quiet} END`,
       updatedAt: now,
     })
     .where(
       and(
         eq(eventSources.connectionId, connectionId),
         isSyncSql(),
-        or(gt(eventSources.failures, 0), isNotNull(eventSources.failingToldAt)),
+        or(
+          failing,
+          isNotNull(eventSources.failingToldAt),
+          isNotNull(eventSources.limitedSince)
+        ),
         sql`EXISTS (SELECT 1 FROM ${connections} WHERE ${signedIn})`
       )
     );
@@ -2396,6 +2497,39 @@ const nextQuietPoll = async (
 };
 
 /**
+ * A sync's read that failed (`readSyncSource`), holding its lease
+ * (`leased`), begun at `readAt` where `began` says: a rate limit, the
+ * vendor's or its connection's pause, is waited out as the source's own
+ * (`waitedOutLimit`), the relist's too: it starts the source's stretch of
+ * limits, and no relist is read while that lasts (declared-syncs.ts
+ * `syncPositionOf`), so the next read is of its changes, which counts
+ * toward telling; a relist read only behind a pause would never reach
+ * it. A failure that was its
+ * connection's waits with it (`waitedForConnection`); any other fails
+ * the read (`failSyncRead`).
+ */
+const syncReadFailed = async (
+  env: Env,
+  polled: PolledSource,
+  error: unknown,
+  read: {
+    refusals: Refusals;
+    leased: SQL;
+    began: ReadPosition | undefined;
+    readAt: number;
+  }
+): Promise<void> => {
+  const { source } = polled;
+  const { refusals, leased, began, readAt } = read;
+  if (await waitedOutLimit(env, source, error, leased)) {
+    return;
+  }
+  if (!(await waitedForConnection(env, polled, error, refusals, leased))) {
+    await failSyncRead(env, source, error, leased, began, readAt);
+  }
+};
+
+/**
  * Reads the next page of one sync source that is due (declared-syncs.ts),
  * a page of the deletions a finished listing found while any are left,
  * and keeps it: how many events it kept, or `null` when the sync's budget
@@ -2537,17 +2671,12 @@ const readSyncSource = async (
       await dueAgain;
       return null;
     }
-    if (
-      !(await waitedForConnection(
-        env,
-        { listened, source, connection },
-        error,
-        refusals,
-        leased
-      ))
-    ) {
-      await failSyncRead(env, source, error, leased, began, now);
-    }
+    await syncReadFailed(env, { listened, source, connection }, error, {
+      refusals,
+      leased,
+      began,
+      readAt: now,
+    });
     return 0;
   }
 };
@@ -3235,12 +3364,13 @@ const brainPicksOf = async (
 
 /**
  * `ConnectApi.syncBrainSources`: the Brain's sources, as
- * `syncEventSources` has the workflows': reconciled to where it reads the
+ * `syncEventSources` has the workflows', once the listings due of its
+ * syncs of listed places are read (brain-listings.ts): reconciled to where it reads the
  * syncs core names on the connections it names (`brainSourcesOf`), but
  * at no place core names as dropped, picked again or not, every other
  * source of the Brain's stopped, its index erased and its waiting pages
  * with it, before this call returns. Then what core's copy follows is
- * read (`brainPicksOf`), and which dropped places a stop that failed left
+ * read (`brainPicksOf`, brain-listings.ts `brainListedOf`), and which dropped places a stop that failed left
  * read (`heldOf`), and the sources are polled, with a budget, a time and
  * places of their own, into the Brain's lane of the outbox (`laneOf`), as
  * much as that lane has room for: a big listing for the Brain never holds
@@ -3260,6 +3390,17 @@ export const syncBrainSources = async (
       brainPlaceKey(connectionId, feed, place)
     )
   );
+  const budget = requestBudget(requestsPerSync);
+  const ends = Date.now() + syncTimeMs;
+  // Its listings first, so this call starts and stops sources by what
+  // they found: within a connector's share of the call's time, as one
+  // connector's reads (brain-listings.ts).
+  await listBrainPlaces(
+    env,
+    named,
+    budget,
+    Math.min(ends, Date.now() + connectorShareMs)
+  );
   const wanted = await brainSourcesOf(env, named);
   for (const [key, { connectionId, type, resource }] of wanted) {
     if (dropped.has(brainPlaceKey(connectionId, feedOfType(type), resource))) {
@@ -3268,15 +3409,15 @@ export const syncBrainSources = async (
   }
   const unstopped = await reconcile(env, "brain", wanted);
   await dropDisconnected(env, "brain");
-  const [held, picks] = await Promise.all([
+  const [held, picks, listed] = await Promise.all([
     heldOf(env, named.dropped),
     brainPicksOf(env, named),
+    brainListedOf(env, named),
   ]);
-  const budget = requestBudget(requestsPerSync);
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
-  return { picks, held };
+  await pollDue(env, "brain", budget, ends, [], unstopped);
+  return { picks, listed, held };
 };
 
 /**

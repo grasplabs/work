@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { serveStandIn } from "./workerd-stand-in.ts";
-import { cleanUp } from "./workerd-test-server.ts";
+import { cleanUp, tempDir } from "./workerd-test-server.ts";
 
 /** How long the supervisor may take to say where it listens. */
 const START_MS = 30_000;
@@ -74,7 +74,11 @@ describe("a migration's transform on the on-prem sandbox", () => {
   beforeAll(async () => {
     supervisor = spawn(
       process.execPath,
-      [path.join(import.meta.dirname, "workerd-sandbox.ts"), "--processes=1"],
+      [
+        path.join(import.meta.dirname, "workerd-sandbox.ts"),
+        "--processes=1",
+        `--builder-dir=${tempDir()}`,
+      ],
       { stdio: ["ignore", "pipe", "pipe"] }
     );
     supervisor.stdout?.on("data", read);

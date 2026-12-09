@@ -227,12 +227,49 @@ const compiledWithPackages = async (
   return built.built;
 };
 
-/** An approved package set of `graphHash`, its entries' modules `modules`, as core hands it to a build. */
+/** A stand-in for the address the builder names `entry`'s file by: its content, here its exports `names`. */
+const addressOf = (entry: string, names: string[]): string =>
+  [...new TextEncoder().encode(`${entry}:${names.join(",")}`)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .padEnd(64, "0")
+    .slice(0, 64);
+
+/**
+ * An approved package set of `graphHash`, as core hands it to a build:
+ * each entry built to one file of its own exporting `exports`, and why
+ * those `refused` can't run in a page.
+ */
 const approved = (
   graphHash: string,
-  modules: Record<string, string>,
+  exports: Record<string, string[]>,
   refused: Record<string, string[]> = {}
-): string => JSON.stringify({ graphHash, modules, refused, commonJs: [] });
+): string => {
+  const built = Object.entries(exports).map(([entry, names]) => ({
+    entry,
+    names,
+    address: addressOf(entry, names),
+  }));
+  return JSON.stringify({
+    graphHash,
+    manifest: {
+      files: built.map(({ address }) => ({
+        address,
+        sha256: "0".repeat(64),
+        size: 0,
+        imports: [],
+        kit: [],
+      })),
+      entries: Object.fromEntries(
+        built.map(({ entry, names, address }) => [
+          entry,
+          { file: address, exports: names, commonJs: false },
+        ])
+      ),
+      refused,
+    },
+  });
+};
 
 describe("a pages build reusing earlier ones", () => {
   afterEach(() => {
@@ -562,7 +599,7 @@ function Desk() {
 }
 export const Route = createFileRoute("/")({ component: Desk });
 `,
-      [packageModulesFile]: approved(graph, { dayjs: "export const a = 1;" }),
+      [packageModulesFile]: approved(graph, { dayjs: ["a"] }),
     };
     const other = `import { b } from "dayjs";\nexport const Other = () => <p>{b}</p>;\n`;
     const steps: Record<string, Record<string, string>> = {
@@ -571,15 +608,13 @@ export const Route = createFileRoute("/")({ component: Desk });
       wider: {
         ...files,
         "src/components/other.tsx": other,
-        [packageModulesFile]: approved(graph, {
-          dayjs: "export const a = 1;\nexport const b = 2;",
-        }),
+        [packageModulesFile]: approved(graph, { dayjs: ["a", "b"] }),
       },
       narrower: files,
       // Built down past what the page takes: the page is refused.
       withoutTheName: {
         ...files,
-        [packageModulesFile]: approved(graph, { dayjs: "export const b = 2;" }),
+        [packageModulesFile]: approved(graph, { dayjs: ["b"] }),
       },
       back: files,
       // The entry can't run in a page any more.
@@ -590,9 +625,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       // Another approval of it: another module name.
       anotherGraph: {
         ...files,
-        [packageModulesFile]: approved("b".repeat(64), {
-          dayjs: "export const a = 1;",
-        }),
+        [packageModulesFile]: approved("b".repeat(64), { dayjs: ["a"] }),
       },
     };
 

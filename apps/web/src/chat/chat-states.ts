@@ -1,5 +1,3 @@
-import { waitingOf } from "@grasp-os/shared/chat";
-import type { ChatWaits } from "@grasp-os/shared/chat";
 import type { MessageStatus } from "@grasp-os/ui/components/message";
 
 // What the chat's stream reports, in the words Damsko's chat parts take.
@@ -125,38 +123,6 @@ export const stepFinished = (status: StepStatus): boolean =>
  * A stop ends it either way.
  */
 export type AnswerUnderWay = "working" | "waiting";
-
-/**
- * Whether a change waits for the person's decision (`ChatHeldStep`): a
- * call of the step that holds it waits, not one already being sent.
- */
-export const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
-  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
-  return (
-    steps !== undefined &&
-    "found" in steps &&
-    steps.found.some(({ calls }) =>
-      calls.some(({ state }) => state === "waiting")
-    )
-  );
-};
-
-/**
- * The chat's answer while it hasn't ended, which its box offers Stop for
- * and a page it set up waits on: Grasp works on it (`running`), or its run
- * waits on the person's decision on a change (`changeWaitsIn`), waiting,
- * not working. A stop ends it either way, and the answer's end declines
- * the change; a message sent meanwhile queues.
- */
-export const answerUnderWay = (view: {
-  running: boolean;
-  waits?: ChatWaits | undefined;
-}): AnswerUnderWay | undefined => {
-  if (view.running) {
-    return "working";
-  }
-  return changeWaitsIn(view.waits) ? "waiting" : undefined;
-};
 
 /** Where the box to ask in stands, as Damsko's PromptInput takes it. */
 export type PromptStatus = "ready" | "submitted" | "streaming" | "error";

@@ -1,0 +1,25 @@
+// The package builder's stand-in (builder-worker.ts), for local development
+// and the e2e tests only: never deployed. Core's `PACKAGE_BUILDER` names
+// the service `grasp-package-builder`, which on Cloudflare is the
+// gateway's builder; locally Wrangler can't bind a service to an address,
+// so this Worker passes each request on to the builder run as a Node
+// process (packages/builder/src/serve.ts) at `BUILDER_URL`. `vp run dev`
+// starts that process on this port (scripts/dev.ts); the e2e stack writes
+// a copy of this config with its own (e2e/builder-config.ts).
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "grasp-package-builder",
+  "main": "builder-worker.ts",
+  "compatibility_date": "2026-09-15",
+  // A request's signal fires once its asker goes (before the date this
+  // flag is on by default), so the builder stops a build no one waits for.
+  "compatibility_flags": ["enable_request_signal"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "BUILDER_URL": "http://127.0.0.1:8789" },
+  "observability": {
+    "enabled": false,
+    "redact_query_string": true,
+    "logs": { "invocation_logs": false },
+  },
+}

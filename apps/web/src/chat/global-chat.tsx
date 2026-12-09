@@ -1,4 +1,3 @@
-import type { ChatWork } from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -25,6 +24,7 @@ import {
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
+import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
@@ -38,8 +38,6 @@ import {
 } from "./chat-presence.ts";
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
-import { startOf } from "./chat-starts.ts";
-import { answerUnderWay } from "./chat-states.ts";
 import {
   slotOf,
   subjectOf,
@@ -252,8 +250,6 @@ const useGlobalChatValue = () => {
     chatId,
     view,
     failure,
-    /** Whether core has no such chat for the person (deleted, or not theirs): never one out of reach. */
-    gone: gone === true,
     /** Before anything is asked: a chat not made yet, or one made empty. */
     empty: chatId === undefined || (view.loaded && view.messages.length === 0),
     composer,
@@ -355,74 +351,21 @@ export const useChatToggles = (): boolean => {
 };
 
 /**
- * What a chat says of the Build it that made an App or a workflow, as
- * core pushes it with what the chat worked on (`ChatWork.built`): not
- * known yet; none (no Build it of it in the chat); there and not
- * answered yet; or answered after.
- */
-export type BuildAnswer = "unknown" | "none" | "unanswered" | "answered";
-
-/**
- * What the page's chat says of the Build it that made `subject`
- * (`BuildAnswer`): not known while its slot isn't the chat's yet, core
- * still finds its chat (`searching`), or its watch hasn't answered
- * (`current`: a view kept from before may be behind); none where it isn't
- * about a subject, it has no chat (`chatId`), or its chat is one this tab
- * is only starting (`starting`), which no Build it made; else as the
- * chat's work says.
- */
-const builtOf = ({
-  subject,
-  ours,
-  searching,
-  chatId,
-  starting,
-  current,
-  worked,
-}: {
-  subject: ChatSubject | undefined;
-  ours: boolean;
-  searching: boolean;
-  chatId: string | undefined;
-  starting: boolean;
-  current: boolean;
-  worked: readonly ChatWork[];
-}): BuildAnswer => {
-  if (subject === undefined || starting) {
-    return "none";
-  }
-  if (!ours || searching) {
-    return "unknown";
-  }
-  if (chatId === undefined) {
-    return "none";
-  }
-  if (!current) {
-    return "unknown";
-  }
-  return (
-    worked.find(({ kind, id }) => kind === subject.kind && id === subject.id)
-      ?.built ?? "none"
-  );
-};
-
-/**
  * Has Grasp's chat be about `subject`, called `name`, while the calling
  * page is open: that subject's chat, in its slot (chat-subject.ts); the
  * person's own again after. None for a page about something the person
  * doesn't build (no subject). Answers that chat, once its slot holds it,
  * and nothing of the chat it showed before: its ID,
  * whether its agent works on it (`running`), or checks it too (`busy`),
- * whether Grasp answered after the Build it that made it, or that isn't
- * known yet (`built`), whether its last question stopped short of an
- * answer or its last turn was cut off (`stopped`), whether its watch is
- * out of reach (`unreachable`), how
+ * whether Grasp answered after the Build it that made it (`built`), how
  * often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
 export const useChatAbout = (
   subject: ChatSubject | undefined,
-  name: string
+  name: string,
+  /** Whether the subject has no version yet: only then does `built` read the chat back. */
+  fresh = false
 ) => {
   const chat = useGlobalChat();
   const slot = subject === undefined ? undefined : slotOf(subject);
@@ -439,30 +382,17 @@ export const useChatAbout = (
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
   const running = ours && chat.view.running;
-  // The view its watch sent, not one kept from before.
-  const current = chat.view.loaded && chat.view.stale !== true;
+  const answered = useAnsweredAfterBuild(
+    ours ? chat.chatId : undefined,
+    chat.view,
+    subject,
+    fresh
+  );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
-    // Its answer under way, its run parked on the person's decision on a
-    // change: not working, and not ended either.
-    waiting: ours && answerUnderWay(chat.view) === "waiting",
-    built: builtOf({
-      subject,
-      ours,
-      searching: chat.finding.searching,
-      chatId: chat.chatId,
-      starting: ours && startOf(chat.chatId) !== undefined,
-      current,
-      worked: chat.view.worked,
-    }),
-    // Not over a view kept from before, which may be behind. A turn cut
-    // off (a restart, a failure) stopped short too, over a restart.
-    stopped:
-      ours && current && (chat.view.stopped !== null || chat.view.cutOff),
-    // Its watch out of reach for good: what it last said is all there is.
-    unreachable: ours && chat.failure !== undefined && !chat.gone,
+    built: ours && answered,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };

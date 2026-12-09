@@ -180,13 +180,17 @@ export const readOlder = async (chatId: string): Promise<void> => {
 };
 
 /**
- * Chat `chatId` whole, as a copy or an export of it needs: the tab's view,
- * its earlier pages read before it (`ChatsApi.history`) to its start,
+ * Chat `chatId` read back from the tab's view, its earlier pages read
+ * before it (`ChatsApi.history`) until `enough` holds of a page read, or
+ * `pagesMost` pages, or its start (`older` false then), or `signal` aborts,
  * never put into the view the thread draws, which keeps only what the
  * person read back to. None when a read failed or the chat isn't shown.
  */
-export const readWhole = async (
-  chatId: string
+export const readBack = async (
+  chatId: string,
+  enough: (messages: readonly ChatMessage[]) => boolean,
+  pagesMost: number,
+  signal?: AbortSignal
 ): Promise<ChatView | undefined> => {
   const watch = watches.get(chatId);
   if (watch === undefined) {
@@ -194,20 +198,27 @@ export const readWhole = async (
   }
   const { view } = watch.state;
   // Each page read, the latest first: the oldest last. Joined once, at
-  // the end: a long chat reads many.
+  // the end: a long chat's export reads it whole.
   const pages: (readonly ChatMessage[])[] = [view.messages];
   let { older } = view;
+  let found = false;
   try {
-    for (let before = view.messages[0]?.id; older && before !== undefined;) {
+    for (
+      let before = view.messages[0]?.id;
+      older && before !== undefined && pages.length <= pagesMost && !found;
+    ) {
+      // Stopped: no page more, and none of what was read.
+      signal?.throwIfAborted();
       const upTo = before;
       // oxlint-disable-next-line no-await-in-loop -- a page at a time, each before the last
       const page = await watch.core.withSession(
         async (session) => await session.chats.history(chatId, upTo),
-        undefined,
+        signal,
         { repeatable: true }
       );
       const earlier = page.messages.filter(({ id }) => id < upTo);
       pages.push(earlier);
+      found = enough(earlier);
       ({ older } = page);
       before = earlier[0]?.id;
     }
@@ -216,6 +227,15 @@ export const readWhole = async (
   }
   return { ...view, messages: pages.toReversed().flat(), older };
 };
+
+/**
+ * Chat `chatId` whole, as a copy or an export of it needs (`readBack` to
+ * its start). None when a read failed or the chat isn't shown.
+ */
+export const readWhole = async (
+  chatId: string
+): Promise<ChatView | undefined> =>
+  await readBack(chatId, () => false, Number.POSITIVE_INFINITY);
 
 /**
  * One subscribe function per chat (and connection), so React keeps its

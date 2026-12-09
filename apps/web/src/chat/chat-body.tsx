@@ -20,8 +20,7 @@ import { failureText } from "../error-words.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
-import { answerUnderWay, changeWaitsIn } from "./chat-states.ts";
-import type { HeldStatus } from "./chat-states.ts";
+import type { AnswerUnderWay, HeldStatus } from "./chat-states.ts";
 import { useOlder } from "./chat-watch.ts";
 import { showsThinking } from "./composer.tsx";
 import { FailureLine } from "./failure-line.tsx";
@@ -169,6 +168,21 @@ const heldStepsOf = (
 };
 
 /**
+ * Whether a change waits for the person's decision (`ChatHeldStep`): a
+ * call of the step that holds it waits, not one already being sent.
+ */
+const changeWaitsIn = (waits: ChatWaits | undefined): boolean => {
+  const steps = waits === undefined ? undefined : waitingOf(waits, "step");
+  return (
+    steps !== undefined &&
+    "found" in steps &&
+    steps.found.some(({ calls }) =>
+      calls.some(({ state }) => state === "waiting")
+    )
+  );
+};
+
+/**
  * Whether no change waits for the person, as far as the page knows: the
  * step that holds one read (`waits`, none until core first sends it, and
  * not refused), and nothing in it waiting (`changeWaitsIn`). Core refuses
@@ -178,6 +192,22 @@ const nothingWaits = ({ waits }: Pick<ChatView, "waits">): boolean =>
   waits !== undefined &&
   "found" in waitingOf(waits, "step") &&
   !changeWaitsIn(waits);
+
+/**
+ * The chat's answer while it hasn't ended, which its box offers Stop for:
+ * Grasp works on it (`running`), or its run waits on the person's decision
+ * on a change (`changeWaitsIn`), waiting, not working. A stop ends it
+ * either way, and the answer's end declines the change; a message sent
+ * meanwhile queues.
+ */
+const answerUnderWay = (
+  view: Pick<ChatView, "running" | "waits">
+): AnswerUnderWay | undefined => {
+  if (view.running) {
+    return "working";
+  }
+  return changeWaitsIn(view.waits) ? "waiting" : undefined;
+};
 
 /**
  * Whether the question a stop cut short can be asked again now: once no

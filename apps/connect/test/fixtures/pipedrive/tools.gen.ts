@@ -5165,7 +5165,7 @@ export const tools = {
     return tool({
       description: "Add a project",
       readOnly: false,
-      reach: "company",
+      reach: "others",
       routes: ["POST /projects"],
       args: {
         title: v.string(),
@@ -5227,7 +5227,7 @@ export const tools = {
     return tool({
       description: "Update a project",
       readOnly: false,
-      reach: "company",
+      reach: "others",
       routes: ["PATCH /projects/{id}"],
       args: {
         id: v.number().integer(),

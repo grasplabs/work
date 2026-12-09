@@ -613,11 +613,12 @@ export const openFrame = async (
 const refusalTexts = {
   403: "Not allowed",
   404: "Not found",
+  405: "Method not allowed",
   429: "Too many requests",
 } as const;
 
 /** A plain refusal on an App's address: nothing runs, nothing is kept. */
-const refusal = (status: 403 | 404 | 429): Response =>
+const refusal = (status: keyof typeof refusalTexts): Response =>
   new Response(refusalTexts[status], {
     status,
     headers: { "cache-control": "no-store" },
@@ -1463,6 +1464,10 @@ const moduleResponse = async (
   url: URL,
   { app, draft }: { app: AppId; draft: boolean }
 ): Promise<Response> => {
+  // Read only: anything else is no module's ask, and counts nothing.
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return refusal(405);
+  }
   const session = await cookieSession(env, request, url.host);
   if (session === undefined) {
     return refusal(403);

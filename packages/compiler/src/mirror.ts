@@ -728,7 +728,7 @@ export const mirrorToolsOf = (
       args: each.args,
       returns: each.returns,
       ruled: {
-        paths: routes.map((route) => route.path),
+        routes,
         mail:
           mail === undefined || resource === null
             ? undefined

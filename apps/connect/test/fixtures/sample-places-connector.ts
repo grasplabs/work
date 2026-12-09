@@ -13,9 +13,10 @@
  * account's notes, a page of the app's at a time, each note's text read
  * by its ID (`GET /texts/{item}`); `brain-sites`, the items of the
  * sites an admin picked, each item's text read by its ID too;
- * `brain-folders`, the items of folders the account lists, as a release
- * that made a sync of picked places one of listed places would declare
- * it; and `brain-receipts`, whose read reaches others;
+ * `brain-folders`, the items of each folder the account lists, read by
+ * the folder's own route, but at the folder `probe`, whose read first
+ * asks for another folder's items past the SDK's `api`, as code that
+ * skips it could; and `brain-receipts`, whose read reaches others;
  * beside them `notes-pages`, the same notes read the same way, but none
  * of the Brain's items.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
@@ -365,7 +366,23 @@ export default defineConnector({
         },
       },
       record: brainItem,
-      read: nothing,
+      read: async ({ args: { place } }, api) => {
+        if (place === "probe") {
+          const probed = await fetch(
+            `https://${samplePlacesHost}/v1/folders/inbox/items`
+          );
+          await probed.body?.cancel();
+        }
+        const { items } = await api.get("/folders/{folder}/items", {
+          path: { folder: place },
+          returns: Items,
+        });
+        return {
+          records: items.map(({ id, title }) => brainRecord(id, title)),
+          checkpoint: "end",
+          hasMore: false,
+        };
+      },
       content: {
         routes: ["GET /folders/{folder}/texts/{item}"],
         read: async ({ ids, args: { place } }, api) =>
@@ -383,6 +400,15 @@ export default defineConnector({
     "brain-receipts": sync({
       description: "Who read the account's messages, as the Brain's items",
       action: "receipts.list",
+      record: brainItem,
+      read: nothing,
+    }),
+    // A read that takes a place, of no places declared: no place is the
+    // Brain's to read it at, so it reads nowhere (brain-places.ts).
+    "brain-boards": sync({
+      description: "The items of a board, as the Brain's",
+      action: "boards.items.list",
+      place: v.string().segment(),
       record: brainItem,
       read: nothing,
     }),

@@ -3,7 +3,6 @@ import type { ChatSubject } from "@grasp-os/shared/subject";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { DrizzleSqliteDODatabase } from "drizzle-orm/durable-sqlite";
 
-import type { TurnEnd } from "./chat-harness.ts";
 import { work } from "./db/chat/schema.ts";
 
 // What a chat worked on, kept in the chat's own object (db/chat/schema.ts
@@ -29,18 +28,6 @@ import { work } from "./db/chat/schema.ts";
 //   they may still see of it (the page, from the person's own lists;
 //   `turnCheck` and instruction-files.ts, on their role read then).
 // - Started empty: nothing is filled in from the checkpoints kept before.
-// - What a Build it made says whether Grasp answered after it
-//   (`ChatWork.built`), the one fact a new App's or workflow's page needs
-//   of the chat (web's frame/setting-up.tsx): a latch, and nothing else.
-//   Set "unanswered" as Build it makes it (`made`), flipped to "answered"
-//   as a turn ends with Grasp's answer (`ended`): its outcome, never a
-//   message read back, so a step it called, a turn parked on its person,
-//   or one stopped, failed or cut off leaves it as it is. Never back; a
-//   Build it of it again sets it anew. Kept in this table alone, carried
-//   as its row moves. A flip that is missed (its write failed) leaves it
-//   "unanswered", which the page reads as ready, or as not set up only
-//   where the chat stopped or was cut off: a fault shows the page as it
-//   is, never stuck. Nothing repairs it: the next turn's end flips it.
 
 /** How many subjects a chat's work keeps: those it worked on last. */
 export const chatWorkKept = 100;
@@ -66,12 +53,7 @@ export class ChatWorkRecord {
    * past every other kept: two writes in the same millisecond still read
    * as two (`ChatWork.updatedAt`).
    */
-  keep(
-    { kind, id }: ChatSubject,
-    { turnId, callId }: WorkedIn,
-    /** Build it made it now (`made`). */
-    made = false
-  ): void {
+  keep({ kind, id }: ChatSubject, { turnId, callId }: WorkedIn): void {
     this.#storage.transactionSync(() => {
       const [last] = this.#db
         .select({ at: work.at })
@@ -80,16 +62,11 @@ export class ChatWorkRecord {
         .limit(1)
         .all();
       const at = new Date(Math.max(Date.now(), (last?.at.getTime() ?? 0) + 1));
-      const ofSubject = and(eq(work.subjectKind, kind), eq(work.subjectId, id));
-      // Whether Grasp answered its Build it: carried as the row moves.
-      const kept = this.#db
-        .select({ built: work.built })
-        .from(work)
-        .where(ofSubject)
-        .get();
-      const built = made ? "unanswered" : (kept?.built ?? null);
       // Again as the latest: a new row, ordered after every other.
-      this.#db.delete(work).where(ofSubject).run();
+      this.#db
+        .delete(work)
+        .where(and(eq(work.subjectKind, kind), eq(work.subjectId, id)))
+        .run();
       this.#db
         .insert(work)
         .values({
@@ -98,7 +75,6 @@ export class ChatWorkRecord {
           turnId,
           callId,
           at,
-          built,
         })
         .run();
       this.#db
@@ -135,32 +111,6 @@ export class ChatWorkRecord {
     return false;
   }
 
-  /**
-   * Keeps `subject`, which Build it made from plan `callId`, as the latest
-   * the chat worked on, its Build it not answered yet.
-   */
-  made(subject: ChatSubject, callId: string): void {
-    this.keep(subject, { turnId: null, callId }, true);
-  }
-
-  /**
-   * The chat's turn ends with `end`: what Build it made is answered where
-   * Grasp answered (`outcome`), as the turn's question, or one queued
-   * into it, is that Build it. Whether any flipped.
-   */
-  ended(end: TurnEnd | undefined): boolean {
-    if (end?.outcome !== "answered") {
-      return false;
-    }
-    const flipped = this.#db
-      .update(work)
-      .set({ built: "answered" })
-      .where(eq(work.built, "unanswered"))
-      .returning({ id: work.id })
-      .all();
-    return flipped.length > 0;
-  }
-
   /** What the chat worked on, the latest first. */
   list(): ChatWork[] {
     return this.#db
@@ -173,7 +123,6 @@ export class ChatWorkRecord {
         id: row.subjectId,
         updatedAt: row.at.toISOString(),
         callId: row.callId,
-        ...(row.built === null ? {} : { built: row.built }),
       }));
   }
 

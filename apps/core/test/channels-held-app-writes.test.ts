@@ -323,6 +323,12 @@ const linesAfterCard = async (held: Held): Promise<string[]> => {
     );
 };
 
+/** The last line said in the person's chat after the card, as text. */
+const lastLineAfterCard = async (held: Held): Promise<string | undefined> => {
+  const lines = await linesAfterCard(held);
+  return lines.at(-1);
+};
+
 /** The actions of the held-App-call events recorded for `app`, once delivered. */
 const decisionsOn = async (app: string, count: number): Promise<string[]> =>
   await vi.waitFor(
@@ -388,7 +394,7 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
   );
 
   it(
-    "runs nothing once it waited past its day: it lapses, as in Grasp, and the card says it changed",
+    "runs nothing once it waited past its day: it lapses, as in Grasp, and the card ends as expired",
     slow,
     async () => {
       const held = await heldInTeams();
@@ -400,17 +406,26 @@ describe("a press on a held write to an App in Teams that mustn't run anything",
         );
       });
       await post(pressOn(held));
+      const edits = await editsOf(held);
 
       expect({
         titles: await held.titles(),
         waiting: await held.waiting(),
         lines: await linesAfterCard(held),
         decisions: await decisionsOn(held.app, 1),
+        edits: edits.length,
+        card: [
+          edits.at(-1)?.includes(say("expired", "en")),
+          edits.at(-1)?.includes(say("heldAfterRead", "en")),
+          edits.at(-1)?.includes(confirmAction),
+        ],
       }).toStrictEqual({
         titles: [],
         waiting: [],
-        lines: [say("changedSince", "en")],
+        lines: [say("expired", "en")],
         decisions: ["chat.app_call.lapsed"],
+        edits: 1,
+        card: [true, false, false],
       });
     }
   );
@@ -919,6 +934,183 @@ describe("a write to an App in a new Teams direct message", () => {
 
 describe("a held write to an App in Teams", () => {
   it(
+    "ends a card of two writes, one confirmed on a later card and one that waited past its day, once pressed: the foot says where to check the one, the other says it wasn't done, and the answer says it changed",
+    slow,
+    async () => {
+      const [a, b] = [`a-${unique()}`, `b-${unique()}`];
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a, b]),
+        later: [holdsNothing],
+      });
+      const [, second] = await held.waiting();
+      await runInDurableObject(held.ownChat, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE held_app_calls SET held_at = held_at - ? WHERE id = ?",
+          heldStartMs + 1,
+          second ?? ""
+        );
+      });
+      // The first alone on a later turn's card, confirmed there.
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the first write on a later card");
+      }
+      await post(pressOn({ ...held, ...again }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const times = (line: string) =>
+        card.split(JSON.stringify(line)).length - 1;
+
+      expect({
+        titles: await held.titles(),
+        said: await lastLineAfterCard(held),
+        edits: edits.length,
+        foot: [
+          card.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
+          card.includes(say("expired", "en")),
+        ],
+        steps: [
+          times(say("stepUnknown", "en")),
+          times(say("stepNotRun", "en")),
+        ],
+        live: card.includes(confirmAction),
+      }).toStrictEqual({
+        titles: [a],
+        said: say("changedSince", "en"),
+        edits: 1,
+        foot: [true, false],
+        steps: [1, 1],
+        live: false,
+      });
+    }
+  );
+
+  it(
+    "ends a card of two writes both confirmed on a later card once pressed: each says it can't be told whether it went through, and no foot says it again",
+    slow,
+    async () => {
+      const [a, b] = [`a-${unique()}`, `b-${unique()}`];
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a, b]),
+        later: [holdsNothing],
+      });
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the writes on a later card");
+      }
+      await post(pressOn({ ...held, ...again }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+
+      expect({
+        titles: await held.titles(),
+        edits: edits.length,
+        steps: card.split(JSON.stringify(say("stepUnknown", "en"))).length - 1,
+        foot: [
+          card.includes(say("unknownOutcome", "en")),
+          card.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
+        ],
+        live: card.includes(confirmAction),
+      }).toStrictEqual({
+        titles: [a, b],
+        edits: 1,
+        steps: 2,
+        foot: [false, false],
+        live: false,
+      });
+    }
+  );
+
+  it(
+    "ends a card of two writes that ended two ways once pressed: each says it wasn't done, and its foot says neither expired nor cancelled",
+    slow,
+    async () => {
+      const [a, b] = [`a-${unique()}`, `b-${unique()}`];
+      const held = await heldInTeams(undefined, {
+        first: writesNotes([a, b]),
+        later: [holdsNothing],
+      });
+      const [first] = await held.waiting();
+      // The first waited past its day; the second is cancelled on the card
+      // of a later turn, which shows it alone.
+      await runInDurableObject(held.ownChat, (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE held_app_calls SET held_at = held_at - ? WHERE id = ?",
+          heldStartMs + 1,
+          first ?? ""
+        );
+      });
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the second write on a later card");
+      }
+      await post(pressOn({ ...held, ...again }, { actionId: cancelAction }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+      const card = edits.at(-1) ?? "";
+      const notDone = JSON.stringify(say("stepNotRun", "en"));
+
+      expect({
+        titles: await held.titles(),
+        waiting: await held.waiting(),
+        said: await lastLineAfterCard(held),
+        edits: edits.length,
+        notDone: card.split(notDone).length - 1,
+        foot: [
+          card.includes(say("expired", "en")),
+          card.includes(say("cancelled", "en")),
+        ],
+        live: card.includes(confirmAction),
+      }).toStrictEqual({
+        titles: [],
+        waiting: [],
+        // One expired, the other was cancelled: not every one expired.
+        said: say("changedSince", "en"),
+        edits: 1,
+        notDone: 2,
+        foot: [false, false],
+        live: false,
+      });
+    }
+  );
+
+  it(
+    "ends the card a later turn showed it on once it is confirmed on another: a press there runs nothing, and the card says where to check it",
+    slow,
+    async () => {
+      const held = await heldInTeams(undefined, {
+        later: [() => says("Nothing new to note.")],
+      });
+      const [again] = await held.askAgain();
+      if (again === undefined) {
+        throw new Error("Expected the write on a later card");
+      }
+      await post(pressOn({ ...held, ...again }));
+      await post(pressOn(held));
+      const edits = await editsOf(held);
+
+      expect({
+        titles: await held.titles(),
+        said: await lastLineAfterCard(held),
+        edits: edits.length,
+        card: [
+          edits
+            .at(-1)
+            ?.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
+          edits.at(-1)?.includes(confirmAction),
+        ],
+      }).toStrictEqual({
+        titles: [held.title],
+        said: say("changedSince", "en"),
+        edits: 1,
+        card: [true, false],
+      });
+    }
+  );
+
+  it(
     "is on the card of a later turn whose model writes no code, as it still waits",
     slow,
     async () => {
@@ -963,8 +1155,11 @@ describe("a held write to an App in Teams", () => {
         titles: await held.titles(),
         waiting: await held.waiting(),
         ended: edits.at(-1)?.includes(say("allDone", "en")),
+        // Nothing to check once it ran.
+        whyAfter: edits.at(-1)?.includes(say("heldAfterRead", "en")),
         decisions: await decisionsOn(held.app, 2),
       }).toStrictEqual({
+        whyAfter: false,
         shownBefore: {
           title: true,
           why: true,

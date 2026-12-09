@@ -17,7 +17,6 @@ import { botFrameworkKeysFake } from "../../connect/test/bot-framework-keys-fake
 import pipedriveFixtures from "../../connect/test/fixtures/pipedrive/fixtures.json" with { type: "json" };
 import sampleKeyFixtures from "../../connect/test/fixtures/sample-key/fixtures.json" with { type: "json" };
 import { graphEventsFake } from "../../connect/test/graph-events-fake.ts";
-import { npmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
 import { osvFake } from "../../connect/test/osv-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
 import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
@@ -32,6 +31,7 @@ import {
 } from "./linear-service.ts";
 import { mailServerScript } from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
+import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
 import { sampleSyncControlUrl, sampleSyncFake } from "./sample-sync-fake.ts";
 import {
@@ -644,6 +644,7 @@ const sampleSync = (${sampleSyncFake.toString()})();
 const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
+const sampleHost = (${sampleHostFake.toString()})();
 const recorded = (${fixtureVendor.toString()})(${JSON.stringify(recordedExchanges)});
 const graphSent = [];
 const graphLosing = new Map();
@@ -660,7 +661,6 @@ const losesAnswer = (mailbox) => {
   graphLosing.set(mailbox, losing - 1);
   return true;
 };
-const npm = (${npmRegistryFake.toString()})();
 const botFramework = (${botFrameworkKeysFake.toString()})();
 let botFrameworkKeys = [];
 let botFrameworkSharedKey = null;
@@ -1113,8 +1113,10 @@ const handler = {
       osv.failFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
       return new Response(null, { status: 204 });
     }
-    if (url.hostname === "registry.npmjs.org") {
-      return await npm.answer(request);
+    // The npm registry and the tests' controls of it, in Node, where the
+    // package builder reads it too (test/package-builder-service.ts).
+    if (url.hostname === "registry.npmjs.org" || url.hostname === "npm-control.test") {
+      return await env.NPM.fetch(request);
     }
     if (url.hostname === "cloudflare-dns.com") {
       // Any other name doesn't exist (NXDOMAIN).
@@ -1212,6 +1214,13 @@ const handler = {
     const fromSampleLogin = await sampleLogin.answer(request, url);
     if (fromSampleLogin !== undefined) {
       return fromSampleLogin;
+    }
+    if (url.href === ${JSON.stringify(sampleHostControlUrl)}) {
+      return sampleHost.control();
+    }
+    const fromSampleHost = sampleHost.answer(request, url);
+    if (fromSampleHost !== undefined) {
+      return fromSampleHost;
     }
     if (url.href === ${JSON.stringify(recordedControlUrl)}) {
       return Response.json(recorded.received);
@@ -1313,26 +1322,6 @@ const handler = {
     }
     if (url.href === ${JSON.stringify(botFrameworkAskedUrl)}) {
       return Response.json(botFramework.asked.map(({ path }) => path));
-    }
-    if (url.href === ${JSON.stringify(npmAskedUrl)}) {
-      return Response.json(npm.asked.map(({ path }) => path));
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdvisoriesAnswerUrl)}) {
-      const { name, status } = await request.json();
-      npm.failAdvisoriesFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
-      return new Response(null, { status: 204 });
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdviseUrl)}) {
-      const { name, advisory } = await request.json();
-      npm.advise(name, advisory);
-      return new Response(null, { status: 204 });
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmPublishUrl)}) {
-      const published = await request.json();
-      await npm.publish(published);
-      return Response.json({
-        integrity: npm.integrityOf(published.name, published.version),
-      });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(graphControlUrl)}) {
       const { mailbox, message } = await request.json();
