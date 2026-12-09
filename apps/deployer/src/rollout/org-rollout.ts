@@ -36,7 +36,6 @@
  * rollback, `restore_failed` when its restore stopped part way or before
  * it got anywhere.
  */
-import { storeSecretMissing } from "@grasp-os/shared/deployer/failure-code";
 import { operationPhases } from "@grasp-os/shared/deployer/hosting";
 import type { OperationPhase } from "@grasp-os/shared/deployer/hosting";
 import { steps } from "@grasp-os/shared/deployer/rollout";
@@ -81,7 +80,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { codeOf, failureCodeOf, recordEnd } from "./deploy.ts";
+import { failureCodeOf, recordEnd, stopCodeOf } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import { runningRelease, targetClient } from "./targets.ts";
@@ -484,9 +483,6 @@ interface Outcome {
   code?: string;
 }
 
-/** A secret missing from Secrets Store, as a step's stop reason starts. */
-const missingSecret = /^store_secret_missing: (?<name>\w+)\b/u;
-
 /**
  * A restore that didn't put the release before back (`error`): the run's
  * failure, `cause` and its own words, and the restore's own `code` and
@@ -502,18 +498,6 @@ const unrestored = (
   end: { cause, detail, restoreCode: code, restoreDetail: detailOf(why) },
   code,
 });
-
-/**
- * The code a restore that couldn't start stopped with (`reason`, as its
- * step failed), keeping the name of a secret missing from Secrets Store,
- * which its words need (`store_secret_missing: <name>`), and nothing else.
- */
-const restoreCodeOf = (reason: string): string => {
-  const secret = missingSecret.exec(reason)?.groups?.name;
-  return secret === undefined
-    ? codeOf(reason)
-    : `${storeSecretMissing}: ${secret}`;
-};
 
 /** Whether every Worker of client `clientId` runs `releaseId`, as observed. */
 const runsWhole = async (
@@ -686,7 +670,7 @@ const restore = async (
     await endRun(env, ending, "restore_failed", {
       cause,
       detail,
-      restoreCode: restoreCodeOf(stopReason(contextError)),
+      restoreCode: stopCodeOf(stopReason(contextError)),
       held,
     });
     return;

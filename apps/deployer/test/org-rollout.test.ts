@@ -908,11 +908,13 @@ describe("an organization's rollout", () => {
     });
     // oxlint-enable require-await
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    await using _runs = followAdminRuns();
     try {
       const runId = await rollOut(client.clientId, to);
       await restoreFailed(runId, 1);
       delete client.core.coreProbe;
+      // Followed only now: the next try waits out its retry delay until
+      // core answers again.
+      await using _runs = followAdminRuns();
       await hurriedToEnd(runId);
       const row = await db
         .select({ event: alerts.event })
@@ -922,12 +924,8 @@ describe("an organization's rollout", () => {
       const words =
         "The App sandbox LOADER didn't answer the health check after the deploy.";
 
-      const restore = await restoreEndsOf(runId);
-
       expect({
-        // Put back once a try of the restore failed: how many failed
-        // before core answers again doesn't matter here.
-        retried: restore[0] === "failed" && restore.at(-1) === "succeeded",
+        restore: await restoreEndsOf(runId),
         ...(await deployOf(client.clientId)),
         releases: await releasesOf(client.clientId),
         failed: await auditedOf(client.clientId, "deploy.fail", [
@@ -945,7 +943,7 @@ describe("an organization's rollout", () => {
           })
           .parse(JSON.parse(row?.event ?? "{}")),
       }).toStrictEqual({
-        retried: true,
+        restore: ["failed", "succeeded"],
         deploy: {
           releaseId: to,
           status: "failed",
@@ -1311,12 +1309,20 @@ describe("an organization's rollout", () => {
         failed: await auditedOf(client.clientId, "deploy.fail", [
           "error",
           "cause",
+          "restoreCode",
         ]),
         alert: await alertOf(client.clientId),
       }).toStrictEqual({
         deploy: { releaseId: to, status: "failed", error: "restore_failed" },
         runner: null,
-        failed: [{ error: "restore_failed", cause: "store_secret_missing" }],
+        // Both name the secret, which their words need.
+        failed: [
+          {
+            error: "restore_failed",
+            cause: "store_secret_missing: DEPLOYER_API_TOKEN",
+            restoreCode: "store_secret_missing: DEPLOYER_API_TOKEN",
+          },
+        ],
         alert: { failing: true, kind: "restore_failed" },
       });
     } finally {

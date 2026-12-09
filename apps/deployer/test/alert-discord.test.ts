@@ -286,6 +286,69 @@ describe("the Discord alert card", () => {
     });
   });
 
+  it.each([
+    {
+      code: "run_ended",
+      why: "Its run ended without recording how the deploy went: retry it, and look at the run's logs if it fails again.",
+      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+    },
+    {
+      code: "run_not_created",
+      why: "Its run couldn't be started, for a reason in the platform. It's tried again by itself.",
+      next: "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet.",
+    },
+    {
+      code: "not_active",
+      why: "The organization isn't active any more, so nothing was changed.",
+      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+    },
+  ])(
+    "says a deploy that stopped with $code in words of its own",
+    ({ code, why, next }) => {
+      const { description, fields } = read(
+        embed(factsOf({ ...deployFailed, code }))
+      );
+
+      expect({
+        description: description.split("\n\n").slice(0, 2),
+        fields,
+      }).toStrictEqual({
+        description: [
+          `The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. ${why}`,
+          next,
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          `Code: \`${code}\``,
+          "Stage: staging",
+        ],
+      });
+    }
+  );
+
+  it("names the secret a deploy stopped without in its words, with its bare code beside them", () => {
+    const { description, fields } = read(
+      embed(
+        factsOf({
+          ...deployFailed,
+          code: "store_secret_missing: CLOUDFLARE_DEPLOY_TOKEN",
+        })
+      )
+    );
+
+    expect({
+      line: description.split("\n\n")[0],
+      fields,
+    }).toStrictEqual({
+      line: "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Secrets Store has no CLOUDFLARE_DEPLOY_TOKEN, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
+      fields: [
+        "Organization ID: `acme`",
+        "Code: `store_secret_missing`",
+        "Stage: staging",
+      ],
+    });
+  });
+
   it("names the secret a restore couldn't start without in its words, with the restore's bare code beside them", () => {
     const { description, fields } = read(
       embed(

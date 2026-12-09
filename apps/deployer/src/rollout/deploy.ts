@@ -30,6 +30,21 @@ export const codeOf = (reason: string): string =>
   reason.split(":", 1)[0] ?? reason;
 
 /**
+ * The stops whose words need one name beside the code: a secret missing
+ * from Secrets Store, and the step a lost attempt reached
+ * (@grasp-os/shared/deployer/stop-words).
+ */
+const namedStop = /^(?:store_secret_missing|attempt_lost): \w+/u;
+
+/**
+ * The code a stop's `reason` records and tells: its code alone, or, for a
+ * stop whose words need a name (`namedStop`), the code with that name,
+ * never anything else of its words.
+ */
+export const stopCodeOf = (reason: string): string =>
+  namedStop.exec(reason)?.[0] ?? codeOf(reason);
+
+/**
  * What the engine fails a step with when its last attempt ended without
  * an outcome of its own: cut off (its isolate killed) or timed out, as
  * Cloudflare Workflows names them.
@@ -53,7 +68,7 @@ export const failureCodeOf = async (
     error instanceof Error && lostAttemptErrors.has(error.name)
       ? await lostAttemptOf(db, clientId, runId)
       : null;
-  return lost ?? codeOf(stopReason(error));
+  return lost ?? stopCodeOf(stopReason(error));
 };
 
 /**
@@ -176,7 +191,7 @@ const alertEnd = async (
       kind: error,
       clientId,
       releaseId,
-      code: codeOf(cause ?? error),
+      code: stopCodeOf(cause ?? error),
       ...(isGiven(detail) ? { detail } : {}),
       ...(isGiven(restoreCode) ? { restoreCode } : {}),
       ...(error === "restore_failed"
@@ -194,7 +209,7 @@ const alertEnd = async (
       kind: "deploy_failed",
       clientId,
       releaseId,
-      code: codeOf(error),
+      code: stopCodeOf(error),
       ...(isGiven(detail) ? { detail } : {}),
       ...(restored === true
         ? { restored, ...(isGiven(runs) ? { runs } : {}) }

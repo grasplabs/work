@@ -635,12 +635,12 @@ CREATE TABLE t (id TEXT);`,
     ).toStrictEqual([
       [
         `Deploy failed, previous release kept: ${refused}`,
-        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC, and putting the release before back was refused too. ${refused} still runs 26.12.60. Cloudflare refused the new version because it took too long to start. This usually passes on a retry.`,
+        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC. Cloudflare refused the new version because it took too long to start. This usually passes on a retry. Putting the previous release back was refused too, so ${refused} still runs 26.12.60.`,
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
       ],
       [
         `Urgent: deploy and restore failed: ${broken}`,
-        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. A health check was answered by another organization, or by a version that doesn't identify itself.`,
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC. A health check was answered by another organization, or by a version that doesn't identify itself. Putting the previous release back failed too.`,
         "It may serve nothing. Someone needs to look at its Setup page now.",
       ],
     ]);

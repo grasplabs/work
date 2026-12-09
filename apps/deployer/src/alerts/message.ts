@@ -637,8 +637,8 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const name = organization?.name ?? event.clientId;
   const fields = (code?: string, restoreCode?: string): AlertField[] => [
     { name: "Organization ID", value: event.clientId, code: true },
-    ...codeFields(code),
-    // The bare code: a missing secret's name stays in its words alone.
+    // The bare codes: a missing secret's name stays in their words alone.
+    ...codeFields(code?.split(":", 1)[0]),
     ...codeFields(restoreCode?.split(":", 1)[0], "Restore code"),
     stageField(stage),
   ];
