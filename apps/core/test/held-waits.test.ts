@@ -9,8 +9,7 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { chatIdSchema } from "@grasp-os/shared/ids";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -49,7 +48,7 @@ import { requestGranted } from "./apps.ts";
 import { waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
@@ -3542,22 +3541,75 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     });
   });
 
-  it("loses the mark once its own object gave the turn up", async () => {
+  it("loses the mark once its object, restarted after a Stop whose decline connect couldn't take, declines the change as its person's Inbox reads it", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Never."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    // Its person's Stop: the turn ends, its decline not reaching connect,
+    // and the change still waits, with no run parked on it.
+    const { CONNECT: connect } = env;
+    Reflect.set(env, "CONNECT", declineUnreachable(connect));
+    try {
+      await person.api.chats.cancel(chat.chat.id);
+      await vi.waitFor(async () => {
+        await expect(rowNow(person, chat)).resolves.toMatchObject({
+          running: false,
+        });
+      });
+    } finally {
+      Reflect.set(env, "CONNECT", connect);
+    }
+    const stopped = await rowNow(person, chat);
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+    // The Inbox checks it, which opens the chat's object again: declined
+    // now, it is listed no more.
+    const inbox = await inboxHeld(person);
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({
+      stopped,
+      inbox,
+      waits: await chatWaitsOn(chat),
+      now: await rowNow(person, chat),
+    }).toMatchObject({
+      stopped: { running: false, waiting: true },
+      inbox: [],
+      waits: null,
+      now: { running: false, waiting: false },
+    });
+  });
+
+  it("loses the mark once its own object gave the turn up, the chat holding what its list was told as what the list now shows", async () => {
     const { person, chat } = await setUp([], sendStep, says("Not sent."));
     const list = await listFollowed(person, chat);
     await chat.ask("Send Ben the mail.");
     await list.until(({ waiting }) => waiting);
-    // What the chat's own object tells as it gives a turn up
-    // (chat-session.ts `turnLost`), as it couldn't open the chat for a while.
-    await chat.stub.turnLost(chatIdSchema.parse(chat.chat.id));
+    // A stub of its own each time: one a restart broke answers nothing.
+    const object = () => chatObjectOf(chat.stub, chat.chat.id);
+    // What six opens a reset cut short leave, then a restart: the alarm
+    // that wakes it gives the turn up (agent-conversation.ts `#giveUp`).
+    await runInDurableObject(object(), async (_instance, state) => {
+      state.storage.kv.put("failedOpens", 6);
+      await state.storage.setAlarm(Date.now());
+    });
+    await restartObject(object());
+    const alarmed = await runDurableObjectAlarm(object());
     await list.until(({ running, waiting }) => !running && !waiting);
 
-    await expect(rowNow(person, chat)).resolves.toMatchObject({
-      running: false,
-      waiting: false,
+    expect({
+      alarmed,
+      now: await rowNow(person, chat),
+      // What it tells its list next is told whenever it differs from
+      // this, as a change that still waits does.
+      told: await runInDurableObject(object(), (_instance, state) =>
+        state.storage.kv.get("turnTold")
+      ),
+    }).toMatchObject({
+      alarmed: true,
+      now: { running: false, waiting: false },
+      told: JSON.stringify({ running: false, waiting: false }),
     });
-    // Settled: the change declined, the parked turn ends.
-    await declined(person, chat);
   });
 
   it("keeps the mark while a question sent to it waits in its queue, and loses it once the change is declined and both are answered", async () => {

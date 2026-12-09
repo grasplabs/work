@@ -234,6 +234,12 @@ export class ChatSession extends ConversationObject {
     turnLost: async () => {
       const { workspaceId, chatId } = this.conversation.ref();
       await workspace(this.ownEnv, workspaceId).turnLost(chatId);
+      // What its list holds now, neither running nor waiting: a later
+      // telling of the same turn is told again (`#tellListOf`).
+      if (!this.conversation.erased()) {
+        const told: TurnTold = { running: false, waiting: false };
+        this.ctx.storage.kv.put(turnToldKey, JSON.stringify(told));
+      }
     },
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);

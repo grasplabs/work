@@ -602,6 +602,9 @@ export class AgentConversation {
       },
       heard: (held) => {
         this.heard(held);
+        // It waits on its person no more, which its list shows too: told
+        // once the harness cleared it, whether its card was shown or not.
+        void this.#surface.tellList?.();
       },
       heldChanged: () => {
         this.#bump("held");
