@@ -763,6 +763,10 @@ export const wholeAlone = (
   write: HeldWriteView
 ): boolean => laidOut({ ...card, writes: [write] }).whole;
 
+/** What a card of `count` held writes opens with while they wait to be decided. */
+const askLine = (locale: ChannelLocale, count: number): string =>
+  count === 1 ? say("heldOne", locale) : say("heldMany", locale, { count });
+
 /**
  * A turn's held writes on one card, in the order they run, each with its
  * exact values; nothing runs until the person presses Confirm. Confirm and
@@ -795,8 +799,9 @@ export const heldWritesCard = ({
     outcome === undefined &&
     shown.every((write) => write.state === "held");
   const pressable = whole && cancellable && cancelOnly === undefined;
-  // What helps decide (what to check, why it can't be confirmed) is said
-  // only while its writes wait to be decided: never once one ran or ended.
+  // What asks for a decision (the opening line) and what helps make it
+  // (what to check, why it can't be confirmed) is said only while its
+  // writes wait to be decided: never once one ran or ended.
   const deciding =
     outcome === undefined && writes.every(({ state }) => state === "held");
   // Why a card to cancel can't be confirmed, said truly: written after the
@@ -811,11 +816,7 @@ export const heldWritesCard = ({
   const foot = outcomeLine(outcome, locale, writes);
   const card = (
     <Card>
-      <CardText>
-        {writes.length === 1
-          ? say("heldOne", locale)
-          : say("heldMany", locale, { count: writes.length })}
-      </CardText>
+      {deciding ? <CardText>{askLine(locale, writes.length)}</CardText> : null}
       {warning === null || !deciding ? null : (
         <CardText style="bold">{warning}</CardText>
       )}
