@@ -4900,7 +4900,6 @@ msgid "Clear"
 msgstr "Clear"
 
 #: src/agents/setup/apps-picker.tsx
-#: src/brain/brain-sidebar-search.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -10650,10 +10649,6 @@ msgstr "Let’s start exploring Grasp."
 msgid "Lets {field} in {table} hold more. Every record already fits."
 msgstr "Lets {field} in {table} hold more. Every record already fits."
 
-#: src/brain/brain-section.tsx
-msgid "Library"
-msgstr "Library"
-
 #: src/apps/release-controls.tsx
 msgid "Lift hold"
 msgstr "Lift hold"
@@ -12142,10 +12137,6 @@ msgstr "No longer waits for you"
 #: src/inbox/report-viewer.tsx
 msgid "No matches"
 msgstr "No matches"
-
-#: src/brain/brain-sidebar-search.tsx
-msgid "No matching pages"
-msgstr "No matching pages"
 
 #: src/chat/dictation.ts
 msgid "No microphone was found."
@@ -16155,14 +16146,6 @@ msgstr "Search apps"
 msgid "Search apps, for example Dropbox"
 msgstr "Search apps, for example Dropbox"
 
-#: src/brain/brain-sidebar-search.tsx
-msgid "Search Brain"
-msgstr "Search Brain"
-
-#: src/brain/brain-sidebar-search.tsx
-msgid "Search Brain…"
-msgstr "Search Brain…"
-
 #: src/onboarding/leads-step.tsx
 msgid "Search by name, email or team"
 msgstr "Search by name, email or team"
@@ -16218,10 +16201,6 @@ msgstr "Search people, teams and roles"
 #: src/settings/add-connection/words.ts
 msgid "Search providers"
 msgstr "Search providers"
-
-#: src/brain/brain-sidebar-search.tsx
-msgid "Search results"
-msgstr "Search results"
 
 #: src/apps/apps-overview.tsx
 msgid "Search the Apps"
@@ -17399,7 +17378,6 @@ msgid "Source"
 msgstr "Source"
 
 #: src/brain/brain-overview.tsx
-#: src/brain/brain-sidebar-search.tsx
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -17431,10 +17409,6 @@ msgstr "Sources disagree"
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Sources you may read"
-
-#: src/brain/brain-sidebar-search.tsx
-msgid "Space"
-msgstr "Space"
 
 #. placeholder {0}: team.name
 #: src/brain/organize-spaces-dialog.tsx
@@ -20896,7 +20870,6 @@ msgstr "Tools"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
-#: src/brain/brain-sidebar-search.tsx
 msgid "Tools & Systems"
 msgstr "Tools & Systems"
 

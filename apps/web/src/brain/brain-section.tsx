@@ -21,6 +21,7 @@ import {
   font,
   media,
   radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
@@ -35,7 +36,6 @@ import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import { atlasOf, spacePageCount, TEAM_FOLDER } from "./brain-atlas.ts";
 import type { AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { BrainSidebarSearch } from "./brain-sidebar-search.tsx";
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
 import type { Note } from "./brain.ts";
@@ -50,32 +50,41 @@ const styles = stylex.create({
   spacesHead: {
     display: "flex",
     alignItems: "center",
-    justifyContent: "space-between",
-    paddingInline: space["2"],
-    paddingBlockEnd: "2px",
+    gap: space["2"],
+    paddingBlockEnd: space["1"],
+    paddingInline: size.sidebarRowInline,
   },
   spacesLabel: {
+    flexShrink: 0,
     fontFamily: font.sans,
-    fontSize: "11px",
+    fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    fontWeight: font.weightSemibold,
-    textTransform: "uppercase",
-    letterSpacing: "0.04em",
-    color: colors.mutedForeground,
+    fontWeight: font.weightMedium,
+    color: colors.sidebarSecondaryForeground,
+  },
+  spacesLine: {
+    flexGrow: 1,
+    minWidth: space["3"],
+    height: size.hairline,
+    backgroundColor: {
+      default: colors.sidebarBorder,
+      [media.forcedColors]: "CanvasText",
+    },
   },
   organizeBtn: {
+    flexShrink: 0,
     borderWidth: 0,
     paddingBlock: "2px",
-    paddingInline: space["2"],
+    paddingInline: space["1"],
     borderRadius: radius.sm,
     cornerShape: radius.shape,
     fontFamily: font.sans,
-    fontSize: "11px",
+    fontSize: font.textXs,
     lineHeight: font.textXsLine,
     fontWeight: font.weightMedium,
     color: {
-      default: colors.mutedForeground,
-      ":hover": { default: null, [media.hover]: colors.foreground },
+      default: colors.sidebarSecondaryForeground,
+      ":hover": { default: null, [media.hover]: colors.sidebarForeground },
     },
     backgroundColor: {
       default: "transparent",
@@ -88,9 +97,9 @@ const styles = stylex.create({
   },
   count: {
     fontFamily: font.sans,
-    fontSize: "11px",
+    fontSize: font.textXs,
     lineHeight: 1,
-    color: colors.mutedForeground,
+    color: colors.sidebarSecondaryForeground,
     fontVariantNumeric: "tabular-nums",
     fontWeight: font.weightNormal,
   },
@@ -115,6 +124,22 @@ const partItems = (region: AtlasRegion): TreeNode[] => {
   return shown.map((note) => noteItem(note));
 };
 
+const activeSpaceValues = (
+  items: readonly TreeNode[],
+  current: string | null
+): string[] => {
+  if (current === null) {
+    return [];
+  }
+  const match = items.find(
+    (item) =>
+      (item.children?.length ?? 0) > 0 &&
+      (item.value === current ||
+        item.children?.some((child) => child.value === current) === true)
+  );
+  return match === undefined ? [] : [match.value];
+};
+
 const SpacesTreeBlock = ({
   items,
   current,
@@ -128,11 +153,13 @@ const SpacesTreeBlock = ({
 }) => {
   const { t } = useLingui();
   const [organizeOpen, setOrganizeOpen] = useState(false);
+  const expanded = activeSpaceValues(items, current);
 
   return (
     <div {...stylex.props(styles.spacesWrap)}>
       <div {...stylex.props(styles.spacesHead)}>
         <span {...stylex.props(styles.spacesLabel)}>{t`Spaces`}</span>
+        <span aria-hidden="true" {...stylex.props(styles.spacesLine)} />
         {canOrganize ? (
           <button
             onClick={() => {
@@ -148,10 +175,9 @@ const SpacesTreeBlock = ({
       <BrainTree
         aria-label={t`Spaces`}
         current={current}
-        defaultExpanded={items
-          .filter((item) => (item.children?.length ?? 0) > 0)
-          .map((item) => item.value)}
+        defaultExpanded={expanded}
         items={items}
+        key={expanded[0] ?? "collapsed"}
       />
       {canOrganize ? (
         <OrganizeSpacesDialog
@@ -225,9 +251,10 @@ const buildLibraryRows = (
 };
 
 /**
- * The Brain's single drilled-in sidebar: instant search at top, company Spaces
- * front and center with honest page counts (plus permission-gated Organize for
- * admins), and Library references (Sources, Memories, Skills, Activity) below.
+ * The Brain's single drilled-in sidebar: Library references (Sources, Memories,
+ * Skills, Activity, Opportunities) on top, followed by company Spaces below
+ * (collapsed by default except the Space containing the active page, with
+ * permission-gated Organize for admins).
  */
 export const useBrainSection = (
   identity: Identity,
@@ -314,25 +341,7 @@ export const useBrainSection = (
     },
     groups: [
       {
-        id: "search",
-        rows: [],
-        content: <BrainSidebarSearch atlas={atlas} brain={brain} />,
-      },
-      {
-        id: "spaces",
-        rows: [],
-        content: (
-          <SpacesTreeBlock
-            canOrganize={admin}
-            current={activeTreeKey}
-            items={spaces}
-            workspace={workspace}
-          />
-        ),
-      },
-      {
         id: "library",
-        label: t`Library`,
         rows: buildLibraryRows(pathname, sourceCount, admin, {
           sources: t({
             message: "Sources",
@@ -349,6 +358,18 @@ export const useBrainSection = (
             context: "the Brain's opportunities page",
           }),
         }),
+      },
+      {
+        id: "spaces",
+        rows: [],
+        content: (
+          <SpacesTreeBlock
+            canOrganize={admin}
+            current={activeTreeKey}
+            items={spaces}
+            workspace={workspace}
+          />
+        ),
       },
     ],
     navLabel: t`The Brain's pages`,
