@@ -1,12 +1,20 @@
 import { Button } from "@grasp-os/ui/components/button";
 import {
-  Select,
-  SelectContent,
-  SelectTrigger,
-  SelectValue,
-} from "@grasp-os/ui/components/select";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@grasp-os/ui/components/dropdown-menu";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
-import { Icon, MinusIcon, PlusIcon, ScanIcon } from "@grasp-os/ui/lib/icons";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  Icon,
+  MinusIcon,
+  PlusIcon,
+  ScanIcon,
+} from "@grasp-os/ui/lib/icons";
 import { focusRing, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
@@ -18,7 +26,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { iconVars, motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
@@ -123,10 +131,175 @@ const styles = stylex.create({
     padding: 0,
     borderWidth: 0,
   },
-  select: {
+  groupTrigger: {
+    display: "inline-flex",
+    alignItems: "center",
     flexShrink: 0,
+    gap: space["1"],
+    height: size.controlXs,
+    paddingInlineStart: space["2"],
+    paddingInlineEnd: space["1"],
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.md,
+    cornerShape: radius.shape,
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+      ":is([aria-expanded=true])": colors.foreground,
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+      ":is([aria-expanded=true])": colors.muted,
+    },
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  groupTriggerActive: {
+    color: colors.foreground,
+    backgroundColor: colors.muted,
+  },
+  groupCount: {
+    color: colors.mutedForeground,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: font.weightNormal,
+  },
+  groupChevron: {
+    [iconVars.size]: size.badgeIcon,
+    [iconVars.stroke]: size.iconStroke,
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    transitionProperty: "transform",
+    transitionDuration: motionVars.leave,
+    transitionTimingFunction: duration.ease,
+  },
+  groupChevronOpen: {
+    transform: "rotate(0.5turn)",
+    transitionDuration: motionVars.popup,
+  },
+  // Clears the outer pill's 4px bottom padding so the menu floats cleanly beneath it.
+  groupMenu: {
+    marginBlockStart: space["2"],
+    minWidth: "176px",
+  },
+  groupOption: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["4"],
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+  },
+  groupOptionLabel: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  groupOptionCount: {
+    flexShrink: 0,
+    color: colors.mutedForeground,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: font.weightNormal,
   },
 });
+
+/** Strips leading vault sort numbers ("1 Vision" → "Vision") for the toolbar filter. */
+const LEADING_INDEX = /^\d+\s+/u;
+const groupTitle = (label: string): string => {
+  const clean = label.replace(LEADING_INDEX, "");
+  return clean === "" ? label : clean;
+};
+
+/** Borderless inline group selector that sits seamlessly inside the floating pill. */
+const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const activeGroup =
+    groups.selected === undefined
+      ? undefined
+      : groups.items.find((group) => group.key === groups.selected);
+  const currentLabel =
+    activeGroup === undefined ? t`All` : groupTitle(activeGroup.label);
+  const currentCount =
+    activeGroup === undefined ? groups.total : activeGroup.count;
+
+  return (
+    <DropdownMenu onOpenChange={setOpen} open={open}>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label={t`Show`}
+          type="button"
+          {...stylex.props(
+            styles.groupTrigger,
+            activeGroup !== undefined && styles.groupTriggerActive,
+            focusRing
+          )}
+        >
+          <span>{currentLabel}</span>
+          <span {...stylex.props(styles.groupCount)}>{currentCount}</span>
+          <span
+            aria-hidden="true"
+            {...stylex.props(
+              styles.groupChevron,
+              open && styles.groupChevronOpen
+            )}
+          >
+            <Icon icon={ChevronDownIcon} />
+          </span>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" style={styles.groupMenu}>
+        <DropdownMenuItem
+          icon={activeGroup === undefined ? CheckIcon : undefined}
+          label={t`All`}
+          onSelect={() => {
+            groups.onSelect();
+          }}
+        >
+          <span {...stylex.props(styles.groupOption)}>
+            <span {...stylex.props(styles.groupOptionLabel)}>{t`All`}</span>
+            <span {...stylex.props(styles.groupOptionCount)}>
+              {groups.total}
+            </span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {groups.items.map((group) => {
+          const title = groupTitle(group.label);
+          const selected = groups.selected === group.key;
+          return (
+            <DropdownMenuItem
+              icon={selected ? CheckIcon : undefined}
+              key={group.key}
+              label={title}
+              onSelect={() => {
+                groups.onSelect(group.key);
+              }}
+            >
+              <span {...stylex.props(styles.groupOption)}>
+                <span {...stylex.props(styles.groupOptionLabel)}>{title}</span>
+                <span {...stylex.props(styles.groupOptionCount)}>
+                  {group.count}
+                </span>
+              </span>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
 
 /** Which dots a mark of the legend stands for. */
 export type Spot = "known" | "waiting" | "open";
@@ -148,7 +321,7 @@ interface LegendGroups {
   total: number;
   /** The group it is narrowed to, by its key; none for all of it. */
   selected?: string;
-  onSelect: (key: string | undefined) => void;
+  onSelect: (key?: string) => void;
 }
 
 /**
@@ -180,8 +353,6 @@ export const AtlasToolbar = ({
     { state: "waiting", label: t`Still waiting` },
     { state: "open", label: t`Still open` },
   ];
-  const all = "all";
-  const total = groups?.total ?? 0;
   const shifted = isMobile || state === "collapsed";
   return (
     <div
@@ -233,30 +404,7 @@ export const AtlasToolbar = ({
         {groups === undefined ? null : (
           <>
             <span aria-hidden="true" {...stylex.props(styles.sep)} />
-            <div {...stylex.props(styles.select)}>
-              <Select
-                items={[
-                  { value: all, label: t`All (${total})` },
-                  ...groups.items.map((group) => ({
-                    value: group.key,
-                    label: `${group.label} (${group.count})`,
-                  })),
-                ]}
-                onValueChange={(value) => {
-                  groups.onSelect(
-                    typeof value === "string" && value !== all
-                      ? value
-                      : undefined
-                  );
-                }}
-                value={groups.selected ?? all}
-              >
-                <SelectTrigger aria-label={t`Show`} size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent />
-              </Select>
-            </div>
+            <GroupFilter groups={groups} />
           </>
         )}
         <span aria-hidden="true" {...stylex.props(styles.sep)} />

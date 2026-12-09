@@ -2983,6 +2983,7 @@ msgctxt "inbox item kind"
 msgid "AI tool"
 msgstr "AI-tool"
 
+#: src/brain/atlas-overlays.tsx
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "Alles"
@@ -2991,10 +2992,6 @@ msgstr "Alles"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
-
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "Alle ({total})"
 
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
