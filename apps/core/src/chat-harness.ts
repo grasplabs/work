@@ -3202,23 +3202,17 @@ export class ChatHarness {
   }
 
   /**
-   * Withdraws every question pi holds queued, as `#withdraw` does, and
-   * keeps each in the chat as its person's, not answered
-   * (`unansweredKind`), in the order sent: shown, never read by the model.
-   * Each in one commit with its withdrawal, under a request ID of its own,
-   * so a restart that has the stop asked again keeps none twice, and none
-   * is kept that pi still holds.
+   * Keeps every question pi holds queued in the chat as its person's, not
+   * answered (`unansweredKind`), in the order sent: shown, never read by
+   * the model; then withdraws them (`#withdraw`). Each kept first, under a
+   * request ID of its own that pi takes once, so none is lost to a restart
+   * between the two, and a stop asked again keeps none twice.
    */
   async #keepUnanswered(): Promise<void> {
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- in the order sent
-      await this.#conversation.commit(async (tx) => {
-        const queued = await tx.submission(question.id);
-        if (queued?.status !== "queued") {
-          return;
-        }
-        const inbox = await tx.doc(InboxDoc, this.#conversation.id);
-        await this.#conversation.admit(tx, {
+      const kept = await this.#conversation.submit(
+        {
           type: "write",
           requestId: `unanswered:${question.id}`,
           entry: {
@@ -3229,18 +3223,13 @@ export class ChatHarness {
               at: Date.now(),
             },
           },
-        });
-        // As pi withdraws a queued submission (`Submission.abort`).
-        tx.settleSubmission(question.id, {
-          status: "unanswered",
-          reason: "aborted",
-        });
-        const at = inbox.items.findIndex(({ id }) => id === question.id);
-        if (at !== -1) {
-          inbox.items.splice(at, 1);
-        }
-      }, context);
+        },
+        context
+      );
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await kept.wait(context);
     }
+    await this.#withdraw();
   }
 
   /**

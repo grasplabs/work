@@ -810,7 +810,7 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("posts nothing more, and never asks for a message queued while its change waited, when the chat stops the turn as its person is no longer a member once set up again: the message is kept in the conversation as not answered", async () => {
+  it("posts nothing at all, as on main, when the chat stops a turn while it is set up again (its person no longer a member) with a message queued while its change waited: the message is never asked, and kept in the conversation as not answered", async () => {
     const queued = `Copy Cleo in too. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying("It waits for you.", send(ben)),

@@ -195,17 +195,15 @@ const unchecked = async (): Promise<void> => {
   throw agentErrors.create("agent.turn_unchecked");
 };
 
-/** Whether `batches` keep a question a stop withdrew, of words `text`. */
-const keepsUnanswered = (
-  batches: readonly (readonly StorageWrite[])[],
-  text: string
-) =>
+/** Whether `batches` withdraw a question queued into a turn, as a stop does. */
+const withdrawsQueued = (batches: readonly (readonly StorageWrite[])[]) =>
   batches.some((writes) =>
     writes.some(
       (write) =>
-        write.type === "entry" &&
-        write.value.kind === "grasp.unanswered" &&
-        JSON.stringify(write.value.data).includes(text)
+        write.type === "submission" &&
+        write.value.requestId?.startsWith("queued:") === true &&
+        write.value.status === "unanswered" &&
+        write.value.reason === "aborted"
     )
   );
 
@@ -1800,7 +1798,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     ["one message", ["Can Cleo have a copy?"]],
     ["two messages", ["Can Cleo have a copy?", "And thanks!"]],
   ] as const)(
-    "keeps %s sent while it waits in the chat as not answered, in the order sent, once, when the chat stops the turn as it can't be checked once set up again, a restart cutting that stop off between two: Continue asks the model nothing of them",
+    "keeps %s sent while it waits in the chat as not answered, in the order sent, once, when the chat stops the turn as it can't be checked once set up again, a restart cutting that stop off once it kept them, before it withdrew them: Continue asks the model nothing of them",
     async (_, questions) => {
       const { person, mail, chat } = await setUp([], sendStep);
       await hostedOn(chat, {}, async (hosted) => {
@@ -1823,9 +1821,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         }
       });
       // Opened again, its turn can't be checked, and the chat stops it: the
-      // object restarts as the stop keeps the last of them, cutting the
-      // open off. Opened once more, the chat stops it again.
-      const last = questions.at(-1) ?? "";
+      // object restarts as the stop withdraws them, once it kept them,
+      // cutting the open off. Opened once more, the chat stops it again.
       let cut = false;
       const restarted = await settledOutcome(
         hostedOn(
@@ -1833,7 +1830,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           {
             turnGuard: unchecked,
             storing: (batches) => {
-              if (!cut && keepsUnanswered(batches, last)) {
+              if (!cut && withdrawsQueued(batches)) {
                 cut = true;
                 throw new Error("The object restarted");
               }
