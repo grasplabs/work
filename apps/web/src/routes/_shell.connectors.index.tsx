@@ -9,8 +9,9 @@ import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
+import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
   EmptyContent,
@@ -67,6 +68,7 @@ import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
@@ -128,7 +130,7 @@ const styles = stylex.create({
     width: { default: "auto", [PHONE]: "100cqi" },
   },
   search: {
-    width: { default: "16rem", [PHONE]: "auto" },
+    width: { default: "13rem", [PHONE]: "auto" },
     flexGrow: { default: 0, [PHONE]: 1 },
     flexShrink: { default: 0, [PHONE]: 1 },
     flexBasis: { default: "auto", [PHONE]: 0 },
@@ -482,7 +484,7 @@ const Notices = ({
   return (
     <>
       {connectionError === undefined ? null : (
-        <Alert variant="destructive">
+        <PageBanner variant="destructive">
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
           {isAdmin(identity.role) ? (
             <SupportDetails
@@ -493,12 +495,12 @@ const Notices = ({
               })}
             />
           ) : null}
-        </Alert>
+        </PageBanner>
       )}
       {unlisted ? (
-        <Alert variant="warning">
+        <PageBanner variant="warning">
           <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </Alert>
+        </PageBanner>
       ) : null}
       <RevocationsByHand
         nameOf={(provider) =>
@@ -652,93 +654,99 @@ const Integrations = () => {
         open={requesting}
       />
       <CalmPage>
-        <ConnectorsHeader
-          group={group}
-          identity={identity}
-          kind={kind}
-          onRequest={() => {
-            setRequesting(true);
-          }}
-          q={q}
-        />
-        <Returned connection={connection} integrations={integrations} />
-        <Notices
-          connectionError={connectionError}
-          support={{ connectionReason, connectionRelease, connectionVersion }}
-          integrations={integrations}
-          toRevoke={toRevoke}
-          unlisted={
-            catalog.state === "ready" && catalog.data.composio === "unavailable"
-          }
-        />
-        <PartNotLoaded page={catalog} />
-        <PartNotLoaded page={connections} />
-        <output {...stylex.props(visuallyHidden)}>
-          {q === undefined
-            ? ""
-            : t`${plural(shown, { one: "# connector shown", other: "# connectors shown" })}`}
-        </output>
-        <div {...stylex.props(styles.lists)}>
-          {overview ? (
-            <IntegrationsBand identity={identity} integrations={integrations} />
-          ) : null}
-          <RecommendedApps
+        <Container size="lg">
+          <ConnectorsHeader
+            group={group}
             identity={identity}
-            onOpen={onOpen}
-            open={app}
-            recommended={recommended}
+            kind={kind}
+            onRequest={() => {
+              setRequesting(true);
+            }}
+            q={q}
           />
-          {group === undefined ? (
-            <Await
-              fallback={
-                <Connected
-                  onOpen={onOpen}
-                  open={app}
-                  sections={first}
-                  uses={undefined}
-                />
-              }
-              promise={uses}
-            >
-              {(read) => {
-                const used = read.state === "ready" ? read.data : undefined;
-                return (
+          <Returned connection={connection} integrations={integrations} />
+          <Notices
+            connectionError={connectionError}
+            support={{ connectionReason, connectionRelease, connectionVersion }}
+            integrations={integrations}
+            toRevoke={toRevoke}
+            unlisted={
+              catalog.state === "ready" &&
+              catalog.data.composio === "unavailable"
+            }
+          />
+          <PartNotLoaded page={catalog} />
+          <PartNotLoaded page={connections} />
+          <output {...stylex.props(visuallyHidden)}>
+            {q === undefined
+              ? ""
+              : t`${plural(shown, { one: "# connector shown", other: "# connectors shown" })}`}
+          </output>
+          <div {...stylex.props(styles.lists)}>
+            {overview ? (
+              <IntegrationsBand
+                identity={identity}
+                integrations={integrations}
+              />
+            ) : null}
+            <RecommendedApps
+              identity={identity}
+              onOpen={onOpen}
+              open={app}
+              recommended={recommended}
+            />
+            {group === undefined ? (
+              <Await
+                fallback={
                   <Connected
                     onOpen={onOpen}
                     open={app}
-                    sections={sectionsOf(
-                      integrations,
-                      { show: "all" },
-                      q,
-                      used
-                    )}
-                    uses={used}
+                    sections={first}
+                    uses={undefined}
                   />
-                );
-              }}
-            </Await>
-          ) : null}
-          <Others
-            group={group}
-            onOpen={onOpen}
-            open={app}
-            others={others}
-            q={q}
-            recommended={
-              new Set(recommended.map(({ integration }) => integration.key))
-            }
-          />
-          {loaded && shown === 0 ? (
-            <NothingFound
-              onRequest={() => {
-                setRequesting(true);
-              }}
+                }
+                promise={uses}
+              >
+                {(read) => {
+                  const used = read.state === "ready" ? read.data : undefined;
+                  return (
+                    <Connected
+                      onOpen={onOpen}
+                      open={app}
+                      sections={sectionsOf(
+                        integrations,
+                        { show: "all" },
+                        q,
+                        used
+                      )}
+                      uses={used}
+                    />
+                  );
+                }}
+              </Await>
+            ) : null}
+            <Others
+              group={group}
+              onOpen={onOpen}
+              open={app}
+              others={others}
+              q={q}
+              recommended={
+                new Set(recommended.map(({ integration }) => integration.key))
+              }
             />
-          ) : null}
-          {group === undefined && q === undefined ? (
-            <RequestedApps requests={requests} />
-          ) : null}
-        </div>
+            {loaded && shown === 0 ? (
+              <NothingFound
+                onRequest={() => {
+                  setRequesting(true);
+                }}
+              />
+            ) : null}
+            {group === undefined && q === undefined ? (
+              <RequestedApps requests={requests} />
+            ) : null}
+          </div>
+        </Container>
       </CalmPage>
       {opened === undefined ? null : (
         <IntegrationPanel

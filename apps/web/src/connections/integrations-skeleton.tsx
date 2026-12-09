@@ -1,4 +1,5 @@
 import { isAdmin } from "@grasp-os/shared/roles";
+import { Container } from "@grasp-os/ui/components/container";
 import { Sheet, SheetContent, SheetTitle } from "@grasp-os/ui/components/sheet";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { useLingui } from "@lingui/react/macro";
@@ -39,11 +40,13 @@ export const IntegrationsSkeleton = () => {
   return (
     <>
       <CalmPage>
-        <PageSkeletonIntegrations
-          band={overview}
-          label={t`Loading connectors`}
-          runs={overview ? [{ tiles: 3, note: true }, 2, 4] : undefined}
-        />
+        <Container size="lg">
+          <PageSkeletonIntegrations
+            band={overview}
+            label={t`Loading connectors`}
+            runs={overview ? [{ tiles: 3, note: true }, 2, 4] : undefined}
+          />
+        </Container>
       </CalmPage>
       {app === undefined ? null : (
         <Sheet

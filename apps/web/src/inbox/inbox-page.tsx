@@ -1,4 +1,4 @@
-import { Alert, AlertDescription } from "@grasp-os/ui/components/alert";
+import { AlertDescription } from "@grasp-os/ui/components/alert";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
@@ -48,6 +48,7 @@ import type { ReactNode, RefObject } from "react";
 import { useChatToggles } from "../chat/global-chat.tsx";
 import { useFocusLanding } from "../focus-landing.ts";
 import { formatDayMonth } from "../format.ts";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { useWide } from "../frame/wide.ts";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -542,9 +543,9 @@ const ListColumn = ({
     <PageColumn>
       <div {...stylex.props(inboxStyles.list)}>
         {failed.map((text) => (
-          <Alert key={text} variant="warning">
+          <PageBanner key={text} variant="warning">
             <AlertDescription>{text}</AlertDescription>
-          </Alert>
+          </PageBanner>
         ))}
         {foot}
         <ItemList

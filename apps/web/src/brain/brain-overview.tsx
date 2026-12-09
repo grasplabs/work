@@ -40,7 +40,7 @@ const styles = stylex.create({
     width: "100%",
     maxWidth: "56rem",
     marginInline: "auto",
-    paddingBlockStart: `calc(${size.appShellBar} + ${space["3"]})`,
+    paddingBlockStart: space["7"],
     paddingBlockEnd: space["24"],
     paddingInline: { default: space["8"], [media.maxSm]: space["4"] },
     display: "flex",
