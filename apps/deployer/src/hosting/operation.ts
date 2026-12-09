@@ -4,7 +4,8 @@
  * through its steps in order:
  *
  * 1. `validated`: the release is imported, the move to it is allowed by
- *    what the client's scripts were observed at (`canMove`), the
+ *    what the client's scripts were observed at and the databases its
+ *    release migrated (`canMove`), the
  *    destination can run every binding it uses, the client's secrets and
  *    core config can be made, and its resources are allocated in its
  *    inventory.
@@ -147,7 +148,7 @@ import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
 import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
-import { importedAfter, importedManifest } from "../deploy/release.ts";
+import { importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
@@ -630,15 +631,16 @@ const requireConfigShape = (
 /**
  * Throws unless the client of `operation` may go to `target` (a rollback
  * when `rollback`): both imported, and the move allowed (`canMove`):
- * `target` with every Durable Object migration a script ran, and reading
- * every chat the client stores. What a script ran is what it was observed at
+ * `target` with every Durable Object migration a script ran, every
+ * database migration the client's databases have, and reading every chat
+ * the client stores. What a script ran is what it was observed at
  * (`migrated`); a Worker never observed counts at the last migration of
- * the release the operation has, which may have reached it. The chats
- * are read as the operation's release stores them, whether or not its
- * core went live: every release the operation went to passed this, so
- * none stores chats in a newer way. Checked for every target before
- * anything is uploaded: the upload refuses one per script too, but only
- * once connect may have gone.
+ * the release the operation has, which may have reached it. The
+ * databases and the chats count as the operation's release left them,
+ * whether or not it got that far: every release the operation went to
+ * passed this, so none has a database or chats ahead of it. Checked for
+ * every target before anything is uploaded: the upload refuses one per
+ * script too, but only once connect may have gone.
  */
 const assertCanGo = async (
   db: AdminDatabase,
@@ -688,6 +690,12 @@ const assertCanGo = async (
     throw new ProvisionOperationError(
       rollback ? "rollback_past_migration" : "release_behind_migration",
       `${refusal.worker} ran a Durable Object migration ${target} doesn't have`
+    );
+  }
+  if (refusal?.reason === "behind_database") {
+    throw new ProvisionOperationError(
+      rollback ? "rollback_past_database" : "release_behind_database",
+      `${target} lacks a migration ${running} lists for ${refusal.database}`
     );
   }
   if (refusal?.reason === "behind_chat_storage") {
@@ -896,6 +904,8 @@ export const startedAs = (started: {
  * rollback with nothing before (`nothing_to_roll_back`), when the release
  * it runs isn't imported (`release_not_imported`), past a migration a
  * script ran (`rollback_past_migration`, `release_behind_migration`), to
+ * one that lacks a migration of a database the client's release changed
+ * (`rollback_past_database`, `release_behind_database`), to
  * one that can't read the chats the client stores
  * (`rollback_past_chat_storage`, `release_behind_chat_storage`), to one
  * whose core can't parse the config it would be sent
@@ -1988,7 +1998,7 @@ const observedDatabases = async (
  * anyone. Cloudflare giving
  * none stops the step (`snapshot_unavailable`), and so the migrations
  * after it. It is for a person to restore data with, never the admin:
- * migrations are expand only, and stay.
+ * migrations are never undone.
  */
 const snapshot = async (
   context: ProvisionContext,
@@ -3013,29 +3023,6 @@ const freshConnectVersion = async (
   return read.settled ? read.version : null;
 };
 
-/**
- * The releases imported after `manifest`, when core's probe `answer`
- * names, for one of core's databases, a migration other than the last
- * `manifest` lists for that binding: what may show that database ahead
- * of it (`installMismatch`, which checks each binding alone). None,
- * unread, while every database is at its last.
- */
-const laterOf = async (
-  db: AdminDatabase,
-  store: ManifestStore,
-  manifest: ReleaseManifest,
-  answer: ProvisionProbe
-): Promise<ReleaseManifest[]> => {
-  const schema = answer.schema ?? {};
-  const elsewhere = workerOf(manifest, "core").d1Databases.some(
-    ({ binding, migrations }) => {
-      const at = schema[binding] ?? null;
-      return at !== null && at !== migrations.at(-1)?.name;
-    }
-  );
-  return elsewhere ? await importedAfter(db, store, manifest.releaseId) : [];
-};
-
 /** How long core's signed probe may take, its body included. */
 const probeTimeoutMs = 10_000;
 
@@ -3140,14 +3127,13 @@ const probe = async (
     code: "probe_unanswered",
     message: `Core at ${origin} didn't answer the deployer's probe`,
   } as const;
-  const faultOf = async (answer: ProvisionProbe | undefined) =>
+  const faultOf = (answer: ProvisionProbe | undefined) =>
     answer === undefined
       ? unanswered
       : probeFault(answer, {
           clientId: held.clientId,
           version,
           release: loaded.manifest,
-          later: await laterOf(db, context.store, loaded.manifest, answer),
           bindings: privateBindings(
             workerOf(loaded.manifest, "core"),
             workerOf(loaded.manifest, "connect")
@@ -3158,7 +3144,7 @@ const probe = async (
             loaded.client.unpublished && loaded.client.closedFrom !== null,
         });
   let answer = await probeCore(asking);
-  let fault = await faultOf(answer);
+  let fault = faultOf(answer);
   // Another isolate answering the probe (the version before, a failed
   // release's during a restore, the stray secrets' removal's) says only
   // that this step's upload hasn't answered it yet: both asked again
@@ -3176,7 +3162,7 @@ const probe = async (
     ({ version } = looked);
     attempts += looked.attempts;
     answer = await probeCore(asking);
-    fault = await faultOf(answer);
+    fault = faultOf(answer);
   }
   // oxlint-enable no-await-in-loop
   if (answer === undefined || fault !== null) {

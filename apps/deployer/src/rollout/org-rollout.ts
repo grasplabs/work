@@ -27,7 +27,9 @@
  * rollback, restores the release before (`restore`, the rollback of
  * `install`): reconciled first when it failed after its probe passed, so
  * a release that's live and passes it again is called done. Its
- * migrations are never undone. However it ends, the deploy's end is
+ * migrations are never undone, so a release that changed a database is
+ * never restored from: the client is left as it is, for a fix to roll
+ * forward. However it ends, the deploy's end is
  * recorded on `client_deploys`, audited and alerted, the claim given
  * back, and the fleet's pass run to start the next (`endRun`): by
  * `record`, by the restore, or else by the rollback of `start`, which
@@ -387,6 +389,7 @@ const afterUpload: readonly OperationPhase[] = ["probe", "route", "record"];
 /** What `startClientRelease` refuses a restore with when the release before can't take the client back. */
 const refusals: ReadonlySet<string> = new Set([
   "rollback_past_migration",
+  "rollback_past_database",
   "rollback_past_chat_storage",
   "release_older_than_config",
 ]);
@@ -556,12 +559,15 @@ const putBack = async ({
  *    the deploy is done; a lost answer failed it. One the probe failed
  *    goes back at once, its retries all the restore's own.
  * 2. The restore, refused when the release before can't take the client
- *    back (`canMove`: a Durable Object migration ran, or it can't open the
- *    chats stored since): the client stays on the release that failed,
- *    recorded `restore_refused`. Serving broken for a while does less
- *    harm than chats that no longer open.
- * 3. Every phase run for the release before, its migrations left as they
- *    are (expand only), the Workers whose upload and live script still
+ *    back (`canMove`: a Durable Object migration ran, the release changed
+ *    a database, which nothing confirms the release before reads, or it
+ *    can't open the chats stored since): the client is left as the failed
+ *    deploy left it, the release that failed or part of the one before on
+ *    what it changed, recorded `restore_refused`, and staff are told at
+ *    once to release a fix. Serving broken for a while does less harm
+ *    than a release on data it may not read.
+ * 3. Every phase run for the release before, on databases it lists every
+ *    migration of, the Workers whose upload and live script still
  *    match skipped, every one uploaded whole after a failed probe, then
  *    probed: the deploy failed, restored. A restore that fails for good,
  *    its probe or before, is recorded `restore_failed`, for staff.

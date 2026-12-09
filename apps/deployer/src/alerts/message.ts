@@ -562,9 +562,9 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
         "Urgent: deploys failed, restores refused",
       ],
       about: name,
-      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the release before was refused: that release can't open what this one stored. ${deployWhy(event.code)}`,
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the previous release was refused: nothing confirms that release can read what this one stored. ${deployWhy(event.code)}`,
       next: [
-        "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+        "It was left as the failed deploy left it and may serve errors. Someone needs to release a fix to it now.",
       ],
       fields: fields(event.code),
     };

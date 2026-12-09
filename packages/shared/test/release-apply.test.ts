@@ -141,67 +141,75 @@ const migrated = (migrations: readonly string[]): ReleaseManifest => {
   };
 };
 
+describe("moving a deployment between releases' databases", () => {
+  it("refuses to go back from a release that changed a database, naming it, and lets one that didn't go back or forward", () => {
+    const older = migrated(["0000_init.sql"]);
+    const newer = migrated(["0000_init.sql", "0001_more.sql"]);
+    // Another database, which the older release doesn't use.
+    const added: ReleaseManifest = {
+      ...older,
+      workers: {
+        ...older.workers,
+        connect: {
+          ...worker("grasp-os-connect", ["v1"]),
+          d1Databases:
+            newer.workers.core?.d1Databases.map((database) => ({
+              ...database,
+              binding: "CONNECT_DB",
+              databaseName: "grasp-os-connect",
+            })) ?? [],
+        },
+      },
+    };
+    const observed = { migrated: {} };
+    expect({
+      back: canMove(newer, older, observed),
+      forward: canMove(older, newer, observed),
+      same: canMove(newer, newer, observed),
+      unused: canMove(added, older, observed),
+    }).toStrictEqual({
+      back: { reason: "behind_database", database: "grasp-os-core" },
+      forward: null,
+      same: null,
+      unused: null,
+    });
+  });
+});
+
 describe("what a deployment answers it runs", () => {
   const to = migrated(["0000_init.sql", "0001_more.sql"]);
-  const later = migrated(["0000_init.sql", "0001_more.sql", "0002_later.sql"]);
 
-  it("takes the release on its last migration, a database a later release took ahead of it, and a core that says nothing", () => {
+  it("takes the release on its last migration, and a core that says nothing", () => {
     expect({
-      exact: installMismatch(
-        to,
-        "core",
-        { release: to.releaseId, schema: { DB: "0001_more.sql" } },
-        []
-      ),
-      // A later release's migration: a release that goes back runs on it.
-      ahead: installMismatch(
-        to,
-        "core",
-        { release: to.releaseId, schema: { DB: "0002_later.sql" } },
-        [later]
-      ),
+      exact: installMismatch(to, "core", {
+        release: to.releaseId,
+        schema: { DB: "0001_more.sql" },
+      }),
       // A core from before the probe said either.
-      silent: installMismatch(to, "core", {}, []),
+      silent: installMismatch(to, "core", {}),
       // A release that migrates nothing holds no database to a name.
-      none: installMismatch(migrated([]), "core", { schema: { DB: null } }, []),
-    }).toStrictEqual({ exact: null, ahead: null, silent: null, none: null });
+      none: installMismatch(migrated([]), "core", { schema: { DB: null } }),
+    }).toStrictEqual({ exact: null, silent: null, none: null });
   });
 
-  it("refuses another release or none, a database behind the release's last migration, and one at a migration no later release takes it to", () => {
-    const elsewhere = migrated(["0000_other.sql", "0001_unrelated.sql"]);
+  it("refuses another release or none, and a database at any migration but the release's last", () => {
     const schemaOff = { reason: "schema", binding: "DB" };
     expect({
-      other: installMismatch(to, "core", { release: "26.11.0" }, []),
-      unnamed: installMismatch(to, "core", { release: null }, []),
-      behind: installMismatch(to, "core", { schema: { DB: "0000_init.sql" } }, [
-        later,
-      ]),
-      empty: installMismatch(to, "core", { schema: { DB: null } }, [later]),
+      other: installMismatch(to, "core", { release: "26.11.0" }),
+      unnamed: installMismatch(to, "core", { release: null }),
+      behind: installMismatch(to, "core", { schema: { DB: "0000_init.sql" } }),
+      empty: installMismatch(to, "core", { schema: { DB: null } }),
       // It answers for its databases, but not this one.
-      unanswered: installMismatch(to, "core", { schema: {} }, [later]),
-      // Ahead by no release the admin knows: another database.
-      unknown: installMismatch(
-        to,
-        "core",
-        { schema: { DB: "0002_later.sql" } },
-        []
-      ),
-      // Listed by a later release, but not after this one's last: a
-      // database of another lineage.
-      unrelated: installMismatch(
-        to,
-        "core",
-        { schema: { DB: "0001_unrelated.sql" } },
-        [elsewhere]
-      ),
+      unanswered: installMismatch(to, "core", { schema: {} }),
+      // Ahead of it: a release since changed it, which this one may not read.
+      ahead: installMismatch(to, "core", { schema: { DB: "0002_later.sql" } }),
     }).toStrictEqual({
       other: { reason: "release" },
       unnamed: { reason: "release" },
       behind: schemaOff,
       empty: schemaOff,
       unanswered: schemaOff,
-      unknown: schemaOff,
-      unrelated: schemaOff,
+      ahead: schemaOff,
     });
   });
 });

@@ -188,6 +188,17 @@ export const provisionOperationErrorCodes = [
    */
   "release_behind_migration",
   /**
+   * A rollback past a release that changed a database: nothing confirms
+   * the release before reads it, so a fix rolls forward instead
+   * (`canMove`).
+   */
+  "rollback_past_database",
+  /**
+   * A release to one that lacks a migration of a database the client's
+   * release changed: an older one, which nothing confirms reads it.
+   */
+  "release_behind_database",
+  /**
    * A rollback past a release that changed how chats are stored: the
    * release before can't read the chats the client stores since
    * (`canMove`).
@@ -216,8 +227,9 @@ export const provisionOperationErrorCodes = [
   /**
    * A release that failed once it started installing, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
-   * migration, or chats the release before can't read. The client stays
-   * on the release that failed (apps/deployer/src/rollout/org-rollout.ts).
+   * migration, a database it changed, or chats the release before can't
+   * read. The client is left as the failed deploy left it
+   * (apps/deployer/src/rollout/org-rollout.ts).
    */
   "restore_refused",
   /**

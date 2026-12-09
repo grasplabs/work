@@ -838,37 +838,58 @@ describe("release channels", () => {
     });
   });
 
-  it("refuses to set a channel back to a release that can't read the chats its release stores, leaving its clients where they are", async () => {
-    const previous = await placedRelease("feat(core): pi 1.4", onPi("1.4.2"));
-    const client = await live("beta", previous);
-    await using runs = followRuns();
-    await promoteTo("beta", previous);
-    const release = await placedRelease("chore(deps): pi 1.6", onPi("1.6.1"));
-    await promoteTo("beta", release);
-    await runs.converge();
+  it.each([
+    {
+      what: "can't read the chats its release stores",
+      before: onPi("1.4.2"),
+      after: onPi("1.6.1"),
+      code: "channel_behind_chat_storage",
+    },
+    {
+      what: "lacks a migration of a database its release changed",
+      before: {},
+      after: {
+        migrations: {
+          "0000_init.sql": "CREATE TABLE a (id TEXT);",
+          "0001_more.sql": "CREATE TABLE b (id TEXT);",
+        },
+      },
+      code: "channel_behind_database",
+    },
+  ])(
+    "refuses to set a channel back to a release that $what, leaving its clients where they are",
+    async ({ before, after, code }) => {
+      const previous = await placedRelease("feat(core): before", before);
+      const client = await live("beta", previous);
+      await using runs = followRuns();
+      await promoteTo("beta", previous);
+      const release = await placedRelease("feat(core): after", after);
+      await promoteTo("beta", release);
+      await runs.converge();
 
-    const back = await promote(env, staff, {
-      channel: "beta",
-      releaseId: previous,
-    })
-      .then(() => null)
-      .catch((error: unknown) =>
-        error instanceof RolloutError ? error.code : error
-      );
-    await runs.converge();
+      const back = await promote(env, staff, {
+        channel: "beta",
+        releaseId: previous,
+      })
+        .then(() => null)
+        .catch((error: unknown) =>
+          error instanceof RolloutError ? error.code : error
+        );
+      await runs.converge();
 
-    const pointing = await channelReleases(db);
+      const pointing = await channelReleases(db);
 
-    expect({
-      back,
-      channel: pointing.beta,
-      runs: await releasesOf(client.clientId),
-    }).toStrictEqual({
-      back: "channel_behind_chat_storage",
-      channel: release,
-      runs: on(release),
-    });
-  });
+      expect({
+        back,
+        channel: pointing.beta,
+        runs: await releasesOf(client.clientId),
+      }).toStrictEqual({
+        back: code,
+        channel: release,
+        runs: on(release),
+      });
+    }
+  );
 
   it("deploys the smallest first by the count each core answered its last probe with, an unknown count as 0, alone, halts at the third failure before the rest deploy, tells it once, and goes on once staff resume it", async () => {
     const before = await placedRelease("feat(core): before");

@@ -337,9 +337,10 @@ const assertPreviousGoing = async (
  * promotion from the channel before it (Edge to Beta, Beta to Stable), or
  * a rollback to a release the channel had before. Refused for any other
  * move (`promotion_not_allowed`), for the release it has already
- * (`promotion_not_allowed`), for one that can't read the chats the
- * channel's release stores (`channel_behind_chat_storage`, `canMove`:
- * its clients' deploys would each refuse it), for a release the admin
+ * (`promotion_not_allowed`), for one that lacks a migration of a database
+ * the channel's release changed (`channel_behind_database`) or can't read
+ * the chats it stores (`channel_behind_chat_storage`, `canMove`: its
+ * clients' deploys would each refuse it), for a release the admin
  * doesn't have or no longer has the bundle of, for a promotion while the
  * release's rollout on the channel before is halted
  * (`previous_channel_halted`), and when the channel isn't on the release
@@ -379,11 +380,15 @@ export const promoteRelease = async (
     ]);
     // No client's scripts are observed here: each client's deploy holds
     // the release to the Durable Object migrations its own scripts ran.
-    if (
-      from !== null &&
-      to !== null &&
-      canMove(from, to, { migrated: {} }) !== null
-    ) {
+    const behind =
+      from === null || to === null ? null : canMove(from, to, { migrated: {} });
+    if (behind?.reason === "behind_database") {
+      throw new RolloutError(
+        "channel_behind_database",
+        `${releaseId} lacks a migration ${current} lists for ${behind.database}`
+      );
+    }
+    if (behind !== null) {
       throw new RolloutError(
         "channel_behind_chat_storage",
         `${releaseId} can't read the chats ${current} stores`

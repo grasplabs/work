@@ -448,12 +448,8 @@ describe("provisioning a placed client", () => {
     // upload, before any script ran the class's migration.
     const later = await importRelease(
       {
-        notes: "feat(core): new class, new table",
+        notes: "feat(core): new class",
         connect: "export default { later: true };",
-        migrations: {
-          "0000_init.sql": "CREATE TABLE a (id TEXT);",
-          "0001_more.sql": "CREATE TABLE b (id TEXT);",
-        },
       },
       (core) => ({
         ...core,

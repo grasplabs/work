@@ -694,43 +694,98 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("restores onto the release before a database its migration left ahead, at a name that release lists for another Worker", async () => {
-    // Core's new migration shares its name with connect's own.
-    const { client, from, to } = await clientAndRelease({
-      migrations: {
-        "0000_init.sql": "CREATE TABLE a (id TEXT);",
-        "0000_connect.sql": "CREATE TABLE d (id TEXT);",
+  /** Where a deploy that migrated a database fails, and what runs once it did. */
+  const afterMigration = [
+    {
+      at: "core's upload, refused",
+      fail: (client: PlacedClient, core: string) => {
+        cloudflare.failNext(uploading(core), 400);
       },
-    });
-    const { core } = await scriptsOf(client.clientId);
-    cloudflare.failNext(uploading(core), 400);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    await using _runs = followAdminRuns();
-    try {
-      const runId = await rollOut(client.clientId, to);
-      await ended(rollouts, runId);
+      cause: "cloudflare_400_10000",
+      // Core never went out: it runs the release before's code on the new
+      // schema, beside connect on the release.
+      runs: (from: string, to: string) => ({ connect: to, core: from }),
+    },
+    {
+      at: "the probe, answered wrongly",
+      fail: (client: PlacedClient) => {
+        client.core.coreProbe = { asClient: "someone-else" };
+      },
+      cause: "probe_identity_mismatch",
+      runs: (_from: string, to: string) => on(to),
+    },
+  ];
 
-      expect({
-        ...(await deployOf(client.clientId)),
-        releases: await releasesOf(client.clientId),
-        failed: await auditedOf(client.clientId, "deploy.fail", [
-          "error",
-          "restored",
-        ]),
-      }).toStrictEqual({
-        deploy: {
-          releaseId: to,
-          status: "failed",
-          error: "cloudflare_400_10000",
-        },
-        runner: null,
-        releases: on(from),
-        failed: [{ error: "cloudflare_400_10000", restored: true }],
-      });
-    } finally {
-      errors.mockRestore();
+  it.each(afterMigration)(
+    "leaves an organization whose deploy failed at $at after it migrated a database, tells staff at once, and takes the next release as usual",
+    async ({ fail, cause, runs }) => {
+      const { client, from, to } = await clientAndRelease(withMigration);
+      const { core } = await scriptsOf(client.clientId);
+      fail(client, core);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      await using _runs = followAdminRuns();
+      try {
+        const runId = await rollOut(client.clientId, to);
+        await ended(rollouts, runId);
+        const failed = {
+          ...(await deployOf(client.clientId)),
+          releases: await releasesOf(client.clientId),
+          uploads: await uploadsOf(client),
+          restored: await auditedOf(client.clientId, "release.rollback"),
+          audited: await auditedOf(client.clientId, "deploy.fail", [
+            "error",
+            "cause",
+          ]),
+          alert: await alertOf(client.clientId),
+        };
+        // The cure: a release after it, which the fleet's pass starts.
+        delete client.core.coreProbe;
+        const next = await placedRelease("fix(core): the fix", {
+          migrations: {
+            ...withMigration.migrations,
+            "0002_fix.sql": "CREATE TABLE c (id TEXT);",
+          },
+        });
+        await releaseToEdge(env, [next]);
+        await rolloutPass(env);
+        const { runner } = await deployOf(client.clientId);
+        if (runner === null) {
+          throw new Error("The pass started no deploy of the next release");
+        }
+        await ended(rollouts, runner.runId);
+
+        expect({
+          failed,
+          fixed: {
+            ...(await deployOf(client.clientId)),
+            releases: await releasesOf(client.clientId),
+          },
+        }).toStrictEqual({
+          failed: {
+            deploy: {
+              releaseId: to,
+              status: "failed",
+              error: "restore_refused",
+            },
+            runner: null,
+            releases: runs(from, to),
+            // The release's own upload of core, and no restore's.
+            uploads: { connect: 0, core: 1 },
+            restored: [],
+            audited: [{ error: "restore_refused", cause }],
+            alert: { failing: true, kind: "restore_refused" },
+          },
+          fixed: {
+            deploy: { releaseId: next, status: "done", error: null },
+            runner: null,
+            releases: on(next),
+          },
+        });
+      } finally {
+        errors.mockRestore();
+      }
     }
-  });
+  );
 
   it("restores at once when the probe gets a definite wrong answer, every Worker uploaded whole again", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);

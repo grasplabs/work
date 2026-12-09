@@ -58,6 +58,8 @@ const fixedKinds = {
   nothing_to_roll_back: "person",
   rollback_past_migration: "person",
   release_behind_migration: "release",
+  rollback_past_database: "person",
+  release_behind_database: "release",
   rollback_past_chat_storage: "person",
   release_behind_chat_storage: "release",
   // Needs a deploy of a current release: a channel's next rollout gives one
