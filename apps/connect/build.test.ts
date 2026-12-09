@@ -720,7 +720,7 @@ describe(
         ),
         syncRuntime: mayImport(
           "google-workspace",
-          "gmail-sync.ts",
+          "drive-sync.ts",
           "@grasp-os/runtime/connector"
         ),
       }).toStrictEqual({

@@ -580,7 +580,6 @@ const theOldKit: OldKit = {
     ...[
       "index.ts",
       "drive-sync.ts",
-      "gmail-sync.ts",
       "google-sync.ts",
       "shared-drive-sync.ts",
     ].map((file) => path.join(packages, "google-workspace/src", file)),
