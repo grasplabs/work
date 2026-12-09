@@ -62,11 +62,6 @@ export interface HostGates {
   env?: Partial<Env>;
   /** Before a turn's guard is read as it sets up (`ChatOwn.turnGuard`). */
   turnGuard?: () => Promise<void>;
-  /**
-   * Opened as after the host gave the turn up while pi couldn't open
-   * (`ChatHarness.setUpStored`'s `lost`).
-   */
-  lost?: boolean;
 }
 
 /** Whether `batches` hold a submission under a request ID starting `prefix`. */
@@ -269,7 +264,7 @@ export const withHostedHarness = async <T>(
     const open = async (): Promise<ChatHarness> => {
       const now = await ChatHarness.open(host, name, ownEnv);
       opened = now;
-      await now.setUpStored(gates.lost === true);
+      await now.setUpStored();
       now.resume();
       return now;
     };

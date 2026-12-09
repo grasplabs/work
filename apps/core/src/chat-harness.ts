@@ -1065,7 +1065,7 @@ const builtKind = "grasp.built";
 /**
  * The entry of a question queued into a turn that was stopped, by its
  * person or by the chat, which the stop withdrew before it was asked
- * (`#keepUnanswered`), or which came after the stop (`queueQuestion`): no
+ * (`#keepUnanswered`): no
  * message for the model, only what the chat shows, the person's question
  * as not answered, with its files, and when (`at`, ms).
  */
@@ -1077,28 +1077,6 @@ const unansweredDataSchema = z.object({
   files: z.array(z.string()),
   key: z.string().optional(),
   at: z.number(),
-});
-
-/**
- * The write that keeps question `id` in the chat, not answered
- * (`unansweredKind`), under a request ID of its own that pi takes once.
- */
-const unansweredWrite = (
-  id: string,
-  { text, files, key }: { text: string; files: string[]; key?: string }
-) => ({
-  type: "write" as const,
-  requestId: `unanswered:${id}`,
-  entry: {
-    kind: unansweredKind,
-    // Its page's key, so the page knows it by it.
-    data: {
-      text,
-      files,
-      ...(key === undefined ? {} : { key }),
-      at: Date.now(),
-    },
-  },
 });
 
 /** When a stopped turn ended, as its entry keeps it (`stoppedKind`). */
@@ -2145,7 +2123,7 @@ export class ChatHarness {
     // queued into it: one sent meanwhile is asked on its own.
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
     if (stopped?.turnId === request.turnId) {
-      await this.#halt();
+      await this.#conversation.abort(context);
     } else {
       // Its question is in pi: one sent meanwhile is queued into it
       // (`queueQuestion`).
@@ -2966,7 +2944,9 @@ export class ChatHarness {
     const request = turn === undefined ? undefined : requestOf(turn);
     if (lost && turn?.ended === false && request !== undefined) {
       this.#stopped = "lost";
-      await this.#halt();
+      if (this.#running) {
+        await this.#conversation.abort(context);
+      }
       this.#active = request.turnId;
       await this.#settle(request.turnId, {
         outcome: "failed",
@@ -3129,20 +3109,8 @@ export class ChatHarness {
     // Joined at once, as the turn's stop waits for what is on its way.
     // Its mode is decided in the commit that queues it, on the queue as
     // that commit finds it, so two sent at once are each decided on the
-    // other's place in it. A turn stopped meanwhile takes it no more: it
-    // is kept in the chat, not answered, as the stop keeps those queued.
+    // other's place in it.
     const queued = this.#conversation.commit(async (tx) => {
-      if (await this.#stoppedIn(tx, turnId)) {
-        await this.#conversation.admit(
-          tx,
-          unansweredWrite(requestId, {
-            text: question.text,
-            files: question.files.map(({ id }) => id),
-            key: question.key,
-          })
-        );
-        return;
-      }
       const { items } = await tx.doc(InboxDoc, this.#conversation.id);
       const whenBusy: "followUp" | "steer" =
         this.#write.get() !== undefined ||
@@ -3212,49 +3180,28 @@ export class ChatHarness {
 
   /**
    * Places the questions pi holds queued while nothing runs, with a
-   * continue: those Send now kept through its stop. Into a turn not
-   * stopped only, decided in the commit that admits it (`#stoppedIn`): a
-   * stopped one, by its person or by the chat, is stopped as every stop
-   * stops it (`#halt`), its questions kept in the chat, not answered.
+   * continue: those Send now kept through its stop. A turn stopped, by
+   * its person or by the chat, keeps them in the chat, not answered,
+   * instead (`#keepUnanswered`), should a restart have cut that stop off
+   * before it did.
    */
   async #placeHeld(turnId: string): Promise<void> {
-    const stopped = await this.#conversation.commit(async (tx) => {
-      const { items } = await tx.doc(InboxDoc, this.#conversation.id);
-      if (items.length === 0) {
-        return false;
-      }
-      if (await this.#stoppedIn(tx, turnId)) {
-        return true;
-      }
-      try {
-        await this.#conversation.admit(tx, { type: "continue" });
-      } catch (error) {
-        // A run started meanwhile, and places them itself.
-        if (!(error instanceof ConversationBusy)) {
-          throw error;
-        }
-      }
-      return false;
-    }, context);
-    if (stopped) {
-      await this.#halt();
+    if (this.#running || this.#inbox.length === 0) {
+      return;
     }
-  }
-
-  /**
-   * Whether turn `turnId` was stopped, read in commit `tx`, so nothing is
-   * placed into it once it was: by its person (`StoppedDoc`), or by the
-   * chat (`#stopped`). The chat's stop is this object's memory, set before
-   * the stop awaits anything; every commit runs here, on one line, so one
-   * that reads it unset commits before the stop's own abort, which stops
-   * what it started.
-   */
-  async #stoppedIn(tx: Tx, turnId: string): Promise<boolean> {
-    if (this.#stopped !== undefined) {
-      return true;
+    const stopped = await this.#harness.snapshot(StoppedDoc, context);
+    if (stopped?.turnId === turnId || this.#stopped !== undefined) {
+      await this.#keepUnanswered();
+      return;
     }
-    const stopped = await tx.doc(StoppedDoc);
-    return stopped.turnId === turnId;
+    try {
+      await this.#conversation.submit({ type: "continue" }, context);
+    } catch (error) {
+      // A run started meanwhile, and places them itself.
+      if (!(error instanceof ConversationBusy)) {
+        throw error;
+      }
+    }
   }
 
   /**
@@ -3283,11 +3230,20 @@ export class ChatHarness {
       const { files, key } = questionDataOf(question.data);
       // oxlint-disable-next-line no-await-in-loop -- in the order sent
       const kept = await this.#conversation.submit(
-        unansweredWrite(String(question.id), {
-          text: queuedOf(question).text,
-          files,
-          key,
-        }),
+        {
+          type: "write",
+          requestId: `unanswered:${question.id}`,
+          entry: {
+            kind: unansweredKind,
+            data: {
+              text: queuedOf(question).text,
+              files,
+              // Its page's key, so the page knows it by it.
+              ...(key === undefined ? {} : { key }),
+              at: Date.now(),
+            },
+          },
+        },
         context
       );
       // oxlint-disable-next-line no-await-in-loop -- see above
