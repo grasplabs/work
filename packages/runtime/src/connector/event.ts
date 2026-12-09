@@ -993,10 +993,15 @@ export interface SyncDeclaration<
    * routes are on. The egress then ties such a route to neither the place
    * nor the action's paths: the sync's code holds it to the place, and
    * the manifest is what whoever reviews or approves the connector relies
-   * on. Without a place, they name none, and
-   * nothing ties them to what the action reads: they are any reads on the
-   * connector's hosts, which its manifest shows whoever reviews or
-   * approves the connector.
+   * on. Without a place, they name no path parameter, and nothing ties
+   * them to what the action reads: they are any reads on the connector's
+   * hosts, which its manifest shows whoever reviews or approves the
+   * connector. The one exception reads under one of the action's GETs: its
+   * path is that route's, the same text, and then fixed segments alone
+   * (`GET /items/{item}/permissions` under `GET /items/{item}`), on its
+   * host. The egress lets its parameters through as it lets the action's,
+   * so it reaches fixed parts of what the action reaches, and nothing else
+   * by them.
    */
   routes?: readonly (`GET ${string}` | `HEAD ${string}`)[];
   /**
@@ -1471,7 +1476,7 @@ const ownRouteWords = (
   text: string
 ): string => {
   if (resource === undefined) {
-    return `its read action has no resource to hold a path parameter to, so its own routes name none, as ${text} does`;
+    return `its read action has no resource to hold a path parameter to, so its own routes name none, unless one reads under a GET of the action's, its path that route's and then fixed segments alone, on its host, which ${text} doesn't`;
   }
   const words: Readonly<Record<OwnRouteProblem, string>> = {
     parameter: `connect's egress binds no path parameter of a sync's own routes but its read action's {${resource}}, which ${text} names another of`,
@@ -1487,7 +1492,9 @@ const ownRouteWords = (
  * connector's hosts, delivering to nobody, each as `ownRouteProblem`
  * allows: naming no path parameter but its read action's resource, and
  * naming it unless every route of the action leaves it out of the path,
- * then on the action's hosts. Throws for one that isn't.
+ * then on the action's hosts; where the action has no resource, naming
+ * none unless it reads under a GET of the action's, adding fixed segments
+ * alone. Throws for one that isn't.
  */
 const syncRoutesOf = (
   connector: EventConnector,
@@ -1673,10 +1680,12 @@ const builtSync = <
  * where that tool has no resource or none where it has one, whose record
  * isn't a strict object with a required string `id`, or one of whose own
  * routes writes, delivers to people, is on no host of the connector's,
- * names a path parameter other than the place's, or leaves the place out
- * where `ownRouteProblem` refuses it: where a route of the action names
- * it in the path, where the action has no route, or on a host none of
- * the action's routes is on.
+ * names a path parameter other than the place's (where the action has no
+ * resource, any, unless the route reads under a GET of the action's, its
+ * path and then fixed segments alone), or leaves the place out where
+ * `ownRouteProblem` refuses it: where a route of the action names it in
+ * the path, where the action has no route, or on a host none of the
+ * action's routes is on.
  */
 export const sync = <
   const Item extends AnySchema,

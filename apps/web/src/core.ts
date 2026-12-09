@@ -267,7 +267,8 @@ export type Session = Awaited<ReturnType<RpcStub<CoreApi>["authenticate"]>>;
  */
 export const signInAddress = async (
   providerId: string,
-  returnTo = "/"
+  returnTo = "/",
+  errorTo = returnTo
 ): Promise<string> => {
   const response = await fetch("/api/auth/sign-in/sso", {
     method: "POST",
@@ -275,7 +276,7 @@ export const signInAddress = async (
     body: JSON.stringify({
       providerId,
       callbackURL: returnTo,
-      errorCallbackURL: returnTo,
+      errorCallbackURL: errorTo,
     }),
   });
   const body: unknown = await response.json();

@@ -56,8 +56,12 @@ import { McpError } from "./mcp.ts";
 //   action's routes (and a sync's own), with its resource's path segment
 //   bound to the permission's resource where a route names it (where none
 //   of the action's does, the connector's code holds both to it, as the
-//   runtime's `ownRouteProblem` says). That resource is also the poll's
-//   one argument: an event requires no other (`connectorManifestSchema`).
+//   runtime's `ownRouteProblem` says). Where the action has no resource,
+//   nothing is bound: a sync's own route names a parameter only under a
+//   GET of the action's, adding fixed segments (`/items/{item}/permissions`
+//   under `/items/{item}`), so it reaches fixed parts of what that route
+//   reaches and nothing else by it. That resource is also the poll's one
+//   argument: an event requires no other (`connectorManifestSchema`).
 //   The connection's credential goes only where a call of the action's
 //   would (`credentialHosts`).
 // - A hostile or broken answer: it is read as the shared shape strictly

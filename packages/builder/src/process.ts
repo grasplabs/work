@@ -1,9 +1,8 @@
 /**
  * A build's own process (server.ts starts one per request, bounds its
  * time, its heap and Rolldown's threads): reads its task on standard
- * input, builds it (build.ts), writing its files to the build's folder,
- * and prints its answer, one line of JSON, which the server streams the
- * files after.
+ * input, builds it (build.ts), writing a 200's answer body to the
+ * build's folder, and prints its answer's status, one line of JSON.
  */
 import { writeFileSync } from "node:fs";
 import { text as textFrom } from "node:stream/consumers";

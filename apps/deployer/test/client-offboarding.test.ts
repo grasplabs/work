@@ -629,7 +629,7 @@ describe("whether an organization has been live before", () => {
     await onChannel(withSessions);
     const stopped = await placedClientRecord(cloudflare);
     // Its first setup stops at its probe, after both uploads.
-    stopped.core.coreProbe = { asRelease: "26.01.1" };
+    stopped.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
     const failedFirst = await codeOf(
       deployPlaced(stopped.clientId, withSessions)
     );

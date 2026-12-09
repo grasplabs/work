@@ -11,6 +11,8 @@ import {
   provisionProbePurpose,
   provisionProbeSchema,
 } from "@grasp-os/shared/provision-probe";
+import { releaseManifestSchema } from "@grasp-os/shared/release";
+import type { WorkerEntry } from "@grasp-os/shared/release";
 import { routerSecretHeader } from "@grasp-os/shared/router";
 import {
   createExecutionContext,
@@ -21,13 +23,16 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { privateBindings } from "../../../apps/deployer/src/hosting/probe.ts";
 import { putTestModel } from "../../../packages/embed/test/test-models.ts";
+import golden from "../../../scripts/release/testdata/golden-manifest.json" with { type: "json" };
 import { clock } from "../src/clock-start.ts";
 import { clockTasks } from "../src/clock.ts";
 import worker from "../src/index.ts";
 import { heldClockTasks } from "./brain-held.ts";
 import { connectVersionMetadata } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
+import { setBuilder } from "./package-builder.ts";
 import { coreOrigin, signedInWithRole } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
 
@@ -44,6 +49,8 @@ import { testBinding } from "./test-env.ts";
 // - The answer leaking a secret, a resource's id or an error's words, or
 //   naming any of the members it counts.
 // - A binding or clock that doesn't answer passing as one that does.
+// - A private binding the release gives core or connect that the probe
+//   doesn't answer for, which fails every deploy of that release.
 // - A database that doesn't answer passing as one on the release's last
 //   migration.
 // - A deployment whose model files bucket lacks a file of the model core
@@ -65,6 +72,19 @@ const lastCoreMigration = (): string | undefined =>
     .array(z.object({ name: z.string() }))
     .parse(testBinding("CORE_MIGRATIONS"))
     .at(-1)?.name;
+
+/**
+ * The release's Worker `name`, as the real wrangler.jsonc of core and
+ * connect make it (scripts/release/manifest-lib.test.ts holds the golden
+ * manifest to them): every binding the deployer gives it.
+ */
+const releasedWorker = (name: "core" | "connect"): WorkerEntry => {
+  const released = releaseManifestSchema.parse(golden).workers[name];
+  if (released === undefined) {
+    throw new Error(`The release has no ${name}`);
+  }
+  return released;
+};
 
 /** `body`'s signature as the admin makes it, with the key `secret` gives for `purpose`. */
 const signatureOf = async (
@@ -232,6 +252,8 @@ describe("the console's provisioning probe", () => {
           MODEL_FILES: true,
           // The sandbox App code runs in, with a fresh isolate's answer.
           LOADER: true,
+          // The package builder, by its version.
+          PACKAGE_BUILDER: true,
           CONNECT: true,
           // Every Durable Object namespace, in core's jurisdiction.
           WORKSPACES: true,
@@ -345,8 +367,25 @@ describe("the console's provisioning probe", () => {
     }
   });
 
+  it("answers for every private binding the release gives core and connect, as the deployer asks", async () => {
+    const asked = privateBindings(
+      releasedWorker("core"),
+      releasedWorker("connect")
+    );
+
+    const response = await probe();
+    const { bindings } = provisionProbeSchema.parse(await response.json());
+
+    // The one the release added without an answer, which failed its deploys.
+    expect(asked).toContain("PACKAGE_BUILDER");
+    expect(asked.filter((name) => bindings[name] !== true)).toStrictEqual([]);
+  });
+
   it("says which binding and clock didn't answer, without why", async () => {
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The builder refusing the binding, as the gateway refuses one whose
+    // props name no organization.
+    await setBuilder({ versionStatus: 403 });
     const failing: Env = {
       ...deployed,
       FILES: down(env.FILES, "bucket 4f1c0a77d2 is gone"),
@@ -377,6 +416,7 @@ describe("the console's provisioning probe", () => {
         APPS: false,
         WORKSPACES: true,
         LOADER: false,
+        PACKAGE_BUILDER: false,
         "connect.CLOCK": false,
       },
       clocks: { core: { armed: true }, connect: null },

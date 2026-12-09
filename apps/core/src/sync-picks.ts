@@ -178,5 +178,7 @@ export const pickSyncPlaces = async (
     feed,
     picks: places,
     version,
+    // An admin's picks, on a shared connection: no person's.
+    personId: null,
   });
 };

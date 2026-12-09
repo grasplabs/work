@@ -579,10 +579,6 @@ export const overlappingRun = async (): Promise<void> => {
   await runSync(env);
 };
 
-/** The hold of a removal for a move (`hold`), as its statement starts. */
-export const holdStatement =
-  /^update "brain_sync_items" set "held_since" = \?/u;
-
 /** An item claimed by a page (`claim`). */
 export const claimStatement = /^insert into "brain_sync_items"/u;
 

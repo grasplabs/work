@@ -8945,6 +8945,7 @@ msgstr "Grasp's safety check for code packages is behind, so nothing can be adde
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Grasp's team can't sign in."
@@ -9703,9 +9704,9 @@ msgstr "Invited {date}"
 msgid "Invited a guest"
 msgstr "Invited a guest"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Invited as a guest?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Invited as a guest? Use a code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10883,8 +10884,8 @@ msgid "Location"
 msgstr "Location"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Log in"
+msgid "Log in to Grasp"
+msgstr "Log in to Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -13659,6 +13660,7 @@ msgstr "Optional"
 msgid "Options"
 msgstr "Options"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "or"
@@ -14373,6 +14375,10 @@ msgstr "Previous page"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Price"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16861,10 +16867,6 @@ msgstr "Sign in to open your conversation"
 msgid "Sign in with {label}"
 msgstr "Sign in with {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Sign in with a code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
@@ -18016,6 +18018,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Terminal output"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Terms"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"

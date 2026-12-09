@@ -8945,6 +8945,7 @@ msgstr "La comprobación de seguridad de Grasp para paquetes de código va con r
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "El equipo de Grasp puede iniciar sesión como administrador para ayudarte con la configuración y el soporte. Todo lo que hace queda en tu registro de auditoría."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "El equipo de Grasp no puede iniciar sesión."
@@ -9703,9 +9704,9 @@ msgstr "Invitado el {date}"
 msgid "Invited a guest"
 msgstr "Añadió un invitado"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "¿Eres invitado?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "¿Eres invitado? Usa un código"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10883,8 +10884,8 @@ msgid "Location"
 msgstr "Ubicación"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Iniciar sesión"
+msgid "Log in to Grasp"
+msgstr "Inicia sesión en Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -13659,6 +13660,7 @@ msgstr "Opcional"
 msgid "Options"
 msgstr "Opciones"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "o"
@@ -14373,6 +14375,10 @@ msgstr "Página anterior"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Precio"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacidad"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16861,10 +16867,6 @@ msgstr "Inicia sesión para abrir tu conversación"
 msgid "Sign in with {label}"
 msgstr "Iniciar sesión con {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Inicia sesión con un código"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Inicia sesión con la cuenta de {app} que debe usar Grasp. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
@@ -18016,6 +18018,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Salida del terminal"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Términos"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
