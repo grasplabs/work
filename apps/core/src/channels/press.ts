@@ -479,39 +479,22 @@ interface Ended {
   line?: "allDone" | "cancelled" | "expired";
 }
 
-const doneEnd: Ended = { state: "done", line: "allDone" };
-
 /**
  * How a connection's write ended, by connect's one record of it: none
  * while it waits or is being sent, nor for a state this card can't say
- * truly, which leaves the card as it was.
+ * truly, which leaves the card as it was: one of unknown outcome that its
+ * person resolved is such, as its record doesn't say what they said.
  */
 const connectionEnds: Record<HeldCall["state"], Ended | undefined> = {
   waiting: undefined,
   sending: undefined,
-  done: doneEnd,
+  done: { state: "done", line: "allDone" },
   declined: { state: "notRun", line: "cancelled" },
   expired: { state: "notRun", line: "expired" },
   unknown: { state: "unknown" },
   failed: { state: "failed" },
   resolved: undefined,
 };
-
-/** How one its person resolved ended, by what they said became of it. */
-const resolvedEnds: Partial<Record<string, Ended>> = {
-  "connect.resolved_done": doneEnd,
-  "connect.resolved_not_done": { state: "notRun" },
-};
-
-/**
- * How a connection's write `call` ended (`connectionEnds`); one of unknown
- * outcome whose person said what became of it, as they said, when its
- * record says what that was.
- */
-const connectionEndOf = (call: HeldCall): Ended | undefined =>
-  call.state === "resolved"
-    ? resolvedEnds[call.reason ?? ""]
-    : connectionEnds[call.state];
 
 /**
  * How a write to an App ended, by its chat's record of it. One confirmed
@@ -548,7 +531,7 @@ const endedOf = async (
     if (chatId === undefined) {
       const scope = { agentId: chatAgentId, personId: userId, ...here };
       const call = await heldCallOf(env, scope, id);
-      const end = connectionEndOf(call);
+      const end = connectionEnds[call.state];
       if (end === undefined) {
         return undefined;
       }
