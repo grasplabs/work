@@ -1020,6 +1020,21 @@ const accessShown = async (changes: Partial<Reviewed>): Promise<string> => {
   return access?.textContent ?? "";
 };
 
+/** What the person can see and reach of a new App's page now. */
+const newAppShown = () => ({
+  building: document.querySelector('[aria-label="Grasp is building"]') !== null,
+  badge: says("Setting up"),
+  controls: document.querySelector('[aria-label="Reload"]') !== null,
+  failure: [...document.querySelectorAll("body *")].some(
+    (each) =>
+      each.childElementCount === 0 &&
+      each.textContent === "The preview didn't start" &&
+      each.closest("[inert]") === null
+  ),
+  fix: reachable("Fix with Grasp") !== undefined,
+  asks: says("What should this App do?"),
+});
+
 /** The bar's controls: each one's name, and where a link goes. */
 const barControls = (): string[] =>
   [...document.querySelectorAll<HTMLElement>("header button, header a")]
@@ -3450,53 +3465,75 @@ describe(AppWorkspace, () => {
   });
 
   it.each([
-    ["ran", undefined],
-    ["failed", "page.build_failed"],
+    ["its preview ran", undefined, true],
+    ["its preview failed", "page.build_failed", true],
+    ["nothing was written", undefined, false],
   ] as const)(
-    "shows a new App as its page once Grasp's turn is over, never a failure screen of its own, whether its preview %s",
-    async (state, refusal) => {
+    "leaves set-up for a new App's own page once Grasp's turn is over, never a failure screen of its own (%s)",
+    async (_name, refusal, written) => {
       // Each its own chat: nothing of this one carried to the next.
       onTestFinished(() => {
         forgetActiveChats();
       });
       const core = new PreviewingCore(refusal);
       socketsTo(core);
+      let send: ((update: ChatUpdate) => void) | undefined;
+      const turn = {
+        messages: [],
+        partial: null,
+        stopped: null,
+        cutOff: false,
+      };
       await opened(
         fakeApps({ currentVersion: null }).apps,
         builder,
-        `chat-${state}`,
-        // Grasp's turn after the Build it that made the App, over.
+        `chat-${refusal ?? String(written)}`,
         async (_chat, _after, received) => {
-          received({
-            messages: [],
-            partial: null,
-            running: false,
-            stopped: null,
-            cutOff: false,
-            worked: wrote(1),
-          });
+          send = received;
+          received({ ...turn, running: true, worked: [] });
           return await Promise.resolve(watching());
         },
         undefined,
-        async () => await Promise.resolve(draftOf("invoice-desk")),
+        async () =>
+          await Promise.resolve(
+            written ? draftOf("invoice-desk") : draftOf("invoice-desk", [])
+          ),
         undefined,
         async () => await Promise.resolve(changesOf())
       );
+      if (written) {
+        await act(async () => {
+          await core.reached;
+        });
+      }
+      await settled();
+      const building = newAppShown();
+      // Grasp's turn over.
       await act(async () => {
-        await core.reached;
+        send?.({ ...turn, running: false, worked: [] });
+        await Promise.resolve();
       });
       await settled();
-      const shown = {
-        settingUp: says("Setting up Invoices…"),
-        controls: document.querySelector('[aria-label="Reload"]') !== null,
-        failure: says("The preview didn't start"),
-      };
+      const over = newAppShown();
       takenDown();
 
-      expect(shown).toStrictEqual({
-        settingUp: false,
-        controls: true,
-        failure: refusal !== undefined,
+      expect({ building, over }).toStrictEqual({
+        building: {
+          building: true,
+          badge: true,
+          controls: false,
+          failure: false,
+          fix: false,
+          asks: false,
+        },
+        over: {
+          building: false,
+          badge: false,
+          controls: true,
+          failure: refusal !== undefined,
+          fix: refusal !== undefined,
+          asks: !written,
+        },
       });
     }
   );

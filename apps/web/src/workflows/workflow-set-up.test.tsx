@@ -353,17 +353,22 @@ const says = (text: string): boolean =>
     (each) => each.childElementCount === 0 && wordsOf(each) === text
   );
 
+/** What its empty canvas says to one who builds it. */
+const nothingDrawn =
+  "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.";
+
 /** Where the page stands, as the person sees it. */
 const shownAs = () => ({
   settingUp: says("Setting up Invoices…"),
   badge: says("Setting up"),
   canvas: document.querySelector("[data-slot='workflow-canvas']") !== null,
+  empty: says(nothingDrawn),
 });
 
-const settingUp = { settingUp: true, badge: true, canvas: false };
-const drawn = { settingUp: false, badge: false, canvas: true };
-/** Shown as it is: its empty canvas. */
-const empty = { settingUp: false, badge: false, canvas: false };
+const settingUp = { settingUp: true, badge: true, canvas: false, empty: false };
+const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
+/** Shown as it is: its empty canvas, which asks for the steps in the chat. */
+const empty = { settingUp: false, badge: false, canvas: false, empty: true };
 
 /** Takes the page down, and lets the chat's watch go, as it does a moment after. */
 const takenDown = async (): Promise<void> => {
@@ -455,6 +460,17 @@ describe("a new workflow's page while Grasp builds it", () => {
     const { watch } = watchSending(update({ running: true }));
     await opened({ role: "user", watch });
 
-    expect(shownAs().settingUp).toBeFalsy();
+    expect({
+      ...shownAs(),
+      notLive: says(
+        "This workflow isn't live yet. Its steps show here once it's published."
+      ),
+    }).toStrictEqual({
+      settingUp: false,
+      badge: false,
+      canvas: false,
+      empty: false,
+      notLive: true,
+    });
   });
 });
