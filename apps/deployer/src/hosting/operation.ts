@@ -151,6 +151,8 @@ import { importedAfter, importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
+  defaultSmokeDelayMs,
+  defaultWindowMs,
   registerHostname,
   smokeAnswering,
 } from "../deploy/router.ts";
@@ -3038,6 +3040,16 @@ const laterOf = async (
 const probeTimeoutMs = 10_000;
 
 /**
+ * What the probe finds while another isolate than this step's upload
+ * answers it: asked again inside the window. No answer fails the try at
+ * once, and the step tries it again (src/rollout/org-rollout.ts).
+ */
+const notYet: ReadonlySet<string> = new Set([
+  "probe_version_changed",
+  "probe_release_mismatch",
+]);
+
+/**
  * Where the client's core answers for the probe and the router: its user
  * Worker through the dispatch namespace the router and the admin bind. A
  * namespace other than the bound one can't be reached through
@@ -3101,13 +3113,19 @@ const probe = async (
   // so the version answering, never the one this run superseded, is the
   // one the probe is held to: an isolate of the superseded one still
   // answering is asked again until another answers. The probe then
-  // answers as the same version, or the run stops: two reads apart the same.
+  // answers as the same version: two reads apart the same.
+  const smoke = context.router.smoke ?? {};
+  const now = smoke.now ?? Date.now;
+  const until = now() + (smoke.windowMs ?? defaultWindowMs);
   const { superseded } = await progressNow(db, loaded.operation.id);
-  const { version, attempts } = await smokeAnswering(core, routerSecret, {
-    ...context.router.smoke,
-    refuses: superseded.core,
-  });
-  if (!(await assetsReady(core, routerSecret, context.router.smoke))) {
+  const health = async () =>
+    await smokeAnswering(core, routerSecret, {
+      ...smoke,
+      windowMs: until - now(),
+      refuses: superseded.core,
+    });
+  let { version, attempts } = await health();
+  if (!(await assetsReady(core, routerSecret, smoke))) {
     throw new ProvisionOperationError(
       "probe_assets_not_ready",
       `Core at ${origin} still answers Cloudflare's stub for its static files`
@@ -3124,29 +3142,47 @@ const probe = async (
     fetch: core.fetch,
     timeoutMs: context.router.smoke?.attemptTimeoutMs ?? probeTimeoutMs,
   };
-  const answer = await probeCore(asking);
-  if (answer === undefined) {
-    throw new ProvisionOperationError(
-      "probe_unanswered",
-      `Core at ${origin} didn't answer the deployer's probe`
-    );
+  const unanswered = {
+    code: "probe_unanswered",
+    message: `Core at ${origin} didn't answer the deployer's probe`,
+  } as const;
+  const faultOf = async (answer: ProvisionProbe | undefined) =>
+    answer === undefined
+      ? unanswered
+      : probeFault(answer, {
+          clientId: held.clientId,
+          version,
+          release: loaded.manifest,
+          later: await laterOf(db, context.store, loaded.manifest, answer),
+          bindings: privateBindings(
+            workerOf(loaded.manifest, "core"),
+            workerOf(loaded.manifest, "connect")
+          ),
+          // Only before its address is first published: once its gate was
+          // read, core keeps it, and a release from before it changes nothing.
+          startsClosed:
+            loaded.client.unpublished && loaded.client.closedFrom !== null,
+        });
+  let answer = await probeCore(asking);
+  let fault = await faultOf(answer);
+  // Another isolate answering the probe (the version before, a failed
+  // release's during a restore, the stray secrets' removal's) says only
+  // that this step's upload hasn't answered it yet: both asked again
+  // inside the same window, and the run stops with what the last look found.
+  const delayMs = smoke.retryDelayMs ?? defaultSmokeDelayMs;
+  // oxlint-disable no-await-in-loop -- looks in turn, waiting between
+  while (fault !== null && notYet.has(fault.code) && now() + delayMs < until) {
+    await scheduler.wait(delayMs);
+    const looked = await health();
+    ({ version } = looked);
+    attempts += looked.attempts;
+    answer = await probeCore(asking);
+    fault = await faultOf(answer);
   }
-  const fault = probeFault(answer, {
-    clientId: held.clientId,
-    version,
-    release: loaded.manifest,
-    later: await laterOf(db, context.store, loaded.manifest, answer),
-    bindings: privateBindings(
-      workerOf(loaded.manifest, "core"),
-      workerOf(loaded.manifest, "connect")
-    ),
-    // Only before its address is first published: once its gate was
-    // read, core keeps it, and a release from before it changes nothing.
-    startsClosed:
-      loaded.client.unpublished && loaded.client.closedFrom !== null,
-  });
-  if (fault !== null) {
-    throw new ProvisionOperationError(fault.code, fault.message);
+  // oxlint-enable no-await-in-loop
+  if (answer === undefined || fault !== null) {
+    const { code, message } = fault ?? unanswered;
+    throw new ProvisionOperationError(code, message);
   }
   const before = await progressNow(db, loaded.operation.id);
   const connect = await freshConnectVersion(

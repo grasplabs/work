@@ -132,6 +132,12 @@ export interface CoreState {
    */
   healthAnswersFirst?: string[];
   /**
+   * What its core answers the admin's probe as first, one answer per probe,
+   * before its live version and release: as isolates of another upload
+   * (the release that failed, during a restore) still answering would.
+   */
+  probeAnswersFirst?: { version: string; release: string }[];
+  /**
    * The version its cores name for their connect instead of its live one
    * (@grasp-os/shared/provision-probe), as an isolate of an old version
    * still answering would; null as a connect that doesn't answer, or has

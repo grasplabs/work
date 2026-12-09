@@ -1,4 +1,5 @@
 import { platformAccountId, platformWorkerName } from "@grasp-os/shared/names";
+import { provisionProbePath } from "@grasp-os/shared/provision-probe";
 import { assetKey, manifestKey } from "@grasp-os/shared/release";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
@@ -777,6 +778,21 @@ describe("provisioning a placed client", () => {
       );
     }
   );
+
+  it("stops at the first probe that answers as another client, asking it nothing more", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    cloudflare.coreOf(clientId).coreProbe = { asClient: "someone-else" };
+
+    await expect(failing(held)).resolves.toMatchObject({
+      code: "probe_identity_mismatch",
+    });
+    expect(
+      cloudflare
+        .coreRequests()
+        .filter(({ url }) => new URL(url).pathname === provisionProbePath)
+    ).toHaveLength(1);
+  });
 
   it("keeps the member count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
     const manifest = await importRelease();
