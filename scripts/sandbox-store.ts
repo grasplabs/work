@@ -211,7 +211,13 @@ export class PackageStore {
       }
     }
     this.#bytes -= size;
-    rmSync(part, { force: true });
+    try {
+      rmSync(part, { force: true });
+    } catch {
+      // The disk failing still: the part file stays, counted nowhere, its
+      // name its own, and goes with the supervisor's folder. The answer
+      // stays the one the write came to.
+    }
     return outcome;
   }
 

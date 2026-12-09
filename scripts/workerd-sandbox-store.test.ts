@@ -25,7 +25,7 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { maxFileBytes, sha256Pattern, storeBytes } from "./sandbox-store.ts";
 import {
@@ -291,6 +291,41 @@ describe("App package files on the on-prem sandbox", () => {
         onDisk: afterFailing.onDisk,
         parts: 0,
       },
+      again: 200,
+    });
+  }, 60_000);
+
+  it("answers a file its disk fails to keep once written as unavailable, though its part file can't be removed either, and takes it once the disk does", async () => {
+    const file = fileOf(204);
+    const folder = path.join(supervisor.dir, "files");
+    const { mode } = statSync(folder);
+    const half = file.bytes.byteLength / 2;
+    const sending = putting(file);
+    sending.body.write(file.bytes.subarray(0, half));
+    // Its part file being written: the disk then takes no other change.
+    await vi.waitFor(() => {
+      expect(held().parts).toBe(1);
+    });
+    chmodSync(folder, 0o500);
+    let failing: number;
+    try {
+      sending.body.end(file.bytes.subarray(half));
+      failing = await sending.status;
+    } finally {
+      chmodSync(folder, mode);
+    }
+    const left = held().parts;
+    // What a supervisor starting next clears with its folder.
+    for (const name of readdirSync(folder)) {
+      if (name.endsWith(".part")) {
+        rmSync(path.join(folder, name), { force: true });
+      }
+    }
+    const again = await stored(file);
+
+    expect({ failing, left, again }).toStrictEqual({
+      failing: 503,
+      left: 1,
       again: 200,
     });
   }, 60_000);

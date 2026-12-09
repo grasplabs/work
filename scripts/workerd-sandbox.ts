@@ -3113,6 +3113,32 @@ const unwatchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
 };
 
 /**
+ * Makes `folder` the package builder's own, mode 0700, whether it was
+ * there already or not, so no other user on the host reads or changes a
+ * build core then keeps for good. A sandbox process that escaped V8 runs
+ * as this same user, which this doesn't stop (the same-user limit). One
+ * it can't make is left to the builder, which names `--builder-dir`; one
+ * it can't make its own (another user's) is refused, naming it too.
+ */
+const ownBuilderFolder = (folder: string): void => {
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+  } catch {
+    return;
+  }
+  try {
+    chmodSync(folder, 0o700);
+  } catch (error) {
+    const code =
+      error instanceof Error && "code" in error ? String(error.code) : "";
+    throw new Error(
+      `The package builder's folder ${folder} (--builder-dir${code === "" ? "" : `: ${code}`}) can't be made its own. Give it a folder this user owns.`,
+      { cause: error }
+    );
+  }
+};
+
+/**
  * The package builder, building in `builderDir` (a folder of its own in
  * `dir` unless named), fetching from `packagesUrl` (npm's registry unless
  * named), its socket held to the sandbox's timeouts.
@@ -3122,8 +3148,7 @@ const servedBuilder = (
   { packagesUrl = npmRegistry, builderDir }: Partial<Settings>
 ): ServedBuilder => {
   const workDir = builderDir ?? path.join(dir, "builder");
-  // Its own: no sandbox process, should one escape, reaches its builds.
-  mkdirSync(workDir, { recursive: true, mode: 0o700 });
+  ownBuilderFolder(workDir);
   const builder = serveBuilder({
     workDir,
     packagesUrl,

@@ -330,6 +330,14 @@ describe("the sandbox supervisor", () => {
     });
   });
 
+  it("makes a package builder's folder that was there already, open to every user, its own too", async () => {
+    const builderDir = tempDir();
+    chmodSync(builderDir, 0o755);
+    await withSupervisor({ builderDir }, () => {
+      expect(statSync(builderDir).mode.toString(8).slice(-3)).toBe("700");
+    });
+  });
+
   it("refuses App code the network, whatever the call says", async () => {
     await withSupervisor({}, async ({ socket }) => {
       const { answer } = await callSupervisor(socket, {
@@ -981,7 +989,7 @@ process.stdout.write("stopped\\n");
     }
   );
 
-  it("refuses to start on a builder folder it can't make folders in, naming --builder-dir, when run on its own", async () => {
+  it("refuses to start on a builder folder it can't make, naming --builder-dir, when run on its own", async () => {
     const readOnly = tempDir();
     chmodSync(readOnly, 0o500);
     try {
@@ -993,7 +1001,8 @@ process.stdout.write("stopped\\n");
             "--processes",
             "1",
             "--builder-dir",
-            readOnly,
+            // In a folder it can't write in: it can't be made.
+            path.join(readOnly, "builder"),
           ],
           { stdio: ["ignore", "ignore", "pipe"] }
         )
