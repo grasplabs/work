@@ -32,13 +32,12 @@ import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
 
 import type { RegionGroup } from "./atlas-map.ts";
-import { Mark } from "./region-marks.tsx";
 
 /**
- * Floating top-left controls over the full-bleed Brain canvas: one combined
- * glass pill holding the dot legend toggles (Known, Still waiting, Still open),
- * the region group filter when inside a region, and the zoom controls
- * (out, in, fit) — leaving the top-right corner clear for the Chat toggle.
+ * Floating top-left controls over the full-bleed Brain map: one combined glass
+ * pill holding the Overview/Map switch, optional region folder filter when
+ * inside a space, and zoom controls (out, in, fit) — keeping top-right clear
+ * for the Chat toggle.
  */
 
 const styles = stylex.create({
@@ -72,23 +71,16 @@ const styles = stylex.create({
     outlineColor: { default: null, [media.forcedColors]: "CanvasText" },
     pointerEvents: "auto",
   },
-  // Where even the legend's words don't fit (a phone), it scrolls sideways rather than wrap.
-  legend: {
-    display: "flex",
-    alignItems: "center",
-    gap: "2px",
-    minWidth: 0,
-    margin: 0,
-    padding: 0,
-    borderWidth: 0,
-    overflowX: "auto",
-    scrollbarWidth: "none",
-  },
-  legendItem: {
+  modeGroup: {
     display: "inline-flex",
     alignItems: "center",
+    gap: "2px",
     flexShrink: 0,
-    gap: space["1"],
+  },
+  modeItem: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
     height: size.controlXs,
     paddingInline: space["2"],
     margin: 0,
@@ -103,17 +95,20 @@ const styles = stylex.create({
     color: {
       default: colors.mutedForeground,
       ":hover": { default: null, [media.hover]: colors.foreground },
-      ":is([aria-pressed=true])": colors.foreground,
     },
     backgroundColor: {
       default: "transparent",
       ":hover": { default: null, [media.hover]: colors.muted },
-      ":is([aria-pressed=true])": colors.muted,
     },
     cursor: "pointer",
     transitionProperty: "color, background-color",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
+  },
+  modeActive: {
+    color: colors.foreground,
+    backgroundColor: colors.muted,
+    fontWeight: font.weightSemibold,
   },
   sep: {
     flexShrink: 0,
@@ -301,9 +296,6 @@ const GroupFilter = ({ groups }: { groups: LegendGroups }) => {
   );
 };
 
-/** Which dots a mark of the legend stands for. */
-export type Spot = "known" | "waiting" | "open";
-
 /**
  * The canvas's top left corner, in pixels, for the brain to keep clear: inside a region the small
  * brain sits below the floating top-left pill; seen whole, nothing is held there.
@@ -325,20 +317,22 @@ interface LegendGroups {
 }
 
 /**
- * One combined floating pill at the canvas's top-left corner: dot legend
- * toggles, optional region group selector, and zoom controls.
+ * One combined floating pill at the canvas's top-left corner: browse/map view
+ * switch, optional region group selector, and zoom controls.
  */
 export const AtlasToolbar = ({
-  spot,
+  browseLabel,
+  mapLabel,
+  onBrowse,
   groups,
-  onSpot,
   onZoom,
   onReset,
 }: {
-  spot?: Spot;
+  browseLabel: string;
+  mapLabel: string;
+  onBrowse: () => void;
   /** The open region's groups, when it has several. */
   groups?: LegendGroups;
-  onSpot: (spot: Spot | undefined) => void;
   /** Closer or further by a factor. */
   onZoom: (factor: number) => void;
   /** Back to how the view puts it. */
@@ -346,14 +340,8 @@ export const AtlasToolbar = ({
 }) => {
   const { t } = useLingui();
   const { state, isMobile } = useSidebar();
-  // The mark that is kept lit: what a press chose.
-  const [picked, setPicked] = useState<Spot>();
-  const marks: { state: Spot; label: string }[] = [
-    { state: "known", label: t`Known` },
-    { state: "waiting", label: t`Still waiting` },
-    { state: "open", label: t`Still open` },
-  ];
   const shifted = isMobile || state === "collapsed";
+
   return (
     <div
       {...stylex.props(styles.anchor, shifted && styles.afterSidebarTrigger)}
@@ -363,44 +351,25 @@ export const AtlasToolbar = ({
         role="toolbar"
         {...stylex.props(styles.pill)}
       >
-        <fieldset {...stylex.props(styles.legend)}>
-          <legend {...stylex.props(visuallyHidden)}>
-            {t`Light up the dots`}
-          </legend>
-          {marks.map((mark) => {
-            const active = picked === mark.state;
-            return (
-              // Pointing shows its dots for a moment; a press keeps them lit until it is pressed again.
-              <button
-                aria-pressed={active}
-                key={mark.state}
-                onBlur={() => {
-                  onSpot(picked);
-                }}
-                onClick={() => {
-                  const next = active ? undefined : mark.state;
-                  setPicked(next);
-                  onSpot(next);
-                }}
-                onFocus={() => {
-                  onSpot(mark.state);
-                }}
-                onPointerEnter={() => {
-                  onSpot(mark.state);
-                }}
-                onPointerLeave={() => {
-                  onSpot(picked);
-                }}
-                type="button"
-                {...(spot === mark.state ? { "data-lit": "" } : {})}
-                {...stylex.props(styles.legendItem, focusRing)}
-              >
-                <Mark state={mark.state} />
-                {mark.label}
-              </button>
-            );
-          })}
-        </fieldset>
+        <div role="tablist" {...stylex.props(styles.modeGroup)}>
+          <button
+            aria-selected={false}
+            onClick={onBrowse}
+            role="tab"
+            type="button"
+            {...stylex.props(styles.modeItem, focusRing)}
+          >
+            {browseLabel}
+          </button>
+          <button
+            aria-selected={true}
+            role="tab"
+            type="button"
+            {...stylex.props(styles.modeItem, styles.modeActive, focusRing)}
+          >
+            {mapLabel}
+          </button>
+        </div>
         {groups === undefined ? null : (
           <>
             <span aria-hidden="true" {...stylex.props(styles.sep)} />

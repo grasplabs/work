@@ -486,6 +486,18 @@ export interface BrainApi {
    * interviews: for the company's admins.
    */
   askMorePeople: (id: string) => Promise<WorkKnowledge>;
+  /**
+   * Saves the company's Brain spaces (names, order, and team membership):
+   * for the company's admins.
+   */
+  saveTeamGroups: (groups: TeamGroupInput[]) => Promise<TeamGroup[]>;
+}
+
+/** One Brain space as an admin saves it: optional existing id, name, and its teams. */
+export interface TeamGroupInput {
+  id?: string;
+  name: string;
+  teamIds: string[];
 }
 
 /** Why a brain call was refused. */

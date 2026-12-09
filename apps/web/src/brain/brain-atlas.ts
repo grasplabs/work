@@ -108,11 +108,16 @@ export interface Atlas {
 }
 
 /** What the front and the stem are called, and what the groups beyond the lobes share. */
-const boardName = msg`Board`;
+const companyName = msg`Company`;
 const stemName = msg({
-  message: "What came in",
+  message: "Sources",
   context: "the brainstem: every conversation, document and connection",
 });
+
+/** Honest count of knowledge pages inside a Brain space (excludes open gaps and folder helper pages). */
+export const spacePageCount = (region: AtlasRegion): number =>
+  region.notes.filter((note) => note.kind !== "gap" && note.kind !== "channel")
+    .length;
 
 /** The id of the region the teams in no group share, and the groups beyond the lobes. */
 export const OTHER_TEAMS = "group-other";
@@ -270,13 +275,13 @@ const nameOf = (
   ws: Workspace
 ): Region => {
   if (id === "frontal") {
-    return { id, name: t(boardName), does: t`Plans and goals` };
+    return { id, name: t(companyName), does: t`Vision, goals, and rules` };
   }
   if (id === "stem") {
     return {
       id,
       name: t(stemName),
-      does: t`What was heard, written and connected`,
+      does: t`Conversations, documents, and connections`,
     };
   }
   const teams = (group?.teamIds ?? []).map(

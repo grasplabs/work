@@ -11,6 +11,8 @@ import type {
   Stakeholder,
   Statement,
   Team,
+  TeamGroup,
+  TeamGroupInput,
   ThinkingGround,
   Tool,
   Vision,
@@ -55,7 +57,7 @@ import {
   stepsOf,
 } from "./brain-records.ts";
 import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
-import { teamGroupsOf } from "./brain-team-groups.ts";
+import { saveTeamGroups, teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
 import { companyNameIn } from "./company-name.ts";
 import { mayHoldCapturesOf } from "./connection-capture-key.ts";
@@ -1438,6 +1440,19 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
     return await withPerson(
       this.#check,
       async (person) => await closeGap(this.#env, person, gapId)
+    );
+  }
+
+  async saveTeamGroups(groups: TeamGroupInput[]): Promise<TeamGroup[]> {
+    return await withPerson(
+      this.#check,
+      async (person) =>
+        await saveTeamGroups(
+          this.#env,
+          person,
+          groups,
+          async () => await brainTeams(this.#env)
+        )
     );
   }
 }
