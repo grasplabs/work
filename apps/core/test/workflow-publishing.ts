@@ -11,6 +11,18 @@ import { editWorkflowDraft, workflowDraft } from "../src/workflow-editor.ts";
 import { workflowKind, workflowVersion } from "../src/workflow-resources.ts";
 
 /**
+ * A step that does nothing, a loop over no items: for a workflow that
+ * only answers from its args, as a published workflow has a step after
+ * its start.
+ */
+export const idleStep = {
+  id: "idle",
+  type: "forEach",
+  items: { $expr: "[]" },
+  do: [],
+} as const;
+
+/**
  * Publishes `definition` as workflow `id`'s next version for `by`, as a
  * person does in Grasp, in core: written into its draft over the
  * revision read, then the draft published (publish.ts). Answers the

@@ -32,7 +32,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Independent workflows (workflow-resources.ts), from its threat model:
 // a definition's text names no workflow, so it carries no authority; a
@@ -84,7 +84,7 @@ interface Draft {
 const definitionOf = ({
   status = "done",
   permissions = {},
-  steps = [],
+  steps = [idleStep],
   instructions = "Greet the person.",
 }: Draft = {}): string =>
   JSON.stringify({
@@ -260,6 +260,24 @@ describe("publishing a version", () => {
     await expect(workflowVersions(env, ada, workflow.id)).resolves.toHaveLength(
       0
     );
+  });
+
+  it("refuses a definition with only its start, naming its other problems first where it has any", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const startOnly = { $schema: workflowSchemaUrl, steps: [] };
+
+    expect({
+      startOnly: await problemCodes(
+        publish(ada, workflow.id, JSON.stringify(startOnly))
+      ),
+      invalidToo: await problemCodes(
+        publish(ada, workflow.id, JSON.stringify({ ...startOnly, extra: 1 }))
+      ),
+    }).toStrictEqual({
+      startOnly: ["workflow.no_steps /steps"],
+      invalidToo: ["workflow.unknown_property /extra"],
+    });
   });
 
   it("resolves every permission of the most a definition holds, all kinds together, and refuses one more", async () => {

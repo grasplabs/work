@@ -22,6 +22,7 @@ import {
 } from "./json-workflow-apps.ts";
 import type { Person, WorkflowReference } from "./json-workflow-apps.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { idleStep } from "./workflow-publishing.ts";
 
 // What page-typed-workflows*.test.ts share: the IdP, the App whose page
 // starts the typed workflow, and how they read its runs. Each file has the
@@ -203,7 +204,7 @@ export const callOn = async (
  * what it read: a text this short has no ten-thousandth letter.
  */
 export const failingOf = (): string =>
-  definitionOf([], {
+  definitionOf([idleStep], {
     status: { $expr: 'args.who.split("")[9999].toUpperCase()' },
   });
 
@@ -220,7 +221,7 @@ export const widerOf = (): string =>
       secret: { kind: "string" },
     }),
     result: { status: "hello", secret: "ultramarine" },
-    steps: [],
+    steps: [idleStep],
   });
 
 /**

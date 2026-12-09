@@ -90,7 +90,7 @@ import { brainAway, keptFromTheBrain } from "./kept-state.ts";
 import { sleeping, woken } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { applied } from "./store-schemas.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Starting independent workflows from an App's server functions
 // (function-host.ts, workflow-start-intents.ts): an action's
@@ -353,7 +353,7 @@ const definitionOf = (waits: boolean): string =>
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: { $expr: 'params.greeting + ", " + args.who' } },
-    steps: waits ? [{ id: "pause", type: "wait", for: "1 hour" }] : [],
+    steps: waits ? [{ id: "pause", type: "wait", for: "1 hour" }] : [idleStep],
   });
 
 /** Version 1 of a workflow of `owner`'s. */

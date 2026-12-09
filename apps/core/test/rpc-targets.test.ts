@@ -27,7 +27,7 @@ import { heldFrame } from "./page-frames.ts";
 import { endedCandidateRun, endedRun } from "./run-follows.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { startedThrough } from "./started-chats.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Every object a browser can call over core's connection, held to the
 // bounds every argument of a call gets (rpc-target.ts). How that could
@@ -588,7 +588,7 @@ const walkedDefinition = JSON.stringify({
   args: objectSchema({}),
   returns: objectSchema({}),
   result: {},
-  steps: [],
+  steps: [idleStep],
 });
 
 /**

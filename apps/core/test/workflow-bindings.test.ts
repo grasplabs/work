@@ -76,7 +76,11 @@ import { seededWorkflows } from "./seeded-workflows.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { testBinding } from "./test-env.ts";
-import { publishDefinition, republish } from "./workflow-publishing.ts";
+import {
+  idleStep,
+  publishDefinition,
+  republish,
+} from "./workflow-publishing.ts";
 
 // Catalog bindings, App bindings and parameters of independent workflows
 // (workflow-catalog.ts, workflow-bindings.ts, app-workflow-bindings.ts,
@@ -168,7 +172,7 @@ const documentOf = ({
     result: { status },
     params,
     permissions,
-    steps,
+    steps: steps.length > 0 ? steps : [idleStep],
   });
 
 interface Draft {
