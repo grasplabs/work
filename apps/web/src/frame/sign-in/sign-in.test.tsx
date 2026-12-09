@@ -37,7 +37,6 @@ const drawn = async (given: Partial<SignInProps> = {}) => {
             chosen.push(id);
           }}
           providers={providers}
-          staff={false}
           {...given}
         />
       </I18nProvider>
@@ -70,13 +69,12 @@ describe("the sign-in page", () => {
   });
 
   it("leaves for the way pressed, once, with the other ways out of use", async () => {
-    const { button, chosen, root } = await drawn({ staff: true });
+    const { button, chosen, root } = await drawn();
     act(() => {
       button("Continue with Google")?.click();
     });
     act(() => {
       button("Continue with Microsoft")?.click();
-      button("Continue with Grasp staff")?.click();
     });
     expect(chosen).toStrictEqual(["google"]);
     expect(button("Continue with Microsoft")?.disabled).toBeTruthy();

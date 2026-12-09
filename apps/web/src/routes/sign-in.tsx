@@ -8,7 +8,11 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
-import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
+import {
+  GoogleLogo,
+  GraspLogo,
+  MicrosoftLogo,
+} from "../connections/brand-logos.ts";
 import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
@@ -29,6 +33,7 @@ const staffProvider = "grasp-staff";
 
 /** A provider's own mark, by the key core gives it; a lock for one with no mark here. */
 const marks: Readonly<Record<string, IconData>> = {
+  [staffProvider]: GraspLogo,
   microsoft: MicrosoftLogo,
   google: GoogleLogo,
 };
@@ -108,16 +113,19 @@ interface WaysInProps {
   interviewOnly: boolean;
   error: string | undefined;
   returnTo: string;
+  /** Grasp staff's own page (`?by=staff`): their way in alone, kept off the company's. */
+  staff: boolean;
 }
 
 /**
  * The log-in (frame/sign-in): a button for each way this deployment
- * offers, a guest's way in by code where Grasp sends email, Grasp staff's
- * own way under them, why the last sign-in was refused across the top, and
+ * offers, a guest's way in by code where Grasp sends email, why the last sign-in was refused across the top, and
  * the language in the corner. A chosen way asks core where to go at the
  * press and leaves for its identity provider as soon as core answers,
  * coming back to `returnTo`; never once the page has gone (the person went
- * Back, or to the code).
+ * Back, or to the code). Grasp staff's way is not among them: it has its
+ * own page, `/sign-in?by=staff`, which offers it alone, so a company's
+ * people never see it.
  */
 const WaysIn = ({
   connected,
@@ -126,6 +134,7 @@ const WaysIn = ({
   interviewOnly,
   error,
   returnTo,
+  staff,
 }: WaysInProps) => {
   const { t } = useLingui();
   // The way being left for, so the others are out of use meanwhile.
@@ -154,7 +163,7 @@ const WaysIn = ({
     <SignInPage
       again={failed}
       codeHref={
-        connected && guestSignIn
+        connected && guestSignIn && !staff
           ? `${signInPath}?by=code&returnTo=${encodeURIComponent(returnTo)}`
           : undefined
       }
@@ -166,7 +175,7 @@ const WaysIn = ({
       // soon as it answers.
       onChoose={(id) => {
         setLeaving(id);
-        ask(id === "staff" ? staffProvider : id);
+        ask(id);
         void leave(() => {
           setLeaving(undefined);
           setFailed(true);
@@ -174,13 +183,12 @@ const WaysIn = ({
         });
       }}
       providers={ways
-        .filter(({ providerId }) => providerId !== staffProvider)
+        .filter(({ providerId }) => (providerId === staffProvider) === staff)
         .map(({ providerId, label }) => ({
           id: providerId,
           name: label,
           icon: marks[providerId] ?? LockIcon,
         }))}
-      staff={ways.some(({ providerId }) => providerId === staffProvider)}
     />
   );
 };
@@ -227,6 +235,7 @@ const SignIn = () => {
       interviewOnly={interviewOnly}
       returnTo={returnTo}
       signInOptions={signInOptions}
+      staff={by === "staff"}
     />
   );
 };
@@ -234,9 +243,9 @@ const SignIn = () => {
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (
     search: Record<string, unknown>
-  ): { returnTo: string; error?: string; by?: "code" } => ({
+  ): { returnTo: string; error?: string; by?: "code" | "staff" } => ({
     returnTo: returnPathOf(search.returnTo),
-    ...(search.by === "code" ? { by: "code" as const } : {}),
+    ...(search.by === "code" || search.by === "staff" ? { by: search.by } : {}),
     ...signInErrorSearch(search),
   }),
   loaderDeps: ({ search }) => ({ returnTo: search.returnTo }),

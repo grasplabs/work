@@ -32,8 +32,7 @@ import {
 
 // Sign in: one calm page. Grasp's mark and the title in the middle, one
 // card under them with a button for each way in, and, where a guest can
-// use one, an emailed code after an "or". Grasp staff's own way is a quiet
-// link under the card. Why someone is back stands across the very top, as
+// use one, an emailed code after an "or". Why someone is back stands across the very top, as
 // a banner; the language sits in the top corner, and the terms at the
 // foot. Nothing moves: a chosen way says it is opening while the page
 // leaves for its identity provider, and the others are out of use. The way
@@ -197,15 +196,13 @@ const SignInWays = ({ ways, last, leaving, choose, first }: WaysProps) => {
 export interface SignInProps {
   /** The providers the organisation has set up, in their order. "Last used" comes first. */
   providers: readonly SignInProvider[];
-  /** Grasp staff's own way in, as a quiet link under the card. */
-  staff: boolean;
   /** Where a guest signs in with an emailed code; none where Grasp sends no email. */
   codeHref?: string | undefined;
   /** Why someone is back, said in the banner across the top. */
   notice?: SignInNotice | undefined;
   /** The way being left for: it works, the others are out of use. */
   leaving?: string | undefined;
-  /** A way in was chosen (`"staff"` for staff's way). */
+  /** A way in was chosen, by its key. */
   onChoose: (id: string) => void;
   /** The language, in the top corner. */
   language: ReactNode;
@@ -219,7 +216,6 @@ export interface SignInProps {
 /** The sign-in page: the title, the ways in on one card, and why someone is back. */
 export const SignIn = ({
   providers,
-  staff,
   codeHref,
   notice,
   leaving: leavingGiven,
@@ -252,9 +248,7 @@ export const SignIn = ({
       return;
     }
     setPressed(id);
-    if (id !== "staff") {
-      writeLastUsed(lastUsedKey, id);
-    }
+    writeLastUsed(lastUsedKey, id);
     onChoose(id);
   };
   // The page's main landmark (no frame around it gives one), named by its title.
@@ -309,20 +303,6 @@ export const SignIn = ({
             </div>
           </CardContent>
         </Card>
-        {staff ? (
-          <Button
-            disabled={leaving !== undefined && leaving !== "staff"}
-            loadingText={t`Opening Grasp`}
-            onClick={() => {
-              choose("staff");
-            }}
-            size="sm"
-            status={leaving === "staff" ? "loading" : "idle"}
-            variant="link"
-          >
-            {t`Continue with Grasp staff`}
-          </Button>
-        ) : null}
       </div>
       <div {...stylex.props(styles.foot)}>
         <Link href={termsUrl}>{t`Terms`}</Link>
