@@ -442,9 +442,8 @@ export const lineCard = (line: string): PostableCard => ({
 /**
  * Where a held write is: waiting for the press, or as the press ran it;
  * `skipped`, declined unrun as an earlier write on the card failed;
- * `notRun`, declined unrun for what the card's foot says (cancelled,
- * expired, changed since), which says nothing of it on its own; on a card
- * with no foot, whose writes ended in more than one way, it says so itself.
+ * `notRun`, not run: it says so itself, but for on a card whose foot
+ * already says nothing on it ran (cancelled, expired, changed since).
  */
 export type WriteState =
   | "held"
@@ -651,20 +650,26 @@ const noneRan: ReadonlySet<PressOutcome> = new Set([
 
 /**
  * The line at the foot of a card of `writes` whose press ended as
- * `outcome`: one that stopped at a change says nothing after it was
- * changed only when a change came after it; one of unknown outcome says
- * where to check it, by the name its card knows that by, when one alone
- * is unknown.
+ * `outcome`, none before one: one that stopped at a change says nothing
+ * after it was changed only when a change came after it; one of unknown
+ * outcome says where to check it, by the name its card knows that by.
+ * None for more than one of unknown outcome, each of which says so itself.
  */
 const outcomeLine = (
-  outcome: PressOutcome,
+  outcome: PressOutcome | undefined,
   locale: ChannelLocale,
   writes: readonly HeldWriteView[]
-): string => {
+): string | undefined => {
+  if (outcome === undefined) {
+    return undefined;
+  }
   if (outcome === "unknownOutcome") {
     const unknown = writes.filter(({ state }) => state === "unknown");
     const [only] = unknown;
-    return unknown.length !== 1 || only?.where === undefined
+    if (unknown.length > 1) {
+      return undefined;
+    }
+    return only?.where === undefined
       ? say(outcome, locale)
       : say("unknownOutcomeIn", locale, { where: only.where });
   }
@@ -803,6 +808,7 @@ export const heldWritesCard = ({
       ? "heldLaterConnections"
       : "heldLater";
   }
+  const foot = outcomeLine(outcome, locale, writes);
   const card = (
     <Card>
       <CardText>
@@ -839,9 +845,7 @@ export const heldWritesCard = ({
         </Section>
       ))}
       {why === null ? null : <CardText>{say(why, locale)}</CardText>}
-      {outcome === undefined ? null : (
-        <CardText style="bold">{outcomeLine(outcome, locale, writes)}</CardText>
-      )}
+      {foot === undefined ? null : <CardText style="bold">{foot}</CardText>}
       {cancellable ? (
         <Actions>
           {pressable ? (

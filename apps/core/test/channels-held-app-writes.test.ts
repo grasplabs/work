@@ -987,7 +987,7 @@ describe("a held write to an App in Teams", () => {
   );
 
   it(
-    "ends a card of two writes both confirmed on a later card once pressed: the foot says to check whether they were made, naming no one place",
+    "ends a card of two writes both confirmed on a later card once pressed: each says it can't be told whether it went through, and no foot says it again",
     slow,
     async () => {
       const [a, b] = [`a-${unique()}`, `b-${unique()}`];
@@ -1007,6 +1007,7 @@ describe("a held write to an App in Teams", () => {
       expect({
         titles: await held.titles(),
         edits: edits.length,
+        steps: card.split(JSON.stringify(say("stepUnknown", "en"))).length - 1,
         foot: [
           card.includes(say("unknownOutcome", "en")),
           card.includes(say("unknownOutcomeIn", "en", { where: "Notes" })),
@@ -1015,7 +1016,8 @@ describe("a held write to an App in Teams", () => {
       }).toStrictEqual({
         titles: [a, b],
         edits: 1,
-        foot: [true, false],
+        steps: 2,
+        foot: [false, false],
         live: false,
       });
     }

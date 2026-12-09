@@ -483,28 +483,35 @@ const doneEnd: Ended = { state: "done", line: "allDone" };
 
 /**
  * How a connection's write ended, by connect's one record of it: none
- * while it waits or is being sent.
+ * while it waits or is being sent, nor for a state this card can't say
+ * truly, which leaves the card as it was.
  */
-const connectionEnds: Partial<Record<HeldCall["state"], Ended>> = {
+const connectionEnds: Record<HeldCall["state"], Ended | undefined> = {
+  waiting: undefined,
+  sending: undefined,
   done: doneEnd,
   declined: { state: "notRun", line: "cancelled" },
   expired: { state: "notRun", line: "expired" },
   unknown: { state: "unknown" },
   failed: { state: "failed" },
+  resolved: undefined,
+};
+
+/** How one its person resolved ended, by what they said became of it. */
+const resolvedEnds: Partial<Record<string, Ended>> = {
+  "connect.resolved_done": doneEnd,
+  "connect.resolved_not_done": { state: "notRun" },
 };
 
 /**
  * How a connection's write `call` ended (`connectionEnds`); one of unknown
- * outcome whose person said what became of it, as they said.
+ * outcome whose person said what became of it, as they said, when its
+ * record says what that was.
  */
-const connectionEndOf = (call: HeldCall): Ended | undefined => {
-  if (call.state !== "resolved") {
-    return connectionEnds[call.state];
-  }
-  return call.reason === "connect.resolved_done"
-    ? doneEnd
-    : { state: "failed" };
-};
+const connectionEndOf = (call: HeldCall): Ended | undefined =>
+  call.state === "resolved"
+    ? resolvedEnds[call.reason ?? ""]
+    : connectionEnds[call.state];
 
 /**
  * How a write to an App ended, by its chat's record of it. One confirmed
@@ -759,7 +766,7 @@ const theirsToRun = async (
       ({ why } = gone);
       await askChatAfter(env, here, userId);
       // Pressed meanwhile by a press that ran it: its edits stand.
-      if ((await state.get(pressedKey(platform, event))) !== null) {
+      if ((await state.get(pressed)) !== null) {
         await sayThere(event, "alreadyAnswered", locale);
         return undefined;
       }

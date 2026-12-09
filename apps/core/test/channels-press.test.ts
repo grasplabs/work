@@ -38,7 +38,7 @@ import {
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
 import { agentMayUse, mailConnection } from "./mail-connection.ts";
-import { routed, signedInApi, unique } from "./sign-in.ts";
+import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   member,
@@ -1037,6 +1037,42 @@ describe("a press that mustn't run anything", setUpTime, () => {
       expect(said).toBe(line);
     }
   );
+
+  it("leaves a card as it was when pressed after its write, of unknown outcome, was said in the Inbox to have happened, and says it changed", async () => {
+    const turn = await heldTurn(idp, ["invalid"]);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write === undefined) {
+      throw new Error("Expected a held write");
+    }
+    // Sent from the Inbox, its server answering nothing usable; then its
+    // person says it happened.
+    const sent = await outcome(
+      turn.person.api.pendingActions.confirm(write.id, write.inputHash)
+    );
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const [lost] = await turn.person.api.unknownOutcomes.list();
+    if (lost === undefined) {
+      throw new Error("Expected a call of unknown outcome");
+    }
+    await turn.person.api.unknownOutcomes.resolve(
+      lost.key,
+      "happened",
+      lost.claim
+    );
+    await post(pressOn(turn.person.teams, turn));
+
+    expect({
+      sent,
+      mail: await mailOf(turn.mail),
+      said: await linesAfterCard(turn),
+      edits: await editsOf(turn),
+    }).toStrictEqual({
+      sent: "connect.outcome_unknown",
+      mail: { calls: 1, to: [] },
+      said: [say("changedSince", "en")],
+      edits: [],
+    });
+  });
 
   it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed, and to check the connection it went through", async () => {
     const turn = await heldTurn(idp, ["invalid"]);
