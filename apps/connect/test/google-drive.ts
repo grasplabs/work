@@ -124,8 +124,20 @@ export interface Google {
    * for: an answer that isn't the one asked for.
    */
   aliases: Record<string, string>;
-  /** IDs of drives and files whose every read Google refuses (403). */
+  /** IDs of drives and files whose every read Google refuses (403), and that no listing holds. */
   refused: Set<string>;
+  /**
+   * The ID of the account's My Drive root, which `files.get` answers for
+   * its alias `root` and `'root' in parents` names. It is no file of
+   * `files`: no listing holds it.
+   */
+  root: string;
+  /**
+   * IDs of folders the account can read by ID that a listing of its own
+   * corpus leaves out ("Files owned by or shared to the user": one it
+   * reaches only through a folder above it).
+   */
+  unlisted: Set<string>;
   /** How Google refuses a file's download alone, by ID: its status and reason, if it names one. */
   downloadRefusals: Record<string, { status: number; reason?: string }>;
   /** IDs of files whose download Google answers with a redirect to another host. */
@@ -166,6 +178,8 @@ export const google: Google = {
   rawContents: {},
   aliases: {},
   refused: new Set(),
+  root: "my-drive",
+  unlisted: new Set(),
   downloadRefusals: {},
   redirected: new Set(),
   changesOnDownload: {},
@@ -233,6 +247,8 @@ export const reset = (): void => {
   google.rawContents = {};
   google.aliases = {};
   google.refused = new Set();
+  google.root = "my-drive";
+  google.unlisted = new Set();
   google.downloadRefusals = {};
   google.redirected = new Set();
   google.changesOnDownload = {};
@@ -259,7 +275,65 @@ const paged = <Item>(url: URL, items: readonly Item[], fallback: number) => {
   };
 };
 
-/** files.list, as Drive answers it for the corpus asked for. */
+/**
+ * Whether `file` matches one clause of a query, as Drive's search terms
+ * read it (https://developers.google.com/workspace/drive/api/guides/ref-search-terms),
+ * for the clauses the syncs send: undefined for any other.
+ */
+const matchesClause = (
+  file: DriveFile,
+  clause: string
+): boolean | undefined => {
+  const parent = /^'(?<parent>[^']+)' in parents$/u.exec(clause)?.groups
+    ?.parent;
+  if (parent !== undefined) {
+    // "The alias root can be used to refer to the root folder anywhere a
+    // file ID is provided."
+    const id = parent === "root" ? google.root : parent;
+    return Array.isArray(file.parents) && file.parents.includes(id);
+  }
+  const type = /^mimeType (?<is>!?=) '(?<mimeType>[^']+)'$/u.exec(
+    clause
+  )?.groups;
+  if (type !== undefined) {
+    return (file.mimeType === type.mimeType) === (type.is === "=");
+  }
+  if (clause === "trashed = false") {
+    return file.trashed !== true;
+  }
+  return undefined;
+};
+
+/**
+ * The files of the account's own corpus a query other than the listing of
+ * its own files holds, clause by clause: what it can list (no shared
+ * drive's, none refused, none left out of the listing). Undefined for a
+ * query with a clause the fake doesn't read.
+ */
+const queried = (q: string): DriveFile[] | undefined => {
+  const clauses = q.split(" and ");
+  const visible = google.files.filter(
+    (file) =>
+      file.driveId === undefined &&
+      !google.refused.has(file.id) &&
+      !google.unlisted.has(file.id)
+  );
+  const matched = visible.map((file) =>
+    clauses.map((clause) => matchesClause(file, clause))
+  );
+  return matched.some((each) => each.includes(undefined))
+    ? undefined
+    : visible.filter((_, index) =>
+        (matched[index] ?? []).every((each) => each === true)
+      );
+};
+
+/**
+ * files.list, as Drive answers it for the corpus asked for. The listing
+ * of the account's own files answers every file it owns, what its query
+ * leaves out too, so the code's own hold on them is what is tested; any
+ * other query of the account's corpus is read clause by clause.
+ */
 const listing = (url: URL): Response => {
   const corpora = url.searchParams.get("corpora") ?? "user";
   const driveId = url.searchParams.get("driveId");
@@ -281,9 +355,16 @@ const listing = (url: URL): Response => {
       return notFound();
     }
   }
-  const files = google.files.filter((file) =>
-    corpora === "drive" ? file.driveId === driveId : file.ownedByMe === true
-  );
+  const q = url.searchParams.get("q") ?? "";
+  const own = corpora === "drive" || q.includes("'me' in owners");
+  const files = own
+    ? google.files.filter((file) =>
+        corpora === "drive" ? file.driveId === driveId : file.ownedByMe === true
+      )
+    : queried(q);
+  if (files === undefined) {
+    return badRequest();
+  }
   // Google may answer fewer than asked ("Partial or empty result pages
   // are possible even before the end of the files list").
   const size = Math.min(
@@ -400,6 +481,12 @@ const fileCall = (url: URL): Response => {
     .slice("/drive/v3/files/".length)
     .split("/");
   const id = decodeURIComponent(encoded);
+  // The root, by its alias: none of `files`.
+  if (id === "root" && exported === undefined) {
+    return google.refused.has(id)
+      ? failure(403, "insufficientFilePermissions")
+      : Response.json({ id: google.root, inheritedPermissionsDisabled: false });
+  }
   const answered = google.aliases[id] ?? id;
   const file = google.files.find((each) => each.id === answered);
   // A shared drive's file is there only for a call that supports them.

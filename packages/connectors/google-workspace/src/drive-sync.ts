@@ -26,6 +26,13 @@ import type {
 import { ownPlace } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
+import {
+  chainOf,
+  permissionFields,
+  readersUnder,
+  rootAlias,
+} from "./drive-readers.ts";
+import type { Folder } from "./drive-readers.ts";
 import { googleFailure, googleUrl } from "./google-sync.ts";
 import { apisHost } from "./google.ts";
 
@@ -52,11 +59,8 @@ import { apisHost } from "./google.ts";
 // What goes away: Drive's `removed` (deleted, or the account lost access:
 // Google doesn't say which), a file in the bin, and a file the person no
 // longer owns all come as `gone`. Readers come from the file's own
-// `permissions`, which Google fills for anyone who can share it, as an
-// owner can: a user or a group by address; a domain as the tenant only
-// when its people can find the file in their own search
-// (`allowFileDiscovery`), else as a link, like "anyone with the link": a
-// link counts for nobody.
+// `permissions` and the folders above it, as drive-readers.ts says, each
+// folder read here by its ID (`folderOf`).
 //
 // Where a read stops, and where the next goes on: the kit's paging
 // (`fillPage`). An entry's key is the file's ID in the listing, ordered
@@ -104,7 +108,6 @@ const permissionSchema = z.object({
     )
     .nullish(),
 });
-type Permission = z.infer<typeof permissionSchema>;
 
 const fileSchema = z.object({
   id: z.string(),
@@ -128,10 +131,6 @@ export type DriveFile = z.infer<typeof fileSchema>;
 /** A file's fields every read asks Drive for. */
 const baseFields =
   "id,name,mimeType,size,modifiedTime,version,trashed,ownedByMe,driveId,parents,lastModifyingUser(emailAddress)";
-
-/** A permission's fields that say who it lets open a file (`readersUnder`). */
-const permissionFields =
-  "type,emailAddress,domain,allowFileDiscovery,deleted,role,permissionDetails(inherited)";
 
 /** A file's fields as `scope` reads them: nothing it doesn't use. */
 const fileFieldsOf = (scope: Scope): string =>
@@ -256,48 +255,6 @@ const getJson = async <Schema extends z.ZodType>(
   return schema.parse(await response.json());
 };
 
-/**
- * Who `permissions` let open a file: a user or a group by address; a
- * domain as the tenant only when its people can find the file in their
- * own search, else as a link, like "anyone with the link": a link counts
- * for nobody.
- */
-const readersOfPermissions = (
-  permissions: readonly Permission[]
-): SyncReader[] =>
-  permissions.flatMap((permission): SyncReader[] => {
-    if (permission.deleted === true) {
-      return [];
-    }
-    const address = permission.emailAddress?.toLowerCase() ?? "";
-    const domain = permission.domain?.toLowerCase() ?? "";
-    if (permission.type === "user" && address !== "") {
-      return [{ kind: "account", id: address }];
-    }
-    if (permission.type === "group" && address !== "") {
-      return [{ kind: "group", id: address }];
-    }
-    // The domain finds it in its own search only when Google says so.
-    if (
-      permission.type === "domain" &&
-      domain !== "" &&
-      permission.allowFileDiscovery === true
-    ) {
-      return [{ kind: "tenant", id: domain }];
-    }
-    if (permission.type === "domain" || permission.type === "anyone") {
-      return [{ kind: "link" }];
-    }
-    return [];
-  });
-
-/**
- * A folder of a file's chain, as read once a read: its ID, whether it has
- * limited access (`inheritedPermissionsDisabled`) and its own folder;
- * null when it can't be read.
- */
-type Folder = { id: string; limited: boolean; parent: string | null } | null;
-
 /** The folders a read has read, by ID. */
 export type Folders = Map<string, Folder>;
 
@@ -358,71 +315,6 @@ const folderOf = async (
   return folder;
 };
 
-/**
- * The folders `file` is in, from its own up to the person's My Drive root
- * (`root`), each with whether it has limited access: null when the chain
- * doesn't reach that root, whether a folder can't be read (Drive refuses
- * it, or no longer has it) or has nothing above it short of the root, or
- * the file names no folder; "late" when the read has no room left. Never
- * part of a chain.
- */
-const chainOf = async (
-  room: SyncRoom,
-  scope: Scope,
-  file: DriveFile,
-  folders: Folders,
-  root: string
-): Promise<{ id: string; limited: boolean }[] | null | "late"> => {
-  const chain: { id: string; limited: boolean }[] = [];
-  const seen = new Set<string>();
-  let next = file.parents?.[0] ?? null;
-  while (next !== root) {
-    if (next === null || seen.has(next)) {
-      return null;
-    }
-    seen.add(next);
-    // oxlint-disable-next-line no-await-in-loop -- up the chain, one folder at a time, each once a read
-    const folder = await folderOf(room, scope, next, folders);
-    if (folder === "late") {
-      return "late";
-    }
-    if (folder !== null) {
-      chain.push({ id: next, limited: folder.limited });
-    }
-    next = folder?.parent ?? null;
-  }
-  return chain;
-};
-
-/**
- * Who `permissions` let open a file in the folders `chain` (its own
- * first), as Google documents folders with limited access
- * (https://developers.google.com/workspace/drive/api/guides/limited-expansive-access):
- * under none, everyone they name; under one ("Only users you directly add
- * to the folder's permissions can open it and access its content";
- * "Users with inherited access ... can see the restricted folder in Drive
- * but can't open it"), only the owner ("The `owner` role in My Drive ...
- * can always access folders with limited access") and a permission added
- * on the file itself (`inherited` false). Google names where an inherited
- * one comes from only in shared drives (`inheritedFrom`, "only populated
- * for items in shared drives"), so in My Drive no inherited one counts.
- */
-const readersUnder = (
-  permissions: readonly Permission[],
-  chain: readonly { id: string; limited: boolean }[]
-): SyncReader[] =>
-  chain.some(({ limited }) => limited)
-    ? readersOfPermissions(
-        permissions.filter(
-          ({ role, permissionDetails }) =>
-            role === "owner" ||
-            (permissionDetails ?? []).some(
-              ({ inherited }) => inherited === false
-            )
-        )
-      )
-    : readersOfPermissions(permissions);
-
 /** Whether a file is one this connection syncs: owned, in My Drive, not in the bin. */
 const isOwned = (file: DriveFile): boolean =>
   file.ownedByMe === true &&
@@ -444,13 +336,18 @@ const ownDrive: Scope = {
   // it are read, up to My Drive's own root, by the alias Google gives it
   // ("The alias root can be used to refer to the root folder anywhere a
   // file ID is provided"), once a read. A root that can't be read ends no
-  // chain: nobody's.
+  // chain: nobody's. Who that gives which file is drive-readers.ts's, which
+  // the declared sync of the same Drive shares.
   readersRead: async (room, file, folders) => {
-    const top = await folderOf(room, ownDrive, "root", folders);
+    const top = await folderOf(room, ownDrive, rootAlias, folders);
     if (top === null || top === "late") {
       return top;
     }
-    const chain = await chainOf(room, ownDrive, file, folders, top.id);
+    const chain = await chainOf(
+      file.parents?.[0] ?? null,
+      top.id,
+      async (id) => await folderOf(room, ownDrive, id, folders)
+    );
     if (chain === null || chain === "late") {
       return chain;
     }

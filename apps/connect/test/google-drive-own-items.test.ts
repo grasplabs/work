@@ -6,6 +6,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncPage } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -53,6 +54,19 @@ import { callTool, outputOf } from "./tool-calls.ts";
 // knows, or start over on a failure that isn't that; end a listing or a
 // page of changes that was cut short.
 //
+// Who each file is shared with (drive-readers.ts) can go wrong too, and
+// those ways come first in its tests: a reader named who the file isn't
+// shared with (a permission inherited from a folder the file left, a
+// deleted one, one inherited under a folder with limited access, one from
+// a folder that isn't under the person's My Drive root or that the
+// account can't see); a domain that can only open it by its link taken
+// for the tenant, or "anyone with the link" for anyone; a page whose
+// folders don't fit in its requests giving readers it couldn't work out;
+// and a change of its sharing alone, or an un-share, never reaching core.
+// The native sync (drive-sync.ts) says who each file is shared with on
+// the same fake Drive, case by case, and the declared one says the same
+// but where it differs on purpose (own-drive-items.ts).
+//
 // Drive answers only a token that holds a scope its reference pages list
 // for the call (google-scopes.ts), so a sync that needs more than Read
 // own's rights fails here, not in a client's tenant.
@@ -68,6 +82,17 @@ const folderType = "application/vnd.google-apps.folder";
 
 type Mode = "listing" | "changes";
 
+/** The connected account's address, as Drive names it in a permission. */
+let owner = "";
+
+/** The owner's own permission of a file, as Drive lists it. */
+const ownerPermission = () => ({
+  type: "user",
+  emailAddress: owner,
+  role: "owner",
+  permissionDetails: [{ inherited: false }],
+});
+
 /** A file the person owns in their own My Drive, its bytes a revision of its own. */
 const own = (id: string, fields: Record<string, unknown> = {}): DriveFile => ({
   id,
@@ -79,6 +104,8 @@ const own = (id: string, fields: Record<string, unknown> = {}): DriveFile => ({
   headRevisionId: `rev-${id}`,
   ownedByMe: true,
   lastModifyingUser: { emailAddress: "Colleague@Acme.test" },
+  parents: [google.root],
+  permissions: [ownerPermission()],
   ...fields,
 });
 
@@ -92,6 +119,7 @@ const connected = async (classes?: "read-own"[]) => {
   google.files = [];
   const person = someone();
   const account = ownAccount(person, "google");
+  owner = account.email;
   const id = await connectAccount(
     providers,
     person,
@@ -243,14 +271,10 @@ const readOn = async (connectionId: string, kept: Kept) => {
 };
 
 /**
- * Has the declared sync's source listened for, as core's listener makes
- * it (no place: ""), and its index hold `ids`, as a page of them core took
- * would: only what the index holds has its content read.
+ * The declared sync's source on `connectionId`, listened for as core's
+ * listener makes it (no place: ""), and its index.
  */
-const held = async (
-  connectionId: string,
-  ids: readonly string[]
-): Promise<void> => {
+const sourceOf = async (connectionId: string) => {
   const now = new Date();
   await drizzle(env.DB)
     .insert(eventSources)
@@ -279,18 +303,41 @@ const held = async (
   if (source === undefined) {
     throw new Error("No source listened for");
   }
-  const index = syncIndex(env, { connectionId, feed: declaredType, place: "" });
-  const at = await index.checkpoint("listing");
-  const staged = await index.stage({
+  return {
     source: source.id,
-    stream: "listing",
+    index: syncIndex(env, { connectionId, feed: declaredType, place: "" }),
+  };
+};
+
+/**
+ * Stages a page of `stream` in the source's index as connect stages what
+ * it read, each record by its hash, and commits it: the IDs it tells core
+ * of as changed, an unchanged record told never again.
+ */
+const indexed = async (
+  connectionId: string,
+  stream: Mode,
+  read: {
+    records: readonly Record<string, unknown>[];
+    deleted?: readonly string[];
+    checkpoint: string;
+  }
+): Promise<string[]> => {
+  const { source, index } = await sourceOf(connectionId);
+  const at = await index.checkpoint(stream);
+  const staged = await index.stage({
+    source,
+    stream,
     from: at.checkpoint,
     after: at.after,
     records: await Promise.all(
-      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+      read.records.map(async (record) => ({
+        id: String(record.id),
+        hash: await recordHash(z.json().parse(record)),
+      }))
     ),
-    deleted: [],
-    checkpoint: "held",
+    deleted: [...(read.deleted ?? [])],
+    checkpoint: read.checkpoint,
     hasMore: false,
     leaseEnds: Date.now(),
     readAt: Date.now(),
@@ -300,6 +347,22 @@ const held = async (
     throw new Error(`Not staged: ${staged.outcome}`);
   }
   await index.commit(staged.pageId);
+  return staged.changed;
+};
+
+/**
+ * Has the declared sync's source listened for, and its index hold `ids`,
+ * as a page of them core took would: only what the index holds has its
+ * content read.
+ */
+const held = async (
+  connectionId: string,
+  ids: readonly string[]
+): Promise<void> => {
+  await indexed(connectionId, "listing", {
+    records: ids.map((each) => ({ id: each, each })),
+    checkpoint: "held",
+  });
 };
 
 /**
@@ -661,6 +724,446 @@ describe("a person's own Drive as the Brain's items", () => {
   });
 });
 
+/** A user's permission of a file, added on the file itself. */
+const sharedOn = (
+  emailAddress: string,
+  fields: Record<string, unknown> = {}
+) => ({
+  type: "user",
+  emailAddress,
+  role: "reader",
+  permissionDetails: [{ inherited: false }],
+  ...fields,
+});
+
+/** A user's permission of a file it inherits from a folder above it. */
+const inherited = (emailAddress: string) => ({
+  type: "user",
+  emailAddress,
+  role: "reader",
+  permissionDetails: [{ inherited: true }],
+});
+
+/** A folder, the person's unless `fields` says otherwise, in their My Drive root. */
+const folderOf = (
+  id: string,
+  fields: Record<string, unknown> = {}
+): DriveFile => ({
+  id,
+  name: id,
+  mimeType: folderType,
+  modifiedTime: "2026-11-10T09:00:00.000Z",
+  version: "1",
+  ownedByMe: true,
+  parents: [google.root],
+  inheritedPermissionsDisabled: false,
+  ...fields,
+});
+
+/** What the native sync on `connectionId` says each file's readers are, read from the start until it says no more. */
+const nativeReaders = async (connectionId: string) => {
+  const readers: Record<string, unknown> = {};
+  let cursor: string | null = null;
+  for (let read = 0; read < 10; read += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one read after another
+    const answered: SyncPage = await exports.default.readSyncPage({
+      connectionId,
+      feed: "drive",
+      place: "own",
+      cursor,
+    });
+    for (const item of answered.items) {
+      if (!item.gone) {
+        readers[item.id] = item.readers;
+      }
+    }
+    ({ cursor } = answered);
+    if (!answered.more) {
+      break;
+    }
+  }
+  return readers;
+};
+
+/** What the declared sync on `connectionId` says each file's readers are, through a listing. */
+const declaredReaders = async (connectionId: string) => {
+  const kept = fresh();
+  await readOn(connectionId, kept);
+  return Object.fromEntries(
+    [...kept.items].map(([id, record]) => [id, record.readers])
+  );
+};
+
+/** The requests for folders sent since `before`: the root's, and their listing's. */
+const folderReadsSince = (before: number): number =>
+  sentToGoogle()
+    .slice(before)
+    .filter((url) => {
+      const q = url.searchParams.get("q") ?? "";
+      return q.includes(" in parents") || q.startsWith("mimeType = ");
+    }).length;
+
+/** The same readers, as both syncs name them. */
+const both = (readers: unknown) => ({ native: readers, declared: readers });
+
+/** Each record's version and readers, by ID. */
+const versionsAndReaders = (records: readonly KeptRecord[] = []) =>
+  Object.fromEntries(
+    records.map(({ id, version, readers }) => [id, { version, readers }])
+  );
+
+describe("who each file of a person's own Drive is shared with", () => {
+  it("names the readers the native sync names, case by case, but where it works them out where the native sync can't, or leaves out what it can't list", async () => {
+    const { id: connectionId, reader } = await connected();
+    const colleague = "colleague@acme.test";
+    const me = { kind: "account", id: reader };
+    const them = { kind: "account", id: colleague };
+    google.refused = new Set(["hidden"]);
+    google.unlisted = new Set(["unlisted"]);
+    const folders = [
+      folderOf("team"),
+      folderOf("hr", { inheritedPermissionsDisabled: true }),
+      folderOf("payroll", { parents: ["hr"] }),
+      // Someone else's folders: one with limited access in the person's
+      // Drive, one at the top of their own, not under the person's root.
+      folderOf("their-limited", {
+        ownedByMe: false,
+        parents: ["team"],
+        inheritedPermissionsDisabled: true,
+      }),
+      folderOf("their-top", { ownedByMe: false, parents: undefined }),
+      folderOf("hidden"),
+      folderOf("unlisted"),
+      folderOf("loop-a", { parents: ["loop-b"] }),
+      folderOf("loop-b", { parents: ["loop-a"] }),
+    ];
+    const cases: Record<string, Record<string, unknown>> = {
+      "at-top": { permissions: [ownerPermission(), sharedOn(colleague)] },
+      // Shared on a folder with no limited access above it: it counts.
+      "in-open-folder": {
+        parents: ["team"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "in-limited": {
+        parents: ["hr"],
+        permissions: [
+          ownerPermission(),
+          inherited(colleague),
+          sharedOn("hr@acme.test"),
+        ],
+      },
+      "two-below-limited": {
+        parents: ["payroll"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "in-their-limited": {
+        parents: ["their-limited"],
+        permissions: [
+          ownerPermission(),
+          inherited("them@partner.test"),
+          sharedOn(colleague),
+        ],
+      },
+      "under-their-top": {
+        parents: ["their-top"],
+        permissions: [ownerPermission(), inherited("them@partner.test")],
+      },
+      "in-hidden": {
+        parents: ["hidden"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "shared-on-itself-in-hidden": {
+        parents: ["hidden"],
+        permissions: [ownerPermission(), sharedOn(colleague)],
+      },
+      "in-unlisted": {
+        parents: ["unlisted"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "in-a-loop": {
+        parents: ["loop-a"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "in-no-folder": {
+        parents: undefined,
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "no-permissions": { permissions: undefined },
+      "share-deleted": {
+        permissions: [
+          ownerPermission(),
+          sharedOn("left@acme.test", { deleted: true }),
+        ],
+      },
+      "every-kind": {
+        permissions: [
+          ownerPermission(),
+          {
+            type: "group",
+            emailAddress: "Sales@Acme.test",
+            role: "reader",
+            permissionDetails: [{ inherited: false }],
+          },
+          {
+            type: "domain",
+            domain: "Acme.test",
+            allowFileDiscovery: true,
+            role: "reader",
+            permissionDetails: [{ inherited: false }],
+          },
+          {
+            type: "domain",
+            domain: "partner.test",
+            allowFileDiscovery: false,
+            role: "reader",
+            permissionDetails: [{ inherited: false }],
+          },
+          {
+            type: "anyone",
+            role: "reader",
+            permissionDetails: [{ inherited: false }],
+          },
+        ],
+      },
+      "link-under-limited": {
+        parents: ["hr"],
+        permissions: [
+          ownerPermission(),
+          {
+            type: "anyone",
+            role: "reader",
+            permissionDetails: [{ inherited: true }],
+          },
+        ],
+      },
+    };
+    google.files = [
+      ...folders,
+      ...Object.entries(cases).map(([id, fields]) => own(id, fields)),
+    ];
+    for (const id of Object.keys(cases)) {
+      google.contents[id] = id;
+    }
+    google.changes["own-1"] = { newStartPageToken: "own-1", changes: [] };
+
+    const native = await nativeReaders(connectionId);
+    const declared = await declaredReaders(connectionId);
+    expect(
+      Object.fromEntries(
+        Object.keys(cases).map((id) => [
+          id,
+          { native: native[id], declared: declared[id] },
+        ])
+      )
+    ).toStrictEqual({
+      "at-top": both([me, them]),
+      "in-open-folder": both([me, them]),
+      // Under limited access, only the owner and who it was shared with on
+      // the file itself, as near as the folder or two above.
+      "in-limited": both([me, { kind: "account", id: "hr@acme.test" }]),
+      "two-below-limited": both([me]),
+      "in-their-limited": both([me, them]),
+      // A chain that doesn't reach the root, a folder the account can't
+      // see, one that comes back on itself, a file in no folder, and no
+      // permissions at all: no readers either sync could work out.
+      "under-their-top": both(null),
+      "in-hidden": both(null),
+      // Shared on itself, it is the colleague's under any folder: the
+      // declared sync reads none for it.
+      "shared-on-itself-in-hidden": { native: null, declared: [me, them] },
+      // A folder its listing leaves out: none rather than a guess.
+      "in-unlisted": { native: [me, them], declared: null },
+      "in-a-loop": both(null),
+      "in-no-folder": both(null),
+      "no-permissions": both(null),
+      "share-deleted": both([me]),
+      // A domain that finds it in its own search is its tenant; one that
+      // only has its link, and anyone with the link, are links: nobody.
+      "every-kind": both([
+        me,
+        { kind: "group", id: "sales@acme.test" },
+        { kind: "tenant", id: "acme.test" },
+        { kind: "link" },
+        { kind: "link" },
+      ]),
+      "link-under-limited": both([me]),
+    });
+  });
+
+  it("names the owner whatever Drive lists, and nobody but the owner for a file shared with nobody", async () => {
+    const { id: connectionId, reader } = await connected();
+    google.files = [
+      own("listed-owner"),
+      own("unlisted-owner", { permissions: [sharedOn("colleague@acme.test")] }),
+      own("shared-with-nobody", { permissions: [] }),
+    ];
+    await expect(declaredReaders(connectionId)).resolves.toStrictEqual({
+      "listed-owner": [{ kind: "account", id: reader }],
+      "unlisted-owner": [
+        { kind: "account", id: reader },
+        { kind: "account", id: "colleague@acme.test" },
+      ],
+      "shared-with-nobody": [{ kind: "account", id: reader }],
+    });
+  });
+
+  it("lists the folders once a page, and only for a page with a file that may inherit, within 20 requests: one folder more and those files have no readers, the rest theirs", async () => {
+    const outcomes: unknown[] = [];
+    const expected: unknown[] = [];
+    for (const folders of [1900, 1901]) {
+      // oxlint-disable-next-line no-await-in-loop -- one Drive after another
+      const { id: connectionId, reader } = await connected();
+      // Google answers 100 folders a request here, as it may answer fewer
+      // than asked: the root's request and 19 of the listing hold 1,900.
+      google.files = [
+        folderOf("team"),
+        ...Array.from({ length: folders - 1 }, (_, index) =>
+          folderOf(`shared-${index}`, { ownedByMe: false })
+        ),
+        own("inherits-a", {
+          parents: ["team"],
+          permissions: [ownerPermission(), inherited("colleague@acme.test")],
+        }),
+        own("inherits-b", {
+          parents: ["team"],
+          permissions: [ownerPermission(), inherited("colleague@acme.test")],
+        }),
+        own("shared-on-itself", {
+          parents: ["team"],
+          permissions: [ownerPermission(), sharedOn("colleague@acme.test")],
+        }),
+      ];
+      const before = sentToGoogle().length;
+      // oxlint-disable-next-line no-await-in-loop -- one Drive after another
+      const readers = await declaredReaders(connectionId);
+      outcomes.push({
+        folders,
+        folderReads: folderReadsSince(before),
+        readers,
+      });
+      const shared = [
+        { kind: "account", id: reader },
+        { kind: "account", id: "colleague@acme.test" },
+      ];
+      // The 1,901st folder doesn't fit: what may inherit gets none.
+      const fits = folders === 1900;
+      expected.push({
+        folders,
+        folderReads: 20,
+        readers: {
+          "inherits-a": fits ? shared : null,
+          "inherits-b": fits ? shared : null,
+          "shared-on-itself": shared,
+        },
+      });
+    }
+    expect(outcomes).toStrictEqual(expected);
+  });
+
+  it("reads no folder for a page whose files are shared only on themselves, and gives those that may inherit no readers where the root can't be found", async () => {
+    const { id: connectionId, reader } = await connected();
+    google.files = [
+      own("plan", {
+        permissions: [ownerPermission(), sharedOn("colleague@acme.test")],
+      }),
+    ];
+    const before = sentToGoogle().length;
+    const alone = await declaredReaders(connectionId);
+    const folderReads = folderReadsSince(before);
+    // Nothing in the root: no child names it.
+    google.files = [
+      folderOf("team", { parents: ["elsewhere"] }),
+      own("inherits", {
+        parents: ["team"],
+        permissions: [ownerPermission(), inherited("colleague@acme.test")],
+      }),
+    ];
+    expect({
+      alone,
+      folderReads,
+      rootless: await declaredReaders(connectionId),
+    }).toStrictEqual({
+      alone: {
+        plan: [
+          { kind: "account", id: reader },
+          { kind: "account", id: "colleague@acme.test" },
+        ],
+      },
+      folderReads: 0,
+      rootless: { inherits: null },
+    });
+  });
+
+  it("tells core of a change of a file's sharing alone, an un-share and a move out of a shared folder, each as a changed record of its readers at the same version, and of nothing unchanged", async () => {
+    const { id: connectionId, reader } = await connected();
+    const colleague = "colleague@acme.test";
+    const plan = own("plan");
+    const notes = own("notes", {
+      permissions: [ownerPermission(), sharedOn(colleague)],
+    });
+    const brief = own("brief", {
+      parents: ["team"],
+      permissions: [ownerPermission(), inherited(colleague)],
+    });
+    const still = own("still");
+    google.files = [folderOf("team"), plan, notes, brief, still];
+    const kept = fresh();
+    const [listed] = await readOn(connectionId, kept);
+    const listing = await indexed(connectionId, "listing", {
+      records: listed?.records ?? [],
+      checkpoint: kept.checkpoint ?? "",
+    });
+
+    // Shared on itself; un-shared; moved to the top, its inherited share
+    // gone with the folder it left; and one unchanged, its change read
+    // again.
+    google.changes["own-1"] = {
+      newStartPageToken: "own-2",
+      changes: [
+        changeOf({
+          ...plan,
+          permissions: [ownerPermission(), sharedOn(colleague)],
+        }),
+        changeOf({ ...notes, permissions: [ownerPermission()] }),
+        changeOf({
+          ...brief,
+          parents: [google.root],
+          permissions: [ownerPermission()],
+        }),
+        changeOf(still),
+      ],
+    };
+    const [changed] = await readOn(connectionId, kept);
+    const told = await indexed(connectionId, "changes", {
+      records: changed?.records ?? [],
+      checkpoint: kept.checkpoint ?? "",
+    });
+    const me = { kind: "account", id: reader };
+    const them = { kind: "account", id: colleague };
+    expect({
+      listing: listing.toSorted(),
+      listed: versionsAndReaders(listed?.records),
+      told: told.toSorted(),
+      changed: versionsAndReaders(changed?.records),
+    }).toStrictEqual({
+      listing: ["brief", "notes", "plan", "still"],
+      listed: {
+        plan: { version: "rev-plan", readers: [me] },
+        notes: { version: "rev-notes", readers: [me, them] },
+        brief: { version: "rev-brief", readers: [me, them] },
+        still: { version: "rev-still", readers: [me] },
+      },
+      told: ["brief", "notes", "plan"],
+      changed: {
+        plan: { version: "rev-plan", readers: [me, them] },
+        notes: { version: "rev-notes", readers: [me] },
+        brief: { version: "rev-brief", readers: [me] },
+        still: { version: "rev-still", readers: [me] },
+      },
+    });
+  });
+});
+
 describe("a person's own Drive's content", () => {
   it("reads a stored file's bytes and a document as text, and none, downloading nothing, for a file not theirs, in a shared drive, in the bin or gone", async () => {
     const { id: connectionId } = await connected();
@@ -771,6 +1274,7 @@ describe("the tool of the person's own Drive's change feed", () => {
               mimeType: pdf,
               size: "8",
               modifiedTime: "2026-11-10T09:00:00.000Z",
+              parents: ["my-drive"],
               ownedByMe: true,
             },
           },
@@ -783,6 +1287,7 @@ describe("the tool of the person's own Drive's change feed", () => {
               mimeType: pdf,
               size: "8",
               modifiedTime: "2026-11-10T09:00:00.000Z",
+              parents: ["my-drive"],
               trashed: true,
               ownedByMe: true,
             },

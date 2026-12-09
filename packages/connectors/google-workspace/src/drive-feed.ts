@@ -7,6 +7,7 @@ import type {
   SyncPage,
 } from "@grasp-os/sdk/connector";
 
+import { Permission } from "./drive-readers.ts";
 import { apisHost, nextOf } from "./google.ts";
 
 // What every declared sync of Drive's files reads alike: its walk of the
@@ -66,6 +67,10 @@ const DriveFile = v.object({
     .object({ emailAddress: v.string().nullable().optional() })
     .nullable()
     .optional(),
+  /** Asked only where a feed reads it: its folder ("A file can only have one parent folder"). */
+  parents: v.array(v.string()).nullable().optional(),
+  /** Asked only where a feed reads it: who it is shared with (drive-readers.ts). */
+  permissions: v.array(Permission).nullable().optional(),
 });
 export type FileEntry = Infer<typeof DriveFile>;
 
@@ -163,8 +168,14 @@ const fromKept = async <Answer>(
 export interface OpenFeed {
   /** Whether a file Drive gave back is the feed's: else it is gone. */
   holds: (file: FileEntry) => boolean;
-  /** A file the feed holds as the Brain's item, its entry changed at `changedAt`. */
-  itemOf: (file: FileEntry, changedAt: string) => InferInput<typeof brainItem>;
+  /**
+   * A file the feed holds as the Brain's item, its entry changed at
+   * `changedAt`: it may read more of Drive first, as one page reads it.
+   */
+  itemOf: (
+    file: FileEntry,
+    changedAt: string
+  ) => InferInput<typeof brainItem> | Promise<InferInput<typeof brainItem>>;
 }
 
 /**
@@ -232,10 +243,10 @@ const listed = async (
     });
   }
   // A listing says what there is: what is gone is left out.
-  const records = (page.files ?? []).flatMap((file) =>
-    file.mimeType === folderType || !open.holds(file)
-      ? []
-      : [open.itemOf(file, file.modifiedTime)]
+  const records = await Promise.all(
+    (page.files ?? [])
+      .filter((file) => file.mimeType !== folderType && open.holds(file))
+      .map(async (file) => await open.itemOf(file, file.modifiedTime))
   );
   const next = nextOf(page.nextPageToken ?? undefined);
   return next === null
@@ -252,13 +263,14 @@ const listed = async (
 };
 
 /**
- * What a change says: the file's item, its ID gone, or nothing (a folder,
- * or a change of no file, such as one of the drive itself).
+ * What a change says: the file the feed holds, as it now is, and when it
+ * changed; its ID gone; or nothing (a folder, or a change of no file, such
+ * as one of the drive itself).
  */
 const saidBy = (
   open: OpenFeed,
   change: ChangeEntry
-): { item: InferInput<typeof brainItem> } | { gone: string } | null => {
+): { file: FileEntry; changedAt: string } | { gone: string } | null => {
   // An empty ID names nothing: passed on, it would be left out as no ID,
   // and a page of changes that leaves one out lists the drive again.
   const id = change.file?.id ?? change.fileId;
@@ -272,9 +284,7 @@ const saidBy = (
   if (file.mimeType === folderType) {
     return null;
   }
-  return open.holds(file)
-    ? { item: open.itemOf(file, change.time) }
-    : { gone: id };
+  return open.holds(file) ? { file, changedAt: change.time } : { gone: id };
 };
 
 /** A page of `feed`'s changes since `token`. */
@@ -308,22 +318,22 @@ const changed = async (
     });
   }
   // Each file once, as its last change in the page has it.
-  const last = new Map<string, ReturnType<typeof saidBy>>();
+  const last = new Map<string, NonNullable<ReturnType<typeof saidBy>>>();
   for (const change of page.changes ?? []) {
     const said = saidBy(open, change);
     if (said !== null) {
-      last.set("item" in said ? said.item.id : said.gone, said);
+      last.set("file" in said ? said.file.id : said.gone, said);
     }
   }
-  const records: InferInput<typeof brainItem>[] = [];
-  const deleted: string[] = [];
-  for (const said of last.values()) {
-    if (said !== null && "item" in said) {
-      records.push(said.item);
-    } else if (said !== null) {
-      deleted.push(said.gone);
-    }
-  }
+  const said = [...last.values()];
+  const records = await Promise.all(
+    said.flatMap((each) =>
+      "file" in each
+        ? [(async () => await open.itemOf(each.file, each.changedAt))()]
+        : []
+    )
+  );
+  const deleted = said.flatMap((each) => ("gone" in each ? [each.gone] : []));
   return {
     records,
     deleted,
