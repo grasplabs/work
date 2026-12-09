@@ -75,8 +75,8 @@ export const releaseImportFailures = sqliteTable("release_import_failures", {
    */
   refused: text({ enum: importRefusals }),
   /**
-   * Which write of its manifest it's refused for (`manifestVersion`,
-   * src/releases/import.ts), as the attempt that refused it read it.
+   * Which write of its manifest it's refused for: R2's version of the
+   * object, new at every write, as the attempt that refused it read it.
    */
   manifestVersion: text("manifest_version"),
 });

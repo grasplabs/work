@@ -56,7 +56,7 @@
  * where the import refused it (src/releases/import-refusals.ts), else with
  * the error's message, and when it's tried next. One refused for a reason
  * no retry passes (`refusedForGood`) is refused for good: its failure
- * marked so, for the write of its manifest it read (`manifestVersion`),
+ * marked so, for the write of its manifest it read (R2's version of it),
  * audited and alerted once more, all at once, and never tried again while
  * the bucket holds that write. A manifest written again in its place is
  * new: tried afresh.
@@ -208,17 +208,10 @@ export interface ImportResult {
 }
 
 /**
- * Which write of a manifest `object` is: R2's etag, its bytes', and when
- * it was written, so the same bytes written again are another.
- */
-const manifestVersion = (object: R2Object): string =>
-  `${object.etag}@${object.uploaded.getTime()}`;
-
-/**
- * Which write of every release's manifest `store` holds
- * (`manifestVersion`), by release id: its objects under `releases/`,
- * which holds nothing but manifests, so a page per 1,000 releases, as a
- * listing by release took.
+ * Which write of every release's manifest `store` holds, by release id:
+ * R2's version of it, new at every write, whatever its bytes. Its objects
+ * under `releases/`, which holds nothing but manifests: a page per 1,000
+ * releases, as a listing by release took.
  */
 const publishedManifests = async (
   store: ReleaseStore
@@ -240,7 +233,7 @@ const publishedManifests = async (
         manifestKey(id) === object.key &&
         releaseIdSchema.safeParse(id).success
       ) {
-        versions.set(id, manifestVersion(object));
+        versions.set(id, object.version);
       }
     }
     cursor = page.truncated ? page.cursor : undefined;
@@ -339,7 +332,7 @@ const readerOf = (store: ImportStore) => {
     /**
      * The object at `key`, or undefined when there's none. Refuses one
      * whose size fails `sizeOk` before reading its body, as `wrongSize`.
-     * Which write of the object it got (`manifestVersion`) goes to
+     * Which write of the object it got (R2's version of it) goes to
      * `seen`, if given, whatever comes of it.
      */
     read: async (
@@ -356,7 +349,7 @@ const readerOf = (store: ImportStore) => {
           return null;
         }
         if (seen !== undefined) {
-          seen.version = manifestVersion(object);
+          seen.version = object.version;
         }
         if (!sizeOk(object.size)) {
           await object.body.cancel();

@@ -99,6 +99,13 @@ const alertOf = async (id: string) => {
   };
 };
 
+/**
+ * Publishes a release newer than every one before it, imported first: a
+ * proof refusal of an older one is final.
+ */
+const newerPublished = async () =>
+  await publishRelease({ notes: "feat(core): newer" });
+
 const MINUTE = 60 * 1000;
 
 /** `minutes` from now: a later run, past a failed release's wait. */
@@ -536,6 +543,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): before proofs" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     const { store, reads } = countingStore();
 
     const first = await runImport(store);
@@ -574,6 +582,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): failing before" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     // As an import before refusals for good left it: failing, retried, told.
     const failedAt = new Date(Date.now() - 2 * 24 * 60 * MINUTE);
     await db.insert(releaseImportFailures).values({
@@ -627,6 +636,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): refused twice" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     // Both runs count their attempt before either refuses it: each waits
     // at the manifest until the other has reached it.
     let arrived = 0;
@@ -686,6 +696,7 @@ CREATE TABLE t (id TEXT);`,
     });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     // This run has read what's due, and lists the bucket only once the
     // other run refused it.
     const { promise: listing, resolve: listed } =
@@ -724,6 +735,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): unproved" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     const first = await runImport();
     // Built and published again, under its id, as it should have been.
     const again = await buildRelease(
@@ -748,6 +760,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): mid-run" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     const again = await buildRelease(
       { notes: "feat(core): mid-run, again" },
       release.id
@@ -784,6 +797,7 @@ CREATE TABLE t (id TEXT);`,
     const release = await buildRelease({ notes: "feat(core): twice wrong" });
     await putBlobs(release);
     await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
     await runImport();
     const told = await alertOf(release.id);
     // Written again, a manifest of another release in its place.
@@ -1395,7 +1409,7 @@ CREATE TABLE t (id TEXT);`,
       get: async (key: string) => await env.RELEASES.get(key),
       list: async (options) => {
         const page = await env.RELEASES.list({ ...options, limit: 1 });
-        pages.push(page.delimitedPrefixes.join(","));
+        pages.push(page.objects.map((object) => object.key).join(","));
         return page;
       },
     };
@@ -1416,8 +1430,8 @@ CREATE TABLE t (id TEXT);`,
         const page = await env.RELEASES.list(options);
         return {
           ...page,
-          delimitedPrefixes: page.delimitedPrefixes.filter(
-            (prefix) => prefix === `releases/${release.id}/`
+          objects: page.objects.filter(
+            (object) => object.key === manifestKey(release.id)
           ),
         };
       },

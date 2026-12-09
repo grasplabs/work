@@ -212,7 +212,7 @@ export const checkProof = async (
   }
   // GitHub names the key of every token it signs: one that names none is
   // never GitHub's, and is never tried again for a key set that has it.
-  if (typeof keyId !== "string") {
+  if (typeof keyId !== "string" || keyId === "") {
     throw invalid(kind, "names no signing key");
   }
   if (typeof issuedAt !== "number") {

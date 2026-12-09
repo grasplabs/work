@@ -69,7 +69,11 @@ const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
 const importFailed = (
   releaseId: string,
   given: {
-    code?: "manifest_too_large" | "storage_read_failed" | "proof_invalid";
+    code?:
+      | "manifest_too_large"
+      | "storage_read_failed"
+      | "proof_invalid"
+      | "proof_missing";
     message?: string;
     retryAt?: number;
   } = {}
@@ -156,6 +160,16 @@ describe("the Discord alert card", () => {
       "26.11.952 didn't import at <t:1795851192:t>. The release storage (R2) failed a read 4 times in a row.",
       "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
     ]);
+  });
+
+  it("says what someone needs to do for a release without its proofs while it's tried again", () => {
+    const card = read(
+      embed(factsOf(importFailed("26.11.952", { code: "proof_missing" })))
+    );
+
+    expect(card.description.split("\n\n")[1]).toBe(
+      "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it. If it's Grasp's, someone needs to put its proofs back: in production, running the Promote release workflow again does. If it isn't, someone needs to find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow."
+    );
   });
 
   it("says the next try once for releases told together, from the earliest", () => {

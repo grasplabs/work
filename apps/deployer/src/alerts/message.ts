@@ -483,16 +483,31 @@ const importFailureWhy = (
     : why;
 };
 
+/**
+ * What someone may need to do while a release that didn't import is tried
+ * again, where its refusal says (`fix`), after a space; else nothing.
+ */
+const importFailureFix = (
+  event: Extract<AlertEvent, { kind: "import_failed" }>
+): string => {
+  if (event.code === undefined) {
+    return "";
+  }
+  const words = importRefusalWords[event.code];
+  return "fix" in words ? ` ${words.fix}` : "";
+};
+
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
   if (event.kind === "import_failed") {
     const why = importFailureWhy(event);
+    const fix = importFailureFix(event);
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
       line: say`${event.releaseId} didn't import at ${moment(at)}. ${why}`,
-      next: say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
+      next: say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.${fix}`,
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }

@@ -74,22 +74,34 @@ const stuck = (fix: string): string =>
   `Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to ${fix}.`;
 
 /**
- * When a refusal is final, the release never tried again (`refusedForGood`):
- * `always`, as a published release never changes; `when_older`, only once
- * a newer release imported; `never`, as it may pass by itself.
+ * What an alert says of a refusal, by when it's `final`, the release never
+ * tried again (`refusedForGood`): `always`, as a published release never
+ * changes; `when_older`, only once a newer release imported; `never`, as
+ * it may pass by itself. Once final, what it says next; for one final only
+ * once a newer release imported, also what someone may need to do while
+ * it's tried again (`fix`), if anything.
  */
-type Final = "always" | "when_older" | "never";
-
-/** What an alert says of a refusal, by when it's final: once final, what it says next. */
 type RefusalWords =
   | { final: "never"; why: string }
-  | { final: Exclude<Final, "never">; why: string; next: string };
+  | { final: "always"; why: string; next: string }
+  | { final: "when_older"; why: string; next: string; fix?: string };
+
+/** What a refusal final only once a newer release imported says next, once it is. */
+const nothingOnceNewer =
+  "A newer release has imported since, so nothing needs to be done.";
+
+/** What a proof refusal's alert says someone needs to do while it's tried again. */
+const proofFix =
+  "If it's Grasp's, someone needs to put its proofs back: in production, running the Promote release workflow again does. If it isn't, someone needs to find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow.";
 
 /**
  * What an alert says of each refusal, `why`, in a sentence, and when it's
  * final; for one that is, what the alert says next (`next`), mostly what
  * someone needs to do. One that's never final passes by itself: a read R2
- * failed, or an upload put right.
+ * failed, or an upload put right. A proof is its own object beside the
+ * manifest, and put back by running Promote release again, which leaves
+ * the manifest as it is: so a proof refusal is final only once a newer
+ * release imported, as no rollout needs the older one then.
  */
 export const importRefusalWords = {
   manifest_too_large: {
@@ -104,7 +116,7 @@ export const importRefusalWords = {
     // Grasp's admin reads; an older one, once a newer imported, never is.
     final: "when_older",
     why: "Its manifest can't be read: it isn't valid, or it's in a newer format than this version of Grasp's admin reads.",
-    next: "A newer release has imported since, so nothing needs to be done.",
+    next: nothingOnceNewer,
   },
   manifest_other_release: {
     final: "always",
@@ -112,18 +124,16 @@ export const importRefusalWords = {
     next: stuck("fix the build's release id and publish a new release"),
   },
   proof_missing: {
-    final: "always",
+    final: "when_older",
     why: "It has no proof from GitHub that Grasp's CI published it from main, or, in production, that a second person approved its promotion. It may not be Grasp's.",
-    next: stuck(
-      "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
-    ),
+    next: nothingOnceNewer,
+    fix: proofFix,
   },
   proof_invalid: {
-    final: "always",
+    final: "when_older",
     why: "Its proof from GitHub doesn't hold: it isn't signed by GitHub, or it vouches for another release, repository, branch or workflow. It may not be Grasp's.",
-    next: stuck(
-      "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
-    ),
+    next: nothingOnceNewer,
+    fix: proofFix,
   },
   too_many_blobs: {
     final: "always",
