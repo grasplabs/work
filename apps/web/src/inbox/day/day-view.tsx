@@ -27,11 +27,6 @@ import {
   PopoverTitle,
 } from "@grasp-os/ui/components/popover";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@grasp-os/ui/components/tooltip";
 import type { ActionStatus } from "@grasp-os/ui/hooks/use-action";
 import {
   ArrowUpRightIcon,
@@ -86,7 +81,7 @@ import { dayStore } from "./day-lives.ts";
 import type { Life } from "./day-lives.ts";
 import { DoneMark } from "./done-mark.tsx";
 import { arrival, Fold } from "./fold.tsx";
-import { TuneStatus } from "./preferences-panel.tsx";
+import { TuneButton, TuneStatus } from "./preferences-panel.tsx";
 import { arrange, dayFacets, usePreferences } from "./preferences.ts";
 import {
   DealBody,
@@ -250,25 +245,18 @@ export const dayStyles = stylex.create({
     transitionTimingFunction: duration.easeInOut,
   },
   turned: { transform: "rotate(180deg)" },
-  // A card: one soft step more under the pointer, and a ring for a moment
-  // when its row was picked.
+  // A card: calm at rest and under the pointer (Damsko's Card already holds
+  // its elevation), and a ring for a moment when its row was picked.
   // Damsko's Card parts its children by a step; the day's card gives it one
   // child, so the bar and its body meet at the bar's hairline alone.
   stack: { display: "flex", flexDirection: "column", minWidth: 0 },
   card: {
     minWidth: 0,
     overflow: "clip",
-    boxShadow: {
-      default: size.borderStrong,
-      ":hover": `${size.borderStrong}, ${shadow.md}`,
-    },
-    transitionProperty: "box-shadow",
-    transitionDuration: motionVars.ui,
-    transitionTimingFunction: duration.ease,
     scrollMarginBlock: space["10"],
   },
   flash: {
-    boxShadow: `${size.borderStrong}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
+    boxShadow: `${shadow.md}, 0 0 0 ${size.ringWidth} ${colors.ring}`,
   },
   bar: {
     display: "flex",
@@ -291,8 +279,21 @@ export const dayStyles = stylex.create({
     animationDuration: motionVars.swap,
     animationTimingFunction: duration.ease,
   },
-  // The mark and the title: the way to the real thing, quietly.
-  leadLink: { display: "flex", flexGrow: 1, minWidth: 0 },
+  // A collapsible card's head lead: toggles open/folded in place instead of leaving Grasp.
+  leadButton: {
+    display: "flex",
+    flexGrow: 1,
+    minWidth: 0,
+    margin: 0,
+    padding: 0,
+    borderWidth: 0,
+    borderRadius: radius.sm,
+    backgroundColor: "transparent",
+    color: "inherit",
+    font: "inherit",
+    textAlign: "start",
+    cursor: "pointer",
+  },
   // The mark stands by the title's first line when the title wraps.
   lead: {
     display: "flex",
@@ -1093,36 +1094,28 @@ const Result = ({ life }: { life: Life }) => {
   );
 };
 
-/** The head's mark and title; while the card is open, the link to the real thing in its tool. */
+/** The head's mark and title: toggles a collapsible card in place, never redirects out of Grasp. */
 const Lead = ({
-  open,
-  thing,
+  expanded,
+  onToggle,
   children,
 }: {
-  open: boolean;
-  thing: Thing;
+  expanded?: boolean;
+  onToggle?: () => void;
   children: ReactNode;
 }) => {
-  const { t } = useLingui();
-  const tool = thing.app.name;
-  if (!open) {
+  if (onToggle === undefined) {
     return <span {...stylex.props(dayStyles.lead)}>{children}</span>;
   }
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Link
-          href={thing.app.href}
-          rel="noopener noreferrer"
-          style={dayStyles.leadLink}
-          target="_blank"
-          variant="plain"
-        >
-          <span {...stylex.props(dayStyles.lead)}>{children}</span>
-        </Link>
-      </TooltipTrigger>
-      <TooltipContent>{t`Open in ${tool}`}</TooltipContent>
-    </Tooltip>
+    <button
+      aria-expanded={expanded}
+      onClick={onToggle}
+      type="button"
+      {...stylex.props(dayStyles.leadButton, focusRing)}
+    >
+      <span {...stylex.props(dayStyles.lead)}>{children}</span>
+    </button>
   );
 };
 
@@ -1142,6 +1135,12 @@ const Head = ({
   const { life, change } = lived;
   const open = life.status === "open";
   const small = thing.small !== undefined && !life.working;
+  const toggleSmall =
+    open && thing.small !== undefined
+      ? () => {
+          change((was) => ({ ...was, working: small }));
+        }
+      : undefined;
   return (
     <div
       {...stylex.props(
@@ -1150,7 +1149,7 @@ const Head = ({
         untilDamsko.regularLabels
       )}
     >
-      <Lead open={open} thing={thing}>
+      <Lead expanded={!small} onToggle={toggleSmall}>
         <span key={life.status} {...stylex.props(dayStyles.mark)}>
           {open ? <ToolMark app={thing.app} /> : null}
           {!open && life.status === "done" ? <DoneMark scale="md" /> : null}
@@ -1169,7 +1168,7 @@ const Head = ({
         </span>
       </Lead>
       {open ? <Thumbs lived={lived} thing={thing} /> : null}
-      {open && thing.small !== undefined ? (
+      {toggleSmall === undefined ? null : (
         <Button
           aria-expanded={!small}
           aria-label={
@@ -1177,9 +1176,7 @@ const Head = ({
               ? t({ message: "Open", context: "opens a small card whole" })
               : t({ message: "Fold", context: "folds a card to its head" })
           }
-          onClick={() => {
-            change((was) => ({ ...was, working: small }));
-          }}
+          onClick={toggleSmall}
           size="icon-xs"
           variant="ghost"
         >
@@ -1189,7 +1186,7 @@ const Head = ({
             <Icon icon={ChevronDownIcon} />
           </span>
         </Button>
-      ) : null}
+      )}
       {open ? null : (
         <span
           key={undoable ? "undo" : "reopen"}
@@ -1606,9 +1603,6 @@ const ListFoot = ({
   if (count === 0 && open) {
     setOpen(false);
   }
-  if (more === null && count === 0) {
-    return null;
-  }
   return (
     <>
       <div {...stylex.props(dayStyles.listFoot)}>
@@ -1626,6 +1620,7 @@ const ListFoot = ({
             {plural(count, { one: "# later", other: "# later" })}
           </button>
         )}
+        <TuneButton />
       </div>
       <Fold open={open} style={dayStyles.laterList}>
         <ul aria-label={t`For later`} {...stylex.props(dayStyles.list)}>

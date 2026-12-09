@@ -121,6 +121,34 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  // Tune Home pill under the day's list, matching Show all and Later.
+  tune: {
+    [iconVars.size]: size.iconSm,
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    height: size.badgeLabelHeight,
+    margin: 0,
+    paddingInline: space.badgeLabelPadding,
+    borderWidth: 0,
+    borderRadius: radius.full,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: {
+      default: colors.mutedForeground,
+      ":hover": { default: null, [media.hover]: colors.foreground },
+    },
+    backgroundColor: {
+      default: "transparent",
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+    boxShadow: size.borderStrong,
+    cursor: "pointer",
+    transitionProperty: "color, background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
   // The foot's line at its start, the actions at its end.
   note: { flexGrow: 1, marginInlineEnd: space["2"] },
   // What the preferences leave out, and its buttons, wrapping where narrow.
@@ -183,22 +211,22 @@ const useSourceApps = (tools: ToolDay): Record<SourceKey, CleanApp> => {
   };
 };
 
-/** Home's button for its preferences, in its bar. */
+/** Home's button for its preferences, tucked cleanly under the day's list. */
 export const TuneButton = () => {
   const { t } = useLingui();
   const { setOpen } = usePreferences();
   return (
-    <Button
+    <button
       aria-haspopup="dialog"
       onClick={() => {
         setOpen(true);
       }}
-      size="sm"
-      variant="ghost"
+      type="button"
+      {...stylex.props(styles.tune, focusRing)}
     >
       <Icon icon={SlidersHorizontalIcon} />
       {t({ message: "Tune Home", context: "opens Home's preferences" })}
-    </Button>
+    </button>
   );
 };
 
