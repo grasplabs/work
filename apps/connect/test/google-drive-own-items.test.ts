@@ -925,6 +925,19 @@ describe("who each file of a person's own Drive is shared with", () => {
           },
         ],
       },
+      // Inherited and added on the file itself too: it counts.
+      "also-on-itself-under-limited": {
+        parents: ["hr"],
+        permissions: [
+          ownerPermission(),
+          {
+            type: "user",
+            emailAddress: colleague,
+            role: "reader",
+            permissionDetails: [{ inherited: true }, { inherited: false }],
+          },
+        ],
+      },
       "link-under-limited": {
         parents: ["hr"],
         permissions: [
@@ -986,6 +999,7 @@ describe("who each file of a person's own Drive is shared with", () => {
         { kind: "link" },
         { kind: "link" },
       ]),
+      "also-on-itself-under-limited": both([me, them]),
       "link-under-limited": both([me]),
     });
   });
@@ -1007,14 +1021,14 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("lists the folders once a page, and only for a page with a file that may inherit, within 20 requests: one folder more and those files have no readers, the rest theirs", async () => {
+  it("lists the folders once a page, and only for a page with a file that may inherit, within 10 requests: one folder more and those files have no readers, the rest theirs", async () => {
     const outcomes: unknown[] = [];
     const expected: unknown[] = [];
-    for (const folders of [1900, 1901]) {
+    for (const folders of [900, 901]) {
       // oxlint-disable-next-line no-await-in-loop -- one Drive after another
       const { id: connectionId, reader } = await connected();
       // Google answers 100 folders a request here, as it may answer fewer
-      // than asked: the root's request and 19 of the listing hold 1,900.
+      // than asked: the root's request and 9 of the listing hold 900.
       google.files = [
         folderOf("team"),
         ...Array.from({ length: folders - 1 }, (_, index) =>
@@ -1045,11 +1059,11 @@ describe("who each file of a person's own Drive is shared with", () => {
         { kind: "account", id: reader },
         { kind: "account", id: "colleague@acme.test" },
       ];
-      // The 1,901st folder doesn't fit: what may inherit gets none.
-      const fits = folders === 1900;
+      // The 901st folder doesn't fit: what may inherit gets none.
+      const fits = folders === 900;
       expected.push({
         folders,
-        folderReads: 20,
+        folderReads: 10,
         readers: {
           "inherits-a": fits ? shared : null,
           "inherits-b": fits ? shared : null,
@@ -1070,6 +1084,10 @@ describe("who each file of a person's own Drive is shared with", () => {
     const before = sentToGoogle().length;
     const alone = await declaredReaders(connectionId);
     const folderReads = folderReadsSince(before);
+    const fileFields = sentToGoogle()
+      .slice(before)
+      .find(({ pathname }) => pathname === "/drive/v3/files")
+      ?.searchParams.get("fields");
     // Nothing in the root: no child names it.
     google.files = [
       folderOf("team", { parents: ["elsewhere"] }),
@@ -1078,10 +1096,23 @@ describe("who each file of a person's own Drive is shared with", () => {
         permissions: [ownerPermission(), inherited("colleague@acme.test")],
       }),
     ];
+    const rootlessFrom = sentToGoogle().length;
+    const rootless = await declaredReaders(connectionId);
     expect({
       alone,
       folderReads,
-      rootless: await declaredReaders(connectionId),
+      // Each file with where it is and whom it is shared with, inherited or not.
+      fileFields: fileFields?.includes(
+        ",parents,permissions(type,emailAddress,domain,allowFileDiscovery,deleted,role,permissionDetails(inherited))"
+      ),
+      rootless,
+      // The root's read alone: no folder is listed without it.
+      rootlessReads: sentToGoogle()
+        .slice(rootlessFrom)
+        .filter(
+          (url) => url.searchParams.get("q")?.includes(" in parents") === true
+        )
+        .map((url) => Object.fromEntries(url.searchParams)),
     }).toStrictEqual({
       alone: {
         plan: [
@@ -1090,7 +1121,67 @@ describe("who each file of a person's own Drive is shared with", () => {
         ],
       },
       folderReads: 0,
+      fileFields: true,
       rootless: { inherits: null },
+      rootlessReads: [
+        {
+          corpora: "user",
+          q: "'root' in parents",
+          pageSize: "1",
+          fields: "files(parents)",
+        },
+      ],
+    });
+  });
+
+  it("lists the folders with where each is and whether its access is limited, gives no readers to what may inherit where Drive says the listing is incomplete, and fails the page where Drive refuses it", async () => {
+    const { id: connectionId } = await connected();
+    const inherits = own("inherits", {
+      parents: ["team"],
+      permissions: [ownerPermission(), inherited("colleague@acme.test")],
+    });
+    google.files = [folderOf("team"), inherits];
+    google.changes["own-1"] = {
+      newStartPageToken: "own-2",
+      changes: [changeOf(inherits)],
+    };
+    const changesAt = JSON.stringify({ changes: { token: "own-1" } });
+    const before = sentToGoogle().length;
+    const whole = await page(connectionId, "changes", changesAt);
+    const listed = sentToGoogle()
+      .slice(before)
+      .filter(
+        (url) => url.searchParams.get("q")?.startsWith("mimeType = ") === true
+      )
+      .map((url) => Object.fromEntries(url.searchParams));
+    google.incomplete = true;
+    const incomplete = await page(connectionId, "changes", changesAt);
+    google.incomplete = false;
+    google.gone = { "": 500 };
+    const refused = await refusalOf(connectionId, "changes", changesAt);
+    expect({
+      whole: whole.records.map(({ readers }) => readers),
+      listed,
+      incomplete: incomplete.records.map(({ readers }) => readers),
+      refused,
+    }).toStrictEqual({
+      whole: [
+        [
+          { kind: "account", id: owner.toLowerCase() },
+          { kind: "account", id: "colleague@acme.test" },
+        ],
+      ],
+      listed: [
+        {
+          corpora: "user",
+          q: "mimeType = 'application/vnd.google-apps.folder' and trashed = false",
+          pageSize: "1000",
+          fields:
+            "nextPageToken,incompleteSearch,files(id,parents,inheritedPermissionsDisabled)",
+        },
+      ],
+      incomplete: [null],
+      refused: "failed",
     });
   });
 

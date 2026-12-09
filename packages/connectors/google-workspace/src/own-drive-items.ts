@@ -50,11 +50,12 @@ import { nextOf, userinfoHost } from "./google.ts";
 // person's folders once, through the listing route it already has
 // (`folderTreeOf`): the root of their My Drive, as the folder a child of
 // it names (`'root' in parents`), then every folder the account can list,
-// a thousand to a request, within a fixed number of requests and time. No
+// a thousand to a request, within a fixed number of requests; one that
+// takes too long fails the page, to be read again whole. No
 // route of its own reads a folder by its ID: the content route, which
 // connect's egress holds to the IDs asked for, stays the only one that
 // names a file. Where the readers can't be worked out whole (Drive gives
-// no permissions, the folders don't fit in a page's requests or time, or
+// no permissions, the folders don't fit in a page's requests, or
 // a chain of them leaves the listing, comes back on itself or doesn't
 // reach the root), a file has no readers (`null`), and core keeps it for
 // its owner alone: never a guess.
@@ -104,8 +105,10 @@ import { nextOf, userinfoHost } from "./google.ts";
 // changed carries its permissions with `permissionDetails`, inherited
 // ones too; that sharing or un-sharing a file, or moving it out of a
 // shared folder, gives a change of it, and un-sharing a folder a change
-// of each file in it; that folders with limited access behave as the
-// guide says; that the `root` alias stands for the root in a query, and
+// of each file in it, as sharing a folder or turning on its limited
+// access gives a change of each file under it (a folder's own change
+// gives no item: the files' readers move only with their own); that
+// folders with limited access behave as the guide says; that the `root` alias stands for the root in a query, and
 // a child of the root names its ID among its `parents`; and that the
 // folder listing holds every folder above a person's files.
 
@@ -128,20 +131,22 @@ const fileFields = `id,name,mimeType,modifiedTime,version,headRevisionId,trashed
 /**
  * The requests one page may send for its folders: the root's, then the
  * listing of every folder, at most `files.list`'s largest page (1,000)
- * each, so 19,000 folders. With the account's, the change feed's start
- * and the page's own listing, a page sends at most 23 of the 50 its
- * isolate may (`connectorIsolateRequests`).
+ * each, so 9,000 folders. With the account's, the change feed's start
+ * and the page's own listing, a page sends at most 13 of the 50 its
+ * isolate may (`connectorIsolateRequests`), and its folders fit in the
+ * time a page has (`folderMillis`) on any answer Drive gives in well
+ * under a second.
  */
-const folderRequests = 20;
+const folderRequests = 10;
 
 /** Folders per page of their listing: "The maximum value is 1000". */
 const foldersPerPage = 1000;
 
 /**
  * How long after a page began it starts no more requests for its
- * folders: well inside the 10 s connect gives a poll (`pollTimeoutMs`),
- * so a drive whose folders Drive lists slowly gives some files no
- * readers rather than failing every page.
+ * folders, well inside the 10 s connect gives a poll (`pollTimeoutMs`):
+ * past it the page fails, to be read again whole, as no file's readers
+ * may depend on how fast Drive answered.
  */
 const folderMillis = 6000;
 
@@ -238,9 +243,9 @@ const rootOf = async (api: Api): Promise<string | null> => {
 /**
  * Every folder the account can list (`files.list` over its own corpus,
  * "Files owned by or shared to the user"), with its My Drive root's ID,
- * read within `folderRequests` and before `until`: null where that root
- * can't be found, or the listing doesn't end within them, or Drive says
- * it searched incompletely. A folder it leaves out ends every chain
+ * read within `folderRequests`: null where that root can't be found, or
+ * the listing doesn't end within them, or Drive says it searched
+ * incompletely. Past `until` it fails the page, which is read again. A folder it leaves out ends every chain
  * through it with no readers (`readersOf`).
  */
 const folderTreeOf = async (
@@ -255,7 +260,9 @@ const folderTreeOf = async (
   let token: string | null = null;
   for (let sent = 1; sent < folderRequests; sent += 1) {
     if (Date.now() >= until) {
-      return null;
+      throw new ToolError("Drive didn't list the folders in time", {
+        code: "unavailable",
+      });
     }
     // oxlint-disable-next-line no-await-in-loop -- one page of Drive's after another
     const page = await api.get(filesRoute, {
@@ -290,10 +297,11 @@ const folderTreeOf = async (
 /**
  * Who may open `file`, as the native sync says (drive-readers.ts), and
  * its owner always: null where it can't be worked out whole, never a
- * guess. A file whose permissions name nobody but by the owner's or one
- * added on the file itself has the same readers under every chain of
- * folders, so none are read for it; any other needs the person's folders
- * (`tree`), read once a page, and a chain of them that reaches the root.
+ * guess. Where every permission that names anyone is the owner's or was
+ * added on the file itself, the readers are the same under every chain
+ * of folders, so none are read; any other file needs the person's
+ * folders (`tree`), read once a page, and a chain of them that reaches
+ * the root.
  */
 const readersOf = async (
   file: FileEntry,
@@ -387,8 +395,10 @@ export const ownDriveItems = sync({
   // route is the change feed this sync reads.
   action: "drive.changes.list",
   // Where the change feed stands, the listing of the person's own files
-  // and of their folders, and who they are: none names a parameter, and
-  // this code holds each to the person's own files (above).
+  // and of the folders the account can list, and who they are: none names
+  // a parameter. This code holds each file to the person's own (above);
+  // of a folder it asks only where it is and whether its access is
+  // limited.
   routes: [`GET ${startRoute}`, `GET ${filesRoute}`, `GET ${userinfoRoute}`],
   record: brainItem,
   read: async ({ checkpoint, mode }, api) =>
