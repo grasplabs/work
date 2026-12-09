@@ -14156,6 +14156,10 @@ msgstr "Aan het begin vastzetten"
 msgid "Pixel sand"
 msgstr "Pixelzand"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Plek"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Juridische bewaarplicht instellen"
@@ -18906,8 +18910,8 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het elk uur opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het één keer per dag opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -18928,6 +18932,10 @@ msgstr "De dienst reageerde niet, dus die kon nu niet worden gelezen. Probeer he
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "De dienst reageerde niet. Probeer het over een paar minuten opnieuw."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "De dienst vraagt Grasp al meer dan een dag om bij elke keer lezen te wachten, dus er komt daar voorlopig niets nieuws vandaan. Grasp wacht zo lang als gevraagd en leest daarna vanzelf verder. Opnieuw koppelen verandert daar niets aan."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23570,6 +23578,14 @@ msgstr "Je triggers hebben gebeurtenissen gemist bij een verbinding"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Je triggers starten een nieuwe versie van {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Je triggers ontvangen geen nieuwe wijzigingen meer"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Je triggers ontvangen geen nieuwe wijzigingen van {name} meer"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

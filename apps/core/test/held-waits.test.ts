@@ -529,10 +529,10 @@ describe(
     });
 
     it.each([
-      ["approves", "approve", "Sent. Cleo can have a copy too.", 1],
-      ["declines", "decline", "Not sent. Cleo can have a copy too.", 0],
+      ["approves", "approve", "Sent.", 1],
+      ["declines", "decline", "Not sent.", 0],
     ] as const)(
-      "answers what its person sent while it waited once they %s it, in order, after the agent read the decision once, from the same run",
+      "answers what its person sent while it waited once they %s it: the decision first, then each message in the order sent, after the agent read the decision once, from the same run",
       async (_, decision, said, sent) => {
         const first = "Can Cleo have a copy?";
         const second = "And thanks!";
@@ -540,6 +540,7 @@ describe(
           [],
           sendStep,
           says(said),
+          says("Cleo can have a copy too."),
           says("You're welcome.")
         );
         const shown = await followed(person, chat.chat.id);
@@ -572,13 +573,20 @@ describe(
           during,
           answer,
           after: saidFrom(await transcript(chat.stub, chat.chat.id), first),
-          // The decision read once, before the first question, by the
-          // request that answered it.
+          // The decision read once, and answered on its own, before either
+          // message was asked.
           notes: decidedNotes(chat.provider).length,
-          heardFirst:
+          decisionFirst:
             bodies[1]?.includes("<decided") === true &&
-            (bodies[1]?.indexOf("<decided") ?? 0) <
-              (bodies[1]?.indexOf(first) ?? 0),
+            !bodies[1]?.includes(first),
+          // Each message asked once the one before it was answered.
+          inOrder: [
+            (bodies[2]?.indexOf(said) ?? -1) > -1 &&
+              (bodies[2]?.indexOf(said) ?? -1) <
+                (bodies[2]?.indexOf(first) ?? -1) &&
+              bodies[2]?.includes(second) === false,
+            bodies[3]?.includes(second) === true,
+          ],
           turns: turns.length,
           sent: await sentCalls(mail),
         }).toStrictEqual({
@@ -587,14 +595,102 @@ describe(
           answer: "You're welcome.",
           after: [
             { role: "user", text: first },
-            { role: "assistant", text: said },
+            { role: "assistant", text: "Cleo can have a copy too." },
             { role: "user", text: second },
             { role: "assistant", text: "You're welcome." },
           ],
           notes: 1,
-          heardFirst: true,
+          decisionFirst: true,
+          inOrder: [true, true],
           turns: 1,
           sent,
+        });
+      }
+    );
+
+    it.each([
+      ["asks it after the one queued before", false],
+      ["on Send now, stops the answer and asks each in the order sent", true],
+    ] as const)(
+      "takes a message its person sends while the decision is being answered, with one sent while it waited still queued: %s",
+      async (_, now) => {
+        const [first, second] = ["Can Cleo have a copy?", "And thanks!"];
+        // The decision's answer, stopped mid-stream until let go.
+        const answering = Promise.withResolvers<null>();
+        const go = Promise.withResolvers<null>();
+        const { person, mail, chat } = await setUp(
+          [],
+          sendStep,
+          {
+            ...says("Sent to Ben."),
+            pause: {
+              at: 4,
+              until: go.promise,
+              reached: () => {
+                answering.resolve(null);
+              },
+            },
+          },
+          says("Cleo can have a copy too."),
+          says("You're welcome.")
+        );
+        const shown = await followed(person, chat.chat.id);
+        await chat.ask("Send Ben the mail.");
+        await person.api.chats.send(chat.chat.id, { text: first, model });
+        await vi.waitFor(() => {
+          expect(shown.queued).toStrictEqual([first]);
+        });
+        const held = await waitingOne(person, chat.chat.id);
+        await person.api.chats.decide(chat.chat.id, [
+          { id: held.id, decision: "approve", inputHash: held.inputHash },
+        ]);
+        await answering.promise;
+        await person.api.chats.send(chat.chat.id, { text: second, model });
+        await vi.waitFor(() => {
+          expect(shown.queued).toStrictEqual([first, second]);
+        });
+        if (now) {
+          await chatObjectOf(chat.stub, chat.chat.id).sendNow(chat.personId);
+        }
+        go.resolve(null);
+        const answer = await decidedTurnEnded(chat);
+        const bodies = chat.provider.requests.map(({ body }) =>
+          JSON.stringify(body)
+        );
+
+        expect({
+          answer,
+          // The decision first, on its own, then each message once the
+          // one before it was answered.
+          asked: bodies
+            .slice(1)
+            .map((body) => [
+              body.includes("<decided"),
+              body.includes(first),
+              body.includes(second),
+            ]),
+          said: saidFrom(
+            await transcript(chat.stub, chat.chat.id),
+            "Send Ben the mail."
+          ).filter(({ text }) => text !== ""),
+          sent: await sentCalls(mail),
+        }).toStrictEqual({
+          answer: "You're welcome.",
+          asked: [
+            [true, false, false],
+            [true, true, false],
+            [true, true, true],
+          ],
+          said: [
+            { role: "user", text: "Send Ben the mail." },
+            // Send now stopped the decision's answer before it ended.
+            ...(now ? [] : [{ role: "assistant", text: "Sent to Ben." }]),
+            { role: "user", text: first },
+            { role: "assistant", text: "Cleo can have a copy too." },
+            { role: "user", text: second },
+            { role: "assistant", text: "You're welcome." },
+          ],
+          sent: 1,
         });
       }
     );
@@ -604,7 +700,8 @@ describe(
       const { person, chat } = await setUp(
         [],
         sendStep,
-        says("Sent to Ben. Cleo wasn't copied.")
+        says("Sent to Ben."),
+        says("Cleo wasn't copied.")
       );
       const shown = await followed(person, chat.chat.id);
       await chat.ask("Send Ben the mail.");
@@ -641,10 +738,10 @@ describe(
           waiting: [held.id],
           step: [held.id],
         },
-        answer: "Sent to Ben. Cleo wasn't copied.",
+        answer: "Cleo wasn't copied.",
         after: [
           { role: "user", text: question },
-          { role: "assistant", text: "Sent to Ben. Cleo wasn't copied." },
+          { role: "assistant", text: "Cleo wasn't copied." },
         ],
       });
     });
@@ -669,6 +766,79 @@ describe(
 
         turns: turns.length,
       }).toStrictEqual({ answer: "Sent.", notes: 1, sent: 1, turns: 1 });
+    });
+
+    it("answers what its person sent while it waited after the decision though its object restarted with it queued: once, in the same turn", async () => {
+      const question = "Can Cleo have a copy?";
+      const { person, mail, chat } = await setUp(
+        [],
+        sendStep,
+        says("Sent."),
+        says("Cleo can have a copy too.")
+      );
+      const shown = await followed(person, chat.chat.id);
+      await chat.ask("Send Ben the mail.");
+      await person.api.chats.send(chat.chat.id, { text: question, model });
+      await vi.waitFor(() => {
+        expect(shown.queued).toStrictEqual([question]);
+      });
+      const held = await waitingOne(person, chat.chat.id);
+      await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+      await person.api.pendingActions.confirm(held.id, held.inputHash);
+      const answer = await decidedTurnEnded(chat);
+      const bodies = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+      const turns = await turnRecordsOf(chat.chat.id, 1);
+
+      expect({
+        answer,
+        after: saidFrom(await transcript(chat.stub, chat.chat.id), question),
+        decisionFirst: bodies[1]?.includes(question) === false,
+        requests: bodies.length,
+        turns: turns.length,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        answer: "Cleo can have a copy too.",
+        after: [
+          { role: "user", text: question },
+          { role: "assistant", text: "Cleo can have a copy too." },
+        ],
+        decisionFirst: true,
+        requests: 3,
+        turns: 1,
+        sent: 1,
+      });
+    });
+
+    it("hands what its person sent while it waited back on Stop, in order, never asked: the change is declined, nothing sent", async () => {
+      const first = "Can Cleo have a copy?";
+      const second = "And thanks!";
+      const { person, mail, chat } = await setUp([], sendStep, says("Never."));
+      const shown = await followed(person, chat.chat.id);
+      await chat.ask("Send Ben the mail.");
+      await person.api.chats.send(chat.chat.id, { text: first, model });
+      await person.api.chats.send(chat.chat.id, { text: second, model });
+      await vi.waitFor(() => {
+        expect(shown.queued).toStrictEqual([first, second]);
+      });
+      const stopped = await person.api.chats.cancel(chat.chat.id);
+      await vi.waitFor(async () => {
+        expect(shown.queued).toStrictEqual([]);
+        await expect(heldFor(person, "grasp")).resolves.toStrictEqual([]);
+      });
+
+      expect({
+        stopped,
+        requests: chat.provider.requests.length,
+        waiting: await heldFor(person, "grasp"),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        stopped: { dropped: [first, second] },
+        requests: 1,
+        waiting: [],
+        sent: 0,
+      });
     });
 
     it.each([
@@ -1357,6 +1527,81 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
+  it("answers the decision first, then each message in the order sent, both sent once the decision is in pi's queue before the run read it", async () => {
+    const [first, second] = ["Can Cleo have a copy?", "And thanks!"];
+    const { person, mail, chat } = await setUp(
+      [],
+      sendStep,
+      // The decision's answer calls a tool first: a steer would be
+      // placed with its result, before the answer ends.
+      codeStep('return "checked";'),
+      says("Sent."),
+      says("Cleo can have a copy too."),
+      says("You're welcome.")
+    );
+    const { held } = await heldOnHost(person, chat);
+    await decidedUntold(chat.personId, held, true);
+    const gates: HostGates = {};
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const turnId = hosted.harness().activeTurn();
+      if (turnId === undefined) {
+        throw new Error("Expected the turn that waits");
+      }
+      const ask = async (text: string) =>
+        await hosted.harness().queueQuestion(turnId, {
+          id: crypto.randomUUID(),
+          text,
+          files: [],
+        });
+      // The commit that queues the decision's note, held until both
+      // messages are on their way to pi.
+      const reached = Promise.withResolvers<null>();
+      const go = Promise.withResolvers<null>();
+      gates.committing = async (batches) => {
+        if (submitsUnder(batches, "note:decided:")) {
+          gates.committing = undefined;
+          reached.resolve(null);
+          await go.promise;
+        }
+      };
+      const told = hosted.harness().heldDecided(held.id, "confirmed");
+      await reached.promise;
+      const queued = [ask(first), ask(second)];
+      go.resolve(null);
+      await told;
+      const taken = await Promise.all(queued);
+      await hosted.settled();
+      return { taken, notes: hosted.decidedNotes() };
+    });
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+
+    expect({
+      ...seen,
+      // The decision answered on its own, its tool's result too, then
+      // each message once the one before it was answered.
+      asked: bodies
+        .slice(1)
+        .map((body) => [
+          body.includes("<decided"),
+          body.includes(first),
+          body.includes(second),
+        ]),
+      sent: await sentCalls(mail),
+    }).toStrictEqual({
+      taken: [true, true],
+      notes: 1,
+      asked: [
+        [true, false, false],
+        [true, false, false],
+        [true, true, false],
+        [true, true, true],
+      ],
+      sent: 1,
+    });
+  });
+
   it("shows a change it sent once, by its connection, though connect told the chat twice", async () => {
     const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
     const { held, step } = await heldOnHost(person, chat);
@@ -1398,10 +1643,9 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
-  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change, and a Continue answers what was sent meanwhile, nothing sent", async () => {
+  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change and drops what was sent meanwhile, queued after the decision, as a stop drops what is queued: nothing is sent, and there is nothing to continue", async () => {
     const question = "Can Cleo have a copy?";
-    const answered = "Cleo can have a copy.";
-    const { person, mail, chat } = await setUp([], sendStep, says(answered));
+    const { person, mail, chat } = await setUp([], sendStep);
     // Connect's read of the change, held until the test lets it go.
     const read = { reached: false, go: Promise.withResolvers<boolean>() };
     let cut = false;
@@ -1474,23 +1718,16 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       held: inConnect.map(({ id }) => id),
       inbox: inInbox.map(({ id }) => id),
     };
-    // Nothing waits on a decision any more: Continue answers what was
-    // sent meanwhile.
+    // Nothing waits on a decision any more, and nothing was asked after it.
     const continued = await settledOutcome(
       person.api.chats.continueTurn(chat.chat.id, { model })
     );
-    const answer = await turnEnded(chat);
-    const last = JSON.stringify(chat.provider.requests.at(-1)?.body);
 
     expect({
       ...seen,
       after,
       continued,
-      answer,
-      read: {
-        question: last.includes(question),
-        decided: timesIn(last, "<decided"),
-      },
+      asked: chat.provider.requests.length,
       sent: await sentCalls(mail),
     }).toStrictEqual({
       queued: true,
@@ -1502,10 +1739,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       // No request went while it waited.
       requests: 1,
       after: { held: [], inbox: [] },
-      continued: "ok",
-      answer: answered,
-      // Declined so, its agent reads nothing of it.
-      read: { question: true, decided: 0 },
+      continued: "agent.nothing_to_continue",
+      asked: 1,
       sent: 0,
     });
   });

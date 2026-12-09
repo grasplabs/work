@@ -1,4 +1,5 @@
 import { classByRules, isNeverTool } from "@grasp-os/runtime/connector";
+import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import {
   connectErrors,
@@ -7,6 +8,7 @@ import {
   allowReadToolsSchema,
   blockConnectorToolSchema,
   blockSuiteToolSchema,
+  clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
   setToolChoicesSchema,
   suiteToolsRequestSchema,
@@ -31,10 +33,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { oneRow, recordEventWith, recordEventIf } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
 import { nativeConnectors, suiteRecord } from "./bundled-connectors.ts";
+import { liveClientManifest } from "./client-connectors.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
 import type { Connection } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import {
+  clientConnectors,
   connections,
   connectionToolChoices,
   connectionTools,
@@ -82,7 +86,12 @@ import type { McpTool } from "./mcp.ts";
 // always held for its person. Core asks the same choice before it
 // signs a call (tool-classes.ts), and connect asks it again at every
 // call, so a choice changed between the two is held to the one stored
-// now.
+// now. A client's connector's tools are its live version's: approving a
+// version clears its connections' choices of tools it doesn't declare, in
+// the approval's transaction (client-connectors.ts `choicesNotIn`), and a
+// write of choices made with one version's tools is refused once the
+// connector's revision moved on from the one read with them (`toolsAsRead`):
+// another version, or none, made live since, even one live again.
 //
 // Composio's own choices stay in `connections.tools`, read by
 // connections.ts, until GRA-2329 deletes Composio: this covers
@@ -327,33 +336,47 @@ export const asChosen = (
 };
 
 /**
+ * Each tool a native `connection` offers to choose for, without its
+ * choice, as its connector's `manifest` declares it, and whether an admin
+ * blocked it on the suite: refused when there is no manifest, or it is
+ * another provider's.
+ */
+const nativeTools = async (
+  env: Env,
+  connection: Connection,
+  manifest: ConnectorManifest | undefined
+): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
+  if (manifest?.provider !== connection.provider) {
+    throw connectErrors.create("connect.server_unavailable");
+  }
+  const blocked = await suiteBlockedOf(env.DB, connection.provider);
+  return Object.entries(manifest.actions)
+    .filter(([name]) => !isNeverTool(name))
+    .map(([name, declared]) => {
+      const toolClass = toolClassOf(declared);
+      return {
+        name,
+        description: declared.description,
+        readOnly: onlyReads(toolClass),
+        class: toolClass,
+        blocked: blocked.has(name),
+      };
+    });
+};
+
+/**
  * Each tool `connection` offers to choose for, without its choice: a
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
- * connector; a suite's as its connector (`connectorFor`) declares it.
+ * connector; a suite's as its connector (`manifestFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
   connection: Connection
 ): Promise<Omit<ConnectionToolChoice, "choice">[]> => {
   if (connection.serverKind === "native") {
-    const connector = await connectorFor(env, connection.server);
-    if (connector?.manifest.provider !== connection.provider) {
-      throw connectErrors.create("connect.server_unavailable");
-    }
-    const blocked = await suiteBlockedOf(env.DB, connection.provider);
-    return Object.entries(connector.manifest.actions)
-      .filter(([name]) => !isNeverTool(name))
-      .map(([name, declared]) => {
-        const toolClass = toolClassOf(declared);
-        return {
-          name,
-          description: declared.description,
-          readOnly: onlyReads(toolClass),
-          class: toolClass,
-          blocked: blocked.has(name),
-        };
-      });
+    const found = await manifestFor(env, connection.server);
+    return await nativeTools(env, connection, found?.manifest);
   }
   const [tools, blocked] = await Promise.all([
     keptTools(env.DB, connection.id),
@@ -463,7 +486,8 @@ const connectionAsRead = (
  * connector's ID: without this, a write with the old server's tools,
  * landing after the move, would keep choices the move cleared, for tools
  * of the same name on the new server. A suite's tools come with the
- * release, which moves nothing.
+ * release, which moves nothing; a client's connector's are read with
+ * their guard (`toolsAsRead`).
  */
 const serverAsRead = async (
   db: D1Database,
@@ -484,6 +508,41 @@ const serverAsRead = async (
   return row === undefined
     ? sql`0`
     : sql`EXISTS (SELECT 1 FROM ${connectors} WHERE ${connectors.id} = ${connection.server} AND ${connectors.url} = ${row.url} AND ${connectors.auth} = ${row.auth} AND ${connectors.header} IS ${row.header})`;
+};
+
+/**
+ * Each tool `connection` offers to choose for (`choosableTools`), and
+ * the guard that what they were read from is still as read
+ * (`serverAsRead`), for a write of choices made with them. A client's
+ * connector's tools are its live version's, read in one statement with
+ * the connector's revision, which moves on with every approval and
+ * withdrawal: a write lands only at that revision, so it names the very
+ * version its tools came from, never one approved or withdrawn since,
+ * even one live again by now (B, then A, then B), whose approval cleared
+ * the choices of the tools it doesn't declare already.
+ */
+const toolsAsRead = async (
+  env: Env,
+  connection: Connection
+): Promise<{ server: SQL; tools: Omit<ConnectionToolChoice, "choice">[] }> => {
+  if (
+    connection.serverKind === "native" &&
+    clientConnectorIdSchema.safeParse(connection.server).success
+  ) {
+    const live = await liveClientManifest(env, connection.server);
+    const read = live === undefined || "refused" in live ? undefined : live;
+    const tools = await nativeTools(env, connection, read?.manifest);
+    return {
+      server:
+        read === undefined
+          ? sql`0`
+          : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${connection.server} AND ${clientConnectors.revision} = ${read.revision})`,
+      tools,
+    };
+  }
+  // Before its tools: the server they are read for.
+  const server = await serverAsRead(env.DB, connection);
+  return { server, tools: await choosableTools(env, connection) };
 };
 
 /**
@@ -564,10 +623,8 @@ export const allowReadTools = async (
     choice: "read",
     bulk: "reads",
   });
-  // Before its tools: the server they are read for (`serverAsRead`).
-  const server = await serverAsRead(env.DB, connection);
-  const [tools, chosen] = await Promise.all([
-    choosableTools(env, connection),
+  const [{ server, tools }, chosen] = await Promise.all([
+    toolsAsRead(env, connection),
     choicesOf(env.DB, [connection.id]),
   ]);
   const choices = chosen.get(connection.id) ?? {};
@@ -939,9 +996,7 @@ export const setToolChoices = async (
     connectionId,
     detail
   );
-  // Before its tools: the server they are read for (`serverAsRead`).
-  const server = await serverAsRead(env.DB, connection);
-  const tools = await choosableTools(env, connection);
+  const { server, tools } = await toolsAsRead(env, connection);
   const refusal = choices
     .map((each) =>
       choiceRefusal(

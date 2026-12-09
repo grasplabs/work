@@ -6,3 +6,10 @@ declare module "#test-client-connector" {
   const code: string;
   export default code;
 }
+
+// One with `probe.*` tools (fixtures/client-probe/connector.ts), built the
+// same way.
+declare module "#test-client-probe-connector" {
+  const code: string;
+  export default code;
+}
