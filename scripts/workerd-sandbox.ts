@@ -3136,7 +3136,9 @@ const ownDirectory = (stat: Stats): boolean => {
  * that is a link, or not a directory this user owns, is refused, naming
  * it too.
  */
-const ownBuilderFolder = (folder: string): void => {
+const ownBuilderFolder = (named: string): void => {
+  // Resolved, so a trailing slash can't have a link read as its target.
+  const folder = path.resolve(named);
   try {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
   } catch {
