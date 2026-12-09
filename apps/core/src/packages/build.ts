@@ -681,23 +681,21 @@ export const appPackageModules = async (
  * it by (`appPackageModules`, pages.ts `WithManifest`): for a stage, a
  * seal or a call that found a file one names gone (files.ts
  * `PackageFileGoneError`), so the next build asks the builder again,
- * which puts its files again. Logged, never thrown.
+ * which puts its files again. Whether every one went: a build after one
+ * that didn't still reads it. Logged, never thrown.
  */
 export const forgetManifests = async (
   env: Pick<PackageBuildEnv, "FILES">,
   keys: readonly (string | null)[]
-): Promise<void> => {
+): Promise<boolean> => {
+  let forgot = true;
   for (const key of new Set(keys)) {
-    if (key === null) {
-      continue;
-    }
-    try {
+    if (key !== null) {
       // oxlint-disable-next-line no-await-in-loop -- one after the other
-      await forgetCache(env, key);
-    } catch (error) {
-      log.warn("packages.forget_failed", { key, ...errorFields(error) });
+      forgot = (await forgetCache(env, key)) && forgot;
     }
   }
+  return forgot;
 };
 
 /**

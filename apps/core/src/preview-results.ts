@@ -140,6 +140,13 @@ export class PreviewResults<Said> {
   #generation = 0;
   /** The generation the build under way began at (`begin`), if it began one. */
   #begun: number | undefined;
+  /**
+   * The generation the build kept was kept at (`keep`), in this object's
+   * life; none for one kept before it, which counts as kept at 0.
+   */
+  #keptAt: number | undefined;
+  /** The lowest generation a build kept at may be handed out (`distrustKept`, `trusted`). */
+  #trustedFrom = 0;
   #discarded = false;
 
   constructor(storage: SyncKvStorage, after: () => Promise<void>) {
@@ -151,6 +158,26 @@ export class PreviewResults<Said> {
   kept(): PreviewResult | undefined {
     const kept = this.#stored();
     return kept !== undefined && ofThisFormat(kept) ? kept : undefined;
+  }
+
+  /**
+   * The build kept, unless it was kept before the last `distrustKept`:
+   * what may be handed out to a frame (app-preview.ts `#kept`).
+   */
+  trusted(): PreviewResult | undefined {
+    return (this.#keptAt ?? 0) >= this.#trustedFrom ? this.kept() : undefined;
+  }
+
+  /**
+   * Hands out the build kept no more, nor any kept by a build begun before
+   * now (`trusted`): it loads a package file found gone, and the build
+   * after it reads anew what told it where that file was (app-preview.ts
+   * `#recover`). Follows a `drop`, so a build under way keeps nothing
+   * either. Held in memory: after a restart what is kept is trusted again,
+   * as its frame is staged (app-preview.ts `#kept`).
+   */
+  distrustKept(): void {
+    this.#trustedFrom = this.#generation;
   }
 
   /**
@@ -194,6 +221,7 @@ export class PreviewResults<Said> {
       return;
     }
     this.#replace({ ...result, format: previewResultFormat });
+    this.#keptAt = generation;
     if (from === undefined) {
       this.#storage.delete(keptFromKey);
     } else {

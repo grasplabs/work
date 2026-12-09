@@ -20,7 +20,13 @@ import { z } from "zod";
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
 import { gate, GateStore, refusalOf } from "./app-gate.ts";
-import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
+import type {
+  GateAnswer,
+  GateBuilds,
+  GateFrame,
+  GateRun,
+  Staging,
+} from "./app-gate.ts";
 import { generatedSamples } from "./app-picture-samples.ts";
 import type { SamplesAsked } from "./app-picture-samples.ts";
 import type { Release } from "./app-releases.ts";
@@ -327,14 +333,11 @@ interface Prepared {
 
 /**
  * A recovery from a package file found gone (`AppPreview.#recover`): the
- * manifests of packages it forgot, the kept frames it let go of (by
- * artifact), once the build of the draft after the newest of them is
- * under way (`begun`), and how many of its passes run.
+ * manifests of packages it forgets, and how many of its reports' work
+ * (forgetting, then the build after it) still runs.
  */
 interface Recovery {
   forgotten: Set<string>;
-  frames: Set<string>;
-  begun: Promise<unknown>;
   passes: number;
 }
 
@@ -370,10 +373,13 @@ export class AppPreview extends CoreObject {
    * runs under way, so two that ask the same share one ask.
    */
   readonly #packageWork: PackageWork = newPackageWork();
-  /** The recovery from a package file found gone under way (`packageFilesGone`): one at a time. */
+  /** The recovery from a package file found gone under way (`#recover`): one at a time. */
   #recovery: Recovery | undefined;
-  /** How many kept frames recoveries were told to let go of (`#keptToOpen`). */
-  #framesLetGo = 0;
+  /**
+   * Settles once every forgetting a recovery registered is done (`#recover`),
+   * none while none runs: what a pass waits for before it begins (`#forgotten`).
+   */
+  #forgetting: Promise<null> | undefined;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1300,7 +1306,7 @@ export class AppPreview extends CoreObject {
    * named it (`manifests`), as its builds read them (`#recover`).
    */
   async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
-    await this.#recover(manifests, []);
+    await this.#recover(manifests);
   }
 
   /**
@@ -1308,83 +1314,93 @@ export class AppPreview extends CoreObject {
    * found gone: that cache swept it. The manifests that named it, as its
    * builds read them (`manifests`), are forgotten (packages/build.ts
    * `forgetManifests`), so the build after asks the builder again, which
-   * puts the files again, and it seals again; then the kept frames that
-   * served it (`frames`) are let go of, so nothing opens on them. One
-   * recovery at a time, its record (`Recovery`) read and changed before
-   * anything is awaited: a report of nothing it hasn't forgotten or let go
-   * of already joins it, answered once the build after the last of them is
-   * under way (`#recoveryBegun`); one of anything else adds it, forgets or
-   * lets go of it, and has the draft built once more after the pass under
-   * way, which may have read it (`#dropVerdicts`, preview-results.ts
-   * `drop`). Until that pass began, no other starts (`prepare`). An ask
-   * like any other: the builder's "not now" held under a minute answers
-   * again (packages/build.ts `unlessHeld`). Answers once the build after
-   * it is under way, which an ask of `prepare` then waits for.
+   * puts the files again, and it seals again; then, for a file of the build
+   * kept, that build's frame (`frame`) is deleted. One recovery at a time,
+   * its record (`Recovery`) read and changed before anything is awaited. A
+   * report of nothing new joins it: answered once every forgetting
+   * registered is done (`#forgotten`). One of anything new adds it, and
+   * before anything is awaited drops what decides the draft's build
+   * (`#dropVerdicts`), so a build under way keeps nothing, and, for the
+   * build kept, has it handed out no more (preview-results.ts
+   * `distrustKept`); no build begins before its forgetting is done
+   * (`#readThenBuild`). Once done, the draft is built again, an ask like
+   * any other: the builder's "not now" held under a minute answers again
+   * (packages/build.ts `unlessHeld`). A manifest that couldn't be forgotten
+   * leaves the frame, builds nothing, and is forgotten by the next report
+   * of it. Answers once its forgetting is done.
    */
   async #recover(
     manifests: readonly (string | null)[],
-    frames: readonly string[]
+    frame?: string
   ): Promise<void> {
     const recovery: Recovery = this.#recovery ?? {
       forgotten: new Set(),
-      frames: new Set(),
-      begun: Promise.resolve(),
       passes: 0,
     };
     const named = manifests.filter(
       (key): key is string => key !== null && !recovery.forgotten.has(key)
     );
-    const dropped = frames.filter((artifact) => !recovery.frames.has(artifact));
-    if (named.length === 0 && dropped.length === 0) {
-      await this.#recoveryBegun();
+    if (named.length === 0 && frame === undefined) {
+      await this.#forgotten();
       return;
     }
     for (const key of named) {
       recovery.forgotten.add(key);
     }
-    for (const artifact of dropped) {
-      recovery.frames.add(artifact);
+    this.#dropVerdicts();
+    if (frame !== undefined) {
+      this.#results.distrustKept();
     }
-    this.#framesLetGo += dropped.length;
     recovery.passes += 1;
     this.#recovery = recovery;
-    const after = recovery.begun;
-    const begun = Promise.withResolvers<null>();
-    recovery.begun = begun.promise;
+    const forgetting = (async () => {
+      // The manifests first: an object that restarts between the two
+      // leaves the frame, whose next ask for the file recovers again,
+      // never a frame gone whose next build reads them still.
+      if (!(await forgetManifests(this.#env, named))) {
+        for (const key of named) {
+          recovery.forgotten.delete(key);
+        }
+        return false;
+      }
+      if (frame !== undefined) {
+        try {
+          await this.#env.FILES.delete(frameKey(frame));
+        } catch (error) {
+          // Built again all the same: the build kept is handed out no
+          // more, and the build after stages its own frame.
+          log.warn("preview.frame_not_let_go", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        }
+      }
+      return true;
+    })();
+    const before = this.#forgetting;
+    const settled = Promise.withResolvers<null>();
+    this.#forgetting = settled.promise;
+    this.ctx.waitUntil(
+      (async () => {
+        await Promise.all([before, forgetting]);
+        if (this.#forgetting === settled.promise) {
+          this.#forgetting = undefined;
+        }
+        settled.resolve(null);
+      })()
+    );
     this.ctx.waitUntil(
       (async () => {
         try {
-          // The manifests first: an object that restarts between the two
-          // leaves the frame, whose next ask for the file recovers again,
-          // never a frame let go of whose next build reads them still.
-          await forgetManifests(this.#env, named);
-          await Promise.all(
-            dropped.map(async (artifact) => {
-              try {
-                await this.#env.FILES.delete(frameKey(artifact));
-              } catch (error) {
-                // Its next ask for the file recovers again.
-                log.warn("preview.frame_not_let_go", {
-                  appId: this.#app,
-                  ...errorFields(error),
-                });
-              }
-            })
-          );
-          // Built after the pass a report before began, so it reads none
-          // of what this one forgets.
-          await after;
-          this.#dropVerdicts();
-          const building = this.#prepare();
-          begun.resolve(null);
-          await building;
+          if (await forgetting) {
+            await this.prepare();
+          }
         } catch (error) {
           log.warn("preview.not_built_again", {
             appId: this.#app,
             ...errorFields(error),
           });
         } finally {
-          begun.resolve(null);
           recovery.passes -= 1;
           if (recovery.passes === 0 && this.#recovery === recovery) {
             this.#recovery = undefined;
@@ -1392,40 +1408,14 @@ export class AppPreview extends CoreObject {
         }
       })()
     );
-    await begun.promise;
+    await this.#forgotten();
   }
 
-  /**
-   * The build kept, to open a frame on (`#kept`): never one a recovery is
-   * letting go of. Read once the recovery under way, if one is, began its
-   * build, its forgetting done (`#recoveryBegun`); read again when a
-   * recovery was told to let go of a frame as it read, which it may have
-   * read before it went.
-   */
-  async #keptToOpen(): Promise<PreviewResult | undefined> {
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop -- again only past a recovery begun as it read
-      await this.#recoveryBegun();
-      const asOf = this.#framesLetGo;
-      // oxlint-disable-next-line no-await-in-loop -- see above
-      const kept = await this.#kept();
-      if (asOf === this.#framesLetGo) {
-        return kept;
-      }
-    }
-  }
-
-  /**
-   * Once the recovery under way, if one is, has forgotten all it was told
-   * of and its build is under way (`#recover`), the newest told of while
-   * this waited included.
-   */
-  async #recoveryBegun(): Promise<void> {
-    for (let begun = this.#recovery?.begun; begun !== undefined;) {
-      // oxlint-disable-next-line no-await-in-loop -- until no newer report came while it waited
-      await begun;
-      const now = this.#recovery?.begun;
-      begun = now === begun ? undefined : now;
+  /** Once every forgetting a recovery registered is done (`#recover`), the newest registered while this waited included. */
+  async #forgotten(): Promise<void> {
+    while (this.#forgetting !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- until none registered while it waited
+      await this.#forgetting;
     }
   }
 
@@ -1495,19 +1485,7 @@ export class AppPreview extends CoreObject {
     );
   }
 
-  async prepare(
-    options: { packages?: true; types?: true } = {}
-  ): Promise<Prepared | undefined> {
-    // Never between a recovery told of a file gone and its forgetting
-    // done: a pass then could read what it forgets (`#recover`).
-    if (this.#recovery !== undefined) {
-      await this.#recoveryBegun();
-    }
-    return await this.#prepare(options);
-  }
-
-  /** `prepare`, never waiting for a recovery: what a recovery's own pass runs. */
-  async #prepare({
+  async prepare({
     packages,
     types,
   }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
@@ -1663,37 +1641,54 @@ export class AppPreview extends CoreObject {
    * it is again and stages it, the draft unchanged. An App module's: its
    * manifest goes when it lists the module (`dropManifestListing`). A
    * package file's is decided from what this object holds, before
-   * anything is awaited: when the build kept serves the file, a recovery
-   * forgets the manifest of the packages that build read and lets go of
-   * its frame, building it again at once (`#recover`), so the builder puts
-   * the file again; a frame of a build since replaced, or with none kept,
-   * changes nothing, and waits for a recovery under way to begin its
-   * build. Every frame asking for files of the build kept at once joins
-   * the one recovery, and answers once its build is under way.
+   * anything is awaited: when the build kept, still handed out, serves the
+   * file, a recovery hands it out no more, forgets the manifest of the
+   * packages that build read, deletes its frame, and builds it again
+   * (`#recover`), so the builder puts the file again. Anything else (a
+   * file of the build kept a recovery already took, of a build since
+   * replaced, or with none kept) changes nothing, and answers once the
+   * forgetting under way, if any, is done (`#forgotten`): every frame
+   * asking for files of the build kept at once makes one recovery.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
-    const kept = this.#results.kept();
     if ("module" in gone) {
+      const kept = this.#results.kept();
       if (kept !== undefined) {
         await dropManifestListing(this.#env, frameKey(kept.artifact), gone);
       }
       return;
     }
+    const kept = this.#results.trusted();
     if (kept !== undefined && namesPackageFile(kept, gone.packageFile)) {
-      await this.#recover([kept.packagesManifest], [kept.artifact]);
+      await this.#recover([kept.packagesManifest], kept.artifact);
       return;
     }
-    await this.#recoveryBegun();
+    await this.#forgotten();
   }
 
   /**
-   * Notes the build of `artifact` before it is staged, to delete once the
-   * pass ended unless kept (`#deleteLetGo`). A note that can't be stored
-   * throws, so nothing of it is staged and the pass ends unchecked.
+   * What a build begun at `generation` stages (app-gate.ts `Staging`):
+   * its frame noted before it is staged, to delete once the pass ended
+   * unless kept (`#deleteLetGo`), and staged only while what decides that
+   * build is unchanged since (preview-results.ts `holds`): one that
+   * changed keeps nothing. A note that can't be stored, or a build that no
+   * longer stands, throws: nothing of it is staged, and the pass ends
+   * unchecked.
    */
-  readonly #staging = (artifact: string, modules: readonly string[]): void => {
-    this.#results.letGo(artifact, modules, Date.now());
-  };
+  #staging(generation: number): Staging {
+    const stands = () => this.#results.holds(generation);
+    return {
+      noted: (artifact, modules) => {
+        if (!stands()) {
+          throw new Error(
+            "The build no longer stands: nothing of it was staged."
+          );
+        }
+        this.#results.letGo(artifact, modules, Date.now());
+      },
+      stands,
+    };
+  }
 
   /**
    * The gate of the draft as it is now, unless it is built (`prepare`):
@@ -1774,6 +1769,13 @@ export class AppPreview extends CoreObject {
     ) {
       return undefined;
     }
+    // Never before the forgetting under way is done: it would read what
+    // that forgets (`#recover`). Checked as it begins, with nothing awaited
+    // between, so a recovery registered as the pass read is waited for too.
+    while (this.#forgetting !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- until none registered while it waited
+      await this.#forgetting;
+    }
     // What decides the build as it starts, before it reads the App's
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.
@@ -1851,7 +1853,7 @@ export class AppPreview extends CoreObject {
   ): Promise<GateAnswer> {
     const { revision } = draft;
     const shown = await this.#shownOf(draft);
-    const run = await this.#gateOf(shown);
+    const run = await this.#gateOf(shown, generation);
     const { outcome, builds, frame } = run;
     Object.assign(line, { outcome });
     if (
@@ -1912,7 +1914,10 @@ export class AppPreview extends CoreObject {
   ): Promise<void> {
     const started = Date.now();
     try {
-      if ((await this.#kept()) !== undefined) {
+      if (
+        !this.#results.holds(generation) ||
+        (await this.#kept()) !== undefined
+      ) {
         return;
       }
       const lastGood = this.#results.keptFrom();
@@ -1926,7 +1931,7 @@ export class AppPreview extends CoreObject {
       }
       const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
-        async () => await this.#gateOf(shown)
+        async () => await this.#gateOf(shown, generation)
       );
       if (frame !== undefined) {
         this.#keepFrame(
@@ -1949,15 +1954,15 @@ export class AppPreview extends CoreObject {
     }
   }
 
-  /** The gate of `shown`, what the preview shows (app-gate.ts). */
-  async #gateOf(shown: DraftState): Promise<GateRun> {
+  /** The gate of `shown`, what the preview shows (app-gate.ts), by a build begun at `generation`. */
+  async #gateOf(shown: DraftState, generation: number): Promise<GateRun> {
     return await gate(
       this.#env,
       this.#app,
       shown,
       this.#gate,
       this.#sealer,
-      this.#staging
+      this.#staging(generation)
     );
   }
 
@@ -2205,7 +2210,7 @@ export class AppPreview extends CoreObject {
    * pages' packages don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
-    const kept = this.#results.kept();
+    const kept = this.#results.trusted();
     if (
       kept === undefined ||
       !(await frameStaged(this.#env, kept.artifact, { held: true }))
@@ -2217,7 +2222,10 @@ export class AppPreview extends CoreObject {
       this.#dropVerdicts();
       return undefined;
     }
-    return kept;
+    // A recovery may have taken it as this read (`#recover`).
+    return this.#results.trusted()?.artifact === kept.artifact
+      ? kept
+      : undefined;
   }
 
   /**
@@ -2238,7 +2246,7 @@ export class AppPreview extends CoreObject {
     const { revision } = this.#stored();
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- again only after the build it waited for
-      const kept = await this.#keptToOpen();
+      const kept = await this.#kept();
       const failed = this.#results.failure(revision);
       // At the revision read, or past it: a change landed since, built.
       if (

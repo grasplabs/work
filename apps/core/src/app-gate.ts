@@ -714,11 +714,16 @@ const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   );
 
 /**
- * What the App's object is told of a build of its pages before it is
- * staged: its frame's artifact and its App modules' addresses
- * (preview-build.ts `stagedPreview`).
+ * What the App's object is told of a build of its pages it stages: its
+ * frame's artifact and its App modules' addresses, before anything of it
+ * is staged (`noted`, preview-build.ts `stagedPreview`), and whether the
+ * build still stands as its frame is written (`stands`, page-frame.ts
+ * `stageFrame`): one that doesn't writes nothing.
  */
-export type Staging = (artifact: string, modules: readonly string[]) => void;
+export interface Staging {
+  noted: (artifact: string, modules: readonly string[]) => void;
+  stands: () => boolean;
+}
 
 /**
  * The gate of `draft`, App `app`'s draft at one revision (or the version

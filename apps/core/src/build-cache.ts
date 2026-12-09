@@ -151,15 +151,17 @@ export const writeCache = async (
   }
 };
 
-/** Deletes the entry under `key`: one read and found not whole. Logged, never thrown. */
+/** Deletes the entry under `key`: one read and found not whole. Whether it did; logged, never thrown. */
 export const forgetCache = async (
   env: { FILES: Pick<R2Bucket, "delete"> },
   key: string
-): Promise<void> => {
+): Promise<boolean> => {
   try {
     await env.FILES.delete(key);
+    return true;
   } catch (error) {
     log.warn("build.cache_delete_failed", { key, ...errorFields(error) });
+    return false;
   }
 };
 

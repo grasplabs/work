@@ -1245,6 +1245,8 @@ interface StageOptions {
   packageGeneration?: PackageGeneration;
   /** Its package files as named already for its frames (`previewPackageFiles`): named here otherwise. */
   named?: NamedPackageFiles;
+  /** Whether the build it is of still stands, read just before anything is written: one that doesn't throws, staging nothing. */
+  stands?: () => boolean;
 }
 
 /**
@@ -1397,6 +1399,9 @@ const stageBuild = async (
       return false;
     }
     const vouch = await stagedMac(env, stagedPurpose, artifact);
+    if (options.stands?.() === false) {
+      throw new Error("The build no longer stands: nothing of it was staged.");
+    }
     await stageAll(env, artifact, code, { ...options, now, vouch });
     return true;
   });
@@ -1571,7 +1576,8 @@ export type GoneFile =
  * lists forgets the manifest of its packages its build read first
  * (packages/build.ts `forgetManifests`), so the build of the next open,
  * which the manifest's going lets begin, asks the builder again, which
- * puts the file again.
+ * puts the file again; one not forgotten leaves the manifest too, so the
+ * frame's next ask for the file tries again.
  */
 export const dropManifestListing = async (
   env: Env,
@@ -1614,8 +1620,11 @@ export const dropManifestListing = async (
   ) {
     return;
   }
-  if ("packageFile" in gone) {
-    await forgetManifests(env, [listed.data.packagesManifest ?? null]);
+  if (
+    "packageFile" in gone &&
+    !(await forgetManifests(env, [listed.data.packagesManifest ?? null]))
+  ) {
+    return;
   }
   await env.FILES.delete(key);
 };

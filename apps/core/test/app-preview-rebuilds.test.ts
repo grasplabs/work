@@ -2,7 +2,6 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -22,6 +21,7 @@ import {
   packageFilesVouchMs,
 } from "../src/packages/files.ts";
 import { frameKey } from "../src/page-frame.ts";
+import { PreviewResults } from "../src/preview-results.ts";
 import {
   answer,
   approvedFor,
@@ -63,6 +63,7 @@ import {
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
 import { fromFrame, loadFrame, modulePartsOf } from "./page-frames.ts";
+import type { Framed } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -215,57 +216,120 @@ const namesOf = (names: Record<string, string>): string[] =>
     .map((name) => name.split("/").at(-1)?.replace(/\.js$/u, "") ?? "")
     .toSorted();
 
+/** Which R2 call, of which key, a hold or a failure of `watchedR2` is for. */
+type R2Call = (
+  call: "get" | "head" | "put" | "delete",
+  key: unknown
+) => boolean;
+
 /**
- * The first forgetting of the manifest `key` in R2 held until `release`,
- * in every isolate of the test's runtime: `reached` once it is held.
+ * R2 in every isolate of the test's runtime, as long as the test runs:
+ * the first call each of `holds` matches held until that hold's
+ * `release` (`reached` once it is), the first each of `fails` matches
+ * failing, and the calls under way counted, a held one only once let go.
  */
-const forgettingHeld = (key: string) => {
+const watchedR2 = <Held extends string>({
+  holds = {},
+  fails = [],
+}: {
+  holds?: Partial<Record<Held, R2Call>>;
+  fails?: R2Call[];
+}) => {
   const { FILES: files } = env;
-  const state = { reached: false, released: false };
+  const state = {
+    underWay: 0,
+    reached: new Set<string>(),
+    released: new Set<string>(),
+    failed: new Set<number>(),
+  };
+  const held = Object.entries<R2Call | undefined>(holds);
   env.FILES = new Proxy(files, {
     get: (target, property): unknown => {
       const value: unknown = Reflect.get(target, property);
-      if (property !== "delete" || typeof value !== "function") {
-        return typeof value === "function" ? value.bind(target) : value;
+      if (typeof value !== "function") {
+        return value;
       }
-      return async (deleted: unknown): Promise<unknown> => {
-        if (deleted === key && !state.reached) {
-          state.reached = true;
-          while (!state.released) {
+      if (
+        property !== "get" &&
+        property !== "head" &&
+        property !== "put" &&
+        property !== "delete"
+      ) {
+        return value.bind(target);
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
+        const [name] =
+          held.find(
+            ([each, matches]) =>
+              !state.reached.has(each) && matches?.(property, args[0]) === true
+          ) ?? [];
+        if (name !== undefined) {
+          state.reached.add(name);
+          while (!state.released.has(name)) {
             // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
             await scheduler.wait(5);
           }
         }
-        const done: unknown = await Reflect.apply(value, target, [deleted]);
-        return done;
+        const failing = fails.findIndex(
+          (matches, at) => !state.failed.has(at) && matches(property, args[0])
+        );
+        state.underWay += 1;
+        try {
+          if (failing !== -1) {
+            state.failed.add(failing);
+            throw new Error("R2 failed the call.");
+          }
+          const done: unknown = await Reflect.apply(value, target, args);
+          return done;
+        } finally {
+          state.underWay -= 1;
+        }
       };
     },
   });
   onTestFinished(() => {
-    state.released = true;
+    for (const [name] of held) {
+      state.released.add(name);
+    }
     env.FILES = files;
   });
   return {
     files,
-    reached: () => state.reached,
-    released: () => state.released,
-    release: () => {
-      state.released = true;
+    reached: (name: Held) => state.reached.has(name),
+    released: (name: Held) => state.released.has(name),
+    release: (name: Held) => {
+      state.released.add(name);
+    },
+    /**
+     * Once no call is under way but those held, and none began as what
+     * the last of them let go of ran on: whatever answers without
+     * waiting for a held call has answered by then.
+     */
+    quiet: async () => {
+      for (let quiet = false; !quiet;) {
+        // oxlint-disable-next-line no-await-in-loop -- until nothing more began
+        await vi.waitFor(() => {
+          expect(state.underWay).toBe(0);
+        });
+        // A turn: what the last call let go of runs to its next call, or
+        // to its end, before it.
+        // oxlint-disable-next-line no-await-in-loop -- see above
+        await scheduler.wait(0);
+        quiet = state.underWay === 0;
+      }
     },
   };
 };
 
-/**
- * Turns of App `app`'s preview object, each with a read of R2: what it
- * does at once in answer to an ask, a read of R2 or two included, is done.
- */
-const turnsOf = async (app: AppId): Promise<void> => {
-  for (let turn = 0; turn < 20; turn += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await runInDurableObject(previewOf(app), async () => {
-      await env.FILES.head(`turns/${app}`);
-    });
-  }
+/** Whether `promise` has settled, read at once whenever asked. */
+const settling = (promise: Promise<unknown>): (() => boolean) => {
+  const state = { settled: false };
+  const settled = () => {
+    state.settled = true;
+  };
+  // Its own awaiting says how it failed.
+  promise.then(settled).catch(settled);
+  return () => state.settled;
 };
 
 /** A package of two files: its entry, and the part it imports when asked. */
@@ -288,13 +352,81 @@ const twoFilePackage = async (): Promise<string> => {
   return name;
 };
 
-/** The notes App's desk page, importing package `parted`, whose part is a file of its own. */
-const deskParted = (parted: string): string =>
+/** The notes App's desk page, importing package `parted`, whose part is a file of its own, saying `words` beside it. */
+const deskParted = (parted: string, words = ""): string =>
   `import { createFileRoute } from "@tanstack/react-router";
 import { part } from ${JSON.stringify(parted)};
 
-export const Route = createFileRoute("/")({ component: () => <p>{typeof part}</p> });
+export const Route = createFileRoute("/")({ component: () => <p>{typeof part}${words}</p> });
 `;
+
+/**
+ * An App's preview whose page loads both files of a package
+ * (`twoFilePackage`), opened once, both files then gone from where the
+ * builder keeps them, as the sweep takes them: the frame's asks for them
+ * (`ask`), the manifest of packages its build read, and an open afresh
+ * (`openAfresh`), with whether every file of the frame it opens on is
+ * served.
+ */
+const sweptPreview = async () => {
+  const builder = await signedInApi(idp, "builder");
+  const app = await notesApp(builder);
+  const parted = await twoFilePackage();
+  await approvedFor(builder, app, [parted]);
+  await writeDraft(builder, app, {
+    "src/routes/index.tsx": deskParted(parted),
+  });
+  const opened = await builder.api.apps.preview.open(app);
+  const staged = await env.FILES.get(frameKey(opened.artifact));
+  const { packagesManifest } = z
+    .object({ packagesManifest: z.string() })
+    .parse(await staged?.json());
+  const frame = await loadFrame(opened);
+  const files = Object.keys(frame?.packages ?? {});
+  await env.FILES.delete(
+    files.map((file) =>
+      packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+    )
+  );
+  return {
+    builder,
+    app,
+    parted,
+    artifact: opened.artifact,
+    packagesManifest,
+    files,
+    ask: async (file = ""): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    },
+    /** The frame an open answers once `opening` does: every file of it served, and how many. */
+    loaded: async (opening: Promise<Framed>) => {
+      const fresh = await loadFrame(await opening);
+      return {
+        served: Object.values(fresh?.packages ?? {}).every(
+          (code) => code !== "Not found"
+        ),
+        files: Object.keys(fresh?.packages ?? {}).length,
+      };
+    },
+  };
+};
+
+/**
+ * What an open of App `app`'s preview, under way, answers first: the frame
+ * of the build kept (`opened`), or the build after a recovery reading the
+ * manifest of its packages anew, which `r2` holds as it keeps the
+ * builder's answer (`built`).
+ */
+const firstOf = async (
+  opened: () => boolean,
+  r2: { reached: (name: "keeping") => boolean }
+): Promise<"opened" | "built"> =>
+  await vi.waitFor(() => {
+    expect(opened() || r2.reached("keeping")).toBeTruthy();
+    return r2.reached("keeping") ? "built" : "opened";
+  });
 
 /** `address` as a frame's second visit loads it: under `1/`. */
 const visited = (address: string): string =>
@@ -1468,7 +1600,7 @@ export const Route = createFileRoute("/")({
     });
   });
 
-  it("answers a report of a package file gone that joins the recovery under way only once the build after it is under way: a check asked then gets that build, the file put again", async () => {
+  it("answers a report of a package file gone that joins the recovery under way only once its forgetting is done: a check asked then gets the build after it, the file put again", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const chart = await chartPackage();
@@ -1487,173 +1619,296 @@ export const Route = createFileRoute("/")({
     const [sha256 = ""] = Object.values(packages).map((each) => each.sha256);
     await env.FILES.delete(packageFileKey(sha256));
     // The first report's forgetting of the manifest, held until let go.
-    const forgetting = forgettingHeld(packagesManifest);
-    const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
-    onTestFinished(() => {
-      drops.mockRestore();
+    const r2 = watchedR2<"forgetting">({
+      holds: {
+        forgetting: (call, key) =>
+          call === "delete" && key === packagesManifest,
+      },
     });
     const reported = previewOf(app).packageFilesGone([packagesManifest]);
     await vi.waitFor(() => {
-      expect(forgetting.reached()).toBeTruthy();
+      expect(r2.reached("forgetting")).toBeTruthy();
     });
-    const joining = { asked: false };
+    const joining: { answered?: () => boolean } = {};
     const joined = runInDurableObject(previewOf(app), async (preview) => {
-      const before = drops.mock.calls.length;
-      const answered = preview.packageFilesGone([packagesManifest]);
-      joining.asked = true;
-      await answered;
-      // Whether the build after the first report began as it answered,
-      // and what a check asked then gets.
-      const begun = drops.mock.calls.length > before;
+      const answering = preview.packageFilesGone([packagesManifest]);
+      joining.answered = settling(answering);
+      await answering;
+      // Whether the forgetting was done as it answered, and what a check
+      // asked then gets.
+      const forgotten = r2.released("forgetting");
       await preview.prepare();
       return {
-        begun,
-        putAgain:
-          (await forgetting.files.head(packageFileKey(sha256))) !== null,
+        forgotten,
+        putAgain: (await r2.files.head(packageFileKey(sha256))) !== null,
       };
     });
     await vi.waitFor(() => {
-      expect(joining.asked).toBeTruthy();
+      expect(joining.answered).toBeDefined();
     });
-    // Whatever the join does at once, done before the first report goes on.
-    await runInDurableObject(previewOf(app), () => {
-      // Nothing: one turn of the object.
-    });
-    forgetting.release();
+    await r2.quiet();
+    const whileForgetting = joining.answered?.();
+    r2.release("forgetting");
     await reported;
-    const said = await joined;
 
-    expect(said).toStrictEqual({ begun: true, putAgain: true });
+    expect({ whileForgetting, ...(await joined) }).toStrictEqual({
+      whileForgetting: false,
+      forgotten: true,
+      putAgain: true,
+    });
   });
 
-  it("answers a frame's ask for another file of its packages gone, while the recovery the first ask began still forgets, only once the build after it is under way", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const parted = await twoFilePackage();
-    await approvedFor(builder, app, [parted]);
-    await writeDraft(builder, app, {
-      "src/routes/index.tsx": deskParted(parted),
+  it("answers a frame's ask for another file of its packages gone, while the recovery the first ask began still forgets, only once that forgetting is done", async () => {
+    const swept = await sweptPreview();
+    const r2 = watchedR2<"forgetting">({
+      holds: {
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+      },
     });
-    const opened = await builder.api.apps.preview.open(app);
-    const staged = await env.FILES.get(frameKey(opened.artifact));
-    const { packagesManifest } = z
-      .object({ packagesManifest: z.string() })
-      .parse(await staged?.json());
-    const frame = await loadFrame(opened);
-    const files = Object.keys(frame?.packages ?? {});
-    await env.FILES.delete(
-      files.map((file) =>
-        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
-      )
-    );
-    const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
-    onTestFinished(() => {
-      drops.mockRestore();
-    });
-    const forgetting = forgettingHeld(packagesManifest);
-    const before = drops.mock.calls.length;
-    /**
-     * The frame's ask for `file`, and whether, as it was answered, the
-     * forgetting was done and the build after it began (the draft's
-     * verdicts dropped).
-     */
-    const ask = async (file: string) => {
-      const response = await fromFrame(file, frame?.cookie ?? "");
-      await response.body?.cancel();
-      return {
-        status: response.status,
-        begun: forgetting.released() && drops.mock.calls.length > before,
-      };
-    };
-    const asked = ask(files[0] ?? "");
+    const first = swept.ask(swept.files[0]);
     await vi.waitFor(() => {
-      expect(forgetting.reached()).toBeTruthy();
+      expect(r2.reached("forgetting")).toBeTruthy();
     });
-    // The object told of the second ask: let go once it answered that,
-    // or once it did what it does at once.
+    // What the object answers the second ask, once it was told of it.
     const told = vi.spyOn(AppPreview.prototype, "dropKeptFrame");
     onTestFinished(() => {
       told.mockRestore();
     });
-    const other = ask(files[1] ?? "");
-    // Wrapped: what the object answers is awaited below, not here.
-    const { reached } = await vi.waitFor(() => {
+    const other = swept.ask(swept.files[1]);
+    const answered = await vi.waitFor(() => {
       const [result] = told.mock.results;
       expect(result).toBeDefined();
-      const value: unknown = result?.value;
-      return { reached: value };
+      const said: unknown = result?.value;
+      return settling(Promise.resolve(said));
     });
-    const whileForgetting = await Promise.race([
-      (async () => {
-        await reached;
-        return "answered";
-      })(),
-      (async () => {
-        await turnsOf(app);
-        return "waiting";
-      })(),
-    ]);
-    forgetting.release();
+    await r2.quiet();
+    const whileForgetting = answered();
+    r2.release("forgetting");
 
     expect({
-      files: files.length,
+      files: swept.files.length,
       whileForgetting,
-      first: await asked,
+      first: await first,
       other: await other,
     }).toStrictEqual({
       files: 2,
-      whileForgetting: "waiting",
-      first: { status: 404, begun: true },
-      other: { status: 404, begun: true },
+      whileForgetting: false,
+      first: 404,
+      other: 404,
     });
   });
 
   it("opens on a frame whose every file is served when the browser opens it afresh at the first 404, its other asks still under way", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const parted = await twoFilePackage();
-    await approvedFor(builder, app, [parted]);
-    await writeDraft(builder, app, {
-      "src/routes/index.tsx": deskParted(parted),
+    const swept = await sweptPreview();
+    const r2 = watchedR2<"forgetting">({
+      holds: {
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+      },
     });
-    const opened = await builder.api.apps.preview.open(app);
-    const staged = await env.FILES.get(frameKey(opened.artifact));
-    const { packagesManifest } = z
-      .object({ packagesManifest: z.string() })
-      .parse(await staged?.json());
-    const frame = await loadFrame(opened);
-    const files = Object.keys(frame?.packages ?? {});
-    await env.FILES.delete(
-      files.map((file) =>
-        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
-      )
-    );
-    const forgetting = forgettingHeld(packagesManifest);
     // The frame's asks for its files, as its document loads them.
-    const asks = files.map(async (file) => {
-      const response = await fromFrame(file, frame?.cookie ?? "");
-      await response.body?.cancel();
-      return response.status;
-    });
+    const asks = swept.files.map(swept.ask);
     await vi.waitFor(() => {
-      expect(forgetting.reached()).toBeTruthy();
+      expect(r2.reached("forgetting")).toBeTruthy();
     });
     // The page starts the frame afresh at the first 404 it hears.
     const again = (async () => {
       await Promise.race(asks);
-      return await loadFrame(await builder.api.apps.preview.open(app));
+      return await swept.loaded(swept.builder.api.apps.preview.open(swept.app));
     })();
-    await Promise.race([again, turnsOf(app)]);
-    forgetting.release();
-    const fresh = await again;
+    await r2.quiet();
+    r2.release("forgetting");
 
     expect({
       asked: await Promise.all(asks),
-      served: Object.values(fresh?.packages ?? {}).every(
-        (code) => code !== "Not found"
-      ),
-      files: Object.keys(fresh?.packages ?? {}).length,
+      ...(await again),
     }).toStrictEqual({ asked: [404, 404], served: true, files: 2 });
+  });
+
+  it("opens on a frame whose every file is served when an open comes while the recovery a frame's 404 began still forgets: the open waits for that forgetting", async () => {
+    const swept = await sweptPreview();
+    const r2 = watchedR2<"forgetting">({
+      holds: {
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+      },
+    });
+    const asked = swept.ask(swept.files[0]);
+    await vi.waitFor(() => {
+      expect(r2.reached("forgetting")).toBeTruthy();
+    });
+    const opens = vi.spyOn(AppPreview.prototype, "opened");
+    onTestFinished(() => {
+      opens.mockRestore();
+    });
+    const opening = swept.builder.api.apps.preview.open(swept.app);
+    const opened = await vi.waitFor(() => {
+      const [result] = opens.mock.results;
+      expect(result).toBeDefined();
+      const said: unknown = result?.value;
+      return settling(Promise.resolve(said));
+    });
+    await r2.quiet();
+    const whileForgetting = opened();
+    r2.release("forgetting");
+
+    expect({
+      whileForgetting,
+      asked: await asked,
+      ...(await swept.loaded(opening)),
+    }).toStrictEqual({
+      whileForgetting: false,
+      asked: 404,
+      served: true,
+      files: 2,
+    });
+  });
+
+  it("opens on a frame whose every file is served when a frame of the build kept finds a file of its packages gone as an edit's build, which read the manifest naming it, stages a frame of its own", async () => {
+    const swept = await sweptPreview();
+    const keeps = vi.spyOn(PreviewResults.prototype, "keep");
+    onTestFinished(() => {
+      keeps.mockRestore();
+    });
+    const r2 = watchedR2<"staging" | "forgetting" | "keeping">({
+      holds: {
+        // The edit's build as it writes its frame's manifest: past its
+        // read of the manifest of its packages, as it still was.
+        staging: (call, key) =>
+          call === "put" && String(key).startsWith("page-frames/"),
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+        // The builder's answer kept again: the build after the recovery.
+        keeping: (call, key) =>
+          call === "put" && key === swept.packagesManifest,
+      },
+    });
+    const writing = writeDraftNow(swept.builder, swept.app, {
+      "src/routes/index.tsx": deskParted(swept.parted, " edited"),
+    });
+    await vi.waitFor(() => {
+      expect(r2.reached("staging")).toBeTruthy();
+    });
+    const asked = swept.ask(swept.files[0]);
+    await vi.waitFor(() => {
+      expect(r2.reached("forgetting")).toBeTruthy();
+    });
+    // The edit's build goes on to keep what it built, or not.
+    r2.release("staging");
+    await vi.waitFor(() => {
+      expect(keeps.mock.calls.length).toBeGreaterThan(0);
+    });
+    r2.release("forgetting");
+    const status = await asked;
+    // The page starts its frame afresh at the 404.
+    const opening = swept.builder.api.apps.preview.open(swept.app);
+    const first = await firstOf(settling(opening), r2);
+    r2.release("keeping");
+
+    expect({
+      asked: status,
+      first,
+      ...(await swept.loaded(opening)),
+    }).toStrictEqual({ asked: 404, first: "built", served: true, files: 2 });
+    await writing;
+  });
+
+  it("opens on a frame whose every file is served when a frame of the build kept finds a file of its packages gone as a build of the same pages, which read the manifest naming it, is about to stage them", async () => {
+    const swept = await sweptPreview();
+    const begins = vi.spyOn(PreviewResults.prototype, "begin");
+    onTestFinished(() => {
+      begins.mockRestore();
+    });
+    const r2 = watchedR2<"staging" | "forgetting" | "keeping">({
+      holds: {
+        // The build, begun, as it looks whether its frame is staged.
+        staging: (call, key) =>
+          begins.mock.calls.length > 0 &&
+          call === "head" &&
+          key === frameKey(swept.artifact),
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+        keeping: (call, key) =>
+          call === "put" && key === swept.packagesManifest,
+      },
+    });
+    // The draft built again as it is, the App's package types made anew.
+    const building = previewOf(swept.app).prepare({ types: true });
+    await vi.waitFor(() => {
+      expect(r2.reached("staging")).toBeTruthy();
+    });
+    const asked = swept.ask(swept.files[0]);
+    await vi.waitFor(() => {
+      expect(r2.reached("forgetting")).toBeTruthy();
+    });
+    r2.release("forgetting");
+    const status = await asked;
+    // The build goes on to stage its frame, which the recovery let go
+    // of, or not, and ends: the build after it begins.
+    r2.release("staging");
+    await vi.waitFor(() => {
+      expect(begins.mock.calls.length).toBeGreaterThan(1);
+    });
+    const opening = swept.builder.api.apps.preview.open(swept.app);
+    const first = await firstOf(settling(opening), r2);
+    r2.release("keeping");
+
+    expect({
+      asked: status,
+      first,
+      ...(await swept.loaded(opening)),
+    }).toStrictEqual({ asked: 404, first: "built", served: true, files: 2 });
+    await building;
+  });
+
+  it("recovers at the next 404 when the manifest of the packages couldn't be forgotten, the broken frame opened once, never building on that manifest as if it were forgotten", async () => {
+    const swept = await sweptPreview();
+    watchedR2({
+      fails: [
+        (call, key) => call === "delete" && key === swept.packagesManifest,
+      ],
+    });
+    const asked = await swept.ask(swept.files[0]);
+    // The open after it: on the build as it was, its files still gone.
+    const once = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+    // That frame's asks find them gone again, and the forgetting goes now.
+    const again = await Promise.all(swept.files.map(swept.ask));
+    const twice = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+
+    expect({ asked, once, again, twice }).toStrictEqual({
+      asked: 404,
+      once: { served: false, files: 2 },
+      again: [404, 404],
+      twice: { served: true, files: 2 },
+    });
+  });
+
+  it("hands out the build kept no more once a file of its packages was found gone, even when its frame couldn't be deleted: the open waits for the build after the recovery", async () => {
+    const swept = await sweptPreview();
+    const r2 = watchedR2<"keeping">({
+      holds: {
+        keeping: (call, key) =>
+          call === "put" && key === swept.packagesManifest,
+      },
+      fails: [
+        (call, key) => call === "delete" && key === frameKey(swept.artifact),
+      ],
+    });
+    const asked = await swept.ask(swept.files[0]);
+    const opening = swept.builder.api.apps.preview.open(swept.app);
+    const first = await firstOf(settling(opening), r2);
+    r2.release("keeping");
+
+    expect({
+      asked,
+      first,
+      ...(await swept.loaded(opening)),
+    }).toStrictEqual({ asked: 404, first: "built", served: true, files: 2 });
   });
 
   it("opens a preview afresh, once its frame's first open found a file of its packages gone, on the build that 404 began, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {
@@ -2051,7 +2306,8 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
     }).toStrictEqual({
       staged: 0,
       manifest: false,
-      frames: { staged: true, left: false },
+      // The held build, removed before it staged, stages nothing.
+      frames: { staged: false, left: false },
       sealed: 0,
       kept: 0,
     });
