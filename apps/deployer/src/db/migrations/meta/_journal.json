@@ -12,8 +12,15 @@
     {
       "idx": 1,
       "version": "6",
-      "when": 1796823824721,
-      "tag": "0001_operation_error_detail",
+      "when": 1796827589773,
+      "tag": "0001_release_refused",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796855700992,
+      "tag": "0002_operation_error_detail",
       "breakpoints": true
     }
   ]

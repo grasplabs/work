@@ -307,12 +307,45 @@ export const pathParameters = (template: string): string[] =>
     .flatMap((segment) => parameterSegment.exec(segment)?.groups?.name ?? []);
 
 /**
+ * Whether `route` reads under `held`, a route of the action: a GET or a
+ * HEAD on its host, where `held` is a GET; its path `held`'s, segment for
+ * segment, the same text in the same case, so each parameter is the same
+ * at the same place; then one or more fixed segments and no parameter
+ * (`/permissions`). Connect's egress lets each of `held`'s parameters
+ * through as it lets `held`'s, so the route reaches by them only what
+ * `held` reaches, and fixed parts of each.
+ */
+const readsUnder = (
+  route: Readonly<{ method: string; host: string; path: string }>,
+  held: Readonly<{ method: string; host: string; path: string }>
+): boolean => {
+  if (
+    held.method !== "GET" ||
+    readOf(route.method) !== "GET" ||
+    held.host !== route.host
+  ) {
+    return false;
+  }
+  const these = route.path.split("/");
+  const those = held.path.split("/");
+  return (
+    these.length > those.length &&
+    those.every((segment, index) => these[index] === segment) &&
+    these
+      .slice(those.length)
+      .every((segment) => !parameterSegment.test(segment))
+  );
+};
+
+/**
  * Why one of a sync's own routes can't go out under its read action, if
  * it can't. Connect's egress binds only the action's resource, to the
  * sync's place, so:
  *
- * - `parameter`: the route names another path parameter, or any where the
- *   action has no resource: nothing would bind it.
+ * - `parameter`: the route names another path parameter; or, where the
+ *   action has no resource, any, unless it reads under a GET of the
+ *   action's (`readsUnder`): nothing would bind it, and only there does it
+ *   reach by it no more than the action does.
  * - `place`: it leaves the resource out of its path, where a route of the
  *   action names it there: the egress holds the action to its place by
  *   the path, and would hold this route to nothing.
@@ -324,21 +357,26 @@ export const pathParameters = (template: string): string[] =>
  * So a route may leave the resource out only where every route of the
  * action does too (Google Drive takes a shared drive in the query): the
  * egress then holds neither to the place, the code of each does, and the
- * route stays on the hosts the action reaches.
+ * route stays on the hosts the action reaches. Where the action has a
+ * resource, a route never reads under one of its routes by any other
+ * parameter: the place is what holds it.
  */
 export type OwnRouteProblem = "parameter" | "place" | "unrouted" | "host";
 
 export const ownRouteProblem = (
   read: {
     resource: string | null | undefined;
-    routes: readonly { host: string; path: string }[];
+    routes: readonly { method: string; host: string; path: string }[];
   },
-  route: { host: string; path: string }
+  route: { method: string; host: string; path: string }
 ): OwnRouteProblem | undefined => {
   const { resource } = read;
   const parameters = pathParameters(route.path);
   if (resource === null || resource === undefined) {
-    return parameters.length === 0 ? undefined : "parameter";
+    return parameters.length === 0 ||
+      read.routes.some((held) => readsUnder(route, held))
+      ? undefined
+      : "parameter";
   }
   if (parameters.some((each) => each !== resource)) {
     return "parameter";

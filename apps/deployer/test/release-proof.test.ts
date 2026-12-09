@@ -33,7 +33,12 @@ import { z } from "zod";
 import { adminDatabase } from "../src/db/act.ts";
 import { channels, releases } from "../src/db/schema.ts";
 import { importReleases } from "../src/releases/import.ts";
-import { githubKeysAnswer, githubProof, mockGitHub } from "./github.ts";
+import {
+  githubKeysAnswer,
+  githubProof,
+  mockGitHub,
+  rolledKeySet,
+} from "./github.ts";
 import {
   buildRelease,
   manifestSha256Of,
@@ -52,7 +57,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** What the import logs of a release it refused. */
 const refusedLog = z.object({
-  event: z.literal("release.import_failed"),
+  event: z.enum(["release.import_failed", "release.import_refused"]),
   releaseId: z.string(),
   code: z.string().optional(),
   errorMessage: z.string(),
@@ -128,6 +133,8 @@ const bothProofs = async (
     kind?: ReleaseProofKind;
     claims?: JWTPayload;
     stranger?: boolean;
+    rolled?: boolean;
+    keyless?: boolean;
   } = {}
 ): Promise<Record<ReleaseProofKind, string>> => {
   const vouched = await vouchedFor(release);
@@ -141,6 +148,10 @@ const bothProofs = async (
             ...(change.stranger === undefined
               ? {}
               : { stranger: change.stranger }),
+            ...(change.rolled === undefined ? {} : { rolled: change.rolled }),
+            ...(change.keyless === undefined
+              ? {}
+              : { keyless: change.keyless }),
           }
         : {}
     );
@@ -170,21 +181,26 @@ describe("a release's proof of where it came from", () => {
   });
 
   it("takes CI's proof alone in staging, and needs the promotion's too in production", async () => {
-    const release = await buildRelease({ notes: "feat(core): staged" });
-    const { ci } = await bothProofs(release);
-    await publishWith(release, { ci });
+    // One for each stage: a deployer of each keeps its own database.
+    const unpromoted = await buildRelease({ notes: "feat(core): unpromoted" });
+    const { ci: unpromotedCi } = await bothProofs(unpromoted);
+    await publishWith(unpromoted, { ci: unpromotedCi });
 
     const production = await runImport("production");
 
-    expect(production.codes.get(release.id)).toBe("proof_missing");
-    await expect(isImported(release.id)).resolves.toBeFalsy();
+    expect(production.codes.get(unpromoted.id)).toBe("proof_missing");
+    await expect(isImported(unpromoted.id)).resolves.toBeFalsy();
 
-    const staging = await runImport("staging", new Date(Date.now() + DAY));
+    const staged = await buildRelease({ notes: "feat(core): staged" });
+    const { ci: stagedCi } = await bothProofs(staged);
+    await publishWith(staged, { ci: stagedCi });
 
-    expect(staging.imported).toContain(release.id);
+    const staging = await runImport("staging");
+
+    expect(staging.imported).toContain(staged.id);
   });
 
-  it("refuses a proof signed with a key GitHub never published", async () => {
+  it("refuses a proof whose signature doesn't hold under the GitHub key it names", async () => {
     const release = await buildRelease({ notes: "feat(core): self-signed" });
     await publishWith(release, await bothProofs(release, { stranger: true }));
 
@@ -192,6 +208,77 @@ describe("a release's proof of where it came from", () => {
 
     expect(result.codes.get(release.id)).toBe("proof_invalid");
     await expect(isImported(release.id)).resolves.toBeFalsy();
+  });
+
+  it("refuses a proof that names no signing key", async () => {
+    const release = await buildRelease({ notes: "feat(core): keyless" });
+    await publishWith(release, await bothProofs(release, { keyless: true }));
+
+    const result = await runImport();
+
+    expect({
+      code: result.codes.get(release.id),
+      message: result.messages.get(release.id),
+    }).toStrictEqual({
+      code: "proof_invalid",
+      message: "The ci proof names no signing key",
+    });
+  });
+
+  it("tries the newest release without its proofs again, and imports it once they're put back beside its manifest", async () => {
+    const release = await buildRelease({ notes: "feat(core): proofs lost" });
+    await publishWith(release);
+
+    const lost = await runImport();
+    // Put back as Promote release does: its proofs, its manifest as it was.
+    const proofs = await bothProofs(release);
+    const manifestSha256 = await manifestSha256Of(release);
+    await Promise.all(
+      releaseProofKinds.map(async (kind) => {
+        await env.RELEASES.put(proofKey(manifestSha256, kind), proofs[kind]);
+      })
+    );
+    const back = await runImport("production", new Date(Date.now() + DAY));
+
+    expect({
+      failed: lost.failed.includes(release.id),
+      code: lost.codes.get(release.id),
+      imported: back.imported.includes(release.id),
+    }).toStrictEqual({ failed: true, code: "proof_missing", imported: true });
+  });
+
+  it("refuses a release without its proofs for good once a newer release imported", async () => {
+    const release = await buildRelease({ notes: "feat(core): never proved" });
+    await publishWith(release);
+
+    const newest = await runImport();
+    const newer = await publishRelease({ notes: "feat(core): proved, newer" });
+    const older = await runImport("production", new Date(Date.now() + DAY));
+
+    expect({
+      newest: newest.failed.includes(release.id),
+      imported: older.imported.includes(newer.id),
+      refused: older.refused.includes(release.id),
+    }).toStrictEqual({ newest: true, imported: true, refused: true });
+  });
+
+  it("tries again a proof signed with a key GitHub rolled to after the run fetched its keys, and imports it once they have it", async () => {
+    const release = await buildRelease({ notes: "feat(core): rolled key" });
+    await publishWith(release, await bothProofs(release, { rolled: true }));
+
+    const stale = await runImport();
+
+    expect({
+      failed: stale.failed.includes(release.id),
+      code: stale.codes.get(release.id),
+    }).toStrictEqual({ failed: true, code: null });
+    await expect(isImported(release.id)).resolves.toBeFalsy();
+
+    githubKeysAnswer.answer = rolledKeySet;
+    // Its next attempt, past the wait after a failed one.
+    const fresh = await runImport("production", new Date(Date.now() + DAY));
+
+    expect(fresh.imported).toContain(release.id);
   });
 
   it("refuses real proofs lifted onto another manifest", async () => {

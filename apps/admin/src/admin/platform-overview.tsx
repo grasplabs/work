@@ -300,7 +300,7 @@ const NeedsALook = ({
               <ItemContent>
                 <ItemTitle>{`${failure.releaseId} didn't import`}</ItemTitle>
                 <ItemDescription>
-                  {`${failure.why} Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}
+                  {`${failure.why} ${failure.nextAttemptAt === null ? "It won't be tried again." : `Tried again from about ${formatTime(failure.nextAttemptAt)} UTC.`}`}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

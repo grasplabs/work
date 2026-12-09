@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "b6b4148f-2c35-44b1-a675-12ef078a1039",
+  "id": "611efcad-d144-4155-a87a-f98e15e3a646",
   "prevId": "31e2687b-e847-4987-b293-df1d9b8ccf81",
   "tables": {
     "alert_channels": {
@@ -501,13 +501,6 @@
         },
         "error": {
           "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "error_detail": {
-          "name": "error_detail",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -1298,6 +1291,20 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "refused": {
+          "name": "refused",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "manifest_version": {
+          "name": "manifest_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

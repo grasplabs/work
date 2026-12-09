@@ -44,6 +44,7 @@ const TICK_MINUTES = 5;
 const nothingImported: ImportResult = {
   imported: [],
   failed: [],
+  refused: [],
 };
 
 /**

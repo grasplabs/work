@@ -93,14 +93,13 @@ export const operationWords: Readonly<
     "The client isn't live: provision it first, then release it.",
   operation_running:
     "Its operation is still running: wait for it to end, or resume it if it stopped.",
-  nothing_to_roll_back:
-    "There's no release before the one it runs to go back to.",
+  nothing_to_roll_back: "There's no previous release to go back to.",
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_behind_migration:
     "That release lacks a Durable Object migration the client's scripts ran, which they never go back past: pick a later release.",
   rollback_past_chat_storage:
-    "The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
+    "The release since changed how chats are stored, and the previous release can't read them, so the client stays where it is: release a fix instead.",
   release_behind_chat_storage:
     "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
   release_older_than_config:
@@ -108,9 +107,9 @@ export const operationWords: Readonly<
   admin_older_than_release:
     "This release needs a newer admin. It goes out once the admin is updated.",
   restore_refused:
-    "The release failed once it started installing, and going back to the release before was refused, as that one can't open what this one stored: it stays on the release that failed. Release a fix to it.",
+    "The release failed once it started installing, and going back to the previous release was refused, as that one can't open what this one stored: it stays on the release that failed. Release a fix to it.",
   restore_failed:
-    "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
+    "The release failed once it started installing, and putting the previous release back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
     "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
 };

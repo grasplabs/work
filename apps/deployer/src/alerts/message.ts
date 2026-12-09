@@ -466,22 +466,36 @@ const failedFor = (
     : `after failing for ${durationWords(at.getTime() - failedAt)}`;
 
 /**
- * Why a release didn't import, and what someone must do when trying again
- * won't help: its refusal's words, or its error's message. For a proof
- * that doesn't hold, also which of its claims failed, or why its
- * signature did: nothing of the token but what GitHub writes in its
- * claims, which isn't secret, so staff can act without the log.
+ * Why a release didn't import: its refusal's words, or its error's
+ * message. For a proof that doesn't hold, also which of its claims
+ * failed, or why its signature did: nothing of the token but what GitHub
+ * writes in its claims, which isn't secret, so staff can act without the
+ * log.
  */
-const importFailureWords = (
-  event: Extract<AlertEvent, { kind: "import_failed" }>
-): { why: string; stuck?: string } => {
+const importFailureWhy = (
+  event: Extract<AlertEvent, { kind: "import_failed" | "import_refused" }>
+): string => {
   if (event.code === undefined) {
-    return { why: `It failed with this error: ${event.message}` };
+    return `It failed with this error: ${event.message}`;
+  }
+  const { why } = importRefusalWords[event.code];
+  return event.code === "proof_invalid"
+    ? `${why} What failed: ${event.message}.`
+    : why;
+};
+
+/**
+ * What someone may need to do while a release that didn't import is tried
+ * again, where its refusal says (`fix`), after a space; else nothing.
+ */
+const importFailureFix = (
+  event: Extract<AlertEvent, { kind: "import_failed" }>
+): string => {
+  if (event.code === undefined) {
+    return "";
   }
   const words = importRefusalWords[event.code];
-  return event.code === "proof_invalid"
-    ? { ...words, why: `${words.why} What failed: ${event.message}.` }
-    : words;
+  return "fix" in words ? ` ${words.fix}` : "";
 };
 
 /** A failed deploy of an organization's: restored or not, or whose restore was refused or failed. */
@@ -584,15 +598,22 @@ const failedDeployParts = (
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
   if (event.kind === "import_failed") {
-    const { why, stuck } = importFailureWords(event);
+    const why = importFailureWhy(event);
+    const fix = importFailureFix(event);
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
       line: say`${event.releaseId} didn't import at ${moment(at)}. ${why}`,
-      next:
-        stuck === undefined
-          ? say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`
-          : [stuck],
+      next: say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.${fix}`,
+      fields: [...codeFields(event.code), ...stageOnly],
+    };
+  }
+  if (event.kind === "import_refused") {
+    return {
+      what: ["Release won't import", "Releases won't import"],
+      about: event.releaseId,
+      line: say`${event.releaseId} didn't import at ${moment(at)}, and won't be tried again. ${importFailureWhy(event)}`,
+      next: [importRefusalWords[event.code].next],
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }
