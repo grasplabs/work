@@ -3,8 +3,12 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { coreAddressOf } from "../src/deploy/core-address.ts";
-import { registerHostname, smokeAnswering } from "../src/deploy/router.ts";
-import type { RouterHosts } from "../src/deploy/router.ts";
+import {
+  answeringVersion,
+  registerHostname,
+  waitFor,
+} from "../src/deploy/router.ts";
+import type { RouterHosts, SmokeOptions } from "../src/deploy/router.ts";
 import { smoke } from "./hosting.ts";
 
 /** Acme's core in the clients' namespace, its script answering as `answer` does. */
@@ -48,7 +52,27 @@ const spacedCore = (oldUntilMs: number) => {
   return { core, started, now: () => clock };
 };
 
-describe("the smoke check", () => {
+/** Asks `core`'s health check until it names a version `settles` takes, as the probe's wait does. */
+const waitForVersion = async (
+  core: CoreAddress,
+  settles: (version: string | undefined) => boolean,
+  options: SmokeOptions
+) =>
+  await waitFor(
+    async (timeoutMs) =>
+      await answeringVersion(core.fetch, core.origin, "secret", timeoutMs),
+    settles,
+    options
+  );
+
+/** Any version answering. */
+const answers = (version: string | undefined): boolean => version !== undefined;
+
+/** A version other than the one it replaced answering. */
+const newAnswers = (version: string | undefined): boolean =>
+  answers(version) && version !== "version-1";
+
+describe("a wait for core's health check", () => {
   it("gives each try its own deadline, so a stalled one moves on to the next", async () => {
     let tries = 0;
     const core = acmeCore(async (input, init) => {
@@ -57,7 +81,7 @@ describe("the smoke check", () => {
         ? await hanging(input, init)
         : Response.json({ ok: true, version: "version-2" });
     });
-    const { attempts } = await smokeAnswering(core, "secret", {
+    const { attempts } = await waitForVersion(core, answers, {
       retryDelayMs: 0,
       attemptTimeoutMs: 5,
     });
@@ -67,42 +91,39 @@ describe("the smoke check", () => {
 
   it("keeps trying while the version it replaced goes on answering for over 72 s, as staging's core did after an upload, and takes the new one inside its 2 minutes", async () => {
     const { core, started, now } = spacedCore(75_000);
-    const answered = await smokeAnswering(core, "secret", {
+    const answered = await waitForVersion(core, newAnswers, {
       retryDelayMs: 0,
       now,
-      accepts: (version) => version !== "version-1",
     });
 
     expect({ answered, at: started.at(-1) }).toStrictEqual({
-      answered: { version: "version-2", attempts: 16 },
+      answered: { last: "version-2", attempts: 16 },
       at: 75_000,
     });
   });
 
-  it("tries no more once its window is up, however quickly each try is refused", async () => {
+  it("tries no more once its window is up, however quickly each try is refused, and gives what it answered last", async () => {
     const { core, started, now } = spacedCore(Infinity);
-
-    await expect(
-      smokeAnswering(core, "secret", {
-        retryDelayMs: 0,
-        now,
-        accepts: (version) => version !== "version-1",
-      })
-    ).rejects.toMatchObject({ code: "smoke_check_failed" });
-    // A try every 5 s from 0 for its 120 s: the last at 115 s, none at 120.
-    expect({ tries: started.length, last: started.at(-1) }).toStrictEqual({
-      tries: 24,
-      last: 115_000,
+    const answered = await waitForVersion(core, newAnswers, {
+      retryDelayMs: 0,
+      now,
     });
+
+    // A try every 5 s from 0 for its 120 s: the last at 115 s, none at 120.
+    expect({
+      last: answered.last,
+      tries: started.length,
+      at: started.at(-1),
+    }).toStrictEqual({ last: "version-1", tries: 24, at: 115_000 });
   });
 
-  it("fails as smoke_check_failed when every try stalls until its time is up", async () => {
-    await expect(
-      smokeAnswering(acmeCore(hanging), "secret", {
-        ...smoke,
-        attemptTimeoutMs: 5,
-      })
-    ).rejects.toMatchObject({ code: "smoke_check_failed" });
+  it("gives no version when every try stalls until its time is up", async () => {
+    const { last } = await waitForVersion(acmeCore(hanging), answers, {
+      ...smoke,
+      attemptTimeoutMs: 5,
+    });
+
+    expect(last).toBeUndefined();
   });
 });
 

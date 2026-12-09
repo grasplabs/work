@@ -23,7 +23,6 @@ import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import { importedManifest } from "../deploy/release.ts";
-import { InventoryError } from "../hosting/inventory.ts";
 import {
   ProvisionOperationError,
   provisionOf,
@@ -41,7 +40,6 @@ import {
 } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import {
-  asOperationStepError,
   endedEarlier,
   guarded,
   quickStep,
@@ -190,25 +188,22 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
           }
           // As the client's runner, which claimed it before this run began.
           // A refusal (a release whose core can't parse the config it would
-          // be sent, among others) stops the run at once, with its code.
-          try {
-            await startClientRelease(
-              db,
-              env.RELEASES,
-              startedBy,
-              { clientId, runId: event.instanceId },
-              {
-                releaseId,
-                again: true,
-                // New secrets go with it when a rotation waits too.
-                what: client.rotationPending
-                  ? "settings_and_secrets"
-                  : "settings",
-              }
-            );
-          } catch (error) {
-            throw asOperationStepError(error);
-          }
+          // be sent, among others) stops the run at once, with its code
+          // (`guarded`).
+          await startClientRelease(
+            db,
+            env.RELEASES,
+            startedBy,
+            { clientId, runId: event.instanceId },
+            {
+              releaseId,
+              again: true,
+              // New secrets go with it when a rotation waits too.
+              what: client.rotationPending
+                ? "settings_and_secrets"
+                : "settings",
+            }
+          );
         })
       );
       await step.do(
@@ -233,7 +228,7 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
           // Taken before anything else is read: from here only this
           // attempt writes, its failure to read its context included.
           if (!(await takeAttempt(db, held))) {
-            throw stop(
+            throw new ProvisionOperationError(
               "runner_replaced",
               `${held.runId} no longer holds ${clientId} for attempt ${attempt}`
             );
@@ -247,17 +242,9 @@ export const applyClient = (env: Env): WorkflowDefinition => ({
             await recordUnstarted(db, held, errorCode(error));
             throw error;
           }
-          try {
-            await runClientProvision(context, held);
-          } catch (error) {
-            if (
-              error instanceof ProvisionOperationError ||
-              error instanceof InventoryError
-            ) {
-              throw stop(error.code, error.message);
-            }
-            throw error;
-          }
+          // A failure that may pass (a core still starting) is tried again,
+          // resuming the operation; any other stops the run (`guarded`).
+          await runClientProvision(context, held);
         })
       );
     } catch (error) {

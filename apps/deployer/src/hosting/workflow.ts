@@ -31,7 +31,7 @@ import {
 import type { HeldClient } from "../runners.ts";
 import { adminWorkflow, adminWorkflows } from "../workflow-runs.ts";
 import {
-  asOperationStepError,
+  asStepError,
   deployStepConfig,
   endedEarlier,
 } from "../workflow-steps.ts";
@@ -94,7 +94,7 @@ export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
             );
           }
         } catch (error) {
-          throw asOperationStepError(error);
+          throw asStepError(error);
         }
         try {
           context = await deployContext(env);
@@ -102,12 +102,12 @@ export const provisionPlacedClientRun = (env: Env): WorkflowDefinition => ({
           // Recorded on the operation, for staff to read on its Setup, as
           // this attempt alone: never over a retry that took it over.
           await recordUnstarted(db, held, errorCode(error));
-          throw asOperationStepError(error);
+          throw asStepError(error);
         }
         try {
           await runClientProvision(context, held);
         } catch (error) {
-          throw asOperationStepError(error);
+          throw asStepError(error);
         }
       }
     );

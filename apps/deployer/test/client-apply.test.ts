@@ -262,6 +262,53 @@ describe("applying a client's settings", () => {
     }
   });
 
+  it("tries its deploy again when the probe found a database not answering yet, then applies", async () => {
+    const release = await placedRelease("feat(core): runs");
+    const client = await live(release);
+    client.core.coreProbe = { down: ["DB"] };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await applySettings(env, staff, client.clientId);
+      await vi.waitFor(
+        async () => {
+          const { attempts } = await journalOf(
+            adminWorkflows.applyClient,
+            runId
+          );
+          if (
+            !attempts.some(
+              ({ error }) =>
+                error?.includes("probe_binding_unanswered") === true
+            )
+          ) {
+            throw new Error(`Run ${runId}'s probe hasn't failed yet`);
+          }
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+      delete client.core.coreProbe;
+      const ended = await vi.waitFor(
+        async () => {
+          await hurry(adminWorkflows.applyClient, runId);
+          return await runEnded(adminWorkflows.applyClient, runId, 200);
+        },
+        { timeout: 20_000, interval: 50 }
+      );
+
+      expect({
+        status: ended.status,
+        releases: await releasesOf(client.clientId),
+        runner: await runnerOf(client.clientId),
+      }).toStrictEqual({
+        status: "complete",
+        releases: on(release),
+        runner: null,
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("records on its operation why applying stopped before it could run, a secret missing from Secrets Store by name, and gives the client back", async () => {
     const release = await placedRelease("feat(core): runs");
     const client = await live(release);

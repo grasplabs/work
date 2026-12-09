@@ -27,14 +27,15 @@
  * - **Halt.** A running rollout halts once `failuresToHalt` organizations
  *   failed on it since it started or was last resumed (resuming clears
  *   its failures), counting only organizations that still follow its
- *   channel. A platform fault (`isPlatformFault`) never counts, and its
+ *   channel; and once nobody is left for it while one of them failed,
+ *   so it ends rather than run on, and isn't taken for done either. A
+ *   platform fault (`isPlatformFault`) never counts, and its
  *   organization is tried again, until `platformFaultsToSetAside` in a
  *   row set it aside, alerted, so it holds no one up; one that failed on
  *   the release for another rollout is tried again too. Below the threshold an organization that
  *   failed on it waits for staff (`retryClient`), and the rollout goes on.
- * - **Done.** Once none of its runs is out and every organization
- *   following its channel runs the release or failed on it: nobody is
- *   left for it, so it ends, its failures counted, rather than run on.
+ * - **Done.** Once every organization following its channel runs the
+ *   release and none of its runs is out.
  * - After the rollouts, with the slots left: deploys that bring an
  *   organization back to its target outside any rollout (shared secrets,
  *   a pin, one joining a channel whose rollout is done). They never count
@@ -47,7 +48,7 @@ import type {
   Rollout,
 } from "@grasp-os/shared/deployer/rollout";
 
-import { failureKind, waitsForAdmin } from "../failure-kind.ts";
+import { isPlatformsOwn, waitsForAdmin } from "../failure-kind.ts";
 import { stateOf, targetOf } from "./desired.ts";
 import type { ChannelReleases, ClientFacts } from "./desired.ts";
 import { isWindowOpen } from "./windows.ts";
@@ -181,7 +182,7 @@ export interface PassPlan {
  * client over mid-deploy, the deployer's own database busy.
  */
 export const isPlatformFault = (code: string | null): boolean =>
-  code !== null && failureKind(code) === "platform";
+  code !== null && isPlatformsOwn(code);
 
 /**
  * Whether `organization` may start a run to `releaseId` at `now`: at any
@@ -262,17 +263,23 @@ export const countsOf = (
   return { done, failed, inFlight, following };
 };
 
-/** Whether a running rollout with `counts` halts. */
-export const isHalting = (counts: RolloutCounts): boolean =>
-  counts.failed >= rolloutLimits.failuresToHalt;
-
 /**
- * Whether a rollout with `counts` is done: none of its runs is out, and
- * every organization following its channel runs its release or failed on
- * it (restored or not), left to staff: nobody is left for it to take.
+ * Whether a running rollout with `counts` halts: `failuresToHalt`
+ * organizations failed on it, or one did and nobody is left for it (none
+ * of its runs out, every other organization following its channel on its
+ * release). Unlike after a rollout that's done, nothing on its channel
+ * then takes the release outside it until someone resumes it or promotes
+ * another release.
  */
+export const isHalting = (counts: RolloutCounts): boolean =>
+  counts.failed >= rolloutLimits.failuresToHalt ||
+  (counts.failed > 0 &&
+    counts.inFlight === 0 &&
+    counts.done + counts.failed === counts.following);
+
+/** Whether a rollout with `counts` is done: every organization following its channel runs its release, and none of its runs is out. */
 export const isRolloutDone = (counts: RolloutCounts): boolean =>
-  counts.inFlight === 0 && counts.done + counts.failed === counts.following;
+  counts.inFlight === 0 && counts.done === counts.following;
 
 /** Smallest first, then by id. */
 const bySize = (a: Organization, b: Organization): number => {

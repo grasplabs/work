@@ -60,7 +60,9 @@ import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import {
   detailOf,
+  detailOfReason,
   operationErrorCode,
+  ProvisionOperationError,
   provisionOf,
   recordUnstarted,
   runOperationPhase,
@@ -71,7 +73,6 @@ import type { Stopped } from "../hosting/operation.ts";
 import { claimRun, takeAttempt } from "../runners.ts";
 import type { HeldClient } from "../runners.ts";
 import {
-  asOperationStepError,
   asStepError,
   guarded,
   retryDelay,
@@ -79,7 +80,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { failureCodeOf, recordEnd } from "./deploy.ts";
+import { codeOf, failureCodeOf, recordEnd } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import { runningRelease, targetClient } from "./targets.ts";
@@ -124,8 +125,9 @@ const stepRetryDelay = retryDelay(10_000);
  * few API calls; `preflight` may create a resource and wait to read it
  * back (`observed`, about 31 s); `migrate` sends each database's
  * migrations and model files; `install` uploads connect and core, each
- * whole after a failed probe; `probe` waits out a new version and its
- * static files (up to about 2 minutes each) before the signed probe;
+ * whole after a probe the version just installed didn't answer; `probe`
+ * waits out another version or release and the new one's static files
+ * (up to about 2 minutes each);
  * `record` also runs the fleet's pass.
  */
 const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
@@ -148,7 +150,8 @@ const configOf = (step: Step) =>
 
 /**
  * The restore's: it may reconcile (a probe, the route), then run every
- * phase for the release before, its uploads whole after a failed probe,
+ * phase for the release before, its uploads whole after a probe the
+ * version just installed didn't answer,
  * so it may take a whole deploy's time: the longest a Workerflow
  * attempt runs. Its retries are counted by Workerflow as a step's are:
  * a try the deployer's redeploy cut off spends none.
@@ -158,9 +161,8 @@ const restoreConfig = {
   timeout: "14 minutes",
 } as const;
 
-/** A phase's failure as its step fails with it (`asOperationStepError`). */
-const stepError = (stopped: Stopped): Error =>
-  asOperationStepError(stopped.error);
+/** A phase's failure as its step fails with it (`asStepError`). */
+const stepError = (stopped: Stopped): Error => asStepError(stopped.error);
 
 /** Whether a phase's failure is final: no retry would fix it. */
 const isFinal = (stopped: Stopped): boolean =>
@@ -222,7 +224,7 @@ const take = async (
   held: HeldClient & { attempt: number; attemptKey: string }
 ): Promise<void> => {
   if (!(await takeAttempt(db, held))) {
-    throw stop(
+    throw new ProvisionOperationError(
       "runner_replaced",
       `${held.runId} no longer holds ${held.clientId} for step ${held.step ?? 0}, attempt ${held.attempt}`
     );
@@ -276,15 +278,11 @@ const start = async (
     throw stop("not_active", `${clientId} is gone`);
   }
   const running = runningRelease(client);
-  try {
-    await startClientRelease(db, env.RELEASES, "system", held, {
-      releaseId,
-      again: running === releaseId,
-      what: client.rotationPending ? "settings_and_secrets" : "secrets",
-    });
-  } catch (error) {
-    throw asOperationStepError(error);
-  }
+  await startClientRelease(db, env.RELEASES, "system", held, {
+    releaseId,
+    again: running === releaseId,
+    what: client.rotationPending ? "settings_and_secrets" : "secrets",
+  });
   return running;
 };
 
@@ -441,7 +439,7 @@ interface Restoring {
   held: HeldClient;
   /** What the run failed with. */
   cause: string;
-  /** Its own words, where the operation recorded them. */
+  /** Its own words, as the run's step failed with them (`detailOfReason`). */
   detail: string | null;
   /**
    * Whether an earlier try started it already: the operation is on the
@@ -526,7 +524,7 @@ const putBack = async ({
     if (refusals.has(code)) {
       return unrestored("restore_refused", failure, code, error);
     }
-    const failed = asOperationStepError(error);
+    const failed = asStepError(error);
     if (!(failed instanceof NonRetryableError)) {
       throw failed;
     }
@@ -561,7 +559,8 @@ const putBack = async ({
  *    harm than chats that no longer open.
  * 3. Every phase run for the release before, its migrations left as they
  *    are (expand only), the Workers whose upload and live script still
- *    match skipped, every one uploaded whole after a failed probe, then
+ *    match skipped (every one uploaded whole after a probe the version
+ *    just installed didn't answer, `foundByInstalled`), then
  *    probed: the deploy failed, restored. A restore that fails for good,
  *    its probe or before, is recorded `restore_failed`, for staff.
  *
@@ -596,8 +595,9 @@ const restore = async (
   }
   const onTarget = operation.releaseId === releaseId;
   const cause = await causeOf(db, ending, error);
-  // The failure's own words, read before the restore records its own.
-  const detail = operation.error === cause ? operation.errorDetail : null;
+  // The failure's own words, as the run's step failed with them: never
+  // read from the operation, which a restore's try records its own on.
+  const detail = detailOfReason(stopReason(error));
   const terminated = error.name === "Terminated";
   if (
     operation.status === "done" &&
@@ -626,7 +626,7 @@ const restore = async (
     if (!(contextError instanceof NonRetryableError)) {
       throw contextError;
     }
-    const code = stopReason(contextError);
+    const code = codeOf(stopReason(contextError));
     log.error("deploy.restore_failed", { clientId, runId, cause, code });
     await endRun(env, ending, "restore_failed", {
       cause,
@@ -703,7 +703,7 @@ const recordStopped = async (
   }
   const cause = await causeOf(db, ending, error);
   await endRun(env, ending, cause, {
-    detail: operation?.error === cause ? operation.errorDetail : null,
+    detail: detailOfReason(stopReason(error)),
   });
 };
 

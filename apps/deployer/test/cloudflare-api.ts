@@ -295,12 +295,8 @@ const answerProbe = async (
       : { connectVersion: connectAnswering({ account, core }, live) }),
     clientId:
       probe.asClient ?? (typeof clientId === "string" ? clientId : null),
-    ...(probe.beforeRelease === true
-      ? {}
-      : {
-          release: probe.asRelease === undefined ? named : probe.asRelease,
-          schema: { ...schema, ...probe.schemaAt },
-        }),
+    release: probe.asRelease === undefined ? named : probe.asRelease,
+    schema: { ...schema, ...probe.schemaAt },
     bindings: Object.fromEntries(
       [
         ...bindings.map((binding) => ({ ...binding, answers: binding.name })),

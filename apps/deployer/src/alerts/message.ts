@@ -510,7 +510,7 @@ const failedDeployParts = (
         "Urgent: deploys failed, restores refused",
       ],
       about: name,
-      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code, event.detail)} Going back to the release before was refused.${refused}`,
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code, event.detail)} Going back to the previous release was refused.${refused}`,
       next: [
         "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
       ],
@@ -534,7 +534,7 @@ const failedDeployParts = (
               "Urgent: deploy and restore failed",
               "Urgent: deploys and restores failed",
             ],
-            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the release before back failed too.${restoreWhy}`,
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the previous release back failed too.${restoreWhy}`,
             next: [
               "It may serve nothing. Someone needs to look at its Setup page now.",
             ],
@@ -544,7 +544,7 @@ const failedDeployParts = (
               "Deploy failed, previous release kept",
               "Deploys failed, previous releases kept",
             ],
-            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the release before back was refused too, so ${name} still runs ${event.runs}.${restoreWhy}`,
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the previous release back was refused too, so ${name} still runs ${event.runs}.${restoreWhy}`,
             next: [retryOnSetup],
           }),
       fields: fields(event.code, event.restoreCode),
@@ -556,7 +556,7 @@ const failedDeployParts = (
     ? "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
     : undefined;
   if (event.restored === true) {
-    const runs = event.runs ?? "the release before";
+    const runs = event.runs ?? "the previous release";
     return {
       what: [
         "Deploy failed, previous release back",
@@ -566,7 +566,7 @@ const failedDeployParts = (
       line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and Grasp put ${runs} back. ${why}`,
       next: [
         platform ??
-          "It runs the release before, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
+          "It runs the previous release, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
       ],
       fields: fields(event.code),
     };

@@ -656,9 +656,9 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("tells staff once of each release that fails on an organization, restored or not, never again of the same release", async () => {
+  it("tells staff once of each way a release fails on an organization, restored or not: again for another reason, never again for the same", async () => {
     const { client, to } = await clientAndRelease(connectChanged);
-    const { core } = await scriptsOf(client.clientId);
+    const { core, connect } = await scriptsOf(client.clientId);
     const key = `deploy:${client.clientId}`;
     // What the organization's alert says, and whether it's to be told
     // anew: an alert recorded again starts its tries over. Then marked
@@ -670,14 +670,28 @@ describe("an organization's rollout", () => {
         .where(eq(alerts.key, key))
         .get();
       await db.update(alerts).set({ attempts: 1 }).where(eq(alerts.key, key));
-      const { kind, releaseId } = z
-        .object({ kind: z.string(), releaseId: z.string() })
+      const { kind, releaseId, code } = z
+        .object({ kind: z.string(), releaseId: z.string(), code: z.string() })
         .parse(JSON.parse(row?.event ?? "{}"));
-      return { kind, releaseId, anew: row?.attempts === 0 };
+      return { kind, releaseId, code, anew: row?.attempts === 0 };
     };
     // Each deploy: core's upload refused, the release before put back.
     const failOnce = async (releaseId: string) => {
       cloudflare.failNext(uploading(core), 400);
+      await ended(rollouts, await rollOut(client.clientId, releaseId));
+      return await told();
+    };
+    // Another way: its core answers as another client, until the restore
+    // puts the release before's connect back.
+    const failOtherwise = async (releaseId: string) => {
+      client.core.coreProbe = { asClient: "someone-else" };
+      // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        cloudflare.beforeAnswering(uploading(connect), async () => {
+          delete client.core.coreProbe;
+        });
+      });
+      // oxlint-enable require-await
       await ended(rollouts, await rollOut(client.clientId, releaseId));
       return await told();
     };
@@ -688,16 +702,49 @@ describe("an organization's rollout", () => {
       const next = await placedRelease("feat(core): next", connectChanged);
       await releaseToEdge(env, [next]);
 
+      const refused = first.code;
+
       expect({
         first,
         // A release not told yet: told, though the organization fails already.
         second: await failOnce(next),
-        // The same release failing again: told once.
+        // The same release failing the same way again: told once.
         again: await failOnce(next),
+        // The same release failing another way: told too.
+        otherwise: await failOtherwise(next),
+        // And the first way once more, after it: told again.
+        back: await failOnce(next),
       }).toStrictEqual({
-        first: { kind: "deploy_failed", releaseId: to, anew: true },
-        second: { kind: "deploy_failed", releaseId: next, anew: true },
-        again: { kind: "deploy_failed", releaseId: next, anew: false },
+        first: {
+          kind: "deploy_failed",
+          releaseId: to,
+          code: refused,
+          anew: true,
+        },
+        second: {
+          kind: "deploy_failed",
+          releaseId: next,
+          code: refused,
+          anew: true,
+        },
+        again: {
+          kind: "deploy_failed",
+          releaseId: next,
+          code: refused,
+          anew: false,
+        },
+        otherwise: {
+          kind: "deploy_failed",
+          releaseId: next,
+          code: "probe_identity_mismatch",
+          anew: true,
+        },
+        back: {
+          kind: "deploy_failed",
+          releaseId: next,
+          code: refused,
+          anew: true,
+        },
       });
     } finally {
       errors.mockRestore();
@@ -952,6 +999,74 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("tells staff why the deploy failed in the words its probe found, though the restore's first try failed for another binding", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's database never answers; once the restore put the
+    // release before's connect back, its files don't answer, for a try.
+    client.core.coreProbe = { down: ["DB"] };
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        client.core.coreProbe = { down: ["FILES"] };
+      });
+    });
+    // oxlint-enable require-await
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await restoreFailed(runId, 1);
+      delete client.core.coreProbe;
+      const uploads = await uploadsOf(client);
+      await hurriedToEnd(runId);
+      const row = await db
+        .select({ event: alerts.event })
+        .from(alerts)
+        .where(eq(alerts.key, `deploy:${client.clientId}`))
+        .get();
+      const words =
+        "The database DB didn't answer the health check after the deploy.";
+
+      expect({
+        restore: await restoreEndsOf(runId),
+        // Its first try's upload answered as the release before: the
+        // next resumes at the probe, uploading nothing again.
+        uploadedAgain: await uploadsOf(client),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+          "detail",
+        ]),
+        alert: z
+          .object({
+            kind: z.string(),
+            restored: z.boolean(),
+            detail: z.string(),
+          })
+          .parse(JSON.parse(row?.event ?? "{}")),
+      }).toStrictEqual({
+        restore: ["failed", "succeeded"],
+        uploadedAgain: uploads,
+        deploy: {
+          releaseId: to,
+          status: "failed",
+          error: "probe_binding_unanswered",
+        },
+        runner: null,
+        releases: on(from),
+        failed: [
+          { error: "probe_binding_unanswered", restored: true, detail: words },
+        ],
+        alert: { kind: "deploy_failed", restored: true, detail: words },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("puts the release before back at once when the probe step never got an answer, every retry of the restore its own", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     // Core never answers the signed probe, as one that crashes at its
@@ -1118,7 +1233,6 @@ describe("an organization's rollout", () => {
         .select({
           status: rolloutRows.status,
           failed: rolloutRows.failed,
-          endedAt: rolloutRows.endedAt,
         })
         .from(rolloutRows)
         .where(eq(rolloutRows.id, edge?.id ?? ""))
@@ -1135,12 +1249,9 @@ describe("an organization's rollout", () => {
           "restoreCode",
         ]),
         alert: await alertOf(client.clientId),
-        // Nobody else follows Edge: the rollout has nobody left, and ends.
-        rollout: {
-          status: rollout?.status,
-          failed: rollout?.failed,
-          ended: rollout?.endedAt instanceof Date,
-        },
+        // Nobody else follows Edge: the rollout has nobody left, and
+        // halts with its failure counted, never running on nor done.
+        rollout: { status: rollout?.status, failed: rollout?.failed },
       }).toStrictEqual({
         status: "errored",
         restore: ["failed", "failed", "failed", "failed"],
@@ -1157,7 +1268,7 @@ describe("an organization's rollout", () => {
           },
         ],
         alert: { failing: true, kind: "restore_failed" },
-        rollout: { status: "done", failed: 1, ended: true },
+        rollout: { status: "halted", failed: 1 },
       });
     } finally {
       errors.mockRestore();

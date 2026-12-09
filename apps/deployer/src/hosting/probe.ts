@@ -197,6 +197,27 @@ export interface ProbeFault {
   message: string;
 }
 
+/**
+ * What the probe finds of a core that answered it signed, as this client
+ * at the version and release just installed: what that version found
+ * (its schema, its start, a binding, a clock, its static files), never
+ * who answered. The upload is then the one that answers, its secrets and
+ * vars included, so what's on record of it holds.
+ */
+const installedFindings: ReadonlySet<string> = new Set<
+  ProbeFault["code"] | "probe_assets_not_ready"
+>([
+  "probe_schema_mismatch",
+  "probe_starts_open",
+  "probe_binding_unanswered",
+  "probe_clock_unarmed",
+  "probe_assets_not_ready",
+]);
+
+/** Whether a probe that failed with `code` found it of the version just installed (`installedFindings`). */
+export const foundByInstalled = (code: string): boolean =>
+  installedFindings.has(code);
+
 /** Whether `clock` is armed and runs tasks. */
 const isArmed = (clock: ClockRegistration | null): boolean =>
   clock !== null && clock.armed && clock.tasks.length > 0;
@@ -205,11 +226,13 @@ const isArmed = (clock: ClockRegistration | null): boolean =>
  * Checks core's `answer` against what the deployer deployed: client
  * `clientId` at version `version`, running release `release` on its
  * schema, or one the releases imported after it (`later`) took it ahead
- * to (`installMismatch`: what a core from before it doesn't say isn't
- * held against it), each of `bindings` answering, both clocks
- * armed with tasks to run and, where the company has to start closed
- * (`startsClosed`), a core that says it does: one from a release before
- * that starts open to all its people. Null when it checks out.
+ * to (`installMismatch`), starting closed where the company has to
+ * (`startsClosed`), each of `bindings` answering, and both clocks armed
+ * with tasks to run. Null when it checks out. Another client first: no
+ * other check means anything then. What no wait heals (another client, a
+ * schema the release doesn't know, a core that starts open) comes before
+ * what may pass (a binding or clock not ready yet), so the probe stops on
+ * it at once, never waiting for the files first.
  */
 export const probeFault = (
   answer: ProvisionProbe,
@@ -237,7 +260,8 @@ export const probeFault = (
   }
   // Two versions answering a moment after a deploy made both: its upload's,
   // then the one removing its stray secrets (src/hosting/operation.ts,
-  // `removeStrays`), or an isolate of the version before. Tried again.
+  // `removeStrays`), or an isolate of the version before. Looked again,
+  // as another release answering is: an isolate of one still running.
   if (answer.version !== version) {
     return {
       code: "probe_version_changed",
@@ -255,6 +279,12 @@ export const probeFault = (
     return {
       code: "probe_schema_mismatch",
       message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
+    };
+  }
+  if (startsClosed && answer.startsClosed !== true) {
+    return {
+      code: "probe_starts_open",
+      message: `Core doesn't start closed for ${clientId}'s onboarding`,
     };
   }
   const unanswered = bindings.filter(
@@ -275,12 +305,6 @@ export const probeFault = (
     return {
       code: "probe_clock_unarmed",
       message: `The ${unarmed.join(" and ")} clock isn't armed`,
-    };
-  }
-  if (startsClosed && answer.startsClosed !== true) {
-    return {
-      code: "probe_starts_open",
-      message: `Core doesn't start closed for ${clientId}'s onboarding`,
     };
   }
   return null;

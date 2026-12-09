@@ -595,17 +595,44 @@ describe("an operation's phases, its restore point and its probe", () => {
     });
   });
 
-  it("publishes a core from before the probe named its release and schema, as it is", async () => {
+  it("stops at once, for another client, when another client's core answers the probe first, never waiting for its own to answer after", async () => {
     const manifest = await importRelease();
     const { clientId, held } = await setUp(manifest);
-    cloudflare.coreOf(clientId).coreProbe = { beforeRelease: true };
-    await runClientProvision(context, held);
+    // The first answer is another client's core, on another release; the
+    // client's own answers every time after.
+    let answers = 0;
+    cloudflare.coreOf(clientId).coreProbe = {
+      get asClient() {
+        answers += 1;
+        return answers === 1 ? "someone-else" : undefined;
+      },
+      get asRelease() {
+        return answers === 1 ? "26.1.1" : undefined;
+      },
+    };
+    const failed = await failing(held);
     expect({
-      operation: await operationOf(clientId),
+      failed,
+      answers,
       routed: await routed(clientId),
     }).toMatchObject({
-      operation: { status: "done", error: null },
-      routed: true,
+      failed: { code: "probe_identity_mismatch" },
+      answers: 1,
+      routed: false,
+    });
+  });
+
+  it("never publishes a core that names no release, as no release is the one installed", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    cloudflare.coreOf(clientId).coreProbe = { asRelease: null };
+    const failed = await failing(held);
+    expect({
+      failed,
+      routed: await routed(clientId),
+    }).toMatchObject({
+      failed: { code: "probe_release_mismatch" },
+      routed: false,
     });
   });
 

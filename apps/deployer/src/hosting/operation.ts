@@ -22,12 +22,12 @@
  *    derived and sealed ones, and the shared ones it needs), then
  *    observed.
  * 7. `probe`: core answers its health check, with the router secret the
- *    router will send (`smokeAnswering`), and the admin's signed probe
- *    (src/hosting/probe.ts) at that same version as this release: the
- *    version this change installed, any other waited out. It serves its
- *    frontend's files (`assetsReady`), runs as this client on the
- *    release's schema, each private binding the release gives core and
- *    connect answers, and its clock and connect's are armed.
+ *    router will send, and the admin's signed probe (src/hosting/probe.ts)
+ *    at that same version, as this client, as this release on its schema,
+ *    each private binding the release gives core and connect answering
+ *    and both clocks armed, and it serves its frontend's files: the
+ *    version this change installed, whole. A failure that may pass is
+ *    looked again within the window; any other stops it at once.
  * 8. `route`: the client's hostname in the router's map.
  * 9. `done`: the operation recorded complete, the client active and the
  *    runner's claim released, in one batch.
@@ -151,9 +151,10 @@ import type { ModelFilesSynced } from "../deploy/model-files.ts";
 import { importedAfter, importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
+  answeringVersion,
   assetsReady,
   registerHostname,
-  smokeAnswering,
+  waitFor,
 } from "../deploy/router.ts";
 import type { RouterHosts, SmokeOptions } from "../deploy/router.ts";
 import { sealedWorkerSecrets } from "../deploy/sealed-secrets.ts";
@@ -171,6 +172,7 @@ import {
   workerAssets,
 } from "../deploy/upload.ts";
 import { deployOrder, pendingMigrations } from "../deploy/versions.ts";
+import { passes } from "../failure-kind.ts";
 import { reasonOf } from "../releases/import-refusals.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import { holdsClient, releaseRun, stillHolds } from "../runners.ts";
@@ -191,6 +193,7 @@ import type {
 } from "./inventory.ts";
 import {
   connectVersionOf,
+  foundByInstalled,
   privateBindings,
   probeCore,
   probeFault,
@@ -3029,7 +3032,7 @@ const laterOf = async (
   manifest: ReleaseManifest,
   answer: ProvisionProbe
 ): Promise<ReleaseManifest[]> => {
-  const schema = answer.schema ?? {};
+  const { schema } = answer;
   const elsewhere = workerOf(manifest, "core").d1Databases.some(
     ({ binding, migrations }) => {
       const at = schema[binding] ?? null;
@@ -3074,21 +3077,50 @@ const reachableCore = (
 };
 
 /**
- * Step 7: core answers its health check and, at that same version, the
- * admin's signed probe as the operation's release: only then is it the
- * version this change installed, to the router secret the router will
- * send. Any other version answering, an isolate of the one this run
- * superseded or of another release (the one a restore puts back answers
- * beside the one that failed for a while), is asked again within the
- * health check's window, never taken for it (`probe_release_mismatch`
- * once the window ends with it still answering). Then core serves its
- * frontend's files rather than Cloudflare's stub for them
- * (`probe_assets_not_ready`), and the probe's answer holds: as this
- * client on the release's schema (a core from before it says neither,
- * and is taken as it is), each of its private bindings answering and
- * both clocks armed, reached as the router will reach it
- * (`reachableCore`). What it answers of how many members may use it is
- * recorded, for the order a rollout takes organizations in.
+ * What core answered the signed probe at `version` with, checked
+ * (`probeFault`): its answer, or why it doesn't pass (no answer too).
+ */
+type Checked =
+  | { failure: ProvisionOperationError }
+  | { failure: null; answer: ProvisionProbe };
+
+/**
+ * One look in the probe's wait: still waiting for the version just
+ * installed (no health check answered, or only by the version this run
+ * superseded, or by an isolate of another release, `failure` saying
+ * which), or the version that answered as this release, and what its
+ * answer found.
+ */
+type Look =
+  | { waiting: true; failure: DeployError | ProvisionOperationError }
+  | {
+      waiting: false;
+      version: string;
+      failure: ProvisionOperationError | null;
+    };
+
+/**
+ * Step 7: core, reached as the router will reach it (`reachableCore`),
+ * answers as the version this change installed, whole.
+ *
+ * 1. The wait (`waitFor`): its health check, with the router secret the
+ *    router will send, at a version other than the one this run
+ *    superseded, and the signed probe at that same version as this
+ *    release. Any other version or release answering (the one a restore
+ *    puts back answers beside the one that failed for a while) is looked
+ *    at again until the window ends; the run stops with what the last
+ *    look found.
+ * 2. What that answer found, but for what may yet pass once the files
+ *    are there (a binding or clock not ready): anything else, another
+ *    client first, stops it at once.
+ * 3. Its frontend's files rather than Cloudflare's stub for them, waited
+ *    for (`assetsReady`).
+ * 4. The probe asked again, and its answer checked whole (`probeFault`):
+ *    each private binding answering and both clocks armed after the
+ *    files are there, never on an answer from before.
+ *
+ * What it answers of how many members may use it is recorded, for the
+ * order a rollout takes organizations in.
  */
 const probe = async (
   context: ProvisionContext,
@@ -3119,53 +3151,74 @@ const probe = async (
     fetch: core.fetch,
     timeoutMs: context.router.smoke?.attemptTimeoutMs ?? probeTimeoutMs,
   };
-  // Live at once on upload, its versions not listed by the documented API,
-  // so the version answering is the one the probe is held to once it
-  // answers the probe at that version as this release: never the one this
-  // run superseded, nor an isolate of another release. The probe then
-  // answers as the same version, or the run stops: two reads apart the same.
   const { superseded } = await progressNow(db, loaded.operation.id);
-  const { releaseId } = loaded.manifest;
-  const last: {
-    probed?: { version: string; answer?: ProvisionProbe };
-    failure?: unknown;
-  } = {};
-  const attempts = await smokeAnswering(core, routerSecret, {
-    ...context.router.smoke,
-    accepts: async (version) => {
-      if (version === superseded.core) {
-        return false;
-      }
-      const answer = await probeCore(asking);
-      last.probed = { version, ...(answer === undefined ? {} : { answer }) };
-      // A probe unanswered, or answered at another version, is the
-      // probe's to fail with; one at this version as another release is
-      // an isolate of it still running.
-      return (
-        answer?.version !== version ||
-        answer.release === undefined ||
-        answer.release === releaseId
-      );
-    },
-  })
-    .then((answered) => answered.attempts)
-    .catch((error: unknown) => {
-      last.failure = error;
-      return null;
+  const checked = async (
+    version: string,
+    timeoutMs: number
+  ): Promise<Checked> => {
+    const answer = await probeCore({ ...asking, timeoutMs });
+    if (answer === undefined) {
+      return {
+        failure: new ProvisionOperationError(
+          "probe_unanswered",
+          `Core at ${origin} didn't answer the deployer's probe`
+        ),
+      };
+    }
+    const fault = probeFault(answer, {
+      clientId: held.clientId,
+      version,
+      release: loaded.manifest,
+      later: await laterOf(db, context.store, loaded.manifest, answer),
+      bindings: privateBindings(
+        workerOf(loaded.manifest, "core"),
+        workerOf(loaded.manifest, "connect")
+      ),
+      // Only before its address is first published: once its gate was
+      // read, core keeps it, and a release from before it changes nothing.
+      startsClosed:
+        loaded.client.unpublished && loaded.client.closedFrom !== null,
     });
-  const { probed } = last;
-  if (probed === undefined) {
-    // No version answered the health check, or only the superseded one.
+    return fault === null
+      ? { failure: null, answer }
+      : { failure: new ProvisionOperationError(fault.code, fault.message) };
+  };
+  const look = async (timeoutMs: number): Promise<Look> => {
+    const version = await answeringVersion(
+      core.fetch,
+      origin,
+      routerSecret,
+      timeoutMs
+    );
+    if (version === undefined || version === superseded.core) {
+      return {
+        waiting: true,
+        failure: new DeployError(
+          "smoke_check_failed",
+          `Core at ${origin} didn't answer its health check as a version this run installed`
+        ),
+      };
+    }
+    const { failure } = await checked(version, timeoutMs);
+    return failure?.code === "probe_release_mismatch"
+      ? { waiting: true, failure }
+      : { waiting: false, version, failure };
+  };
+  const { last, attempts } = await waitFor(
+    look,
+    ({ waiting }) => !waiting,
+    context.router.smoke
+  );
+  if (last.waiting) {
     throw last.failure;
   }
-  const { version, answer } = probed;
-  if (attempts === null) {
-    // Every version that answered the probe at its own version until the
-    // window ended named another release.
-    throw new ProvisionOperationError(
-      "probe_release_mismatch",
-      `Core answered as release ${answer?.release ?? "none"}, not ${releaseId}, until its health check's window ended`
-    );
+  const { version, failure } = last;
+  // Only what may yet pass once the files are there waits for them.
+  if (
+    failure !== null &&
+    !(foundByInstalled(failure.code) && passes(failure.code))
+  ) {
+    throw failure;
   }
   if (!(await assetsReady(core, routerSecret, context.router.smoke))) {
     throw new ProvisionOperationError(
@@ -3173,29 +3226,11 @@ const probe = async (
       `Core at ${origin} still answers Cloudflare's stub for its static files`
     );
   }
-  if (answer === undefined) {
-    throw new ProvisionOperationError(
-      "probe_unanswered",
-      `Core at ${origin} didn't answer the deployer's probe`
-    );
+  const whole = await checked(version, asking.timeoutMs);
+  if (whole.failure !== null) {
+    throw whole.failure;
   }
-  const fault = probeFault(answer, {
-    clientId: held.clientId,
-    version,
-    release: loaded.manifest,
-    later: await laterOf(db, context.store, loaded.manifest, answer),
-    bindings: privateBindings(
-      workerOf(loaded.manifest, "core"),
-      workerOf(loaded.manifest, "connect")
-    ),
-    // Only before its address is first published: once its gate was
-    // read, core keeps it, and a release from before it changes nothing.
-    startsClosed:
-      loaded.client.unpublished && loaded.client.closedFrom !== null,
-  });
-  if (fault !== null) {
-    throw new ProvisionOperationError(fault.code, fault.message);
-  }
+  const { answer } = whole;
   const before = await progressNow(db, loaded.operation.id);
   const connect = await freshConnectVersion(
     context,
@@ -3228,10 +3263,14 @@ const probe = async (
 };
 
 /**
- * Step 7, a failure of core's to answer it forgetting what's on record as
- * live of every Worker (`uploads`, `live`): what a script reads back as
- * doesn't show all it runs (a secret's value), so the next run, a retry or
- * the rollback, uploads each whole rather than trust that record. Not a
+ * Step 7, a failure of core's to answer as the version just installed
+ * forgetting what's on record as live of every Worker (`uploads`,
+ * `live`): what a script reads back as doesn't show all it runs (a
+ * secret's value), so the next run, a retry or the rollback, uploads each
+ * whole rather than trust that record. Not one core answered signed, as
+ * this client at that version and release (`foundByInstalled`: a binding
+ * not answering yet, among others): its upload is proven, so a retry
+ * resumes at the probe rather than upload the same again. Nor a
  * namespace the router can't reach (`probe_unqualified`): nothing was
  * asked of the Workers. A failure to forget is logged, and the probe's
  * failure is what the run stops with.
@@ -3244,7 +3283,8 @@ const probeOrForget = async (
   try {
     await probe(context, loaded, inventory);
   } catch (error) {
-    if (operationErrorCode(error) === "probe_unqualified") {
+    const code = operationErrorCode(error);
+    if (code === "probe_unqualified" || foundByInstalled(code)) {
       throw error;
     }
     try {
@@ -3426,14 +3466,31 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
 const recordRetriesMs = [250, 1000];
 
 /**
- * A stop's own words, as the operation's or the inventory's own error
- * says them (`errorDetail`): which binding didn't answer, which database.
- * Null for any other error, whose message may quote what it read.
+ * Whether a stop recorded as `code` keeps its own words (`errorDetail`):
+ * only a private binding that didn't answer, named in words built from
+ * the release's own signed manifest alone. No other stop's are kept,
+ * since they may quote what a client's Worker or a provider answered.
  */
+const keepsWords = (code: string): boolean =>
+  code === "probe_binding_unanswered";
+
+/** A stop's own words, where it keeps them (`keepsWords`); null for any other. */
 export const detailOf = (error: unknown): string | null =>
-  error instanceof ProvisionOperationError || error instanceof InventoryError
+  error instanceof ProvisionOperationError && keepsWords(error.code)
     ? safeText(error.message)
     : null;
+
+/**
+ * The own words (`detailOf`) a step's stop reason carries, as a run reads
+ * it back (`code: words`, src/workflow-steps.ts `stopReason`): what a run
+ * keeps of why its step failed, whatever the operation records after.
+ */
+export const detailOfReason = (reason: string): string | null => {
+  const at = reason.indexOf(": ");
+  return at !== -1 && keepsWords(reason.slice(0, at))
+    ? safeText(reason.slice(at + 2))
+    : null;
+};
 
 /**
  * Records that the operation failed in `step` with `code`, while the

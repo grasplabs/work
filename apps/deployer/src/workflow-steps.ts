@@ -16,10 +16,13 @@ import type { WorkflowDelayFunction } from "@grasp-os/workerflow/contracts";
 import { NonRetryableError } from "@grasp-os/workerflow/errors";
 
 import { rateLimitBlockMs } from "./cloudflare/api.ts";
-import { errorCode, DeployError } from "./deploy/errors.ts";
+import { DeployError } from "./deploy/errors.ts";
 import { passes, rateLimitedPrefix } from "./failure-kind.ts";
 import { InventoryError } from "./hosting/inventory.ts";
-import { ProvisionOperationError } from "./hosting/operation.ts";
+import {
+  operationErrorCode,
+  ProvisionOperationError,
+} from "./hosting/operation.ts";
 
 /** Quick steps: a few API calls or a row. */
 export const quickStep = {
@@ -33,19 +36,22 @@ export const stop = (code: string, detail?: string): NonRetryableError =>
 
 /**
  * `error` as a step fails with it, carrying its code and our own words,
- * never a response body: retried when what it was passes
- * (`passes`, src/failure-kind.ts), and otherwise a
- * `NonRetryableError` that stops the run at once. Its code is a deploy's,
- * `cloudflare_<status>_<codes>`, a secret missing from Secrets Store, the
- * admin's own database busy (`d1_overloaded`), or, for an error with no
- * code, our own message, retried as it is, or only the name of an error
- * we didn't throw (a parse error can quote what it parsed), retried too.
+ * never a response body, by the one rule: retried when what it was
+ * passes (`passes`, src/failure-kind.ts), and otherwise a
+ * `NonRetryableError` that stops the run at once. Its code is the
+ * client's operation's or its inventory's own (a core still starting, a
+ * binding not answering yet, retried, resuming the operation), a
+ * deploy's, `cloudflare_<status>_<codes>`, a secret missing from Secrets
+ * Store, the admin's own database busy (`d1_overloaded`), or, for an
+ * error with no code, our own message, retried as it is, or only the name
+ * of an error we didn't throw (a parse error can quote what it parsed),
+ * retried too.
  */
 export const asStepError = (error: unknown): Error => {
   if (error instanceof NonRetryableError) {
     return error;
   }
-  const code = errorCode(error);
+  const code = operationErrorCode(error);
   if (code === "unexpected") {
     return new Error(
       error instanceof Error && error.name === "Error"
@@ -54,7 +60,10 @@ export const asStepError = (error: unknown): Error => {
     );
   }
   const said =
-    error instanceof DeployError || error instanceof MissingStoreSecretError
+    error instanceof DeployError ||
+    error instanceof MissingStoreSecretError ||
+    error instanceof ProvisionOperationError ||
+    error instanceof InventoryError
       ? error.message
       : undefined;
   if (passes(code)) {
@@ -66,26 +75,7 @@ export const asStepError = (error: unknown): Error => {
   );
 };
 
-/**
- * A failure of the client's operation as a step fails with it, by the one
- * rule (`passes`, src/failure-kind.ts): the operation's and the
- * inventory's own codes too, with their own words. One that may pass (a
- * core still starting, a binding not answering yet) is retried, resuming
- * the operation; any other stops the run at once, for staff to act on.
- */
-export const asOperationStepError = (error: unknown): Error => {
-  if (
-    !(error instanceof ProvisionOperationError) &&
-    !(error instanceof InventoryError)
-  ) {
-    return asStepError(error);
-  }
-  return passes(error.code)
-    ? new Error(`${error.code}: ${error.message}`)
-    : stop(error.code, error.message);
-};
-
-/** The codes a run stops with at once: the operation's and the inventory's own that don't pass (`asOperationStepError`). */
+/** The codes a run stops with at once: the operation's and the inventory's own that don't pass (`asStepError`). */
 const runStops: ReadonlySet<string> = new Set(
   [...provisionOperationErrorCodes, ...inventoryErrorCodes].filter(
     (code) => !passes(code)

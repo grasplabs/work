@@ -141,11 +141,17 @@ const migrated = (migrations: readonly string[]): ReleaseManifest => {
   };
 };
 
+/** A probe's answer naming release `named`, its databases at `schema`. */
+const answering = (
+  named: string | null,
+  schema: Record<string, string | null>
+) => ({ release: named, schema });
+
 describe("what a deployment answers it runs", () => {
   const to = migrated(["0000_init.sql", "0001_more.sql"]);
   const later = migrated(["0000_init.sql", "0001_more.sql", "0002_later.sql"]);
 
-  it("takes the release on its last migration, a database a later release took ahead of it, and a core that says nothing", () => {
+  it("takes the release on its last migration, and a database a later release took ahead of it", () => {
     expect({
       exact: installMismatch(
         to,
@@ -160,30 +166,43 @@ describe("what a deployment answers it runs", () => {
         { release: to.releaseId, schema: { DB: "0002_later.sql" } },
         [later]
       ),
-      // A core from before the probe said either.
-      silent: installMismatch(to, "core", {}, []),
       // A release that migrates nothing holds no database to a name.
-      none: installMismatch(migrated([]), "core", { schema: { DB: null } }, []),
-    }).toStrictEqual({ exact: null, ahead: null, silent: null, none: null });
+      none: installMismatch(
+        migrated([]),
+        "core",
+        answering(to.releaseId, { DB: null }),
+        []
+      ),
+    }).toStrictEqual({ exact: null, ahead: null, none: null });
   });
 
   it("refuses another release or none, a database behind the release's last migration, and one at a migration no later release takes it to", () => {
     const elsewhere = migrated(["0000_other.sql", "0001_unrelated.sql"]);
     const schemaOff = { reason: "schema", binding: "DB" };
     expect({
-      other: installMismatch(to, "core", { release: "26.11.0" }, []),
-      unnamed: installMismatch(to, "core", { release: null }, []),
-      behind: installMismatch(to, "core", { schema: { DB: "0000_init.sql" } }, [
+      other: installMismatch(to, "core", answering("26.11.0", {}), []),
+      unnamed: installMismatch(to, "core", answering(null, {}), []),
+      behind: installMismatch(
+        to,
+        "core",
+        answering(to.releaseId, { DB: "0000_init.sql" }),
+        [later]
+      ),
+      empty: installMismatch(
+        to,
+        "core",
+        answering(to.releaseId, { DB: null }),
+        [later]
+      ),
+      // It answers for its databases, but not this one.
+      unanswered: installMismatch(to, "core", answering(to.releaseId, {}), [
         later,
       ]),
-      empty: installMismatch(to, "core", { schema: { DB: null } }, [later]),
-      // It answers for its databases, but not this one.
-      unanswered: installMismatch(to, "core", { schema: {} }, [later]),
       // Ahead by no release the admin knows: another database.
       unknown: installMismatch(
         to,
         "core",
-        { schema: { DB: "0002_later.sql" } },
+        answering(to.releaseId, { DB: "0002_later.sql" }),
         []
       ),
       // Listed by a later release, but not after this one's last: a
@@ -191,7 +210,7 @@ describe("what a deployment answers it runs", () => {
       unrelated: installMismatch(
         to,
         "core",
-        { schema: { DB: "0001_unrelated.sql" } },
+        answering(to.releaseId, { DB: "0001_unrelated.sql" }),
         [elsewhere]
       ),
     }).toStrictEqual({

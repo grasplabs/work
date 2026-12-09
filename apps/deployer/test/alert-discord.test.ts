@@ -429,7 +429,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Another release, or one that names no release, kept answering the signed health check for as long as Grasp waits for the release just deployed. Going back to the release before was refused. The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Another release kept answering the health check for as long as Grasp waits for the release just deployed. Going back to the previous release was refused. The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
           "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
@@ -443,7 +443,7 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy and restore failed: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The database DB and the connector service's database DB didn't answer the health check after the deploy. Putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The database DB and the connector service's database DB didn't answer the health check after the deploy. Putting the previous release back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "It may serve nothing. Someone needs to look at its Setup page now.",
         ],
         fields: [
@@ -458,7 +458,7 @@ describe("the Discord alert card", () => {
         title: "Deploy failed, previous release back: Acme",
         description: [
           "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and Grasp put 26.11.6 back. The App sandbox LOADER didn't answer the health check after the deploy.",
-          "It runs the release before, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
+          "It runs the previous release, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
         ],
         fields: [
           "Organization ID: `acme`",

@@ -78,18 +78,16 @@ export const provisionProbeSchema = z.object({
   /**
    * The release this version runs, as its deploy named it
    * (`PLATFORM_CHANGE`, @grasp-os/shared/platform-change); null where its
-   * deploy named none. Absent from a core of a release from before it,
-   * which the admin may still roll a client back to.
+   * deploy named none.
    */
-  release: z.string().nullable().optional(),
+  release: z.string().nullable(),
   /**
    * Each D1 database core binds, by binding: the name of the last
    * migration applied to it (its last row in `d1_migrations`), null where
    * none is or it didn't answer. The admin holds it to the last migration
-   * the release lists for that database. Absent from a core of a release
-   * from before it, as `release` is.
+   * the release lists for that database.
    */
-  schema: z.record(z.string(), z.string().nullable()).optional(),
+  schema: z.record(z.string(), z.string().nullable()),
   /**
    * Each private binding, by name: whether it answered a no-op call.
    * Connect's own are `connect.<name>`, as connect answered core.

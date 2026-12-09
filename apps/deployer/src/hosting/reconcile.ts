@@ -180,7 +180,7 @@ const causeOf = async (
   clientId: string,
   code: string | null
 ): Promise<"passes" | "release" | "person"> => {
-  if (code === null || passes(code)) {
+  if (code === null || passes(code) || failureKind(code) === "elsewhere") {
     return "passes";
   }
   if (failureKind(code) === "person") {

@@ -262,6 +262,8 @@ describe("provisioning a placed client", () => {
       releaseId: second.releaseId,
     });
     const failed = codeFrom(await failing(await attempt(clientId)));
+    // The failure's own words, naming the binding as its alert says them.
+    const { errorDetail } = (await operationOf(clientId)) ?? {};
     delete cloudflare.coreOf(clientId).coreProbe;
     // Once the rollback's core upload landed, an isolate of the second
     // release still answers its health check and its probe, as itself.
@@ -276,11 +278,14 @@ describe("provisioning a placed client", () => {
 
     expect({
       failed,
+      errorDetail,
       operation: await operationOf(clientId),
       runs: await runs(clientId),
       isolate: cloudflare.coreOf(clientId).earlierAnswers,
     }).toMatchObject({
       failed: "probe_binding_unanswered",
+      errorDetail:
+        "The database DB didn't answer the health check after the deploy.",
       operation: {
         releaseId: first.releaseId,
         status: "done",
@@ -290,6 +295,45 @@ describe("provisioning a placed client", () => {
       // Its health check and its probe both answered by the isolate.
       isolate: 0,
     });
+  });
+
+  it("stops with what the last look found, not the first: an isolate of another release answering once, then no health check at all", async () => {
+    const first = await importRelease();
+    const { clientId } = await liveClient(first);
+    const { core } = await scriptsOf(clientId);
+    const second = await importRelease({ notes: "feat(core): second" });
+    cloudflare.coreOf(clientId).coreProbe = { down: ["DB"] };
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: second.releaseId,
+    });
+    await failing(await attempt(clientId));
+    delete cloudflare.coreOf(clientId).coreProbe;
+    // Once the rollback's core upload landed, an isolate of the second
+    // release answers its first look whole (its health check and its
+    // probe); from the next request on no health check answers at all.
+    const state = cloudflare.coreOf(clientId);
+    let isolate = 0;
+    Object.defineProperty(state, "earlierAnswers", {
+      configurable: true,
+      get: () => isolate,
+      set: (left: number) => {
+        isolate = left;
+        if (left === 0) {
+          state.unhealthy = 1000;
+        }
+      },
+    });
+    // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
+    cloudflare.afterAnswering(isUpload(core), async () => {
+      state.earlierAnswers = 3;
+    });
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      rollback: true,
+    });
+
+    expect(codeFrom(await failing(await attempt(clientId)))).toBe(
+      "smoke_check_failed"
+    );
   });
 
   it("never takes a live client back across a change in how chats are stored, by a rollback or a release to an older one, and goes back within one", async () => {
@@ -436,8 +480,9 @@ describe("provisioning a placed client", () => {
       runs: await runs(clientId),
     }).toMatchObject({
       code: "admin_older_than_release",
-      // It passes: tried again, it goes out once the admin is updated.
-      kind: "platform",
+      // The platform's own, waiting outside the run: no retry within it,
+      // and it goes out once the admin is updated.
+      kind: "elsewhere",
       uploaded: 0,
       runs: { core: current.releaseId, connect: current.releaseId },
     });

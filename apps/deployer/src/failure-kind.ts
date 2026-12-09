@@ -4,9 +4,12 @@
  * differently from another.
  *
  * - `platform`: the platform's own, passing, and never the release's
- *   doing (Cloudflare's rate limit, a run the engine couldn't create,
- *   another runner taking the client over, the deployer's own database busy
- *   for a moment).
+ *   doing (Cloudflare's rate limit, a run the engine couldn't create, the
+ *   deployer's own database busy for a moment).
+ * - `elsewhere`: the platform's own too, but what it waits for is outside
+ *   the run, so trying again within it buys nothing: another runner that
+ *   took the client over and owns the work now, or the deployer's own
+ *   update to a release's config shape.
  * - `transient`: something that may pass, though the release may be why
  *   (Cloudflare's lag, a 5xx or a timeout, a run that ended or is gone, a
  *   core not answering yet, an error nothing expected).
@@ -14,12 +17,12 @@
  * - `person`: a person must look first (a policy or hosting check that
  *   didn't hold, the deployer's own setup, a resource someone else has).
  *
- * The first two pass (`passes`): a step tries them again, backing off,
- * within its retries (src/workflow-steps.ts), an operation's own codes
- * too, and the reconciler resumes them, backing off
- * (src/hosting/reconcile.ts); the other two stop a run at once. Only
- * `platform` never counts toward halting a rollout (src/rollout/plan.ts,
- * `isPlatformFault`).
+ * `platform` and `transient` pass (`passes`): a step tries them again,
+ * backing off, within its retries (src/workflow-steps.ts), an operation's
+ * own codes too; the others stop a run at once. The reconciler resumes
+ * the passing ones and `elsewhere`, backing off (src/hosting/reconcile.ts).
+ * Only the platform's own, `platform` and `elsewhere`, never count toward
+ * halting a rollout (`isPlatformsOwn`; src/rollout/plan.ts).
  */
 import type {
   DeployErrorCode,
@@ -27,7 +30,12 @@ import type {
   ProvisionOperationErrorCode,
 } from "@grasp-os/shared/deployer/stop-codes";
 
-export type FailureKind = "platform" | "transient" | "release" | "person";
+export type FailureKind =
+  | "platform"
+  | "elsewhere"
+  | "transient"
+  | "release"
+  | "person";
 
 /** Every fixed code an operation, its inventory or a deploy stops with, and what it needs. */
 const fixedKinds = {
@@ -43,25 +51,26 @@ const fixedKinds = {
   upload_unobserved: "transient",
   probe_unqualified: "person",
   // What core's probe finds just after an upload. Momentary then, so
-  // tried again: a new version not answering yet, two versions answering
-  // in turn, a binding or a clock not ready yet (a Durable Object or
-  // connect still starting), its static files still on their way.
+  // tried again: a new version not answering yet, another version or
+  // release still answering (an isolate of one before, which the probe
+  // also waits out within its window: src/hosting/operation.ts, `probe`),
+  // a binding or a clock not ready yet (a Durable Object or connect still
+  // starting), its static files still on their way.
   probe_unanswered: "transient",
   probe_version_changed: "transient",
+  probe_release_mismatch: "transient",
   probe_binding_unanswered: "transient",
   probe_clock_unarmed: "transient",
   probe_assets_not_ready: "transient",
-  // Never healed by waiting: another client's config, a version that
-  // doesn't name itself, another release answering past the window that
-  // waits out every other version (src/hosting/operation.ts, `probe`),
-  // a database whose migrations didn't land.
+  // Never healed by waiting, so the probe stops on it at once: another
+  // client's config, or a version that doesn't name itself; a database
+  // whose migrations didn't land.
   probe_identity_mismatch: "person",
-  probe_release_mismatch: "person",
   probe_schema_mismatch: "person",
   snapshot_unavailable: "transient",
   phase_out_of_order: "transient",
   probe_starts_open: "release",
-  runner_replaced: "platform",
+  runner_replaced: "elsewhere",
   operation_gone: "transient",
   client_not_active: "person",
   operation_running: "transient",
@@ -74,8 +83,8 @@ const fixedKinds = {
   // to an organization that follows it; a pinned one needs a person.
   release_older_than_config: "person",
   // Passes once the deployer is updated to the release's shape, by itself:
-  // the platform's own, never the release's doing.
-  admin_older_than_release: "platform",
+  // the platform's own, never the release's doing, and not within a run.
+  admin_older_than_release: "elsewhere",
   restore_refused: "person",
   restore_failed: "person",
   attempt_lost: "transient",
@@ -126,18 +135,24 @@ const kindsByCode: ReadonlyMap<string, FailureKind> = new Map(
   Object.entries(fixedKinds)
 );
 
+/** The kinds that are the platform's own: never the release's doing. */
+const platformsOwnKinds: ReadonlySet<FailureKind> = new Set([
+  "platform",
+  "elsewhere",
+]);
+
 /** What a failure code by Cloudflare's rate limit starts with (src/deploy/errors.ts). */
 export const rateLimitedPrefix = "cloudflare_429";
 
 /**
  * The platform's own codes besides Cloudflare's rate limit
- * (`rateLimitedPrefix`): a run the engine couldn't create, another runner
- * taking the client over, the deployer's own database busy for a moment
- * (`d1_overloaded`, src/deploy/errors.ts).
+ * (`rateLimitedPrefix`), `platform` and `elsewhere`: a run the engine
+ * couldn't create, another runner taking the client over, the deployer's
+ * own database busy for a moment (`d1_overloaded`, src/deploy/errors.ts).
  */
 export const platformCodes: readonly string[] = [
-  ...Object.entries(fixedKinds).flatMap(([code, kind]) =>
-    kind === "platform" ? [code] : []
+  ...[...kindsByCode].flatMap(([code, kind]) =>
+    platformsOwnKinds.has(kind) ? [code] : []
   ),
   "run_not_created",
   "d1_overloaded",
@@ -171,12 +186,12 @@ const isRefusal = (code: string): boolean => {
  * Secrets Store, a deployer with no client domain).
  */
 export const failureKind = (code: string): FailureKind => {
-  if (platformCodes.includes(code) || code.startsWith(rateLimitedPrefix)) {
-    return "platform";
-  }
   const fixed = kindsByCode.get(code);
   if (fixed !== undefined) {
     return fixed;
+  }
+  if (platformCodes.includes(code) || code.startsWith(rateLimitedPrefix)) {
+    return "platform";
   }
   if (cloudflareStatus.test(code)) {
     return isRefusal(code) ? "person" : "transient";
@@ -200,3 +215,11 @@ export const passes = (code: string): boolean => {
   const kind = failureKind(code);
   return kind === "platform" || kind === "transient";
 };
+
+/**
+ * Whether a failure recorded as `code` is the platform's own (`platform`
+ * or `elsewhere`): never the release's doing, so it never counts toward
+ * halting a rollout.
+ */
+export const isPlatformsOwn = (code: string): boolean =>
+  platformsOwnKinds.has(failureKind(code));

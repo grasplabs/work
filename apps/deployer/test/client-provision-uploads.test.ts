@@ -225,6 +225,12 @@ describe("provisioning a placed client", () => {
         },
         // Its frontend, served rather than Cloudflare's stub for it.
         { script: core, path: "/", host: `${clientId}.${domain}` },
+        // The probe asked again once its files are there, checked whole.
+        {
+          script: core,
+          path: provisionProbePath,
+          host: `${clientId}.${domain}`,
+        },
         // Connect's version read again, signed: the same twice apart.
         {
           script: core,

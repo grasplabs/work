@@ -1,3 +1,4 @@
+import type { Channel } from "@grasp-os/shared/deployer/channel-ids";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import {
   manifestKey,
@@ -21,8 +22,9 @@ import {
   clients,
   clientWorkers,
   releases,
+  rollouts,
 } from "../src/db/schema.ts";
-import { retryClient } from "../src/rollout/channels.ts";
+import { resumeRollout, retryClient } from "../src/rollout/channels.ts";
 import { rolloutLimits } from "../src/rollout/plan.ts";
 import { channelsProgress } from "../src/rollout/progress.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
@@ -264,6 +266,21 @@ const setAsideEarlierTests = async (): Promise<void> => {
     .set({ status: "offboarded" })
     .where(inArray(clients.status, ["active", "provisioning"]));
   await db.delete(channels);
+};
+
+/** The status of `channel`'s live rollout (running or halted), if it has one. */
+const rolloutStatusOf = async (channel: Channel) => {
+  const rollout = await db
+    .select({ status: rollouts.status })
+    .from(rollouts)
+    .where(
+      and(
+        eq(rollouts.channel, channel),
+        inArray(rollouts.status, ["running", "halted"])
+      )
+    )
+    .get();
+  return rollout?.status;
 };
 
 describe("a client's deploy", () => {
@@ -737,7 +754,7 @@ describe("a client's deploy", () => {
     }
   });
 
-  it("settles a deploy whose run was terminated mid-way as failed on the next tick, and deploys the client again once staff retry", async () => {
+  it("settles a deploy whose run was terminated mid-way as failed on the next tick, halting the rollout it was the last of, and deploys the client again once staff resume it", async () => {
     const before = await placedRelease("feat(core): before");
     const client = await live(before);
     const release = await placedRelease("feat(core): terminated");
@@ -762,14 +779,17 @@ describe("a client's deploy", () => {
       held.release();
       errors.mockRestore();
     }
-    await retryClient(env, staff, { clientId: client.clientId });
+    const halted = await rolloutStatusOf("edge");
+    await resumeRollout(env, staff, { channel: "edge" });
     await runs.converge();
 
     expect({
       settled,
+      halted,
       releases: await releasesOf(client.clientId),
     }).toStrictEqual({
       settled: { releaseId: release, status: "failed", error: "run_ended" },
+      halted: "halted",
       releases: on(release),
     });
   });

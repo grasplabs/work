@@ -214,32 +214,25 @@ const bounded = (event: AlertEvent): AlertEvent => {
 export const MAX_ATTEMPTS = 5;
 
 /**
- * Failures a person must look at now: a restore refused or failed. One
- * replaces an organization's failure of the same release told already,
- * so it's told too, unless it's the same: its kind on that release.
- */
-const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
-  "restore_refused",
-  "restore_failed",
-]);
-
-/**
  * When `event`, a failure, is told though what it's about fails already:
- * an organization's failed deploy of a release not told yet, and an
- * urgent one of the same release unless it's the same kind (the same
- * release failing again is told once); one of an organization's setup in
- * a new episode (`since`). Any failure is told once what it's about no
- * longer fails.
+ * an organization's failed deploy, unless it's the same failure told last
+ * (its kind, release and code: the same release failing the same way
+ * again is told once, while a retry that fails for another reason, or a
+ * restore that's refused or fails after it, is told too); one of an
+ * organization's setup in a new episode (`since`). Any failure is told
+ * once what it's about no longer fails.
  */
 const againWhen = (event: AlertEvent): SQL | undefined => {
-  if (event.kind === "deploy_failed" || urgentKinds.has(event.kind)) {
-    const releaseId = "releaseId" in event ? event.releaseId : null;
+  if (
+    event.kind === "deploy_failed" ||
+    event.kind === "restore_refused" ||
+    event.kind === "restore_failed"
+  ) {
     return or(
       eq(alerts.failing, false),
-      sql`json_extract(${alerts.event}, '$.releaseId') IS NOT ${releaseId}`,
-      urgentKinds.has(event.kind)
-        ? sql`json_extract(${alerts.event}, '$.kind') IS NOT ${event.kind}`
-        : undefined
+      sql`json_extract(${alerts.event}, '$.kind') IS NOT ${event.kind}`,
+      sql`json_extract(${alerts.event}, '$.releaseId') IS NOT ${event.releaseId}`,
+      sql`json_extract(${alerts.event}, '$.code') IS NOT ${event.code}`
     );
   }
   if (event.kind === "setup_needs_person") {

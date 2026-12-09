@@ -75,7 +75,7 @@ export const operationWords: Readonly<
   probe_clock_unarmed:
     "Its scheduled tasks weren't set to run after the signed health check.",
   probe_release_mismatch:
-    "Another release, or one that names no release, kept answering the signed health check for as long as Grasp waits for the release just deployed.",
+    "Another release kept answering the health check for as long as Grasp waits for the release just deployed.",
   probe_schema_mismatch:
     "One of its databases isn't on the release's latest version: not every database change was applied.",
   probe_assets_not_ready:

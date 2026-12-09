@@ -44,8 +44,9 @@ export interface SmokeOptions {
 }
 
 /**
- * How long the smoke check, and the wait for a new version's static files
- * (`assetsReady`), go on trying: well past the 72 s an earlier version of
+ * How long a wait (`waitFor`: the probe's for the version just installed
+ * to answer, and for its static files, `assetsReady`) goes on trying:
+ * well past the 72 s an earlier version of
  * staging's core went on answering after an upload landed (December
  * 2026). A try that starts just before the end may take its whole
  * `defaultAttemptTimeoutMs` after it.
@@ -93,74 +94,33 @@ export const answeringVersion = async (
 };
 
 /**
- * Asks `ask` until it answers something `accepts` takes, or until
- * `windowMs` from the first try has passed: each try with its own
- * deadline, `retryDelayMs` apart (a new hostname, another version still
- * answering, or a new version's static files still on their way, can take
- * a while). What it answered and how many tries it took, or undefined
- * once the time is up.
+ * Asks `ask` until what it answers `settles`, or until `windowMs` from
+ * the first try has passed: each try with its own deadline,
+ * `retryDelayMs` apart (a new version still starting, another one still
+ * answering, or its static files still on their way, can take a while).
+ * What it answered last, settled or not, and how many tries it took.
  */
-const tries = async <T>(
-  ask: (timeoutMs: number) => Promise<T | undefined>,
-  accepts: (answer: T) => boolean | Promise<boolean>,
+export const waitFor = async <T>(
+  ask: (timeoutMs: number) => Promise<T>,
+  settles: (answer: T) => boolean,
   {
     windowMs = defaultWindowMs,
     now = Date.now,
     retryDelayMs = defaultSmokeDelayMs,
     attemptTimeoutMs = defaultAttemptTimeoutMs,
-  }: SmokeOptions
-): Promise<{ answer: T; attempts: number } | undefined> => {
+  }: SmokeOptions = {}
+): Promise<{ last: T; attempts: number }> => {
   const until = now() + windowMs;
-  const taken = async (answer: T | undefined): Promise<boolean> =>
-    answer !== undefined && (await accepts(answer));
   let attempts = 1;
-  let answer = await ask(attemptTimeoutMs);
-  let took = await taken(answer);
+  let last = await ask(attemptTimeoutMs);
   // oxlint-disable no-await-in-loop -- tries in turn, waiting between
-  while (!took && now() + retryDelayMs < until) {
+  while (!settles(last) && now() + retryDelayMs < until) {
     await scheduler.wait(retryDelayMs);
     attempts += 1;
-    answer = await ask(attemptTimeoutMs);
-    took = await taken(answer);
+    last = await ask(attemptTimeoutMs);
   }
   // oxlint-enable no-await-in-loop
-  return took && answer !== undefined ? { answer, attempts } : undefined;
-};
-
-/**
- * Checks that `core` answers its health check, to a request carrying the
- * client's router secret, as a version `accepts` takes: for a core whose
- * live version the admin can't read beforehand (a user Worker in a
- * dispatch namespace, whose upload is live at once and whose versions the
- * documented API doesn't list), so the version answering that `accepts`
- * holds to be the one just installed is the one to hold the rest of the
- * probe to; any other one answering (an isolate of a version before it
- * still running) is asked again until the window ends. Its version and
- * how many tries it took.
- */
-export const smokeAnswering = async (
-  core: CoreAddress,
-  routerSecret: string,
-  {
-    accepts = () => true,
-    ...options
-  }: SmokeOptions & {
-    accepts?: (version: string) => boolean | Promise<boolean>;
-  } = {}
-): Promise<{ version: string; attempts: number }> => {
-  const answered = await tries(
-    async (timeoutMs) =>
-      await answeringVersion(core.fetch, core.origin, routerSecret, timeoutMs),
-    accepts,
-    options
-  );
-  if (answered === undefined) {
-    throw new DeployError(
-      "smoke_check_failed",
-      `Core at ${core.origin} didn't answer its health check`
-    );
-  }
-  return { version: answered.answer, attempts: answered.attempts };
+  return { last, attempts };
 };
 
 /**
@@ -203,22 +163,24 @@ const frontendServed = async (
 };
 
 /**
- * Whether `core` serves its frontend's static files, tried as the health
- * check is (`tries`): a new version's files can reach Cloudflare's edge a
- * moment after its code does, and until then `/` answers Cloudflare's
- * stub. False once it still does when the time is up.
+ * Whether `core` serves its frontend's static files, waited for
+ * (`waitFor`): a new version's files can reach Cloudflare's edge a moment
+ * after its code does, and until then `/` answers Cloudflare's stub.
+ * False once it still does when the time is up.
  */
 export const assetsReady = async (
   core: CoreAddress,
   routerSecret: string,
   options: SmokeOptions = {}
-): Promise<boolean> =>
-  (await tries(
+): Promise<boolean> => {
+  const { last } = await waitFor(
     async (timeoutMs) =>
       await frontendServed(core.fetch, core.origin, routerSecret, timeoutMs),
-    (served) => served,
+    (served) => served === true,
     options
-  )) !== undefined;
+  );
+  return last === true;
+};
 
 /** The entry the map has for `key`: absent, or checked against the router's schema. */
 const storedEntry = async (
