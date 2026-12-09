@@ -151,6 +151,8 @@ import { importedAfter, importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
 import {
   assetsReady,
+  defaultSmokeDelayMs,
+  defaultWindowMs,
   registerHostname,
   smokeAnswering,
 } from "../deploy/router.ts";
@@ -3042,6 +3044,16 @@ const laterOf = async (
 const probeTimeoutMs = 10_000;
 
 /**
+ * What the probe finds while another isolate than this step's upload
+ * answers it: asked again inside the window. No answer fails the try at
+ * once, and the step tries it again (src/rollout/org-rollout.ts).
+ */
+const notYet: ReadonlySet<string> = new Set([
+  "probe_version_changed",
+  "probe_release_mismatch",
+]);
+
+/**
  * Where the client's core answers for the probe and the router: its user
  * Worker through the dispatch namespace the router and the admin bind. A
  * namespace other than the bound one can't be reached through
@@ -3074,12 +3086,12 @@ const reachableCore = (
 
 /**
  * Step 7: core answers its health check, as the version live, to the
- * router secret the router will send, and serves its frontend's files
- * rather than Cloudflare's stub for them (`probe_assets_not_ready`);
- * then the admin's signed probe as this client at that version, on the
- * operation's release and its schema (a core from before it says neither,
- * and is taken as it is), each of its private bindings answering and both
- * clocks armed, reached as the router will reach it (`reachableCore`).
+ * router secret the router will send, then the admin's signed probe as
+ * this client at that version, on the operation's release and its schema
+ * (a core from before it says neither, and is taken as it is), each of
+ * its private bindings answering and both clocks armed, reached as the
+ * router will reach it (`reachableCore`); then it serves its frontend's
+ * files rather than Cloudflare's stub for them (`probe_assets_not_ready`).
  * What it answers of how many members may use it is recorded, for
  * the order a rollout takes organizations in.
  */
@@ -3105,18 +3117,18 @@ const probe = async (
   // so the version answering, never the one this run superseded, is the
   // one the probe is held to: an isolate of the superseded one still
   // answering is asked again until another answers. The probe then
-  // answers as the same version, or the run stops: two reads apart the same.
+  // answers as the same version: two reads apart the same.
+  const smoke = context.router.smoke ?? {};
+  const now = smoke.now ?? Date.now;
+  const until = now() + (smoke.windowMs ?? defaultWindowMs);
   const { superseded } = await progressNow(db, loaded.operation.id);
-  const { version, attempts } = await smokeAnswering(core, routerSecret, {
-    ...context.router.smoke,
-    refuses: superseded.core,
-  });
-  if (!(await assetsReady(core, routerSecret, context.router.smoke))) {
-    throw new ProvisionOperationError(
-      "probe_assets_not_ready",
-      `Core at ${origin} still answers Cloudflare's stub for its static files`
-    );
-  }
+  const health = async () =>
+    await smokeAnswering(core, routerSecret, {
+      ...smoke,
+      windowMs: until - now(),
+      refuses: superseded.core,
+    });
+  let { version, attempts } = await health();
   const asking = {
     origin,
     routerSecret,
@@ -3128,29 +3140,60 @@ const probe = async (
     fetch: core.fetch,
     timeoutMs: context.router.smoke?.attemptTimeoutMs ?? probeTimeoutMs,
   };
-  const answer = await probeCore(asking);
-  if (answer === undefined) {
-    throw new ProvisionOperationError(
-      "probe_unanswered",
-      `Core at ${origin} didn't answer the deployer's probe`
-    );
+  const unanswered = {
+    code: "probe_unanswered",
+    message: `Core at ${origin} didn't answer the deployer's probe`,
+  } as const;
+  const faultOf = async (answer: ProvisionProbe | undefined) =>
+    answer === undefined
+      ? unanswered
+      : probeFault(answer, {
+          clientId: held.clientId,
+          version,
+          release: loaded.manifest,
+          later: await laterOf(db, context.store, loaded.manifest, answer),
+          bindings: privateBindings(
+            workerOf(loaded.manifest, "core"),
+            workerOf(loaded.manifest, "connect")
+          ),
+          // Only before its address is first published: once its gate was
+          // read, core keeps it, and a release from before it changes nothing.
+          startsClosed:
+            loaded.client.unpublished && loaded.client.closedFrom !== null,
+        });
+  let answer = await probeCore(asking);
+  let fault = await faultOf(answer);
+  // Another isolate answering the probe (the version before, a failed
+  // release's during a restore, the stray secrets' removal's) says only
+  // that this step's upload hasn't answered it yet: both asked again
+  // inside the same window, and the run stops with what the last look found.
+  const delayMs = smoke.retryDelayMs ?? defaultSmokeDelayMs;
+  // oxlint-disable no-await-in-loop -- looks in turn, waiting between
+  while (fault !== null && notYet.has(fault.code) && now() + delayMs < until) {
+    await scheduler.wait(delayMs);
+    // A health check that no longer answers by the window's end leaves
+    // the last look's fault as what the run stops with.
+    const looked = await health().catch(() => null);
+    if (looked === null) {
+      break;
+    }
+    ({ version } = looked);
+    attempts += looked.attempts;
+    answer = await probeCore(asking);
+    fault = await faultOf(answer);
   }
-  const fault = probeFault(answer, {
-    clientId: held.clientId,
-    version,
-    release: loaded.manifest,
-    later: await laterOf(db, context.store, loaded.manifest, answer),
-    bindings: privateBindings(
-      workerOf(loaded.manifest, "core"),
-      workerOf(loaded.manifest, "connect")
-    ),
-    // Only before its address is first published: once its gate was
-    // read, core keeps it, and a release from before it changes nothing.
-    startsClosed:
-      loaded.client.unpublished && loaded.client.closedFrom !== null,
-  });
-  if (fault !== null) {
-    throw new ProvisionOperationError(fault.code, fault.message);
+  // oxlint-enable no-await-in-loop
+  if (answer === undefined || fault !== null) {
+    const { code, message } = fault ?? unanswered;
+    throw new ProvisionOperationError(code, message);
+  }
+  // Once the upload answered, with a window of its own: its static files
+  // can reach Cloudflare's edge a moment after its code does.
+  if (!(await assetsReady(core, routerSecret, smoke))) {
+    throw new ProvisionOperationError(
+      "probe_assets_not_ready",
+      `Core at ${origin} still answers Cloudflare's stub for its static files`
+    );
   }
   const before = await progressNow(db, loaded.operation.id);
   const connect = await freshConnectVersion(

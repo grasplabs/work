@@ -203,10 +203,10 @@ const isArmed = (clock: ClockRegistration | null): boolean =>
 
 /**
  * Checks core's `answer` against what the deployer deployed: client
- * `clientId` at version `version`, running release `release` on its
- * schema, or one the releases imported after it (`later`) took it ahead
- * to (`installMismatch`: what a core from before it doesn't say isn't
- * held against it), each of `bindings` answering, both clocks
+ * `clientId` at version `version`, running release `release`, each of
+ * `bindings` answering, on the release's schema, or one the releases
+ * imported after it (`later`) took it ahead to (`installMismatch`: what a
+ * core from before it doesn't say isn't held against it), both clocks
  * armed with tasks to run and, where the company has to start closed
  * (`startsClosed`), a core that says it does: one from a release before
  * that starts open to all its people. Null when it checks out.
@@ -251,12 +251,8 @@ export const probeFault = (
       message: `Core answered as release ${answer.release ?? "none"}, not ${release.releaseId}`,
     };
   }
-  if (installed?.reason === "schema") {
-    return {
-      code: "probe_schema_mismatch",
-      message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
-    };
-  }
+  // Before the schema: a database that doesn't answer names no migration,
+  // which would read as one behind the release.
   const unanswered = bindings.filter(
     ({ name }) => answer.bindings[name] !== true
   );
@@ -267,6 +263,12 @@ export const probeFault = (
     return {
       code: "probe_binding_unanswered",
       message: `${named.charAt(0).toUpperCase()}${named.slice(1)} didn't answer the health check after the deploy.`,
+    };
+  }
+  if (installed?.reason === "schema") {
+    return {
+      code: "probe_schema_mismatch",
+      message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
     };
   }
   const unarmed = (["core", "connect"] as const).filter(
