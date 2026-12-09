@@ -601,6 +601,8 @@ export interface AppActions {
   onSignIn?: (app: App, connection?: AppConnection) => void;
   /** Connect a second account. */
   onConnectAnother?: (app: App) => void;
+  /** Enter again the client the company registered at the app's vendor, in place of the one kept. */
+  onNewClient?: (app: App) => void;
   /** Disconnect it (the host asks first): `connection` where the page's row of that account asks. */
   onDisconnect?: (app: App, connection?: AppConnection) => void;
   /**
@@ -635,6 +637,9 @@ export const ManageMenu = ({
   }
   if (actions.onConnectAnother !== undefined) {
     items.push({ label: words.connectAnother, run: actions.onConnectAnother });
+  }
+  if (actions.onNewClient !== undefined) {
+    items.push({ label: words.newClient, run: actions.onNewClient });
   }
   if (actions.onDisconnect !== undefined) {
     items.push({

@@ -339,6 +339,196 @@ describe("connecting a connector whose server takes a key", () => {
   });
 });
 
+const canva = (
+  companyClient?: "needed" | "entered",
+  connections: ListedConnection[] = []
+): Integration => {
+  const [made] = integrationsOf(
+    [
+      {
+        ...entry("connector", "canva", "Canva"),
+        ...(companyClient === undefined ? {} : { companyClient }),
+      },
+    ],
+    connections
+  );
+  if (made === undefined) {
+    throw new Error("No integration");
+  }
+  return made;
+};
+
+/** Ada's own connection to Canva, whose access ran out as a release moved its server. */
+const adasCanva: ListedConnection = {
+  id: "canva-1",
+  source: "connector",
+  provider: "canva",
+  name: "Canva",
+  scope: "personal",
+  status: "needs_reauth",
+  ownerUserId: "u1",
+  connectedBy: "u1",
+  connectedByName: "Ada",
+  accountName: "ada@example.com",
+  createdAt: "2026-10-01T00:00:00.000Z",
+};
+
+/** Types the client's ID and secret, as pasted with the spaces around them. */
+const typeClient = async (): Promise<boolean | undefined> => {
+  await type(
+    [...document.querySelectorAll("input")].find(
+      (input) => input.type !== "password"
+    ) ?? null,
+    " acme-grasp "
+  );
+  const withIdAlone = button("Sign in to Canva")?.disabled;
+  await type(
+    document.querySelector('input[type="password"]'),
+    "acme-grasp-secret\n"
+  );
+  return withIdAlone;
+};
+
+/** Each start the dialog asks core for, refused so the dialog stays. */
+const starts = () => {
+  const asked: unknown[] = [];
+  return {
+    asked,
+    start: async (request: unknown): Promise<{ url: string }> => {
+      asked.push(request);
+      return await Promise.reject(new Error("Not now"));
+    },
+  };
+};
+
+describe("connecting a built-in that signs in with the company's own client", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.innerHTML = "";
+  });
+
+  it("asks an admin for the client registered at the vendor, its ID and its secret, shows the redirect URL to register, and sends the client with the sign-in", async () => {
+    const { asked, start } = starts();
+    await opened(canva("needed"), { start });
+    const redirect = document.body.textContent?.includes(
+      `${window.location.origin}/api/connections/callback`
+    );
+    const before = button("Sign in to Canva")?.disabled;
+    const withIdAlone = await typeClient();
+    await press(button("Sign in to Canva"));
+    expect({ redirect, before, withIdAlone, asked }).toStrictEqual({
+      redirect: true,
+      before: true,
+      withIdAlone: true,
+      asked: [
+        {
+          provider: "canva",
+          scope: "personal",
+          returnTo: "/connectors/connector:canva",
+          client: { id: "acme-grasp", secret: "acme-grasp-secret" },
+        },
+      ],
+    });
+  });
+
+  it("lets an admin enter the client again, saying everyone signed in through the one it has signs in again", async () => {
+    const { asked, start } = starts();
+    await opened(canva("entered"), { start });
+    const before = document.querySelectorAll("input").length;
+    await press(button("Enter the client again"));
+    const said = document.body.textContent ?? "";
+    await typeClient();
+    await press(button("Sign in to Canva"));
+    expect({
+      before,
+      title: said.includes("Enter the client for Canva again"),
+      warned: said.includes(
+        "Everyone signed in to Canva through the client it has now then has to sign in again. Access given through the previous app stays valid at Canva until that app or its secret is turned off there."
+      ),
+      asked,
+    }).toStrictEqual({
+      before: 0,
+      title: true,
+      warned: true,
+      asked: [
+        {
+          provider: "canva",
+          scope: "personal",
+          returnTo: "/connectors/connector:canva",
+          client: { id: "acme-grasp", secret: "acme-grasp-secret" },
+        },
+      ],
+    });
+  });
+
+  it("tells a member that started it as a release moved it that an admin connects it", async () => {
+    const member: Identity = { ...admin, role: "user" };
+    await opened(
+      canva("entered"),
+      {
+        start: async (): Promise<{ url: string }> =>
+          await Promise.reject(
+            Object.assign(new Error("That server takes only clients."), {
+              code: "connection.client_required",
+            })
+          ),
+      },
+      member
+    );
+    await press(button("Sign in to Canva"));
+    expect({
+      said: document.querySelector('[role="alert"]')?.textContent,
+      offered: button("Enter the client again"),
+    }).toStrictEqual({
+      said: "An admin connects this for everyone.",
+      offered: undefined,
+    });
+  });
+
+  it("is signed in to again by an admin alone while it waits for the company's client, whose fields the dialog explains", async () => {
+    const member: Identity = { ...admin, role: "user" };
+    const waiting = canva("needed", [adasCanva]);
+    await opened(waiting, {}, member, "row");
+    const offeredMember = button("Sign in again") !== undefined;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    const { asked, start } = starts();
+    await opened(waiting, { start }, admin, "row");
+    await press(button("Sign in again"));
+    const explained = document.body.textContent.includes(
+      "Canva signs in through an app your company registers with Canva."
+    );
+    await typeClient();
+    await press(button("Sign in to Canva"));
+    expect({ offeredMember, explained, asked }).toStrictEqual({
+      offeredMember: false,
+      explained: true,
+      asked: [
+        {
+          provider: "canva",
+          scope: "personal",
+          returnTo: "/connectors/connector:canva?again=1",
+          client: { id: "acme-grasp", secret: "acme-grasp-secret" },
+        },
+      ],
+    });
+  });
+
+  it("is connected by an admin alone until the company's client is in", () => {
+    const member: Identity = { ...admin, role: "user" };
+    expect({
+      admin: canConnect(canva("needed"), admin),
+      member: canConnect(canva("needed"), member),
+      afterwards: canConnect(canva("entered"), member),
+    }).toStrictEqual({ admin: true, member: false, afterwards: true });
+  });
+});
+
 /**
  * Each input of the form, by its label: as typed, or hidden, and what the
  * browser may fill in.

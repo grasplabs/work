@@ -3,6 +3,7 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 
 import {
   AnthropicLogo,
+  CanvaLogo,
   GoogleLogo,
   HubSpotLogo,
   LinearLogo,
@@ -38,6 +39,7 @@ export const brands = {
   linear: { logo: LinearLogo, name: "Linear" },
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },
+  canva: { logo: CanvaLogo, name: "Canva" },
   hubspot: { logo: HubSpotLogo, name: "HubSpot" },
 } as const;
 

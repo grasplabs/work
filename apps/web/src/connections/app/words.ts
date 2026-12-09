@@ -15,6 +15,8 @@ export interface AppIntegrationWords {
   settings: string;
   signInAgain: string;
   connectAnother: string;
+  /** For a built-in that signs in with the company's own client: enter it again. */
+  newClient: string;
   disconnect: string;
   close: string;
   /** A tile's fact for an app that is not connected: how many tools it has. */
@@ -145,6 +147,7 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     settings: t`Settings`,
     signInAgain: t`Sign in again`,
     connectAnother: t`Connect another account`,
+    newClient: t`Enter the client again`,
     disconnect: t`Disconnect`,
     close: t`Close`,
     tools: (toolCount) =>

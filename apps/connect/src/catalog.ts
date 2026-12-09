@@ -520,8 +520,11 @@ export const lastListedToolkits = async (
  * them (`shownAs`), then those admins made from a URL, by their titles
  * alone. What connecting one takes is signing in at its server, or a key
  * its server takes in a header, and for a sign-in, the host its sign-in
- * page is on. Its tools are listed only to a connection, so none are
- * counted here. None carries a description: the web words the built-ins
+ * page is on. A built-in that signs in with a client each company
+ * registers needs an admin's client while its row isn't for the server
+ * it names, and has one entered once it is (connector-providers.ts
+ * `prepareBuiltIn`). Its tools are listed only to a connection, so none
+ * are counted here. None carries a description: the web words the built-ins
  * in each of its languages, by their ids.
  */
 const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
@@ -531,6 +534,7 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       id: connectors.id,
       url: connectors.url,
       auth: connectors.auth,
+      registration: connectors.registration,
       authorizationEndpoint: connectors.authorizationEndpoint,
       manifest: connectorVersions.manifest,
     })
@@ -548,18 +552,21 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       : [{ name: id, title: stored.title ?? id, mcp: stored.mcp }];
   });
   return [
-    ...builtIns(),
-    ...made.map((each) => ({ ...each, catalog: undefined })),
-  ].map(({ name, title, catalog: shown, mcp }) => {
+    ...builtIns().map((each) => ({ ...each, isBuiltIn: true })),
+    ...made.map((each) => ({ ...each, catalog: undefined, isBuiltIn: false })),
+  ].map(({ name, title, catalog: shown, mcp, isBuiltIn }) => {
     const network = networkAddressOf(mcp);
     const auth = typeof mcp.registration === "object" ? "header" : "oauth";
     const row = rowOf.get(name);
     // Its row's sign-in only while the row is for the server it names:
     // a release's move learns the new one on its next connection.
-    const authorizationEndpoint =
-      row?.url === mcp.url && row.auth === auth
-        ? row.authorizationEndpoint
-        : null;
+    // One that signs in with the company's client holds it only as one
+    // an admin entered (`holdsServer`).
+    const current =
+      row?.url === mcp.url &&
+      row.auth === auth &&
+      (mcp.registration !== "client" || row.registration === "preregistered");
+    const authorizationEndpoint = current ? row.authorizationEndpoint : null;
     const signInHost =
       authorizationEndpoint === null
         ? undefined
@@ -574,6 +581,12 @@ const connectorEntries = async (env: Env): Promise<CatalogEntry[]> => {
       description: null,
       auth: auth === "header" ? "key" : "managed",
       ...(network !== undefined && { companyNetwork: network }),
+      // A built-in's alone: one made from a URL keeps the client it was
+      // added with, which nobody enters again.
+      ...(isBuiltIn &&
+        mcp.registration === "client" && {
+          companyClient: current ? ("entered" as const) : ("needed" as const),
+        }),
       ...(signInHost === undefined ? {} : { signInHost }),
     };
   });

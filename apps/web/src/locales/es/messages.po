@@ -184,6 +184,14 @@ msgstr "{app} está conectado"
 msgid "{app} is connected again"
 msgstr "{app} vuelve a estar conectado"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} necesita primero el cliente de tu empresa. Introduce su ID de cliente y su secreto."
+
+#: src/connections/connect-dialog.tsx
+msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+msgstr "{app} inicia sesión a través de una aplicación que tu empresa registra en {app}. Registra una con la URL de redirección de abajo e introduce su ID de cliente y su secreto: a partir de entonces, todos los que conecten {app} inician sesión a través de ella."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "{app}, {whose}'s own"
 msgstr "{app}, cuenta propia de {whose}"
@@ -2475,6 +2483,10 @@ msgstr "Añadir archivos o fotos"
 msgid "Add index"
 msgstr "Añadir índice"
 
+#: src/connections/redirect-address.tsx
+msgid "Add it to the app you registered, as its redirect URL."
+msgstr "Añádela a la aplicación que registraste, como su URL de redirección."
+
 #: src/apps/field-editor.tsx
 msgid "Add option"
 msgstr "Añadir opción"
@@ -2912,6 +2924,7 @@ msgstr "Un administrador todavía puede eliminar un documento concreto."
 msgid "An admin connects this"
 msgstr "Lo conecta un administrador"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Un administrador lo conecta para todos."
@@ -3101,6 +3114,10 @@ msgstr "Otra cuenta de {signIn}"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Otro administrador cambió su rol al mismo tiempo. Revísalo y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Otro administrador introdujo el cliente de este conector al mismo tiempo, así que el tuyo no se guardó. Vuelve a cargar la página para ver cómo está ahora."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -4878,9 +4895,17 @@ msgstr "Borrado"
 msgid "Click or drop a picture."
 msgstr "Haz clic o suelta una imagen."
 
+#: src/connections/connect-dialog.tsx
+msgid "Client ID"
+msgstr "ID de cliente"
+
 #: src/connections/add-connector.tsx
 msgid "Client ID (optional)"
 msgstr "ID de cliente (opcional)"
+
+#: src/connections/connect-dialog.tsx
+msgid "Client secret"
+msgstr "Secreto de cliente"
 
 #: src/connections/add-connector.tsx
 msgid "Client secret (optional)"
@@ -5536,6 +5561,10 @@ msgstr "Copiar el mensaje"
 #: src/frame/ui-words.tsx
 msgid "Copy the output"
 msgstr "Copiar la salida"
+
+#: src/connections/redirect-address.tsx
+msgid "Copy the redirect URL"
+msgstr "Copiar la URL de redirección"
 
 #: src/shown-once.tsx
 msgid "Copy the secret"
@@ -7073,6 +7102,19 @@ msgstr "Escribe un tipo de evento."
 msgid "Enter the address to let in again."
 msgstr "Escribe la dirección que vuelve a tener acceso."
 
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Volver a introducir el cliente"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Volver a introducir el cliente de {app}"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Introduce el ID de cliente y el secreto de la aplicación que tu empresa registró en {app}. Todos los que hayan iniciado sesión en {app} con el cliente actual tendrán que volver a iniciar sesión. El acceso concedido a través de la aplicación anterior sigue siendo válido en {app} hasta que esa aplicación o su secreto se desactiven allí."
+
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
 msgstr "Escribe el correo de al menos una persona para invitarla."
@@ -7875,6 +7917,10 @@ msgstr "Busca lo que es nuevo o ha cambiado desde la última vez."
 #: src/agents/agent-templates.ts
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Busca lo último que se acordó con ellos y lo que sigue pendiente."
+
+#: src/connections/descriptions.ts
+msgid "Find, create and edit designs in Canva."
+msgstr "Busca, crea y edita diseños en Canva."
 
 #: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
@@ -8717,6 +8763,7 @@ msgid "Grasp itself"
 msgstr "El propio Grasp"
 
 #: src/connections/add-connector.tsx
+#: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp lo guarda sellado y no vuelve a mostrarlo."
 
@@ -14851,6 +14898,10 @@ msgstr "Censurar la respuesta"
 msgid "Redact this answer?"
 msgstr "¿Censurar esta respuesta?"
 
+#: src/connections/redirect-address.tsx
+msgid "Redirect URL"
+msgstr "URL de redirección"
+
 #: src/frame/ui-words.tsx
 msgid "Redone"
 msgstr "Rehecho"
@@ -18499,6 +18550,10 @@ msgstr "No se pudo cambiar el nombre del chat. Inténtalo de nuevo."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Los controles, revisiones y registros que el regulador espera de usted."
 
+#: src/connections/connect-dialog.tsx
+msgid "The client ID {app} shows for the app you registered."
+msgstr "El ID de cliente que {app} muestra para la aplicación que registraste."
+
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
 msgstr "El ID de cliente tiene como máximo 512 caracteres, y su secreto como máximo 4096."
@@ -18917,6 +18972,10 @@ msgstr "El servicio no pudo decirle a Grasp de forma fiable qué ha cambiado, as
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde y contacta con el soporte de Grasp si sigue pasando."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "El servicio no aceptó la aplicación que tu empresa registró para él. Un administrador puede revisar esa aplicación en el servicio y volver a introducir su ID de cliente y su secreto en la página del conector."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."

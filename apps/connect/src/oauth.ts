@@ -74,6 +74,7 @@ import {
   providerConfigFor,
   serverStands,
 } from "./connector-providers.ts";
+import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
 import {
   clientConnectors,
   connections,
@@ -86,7 +87,11 @@ import {
 import { readDirectory } from "./directory.ts";
 import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { signedInSources } from "./events.ts";
-import { exchangeCode, maxAccountField } from "./oauth-client.ts";
+import {
+  exchangeCode,
+  maxAccountField,
+  OAuthResponseError,
+} from "./oauth-client.ts";
 import type { TokenSet } from "./oauth-client.ts";
 import { oweRevoke } from "./owed-revokes.ts";
 import { dropPendingActions, reachedName, shownConnection } from "./pending.ts";
@@ -240,6 +245,25 @@ const renewsInPlace = (
 const mayManage = (person: ConnectionPerson, scope: ConnectionScope): boolean =>
   scope === "personal" ? !person.staff : isAdmin(person.role);
 
+/**
+ * Whether `person` may start a connection of `scope`, with the client
+ * they `entered` for a built-in: a company's client is for its admins
+ * alone to enter.
+ */
+const mayStart = (
+  person: ConnectionPerson,
+  scope: ConnectionScope,
+  entered: EnteredClient | undefined
+): boolean =>
+  mayManage(person, scope) && (entered === undefined || isAdmin(person.role));
+
+/** The client `person` entered, if they entered one, with them. */
+const enteredBy = (
+  person: ConnectionPerson,
+  client: EnteredClient | undefined
+): EnteredBy | undefined =>
+  client === undefined ? undefined : { person, client };
+
 interface Ready {
   provider: OAuthProviderConfig;
   client: OAuthClientCredentials;
@@ -272,7 +296,8 @@ const flowContext = (stateHash: string): string => `flow:${stateHash}`;
 
 /**
  * `write`, refused as an attempt that is no longer valid when it failed
- * because the person it is for is being erased (`column` NULL then).
+ * because the person it is for is being erased, or what it was read
+ * with changed under it (`column` NULL then).
  */
 const refusingErased = async <T>(
   write: Promise<T>,
@@ -296,6 +321,10 @@ const refusingErased = async <T>(
   }
 };
 
+/** The connector's server still as `server` read it, or true for a provider no connector row backs. */
+const serverStill = (server: ConnectorServer | undefined): SQL =>
+  server === undefined ? sql`1` : serverStands(server);
+
 /** Starts a flow: the provider URL to send the person's browser to. */
 export const startConnection = async (
   env: Env,
@@ -310,13 +339,14 @@ export const startConnection = async (
     returnTo,
     classes,
     sharedMailbox,
+    client: entered,
     ...rest
   } = connectionErrors.parse(
     "connection.invalid",
     startConnectionSchema,
     request
   );
-  if (!mayManage(person, scope)) {
+  if (!mayStart(person, scope, entered)) {
     await auditRefusal(env, person, "connection.connect", {
       provider: providerId,
       scope,
@@ -328,7 +358,7 @@ export const startConnection = async (
   if (new URL(origin).origin !== origin) {
     throw connectionErrors.create("connection.provider_unavailable");
   }
-  await prepareBuiltIn(env, providerId, origin);
+  await prepareBuiltIn(env, providerId, origin, enteredBy(person, entered));
   const { provider, client, vault } = await ready(env, providerId);
   // The directory's and the documents' connections read
   // for the organization: its own, never a person's.
@@ -367,8 +397,11 @@ export const startConnection = async (
       .values({
         stateHash,
         // NULL, which fails the insert, for someone whose erasure began: a
-        // start already under way leaves no flow of theirs behind it.
-        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)})`,
+        // start already under way leaves no flow of theirs behind it. So
+        // too where its connector's row no longer holds the server and
+        // client it was read with: a move, or a client entered again,
+        // deleted the flows started before it, and this one is too.
+        userId: sql`(SELECT ${person.userId} WHERE NOT ${erasureBegan(person.userId)} AND ${serverStill(provider.connector)})`,
         provider: provider.id,
         scope,
         tenant,
@@ -595,7 +628,7 @@ const flowStands = ({ stateHash, connector, liveVersion }: Target): SQL =>
       stateHash === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.stateHash} = ${stateHash})`,
-      connector === undefined ? sql`1` : serverStands(connector),
+      serverStill(connector),
       liveVersion === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${liveVersion.connector} AND ${clientConnectors.liveVersion} = ${liveVersion.version})`,
@@ -1306,6 +1339,18 @@ const openOf = (
   tenant === anyTenant ? (provider.openTenant ?? null) : undefined;
 
 /**
+ * RFC 9207: whether a sign-in's answer, naming `iss`, came from the issuer
+ * the sign-in started at; if not, its code goes to no token endpoint (a
+ * mix-up of servers).
+ */
+const fromItsIssuer = (
+  { issuer }: Pick<OAuthProviderConfig, "issuer">,
+  iss: string | undefined
+): boolean =>
+  issuer === undefined ||
+  (iss === undefined ? !issuer.inAnswers : iss === issuer.id);
+
+/**
  * The flow as its tokens are held to it: for any organization, the one
  * they name. None named, or not one the provider takes (`isTenant`): held
  * to "", where the account check finds no account, whatever the token's
@@ -1390,6 +1435,30 @@ const replaceEarlierDirectories = async (
   }
 };
 
+/** The OAuth errors of a client its provider doesn't know or allow (`signInRefusal`). */
+const clientRefusals = new Set([
+  "invalid_client",
+  "unauthorized_client",
+  "invalid_scope",
+]);
+
+/**
+ * What the provider's OAuth `error` turns a sign-in down as: one a
+ * built-in's vendor gives for the client the company registered (RFC 6749
+ * §4.1.2.1, §5.2: a client it doesn't know or allow, or scopes the app it
+ * registered lacks) says an admin enters it again; any other, that it
+ * didn't finish.
+ */
+const signInRefusal = (
+  providerId: string,
+  error: string | undefined
+): "connection.client_refused" | "connection.provider_refused" =>
+  builtIn(providerId)?.mcp.registration === "client" &&
+  error !== undefined &&
+  clientRefusals.has(error)
+    ? "connection.client_refused"
+    : "connection.provider_refused";
+
 /** Finishes `flow`, taken, as `finishConnection` says. */
 const finishFlow = async (
   env: Env,
@@ -1440,8 +1509,9 @@ const finishFlow = async (
     throw roleErrors.create("role.forbidden");
   }
   if (code === undefined || error !== undefined) {
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(flow.provider, error);
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
   const setUp = await ready(env, flow.provider);
   // A move of its connector's sign-in since the flow was taken deletes it
@@ -1456,12 +1526,7 @@ const finishFlow = async (
     throw connectionErrors.create("connection.flow_invalid");
   }
   const { provider, client, vault } = setUp;
-  // RFC 9207: the answer must come from the issuer the sign-in started at,
-  // or its code goes to no token endpoint (a mix-up of servers).
-  if (
-    provider.issuer !== undefined &&
-    (iss === undefined ? provider.issuer.inAnswers : iss !== provider.issuer.id)
-  ) {
+  if (!fromItsIssuer(provider, iss)) {
     await refuse("connection.provider_refused");
     throw connectionErrors.create("connection.provider_refused");
   }
@@ -1490,8 +1555,14 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    await refuse("connection.provider_refused", { outcome: "failed" });
-    throw connectionErrors.create("connection.provider_refused");
+    const refused = signInRefusal(
+      provider.id,
+      exchangeError instanceof OAuthResponseError
+        ? exchangeError.oauthError
+        : undefined
+    );
+    await refuse(refused, { outcome: "failed" });
+    throw connectionErrors.create(refused);
   }
 
   // A directory's connections before: one this flow makes new replaces

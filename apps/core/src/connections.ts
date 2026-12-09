@@ -19,6 +19,7 @@ import { actorOf } from "@grasp-os/shared/audit";
 import { deploymentConfig } from "@grasp-os/shared/config";
 import {
   addConnectorSchema,
+  builtInClientSchema,
   blockConnectorToolSchema,
   catalogLogoPath,
   catalogSourceSchema,
@@ -259,6 +260,8 @@ const startRequestSchema = z.strictObject({
   provider: connectorIdSchema,
   scope: connectionScopeSchema,
   returnTo: z.string().default("/"),
+  /** An admin's client for a built-in that needs one: connect checks both. */
+  client: builtInClientSchema.optional(),
 });
 type StartRequest = Parameters<ConnectionsApi["start"]>[0];
 
@@ -732,7 +735,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    const { provider, scope, returnTo } = parsed.data;
+    const { provider, scope, returnTo, client } = parsed.data;
     const suite = isSuiteProvider(provider);
     await requireListed(this.#env, suite ? "native" : "connector", provider);
     await requireOffered(this.#env, person, {
@@ -758,6 +761,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
       scope,
       ...(tenant === undefined ? {} : { tenant }),
       returnTo: `${back.pathname}${back.search}`,
+      ...(client === undefined ? {} : { client }),
       // What a sign-in asked by class asks for (a suite's, or a connector's
       // that declares its rights); connect asks the rest for all they declare.
       ...(await consentAsked(this.#env)),

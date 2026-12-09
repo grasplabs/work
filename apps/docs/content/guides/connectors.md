@@ -615,7 +615,7 @@ export default defineConnector({
 `registration` is one of:
 
 - `"dcr"`: the server registers Grasp itself, on the first connection in a deployment.
-- `"client"`: an admin enters the client the vendor issued, which Grasp keeps sealed, never in the connector's source. Only a connector made from a server's URL in Connectors takes it.
+- `"client"`: for a server that registers no clients itself. Each company registers an app at the vendor, with the deployment's redirect URL, and its admin enters that app's client ID and secret as they connect it the first time; Grasp keeps them sealed, never in the connector's source, and everyone who connects it signs in through that client. Until then, only an admin can connect it. An admin can enter the client again from the connector's page, when the vendor turns it down or its secret is rotated there; everyone signed in through the old one then signs in again. Grasp drops their tokens without revoking them at the vendor, as the old client's secret may be what no longer works: access given through the old app stays valid there until that app or its secret is turned off at the vendor. A release that changes the server's `url` asks for the client again too.
 - `{ header: "X-Api-Key" }`: each person types a key, which goes in that header.
 
 `network: "company"` says the server sits inside the company's own network: Grasp reaches it through the deployment's company network at the URL's origin alone, never over the internet, and its connections are shared ones only. Such a server may take plain `http`, and takes a key in a header (`registration: { header }`), as its sign-in can't be learned from outside. Only a connector made from a server's URL in Connectors takes it.
