@@ -420,6 +420,33 @@ export const withTypes = async (fixture: Fixture, packages: string[]) => {
   return request;
 };
 
+/** What the owner's call of `points.doubled` on the App's preview answers now. */
+export const previewCalled = async ({
+  owner,
+  app,
+}: Fixture): Promise<unknown> => {
+  const call = JSON.stringify({
+    reference: { name: "points.doubled", kind: "query" },
+    args: { n: 21 },
+  });
+  const { result } = await callDraftOn(env, owner, app, call, {
+    deadline: Date.now() + 60_000,
+    origin: "page",
+  });
+  return result;
+};
+
+/** The code of the error a call answered (`result`), if it answered one. */
+export const callErrorOf = (result: unknown): unknown => {
+  const error: unknown =
+    typeof result === "object" && result !== null
+      ? Reflect.get(result, "error")
+      : undefined;
+  return typeof error === "object" && error !== null
+    ? Reflect.get(error, "code")
+    : undefined;
+};
+
 /**
  * What the owner's call of `points.doubled` on the App's preview answers
  * once the build it waits for is done: a call while the draft builds
@@ -427,30 +454,15 @@ export const withTypes = async (fixture: Fixture, packages: string[]) => {
  * waits here for that build (`AppPreview.prepare`, which joins the one
  * under way) before it is made again.
  */
-export const previewed = async ({ owner, app }: Fixture): Promise<unknown> => {
-  const call = JSON.stringify({
-    reference: { name: "points.doubled", kind: "query" },
-    args: { n: 21 },
-  });
+export const previewed = async (fixture: Fixture): Promise<unknown> => {
   for (let tries = 1; ; tries += 1) {
     // oxlint-disable-next-line no-await-in-loop -- again only once the build it waited for is done
-    const { result } = await callDraftOn(env, owner, app, call, {
-      deadline: Date.now() + 60_000,
-      origin: "page",
-    });
-    const error: unknown =
-      typeof result === "object" && result !== null
-        ? Reflect.get(result, "error")
-        : undefined;
-    const slow =
-      typeof error === "object" &&
-      error !== null &&
-      Reflect.get(error, "code") === "page.build_slow";
-    if (!slow || tries === 3) {
+    const result = await previewCalled(fixture);
+    if (callErrorOf(result) !== "page.build_slow" || tries === 3) {
       return result;
     }
     // oxlint-disable-next-line no-await-in-loop -- as above
-    await appPreview(env, app).prepare();
+    await appPreview(env, fixture.app).prepare();
   }
 };
 

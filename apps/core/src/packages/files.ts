@@ -8,13 +8,12 @@ import { errorFields, log } from "@grasp-os/shared/log";
 // them there as the builder's answer comes (builder.ts), a piece at a
 // time, never holding a whole file, and storage checks every byte
 // against the SHA-256 the answer's manifest gave before it keeps it.
-// A frame stages them into the App's scope (page-frame.ts) and a release
-// seals them into its artifacts (app-releases.ts), each by stream,
-// storage to storage, so a release or a preview never rests on what is
-// kept here, and the clock sweeps what no build put for
-// `packageFilesKeepMs` (pages.ts `sweepBuilds`).
-
-const day = 24 * 60 * 60 * 1000;
+// A draft's frame loads them from here, as they are, each by core's MAC
+// naming it for that frame (page-frame.ts `packageFileResponse`), never
+// copied; a release seals them into its artifacts (app-releases.ts), by
+// stream, storage to storage, so a release never rests on what is kept
+// here, and its published frame loads them from those. The clock sweeps
+// what no build put for `packageFilesKeepMs` (pages.ts `sweepBuilds`).
 
 /** Where the package builder's files are kept. */
 export const packageFilesPrefix = "package-files/";
@@ -32,19 +31,30 @@ export const packageTypesBlobKey = (sha256: string): string =>
  * the builder puts each of its files again, so a file of a build in use
  * is never older than its manifest.
  */
-export const packageFilesKeepMs = 30 * day;
+export const packageFilesKeepMs = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * How old a manifest (or a types head) may be when it is used: a day
- * short of `packageFilesKeepMs`, so every file it names was put no
- * earlier than it, and is at least a day from the sweep. One older is a
- * miss, and the builder is asked again, which puts its files again.
+ * How long a draft's frame staged on a build is trusted to load the
+ * files here that it names, once staged (page-frame.ts `frameStaged`):
+ * past this, the build is made and staged again.
  */
-export const packageManifestMaxAgeMs = packageFilesKeepMs - day;
+export const packageFilesVouchMs = packageFilesKeepMs / 4;
+
+/**
+ * How old a manifest (or a types head) may be when it is used: half of
+ * `packageFilesKeepMs`, as App modules are. Every file it names was put with
+ * it, just before it was written (build.ts `writeCache`), so a frame staged
+ * on it is trusted (`packageFilesVouchMs`) until the files are about three
+ * quarters of their keep, and a frame
+ * opened on it at the last moment it is trusted still loads them for
+ * another `packageFilesVouchMs` before the sweep may take them. One older
+ * is a miss, and the builder is asked again, which puts its files again.
+ */
+export const packageManifestMaxAgeMs = packageFilesKeepMs / 2;
 
 /**
  * A package file missing where core keeps it, or not the bytes its
- * manifest names: whoever stages or seals it forgets the manifest that
+ * manifest names: whoever loads or seals it forgets the manifest that
  * names it (build.ts `forgetManifests`), so the next build asks the
  * builder again, which puts the file again.
  */
@@ -70,24 +80,18 @@ export const recordedAs = (
 
 /**
  * Streams package file `sha256` of `size` bytes from where core keeps it
- * (`packageFileKey`, or `source`) to `key`, with `options`: storage to storage, a
- * piece at a time, and checked by storage against `sha256` as it is put.
- * `PackageFileGoneError` where the file is missing, of another size, or not
- * those bytes, as storage recorded them or as they streamed (deleted
+ * (`packageFileKey`) to `key`: storage to storage, a piece at a time,
+ * and checked by storage against `sha256` as it is put.
+ * `PackageFileGoneError` where the file is missing, of another size, or
+ * not those bytes, as storage recorded them or as they streamed (deleted
  * then, where core keeps it, so the builder puts it again; logged).
  */
 export const copyPackageFile = async (
   env: { FILES: Pick<R2Bucket, "get" | "put" | "delete"> },
   { sha256, size }: { readonly sha256: string; readonly size: number },
-  key: string,
-  options: Omit<R2PutOptions, "sha256" | "md5"> = {},
-  /**
-   * Where to copy it from instead: a release's artifact of it, which is
-   * never deleted here (sealed-artifacts.ts collects artifacts).
-   */
-  source?: string
+  key: string
 ): Promise<void> => {
-  const from = source ?? packageFileKey(sha256);
+  const from = packageFileKey(sha256);
   const kept = await env.FILES.get(from);
   if (kept === null) {
     log.error("packages.file_missing", { sha256 });
@@ -96,9 +100,7 @@ export const copyPackageFile = async (
   if (kept.size !== size || !recordedAs(kept, sha256)) {
     await kept.body.cancel();
     log.error("packages.file_corrupt", { sha256, bytes: kept.size });
-    if (source === undefined) {
-      await env.FILES.delete(from);
-    }
+    await env.FILES.delete(from);
     throw new PackageFileGoneError(sha256);
   }
   const body = new FixedLengthStream(size);
@@ -117,7 +119,7 @@ export const copyPackageFile = async (
   });
   const [piped, put] = await Promise.allSettled([
     kept.body.pipeThrough(hashing).pipeTo(body.writable),
-    env.FILES.put(key, body.readable, { ...options, sha256 }),
+    env.FILES.put(key, body.readable, { sha256 }),
   ]);
   if (put.status === "rejected" || piped.status === "rejected") {
     if (
@@ -127,9 +129,7 @@ export const copyPackageFile = async (
       // Recorded as its bytes, streamed as others: gone, as a missing
       // one is, and deleted where core keeps it.
       log.error("packages.file_corrupt", { sha256, bytes: kept.size });
-      if (source === undefined) {
-        await env.FILES.delete(from);
-      }
+      await env.FILES.delete(from);
       throw new PackageFileGoneError(sha256);
     }
     // Anything else is storage failing now.
