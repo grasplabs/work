@@ -1643,9 +1643,13 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
-  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change and drops what was sent meanwhile, queued after the decision, as a stop drops what is queued: nothing is sent, and there is nothing to continue", async () => {
+  it("stops its turn once pi ended the task that waits on it, cut off as it asked connect: no request goes while it waits, the turn's end declines the change and keeps what was sent meanwhile queued, which Continue answers: nothing is sent", async () => {
     const question = "Can Cleo have a copy?";
-    const { person, mail, chat } = await setUp([], sendStep);
+    const { person, mail, chat } = await setUp(
+      [],
+      sendStep,
+      says("Cleo can have a copy too.")
+    );
     // Connect's read of the change, held until the test lets it go.
     const read = { reached: false, go: Promise.withResolvers<boolean>() };
     let cut = false;
@@ -1710,6 +1714,7 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
         code: hosted.records().at(-1)?.code,
         waits: waitsOn(hosted),
         requests: chat.provider.requests.length,
+        shown: hosted.queued(),
       };
     });
     const inConnect = await heldFor(person, "grasp");
@@ -1718,15 +1723,18 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       held: inConnect.map(({ id }) => id),
       inbox: inInbox.map(({ id }) => id),
     };
-    // Nothing waits on a decision any more, and nothing was asked after it.
+    // Nothing waits on a decision any more: Continue answers what was sent.
     const continued = await settledOutcome(
       person.api.chats.continueTurn(chat.chat.id, { model })
     );
+    const answer = await turnEnded(chat);
 
     expect({
       ...seen,
       after,
       continued,
+      answer,
+      said: saidFrom(await transcript(chat.stub, chat.chat.id), question),
       asked: chat.provider.requests.length,
       sent: await sentCalls(mail),
     }).toStrictEqual({
@@ -1738,9 +1746,199 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       waits: null,
       // No request went while it waited.
       requests: 1,
+      // Still queued once the turn ended.
+      shown: [question],
       after: { held: [], inbox: [] },
-      continued: "agent.nothing_to_continue",
-      asked: 1,
+      continued: "ok",
+      answer: "Cleo can have a copy too.",
+      said: [
+        { role: "user", text: question },
+        { role: "assistant", text: "Cleo can have a copy too." },
+      ],
+      asked: 2,
+      sent: 0,
+    });
+  });
+
+  it.each([
+    ["one message", ["Can Cleo have a copy?"]],
+    ["two messages", ["Can Cleo have a copy?", "And thanks!"]],
+  ] as const)(
+    "keeps %s sent while it waits through a stop of the chat's own, as its turn set up again can't be checked: none answered by the stop or a restart, then Continue answers each once, in the order sent",
+    async (_, questions) => {
+      const answers = ["Cleo can have a copy too.", "You're welcome."].slice(
+        0,
+        questions.length
+      );
+      const { person, mail, chat } = await setUp(
+        [],
+        sendStep,
+        ...answers.map((answer) => says(answer))
+      );
+      await hostedOn(chat, {}, async (hosted) => {
+        const asked = await hosted.request("Send Ben the mail.");
+        void (async () => {
+          try {
+            await hosted.harness().run(asked);
+          } catch {
+            // Ends with the Harness, as the run waits on.
+          }
+        })();
+        await hosted.parkedNow();
+        for (const text of questions) {
+          // oxlint-disable-next-line no-await-in-loop -- in the order sent
+          await hosted.harness().queueQuestion(asked.turnId, {
+            id: crypto.randomUUID(),
+            text,
+            files: [],
+          });
+        }
+      });
+      // Opened again, its turn's guard can't be read: the chat stops it.
+      const stopped = await hostedOn(
+        chat,
+        {
+          turnGuard: async () => {
+            await Promise.resolve();
+            throw agentErrors.create("agent.turn_unchecked");
+          },
+        },
+        async (hosted) => {
+          await hosted.settled();
+          return {
+            codes: hosted.records().map(({ code }) => code),
+            queued: hosted.queued(),
+            waits: waitsOn(hosted),
+          };
+        }
+      );
+      // A restart places nothing of itself.
+      await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+      await turnEnded(chat);
+      const beforeContinue = chat.provider.requests.length;
+      const continued = await settledOutcome(
+        person.api.chats.continueTurn(chat.chat.id, { model })
+      );
+      const answer = await turnEnded(chat);
+      const said = saidFrom(
+        await transcript(chat.stub, chat.chat.id),
+        questions[0]
+      );
+      const bodies = chat.provider.requests.map(({ body }) =>
+        JSON.stringify(body)
+      );
+      // Nothing is asked again after a restart once all is answered.
+      await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+      await turnEnded(chat);
+
+      expect({
+        stopped,
+        beforeContinue,
+        continued,
+        answer,
+        said,
+        // Each message asked once the one before it was answered.
+        asked: bodies
+          .slice(1)
+          .map((body) => questions.map((text) => body.includes(text))),
+        again: {
+          requests: chat.provider.requests.length,
+          said: saidFrom(
+            await transcript(chat.stub, chat.chat.id),
+            questions[0]
+          ),
+        },
+        waiting: await heldFor(person, "grasp"),
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        stopped: {
+          codes: ["unchecked"],
+          // Still queued once the turn ended, for Continue.
+          queued: questions,
+          waits: null,
+        },
+        beforeContinue: 1,
+        continued: "ok",
+        answer: answers.at(-1),
+        said: questions.flatMap((text, at) => [
+          { role: "user", text },
+          { role: "assistant", text: answers[at] },
+        ]),
+        asked: questions.map((_text, at) =>
+          questions.map((_other, other) => other <= at)
+        ),
+        again: { requests: 1 + questions.length, said },
+        waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it("answers a message kept through a stop of the chat's own before the next one its person sends instead of Continue, as a channel goes on: each once, in the order sent", async () => {
+    const [kept, next] = ["Can Cleo have a copy?", "What else is due?"];
+    const { mail, chat } = await setUp(
+      [],
+      sendStep,
+      says("Cleo can have a copy too."),
+      says("Nothing else.")
+    );
+    await hostedOn(chat, {}, async (hosted) => {
+      const asked = await hosted.request("Send Ben the mail.");
+      void (async () => {
+        try {
+          await hosted.harness().run(asked);
+        } catch {
+          // Ends with the Harness, as the run waits on.
+        }
+      })();
+      await hosted.parkedNow();
+      await hosted.harness().queueQuestion(asked.turnId, {
+        id: crypto.randomUUID(),
+        text: kept,
+        files: [],
+      });
+    });
+    await hostedOn(
+      chat,
+      {
+        turnGuard: async () => {
+          await Promise.resolve();
+          throw agentErrors.create("agent.turn_unchecked");
+        },
+      },
+      async (hosted) => {
+        await hosted.settled();
+      }
+    );
+    const asked = await chat.ask(next);
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+
+    expect({
+      outcome: asked.outcome,
+      answer: asked.answer,
+      // Without the next question's recall, which says nothing.
+      said: saidFrom(await transcript(chat.stub, chat.chat.id), kept).filter(
+        ({ text }) => text !== ""
+      ),
+      asked: bodies
+        .slice(1)
+        .map((body) => [body.includes(kept), body.includes(next)]),
+      sent: await sentCalls(mail),
+    }).toStrictEqual({
+      outcome: "answered",
+      answer: "Nothing else.",
+      said: [
+        { role: "user", text: kept },
+        { role: "assistant", text: "Cleo can have a copy too." },
+        { role: "user", text: next },
+        { role: "assistant", text: "Nothing else." },
+      ],
+      asked: [
+        [true, false],
+        [true, true],
+      ],
       sent: 0,
     });
   });
