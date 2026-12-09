@@ -325,6 +325,17 @@ interface Prepared {
   answer: GateAnswer;
 }
 
+/**
+ * A recovery from a package file found gone (`AppPreview.packageFilesGone`):
+ * the manifests it forgot, once the build of the draft after the newest of
+ * them is under way (`begun`), and how many of its passes run.
+ */
+interface Recovery {
+  forgotten: Set<string>;
+  begun: Promise<unknown>;
+  passes: number;
+}
+
 /** Every build as one that couldn't run, saying `why`: what a gate that threw answers. */
 const unchecked = (why: string): GateBuilds => {
   const build = { status: "error" as const, diagnostics: [], error: why };
@@ -351,11 +362,8 @@ export class AppPreview extends CoreObject {
    * runs under way, so two that ask the same share one ask.
    */
   readonly #packageWork: PackageWork = newPackageWork();
-  /**
-   * The recovery from a package file found gone under way
-   * (`packageFilesGone`), one at a time, with the manifests it forgot.
-   */
-  #recovering: Set<string> | undefined;
+  /** The recovery from a package file found gone under way (`packageFilesGone`): one at a time. */
+  #recovery: Recovery | undefined;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1278,63 +1286,67 @@ export class AppPreview extends CoreObject {
   /**
    * Builds what the preview shows again once a file of its packages was
    * found gone from where core keeps the builder's (packages/files.ts):
-   * that cache swept it. The manifests that named it, as its builds read
-   * them (`manifests`), are forgotten (packages/build.ts
-   * `forgetManifests`), so its build asks the builder again, which puts
-   * the files again, and it seals again; none for a page's file, whose
-   * manifest its frame's report forgot already (`dropKeptFrame`). One
-   * recovery at a time: a report of what it forgot already joins it,
-   * forgetting and building nothing; any other report (another file's
-   * manifest, or a page's file) forgets its own and drops the pass under
-   * way, which read what is forgotten now, so one fresh pass builds after
-   * it. An ask like any other: the builder's "not now" held under a
+   * that cache swept it. A report names the manifests that named it, as
+   * its builds read them (`manifests`): forgotten (packages/build.ts
+   * `forgetManifests`), so the build after asks the builder again, which
+   * puts the files again, and it seals again. One recovery at a time, its
+   * record (`Recovery`) read and changed before anything is awaited: a
+   * report naming only manifests it forgot already joins it, answered once
+   * the build after the last of them is under way; one naming another
+   * adds it, forgets it, and has the draft built once more after the pass
+   * under way, which may have read it (`#dropVerdicts`, preview-results.ts
+   * `drop`). An ask like any other: the builder's "not now" held under a
    * minute answers again (packages/build.ts `unlessHeld`). Its frame keeps
-   * showing the last build meanwhile. Answers once that build is under
-   * way, which an ask of `prepare` then waits for.
+   * showing the last build meanwhile. Answers once the build after it is
+   * under way, which an ask of `prepare` then waits for.
    */
   async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
-    const recovering = this.#recovering;
-    const forgotten = [...new Set(manifests)].filter(
-      (key): key is string => key !== null && recovering?.has(key) !== true
+    const recovery: Recovery = this.#recovery ?? {
+      forgotten: new Set(),
+      begun: Promise.resolve(),
+      passes: 0,
+    };
+    const named = manifests.filter(
+      (key): key is string => key !== null && !recovery.forgotten.has(key)
     );
-    if (
-      recovering !== undefined &&
-      manifests.length > 0 &&
-      forgotten.length === 0
-    ) {
+    if (named.length === 0) {
+      await recovery.begun;
       return;
     }
-    const forgetting = recovering ?? new Set();
-    this.#recovering = forgetting;
-    for (const key of forgotten) {
-      forgetting.add(key);
+    for (const key of named) {
+      recovery.forgotten.add(key);
     }
-    if (forgotten.length > 0) {
-      await forgetManifests(this.#env, forgotten);
-    }
-    if (recovering !== undefined && this.#recovering !== undefined) {
-      this.#dropVerdicts();
-      return;
-    }
-    // Its own, or one after the recovery it joined ended as it forgot.
-    this.#recovering = forgetting;
+    recovery.passes += 1;
+    this.#recovery = recovery;
+    const after = recovery.begun;
+    const begun = Promise.withResolvers<null>();
+    recovery.begun = begun.promise;
+    const forgetting = forgetManifests(this.#env, named);
     this.ctx.waitUntil(
       (async () => {
         try {
+          // Built after the pass a report before began, so it reads none
+          // of what this one forgets.
+          await Promise.all([after, forgetting]);
           this.#dropVerdicts();
-          await this.prepare();
+          const building = this.prepare();
+          begun.resolve(null);
+          await building;
         } catch (error) {
           log.warn("preview.not_built_again", {
             appId: this.#app,
             ...errorFields(error),
           });
         } finally {
-          if (this.#recovering === forgetting) {
-            this.#recovering = undefined;
+          begun.resolve(null);
+          recovery.passes -= 1;
+          if (recovery.passes === 0 && this.#recovery === recovery) {
+            this.#recovery = undefined;
           }
         }
       })()
     );
+    await begun.promise;
   }
 
   /**
@@ -1557,19 +1569,25 @@ export class AppPreview extends CoreObject {
    * its App modules or package files, gone or not as core staged it
    * (page-frame.ts `dropManifestOf`): its manifest goes, so the next open
    * builds the draft as it is again and stages every module of it, the
-   * draft unchanged. A package file's forgets the manifest of the
-   * packages its build read (`dropManifestListing`) and builds again at
+   * draft unchanged. A package file's reports the manifest of the
+   * packages its build read (`dropManifestListing`), which builds again at
    * once (`packageFilesGone`), so the builder puts the file again, and
    * the frames open on that build load it again where they asked for it.
+   * Every frame asking for its files at once finds the same manifest: one
+   * report, the others joining it.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
-    if (
-      kept !== undefined &&
-      (await dropManifestListing(this.#env, frameKey(kept.artifact), gone)) &&
-      "packageFile" in gone
-    ) {
-      await this.packageFilesGone([]);
+    if (kept === undefined) {
+      return;
+    }
+    const dropped = await dropManifestListing(
+      this.#env,
+      frameKey(kept.artifact),
+      gone
+    );
+    if (dropped !== undefined && "packageFile" in gone) {
+      await this.packageFilesGone([dropped.packagesManifest]);
     }
   }
 

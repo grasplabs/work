@@ -1567,20 +1567,21 @@ export type GoneFile =
  * Deletes the manifest at `key` when it lists `gone` and is `owner`'s, so
  * the next open of its build stages it again: one it doesn't list, or
  * another App's manifest, is left as it is, so nobody asking for a module
- * that was never there takes a build away from anyone. A package file it
- * lists forgets the manifest of its packages its build read (packages/
- * build.ts `forgetManifests`), so the next build asks the builder again,
- * which puts the file again. Whether it did.
+ * that was never there takes a build away from anyone. Answers, once it
+ * did, where the manifest of its packages its build read is kept
+ * (`packagesManifest`, null for none): what a package file it lists gone
+ * forgets (packages/build.ts `forgetManifests`), so the next build asks
+ * the builder again, which puts the file again.
  */
 export const dropManifestListing = async (
   env: Env,
   key: string,
   gone: GoneFile,
   owner?: ModuleOwner
-): Promise<boolean> => {
+): Promise<{ packagesManifest: string | null } | undefined> => {
   const manifest = await env.FILES.get(key);
   if (manifest === null) {
-    return false;
+    return undefined;
   }
   if (
     manifest.size > frameObjectMaxBytes ||
@@ -1589,7 +1590,7 @@ export const dropManifestListing = async (
         manifest.customMetadata.address !== addressMark(owner.draft)))
   ) {
     await manifest.body.cancel();
-    return false;
+    return undefined;
   }
   const listed = z
     .object({
@@ -1611,13 +1612,10 @@ export const dropManifestListing = async (
             (gone.generation === undefined || generation === gone.generation)
         ))
   ) {
-    return false;
+    return undefined;
   }
   await env.FILES.delete(key);
-  if ("packageFile" in gone) {
-    await forgetManifests(env, [listed.data.packagesManifest ?? null]);
-  }
-  return true;
+  return { packagesManifest: listed.data.packagesManifest ?? null };
 };
 
 /**
@@ -1644,7 +1642,10 @@ const dropManifestOf = async (
     await appPreview(env, appIdSchema.parse(owner.app)).dropKeptFrame(gone);
     return;
   }
-  await dropManifestListing(env, frameKey(scope), gone, owner);
+  const dropped = await dropManifestListing(env, frameKey(scope), gone, owner);
+  if (dropped !== undefined && "packageFile" in gone) {
+    await forgetManifests(env, [dropped.packagesManifest]);
+  }
 };
 
 /** Deletes `owner`'s module at `key`, in `scope`, not as core staged it, and the manifest standing for it (`dropManifestOf`). */

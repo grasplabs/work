@@ -1338,6 +1338,126 @@ export const Route = createFileRoute("/")({
     });
   });
 
+  it("builds the draft again once for a frame asking for its package files at once, every one gone: the asks after the first join its recovery, never dropping the build it began", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const first = await loadFrame(await builder.api.apps.preview.open(app));
+    const [file = ""] = Object.keys(first?.packages ?? {});
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    await env.FILES.delete(packageFileKey(sha256));
+    // Each drop of the draft's verdicts has it built once more.
+    const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
+    onTestFinished(() => {
+      drops.mockRestore();
+    });
+    // As a browser asks for a page's files: six at once.
+    const asked = await Promise.all(
+      Array.from({ length: 6 }, async () => {
+        const response = await fromFrame(file, first?.cookie ?? "");
+        await response.body?.cancel();
+        return response.status;
+      })
+    );
+    const dropped = drops.mock.calls.length;
+    const again = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      asked,
+      dropped,
+      served: Object.values(again?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+    }).toStrictEqual({
+      asked: Array.from({ length: 6 }, () => 404),
+      dropped: 1,
+      served: true,
+    });
+  });
+
+  it("answers a report of a package file gone that joins the recovery under way only once the build after it is under way: a check asked then gets that build, the file put again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const { packagesManifest, packages } = z
+      .object({
+        packagesManifest: z.string(),
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(await staged?.json());
+    const [sha256 = ""] = Object.values(packages).map((each) => each.sha256);
+    await env.FILES.delete(packageFileKey(sha256));
+    // The first report's forgetting of the manifest, held until let go.
+    const { FILES: files } = env;
+    const forgetting = { reached: false, released: false };
+    env.FILES = new Proxy(files, {
+      get: (target, property): unknown => {
+        const value: unknown = Reflect.get(target, property);
+        if (property !== "delete" || typeof value !== "function") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (key: unknown): Promise<unknown> => {
+          if (key === packagesManifest && !forgetting.reached) {
+            forgetting.reached = true;
+            while (!forgetting.released) {
+              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+              await scheduler.wait(5);
+            }
+          }
+          const deleted: unknown = await Reflect.apply(value, target, [key]);
+          return deleted;
+        };
+      },
+    });
+    const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
+    onTestFinished(() => {
+      forgetting.released = true;
+      env.FILES = files;
+      drops.mockRestore();
+    });
+    const reported = previewOf(app).packageFilesGone([packagesManifest]);
+    await vi.waitFor(() => {
+      expect(forgetting.reached).toBeTruthy();
+    });
+    const joining = { asked: false };
+    const joined = runInDurableObject(previewOf(app), async (preview) => {
+      const before = drops.mock.calls.length;
+      const answered = preview.packageFilesGone([packagesManifest]);
+      joining.asked = true;
+      await answered;
+      // Whether the build after the first report began as it answered,
+      // and what a check asked then gets.
+      const begun = drops.mock.calls.length > before;
+      await preview.prepare();
+      return {
+        begun,
+        putAgain: (await files.head(packageFileKey(sha256))) !== null,
+      };
+    });
+    await vi.waitFor(() => {
+      expect(joining.asked).toBeTruthy();
+    });
+    // Whatever the join does at once, done before the first report goes on.
+    await runInDurableObject(previewOf(app), () => {
+      // Nothing: one turn of the object.
+    });
+    forgetting.released = true;
+    await reported;
+    const said = await joined;
+
+    expect(said).toStrictEqual({ begun: true, putAgain: true });
+  });
+
   it("opens a preview afresh, once its frame's first open found a file of its packages gone, on the build that 404 began, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);

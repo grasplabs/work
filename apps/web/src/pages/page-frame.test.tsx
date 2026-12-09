@@ -12,6 +12,7 @@ import {
   pageFrameMounted,
   pageFrameNotLoaded,
   pageFrameReady,
+  pageLimits,
 } from "@grasp-os/shared/pages";
 import type { AppVersionPush, PageBundle } from "@grasp-os/shared/pages";
 import { i18n } from "@lingui/core";
@@ -99,6 +100,7 @@ const button = (name: string): HTMLButtonElement | undefined =>
  */
 const opened = async () => {
   let opens = 0;
+  let reloads = 0;
   const following = Promise.withResolvers<(push: AppVersionPush) => void>();
   const session = {
     whoami: async () => await Promise.resolve({ userId: "ada" }),
@@ -140,7 +142,14 @@ const opened = async () => {
     clock: { now: () => Date.now(), visible: () => true },
   });
   const rootRoute = createRootRoute({
-    component: () => <PageFrame app={bundle.app} />,
+    component: () => (
+      <PageFrame
+        app={bundle.app}
+        onReload={() => {
+          reloads += 1;
+        }}
+      />
+    ),
   });
   const router = createRouter({
     routeTree: rootRoute,
@@ -160,6 +169,8 @@ const opened = async () => {
   });
   return {
     opens: () => opens,
+    /** How often the page asked what holds it to load the App again. */
+    reloads: () => reloads,
     /** Core's push of version `version` of the App, as it goes live. */
     live: async (version: number): Promise<void> => {
       const push = await following.promise;
@@ -268,6 +279,8 @@ const started = async ({
   ).getRemoteMain();
   return {
     load,
+    /** The generation its start was handed, which its mounted message names. */
+    generation,
     frame,
     bridge,
     tell,
@@ -300,6 +313,7 @@ describe("an App's page whose frame couldn't load a module of its page", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("starts it afresh as a new frame, the question its page asked going with the frame before: the fresh one asks its own", async () => {
@@ -390,6 +404,90 @@ describe("an App's page whose frame couldn't load a module of its page", () => {
       failed: says("This page couldn't load"),
       retry: button("Try again") !== undefined,
     }).toStrictEqual({ opens: 2, failed: true, retry: true });
+  });
+
+  it("keeps showing the fresh start loading when the frame before says it mounted right behind its not-loaded message", async () => {
+    const page = await opened();
+    const first = await started({ mounted: false });
+    await act(async () => {
+      // Both queued for the frame before as the page starts afresh.
+      await first.tell({ type: pageFrameNotLoaded, load: first.load });
+      await first.tell({
+        type: pageFrameMounted,
+        load: first.load,
+        artifact: bundle.artifact,
+        generation: first.generation,
+      });
+    });
+    await settled();
+    const meanwhile = {
+      loading: says("Loading the app"),
+      failed: says("This page couldn't load"),
+    };
+    await started({ not: first.load });
+
+    expect({
+      meanwhile,
+      opens: page.opens(),
+      loading: says("Loading the app"),
+    }).toStrictEqual({
+      meanwhile: { loading: true, failed: false },
+      opens: 2,
+      loading: false,
+    });
+  });
+
+  it("keeps showing the fresh start loading when the start before times out as the page starts afresh", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    const page = await opened();
+    const first = await started({ mounted: false });
+    await act(async () => {
+      await first.tell({ type: pageFrameNotLoaded, load: first.load });
+      // The time the frame before had to say it mounted runs out.
+      await vi.advanceTimersByTimeAsync(pageLimits.stageMs);
+    });
+    await settled();
+    const meanwhile = {
+      loading: says("Loading the app"),
+      timedOut: says("This page didn't start"),
+    };
+    await started({ not: first.load });
+
+    expect({
+      meanwhile,
+      opens: page.opens(),
+      timedOut: says("This page didn't start"),
+    }).toStrictEqual({
+      meanwhile: { loading: true, timedOut: false },
+      opens: 2,
+      timedOut: false,
+    });
+  });
+
+  it("loads nothing again once the person left a page whose new version waits for its edits to be saved", async () => {
+    const page = await opened();
+    const first = await started();
+    await first.bridge.leaveGuard(true);
+    await settled();
+    await page.live(2);
+    await act(async () => {
+      button("Save first")?.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      root?.unmount();
+      root = undefined;
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({ opens: page.opens(), reloads: page.reloads() }).toStrictEqual({
+      opens: 1,
+      reloads: 0,
+    });
   });
 
   it("opens nothing more once the page is gone as its frame would start afresh", async () => {
