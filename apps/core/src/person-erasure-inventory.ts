@@ -863,6 +863,7 @@ export const reviewedPersonColumns: Readonly<
   "core.chat_workflow_offers": ["user_id"],
   "core.connection_brain_audiences": ["changed_by"],
   "core.connection_brain_erasures": ["actor"],
+  "core.brain_sync_picks": ["person_id"],
   "core.brain_sync_sources": ["person_id"],
   "core.brain_sync_disconnects": ["actor"],
   "core.dependency_requests": [
