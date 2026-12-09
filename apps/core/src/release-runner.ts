@@ -794,10 +794,21 @@ const hinted = (
  * the start, not to the call whose wait made the Loader read it, so the
  * first call to enter the started isolate gives it back (`started`),
  * whichever call that is. Each is removed as it is given back, or as the
- * call that read it ends, so there are never more than tickets held
- * (`packageLoadsAtOnce`).
+ * call that read it ends, and those whose ticket is over (given back, or
+ * past its time) as another is kept (`keptStarting`), so there are never
+ * more than tickets held (`packageLoadsAtOnce`).
  */
 const startingLoads = new Map<string, PackageLoad>();
+
+/** Keeps `load` as start `key`'s, letting go of those whose ticket is over. */
+const keptStarting = (key: string, load: PackageLoad): void => {
+  for (const [each, kept] of startingLoads) {
+    if (!kept.held()) {
+      startingLoads.delete(each);
+    }
+  }
+  startingLoads.set(key, load);
+};
 
 /** The key of `loaded`'s start under `generation` in `startingLoads`. */
 const startOf = (loaded: string, generation: number): string =>
@@ -950,6 +961,10 @@ const inLoader = async (
     // then, and kept where any call entering it finds it (`startingLoads`).
     let load: PackageLoad | undefined;
     const startKey = startOf(loaded, generation);
+    // Given up on already: the Loader is never asked, nothing of the App's
+    // runs for it, and it waits on no start. Nothing awaits between this
+    // and the call below.
+    signal?.throwIfAborted();
     const entrypoint = quietLoader(env.LOADER)
       .kept(
         name,
@@ -971,7 +986,7 @@ const inLoader = async (
               mainModule: runModule,
               modules: { ...load.modulesWith(modules) },
             };
-            startingLoads.set(startKey, load);
+            keptStarting(startKey, load);
             return code;
           } catch (error) {
             failed = { failure: error };
@@ -988,8 +1003,6 @@ const inLoader = async (
       )
       .getEntrypoint<RunEntrypoint>("Run");
     let answer: unknown;
-    // Given up on meanwhile: nothing of the App's runs for it.
-    signal?.throwIfAborted();
     try {
       // One call: a start's isolate tells core it started, before the
       // App's function runs, and its texts are then the Loader's, so the

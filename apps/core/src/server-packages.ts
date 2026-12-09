@@ -220,6 +220,11 @@ export class PackageLoad {
     }
   }
 
+  /** Whether its slot is held still: neither given back nor past its time. */
+  held(): boolean {
+    return this.#slot !== undefined && !this.#slot.over();
+  }
+
   /** That what took the texts has read them: its slot is free. */
   giveBack(): void {
     this.handOver();
