@@ -255,6 +255,13 @@ export const stepReached = (step: string | null): string => {
 };
 
 /**
+ * Whether an operation recorded at `step` took a Worker of the client to
+ * its release: connect, or core too, probed or not.
+ */
+export const hasGoneLive = (step: string | null): boolean =>
+  stepIndexOf(step) >= stepIndexOf("connect");
+
+/**
  * Whether an operation recorded at `step` reached its migrate step
  * (@grasp-os/shared/release-apply `restoresFrom`), which starts once
  * `snapshot` is recorded: its databases may be its release's, and a
@@ -424,7 +431,9 @@ const progressSchema = z.object({
    * The release whose migrations the client's databases may have: set to
    * the operation's release before its migrate step sends any (`migrate`),
    * the worst case, as `migrated` is for scripts, and kept across changes.
-   * Unset, the operation's release counts, which may have reached them.
+   * Unset when no migration was ever sent to them: nothing holds a move
+   * back (apps/deployer/src/db/migrations/0001_databases_at.sql recorded
+   * it for operations from before it).
    */
   databasesAt: z.string().optional(),
   /**
@@ -446,6 +455,12 @@ const progressSchema = z.object({
     .default({}),
 });
 type Progress = z.infer<typeof progressSchema>;
+
+/** The release `operation`'s databases may be at (`databasesAt`): none when never migrated. */
+export const databasesAtOf = (operation: {
+  progress: string | null;
+}): string | undefined =>
+  progressSchema.parse(JSON.parse(operation.progress ?? "{}")).databasesAt;
 
 const apps = ["connect", "core"] as const;
 type App = (typeof apps)[number];
@@ -646,7 +661,7 @@ const requireConfigShape = (
  * (`migrated`); a Worker never observed counts at the last migration of
  * the release the operation has, which may have reached it. The
  * databases are at the release recorded before they were last migrated
- * (`databasesAt`), and the chats count as the operation's release stores
+ * (`databasesAt`; none, never migrated), and the chats count as the operation's release stores
  * them, whether or not its core went live: every release the operation
  * went to passed this, so none stores chats in a newer way. Checked for
  * every target before anything is uploaded: the upload refuses one per
@@ -661,12 +676,15 @@ const assertCanGo = async (
 ): Promise<void> => {
   const running = operation.releaseId;
   const progress = progressSchema.parse(JSON.parse(operation.progress ?? "{}"));
-  const migratedBy = progress.databasesAt ?? running;
-  const [from, to, databasesAt] = await Promise.all([
+  const migratedBy = progress.databasesAt;
+  const [from, to, other] = await Promise.all([
     importedManifest(db, store, running),
     importedManifest(db, store, target),
-    importedManifest(db, store, migratedBy),
+    migratedBy === undefined || migratedBy === running
+      ? null
+      : importedManifest(db, store, migratedBy),
   ]);
+  const databasesAt = migratedBy === running ? from : other;
   if (to === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
@@ -678,10 +696,17 @@ const assertCanGo = async (
   // anything is uploaded.
   requireConfigShape(to, target);
   // Without what runs, what the target would go back past is unknown.
-  if (from === null || databasesAt === null) {
+  if (from === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
-      `Release ${from === null ? running : migratedBy}, which runs, isn't imported`
+      `Release ${running}, which runs, isn't imported`
+    );
+  }
+  // Nor what its databases may have.
+  if (migratedBy !== undefined && databasesAt === null) {
+    throw new ProvisionOperationError(
+      "release_not_imported",
+      `Release ${migratedBy}, which its databases may be at, isn't imported`
     );
   }
   const observedTags = progress.migrated;
@@ -706,7 +731,7 @@ const assertCanGo = async (
   if (refusal?.reason === "behind_database") {
     throw new ProvisionOperationError(
       rollback ? "rollback_past_database" : "release_behind_database",
-      `${target} lacks a migration ${migratedBy} lists for ${refusal.database}`
+      `${target} lacks a migration ${refusal.database} may have`
     );
   }
   if (refusal?.reason === "behind_chat_storage") {

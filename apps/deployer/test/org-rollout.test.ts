@@ -19,6 +19,13 @@ import {
   clientWorkers,
   rollouts as rolloutRows,
 } from "../src/db/schema.ts";
+import { deployContext } from "../src/deploy/context.ts";
+import {
+  operationErrorCode,
+  runClientProvision,
+  startClientRelease,
+} from "../src/hosting/operation.ts";
+import { recordRunEnded } from "../src/rollout/deploy.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { claimRun, currentRun, hasEnded, takeAttempt } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
@@ -1601,6 +1608,74 @@ describe("an organization's rollout", () => {
         runner: null,
         releases: on(from),
         failed: [{ error: "cloudflare_400_10000", restored: true }],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("tells staff at once, never that the release before still runs, when a run that changed a database ends unrecorded with every Worker on the release before", async () => {
+    const { client, from, to } = await clientAndRelease({
+      ...withMigration,
+      ...connectChanged,
+    });
+    const { clientId } = client;
+    const { connect } = await scriptsOf(clientId);
+    // The run, as the pass starts it, its steps run here: it migrates, then
+    // connect's upload is refused, and it ends before any restore records.
+    const current = await currentRun(env, clientId);
+    const runId = await claimRun(
+      db,
+      "system",
+      clientId,
+      current?.runId ?? null,
+      { action: "deploy.start", clientId, target: to },
+      { kind: "rollout", runId: `rollout-${crypto.randomUUID().slice(0, 12)}` }
+    );
+    if (runId === undefined) {
+      throw new Error("The run wasn't claimed");
+    }
+    const deploy = {
+      releaseId: to,
+      runId,
+      status: "deploying" as const,
+      error: null,
+      startedAt: new Date(),
+      endedAt: null,
+      rolloutId: null,
+    };
+    await db
+      .insert(clientDeploys)
+      .values({ clientId, ...deploy })
+      .onConflictDoUpdate({ target: clientDeploys.clientId, set: deploy });
+    const held = { clientId, runId };
+    await startClientRelease(db, env.RELEASES, "system", held, {
+      releaseId: to,
+    });
+    cloudflare.failNext(uploading(connect), 400);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const stopped = await runClientProvision(await deployContext(env), held)
+        .then(() => null)
+        .catch((error: unknown) => operationErrorCode(error));
+      await recordRunEnded(
+        db,
+        { clientId, runId, releaseId: to },
+        { terminated: false }
+      );
+
+      expect({
+        stopped,
+        ...(await deployOf(clientId)),
+        releases: await releasesOf(clientId),
+        alert: await alertOf(clientId),
+      }).toStrictEqual({
+        stopped: "cloudflare_400_10000",
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: on(from),
+        // Its databases may be the release's: urgent, naming nothing it runs.
+        alert: { failing: true, kind: "restore_failed" },
       });
     } finally {
       errors.mockRestore();

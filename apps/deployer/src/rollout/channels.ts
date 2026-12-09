@@ -378,20 +378,17 @@ export const promoteRelease = async (
       importedManifest(db, env.RELEASES, current),
       importedManifest(db, env.RELEASES, releaseId),
     ]);
-    // Without the channel's release, what the release would go back past
-    // is unknown: every client's deploy would refuse it.
-    if (from === null) {
+    // Without either, what the release would go back past is unknown:
+    // every client's deploy would refuse it.
+    if (from === null || to === null) {
       throw new RolloutError(
         "release_not_imported",
-        `${current}, the channel's release, isn't imported`
+        `${from === null ? current : releaseId} isn't imported`
       );
     }
     // No client's scripts are observed here: each client's deploy holds
     // the release to the Durable Object migrations its own scripts ran.
-    const behind =
-      to === null
-        ? null
-        : canMove(from, to, { migrated: {}, databasesAt: from });
+    const behind = canMove(from, to, { migrated: {}, databasesAt: from });
     if (behind?.reason === "behind_database") {
       throw new RolloutError(
         "channel_behind_database",

@@ -22,6 +22,7 @@ import {
 } from "../src/hosting/offboarding.ts";
 import {
   runClientProvision,
+  startClientProvision,
   startClientRelease,
 } from "../src/hosting/operation.ts";
 import { getClientHosting } from "../src/hosting/placement.ts";
@@ -437,6 +438,74 @@ describe("provisioning a placed client", () => {
       pinned: "release_older_than_config",
       uploaded: 0,
       runs: { core: current.releaseId, connect: current.releaseId },
+    });
+  });
+
+  /** A release whose core adds a table: a database change. */
+  const tableMore = {
+    notes: "feat(core): a table more",
+    migrations: {
+      "0000_init.sql": "CREATE TABLE a (id TEXT);",
+      "0001_more.sql": "CREATE TABLE b (id TEXT);",
+    },
+  };
+
+  it("takes a fix without a release's database change once that release failed before it migrated anything", async () => {
+    const first = await importRelease();
+    const { clientId } = await liveClient(first);
+    const changed = await importRelease(tableMore);
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: changed.releaseId,
+    });
+    // Its preflight's first call is refused outright: nothing migrated.
+    cloudflare.failNext(() => true, 400);
+    const stopped = await failing(await attempt(clientId));
+    const fix = await importRelease({ notes: "fix(core): without it" });
+
+    const started = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        releaseId: fix.releaseId,
+      })
+    );
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      stopped: stopped !== null,
+      started,
+      operation: await operationOf(clientId),
+      runs: await runs(clientId),
+    }).toMatchObject({
+      stopped: true,
+      started: "started",
+      operation: { releaseId: fix.releaseId, status: "done" },
+      runs: { core: fix.releaseId, connect: fix.releaseId },
+    });
+  });
+
+  it("sets up a new client on a release without a database change once its first release, which has one, failed before it migrated anything", async () => {
+    const changed = await importRelease(tableMore);
+    const other = await importRelease({ notes: "feat(core): without it" });
+    const { clientId, held } = await setUp(changed);
+    // Its preflight's first call is refused outright: nothing migrated.
+    cloudflare.failNext(() => true, 400);
+    const stopped = await failing(held);
+
+    const switched = await attempt(clientId);
+    const started = await codeOf(
+      startClientProvision(db, env.RELEASES, staff, switched, other.releaseId)
+    );
+    await runClientProvision(context, switched);
+
+    expect({
+      stopped: stopped !== null,
+      started,
+      operation: await operationOf(clientId),
+      runs: await runs(clientId),
+    }).toMatchObject({
+      stopped: true,
+      started: "started",
+      operation: { releaseId: other.releaseId, status: "done" },
+      runs: { core: other.releaseId, connect: other.releaseId },
     });
   });
 

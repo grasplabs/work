@@ -125,9 +125,9 @@ export interface ObservedDeployment {
   migrated: Readonly<Record<string, string | null>>;
   /**
    * The release whose migrations its databases may have: the last whose
-   * migrations were started on them, or a later one.
+   * migrations were started on them. Null when none ever was.
    */
-  databasesAt: ReleaseManifest;
+  databasesAt: ReleaseManifest | null;
 }
 
 /**
@@ -166,7 +166,10 @@ export const canMove = (
   if (behind !== undefined) {
     return { reason: "behind_migration", worker: behind };
   }
-  const database = changedDatabaseOf(observed.databasesAt, to);
+  const database =
+    observed.databasesAt === null
+      ? undefined
+      : changedDatabaseOf(observed.databasesAt, to);
   if (database !== undefined) {
     return { reason: "behind_database", database };
   }

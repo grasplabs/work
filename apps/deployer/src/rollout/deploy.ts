@@ -15,6 +15,8 @@ import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
 import { ranNothing } from "../deploy/errors.ts";
 import { waitsForAdmin } from "../failure-kind.ts";
 import {
+  databasesAtOf,
+  hasGoneLive,
   restoreDue,
   lostAttemptOf,
   provisionOf,
@@ -111,7 +113,9 @@ const doneOutsideWindow = (
 /**
  * The release client `clientId` still runs whole after run `runId`'s
  * restore failed (`runs`): every Worker recorded on one release, not
- * `releaseId` (the one that failed); the restore stopped on Cloudflare
+ * `releaseId` (the one that failed), its databases at that release or
+ * never migrated (`databasesAtOf`), not changed by the one that failed;
+ * the restore stopped on Cloudflare
  * refusing a call outright (`ranNothing`); and no upload of the deploy or
  * the restore went out without being seen (`uploadsSeen`), so nothing
  * took the place of what was recorded. None otherwise, which says it may
@@ -130,7 +134,10 @@ const stillRunning = async (
     targetClient(db, clientId),
   ]);
   const running = client === undefined ? null : runningRelease(client);
+  const databasesAt =
+    operation === undefined ? undefined : databasesAtOf(operation);
   return operation?.runId === runId &&
+    (databasesAt === undefined || databasesAt === running) &&
     operation.error !== null &&
     ranNothing(operation.error) &&
     running !== null &&
@@ -262,8 +269,9 @@ export const recordEnd = async (
  * without recording how, and returns its code: `restore_failed`, which
  * tells staff at once, when its restore was under way (it aimed the
  * operation back at the release before) or should have been (the run
- * failed, not `terminated` by staff, once its operation reached its
- * migrate step and isn't done), so the organization may run a release that
+ * failed, not `terminated` by staff, and isn't done, once a release to
+ * another reached its migrate step, or a run of the release it runs
+ * again took a Worker live), so the organization may run a release that
  * failed its probe, be split between it and the one before, be on
  * databases it changed, or be part way back, whatever stopped the restore: its reads
  * failing on every try, its tries timing out, its retries spent.
@@ -279,7 +287,10 @@ export const recordRunEnded = async (
     operation?.runId === ending.runId &&
     operation.status !== "done" &&
     (operation.releaseId !== ending.releaseId ||
-      (!terminated && restoreDue(operation.step)))
+      (!terminated &&
+        (operation.what === "release" ? restoreDue : hasGoneLive)(
+          operation.step
+        )))
   ) {
     await recordEnd(db, ending, "restore_failed", { cause: "run_ended" });
     return "restore_failed";
