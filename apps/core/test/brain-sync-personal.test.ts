@@ -393,6 +393,64 @@ describe("a person's own calendar in the Brain", () => {
   );
 
   it(
+    "erases an event the calendar deleted from its owner's store with the page that says so, holding nothing for a later page",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      const of = { connectionId: at.connectionId, source: at.source };
+      at.box.offer(
+        pageEvent({ ...of, sequence: 1 }, { owner: at.owner.userId }, [
+          at.record,
+        ])
+      );
+      await run(at.box);
+      const found = await finds(at.owner.userId, at.marker);
+      at.box.offer(
+        pageEvent(
+          { ...of, sequence: 2 },
+          { owner: at.owner.userId },
+          [],
+          [at.eventId]
+        )
+      );
+      await run(at.box);
+
+      const owed = await env.DB.prepare(
+        "SELECT leaves_owed AS leavesOwed, (SELECT count(*) FROM brain_sync_items WHERE connection_id = ?1 AND feed = ?2 AND held_since IS NOT NULL) AS held FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
+      )
+        .bind(at.connectionId, feed)
+        .all();
+      const { items } = await rowsOf(at.connectionId);
+      const firstKey = await firstKeyOf(at.connectionId, at.eventId);
+
+      expect({
+        found,
+        owner: await finds(at.owner.userId, at.marker),
+        items,
+        owed: owed.results,
+        applied: await appliedOf(at.connectionId),
+      }).toStrictEqual({
+        found: true,
+        owner: false,
+        // In no store, under its next key, which a later add uses.
+        items: [
+          {
+            itemId: at.eventId,
+            place: "",
+            key: firstKey.replace("/1/", "/2/"),
+            store: null,
+          },
+        ],
+        owed: [{ leavesOwed: 0, held: 0 }],
+        applied: [
+          { feed, added: 1, changed: 0, removed: 0, skipped: 0 },
+          { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
     "rejects unread a page whose owner isn't its connection's, or none on a person's own connection, and adds no place for it",
     setUpTime,
     async () => {

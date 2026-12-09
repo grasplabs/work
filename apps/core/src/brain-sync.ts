@@ -947,12 +947,23 @@ const finishOwedLeaves = async (applying: Applying): Promise<void> => {
 };
 
 /**
+ * Whether `source` reads its person's whole account as its one place:
+ * the native sync's own place, or a declared sync's on a person's own
+ * connection, which reads at no place (`addBrainSource`). Nothing it
+ * names gone can have moved to another place of its sync.
+ */
+const wholeAccount = (source: Source): boolean =>
+  source.place === ownPlace ||
+  (source.personId !== null && source.kind === null);
+
+/**
  * Whether the removal of `row` from `source` is held for a move (`hold`):
- * only in a sync that lists places, and only for what is in its owner's
- * own store. Anything others may read goes at once.
+ * only in a sync that lists places (not `wholeAccount`), and only for
+ * what is in its owner's own store. Anything others may read goes at
+ * once.
  */
 const holds = (source: Source, row: Item): boolean =>
-  source.place !== ownPlace && row.store === "own";
+  !wholeAccount(source) && row.store === "own";
 
 /**
  * Holds the removal of `row`'s item, gone from one place of a sync that
@@ -998,7 +1009,7 @@ const hold = async (
  */
 const finishHeldRemovals = async (applying: Applying): Promise<void> => {
   const { db, budget, source } = applying;
-  if (source.place === ownPlace) {
+  if (wholeAccount(source)) {
     return;
   }
   const dayAgo = Date.now() - relistMs;
@@ -1159,11 +1170,14 @@ const changeReaders = async (
  * page's fence (which holds only while its place is listed or picked,
  * `writesOf`): for a place picked on a shared connection, an audience
  * chosen for the connection and no erasure of its records under way or
- * closed by a disconnect (`audienced`), as `claimSharedRead` checks it.
- * Nothing is kept while the audience is nobody.
+ * closed by a disconnect (`audienced`), as `claimSharedRead` checks it;
+ * for a person's own, that their erasure hasn't begun. Nothing is kept
+ * while the audience is nobody.
  */
 const mayKeep = (source: Source): SQL =>
-  source.personId === null ? audienced(source.connectionId) : sql`1 = 1`;
+  source.personId === null
+    ? audienced(source.connectionId)
+    : sql`NOT ${erasureBegan(source.personId)}`;
 
 /**
  * Names `item`'s key for `plan` before the Brain is given it, while the
@@ -4108,9 +4122,10 @@ const syncAtConnect = async (
  * (`applyBrainPage`), and settles what it took: a page applied, or one
  * applied already, as done; one whose source has no row the Brain may
  * keep anything through, whose content waits, or that failed, as failed,
- * taken again later; one core can't read, of a sync it doesn't take, of a
- * person's connection, or of a source connect replaced since, as
- * rejected. A page of which not every part is taken yet waits for the
+ * taken again later; one core can't read, of a sync it doesn't take,
+ * whose owner isn't its connection's (or its parts name different ones),
+ * of a person's own connection at a place, or of a source connect
+ * replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, or `budget` is spent: what was
  * applied is settled first.
  */
