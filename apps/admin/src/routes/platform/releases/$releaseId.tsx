@@ -68,7 +68,11 @@ const ReleasePage = () => {
         )}
         <ReleaseChangesList
           changes={release.changes}
-          comparedWith={`${release.changes.since ?? "the release before it"}, the release before it`}
+          comparedWith={
+            release.changes.since === null
+              ? "the previous release"
+              : `${release.changes.since}, the previous release`
+          }
         />
       </PagePart>
       <PagePart
