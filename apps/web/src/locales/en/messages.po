@@ -9711,9 +9711,9 @@ msgstr "Invited {date}"
 msgid "Invited a guest"
 msgstr "Invited a guest"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Invited as a guest?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Invited as a guest? Use a code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10891,8 +10891,8 @@ msgid "Location"
 msgstr "Location"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Log in"
+msgid "Log in to Grasp"
+msgstr "Log in to Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -13609,6 +13609,10 @@ msgstr "Opened Grasp to the whole company"
 msgid "Opening {provider}"
 msgstr "Opening {provider}"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Opening Grasp"
+msgstr "Opening Grasp"
+
 #: src/brain/note-reveal.tsx
 msgid "Opening the note"
 msgstr "Opening the note"
@@ -13663,6 +13667,7 @@ msgstr "Optional"
 msgid "Options"
 msgstr "Options"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "or"
@@ -14377,6 +14382,10 @@ msgstr "Previous page"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Price"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16865,10 +16874,6 @@ msgstr "Sign in to open your conversation"
 msgid "Sign in with {label}"
 msgstr "Sign in with {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Sign in with a code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
@@ -18020,6 +18025,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Terminal output"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Terms"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"

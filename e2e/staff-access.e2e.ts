@@ -44,7 +44,7 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
       adminPage.getByText("Grasp's team can't sign in.")
     ).toBeVisible();
     await expect(
-      staffPage.getByRole("link", { name: "Sign in with a code" })
+      staffPage.getByRole("link", { name: "Invited as a guest? Use a code" })
     ).toBeVisible();
   } finally {
     // Back on for the tests after, whatever came of this one.

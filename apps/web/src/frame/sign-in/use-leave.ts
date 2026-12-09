@@ -4,10 +4,10 @@ import { leaveToSignIn, signInAddress } from "../../core.ts";
 import { useGone } from "../../use-gone.ts";
 
 /**
- * Where the sign-in page leaves for at a press, asked of core then, so it
- * answers while the door opens (`ask`), and the leaving itself once the
- * door has opened (`leave`). Nothing leaves once the page has gone: a
- * person who went Back meanwhile stays where they went.
+ * Where the sign-in page leaves for at a press, asked of core then
+ * (`ask`), and the leaving itself once core has answered (`leave`).
+ * Nothing leaves once the page has gone: a person who went Back meanwhile
+ * stays where they went.
  */
 export const useLeave = (returnTo: string) => {
   const gone = useGone();

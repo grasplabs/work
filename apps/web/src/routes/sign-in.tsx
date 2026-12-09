@@ -1,6 +1,4 @@
 import type { SignInOption } from "@grasp-os/shared/rpc";
-import { Link } from "@grasp-os/ui/components/link";
-import { Text } from "@grasp-os/ui/components/text";
 import { LockIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -113,13 +111,13 @@ interface WaysInProps {
 }
 
 /**
- * The website's log-in (frame/sign-in): a button for each way this
- * deployment offers, Grasp staff's own way after them, why the last sign-in
- * was refused over them, and the language at its foot, with a guest's way
- * in by code where Grasp sends email. A chosen way asks
- * core where to go at the press and leaves for its identity provider once
- * the door has opened, coming back to `returnTo`; never once the page has
- * gone (the person went Back, or to the code).
+ * The log-in (frame/sign-in): a button for each way this deployment
+ * offers, a guest's way in by code where Grasp sends email, Grasp staff's
+ * own way under them, why the last sign-in was refused across the top, and
+ * the language in the corner. A chosen way asks core where to go at the
+ * press and leaves for its identity provider as soon as core answers,
+ * coming back to `returnTo`; never once the page has gone (the person went
+ * Back, or to the code).
  */
 const WaysIn = ({
   connected,
@@ -152,36 +150,28 @@ const WaysIn = ({
       : { plain: plainCodes.has(code), words: signInErrorMessage(code) };
   })();
   const ways = connected ? signInOptions : [];
-  const codePath = `${signInPath}?by=code&returnTo=${encodeURIComponent(returnTo)}`;
   return (
     <SignInPage
       again={failed}
-      foot={
-        <>
-          {connected && guestSignIn ? (
-            <Text as="p" color="muted" size="sm">
-              {t`Invited as a guest?`}{" "}
-              <Link href={codePath}>{t`Sign in with a code`}</Link>
-            </Text>
-          ) : null}
-          <LanguageButton />
-        </>
+      codeHref={
+        connected && guestSignIn
+          ? `${signInPath}?by=code&returnTo=${encodeURIComponent(returnTo)}`
+          : undefined
       }
       key={tries}
+      language={<LanguageButton align="end" side="bottom" />}
       leaving={leaving}
       notice={notice}
-      // The door has opened: leave as soon as core has said where to.
+      // Core is asked where to go at the press, and the page leaves as
+      // soon as it answers.
       onChoose={(id) => {
         setLeaving(id);
+        ask(id === "staff" ? staffProvider : id);
         void leave(() => {
           setLeaving(undefined);
           setFailed(true);
           setTries((count) => count + 1);
         });
-      }}
-      // Asked at the press, so core answers while the door opens.
-      onPress={(id) => {
-        ask(id === "staff" ? staffProvider : id);
       }}
       providers={ways
         .filter(({ providerId }) => providerId !== staffProvider)

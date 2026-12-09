@@ -9711,9 +9711,9 @@ msgstr "Eingeladen am {date}"
 msgid "Invited a guest"
 msgstr "Einen Gast eingeladen"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Als Gast eingeladen?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Als Gast eingeladen? Mit Code anmelden"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10891,8 +10891,8 @@ msgid "Location"
 msgstr "Standort"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Anmelden"
+msgid "Log in to Grasp"
+msgstr "Bei Grasp anmelden"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -13609,6 +13609,10 @@ msgstr "Grasp für das ganze Unternehmen geöffnet"
 msgid "Opening {provider}"
 msgstr "{provider} wird geöffnet"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Opening Grasp"
+msgstr "Grasp wird geöffnet"
+
 #: src/brain/note-reveal.tsx
 msgid "Opening the note"
 msgstr "Notiz wird geöffnet"
@@ -13663,6 +13667,7 @@ msgstr "Optional"
 msgid "Options"
 msgstr "Optionen"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "oder"
@@ -14377,6 +14382,10 @@ msgstr "Vorherige Seite"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Preis"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Datenschutz"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16865,10 +16874,6 @@ msgstr "Melde dich an, um dein Gespräch zu öffnen"
 msgid "Sign in with {label}"
 msgstr "Mit {label} anmelden"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Mit einem Code anmelden"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Melden Sie sich mit dem {app}-Konto an, das Grasp nutzen soll. Es wird einmal verbunden, für alle: Ihre Organisation nutzt es über die Berechtigungen, die Sie erteilen."
@@ -18020,6 +18025,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Terminalausgabe"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Nutzungsbedingungen"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"

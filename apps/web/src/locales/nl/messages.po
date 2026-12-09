@@ -9711,9 +9711,9 @@ msgstr "Uitgenodigd op {date}"
 msgid "Invited a guest"
 msgstr "Nodigde een gast uit"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Uitgenodigd als gast?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Uitgenodigd als gast? Gebruik een code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10891,8 +10891,8 @@ msgid "Location"
 msgstr "Locatie"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Inloggen"
+msgid "Log in to Grasp"
+msgstr "Inloggen bij Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -13609,6 +13609,10 @@ msgstr "Grasp voor het hele bedrijf geopend"
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Opening Grasp"
+msgstr "Grasp wordt geopend"
+
 #: src/brain/note-reveal.tsx
 msgid "Opening the note"
 msgstr "De notitie gaat open"
@@ -13663,6 +13667,7 @@ msgstr "Optioneel"
 msgid "Options"
 msgstr "Opties"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "of"
@@ -14377,6 +14382,10 @@ msgstr "Vorige pagina"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prijs"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16865,10 +16874,6 @@ msgstr "Log in om je gesprek te openen"
 msgid "Sign in with {label}"
 msgstr "Inloggen met {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Inloggen met een code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Log in met het {app}-account dat Grasp moet gebruiken. Het wordt één keer verbonden, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
@@ -18020,6 +18025,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Terminaluitvoer"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Voorwaarden"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
