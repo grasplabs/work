@@ -174,10 +174,19 @@ export class PreviewResults<Said> {
    * after it reads anew what told it where that file was (app-preview.ts
    * `#recover`). Follows a `drop`, so a build under way keeps nothing
    * either. Held in memory: after a restart what is kept is trusted again,
-   * as its frame is staged (app-preview.ts `#kept`).
+   * as its frame is staged (app-preview.ts `#kept`). Answers how to undo
+   * it, for a recovery that couldn't forget what it was told of: the floor
+   * before put back, unless a later one raised it since.
    */
-  distrustKept(): void {
-    this.#trustedFrom = this.#generation;
+  distrustKept(): () => void {
+    const before = this.#trustedFrom;
+    const set = this.#generation;
+    this.#trustedFrom = set;
+    return () => {
+      if (this.#trustedFrom === set) {
+        this.#trustedFrom = before;
+      }
+    };
   }
 
   /**

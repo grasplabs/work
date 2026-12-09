@@ -1326,8 +1326,9 @@ export class AppPreview extends CoreObject {
    * (`#readThenBuild`). Once done, the draft is built again, an ask like
    * any other: the builder's "not now" held under a minute answers again
    * (packages/build.ts `unlessHeld`). A manifest that couldn't be forgotten
-   * leaves the frame, builds nothing, and is forgotten by the next report
-   * of it. Answers once its forgetting is done.
+   * leaves the frame, hands the build kept out again as it was, builds
+   * nothing, and is forgotten by the next report of it. Answers once its
+   * forgetting is done.
    */
   async #recover(
     manifests: readonly (string | null)[],
@@ -1348,9 +1349,8 @@ export class AppPreview extends CoreObject {
       recovery.forgotten.add(key);
     }
     this.#dropVerdicts();
-    if (frame !== undefined) {
-      this.#results.distrustKept();
-    }
+    const trustAgain =
+      frame === undefined ? undefined : this.#results.distrustKept();
     recovery.passes += 1;
     this.#recovery = recovery;
     const forgetting = (async () => {
@@ -1358,9 +1358,12 @@ export class AppPreview extends CoreObject {
       // leaves the frame, whose next ask for the file recovers again,
       // never a frame gone whose next build reads them still.
       if (!(await forgetManifests(this.#env, named))) {
+        // As if never told: the build kept is handed out as it was, and
+        // the next 404 of a file of it tries again.
         for (const key of named) {
           recovery.forgotten.delete(key);
         }
+        trustAgain?.();
         return false;
       }
       if (frame !== undefined) {
@@ -1489,9 +1492,7 @@ export class AppPreview extends CoreObject {
     packages,
     types,
   }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
-    if (packages === true) {
-      this.#dropVerdicts();
-    } else if (types === true) {
+    if (packages === true || types === true) {
       this.#dropVerdicts();
     }
     return await this.#results.prepare(async () => {
@@ -1770,11 +1771,12 @@ export class AppPreview extends CoreObject {
       return undefined;
     }
     // Never before the forgetting under way is done: it would read what
-    // that forgets (`#recover`). Checked as it begins, with nothing awaited
-    // between, so a recovery registered as the pass read is waited for too.
-    while (this.#forgetting !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- until none registered while it waited
-      await this.#forgetting;
+    // that forgets (`#recover`), and its verdict and build kept, read
+    // before, may be of what it dropped. Checked as it begins, with nothing
+    // awaited between: read again once it is done.
+    if (this.#forgetting !== undefined) {
+      await this.#forgotten();
+      return await this.#readThenBuild(draft, approval, settle);
     }
     // What decides the build as it starts, before it reads the App's
     // approved packages: a change of them while it runs makes it a build
