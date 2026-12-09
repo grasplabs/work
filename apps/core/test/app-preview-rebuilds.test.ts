@@ -463,10 +463,11 @@ const sweptPreview = async () => {
   const builder = await signedInApi(idp, "builder");
   const app = await notesApp(builder);
   const parted = await twoFilePackage();
-  // The approval's own work on the preview done before the test goes on,
-  // so none of it lands as the test holds a recovery.
+  // The approval's own work in the background reaches no preview
+  // (`approvedQuietly`): none of it lands as the test holds a recovery.
+  // The write after builds the draft against the approval.
   await approvedQuietly(builder, app, [parted]);
-  await writeDraft(builder, app, {
+  const revision = await writeDraft(builder, app, {
     "src/routes/index.tsx": deskParted(parted),
   });
   const opened = await builder.api.apps.preview.open(app);
@@ -488,6 +489,7 @@ const sweptPreview = async () => {
     builder,
     sweep,
     app,
+    revision,
     parted,
     artifact: opened.artifact,
     packagesManifest,
@@ -1844,6 +1846,53 @@ export const Route = createFileRoute("/")({
     });
   });
 
+  it("answers a pass and a check asked for while a report of a file its server code loads gone still forgets with the build after that forgetting, never as built already", async () => {
+    const swept = await sweptPreview();
+    const r2 = watchedR2<"forgetting">({
+      holds: {
+        forgetting: (call, key) =>
+          call === "delete" && key === swept.packagesManifest,
+      },
+    });
+    // As the seal's reader reports a call's 404 (draft-seals.ts).
+    const reported = previewOf(swept.app).packageFilesGone([
+      swept.packagesManifest,
+    ]);
+    await r2.at("forgetting");
+    const asking: {
+      prepared?: () => boolean;
+      checked?: () => boolean;
+    } = {};
+    const asked = runInDurableObject(previewOf(swept.app), async (preview) => {
+      const prepared = preview.prepare();
+      const checked = preview.checked(swept.revision);
+      asking.prepared = settling(prepared);
+      asking.checked = settling(checked);
+      const [built, answered] = await Promise.all([prepared, checked]);
+      return { prepared: built?.answer.outcome, checked: answered.outcome };
+    });
+    await until(() => asking.checked !== undefined);
+    await r2.quiet(swept.app);
+    const whileForgetting = {
+      prepared: asking.prepared?.(),
+      checked: asking.checked?.(),
+    };
+    r2.release("forgetting");
+    await reported;
+
+    expect({
+      whileForgetting,
+      ...(await asked),
+      ...(await swept.loaded(swept.builder.api.apps.preview.open(swept.app))),
+    }).toStrictEqual({
+      whileForgetting: { prepared: false, checked: false },
+      prepared: "passed",
+      checked: "passed",
+      served: true,
+      files: 2,
+    });
+  });
+
   it("opens on a frame whose every file is served when a frame of the build kept finds a file of its packages gone as an edit's build, which read the manifest naming it, stages a frame of its own", async () => {
     const swept = await sweptPreview();
     const keeps = resultsCalled("keep");
@@ -1938,12 +1987,15 @@ export const Route = createFileRoute("/")({
     const asked = swept.ask(swept.files[0]);
     await r2.at("forgetting");
     // An open as it fails, and one after: the build as it was, no build
-    // begun for either.
+    // begun for either. The first waits for the forgetting: nothing else
+    // under way, it hasn't answered.
     const during = swept.builder.api.apps.preview.open(swept.app);
     await opens.entered(1);
+    await r2.quiet(swept.app);
+    const waited = !opens.settled(0);
     r2.release("forgetting");
     const status = await asked;
-    await during;
+    const { artifact: duringFrame } = await during;
     const framed = await swept.builder.api.apps.preview.open(swept.app);
     const built = begins.calls();
     // Its frame's asks find the files gone again, and recover now.
@@ -1952,8 +2004,17 @@ export const Route = createFileRoute("/")({
       swept.builder.api.apps.preview.open(swept.app)
     );
 
-    expect({ asked: status, built, once, twice }).toStrictEqual({
+    expect({
+      asked: status,
+      waited,
+      during: duringFrame === swept.artifact,
+      built,
+      once,
+      twice,
+    }).toStrictEqual({
       asked: 404,
+      waited: true,
+      during: true,
       built: 0,
       once: { served: false, files: 2 },
       twice: { served: true, files: 2 },

@@ -727,8 +727,10 @@ export class AppPreview extends CoreObject {
    * test store is named by. With no build kept, and the draft's gate
    * passed with no page to show (an App of server code alone,
    * `#pagelessRun`): the draft itself.
-   * A call never waits for a build: with none kept, it is refused at once,
-   * with why the draft's build failed, or else as still being prepared
+   * A call never waits for a build: with none kept, or the one kept found
+   * missing a file of its packages (`packageFilesGone`, `dropKeptFrame`),
+   * it is refused at once, with why the draft's build failed, or else as
+   * still being prepared
    * (`page.build_slow`) while the build it starts runs, for the frame's
    * update or the next open to hand out.
    */
@@ -758,7 +760,8 @@ export class AppPreview extends CoreObject {
         seed,
       };
     }
-    const shown = this.#results.kept();
+    // Not one whose package files a call or a frame found gone (`#recover`).
+    const shown = this.#results.trusted();
     if (shown === undefined) {
       // The draft's own failure, the same at every try, ends the call's
       // retries; any other (a build that ended unchecked) is built again,
@@ -786,6 +789,18 @@ export class AppPreview extends CoreObject {
     };
   }
 
+  /** Whether the calls of the draft at `revision` run on its server code alone (`#pagelessRun`). */
+  #pageless(revision: number): boolean {
+    const failed = this.#results.failure(revision);
+    return (
+      this.#results.kept() === undefined &&
+      this.#stored().revision === revision &&
+      failed?.own === true &&
+      isExpectedError(failed.error) &&
+      failed.error.code === "page.not_found"
+    );
+  }
+
   /**
    * What the calls of the draft at `revision` run on while its gate passed
    * it with no page to show (`page.not_found`, `#gateNow`) and no build is
@@ -800,17 +815,10 @@ export class AppPreview extends CoreObject {
   async #pagelessRun(
     revision: number
   ): Promise<{ run: BuildRun | undefined } | undefined> {
-    const failed = this.#results.failure(revision);
-    const draft = this.#stored();
-    if (
-      this.#results.kept() !== undefined ||
-      draft.revision !== revision ||
-      failed?.own !== true ||
-      !isExpectedError(failed.error) ||
-      failed.error.code !== "page.not_found"
-    ) {
+    if (!this.#pageless(revision)) {
       return undefined;
     }
+    const draft = this.#stored();
     const built = await draftBuildRun(
       this.#env,
       this.#app,
@@ -926,7 +934,7 @@ export class AppPreview extends CoreObject {
       if (now.schema === schema && now.moving === undefined) {
         return storeId;
       }
-      const shown = this.#results.kept();
+      const shown = this.#results.trusted();
       const pageless = await this.#pagelessRun(revision);
       const kept = shown?.revision === revision ? shown.run : undefined;
       const run = pageless === undefined ? kept : pageless.run;
@@ -1291,9 +1299,23 @@ export class AppPreview extends CoreObject {
    * Builds what the preview shows again once a file its server code loads
    * was found gone from where core keeps the builder's (packages/files.ts),
    * as the seal's reader reports it (draft-seals.ts): the manifests that
-   * named it (`manifests`), as its builds read them (`#recover`).
+   * named it (`manifests`), as its builds read them (`#recover`). The same
+   * fact as a frame's file found gone (`dropKeptFrame`): what calls run on
+   * (`run`), the build kept or, with none, the draft's server code alone
+   * (`#pageless`), can't be used, and is handed out no more. Decided
+   * before anything is awaited: with nothing handed out (a recovery took
+   * it already), it changes nothing, and answers once the forgetting under
+   * way, if any, is done, so every call that finds a file gone at once
+   * makes one recovery, and a call after it waits for its build.
    */
   async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
+    if (
+      this.#results.trusted() === undefined &&
+      !this.#pageless(this.#stored().revision)
+    ) {
+      await this.#forgotten();
+      return;
+    }
     await this.#recover(manifests);
   }
 
@@ -1302,15 +1324,15 @@ export class AppPreview extends CoreObject {
    * found gone: that cache swept it. The manifests that named it, as its
    * builds read them (`manifests`), are forgotten (packages/build.ts
    * `forgetManifests`), so the build after asks the builder again, which
-   * puts the files again, and it seals again; then, for a file of the build
-   * kept, that build's frame (`frame`) is deleted. Before anything is
-   * awaited, a build under way is made to keep nothing (preview-results.ts
-   * `drop`), and the build kept is handed out no more (`distrustKept`): so
-   * every other 404 of a file of that build finds nothing to recover, and
-   * no build begins before the forgetting is done (`#forgetting`,
-   * `#readThenBuild`). A report of nothing to forget joins the forgetting
-   * under way. Every other report is a fact of its own, forgotten again:
-   * a manifest forgotten before may have been put again since. Once
+   * puts the files again, and it seals again; then, for a file of the
+   * build kept's frame, that frame (`frame`) is deleted. Before anything
+   * is awaited, a build under way is made to keep nothing
+   * (preview-results.ts `drop`, which also takes the draft's server code
+   * alone from calls, `#pageless`), and the build kept is handed out no
+   * more (`distrustKept`): so every other report of a file of it, a
+   * frame's or a call's, finds nothing to recover, and no build begins
+   * before the forgetting is done (`#forgetting`, `#readThenBuild`). A
+   * report of nothing to forget joins the forgetting under way. Once
    * forgotten, the draft's verdicts are dropped and it is built again, an
    * ask like any other: the builder's "not now" held under a minute
    * answers again (packages/build.ts `unlessHeld`). A manifest that
@@ -1328,8 +1350,7 @@ export class AppPreview extends CoreObject {
       return;
     }
     this.#results.drop();
-    const trustAgain =
-      frame === undefined ? undefined : this.#results.distrustKept();
+    const trustAgain = this.#results.distrustKept();
     const forgetting = (async () => {
       // The manifests first: an object that restarts between the two
       // leaves the frame, whose next ask for the file recovers again,
@@ -1337,7 +1358,7 @@ export class AppPreview extends CoreObject {
       if (!(await forgetManifests(this.#env, named))) {
         // As if never told: the build kept is handed out as it was, and
         // the next 404 of a file of it tries again.
-        trustAgain?.();
+        trustAgain();
         return false;
       }
       if (frame !== undefined) {
@@ -1754,20 +1775,20 @@ export class AppPreview extends CoreObject {
     settle: () => void
   ): Promise<Prepared | undefined> {
     const { revision } = draft;
-    let read = await this.#readBuilt(draft, approval);
-    // Never before the forgetting under way is done: it would read what
-    // that forgets (`#recover`), and its verdict and build kept, read
-    // before, may be of what it dropped. Checked as it begins, with nothing
-    // awaited between: read again once it is done.
-    while (read !== null && this.#forgetting !== undefined) {
-      // oxlint-disable-next-line no-await-in-loop -- read again only past a forgetting
+    // Never read while a forgetting is under way (`#recover`): its verdict,
+    // dropped only once that is done, would find the draft built. Waited
+    // for first, and checked again as the build begins, with nothing
+    // awaited between: one registered as it read has it read again.
+    let read;
+    do {
+      // oxlint-disable-next-line no-await-in-loop -- read only past a forgetting
       await this.#forgotten();
       if (this.#results.discarded || draftErased(this.ctx.storage)) {
         return undefined;
       }
       // oxlint-disable-next-line no-await-in-loop -- see above
       read = await this.#readBuilt(draft, approval);
-    }
+    } while (this.#forgetting !== undefined);
     if (read === null) {
       return undefined;
     }
@@ -2115,6 +2136,9 @@ export class AppPreview extends CoreObject {
   /** See `checked`, with no wait. */
   async #checked(revision: number): Promise<GateAnswer> {
     for (let waited = false; ; waited = true) {
+      // Not the verdict a forgetting under way drops once done (`#recover`).
+      // oxlint-disable-next-line no-await-in-loop -- read again after the build it waited for
+      await this.#forgotten();
       // oxlint-disable-next-line no-await-in-loop -- read again after the build it waited for
       const approval = await currentApproval(this.#env, this.#app);
       const draft = this.#stored();
@@ -2200,10 +2224,10 @@ export class AppPreview extends CoreObject {
    * frame reads it here. One that bundles a graph no longer approved
    * (revoked, or replaced by a newer approval) is let go of, so the draft
    * is built again, and none of it reaches a frame meanwhile. What a call
-   * runs on (`run`, `testStore`) is the kept build as it is: a graph its
-   * server code bundles that was revoked since refuses the call in
-   * draft-runs.ts (`requireApprovedPackages`, at every call), and its
-   * pages' packages don't run in a call.
+   * runs on (`run`, `testStore`) is the kept build still trusted, as it
+   * is: a graph its server code bundles that was revoked since refuses
+   * the call in draft-runs.ts (`requireApprovedPackages`, at every call),
+   * and its pages' packages don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.trusted();

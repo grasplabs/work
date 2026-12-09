@@ -32,11 +32,13 @@ import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages } from "../src/pages.ts";
+import { PreviewResults } from "../src/preview-results.ts";
 import { publish as publishDraft } from "../src/publish.ts";
 import { withFiles } from "./app-definitions.ts";
 import {
   appFiles,
   approved,
+  callErrorOf,
   chart,
   checkedAs,
   common,
@@ -52,6 +54,7 @@ import {
   packagesLoaded,
   pageOnlyFiles,
   pagesSaved,
+  previewCalled,
   previewChecked,
   previewed,
   saidOf,
@@ -2393,7 +2396,73 @@ export default appTest(schema, {
     });
   });
 
-  it("recover a preview from a file of its page's packages and one of its server code's found gone at once: the second report, as the first's recovery builds, has the builder put its files too, and the frame's fresh open ends on a working App", async () => {
+  it("recover from a file their server code loads found gone by calls in a row with one recovery: the manifest forgotten once and the draft built once, each call before that build told the App is still being prepared, the call after it answered", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts");
+    await withTypes(fixture, [page, server]);
+    const built = await buildAppCode(env, files.files, fixture.app);
+    // Swept before any call started its server code: the first call reads
+    // them.
+    await env.FILES.delete(
+      Object.values(built.ok ? built.packages : {}).map(({ sha256 }) =>
+        packageFileKey(sha256)
+      )
+    );
+    // The deletes of the manifest that named them, and the builds begun.
+    const counted = { forgotten: 0, begun: 0 };
+    const { FILES: kept } = env;
+    env.FILES = new Proxy(kept, {
+      get: (target, property): unknown => {
+        if (property === "delete") {
+          return async (...args: Parameters<typeof target.delete>) => {
+            counted.forgotten += Number(
+              [args[0]].flat().includes(built.packagesManifest ?? "")
+            );
+            await target.delete(...args);
+          };
+        }
+        const value: unknown = Reflect.get(target, property);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    // oxlint-disable-next-line typescript/unbound-method -- called with its results below
+    const { begin } = PreviewResults.prototype;
+    const begins = vi
+      .spyOn(PreviewResults.prototype, "begin")
+      .mockImplementation(function begun(this: PreviewResults<unknown>) {
+        counted.begun += 1;
+        return begin.call(this);
+      });
+    onTestFinished(() => {
+      begins.mockRestore();
+      env.FILES = kept;
+    });
+    const calls = await withBuilderHeld(async ({ reached, release }) => {
+      const first = callErrorOf(await previewCalled(fixture));
+      // The build the first call's recovery began asks the builder for
+      // them again, held there: the second call comes as it builds.
+      await reached();
+      const second = callErrorOf(await previewCalled(fixture));
+      await release();
+      return { first, second };
+    });
+    await appPreview(env, fixture.app).prepare();
+
+    expect({
+      ...calls,
+      ...counted,
+      after: await previewed(fixture),
+    }).toStrictEqual({
+      first: "page.build_slow",
+      second: "page.build_slow",
+      forgotten: 1,
+      begun: 1,
+      after: { ok: true, value: 42 },
+    });
+  });
+
+  it("recover a preview from a file of its page's packages and one of its server code's found gone at once: the second report, as the first's recovery builds, joins it, the frame's fresh open ends on a working App, and its calls run on the server code already started", async () => {
     const [page, server] = [await chart(), await mathsOf(64 * 1024)];
     const builder = await signedInApi(idp, "builder");
     const files = appFiles(page, server);
@@ -2419,7 +2488,9 @@ export default appTest(schema, {
     const again = await withBuilderHeld(async ({ reached, release }) => {
       // The frame finds its page's file gone: the recovery it begins asks
       // the builder, held. A file its server code loads is then found
-      // gone, reported as the seal's reader reports it (draft-seals.ts).
+      // gone, reported as the seal's reader reports it (draft-seals.ts),
+      // by a call of the build that recovery hands out no more: it joins
+      // that recovery.
       const asked = await fromFrame(pageFiles[0] ?? "", first?.cookie ?? "");
       await asked.body?.cancel();
       await reached();
@@ -2430,6 +2501,9 @@ export default appTest(schema, {
       // The frame's fresh start: its open waits for the build.
       return await loadFrame(await builder.api.apps.preview.open(fixture.app));
     });
+    // Not put again: that recovery forgot the manifest of its page's
+    // packages alone. A call that starts its server code afresh finds them
+    // gone, and recovers then (the test above).
     const putAgain = await Promise.all(
       serverFiles.map(async (key) => (await env.FILES.head(key)) !== null)
     );
@@ -2440,13 +2514,13 @@ export default appTest(schema, {
       again: Object.values(again?.packages ?? {}).every(
         (code) => code !== "Not found"
       ),
-      putAgain: putAgain.every(Boolean),
+      putAgain: putAgain.some(Boolean),
       after: await previewed(fixture),
     }).toStrictEqual({
       before: { ok: true, value: 42 },
       lost: true,
       again: true,
-      putAgain: true,
+      putAgain: false,
       after: { ok: true, value: 42 },
     });
   });
