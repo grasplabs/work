@@ -164,6 +164,8 @@ const grantedSchema = z
  * (https://learn.microsoft.com/en-us/graph/api/resources/permission?view=graph-rest-1.0).
  */
 const permissionSchema = z.object({
+  roles: z.array(z.string()).nullish(),
+  expirationDateTime: z.string().nullish(),
   grantedToV2: grantedSchema,
   grantedToIdentitiesV2: z.array(grantedSchema).nullish(),
   link: z.object({ scope: z.string().nullish() }).nullish(),
@@ -503,7 +505,8 @@ const readersOf = async (
   }
   return readersOfPermissions(
     owner,
-    permissionsSchema.parse(await response.json())
+    permissionsSchema.parse(await response.json()),
+    Date.now()
   );
 };
 

@@ -33,10 +33,13 @@ import { Permissions, readersOfPermissions } from "./drive-sharing.ts";
 // page passes on (`GET /me/drive/items/{item}/permissions`, under the
 // read action's own `GET /me/drive/items/{item}`), by the rule the native
 // sync shares (drive-sharing.ts): the owner always; whoever a permission
-// is granted to, inherited or not; the people a specific-people link
-// names; groups as groups; a link for anyone or for the organisation as a
-// `link`, which counts for nobody. It fails closed: a list Graph pages, or
-// refuses (403: the SDK can't tell it from a 401), gives `null` readers,
+// that lets them read (`read` or `write`) and hasn't expired is granted
+// to, inherited or not; the people a specific-people link names; groups as
+// groups; a link for anyone or for the organisation as a `link`, which
+// counts for nobody. Whether a permission has expired is judged at the
+// page's own time. It fails closed: a list Graph pages, refuses (403:
+// the SDK can't tell it from a 401), or answers past what a read takes
+// (`too_large`, which would otherwise fail every try), gives `null` readers,
 // which core keeps for the owner alone, never a guess; one for an item
 // Graph no longer has (404) says the file is gone, as the native sync
 // has it. Any other failure fails the page, which is read again.
@@ -159,14 +162,16 @@ const ownDrive = async (
 };
 
 /**
- * Who reads the file `id` of the drive of `person`, from its permissions:
- * null where Graph refuses them, pages them, or the ID can't be sent as a
+ * Who reads the file `id` of the drive of `person` at `now`, from its
+ * permissions: null where Graph refuses them, pages them, answers more of
+ * them than a read takes (`too_large`), or the ID can't be sent as a
  * path segment; "gone" where Graph no longer has the item. Any other
- * failure fails the page.
+ * failure fails the page, a refusal that asks for a wait (throttled)
+ * too.
  */
 const sharingOf = async (
   api: Api,
-  person: string,
+  { person, now }: { person: string; now: number },
   id: string
 ): Promise<FileReaders> => {
   const named = itemId["~standard"].validate(id);
@@ -178,13 +183,15 @@ const sharingOf = async (
       path: { item: id },
       returns: Permissions,
     });
-    return readersOfPermissions(person, permissions);
+    return readersOfPermissions(person, permissions, now);
   } catch (error) {
     const code = codeOf(error);
     if (code === "not_found") {
       return "gone";
     }
-    if (code === "access_denied") {
+    // Refused, or one file's sharing past what a read takes: failing the
+    // page would fail it on every try, holding back every file after it.
+    if (code === "access_denied" || code === "too_large") {
       return null;
     }
     throw error;
@@ -198,7 +205,7 @@ const sharingOf = async (
  */
 const sharingOfEach = async (
   api: Api,
-  person: string,
+  owner: { person: string; now: number },
   ids: readonly string[]
 ): Promise<FileReaders[]> => {
   const found: FileReaders[] = [];
@@ -208,7 +215,7 @@ const sharingOfEach = async (
     const batch = await Promise.allSettled(
       read
         .slice(at, at + sharingBatch)
-        .map(async (id) => await sharingOf(api, person, id))
+        .map(async (id) => await sharingOf(api, owner, id))
     );
     for (const each of batch) {
       if (each.status === "rejected") {
@@ -230,7 +237,9 @@ const ownFeed = (api: Api): DriveFeed => ({
     const { driveId, person } = await ownDrive(api);
     return {
       driveId,
-      readersOf: async (ids) => await sharingOfEach(api, person, ids),
+      // The page's one time: whether a permission has expired.
+      readersOf: async (ids) =>
+        await sharingOfEach(api, { person, now: Date.now() }, ids),
     };
   },
 });

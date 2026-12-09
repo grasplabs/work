@@ -886,6 +886,85 @@ describe("who reads each file of a person's own OneDrive", () => {
       ],
       paged: ownerOnly(),
       refused: ownerOnly(),
+      // Time-limited grants: expired, still running, with Microsoft's
+      // value for none (DateTime.MinValue), and one that can't be read.
+      "expired-grant": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          grantedToV2: user(colleague),
+          expirationDateTime: "2020-01-01T00:00:00Z",
+        },
+      ],
+      "running-grant": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          grantedToV2: user(colleague),
+          expirationDateTime: "2999-01-01T00:00:00Z",
+        },
+      ],
+      "no-expiry-grant": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          grantedToV2: user(colleague),
+          expirationDateTime: "0001-01-01T00:00:00Z",
+        },
+      ],
+      "unreadable-expiry": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          grantedToV2: user(colleague),
+          expirationDateTime: "next week",
+        },
+      ],
+      "expired-people-link": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          link: { scope: "users", type: "view" },
+          grantedToIdentitiesV2: [user(colleague)],
+          expirationDateTime: "2020-01-01T00:00:00Z",
+        },
+      ],
+      "expired-anyone-link": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["read"],
+          link: { scope: "anonymous", type: "view" },
+          expirationDateTime: "2020-01-01T00:00:00Z",
+        },
+      ],
+      // Grants that let nobody read: no role, none said, the owner role,
+      // and one Microsoft doesn't list (Limited Access).
+      "no-role": [
+        ...ownerOnly(),
+        { id: "1", roles: [], grantedToV2: user(colleague) },
+      ],
+      "role-unsaid": [
+        ...ownerOnly(),
+        { id: "1", grantedToV2: user(colleague) },
+      ],
+      "owner-role": [
+        ...ownerOnly(),
+        { id: "1", roles: ["owner"], grantedToV2: user(colleague) },
+      ],
+      "unknown-role": [
+        ...ownerOnly(),
+        {
+          id: "1",
+          roles: ["sp.limited access"],
+          grantedToV2: { group: { id: sales } },
+        },
+      ],
     };
     // Graph no longer has the item it listed: no permissions for it.
     const ids = [...Object.keys(permissions), "vanished"];
@@ -927,6 +1006,16 @@ describe("who reads each file of a person's own OneDrive", () => {
       "existing-access-link": me,
       nobody: me,
       paged: null,
+      "expired-grant": me,
+      "running-grant": [...me, them],
+      "no-expiry-grant": [...me, them],
+      "unreadable-expiry": me,
+      "expired-people-link": me,
+      "expired-anyone-link": me,
+      "no-role": me,
+      "role-unsaid": me,
+      "owner-role": me,
+      "unknown-role": me,
     };
     expect({
       declared: byId(declared, "readers"),
@@ -942,6 +1031,87 @@ describe("who reads each file of a person's own OneDrive", () => {
       native: alike,
       nativeGone: ["refused", "vanished"],
     });
+  });
+
+  it("gives no readers, reading no sharing, to a file whose ID can't go in a path, and none, passing the rest on, to one whose sharing is past what a read answers", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = {
+      entries: [file("in/two"), file(".."), file("huge"), file("plan")],
+      end: "unused",
+    };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = {
+      plan: ownerOnly(),
+      // Past the 10 MiB connect's egress reads of one answer.
+      huge: [
+        ...ownerOnly(),
+        ...Array.from({ length: 11 }, (_, index) => ({
+          id: `${index}`,
+          roles: ["read"],
+          grantedToV2: {
+            user: { id: colleague, displayName: "x".repeat(1024 * 1024) },
+          },
+        })),
+      ],
+    };
+    const listed = await readOn(connectionId, fresh());
+    expect({
+      readers: byId(
+        listed.flatMap(({ records }) => records),
+        "readers"
+      ),
+      sharing: sentToGraph()
+        .map(({ path }) => path)
+        .filter((path) => path.endsWith("/permissions")),
+    }).toStrictEqual({
+      readers: { "in/two": null, "..": null, huge: null, plan: owner() },
+      sharing: [
+        `${drivePath}/items/huge/permissions`,
+        `${drivePath}/items/plan/permissions`,
+      ],
+    });
+  });
+
+  it("names a file Graph no longer has sharing for as deleted in a page of changes", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = {
+      entries: [file("plan"), file("notes")],
+      end: "unused",
+    };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly(), notes: ownerOnly() };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    await readOn(connectionId, kept);
+    // Edited, then gone before its sharing was read: Graph answers 404.
+    drive.feed.t1 = {
+      entries: [file("plan", { eTag: '"{plan},2"' }), file("notes")],
+      end: "t2",
+    };
+    drive.permissions = { plan: ownerOnly() };
+    const [changed] = await readOn(connectionId, kept);
+    expect({
+      records: changed?.records.map(({ id }) => id),
+      deleted: changed?.deleted,
+      kept: [...kept.items.keys()],
+    }).toStrictEqual({ records: ["plan"], deleted: ["notes"], kept: ["plan"] });
+  });
+
+  it("fails a page as throttled where Graph refuses a file's sharing with a wait, never giving it no readers", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.answer = (url) =>
+      url.pathname === `${drivePath}/items/plan/permissions`
+        ? Response.json(
+            { error: { code: "accessDenied" } },
+            { status: 403, headers: { "retry-after": "30" } }
+          )
+        : undefined;
+    await expect(refusalOf(connectionId, "listing", null)).resolves.toBe(
+      "throttled"
+    );
   });
 
   it("tells core of a change of a file's sharing alone, an un-share and a move out of a shared folder, each as a changed record of its readers at the same version, and of nothing unchanged", async () => {
