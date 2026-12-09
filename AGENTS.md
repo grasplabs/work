@@ -48,7 +48,7 @@ Vite+ (`vp`) is the toolchain (docs in `node_modules/vite-plus/docs`). Run from 
 - `vp run e2e`, `vp run e2e:admin`: Playwright.
 - `vp run smoke:workerd <dir>`: boot a built release's core on plain workerd (the on-prem profile), after `vp run release:build --out <dir>`.
 - `vp run dev`: the frontend on localhost:5173 with core and connect behind it on localhost:8787. Any address at `acme.test` signs in; admin@acme.test is an admin. `vp -C apps/admin dev` runs the admin, with the deployer beside it.
-- `vp run seed` fills a running dev stack with a demo company; `vp run seed:onboarding` fills a fresh one halfway through onboarding (staff sign in as staff@grasp.test). To start over, stop dev and delete `apps/core/.wrangler/state`. `vp run seed:admin` fills a running admin dev server's local state, the deployer's database beside it (`apps/admin/.cloudflare/state`).
+- `vp run seed` fills a running dev stack with a demo company; `vp run seed:onboarding` fills a fresh one halfway through onboarding (staff sign in as staff@grasp.test); `vp run seed:brain` fills a fresh one with a full Brain (`/brain`) and nothing else. To start over, stop dev and delete `apps/core/.wrangler/state`. `vp run seed:admin` fills a running admin dev server's local state, the deployer's database beside it (`apps/admin/.cloudflare/state`).
 - After changing a `wrangler.jsonc`: `vp run -r typegen`. After changing a schema: `vp run -r db:generate`. After changing frontend text: `vp run -r i18n:extract`.
 - Repo checks CI runs, among others: `check:docs`, `check:product-name`, `check:migrations`, `check:ui`, `check:app-kit`, `check:runtime-boundary`, `check:secrets` (each `vp run <name>`).
 
