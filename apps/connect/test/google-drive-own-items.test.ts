@@ -1021,14 +1021,14 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("lists the folders once a page, and only for a page with a file that may inherit, within 10 requests: one folder more and those files have no readers, the rest theirs", async () => {
+  it("lists the folders once a page, and only for a page with a file that may inherit, within 5 requests: one folder more and those files have no readers, the rest theirs", async () => {
     const outcomes: unknown[] = [];
     const expected: unknown[] = [];
-    for (const folders of [900, 901]) {
+    for (const folders of [400, 401]) {
       // oxlint-disable-next-line no-await-in-loop -- one Drive after another
       const { id: connectionId, reader } = await connected();
       // Google answers 100 folders a request here, as it may answer fewer
-      // than asked: the root's request and 9 of the listing hold 900.
+      // than asked: the root's request and 4 of the listing hold 400.
       google.files = [
         folderOf("team"),
         ...Array.from({ length: folders - 1 }, (_, index) =>
@@ -1059,11 +1059,11 @@ describe("who each file of a person's own Drive is shared with", () => {
         { kind: "account", id: reader },
         { kind: "account", id: "colleague@acme.test" },
       ];
-      // The 901st folder doesn't fit: what may inherit gets none.
-      const fits = folders === 900;
+      // The 401st folder doesn't fit: what may inherit gets none.
+      const fits = folders === 400;
       expected.push({
         folders,
-        folderReads: 10,
+        folderReads: 5,
         readers: {
           "inherits-a": fits ? shared : null,
           "inherits-b": fits ? shared : null,
