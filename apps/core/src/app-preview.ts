@@ -331,16 +331,6 @@ interface Prepared {
   answer: GateAnswer;
 }
 
-/**
- * A recovery from a package file found gone (`AppPreview.#recover`): the
- * manifests of packages it forgets, and how many of its reports' work
- * (forgetting, then the build after it) still runs.
- */
-interface Recovery {
-  forgotten: Set<string>;
-  passes: number;
-}
-
 /** Whether the kept build `kept` serves the package file `sha256` (its refresh's names start with it). */
 const namesPackageFile = (kept: PreviewResult, sha256: string): boolean =>
   Object.values(kept.refresh.packages).some(
@@ -373,8 +363,6 @@ export class AppPreview extends CoreObject {
    * runs under way, so two that ask the same share one ask.
    */
   readonly #packageWork: PackageWork = newPackageWork();
-  /** The recovery from a package file found gone under way (`#recover`): one at a time. */
-  #recovery: Recovery | undefined;
   /**
    * Settles once every forgetting a recovery registered is done (`#recover`),
    * none while none runs: what a pass waits for before it begins (`#forgotten`).
@@ -1315,44 +1303,33 @@ export class AppPreview extends CoreObject {
    * builds read them (`manifests`), are forgotten (packages/build.ts
    * `forgetManifests`), so the build after asks the builder again, which
    * puts the files again, and it seals again; then, for a file of the build
-   * kept, that build's frame (`frame`) is deleted. One recovery at a time,
-   * its record (`Recovery`) read and changed before anything is awaited. A
-   * report of nothing new joins it: answered once every forgetting
-   * registered is done (`#forgotten`). One of anything new adds it, and
-   * before anything is awaited drops what decides the draft's build
-   * (`#dropVerdicts`), so a build under way keeps nothing, and, for the
-   * build kept, has it handed out no more (preview-results.ts
-   * `distrustKept`); no build begins before its forgetting is done
-   * (`#readThenBuild`). Once done, the draft is built again, an ask like
-   * any other: the builder's "not now" held under a minute answers again
-   * (packages/build.ts `unlessHeld`). A manifest that couldn't be forgotten
-   * leaves the frame, hands the build kept out again as it was, builds
-   * nothing, and is forgotten by the next report of it. Answers once its
-   * forgetting is done.
+   * kept, that build's frame (`frame`) is deleted. Before anything is
+   * awaited, a build under way is made to keep nothing (preview-results.ts
+   * `drop`), and the build kept is handed out no more (`distrustKept`): so
+   * every other 404 of a file of that build finds nothing to recover, and
+   * no build begins before the forgetting is done (`#forgetting`,
+   * `#readThenBuild`). A report of nothing to forget joins the forgetting
+   * under way. Every other report is a fact of its own, forgotten again:
+   * a manifest forgotten before may have been put again since. Once
+   * forgotten, the draft's verdicts are dropped and it is built again, an
+   * ask like any other: the builder's "not now" held under a minute
+   * answers again (packages/build.ts `unlessHeld`). A manifest that
+   * couldn't be forgotten changes nothing: the frame, the verdicts and the
+   * build kept, handed out again, stay as they were, and the next report
+   * tries again. Answers once its forgetting is done.
    */
   async #recover(
     manifests: readonly (string | null)[],
     frame?: string
   ): Promise<void> {
-    const recovery: Recovery = this.#recovery ?? {
-      forgotten: new Set(),
-      passes: 0,
-    };
-    const named = manifests.filter(
-      (key): key is string => key !== null && !recovery.forgotten.has(key)
-    );
+    const named = manifests.filter((key): key is string => key !== null);
     if (named.length === 0 && frame === undefined) {
       await this.#forgotten();
       return;
     }
-    for (const key of named) {
-      recovery.forgotten.add(key);
-    }
-    this.#dropVerdicts();
+    this.#results.drop();
     const trustAgain =
       frame === undefined ? undefined : this.#results.distrustKept();
-    recovery.passes += 1;
-    this.#recovery = recovery;
     const forgetting = (async () => {
       // The manifests first: an object that restarts between the two
       // leaves the frame, whose next ask for the file recovers again,
@@ -1360,9 +1337,6 @@ export class AppPreview extends CoreObject {
       if (!(await forgetManifests(this.#env, named))) {
         // As if never told: the build kept is handed out as it was, and
         // the next 404 of a file of it tries again.
-        for (const key of named) {
-          recovery.forgotten.delete(key);
-        }
         trustAgain?.();
         return false;
       }
@@ -1378,6 +1352,7 @@ export class AppPreview extends CoreObject {
           });
         }
       }
+      this.#gate.dropVerdicts();
       return true;
     })();
     const before = this.#forgetting;
@@ -1403,11 +1378,6 @@ export class AppPreview extends CoreObject {
             appId: this.#app,
             ...errorFields(error),
           });
-        } finally {
-          recovery.passes -= 1;
-          if (recovery.passes === 0 && this.#recovery === recovery) {
-            this.#recovery = undefined;
-          }
         }
       })()
     );
@@ -1743,12 +1713,16 @@ export class AppPreview extends CoreObject {
     };
   }
 
-  /** `#prepareNow` past its read of `draft`: `settle` once it begins the gate or finds none to run. */
-  async #readThenBuild(
+  /**
+   * What a pass over `draft`, against the approvals `approval`, reads
+   * before it begins (`#readThenBuild`): the version it is over (`base`),
+   * the gate's verdict of it, and the build kept; null once that is the
+   * draft built already.
+   */
+  async #readBuilt(
     draft: DraftState,
-    approval: Awaited<ReturnType<typeof currentApproval>>,
-    settle: () => void
-  ): Promise<Prepared | undefined> {
+    approval: Awaited<ReturnType<typeof currentApproval>>
+  ) {
     const { revision } = draft;
     const base = await this.#base(draft);
     // Read as the pass begins: a change of what decides the build while
@@ -1768,16 +1742,36 @@ export class AppPreview extends CoreObject {
         (await this.#builtFor(kept, revision))) ||
         this.#results.failure(revision)?.own === true)
     ) {
-      return undefined;
+      return null;
     }
+    return { base, verdict, kept };
+  }
+
+  /** `#prepareNow` past its read of `draft`: `settle` once it begins the gate or finds none to run. */
+  async #readThenBuild(
+    draft: DraftState,
+    approval: Awaited<ReturnType<typeof currentApproval>>,
+    settle: () => void
+  ): Promise<Prepared | undefined> {
+    const { revision } = draft;
+    let read = await this.#readBuilt(draft, approval);
     // Never before the forgetting under way is done: it would read what
     // that forgets (`#recover`), and its verdict and build kept, read
     // before, may be of what it dropped. Checked as it begins, with nothing
     // awaited between: read again once it is done.
-    if (this.#forgetting !== undefined) {
+    while (read !== null && this.#forgetting !== undefined) {
+      // oxlint-disable-next-line no-await-in-loop -- read again only past a forgetting
       await this.#forgotten();
-      return await this.#readThenBuild(draft, approval, settle);
+      if (this.#results.discarded || draftErased(this.ctx.storage)) {
+        return undefined;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      read = await this.#readBuilt(draft, approval);
     }
+    if (read === null) {
+      return undefined;
+    }
+    const { base, verdict, kept } = read;
     // What decides the build as it starts, before it reads the App's
     // approved packages: a change of them while it runs makes it a build
     // of what is no longer so.

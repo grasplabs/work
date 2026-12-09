@@ -454,16 +454,18 @@ export const Route = createFileRoute("/")({ component: () => <p>{typeof part}${w
 /**
  * An App's preview whose page loads both files of a package
  * (`twoFilePackage`), opened once, both files then gone from where the
- * builder keeps them, as the sweep takes them: the frame's asks for them
- * (`ask`), the manifest of packages its build read, and an open afresh
- * (`openAfresh`), with whether every file of the frame it opens on is
- * served.
+ * builder keeps them, as the sweep takes them (`sweep`, which takes them
+ * again): the frame's asks for them (`ask`), the manifest of packages its
+ * build read, and the frame an open answers (`loaded`), with whether
+ * every file of it is served.
  */
 const sweptPreview = async () => {
   const builder = await signedInApi(idp, "builder");
   const app = await notesApp(builder);
   const parted = await twoFilePackage();
-  await approvedFor(builder, app, [parted]);
+  // The approval's own work on the preview done before the test goes on,
+  // so none of it lands as the test holds a recovery.
+  await approvedQuietly(builder, app, [parted]);
   await writeDraft(builder, app, {
     "src/routes/index.tsx": deskParted(parted),
   });
@@ -474,13 +476,17 @@ const sweptPreview = async () => {
     .parse(await staged?.json());
   const frame = await loadFrame(opened);
   const files = Object.keys(frame?.packages ?? {});
-  await env.FILES.delete(
-    files.map((file) =>
-      packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
-    )
-  );
+  const sweep = async () => {
+    await env.FILES.delete(
+      files.map((file) =>
+        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+      )
+    );
+  };
+  await sweep();
   return {
     builder,
+    sweep,
     app,
     parted,
     artifact: opened.artifact,
@@ -1772,6 +1778,8 @@ export const Route = createFileRoute("/")({
       first: 404,
       other: 404,
     });
+    // The build the recovery asked for, ended.
+    await previewOf(swept.app).prepare();
   });
 
   it("opens on a frame whose every file is served when the browser opens it afresh at the first 404, its other asks still under way", async () => {
@@ -1916,16 +1924,26 @@ export const Route = createFileRoute("/")({
     await building;
   });
 
-  it("hands out the build kept as it was, building nothing, when the manifest of its packages couldn't be forgotten, and forgets it at the frame's next 404", async () => {
+  it("hands out the build kept as it was, building nothing, when the manifest of its packages couldn't be forgotten, to an open as it failed and one after, and forgets it at the frame's next 404", async () => {
     const swept = await sweptPreview();
     const begins = resultsCalled("begin");
-    watchedR2({
-      fails: [
-        (call, key) => call === "delete" && key === swept.packagesManifest,
-      ],
+    const opens = previewAsked("opened");
+    const isManifest = (call: string, key: unknown) =>
+      call === "delete" && key === swept.packagesManifest;
+    // Its forgetting held, then failing.
+    const r2 = watchedR2<"forgetting">({
+      holds: { forgetting: isManifest },
+      fails: [isManifest],
     });
-    const asked = await swept.ask(swept.files[0]);
-    // The open after it: the build as it was, no build begun for it.
+    const asked = swept.ask(swept.files[0]);
+    await r2.at("forgetting");
+    // An open as it fails, and one after: the build as it was, no build
+    // begun for either.
+    const during = swept.builder.api.apps.preview.open(swept.app);
+    await opens.entered(1);
+    r2.release("forgetting");
+    const status = await asked;
+    await during;
     const framed = await swept.builder.api.apps.preview.open(swept.app);
     const built = begins.calls();
     // Its frame's asks find the files gone again, and recover now.
@@ -1934,12 +1952,39 @@ export const Route = createFileRoute("/")({
       swept.builder.api.apps.preview.open(swept.app)
     );
 
-    expect({ asked, built, once, twice }).toStrictEqual({
+    expect({ asked: status, built, once, twice }).toStrictEqual({
       asked: 404,
       built: 0,
       once: { served: false, files: 2 },
       twice: { served: true, files: 2 },
     });
+  });
+
+  it("forgets the manifest of a frame's packages again when a file of the build its recovery kept is found gone too, as that recovery's build still ends", async () => {
+    const swept = await sweptPreview();
+    const keeps = resultsCalled("keep");
+    const r2 = watchedR2<"telling">({
+      holds: {
+        // The recovery's build, its build kept, as it looks whether its
+        // frame is staged to tell the pages: that build not ended yet.
+        telling: (call, key) =>
+          keeps.calls() > 0 &&
+          call === "head" &&
+          key === frameKey(swept.artifact),
+      },
+    });
+    const asked = await swept.ask(swept.files[0]);
+    await r2.at("telling");
+    // The files the builder put again for it, gone again.
+    await swept.sweep();
+    const again = await swept.ask(swept.files[1]);
+    r2.release("telling");
+
+    expect({
+      asked,
+      again,
+      ...(await swept.loaded(swept.builder.api.apps.preview.open(swept.app))),
+    }).toStrictEqual({ asked: 404, again: 404, served: true, files: 2 });
   });
 
   it("forgets the manifest of a frame's packages at its next 404 when it couldn't be forgotten at the first: the open after serves every file", async () => {
