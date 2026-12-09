@@ -156,9 +156,14 @@ const settled = async (): Promise<void> => {
 };
 
 describe("a conversation's opening asked ahead", () => {
-  // ElevenLabs's SDK, loaded before any test's clock starts.
+  // ElevenLabs's SDK and live.ts's own modules, loaded before any test's
+  // clock starts: each test then only runs live.ts afresh (`freshLive`).
+  // Loaded first by a test, they cost it what a cold load costs (seconds
+  // on a loaded machine), and a test timed out on it keeps running
+  // unseen, asking the next test's core and hearing its page go.
   beforeAll(async () => {
     await import("@elevenlabs/client");
+    await import("./live.ts");
   });
 
   beforeEach(() => {
