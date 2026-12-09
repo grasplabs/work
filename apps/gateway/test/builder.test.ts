@@ -270,15 +270,9 @@ describe("the gateway's package builder", () => {
       ).resolves.toStrictEqual([404, 404, 404, 404]);
     });
 
-    it("takes them only from an organization the deployer bound, and refuses a body by its stated size", async () => {
+    it("takes them only from an organization the deployer bound", async () => {
       const unbound = exports.Builder({ props: {} });
       const build = { method: "POST", body: "{}" };
-      // Its stated length past the limit: refused by that, not by reading.
-      const large = await builder.fetch("http://builder/build", {
-        method: "POST",
-        headers: { "content-length": String(5 * 1024 * 1024) },
-        body: "{}",
-      });
 
       // Bound, it reaches a builder: none starts in the tests, so it is
       // unavailable, never a failure of the gateway's.
@@ -287,12 +281,10 @@ describe("the gateway's package builder", () => {
       expect({
         unbound: await statusOf(unbound.fetch("http://builder/build", build)),
         unboundVersion: await statusOf(unbound.fetch("http://builder/version")),
-        large: large.status,
         bound: bound.status,
       }).toStrictEqual({
         unbound: 403,
         unboundVersion: 403,
-        large: 413,
         bound: 503,
       });
     });

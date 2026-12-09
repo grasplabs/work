@@ -148,7 +148,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // version), so the same ask at once is one ask of the builder; and the
 // builder's last "not now", held a minute for the whole App, whatever it
 // asks, its builds and its types apart, and asked again once when the
-// minute ends (`unlessHeld`). What the package builder answers is never
+// minute ends (packages/not-now.ts). What the package builder answers is never
 // kept with the gate's verdict (app-gate.ts `concluded`): a build's files
 // and manifest are kept in the build cache under the builder's version,
 // and so is a refusal for good, answered from there. A draft refused on
@@ -1284,7 +1284,7 @@ export class AppPreview extends CoreObject {
    * the files again, and it seals again. One recovery at a time: a report
    * while one runs joins it, forgetting and building nothing. An ask like
    * any other: the builder's "not now" held under a minute answers again
-   * (packages/build.ts `unlessHeld`). Its frame keeps showing the last
+   * (packages/not-now.ts `unlessHeld`). Its frame keeps showing the last
    * build meanwhile. Answers once that build is under way, which an ask of
    * `prepare` then waits for.
    */

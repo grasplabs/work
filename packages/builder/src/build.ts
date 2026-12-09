@@ -2,25 +2,29 @@
  * One build, as its own process does it (process.ts, started by the
  * server for each request): the lock fetched and laid out in the build's
  * own folder (store.ts), then the entries the App takes bundled
- * (bundle.ts), or the lock's types collected (types.ts), their files
- * written to that folder for the server to stream after the answer's
- * first line.
+ * (bundle.ts), or the lock's types collected (types.ts).
  *
- * Its answer is one line of JSON (`buildAnswerSchema`): the build's
- * manifest or the types' head, or why it can't be made: a refusal, for good (a package's, or
- * past the builder's own limits: `tooLargeToBuild`) or for now (the
- * registry's answer about a version, the machine's disk or memory full:
- * `final: false`), or unavailable, which may pass (the registry, a
- * broken disk).
+ * A build's answer body is written whole to `answerFile`, the one place
+ * its format is made: the build's manifest (`packageManifestSchema`) as
+ * one line of JSON, then each file's bytes back to back in the order it
+ * lists them; or the types' head (`packageTypesHeadSchema`) as one line,
+ * then their object. The server streams that file as it is; core reads
+ * it (its packages/builder.ts).
+ *
+ * The process prints one line of JSON (`buildAnswerSchema`): the
+ * answer's status, or why it can't be made: a refusal, for good (a
+ * package's, or past the builder's own limits: `tooLargeToBuild`) or for
+ * now (the registry's answer about a version, the machine's disk or
+ * memory full: `final: false`), or unavailable, which may pass (the
+ * registry, a broken disk).
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
   graspLockSchema,
   packageBuilderContract,
   packageEntrySchema,
-  packageFileOf,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
 import { z } from "zod";
@@ -67,11 +71,10 @@ const downloadsSchema = z.strictObject({
 });
 
 /**
- * The one line a build's process prints: the answer's status and JSON
- * body (a build's manifest, `packageManifestSchema`, whose files are in
- * `filesDir`; a types request's head, `packageTypesHeadSchema`, whose
- * object is in `typesFile`; or a refusal), and for the log, what came of it, why it is unavailable (a code naming no
- * package) and its downloads that came wrong.
+ * The one line a build's process prints: the answer's status, the JSON
+ * body of a refusal (a 200's body is `answerFile`), and for the log,
+ * what came of it, why it is unavailable (a code naming no package) and
+ * its downloads that came wrong.
  */
 export const buildAnswerSchema = z.strictObject({
   status: z.union([z.literal(200), z.literal(422), z.literal(503)]),
@@ -82,11 +85,11 @@ export const buildAnswerSchema = z.strictObject({
 });
 export type BuildAnswer = z.infer<typeof buildAnswerSchema>;
 
-/** Where a types request's object is written, in the build's folder. */
-export const typesFile = (dir: string): string => path.join(dir, "types");
+/** Where a 200's answer body is written, in the build's folder (above). */
+export const answerFile = (dir: string): string => path.join(dir, "answer");
 
-/** Where a build's files are written, in the build's folder, each as `packageFileOf` its address. */
-export const filesDir = (dir: string): string => path.join(dir, "out");
+/** `head` as its answer's first line. */
+const headLine = (head: unknown): string => `${JSON.stringify(head)}\n`;
 
 /** The system codes of a machine too small for the build now: a full disk, memory it couldn't get. */
 const tooLargeCodes = new Set(["ENOSPC", "EDQUOT", "ENOMEM"]);
@@ -108,17 +111,11 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         entries,
         limits
       );
-      await mkdir(filesDir(dir));
-      for (const [address, bytes] of files) {
-        // oxlint-disable-next-line no-await-in-loop -- one file after another
-        await writeFile(
-          path.join(filesDir(dir), packageFileOf(address)),
-          bytes
-        );
-      }
+      // Its files, in the order the manifest lists them, as bundle.ts
+      // makes both.
+      await writeFile(answerFile(dir), [headLine(manifest), ...files.values()]);
       return {
         status: 200,
-        body: manifest,
         downloads,
         ...(tooLarge
           ? {
@@ -143,8 +140,9 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         )
       )
     );
-    const head = await packageTypes(store, lock, types, typesFile(dir));
-    return { status: 200, body: head, outcome: "built", downloads };
+    const { head, object } = await packageTypes(store, lock, types);
+    await writeFile(answerFile(dir), [headLine(head), ...object]);
+    return { status: 200, outcome: "built", downloads };
   } catch (error) {
     if (error instanceof StoreError && error.kind !== "unavailable") {
       return {

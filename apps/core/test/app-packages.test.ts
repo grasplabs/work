@@ -22,12 +22,12 @@ import { buildCachePrefix } from "../src/build-cache.ts";
 import { appVersions } from "../src/db/core/schema.ts";
 import { appPreview, inJurisdiction } from "../src/durable-objects.ts";
 import {
-  builderHoldMs,
   newPackageWork,
   packageTypesKept,
   preparePackageTypes,
 } from "../src/packages/build.ts";
 import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";

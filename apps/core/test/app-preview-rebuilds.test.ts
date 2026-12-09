@@ -16,12 +16,13 @@ import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { callDraftOn } from "../src/draft-runs.ts";
 import type { DraftState } from "../src/draft-store.ts";
-import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
+import { packageTypesKept } from "../src/packages/build.ts";
 import {
   packageFileKey,
   packageFilesKeepMs,
   packageFilesVouchMs,
 } from "../src/packages/files.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
 import { frameKey } from "../src/page-frame.ts";
 import { PreviewResults } from "../src/preview-results.ts";
 import { withFiles } from "./app-definitions.ts";
