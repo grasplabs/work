@@ -204,8 +204,7 @@ const isArmed = (clock: ClockRegistration | null): boolean =>
 /**
  * Checks core's `answer` against what the deployer deployed: client
  * `clientId` at version `version`, running release `release`, each of
- * `bindings` answering, on the release's schema, or one the releases
- * imported after it (`later`) took it ahead to (`installMismatch`: what a
+ * `bindings` answering, on the release's schema (`installMismatch`: what a
  * core from before it doesn't say isn't held against it), both clocks
  * armed with tasks to run and, where the company has to start closed
  * (`startsClosed`), a core that says it does: one from a release before
@@ -217,14 +216,12 @@ export const probeFault = (
     clientId,
     version,
     release,
-    later,
     bindings,
     startsClosed,
   }: {
     clientId: string;
     version: string;
     release: ReleaseManifest;
-    later: readonly ReleaseManifest[];
     bindings: readonly PrivateBinding[];
     startsClosed: boolean;
   }
@@ -244,7 +241,7 @@ export const probeFault = (
       message: `Core answered at ${answer.version}, not at ${version} as its health check did`,
     };
   }
-  const installed = installMismatch(release, "core", answer, later);
+  const installed = installMismatch(release, "core", answer);
   if (installed?.reason === "release") {
     return {
       code: "probe_release_mismatch",
@@ -268,7 +265,7 @@ export const probeFault = (
   if (installed?.reason === "schema") {
     return {
       code: "probe_schema_mismatch",
-      message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
+      message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration`,
     };
   }
   const unarmed = (["core", "connect"] as const).filter(

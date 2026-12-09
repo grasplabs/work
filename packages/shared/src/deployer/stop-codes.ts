@@ -154,7 +154,7 @@ export const provisionOperationErrorCodes = [
   "probe_clock_unarmed",
   /** Core answered the probe as another release than the one deployed, or none. */
   "probe_release_mismatch",
-  /** A database core binds is behind the release's last migration for it. */
+  /** A database core binds isn't at the release's last migration for it: behind it, or ahead. */
   "probe_schema_mismatch",
   /** Core's frontend still answers Cloudflare's stub for static files not deployed yet. */
   "probe_assets_not_ready",
@@ -188,6 +188,17 @@ export const provisionOperationErrorCodes = [
    */
   "release_behind_migration",
   /**
+   * A rollback past a release that changed a database: nothing confirms
+   * the release before reads it, so a fix rolls forward instead
+   * (`canMove`).
+   */
+  "rollback_past_database",
+  /**
+   * A release to one that lacks a migration of a database the client's
+   * release changed: an older one, which nothing confirms reads it.
+   */
+  "release_behind_database",
+  /**
    * A rollback past a release that changed how chats are stored: the
    * release before can't read the chats the client stores since
    * (`canMove`).
@@ -214,14 +225,15 @@ export const provisionOperationErrorCodes = [
    */
   "admin_older_than_release",
   /**
-   * A release that failed once it started installing, and whose restore
+   * A release that failed once it started migrating, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
-   * migration, or chats the release before can't read. The client stays
-   * on the release that failed (apps/deployer/src/rollout/org-rollout.ts).
+   * migration, a database it changed, or chats the release before can't
+   * read. The client is left as the failed deploy left it
+   * (apps/deployer/src/rollout/org-rollout.ts).
    */
   "restore_refused",
   /**
-   * A release that failed once it started installing, and whose restore
+   * A release that failed once it started migrating, and whose restore
    * to the release before failed too, its probe or before: the client may
    * serve nothing (apps/deployer/src/rollout/org-rollout.ts).
    */

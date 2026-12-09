@@ -946,9 +946,10 @@ export interface Expected {
 }
 
 /**
- * What an action after `point` should come to: a rollback goes back to
- * what every Worker ran when B started (A), refused once a script ran B's
- * new migration, nothing when B never started; a release records as the
+ * What an action after `point` should come to: a rollback once B started
+ * is refused, past B's new Durable Object migration once a script ran it,
+ * else past the database B migrated, and nothing when B never started; a
+ * release records as the
  * one before what every Worker was seen running as it started, never how
  * B's run ended, and split between releases the last whole one (A).
  */
@@ -961,9 +962,11 @@ export const expectedOf = (
     if (!point.started) {
       return { startedAs: "nothing_to_roll_back" };
     }
-    return point.bothRanB
-      ? { startedAs: "rollback_past_migration" }
-      : { startedAs: "started", releaseId: ids.a };
+    return {
+      startedAs: point.bothRanB
+        ? "rollback_past_migration"
+        : "rollback_past_database",
+    };
   }
   let previous: string | null = ids.a;
   if (action === "another" && point.bothRanB) {

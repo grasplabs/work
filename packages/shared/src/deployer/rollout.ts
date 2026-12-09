@@ -342,6 +342,11 @@ export const rolloutErrorCodes = [
    */
   "channel_behind_chat_storage",
   /**
+   * The release lacks a migration of a database the channel's release
+   * changed: nothing confirms it reads it, so no client goes back across it.
+   */
+  "channel_behind_database",
+  /**
    * The channel isn't on the release the page showed, or changed as it was
    * set: someone else moved it. Read it again.
    */

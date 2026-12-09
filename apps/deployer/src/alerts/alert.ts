@@ -66,8 +66,8 @@ const failedAtSchema = z.number().int().optional();
  * next), that's refused for good, never tried again, or imported after
  * that;
  * an organization whose deploy of a release failed and wasn't restored to
- * the release before, whose restore was refused (it stays on the release
- * that failed) or failed too (it may serve nothing, or still run the
+ * the release before, whose restore was refused (it is left as the
+ * failed deploy left it) or failed too (it may serve nothing, or still run the
  * release before, which it then names), or that deployed one
  * after that; a channel's rollout that halted (`since` it started or was
  * last resumed: each halt its own); a 429 that blocks the deployer token

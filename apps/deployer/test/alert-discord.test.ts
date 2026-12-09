@@ -532,7 +532,7 @@ describe("the Discord alert card", () => {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
           "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The signed health check was answered by a different release than the one just deployed, or reported no release. Going back to the previous release was refused. The release since changed how chats are stored, and the previous release can't read them, so the client stays where it is: release a fix instead.",
-          "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+          "It was left as the failed deploy left it and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
           "Organization ID: `acme`",

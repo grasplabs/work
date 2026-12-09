@@ -22,6 +22,13 @@
       "when": 1796855700992,
       "tag": "0002_operation_error_detail",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796856596366,
+      "tag": "0003_databases_at",
+      "breakpoints": true
     }
   ]
 }

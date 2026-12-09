@@ -526,7 +526,7 @@ const failedDeployParts = (
       about: name,
       line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code, event.detail)} Going back to the previous release was refused.${refused}`,
       next: [
-        "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+        "It was left as the failed deploy left it and may serve errors. Someone needs to release a fix to it now.",
       ],
       fields: fields(event.code, event.restoreCode),
     };

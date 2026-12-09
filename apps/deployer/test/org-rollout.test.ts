@@ -19,6 +19,13 @@ import {
   clientWorkers,
   rollouts as rolloutRows,
 } from "../src/db/schema.ts";
+import { deployContext } from "../src/deploy/context.ts";
+import {
+  operationErrorCode,
+  runClientProvision,
+  startClientRelease,
+} from "../src/hosting/operation.ts";
+import { recordRunEnded } from "../src/rollout/deploy.ts";
 import { rolloutPass } from "../src/rollout/scheduler.ts";
 import { claimRun, currentRun, hasEnded, takeAttempt } from "../src/runners.ts";
 import { adminWorkflow, adminWorkflows } from "../src/workflow-runs.ts";
@@ -114,6 +121,42 @@ const startRollout = async (
     id: runId,
     params: { clientId, releaseId },
   });
+  return runId;
+};
+
+/**
+ * Client `clientId` claimed for a run of `releaseId`, its deploy recorded,
+ * as the pass does, with no run created: a test runs its steps itself.
+ */
+const claimedDeploy = async (
+  clientId: string,
+  releaseId: string
+): Promise<string> => {
+  const current = await currentRun(env, clientId);
+  const runId = await claimRun(
+    db,
+    "system",
+    clientId,
+    current?.runId ?? null,
+    { action: "deploy.start", clientId, target: releaseId },
+    { kind: "rollout", runId: `rollout-${crypto.randomUUID().slice(0, 12)}` }
+  );
+  if (runId === undefined) {
+    throw new Error(`${clientId} wasn't claimed`);
+  }
+  const deploy = {
+    releaseId,
+    runId,
+    status: "deploying" as const,
+    error: null,
+    startedAt: new Date(),
+    endedAt: null,
+    rolloutId: null,
+  };
+  await db
+    .insert(clientDeploys)
+    .values({ clientId, ...deploy })
+    .onConflictDoUpdate({ target: clientDeploys.clientId, set: deploy });
   return runId;
 };
 
@@ -694,43 +737,115 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("restores onto the release before a database its migration left ahead, at a name that release lists for another Worker", async () => {
-    // Core's new migration shares its name with connect's own.
-    const { client, from, to } = await clientAndRelease({
-      migrations: {
-        "0000_init.sql": "CREATE TABLE a (id TEXT);",
-        "0000_connect.sql": "CREATE TABLE d (id TEXT);",
+  /** Where a deploy that changes a database fails, once it started migrating, and what runs then. */
+  const afterMigration = [
+    {
+      at: "its migration, refused",
+      fail: () => {
+        cloudflare.failNext(
+          (call) =>
+            call.path.endsWith("/query") &&
+            JSON.stringify(call.body).includes("CREATE TABLE b"),
+          400
+        );
       },
-    });
-    const { core } = await scriptsOf(client.clientId);
-    cloudflare.failNext(uploading(core), 400);
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    await using _runs = followAdminRuns();
-    try {
-      const runId = await rollOut(client.clientId, to);
-      await ended(rollouts, runId);
+      cause: "d1_migration_failed",
+      // Nothing went out: the release before, on what the migration did.
+      runs: (from: string) => on(from),
+      uploads: { connect: 0, core: 0 },
+    },
+    {
+      at: "core's upload, refused",
+      fail: (client: PlacedClient, core: string) => {
+        cloudflare.failNext(uploading(core), 400);
+      },
+      cause: "cloudflare_400_10000",
+      // Core never went out: it runs the release before's code on the new
+      // schema, beside connect on the release.
+      runs: (from: string, to: string) => ({ connect: to, core: from }),
+      uploads: { connect: 0, core: 1 },
+    },
+    {
+      at: "the probe, answered wrongly",
+      fail: (client: PlacedClient) => {
+        client.core.coreProbe = { asClient: "someone-else" };
+      },
+      cause: "probe_identity_mismatch",
+      runs: (_from: string, to: string) => on(to),
+      uploads: { connect: 0, core: 1 },
+    },
+  ];
 
-      expect({
-        ...(await deployOf(client.clientId)),
-        releases: await releasesOf(client.clientId),
-        failed: await auditedOf(client.clientId, "deploy.fail", [
-          "error",
-          "restored",
-        ]),
-      }).toStrictEqual({
-        deploy: {
-          releaseId: to,
-          status: "failed",
-          error: "cloudflare_400_10000",
-        },
-        runner: null,
-        releases: on(from),
-        failed: [{ error: "cloudflare_400_10000", restored: true }],
-      });
-    } finally {
-      errors.mockRestore();
+  it.each(afterMigration)(
+    "leaves an organization whose deploy changing a database failed at $at as it is, tells staff at once, and takes the next release as usual",
+    async ({ fail, cause, runs, uploads }) => {
+      const { client, from, to } = await clientAndRelease(withMigration);
+      const { core } = await scriptsOf(client.clientId);
+      fail(client, core);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      await using _runs = followAdminRuns();
+      try {
+        const runId = await rollOut(client.clientId, to);
+        await ended(rollouts, runId);
+        const failed = {
+          ...(await deployOf(client.clientId)),
+          releases: await releasesOf(client.clientId),
+          uploads: await uploadsOf(client),
+          restored: await auditedOf(client.clientId, "release.rollback"),
+          audited: await auditedOf(client.clientId, "deploy.fail", [
+            "error",
+            "cause",
+          ]),
+          alert: await alertOf(client.clientId),
+        };
+        // The cure: a release after it, which the fleet's pass starts.
+        delete client.core.coreProbe;
+        const next = await placedRelease("fix(core): the fix", {
+          migrations: {
+            ...withMigration.migrations,
+            "0002_fix.sql": "CREATE TABLE c (id TEXT);",
+          },
+        });
+        await releaseToEdge(env, [next]);
+        await rolloutPass(env);
+        const { runner } = await deployOf(client.clientId);
+        if (runner === null) {
+          throw new Error("The pass started no deploy of the next release");
+        }
+        await ended(rollouts, runner.runId);
+
+        expect({
+          failed,
+          fixed: {
+            ...(await deployOf(client.clientId)),
+            releases: await releasesOf(client.clientId),
+          },
+        }).toStrictEqual({
+          failed: {
+            deploy: {
+              releaseId: to,
+              status: "failed",
+              error: "restore_refused",
+            },
+            runner: null,
+            releases: runs(from, to),
+            // The release's own uploads, and no restore's.
+            uploads,
+            restored: [],
+            audited: [{ error: "restore_refused", cause }],
+            alert: { failing: true, kind: "restore_refused" },
+          },
+          fixed: {
+            deploy: { releaseId: next, status: "done", error: null },
+            runner: null,
+            releases: on(next),
+          },
+        });
+      } finally {
+        errors.mockRestore();
+      }
     }
-  });
+  );
 
   it("restores at once when the probe gets a definite wrong answer, every Worker uploaded whole again", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
@@ -1616,6 +1731,86 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it.each([
+    { what: "a release", again: false, ends: "restore_failed" },
+    { what: "a run again of what it runs", again: true, ends: "run_ended" },
+  ])(
+    "settles $what that ended unrecorded once it reached its migrate step as $ends",
+    async ({ again, ends }) => {
+      const { client, from, to } = await clientAndRelease(withMigration);
+      const { clientId } = client;
+      const releaseId = again ? from : to;
+      const runId = await claimedDeploy(clientId, releaseId);
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        "system",
+        { clientId, runId },
+        {
+          releaseId,
+          again,
+        }
+      );
+      // Its run dies once its restore point is kept, as a crash leaves it.
+      await db
+        .update(clientProvisions)
+        .set({ step: "snapshot" })
+        .where(eq(clientProvisions.clientId, clientId));
+
+      await expect(
+        recordRunEnded(
+          db,
+          { clientId, runId, releaseId },
+          { terminated: false }
+        )
+      ).resolves.toBe(ends);
+    }
+  );
+
+  it("tells staff at once, never that the release before still runs, when a run that changed a database ends unrecorded with every Worker on the release before", async () => {
+    const { client, from, to } = await clientAndRelease({
+      ...withMigration,
+      ...connectChanged,
+    });
+    const { clientId } = client;
+    const { connect } = await scriptsOf(clientId);
+    // Its steps run here: it migrates, then connect's upload is refused,
+    // and it ends before any restore records.
+    const runId = await claimedDeploy(clientId, to);
+    const held = { clientId, runId };
+    await startClientRelease(db, env.RELEASES, "system", held, {
+      releaseId: to,
+    });
+    cloudflare.failNext(uploading(connect), 400);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const stopped = await runClientProvision(await deployContext(env), held)
+        .then(() => null)
+        .catch((error: unknown) => operationErrorCode(error));
+      await recordRunEnded(
+        db,
+        { clientId, runId, releaseId: to },
+        { terminated: false }
+      );
+
+      expect({
+        stopped,
+        ...(await deployOf(clientId)),
+        releases: await releasesOf(clientId),
+        alert: await alertOf(clientId),
+      }).toStrictEqual({
+        stopped: "cloudflare_400_10000",
+        deploy: { releaseId: to, status: "failed", error: "restore_failed" },
+        runner: null,
+        releases: on(from),
+        // Its databases may be the release's: urgent, naming nothing it runs.
+        alert: { failing: true, kind: "restore_failed" },
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("tells staff the release before still runs once every try, the restore's too, was refused over the startup limit and the pass settled the run", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { core } = await scriptsOf(client.clientId);
@@ -2196,6 +2391,6 @@ describe("the steps an install on its own premises shares", () => {
     expect({
       first: operationPhases.slice(0, releaseSteps.length),
       restoresFrom,
-    }).toStrictEqual({ first: [...releaseSteps], restoresFrom: "install" });
+    }).toStrictEqual({ first: [...releaseSteps], restoresFrom: "migrate" });
   });
 });
