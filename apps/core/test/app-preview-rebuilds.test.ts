@@ -1,5 +1,6 @@
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -12,13 +13,19 @@ import {
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
-import { packageFilesPrefix } from "../src/packages/files.ts";
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesVouchMs,
+} from "../src/packages/files.ts";
 import { frameKey } from "../src/page-frame.ts";
 import {
   answer,
   approvedFor,
+  atClock,
   approvedQuietly,
   chartPackage,
+  day,
   deskCharting,
   deskSaying,
   graphsOf,
@@ -26,6 +33,7 @@ import {
   left,
   linesOf,
   manifestStaged,
+  passed as passesSettled,
   previewsNoBuildReaches,
   releasedSince,
   resealedNotes,
@@ -46,12 +54,7 @@ import {
   withBuilderHeld,
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
-import {
-  fromFrame,
-  loadFrame,
-  moduleKeyOf,
-  modulePartsOf,
-} from "./page-frames.ts";
+import { fromFrame, loadFrame, modulePartsOf } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -195,6 +198,8 @@ const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
     },
   };
 };
+
+const hour = 60 * 60 * 1000;
 
 /** `address` as a frame's second visit loads it: under `1/`. */
 const visited = (address: string): string =>
@@ -1297,7 +1302,96 @@ export const Route = createFileRoute("/")({
     }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
   });
 
-  it("builds and stages the draft again in the same pass where a file of its packages was gone as it was staged: the pass passes, never a problem of the App's own being fixed", async () => {
+  it("refuses a frame's ask for a file of its packages gone from where the builder keeps it, and builds the draft again at the next open, the builder putting the file again: served as it was", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const before = await loadFrame(await builder.api.apps.preview.open(app));
+    const [file = ""] = Object.keys(before?.packages ?? {});
+    // Kept by the SHA-256 of its bytes, which its name starts with.
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    // Swept from where the builder keeps it, as a frame open for long
+    // could find it.
+    await env.FILES.delete(packageFileKey(sha256));
+    const asked = await fromFrame(file, before?.cookie ?? "");
+    await asked.body?.cancel();
+    const after = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      asked: asked.status,
+      putAgain: (await env.FILES.head(packageFileKey(sha256))) !== null,
+      served: Object.values(after?.packages ?? {}),
+    }).toStrictEqual({
+      asked: 404,
+      putAgain: true,
+      served: Object.values(before?.packages ?? {}),
+    });
+  });
+
+  it("asks the package builder again for a draft's build once its answer is too old for the files it names to outlive a frame staged on it, which puts them again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    // Nothing of the approval's own work left to ask the builder meanwhile.
+    const request = await approvedQuietly(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const frame = await loadFrame(await builder.api.apps.preview.open(app));
+    // Kept by the SHA-256 of the bytes its frame is served.
+    const [code = ""] = Object.values(frame?.packages ?? {});
+    const sha256 = await sha256HexOfBytes(new TextEncoder().encode(code));
+    // Every pass the write and the open started, settled before the clock moves.
+    await passesSettled(app);
+    /** The builder's asks for builds so far, and the version of the file it put. */
+    const seenNow = async () => {
+      const [{ entryBuilds: builds }, kept] = await Promise.all([
+        builderAsked({ entry: chart }),
+        env.FILES.head(packageFileKey(sha256)),
+      ]);
+      return { asked: builds, put: kept?.version };
+    };
+    const last = await seenNow();
+    const start = Date.now();
+    /** Whether a build of the draft `since` past `start` asked the builder, and put the file again. */
+    const builtAt = async (since: number) => {
+      // Its packages found clean then, as the clock's scan records it, so
+      // they still build.
+      await env.DB.prepare(
+        "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
+      )
+        .bind(start + since, request.id)
+        .run();
+      const prepared = await atClock(
+        start + since,
+        async () => await previewOf(app).prepare({ packages: true })
+      );
+      const now = await seenNow();
+      const seen = {
+        outcome: prepared?.answer?.outcome,
+        asked: now.asked - last.asked,
+        putAgain: now.put !== last.put,
+      };
+      Object.assign(last, now);
+      return seen;
+    };
+    // Too old once a frame staged on a build made with it a day on, and
+    // trusted as long as one is (`packageFilesVouchMs`), would outlive its
+    // files, which the sweep takes `packageFilesKeepMs` after they were put.
+    const tooOld = packageFilesKeepMs - packageFilesVouchMs - day;
+    const young = await builtAt(tooOld - hour);
+    const old = await builtAt(tooOld + hour);
+    expect({ young, old }).toStrictEqual({
+      young: { outcome: "passed", asked: 0, putAgain: false },
+      old: { outcome: "passed", asked: 1, putAgain: true },
+    });
+  });
+
+  it("serves a preview's package file only at the name its frame's import map points its address at, whose integrity it names: the address itself, a visit's, or a query, where the browser would check nothing, is refused, nothing dropped, the draft's own module still served at a visit's", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const chart = await chartPackage();
@@ -1306,75 +1400,36 @@ export const Route = createFileRoute("/")({
       "src/routes/index.tsx": deskCharting(chart),
     });
     const opened = await builder.api.apps.preview.open(app);
-    const before = await loadFrame(opened);
-    // Its frame gone with what it staged of its packages, so the next
-    // pass stages them again: the first file of its packages it reads is
-    // gone, as a sweep between a build and its staging would leave it.
-    await env.FILES.delete([
-      frameKey(opened.artifact),
-      ...Object.keys(before?.packages ?? {}).map((at) => moduleKeyOf(at)),
-    ]);
-    const gone: string[] = [];
-    // A pass no check asks for: what an approval's change starts.
-    const prepared = await withR2(
-      {
-        get: async (key, done) => {
-          if (
-            key.startsWith(packageFilesPrefix) &&
-            key.endsWith(".js") &&
-            gone.length === 0
-          ) {
-            gone.push(key);
-            await env.FILES.delete(key);
-            return null;
-          }
-          return await done();
-        },
-      },
-      async () => await previewOf(app).prepare({ packages: true })
-    );
-    const after = await loadFrame(await builder.api.apps.preview.open(app));
-
-    expect({
-      gone: gone.length,
-      outcome: prepared?.answer?.outcome,
-      packages: Object.values(after?.packages ?? {}).map((code) =>
-        code.includes("aria-label")
-      ),
-    }).toStrictEqual({ gone: 1, outcome: "passed", packages: [true] });
-  });
-
-  it("serves a preview's package file only at the address its frame's import map names the integrity of: a later visit's address or a query, where the browser would check nothing, is refused, the draft's own module still served at a visit's", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const chart = await chartPackage();
-    await approvedFor(builder, app, [chart]);
-    await writeDraft(builder, app, {
-      "src/routes/index.tsx": deskCharting(chart),
-    });
-    const frame = await loadFrame(await builder.api.apps.preview.open(app));
-    const [file = ""] = Object.keys(frame?.packages ?? {});
+    const frame = await loadFrame(opened);
+    const [address, file] = Object.entries(frame?.packageMap ?? {})[0] ?? [
+      "",
+      "",
+    ];
     const own = frame?.page.entry ?? "";
-    /** What core answers the frame asking for `address`. */
-    const status = async (address: string): Promise<number> => {
-      const response = await fromFrame(address, frame?.cookie ?? "");
+    /** What core answers the frame asking for `at`. */
+    const status = async (at: string): Promise<number> => {
+      const response = await fromFrame(at, frame?.cookie ?? "");
       await response.body?.cancel();
       return response.status;
     };
     expect({
       named: Object.hasOwn(frame?.integrity ?? {}, file),
       file: await status(file),
-      visited: await status(visited(file)),
+      address: await status(address),
+      visited: await status(visited(address)),
       queried: await status(`${file}?again`),
       emptyQuery: await status(`${file}?`),
       ownVisited: await status(visited(own)),
+      kept: (await env.FILES.head(frameKey(opened.artifact))) !== null,
     }).toStrictEqual({
       named: true,
       file: 200,
+      address: 404,
       visited: 404,
       queried: 404,
       emptyQuery: 404,
       ownVisited: 200,
+      kept: true,
     });
   });
 
@@ -1418,7 +1473,12 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
     const entry = packages.find(([, code]) =>
       code.includes("export const size")
     );
-    const entryAddress = entry?.[0].split("/").at(-1) ?? "none";
+    // The address its import map points at the entry's file.
+    const entryAddress =
+      Object.entries(frame?.packageMap ?? {})
+        .find(([, at]) => at === entry?.[0])?.[0]
+        .split("/")
+        .at(-1) ?? "none";
     const same = await runInDurableObject(
       previewOf(app),
       (instance) => instance === object

@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { App } from "../src/app.ts";
 import { appHost } from "../src/durable-objects.ts";
-import { packageFileKey } from "../src/packages/files.ts";
-import { frameKey, stageFrame } from "../src/page-frame.ts";
+import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
+import { frameKey, frameStaged, stageFrame } from "../src/page-frame.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -88,6 +88,50 @@ const before = async <T>(ago: number, run: () => Promise<T>): Promise<T> => {
     vi.useRealTimers();
   }
 };
+
+/** The address of the package file `withPackageFile` stages. */
+const packageAddress = "c".repeat(64);
+
+/** The package graph of the build `withPackageFile` makes. */
+const packageGraph = "6".repeat(64);
+
+/**
+ * A build of `app` whose page imports one file of its packages, of a graph
+ * approved for it by `by`, kept as the package builder's answer leaves it
+ * (packages/builder.ts): by the SHA-256 of its bytes, which storage records.
+ */
+const withPackageFile = async (app: string, by: string) => {
+  await env.DB.prepare(
+    `INSERT INTO dependency_requests (id, subject_type, subject_id, graph_hash, purpose, snapshot, packages, findings, status, requested_by, requested_at)
+      VALUES (?, 'app', ?, ?, 'Greet.', '{}', 1, 0, 'approved', ?, ?)`
+  )
+    .bind(crypto.randomUUID(), app, packageGraph, by, Date.now())
+    .run();
+  const text = 'export const greeting = "hello";\n';
+  const bytes = new TextEncoder().encode(text);
+  const sha256 = await sha256HexOfBytes(bytes);
+  await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+  const code = {
+    entry: "app~desk",
+    runtime: "app~desk",
+    modules: {
+      "app~desk": `import { greeting } from "./${packageAddress}.js";\nexport default greeting;\n`,
+    },
+    addresses: { "app~desk": "9".repeat(64) },
+    packages: { [packageAddress]: { sha256, size: bytes.byteLength } },
+    packageGraph,
+    ...noKit,
+    css: "",
+  };
+  return { text, bytes, sha256, code };
+};
+
+/** Whether a preview's build of `artifact` counts as staged `since` from now (`frameStaged`). */
+const trusted = async (artifact: string, since: number): Promise<boolean> =>
+  await frameStaged(env, artifact, {
+    held: true,
+    now: new Date(Date.now() + since),
+  });
 
 /** Another builder of `app`, which `owner` shares with them. */
 const anotherBuilder = async (
@@ -426,175 +470,156 @@ describe(
       expect(frame?.modules["app~desk"]).toBe(code.modules["app~desk"]);
     });
 
-    it("loads a package's file beside the build's modules, by stream, as the SHA-256 its manifest gives it; one changed in storage is refused, its build staged again, and served as it was", async () => {
+    it("loads a package's file from where the builder keeps it, by the name its import map points the file's address at, with the SHA-256 its manifest gives it, and copies nothing of it beside the build's modules", async () => {
       const builder = await signedInApi(idp, "builder");
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
-      // As the package builder's answer leaves it (packages/builder.ts):
-      // kept by the SHA-256 of its bytes, which storage records.
-      const text = 'export const greeting = "hello";\n';
-      const bytes = new TextEncoder().encode(text);
-      const sha256 = await sha256HexOfBytes(bytes);
-      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
-      const address = "c".repeat(64);
+      const { text, sha256, code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(63)}e`;
-      const code = {
-        entry: "app~desk",
-        runtime: "app~desk",
-        modules: {
-          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
-        },
-        addresses: { "app~desk": "9".repeat(64) },
-        packages: { [address]: { sha256, size: bytes.byteLength } },
-        ...noKit,
-        css: "",
-      };
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const [address, at] = Object.entries(frame.packageMap)[0] ?? ["", ""];
+      const listed = await env.FILES.list({
+        prefix: `page-modules/${artifact}/`,
+      });
+      expect({
+        address,
+        served: frame.packages,
+        integrity: frame.integrity[at],
+        kept: listed.objects.length,
+      }).toStrictEqual({
+        address: new URL(`${packageAddress}.js`, frame.page.entry).href,
+        served: { [at]: text },
+        integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
+        // The page's module alone.
+        kept: 1,
+      });
+    });
+
+    it("refuses a package's file changed where the builder keeps it: deleted, its build's manifest dropped with the package manifest the build read, and once put again served as it was", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { text, bytes, sha256, code } = await withPackageFile(
+        app,
+        builder.userId
+      );
+      const artifact = `${"d".repeat(62)}ef`;
+      // What the build read of the builder's answer (packages/build.ts).
+      const packagesManifest = `package-manifests/${"7".repeat(64)}.json`;
+      await env.FILES.put(packagesManifest, "{}");
+      await stageFrame(env, artifact, code, { app, packagesManifest });
       const opened = async (): Promise<LoadedFrame> =>
         await framed(
           await openedStaged(await sessionOf(builder.session), app, artifact)
         );
-      await stageFrame(env, artifact, code, { app });
       const frame = await opened();
-      // Beside the page's module, as it imports it.
-      const at = new URL(`${address}.js`, frame.page.entry).href;
-      const key = moduleKeyOf(at);
-      const kept = await env.FILES.head(key);
-      // Other bytes, as storage would record them, under what core kept.
+      const [at = ""] = Object.keys(frame.packages);
+      // Other bytes where it is kept, as storage records them.
       const other = new TextEncoder().encode("export const greeting = 1;\n");
-      await env.FILES.put(key, other, {
+      await env.FILES.put(packageFileKey(sha256), other, {
         sha256: await sha256HexOfBytes(other),
-        ...(kept?.customMetadata === undefined
-          ? {}
-          : { customMetadata: kept.customMetadata }),
       });
       const changed = await fromFrame(at, frame.cookie);
       await changed.body?.cancel();
-      const manifestAfter = await env.FILES.head(frameKey(artifact));
+      const after = {
+        changed: changed.status,
+        file: await env.FILES.head(packageFileKey(sha256)),
+        manifest: await env.FILES.head(frameKey(artifact)),
+        packagesManifest: await env.FILES.head(packagesManifest),
+      };
+      // As the builder's next answer puts it.
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
       const stagedAgain = await stageFrame(env, artifact, code, { app });
       const again = await opened();
       expect({
-        served: frame.packages,
-        integrity: frame.integrity[at],
-        changed: changed.status,
-        manifestDropped: manifestAfter === null,
+        ...after,
         stagedAgain,
-        servedAgain: again.packages[at],
+        servedAgain: again.packages,
       }).toStrictEqual({
-        served: { [at]: text },
-        integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
         changed: 404,
-        manifestDropped: true,
+        file: null,
+        manifest: null,
+        packagesManifest: null,
         stagedAgain: true,
-        servedAgain: text,
+        servedAgain: { [at]: text },
       });
     });
 
-    it("copies a package's file again as a build is staged where the one staged beside it is of another size or other bytes, never leaving it to be refused as the frame loads it", async () => {
+    it("serves a package's file under no name core didn't make for that frame: another scope's, another graph's or a changed MAC is refused, and nothing is dropped", async () => {
       const builder = await signedInApi(idp, "builder");
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
-      const text = 'export const greeting = "hello";\n';
-      const bytes = new TextEncoder().encode(text);
-      const sha256 = await sha256HexOfBytes(bytes);
-      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
-      const address = "c".repeat(64);
-      const artifact = `${"d".repeat(62)}ef`;
-      const code = {
-        entry: "app~desk",
-        runtime: "app~desk",
-        modules: {
-          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
-        },
-        addresses: { "app~desk": "9".repeat(64) },
-        packages: { [address]: { sha256, size: bytes.byteLength } },
-        ...noKit,
-        css: "",
-      };
-      await stageFrame(env, artifact, code, { app });
-      const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact)
-      );
-      const at = new URL(`${address}.js`, frame.page.entry).href;
-      const key = moduleKeyOf(at);
-      const kept = await env.FILES.head(key);
-      // Other bytes under what core kept, its MAC among it, before the
-      // frame loaded them; then its manifest gone, so the build is staged
-      // again.
-      const other = new TextEncoder().encode("export const greeting = 1;\n");
-      await env.FILES.put(key, other, {
-        sha256: await sha256HexOfBytes(other),
-        ...(kept?.customMetadata === undefined
-          ? {}
-          : { customMetadata: kept.customMetadata }),
-      });
-      await env.FILES.delete(frameKey(artifact));
-      await stageFrame(env, artifact, code, { app });
-      const again = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact)
-      );
-      const served = await fromFrame(at, again.cookie);
-      expect({
-        status: served.status,
-        text: await served.text(),
-      }).toStrictEqual({ status: 200, text });
-    });
-
-    it("serves no package's file under what core kept for an App module, nor an App module under what it kept for a package's file", async () => {
-      const builder = await signedInApi(idp, "builder");
-      const { id: app } = await builder.api.apps.create({ name: "Desk" });
-      const text = 'export const greeting = "hello";\n';
-      const bytes = new TextEncoder().encode(text);
-      const sha256 = await sha256HexOfBytes(bytes);
-      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
-      const address = "c".repeat(64);
+      const { code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(61)}eef`;
-      const page = `import { greeting } from "./${address}.js";\nexport default greeting;\n`;
-      const code = {
-        entry: "app~desk",
-        runtime: "app~desk",
-        modules: { "app~desk": page },
-        addresses: { "app~desk": "9".repeat(64) },
-        packages: { [address]: { sha256, size: bytes.byteLength } },
-        ...noKit,
-        css: "",
-      };
+      const other = `${"d".repeat(61)}eee`;
       await stageFrame(env, artifact, code, { app });
+      await stageFrame(env, other, code, { app });
       const frame = await framed(
         await openedStaged(await sessionOf(builder.session), app, artifact)
       );
-      const moduleAt = frame.page.entry;
-      const packageAt = new URL(`${address}.js`, moduleAt).href;
-      const [module, file] = await Promise.all(
-        [moduleAt, packageAt].map(
-          async (at) => await env.FILES.get(moduleKeyOf(at))
-        )
+      const [at = ""] = Object.keys(frame.packages);
+      const otherFrame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, other)
       );
-      const { sha256: _recorded, ...asModule } = file?.customMetadata ?? {};
-      // Whoever can write the bucket keeps each one's bytes and what core
-      // stored beside it, but as the other kind: the App module as a
-      // package's file, its bytes recorded by their SHA-256 as storage does,
-      // and the package's file as an App module.
-      const moduleBytes = new Uint8Array((await module?.arrayBuffer()) ?? []);
-      const moduleSha256 = await sha256HexOfBytes(moduleBytes);
-      await env.FILES.put(moduleKeyOf(moduleAt), moduleBytes, {
-        sha256: moduleSha256,
-        customMetadata: {
-          ...module?.customMetadata,
-          sha256: moduleSha256,
-        },
-      });
-      await env.FILES.put(moduleKeyOf(packageAt), (await file?.text()) ?? "", {
-        customMetadata: asModule,
-      });
-      const served = await Promise.all(
-        [moduleAt, packageAt].map(async (at) => {
-          const response = await fromFrame(at, frame.cookie);
-          await response.body?.cancel();
-          return response.status;
-        })
+      const [name = ""] = Object.keys(otherFrame.packages).map((file) =>
+        file.split("/").at(-1)
       );
+      const [sha256 = "", graph = "", mac = ""] = (
+        at.split("/").at(-1) ?? ""
+      ).split(".");
+      const mark = mac.at(-1) === "A" ? "B" : "A";
+      const status = async (file: string): Promise<number> => {
+        const response = await fromFrame(new URL(file, at).href, frame.cookie);
+        await response.body?.cancel();
+        return response.status;
+      };
+      const refused = {
+        // The name core made for the other scope, in this one.
+        otherScope: await status(name),
+        otherGraph: await status(`${sha256}.${"5".repeat(64)}.${mac}.js`),
+        changedMac: await status(
+          `${sha256}.${graph}.${mac.slice(0, -1)}${mark}.js`
+        ),
+      };
       expect({
-        before: [frame.modules["app~desk"], frame.packages[packageAt]],
-        served,
-      }).toStrictEqual({ before: [page, text], served: [404, 404] });
+        refused,
+        manifest: (await env.FILES.head(frameKey(artifact))) !== null,
+        file: (await env.FILES.head(packageFileKey(sha256))) !== null,
+        served: await status(at),
+      }).toStrictEqual({
+        refused: { otherScope: 404, otherGraph: 404, changedMac: 404 },
+        manifest: true,
+        file: true,
+        served: 200,
+      });
+    });
+
+    it("trusts a preview's staged build naming the builder's files only for a quarter of how long they are kept, and one naming none at any age", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { code } = await withPackageFile(app, builder.userId);
+      const { packages: _none, packageGraph: _graph, ...own } = code;
+      const plain = {
+        ...own,
+        modules: { "app~desk": "export default 1;\n" },
+        packages: {},
+      };
+      // Each held in a scope of the App's preview (`previewFrame`).
+      const scope = "a".repeat(64);
+      const named = `${"d".repeat(59)}eeeef`;
+      const none = `${"d".repeat(59)}eeeee`;
+      await stageFrame(env, named, code, { app, preview: true, scope });
+      await stageFrame(env, none, plain, { app, preview: true, scope });
+      expect({
+        named: [
+          await trusted(named, packageFilesVouchMs - hour),
+          await trusted(named, packageFilesVouchMs + hour),
+        ],
+        none: [
+          await trusted(none, packageFilesVouchMs - hour),
+          await trusted(none, packageFilesVouchMs + hour),
+        ],
+      }).toStrictEqual({ named: [true, false], none: [true, true] });
     });
 
     it("refuses to stage a build where a package's file has an App module's address, and serves nothing under it", async () => {

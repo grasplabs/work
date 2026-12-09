@@ -36,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 8;
+export const previewResultFormat = 9;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -44,7 +44,7 @@ const resultKey = "built";
 /** Where the object keeps the builds it let go of (`LetGo`). */
 const letGoKey = "let-go";
 
-/** A build let go of: its frame's artifact, its App modules' and package files' addresses, and from when they may go. */
+/** A build let go of: its frame's artifact, the addresses it staged in its scope, and from when they may go. */
 interface LetGo {
   readonly artifact: string;
   readonly modules: readonly string[];
@@ -55,9 +55,9 @@ interface LetGo {
 
 /**
  * The addresses `kept` staged in its scope, to let go of: its App
- * modules', and its packages' files'. One kept in another format is only
- * ever let go of, never handed out (`kept`), and staged none of the
- * latter.
+ * modules', and, for one kept in format 8, its packages' files', which
+ * no later format stages there. One kept in another format is only ever
+ * let go of, never handed out (`kept`).
  */
 const modulesOf = (
   kept: Pick<StoredResult, "refresh" | "packages">
@@ -73,8 +73,6 @@ export interface PreviewResult {
   readonly refresh: PreviewRefresh;
   /** The approved package graphs its server code and pages import (their builds' `packageGraph`). */
   readonly graphs: readonly string[];
-  /** The addresses of its packages' files, staged beside its modules (page-frame.ts `stagePackageFiles`). */
-  readonly packages: readonly string[];
   /**
    * What its pages' calls run on (draft-runs.ts `draftRunOf`); none for an
    * App with no server code to seal.
@@ -90,9 +88,12 @@ export interface PreviewResult {
 }
 
 /** A build kept, in whichever format. */
-type StoredResult = Omit<PreviewResult, "format" | "packages"> & {
+type StoredResult = Omit<PreviewResult, "format"> & {
   readonly format: number;
-  /** None in a build kept in an earlier format, which staged no package files: only ever let go of. */
+  /**
+   * The addresses of its packages' files it staged beside its modules: a
+   * build kept in format 8 alone, only ever let go of, which deletes them.
+   */
   readonly packages?: readonly string[];
 };
 

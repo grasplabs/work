@@ -466,10 +466,11 @@ export interface PreviewRefresh {
   kitOpened: number;
   /**
    * The files of the App's packages it loads, by address, each with the
-   * SHA-256 its frame's import map names as its integrity: an update
-   * loading a file the map names none for, or another, can't come in
-   * through Refresh, as the map is fixed once it loaded, and the browser
-   * would load that file unchecked.
+   * name its frame's import map points that address at, which carries the
+   * SHA-256 the map names as its integrity (core's page-frame.ts): an
+   * update loading a file the map points nowhere, or elsewhere, can't come
+   * in through Refresh, as the map is fixed once it loaded, and the
+   * browser would load that file unchecked, or not at all.
    */
   packages: Record<string, string>;
   /**

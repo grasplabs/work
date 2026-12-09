@@ -35,11 +35,12 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 // - nothing the frame couldn't load as it is: a build on another
 //   release's kit (the frame's import map names every file of the kit it
 //   opened on, and is fixed), one loading a file of the App's packages
-//   the map names no integrity for, or another (newly approved packages:
-//   the browser would load it unchecked), a new visit of a build that
-//   loads any (its package files' addresses under the visit's, which the
-//   map doesn't name either), or past the versions and bytes one frame
-//   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
+//   the map points nowhere, or elsewhere (newly approved packages: the
+//   browser would load it unchecked, or not at all), a new visit of a
+//   build that loads any (its package files' addresses under the visit's,
+//   which the map doesn't point anywhere either), or past the versions
+//   and bytes one frame takes (`previewResetRevisions`,
+//   `previewResetBytes`, spec 18.1),
 //   starts the frame afresh instead; so does a new visit whose modules
 //   don't evaluate (`#hand`).
 //
@@ -141,8 +142,8 @@ export class PreviewUpdates {
   /** The kit's files the frame's import map names: all a build may import. */
   readonly #kit: ReadonlySet<string>;
   /**
-   * The integrity the frame's import map names for each file of the App's
-   * packages, by address: the files a build may load checked.
+   * Where the frame's import map points each file of the App's packages,
+   * by address, with its integrity: the files a build may load checked.
    */
   readonly #packages: Readonly<Record<string, string>>;
   #toFrame: FrameReceiver | undefined;
@@ -321,12 +322,12 @@ export class PreviewUpdates {
   }
 
   /**
-   * Whether the frame's import map names the integrity of every file of
-   * the App's packages `version` loads, as it names it.
+   * Whether the frame's import map points every file of the App's
+   * packages `version` loads where `version` names it, with its integrity.
    */
   #namesPackages(version: PreviewRefresh): boolean {
     return Object.entries(version.packages).every(
-      ([address, sha256]) => this.#packages[address] === sha256
+      ([address, name]) => this.#packages[address] === name
     );
   }
 

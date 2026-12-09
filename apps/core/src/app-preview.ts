@@ -85,6 +85,7 @@ import {
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
+import type { GoneFile } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
@@ -1523,16 +1524,23 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * Lets go of the frame of the build kept when it lists the module
-   * `hash`, gone or not as core staged it (page-frame.ts
-   * `dropManifestOf`): its
-   * manifest goes, so the next open builds the draft as it is again and
-   * stages every module of it, the draft unchanged.
+   * Lets go of the frame of the build kept when it lists `gone`, one of
+   * its App modules or package files, gone or not as core staged it
+   * (page-frame.ts `dropManifestOf`): its manifest goes, so the next open
+   * builds the draft as it is again and stages every module of it, the
+   * draft unchanged. A package file's forgets the manifest of the
+   * packages its build read (`dropManifestListing`) and builds again at
+   * once (`packageFilesGone`), so the builder puts the file again, and
+   * the frames open on that build load it again where they asked for it.
    */
-  async dropKeptFrame(hash: string): Promise<void> {
+  async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
-    if (kept !== undefined) {
-      await dropManifestListing(this.#env, frameKey(kept.artifact), hash);
+    if (
+      kept !== undefined &&
+      (await dropManifestListing(this.#env, frameKey(kept.artifact), gone)) &&
+      "packageFile" in gone
+    ) {
+      await this.packageFilesGone([]);
     }
   }
 
@@ -1829,7 +1837,7 @@ export class AppPreview extends CoreObject {
       {
         revision,
         artifact: frame.artifact,
-        refresh: refreshOf(revision, frame.page, shows),
+        refresh: refreshOf(revision, frame.page, shows, frame.packages),
         graphs: [
           ...new Set(
             [frame.page.code.packageGraph, frame.serverGraph].filter(
@@ -1837,7 +1845,6 @@ export class AppPreview extends CoreObject {
             )
           ),
         ],
-        packages: Object.keys(frame.page.code.packages),
         ...(frame.run === undefined ? {} : { run: frame.run }),
         // The changelog as the last build that passed saw it: a refused
         // build kept in its place (the App's version, or a draft that

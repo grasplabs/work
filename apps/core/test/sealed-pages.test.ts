@@ -50,6 +50,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { named as packageNamed, publish } from "./npm.ts";
 import {
+  appModulesOf,
   evaluateFrame,
   frameDocument,
   fromFrame,
@@ -518,7 +519,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
   });
 
-  it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files", async () => {
+  it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files, copying none of them: each is loaded from its release's own", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
     const parts = packageNamed("parts");
@@ -591,11 +592,23 @@ export const Route = createFileRoute("/")({ component: Desk });
       Reflect.set(env.DB, "prepare", prepare);
     }
 
+    // What staging kept in the frame's scope, where its page's module is
+    // served from: its App modules alone.
+    const { pathname } = new URL(frame?.page.entry ?? "https://none");
+    const [scope] = pathname.split("/").slice(2);
+    const kept = await env.FILES.list({ prefix: `page-modules/${scope}/` });
+
     expect({
       loaded: frame?.status,
       files: Object.keys(frame?.packages ?? {}).length,
       reads: reads.length,
-    }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1 });
+      kept: kept.objects.length,
+    }).toStrictEqual({
+      loaded: 200,
+      files: count + 1,
+      reads: 1,
+      kept: frame === null ? -1 : appModulesOf(frame).length,
+    });
   });
 
   it("opens a published App whose packages' files were swept from where core keeps the builder's, and runs its server function: a release rests on its own copies", async () => {
