@@ -3311,8 +3311,6 @@ msgid "App not found"
 msgstr "Application introuvable"
 
 #: src/frame/person-menu.tsx
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Apparence"
@@ -10644,11 +10642,6 @@ msgstr "Lumière"
 msgid "Light edge"
 msgstr "Bord clair"
 
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
-msgid "Light or dark"
-msgstr "Clair ou sombre"
-
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
 msgstr "Faire briller les points"
@@ -17807,9 +17800,17 @@ msgstr "Changer maintenant"
 msgid "Switch organization"
 msgstr "Changer d’organisation"
 
+#: src/frame/light-dark-button.tsx
+msgid "Switch to dark"
+msgstr "Passer en mode sombre"
+
 #: src/settings/ai-providers.tsx
 msgid "Switch to Grasp’s AI"
 msgstr "Passer à l’IA de Grasp"
+
+#: src/frame/light-dark-button.tsx
+msgid "Switch to light"
+msgstr "Passer en mode clair"
 
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
