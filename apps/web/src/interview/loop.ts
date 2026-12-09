@@ -27,7 +27,7 @@ import {
   progressNow,
   update,
 } from "./kept.ts";
-import { joinLive } from "./live.ts";
+import { forgetWarmLive, joinLive, warmLive } from "./live.ts";
 import type { AgentOpening, Live, LiveDoing, LiveSegment } from "./live.ts";
 import {
   hangUp,
@@ -455,18 +455,12 @@ const openingFor = (
 };
 
 /** Where the interview stands, as core is told it with each call. */
-const standingOf = (told: LoopWords) => {
-  const link = linkNow();
-  if (link === null) {
-    return null;
-  }
-  // The clock moves on to this call first: the minutes core is told leave
-  // out what was time away since the last one.
-  update(clocked);
+/** Where the interview stands for a conversation opened now, as core is told it. */
+const standingAt = (told: LoopWords, secret: string) => {
   const at = heldSince ?? Date.now();
   const now = progressNow();
   return {
-    secret: link.secret,
+    secret,
     locale: told.locale,
     facts: now.facts
       .filter(({ out }) => out !== true)
@@ -475,6 +469,59 @@ const standingOf = (told: LoopWords) => {
     minutes: minutesAt(now, at),
     adding: now.adding,
   };
+};
+
+const standingOf = (told: LoopWords) => {
+  const link = linkNow();
+  if (link === null) {
+    return null;
+  }
+  // The clock moves on to this call first: the minutes core is told leave
+  // out what was time away since the last one.
+  update(clocked);
+  return standingAt(told, link.secret);
+};
+
+/** What a new conversation doesn't know: the conversation before, as core is sent it. */
+const beforeOf = (lines: InterviewProgress["lines"]) =>
+  lines
+    .filter(({ removed }) => removed !== true)
+    .map(({ from, text }) => ({ from, text }))
+    .slice(-interviewLimits.lines);
+
+/**
+ * The first conversation, spoken, asked of core ahead as they press "I'm
+ * ready" (guide.tsx, live.ts `warmLive`): opened while he says his line to
+ * it, so it is there as he ends; never before the press, as core holds a
+ * conversation's minutes from the moment it is asked. Only one that starts
+ * the interview: a guide comes before anything was said.
+ */
+export const warmConversation = (): void => {
+  const told = words;
+  const link = linkNow();
+  const now = progressNow();
+  if (
+    told === null ||
+    link === null ||
+    now.mode !== "talk" ||
+    openingEvent(now) !== "start"
+  ) {
+    return;
+  }
+  warmLive(
+    {
+      action: "open",
+      event: "start",
+      ...standingAt(told, link.secret),
+      before: beforeOf(now.lines),
+    },
+    false
+  );
+};
+
+/** The opening asked ahead is let go of: the guide was left before it went through. */
+export const forgetWarmConversation = (): void => {
+  forgetWarmLive();
 };
 
 /** The live conversation they are in, while there is one (live.ts). */
@@ -1416,6 +1463,9 @@ const joinedLive = (joined: Live, count: number): void => {
   if (joined.textOnly) {
     return;
   }
+  // The conversation speaks from here: a line of the page's own still heard (the guide's last)
+  // stops, so the two voices never overlap, nor his reaches the microphone.
+  rest();
   if (micHeld()) {
     void muteQuietly(joined, true);
   }
@@ -1489,6 +1539,8 @@ const converse = async (): Promise<void> => {
   if (!on || liveCount !== count) {
     return;
   }
+  // Asked for on the press that started it (page.tsx, guide.tsx), the same question still open; or
+  // now, and refused, the bar at the top says why.
   if (progressNow().mode === "talk" && !(await reachMic())) {
     if (!on || liveCount !== count) {
       return;
@@ -1503,7 +1555,7 @@ const converse = async (): Promise<void> => {
   }
   const now = progressNow();
   readyToJoin(now.mode !== "talk");
-  const before = now.lines.filter(({ removed }) => removed !== true);
+  const before = beforeOf(now.lines);
   sessionFrom = { lines: now.lines.length, facts: now.facts.length };
   hisFirst = true;
   const event = eventOf(openingEvent(now), standing.locale);
@@ -1526,9 +1578,7 @@ const converse = async (): Promise<void> => {
         event,
         ...standing,
         // What a new session doesn't know: the conversation before.
-        before: before
-          .map(({ from, text }) => ({ from, text }))
-          .slice(-interviewLimits.lines),
+        before,
       },
       handlersFor(count),
       liveTextOnly,
@@ -1770,6 +1820,8 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   stopOnRefusal?.();
   stopOnRefusal = null;
   on = false;
+  // Nor is the conversation asked ahead at "I'm ready" taken now: core is told to let it go.
+  forgetWarmLive();
   void leaveLive();
   if (!keep) {
     // Nor was he told the time is up, or owed a summary at once: the conversation the copy kept

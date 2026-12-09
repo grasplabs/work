@@ -5,7 +5,6 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { OpenedApp } from "../apps/app-page.tsx";
 import { buildsApp } from "../apps/app-role.ts";
-import { loadAppWorkspace } from "../apps/app-workspace-load.ts";
 import type { ReadOnlyShown, WorkspaceView } from "../apps/app-workspace.tsx";
 import type { PreviewWidth } from "../apps/preview-controls.tsx";
 import { settingsSectionOf } from "../apps/settings-sections.ts";
@@ -49,7 +48,7 @@ const AppRoute = () => {
       />
     );
   }
-  const { app, contents } = page.data;
+  const { app, contents, workspace } = page.data;
   return (
     <OpenedApp
       app={app}
@@ -63,6 +62,7 @@ const AppRoute = () => {
       section={search.section}
       shown={shownOf(search)}
       view={search.view ?? "preview"}
+      workspace={workspace}
     />
   );
 };
@@ -176,7 +176,7 @@ export const Route = createFileRoute("/_shell/apps/$app")({
   shouldReload: ({ cause }) => (cause === "enter" ? undefined : false),
   onEnter: enterWorkspace,
   onStay: stayInWorkspace,
-  loader: async ({ context: { core }, params }) => {
+  loader: async ({ context: { core, appWorkspace }, params }) => {
     const loaded = await loadFromCore(core, async (session) => {
       const [app, contents] = await Promise.all([
         session.apps.get(params.app),
@@ -184,16 +184,19 @@ export const Route = createFileRoute("/_shell/apps/$app")({
       ]);
       return { app, contents };
     });
-    // The workspace's code with the App, for one who builds it, so the
-    // workspace shows as the route does; one who uses it loads none
-    // (app-workspace-load.ts).
-    if (loaded.state === "ready" && buildsApp(loaded.data.app)) {
-      try {
-        await loadAppWorkspace();
-      } catch {
-        // The page loads it again as it shows, and says so if it can't.
-      }
+    if (loaded.state !== "ready") {
+      return loaded;
     }
-    return loaded;
+    // The workspace's file with the App, for one who builds it, its
+    // component handed to the page, which draws it in the route's first
+    // render: the page's fade lands on the workspace, never on a loading
+    // view. One who only uses the App loads none of it. A file that didn't
+    // come fails the page, which says so with Try again, and is never kept
+    // as a page read ahead.
+    if (!buildsApp(loaded.data.app)) {
+      return { ...loaded, data: { ...loaded.data, workspace: undefined } };
+    }
+    const { AppWorkspace: workspace } = await appWorkspace();
+    return { ...loaded, data: { ...loaded.data, workspace } };
   },
 });

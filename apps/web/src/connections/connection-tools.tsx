@@ -28,6 +28,7 @@ import type { AppTool, AppToolChoice } from "./app/model.ts";
 import { RowAlert } from "./app/rows.tsx";
 import { isAllowed } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
+import { canReconnect } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import type { Integration } from "./integrations.ts";
 import { changeInTurn, inTurn, useChanging } from "./tool-choice-turns.ts";
@@ -182,15 +183,25 @@ const BlockNotes = ({ empty }: { empty: boolean }) => {
 const UnreadNote = ({
   account,
   failed,
+  signsInAgain = false,
 }: {
   account: string;
   /** The read that failed; none for a connection signed out. */
   failed?: Loaded<unknown>;
+  /**
+   * Whether this person can sign in to it again here. One that can't (an
+   * app at an address of the company's own, or someone else's to sign in
+   * to) waits to be connected again.
+   * @default false
+   */
+  signsInAgain?: boolean;
 }) => {
   const { t, i18n } = useLingui();
   return failed === undefined ? (
     <RowAlert>
-      {t`Sign in to ${account} again to choose what Grasp may do with it.`}
+      {signsInAgain
+        ? t`Sign in to ${account} again to choose what Grasp may do with it.`
+        : t`Once ${account} is connected again, choose what Grasp may do with it.`}
     </RowAlert>
   ) : (
     <RowAlert variant="destructive">
@@ -511,7 +522,15 @@ export const useConnectionTools = ({
   }
   const account = connection.accountName ?? integration.name;
   if (connection.status !== "active") {
-    return { ...shown, notes: <UnreadNote account={account} /> };
+    return {
+      ...shown,
+      notes: (
+        <UnreadNote
+          account={account}
+          signsInAgain={canReconnect(connection, integration, identity)}
+        />
+      ),
+    };
   }
   const choices = reading === undefined ? undefined : read[reading];
   if (choices === undefined) {

@@ -23,7 +23,8 @@ export const noPerson = { none: "holds no person" } as const;
 /**
  * A sync source's index (sync-index.ts), one object per connection, feed
  * and place: the ids and hashes of the records a source read, and the
- * vendor's checkpoints, of a person's personal connection too. Erased with
+ * vendor's checkpoints, of a person's personal connection too, read for
+ * a workflow or for the Brain alike (`event_sources.consumer`). Erased with
  * its source, whenever it ends (events.ts `stopSource`), and by a person's
  * erasure for each source of their connections before their sources go
  * (person-erasure.ts), which completes only once each is. A shared
@@ -105,7 +106,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "sync_index.staged": syncIndexErased,
   "sync_index.staged_records": syncIndexErased,
   "sync_index.tombstones": syncIndexErased,
-  // Counters and random page IDs.
+  // The record IDs a change deleted while the daily relist went on.
+  "sync_index.relist_gone": syncIndexErased,
+  // Counters, random page IDs, and the daily relist's times and turn.
   "sync_index.state": noPerson,
   // The random IDs of the event sources erased there, kept for good: what
   // refuses a late write of one.

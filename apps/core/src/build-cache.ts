@@ -19,7 +19,10 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // entry first keeps it, and any other making it meanwhile writes the same.
 // A release with a new toolchain (`compilerVersion`: its kit, SDKs and
 // policy) misses every entry, and each is made again the first time it
-// is asked for.
+// is asked for. What the package builder makes of an App's approved
+// packages is kept under the builder's version instead
+// (packages/builder.ts), so it outlives a release and goes with a new
+// builder.
 //
 // Cache poisoning (a stray or forged object, bytes cut short or rotted):
 // each entry carries an HMAC of its key and text under a key derived from
@@ -30,7 +33,7 @@ import { derivedHmacKey } from "./derived-keys.ts";
 // bytes grant nothing: an App's approved packages are kept here by their
 // graph's hash, but every build checks the App's approval and its last
 // clean scan's age first, and is audited (packages/build.ts
-// `buildPackages`).
+// `appPackageModules`).
 //
 // What a build made is answered at once and kept in the background
 // (`keepInCache`): a put takes 175 to 425 ms, and nothing waits on it.
@@ -70,13 +73,14 @@ export interface CacheEnv {
 /**
  * The key of what `parts` make (its input, files as `inOrder` has them),
  * by the kind of entry it is (a `page-build`, a `lint`), under the
- * toolchain's version.
+ * version of what makes it: the toolchain's unless said.
  */
 export const cacheKeyOf = async (
   kind: string,
-  parts: readonly unknown[]
+  parts: readonly unknown[],
+  version: string = compilerVersion
 ): Promise<string> =>
-  `${buildCachePrefix}${compilerVersion}/${kind}/${await sha256Hex(JSON.stringify(parts))}.json`;
+  `${buildCachePrefix}${version}/${kind}/${await sha256Hex(JSON.stringify(parts))}.json`;
 
 /** `files` by path, in order: the same files are the same part of a key. */
 export const inOrder = (
@@ -90,25 +94,20 @@ const encoder = new TextEncoder();
 const signed = (key: string, text: string) =>
   encoder.encode(JSON.stringify([key, text]));
 
-const macOf = async (
-  env: CacheEnv,
-  key: string,
-  text: string
-): Promise<string> =>
+const macOf = async (env: CacheEnv, covered: Uint8Array): Promise<string> =>
   toBase64Url(
     new Uint8Array(
       await crypto.subtle.sign(
         "HMAC",
         await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
-        signed(key, text)
+        covered
       )
     )
   );
 
 const macHolds = async (
   env: CacheEnv,
-  key: string,
-  text: string,
+  covered: Uint8Array,
   stated: string | undefined
 ): Promise<boolean> => {
   if (stated === undefined) {
@@ -124,7 +123,7 @@ const macHolds = async (
     "HMAC",
     await derivedHmacKey(env, macPurpose, ["sign", "verify"]),
     mac,
-    signed(key, text)
+    covered
   );
 };
 
@@ -142,13 +141,25 @@ export const writeCache = async (
   { held = false }: { held?: boolean } = {}
 ): Promise<void> => {
   try {
-    const mac = await macOf(env, key, text);
+    const mac = await macOf(env, signed(key, text));
     await env.FILES.put(key, text, {
       customMetadata: held ? { mac, held: heldMark } : { mac },
     });
   } catch (error) {
     // What it made stands: it is made again at its next use.
     log.warn("build.cache_write_failed", { key, ...errorFields(error) });
+  }
+};
+
+/** Deletes the entry under `key`: one read and found not whole. Logged, never thrown. */
+export const forgetCache = async (
+  env: { FILES: Pick<R2Bucket, "delete"> },
+  key: string
+): Promise<void> => {
+  try {
+    await env.FILES.delete(key);
+  } catch (error) {
+    log.warn("build.cache_delete_failed", { key, ...errorFields(error) });
   }
 };
 
@@ -191,15 +202,22 @@ const refreshAfterMs = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The text kept under `key`, if core kept it: undefined for a miss, for
- * an entry whose MAC doesn't hold (logged), and when R2 can't be read. An
- * entry read past {@link refreshAfterMs} is written again, its age reset,
- * unless `refresh` is false: for an entry that only its maker may write
- * (a sealed draft, which its App's removal must leave none of).
+ * one of more than `maxBytes` (its body never read), for an entry whose
+ * MAC doesn't hold (logged), and when R2 can't be read. An entry read
+ * past {@link refreshAfterMs} is written again, its age reset, unless
+ * `refresh` is false: for an entry that only its maker may write (a
+ * sealed draft, which its App's removal must leave none of), or one that
+ * lives its age and is made again (a package build's manifest, which is
+ * a miss once older than `maxAgeMs`: packages/files.ts).
  */
 export const readCache = async (
   env: CacheEnv,
   key: string,
-  { refresh = true }: { refresh?: boolean } = {}
+  {
+    refresh = true,
+    maxBytes = Number.POSITIVE_INFINITY,
+    maxAgeMs = Number.POSITIVE_INFINITY,
+  }: { refresh?: boolean; maxBytes?: number; maxAgeMs?: number } = {}
 ): Promise<string | undefined> => {
   let object: R2ObjectBody | null;
   let text: string;
@@ -208,12 +226,21 @@ export const readCache = async (
     if (object === null) {
       return undefined;
     }
+    if (Date.now() - object.uploaded.getTime() > maxAgeMs) {
+      await object.body.cancel();
+      return undefined;
+    }
+    if (object.size > maxBytes) {
+      await object.body.cancel();
+      log.error("build.cache_too_large", { key, bytes: object.size });
+      return undefined;
+    }
     text = await object.text();
   } catch (error) {
     log.warn("build.cache_read_failed", { key, ...errorFields(error) });
     return undefined;
   }
-  if (!(await macHolds(env, key, text, object.customMetadata?.mac))) {
+  if (!(await macHolds(env, signed(key, text), object.customMetadata?.mac))) {
     // The alert: nothing but core writes there.
     log.error("build.cache_untrusted", { key });
     return undefined;

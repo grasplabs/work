@@ -13,7 +13,6 @@ import {
   appModuleName,
   iconFactory,
   kitModuleName,
-  kitPeers,
   ownEntry,
   packageModuleIn,
   packageModulePrefix,
@@ -137,31 +136,11 @@ export class PackageImportError extends Error {
   }
 }
 
-/** The names each entry's built module exports, read once a build. */
-const builtExports = new WeakMap<BundledPackages, Map<string, Set<string>>>();
-
-/** The names the module `bundled` built for `entry` exports. */
+/** The names the module `bundled` built for `entry` exports, as the package builder said. */
 const exportsOfEntry = (
   bundled: BundledPackages,
   entry: string
-): ReadonlySet<string> => {
-  const read = builtExports.get(bundled) ?? new Map<string, Set<string>>();
-  builtExports.set(bundled, read);
-  const known = read.get(entry);
-  if (known !== undefined) {
-    return known;
-  }
-  const code = Object.hasOwn(bundled.modules, entry)
-    ? bundled.modules[entry]
-    : undefined;
-  const names = new Set(
-    parse(code ?? "")[1].flatMap((each) =>
-      each.type === "reexport-all" ? [] : [each.name]
-    )
-  );
-  read.set(entry, names);
-  return names;
-};
+): ReadonlySet<string> => bundled.entries.get(entry)?.exports ?? new Set();
 
 /**
  * An import of an approved package's entry (`site` of `code`), held to
@@ -184,7 +163,7 @@ const packageStatement = (
   const exported = exportsOfEntry(bundled, specifier);
   // Said by the package builder, never read off the names: an ES module
   // may call one of its own exports `"*"`.
-  const whole = bundled.commonJs.has(specifier);
+  const whole = bundled.entries.get(specifier)?.commonJs === true;
   if (site.type === "dynamic") {
     return whole
       ? `import(${JSON.stringify(module)}).then((m)=>m[${JSON.stringify(wholeEntry)}])`
@@ -616,7 +595,7 @@ export const importError = (
   }
   return (
     packageRefusal(bundled, specifier, "in a page") ??
-    `"${specifier}" is outside the kit and the App's approved packages. Pages can import the App's own files, ${packagesOf(kit)}, and the npm packages its builder approved: ask for one (again, if it was removed) with env.buildResolveDependencies, and import it once it is approved.`
+    `"${specifier}" is outside the kit and the App's approved packages. Pages can import the App's own files, ${packagesOf(kit)}, and the npm packages its builder approved: ask for one (again, if it was removed) with tools.buildResolveDependencies, and import it once it is approved.`
   );
 };
 
@@ -712,45 +691,6 @@ export const rewriteImports = (
       : pointedAt(code, site, moduleFor(site.specifier), bundled)
   );
 };
-
-/**
- * Points an approved package's page module (`code`, bundled in core's
- * package builder with the kit's React left out) at the kit: React and
- * React DOM are the kit's own modules, never a copy of the package's, and
- * it imports nothing else but the other files of its build, each by the
- * specifier the builder wrote (`./<file>`), pointed at its flat name
- * (`siblings`, `packageFilesOf`). Adds the kit modules it points at to
- * `imported`, and the files of its build to its App modules, which a page
- * loads with it.
- */
-export const rewritePackageImports = (
-  code: string,
-  kit: Kit,
-  imported: ModuleImports,
-  siblings: ReadonlyMap<string, string>
-): string =>
-  pointImports(code, ({ specifier }) => {
-    const sibling =
-      specifier === undefined ? undefined : siblings.get(specifier);
-    if (sibling !== undefined) {
-      imported.app.add(sibling);
-      return sibling;
-    }
-    // React's alone, as the package builder leaves only those out: any
-    // other of the kit's modules (its `createLucideIcon` as
-    // `lucide-react`) is no package's whole.
-    const module =
-      specifier !== undefined && kitPeers.includes(specifier)
-        ? kitModuleName(specifier)
-        : undefined;
-    if (module === undefined || !Object.hasOwn(kit.moduleImports, module)) {
-      throw new Error(
-        `An approved package imports ${String(specifier)}, which neither it nor the kit has.`
-      );
-    }
-    imported.kit.add(module);
-    return module;
-  });
 
 /**
  * Code built here that runs outside the pages: a JSON workflow's

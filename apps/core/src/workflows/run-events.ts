@@ -79,6 +79,10 @@ import { markOutsideData } from "./run-evidence.ts";
 //   forgets the events nothing had taken (@grasp-os/workerflow,
 //   `forgetIn`), and a delivery of one sent again after that is admitted
 //   anew, as the event the restart forgot.
+// - A wait answered twice. An event that answers a wait (`answers`, a
+//   match wait's own key, event-waits.ts) is kept under that key, not its
+//   own, so the inbox takes one event a wait: the same event again is
+//   the same, any other (another key, its ID another) a conflict.
 
 /** Text on one line: no control characters. */
 // oxlint-disable-next-line no-control-regex -- control characters are what it refuses
@@ -102,6 +106,7 @@ const deliverySchema = z.strictObject({
     .string()
     .regex(/^[0-9a-f]{64}$/u)
     .optional(),
+  answers: z.string().min(1).max(200).regex(oneLine).optional(),
 });
 
 /**
@@ -140,6 +145,12 @@ export interface RunEventDelivery {
    * takes it.
    */
   readonly match?: string;
+  /**
+   * The wait it answers, by that wait's own key (event-waits.ts
+   * `fenceOf`): the inbox keeps it under that key, so it takes one event
+   * a wait. Its ID stays its own (`key`).
+   */
+  readonly answers?: string;
 }
 
 /** `stored`'s attributes (`attributesOf`), and its match if it has one. */
@@ -175,7 +186,14 @@ export const eventIdOf = async (
 /** What of a delivery tells it apart from another under its key. */
 type DeliveredAs = Pick<
   RunEventDelivery,
-  "runId" | "binding" | "source" | "key" | "type" | "data" | "subject"
+  | "runId"
+  | "binding"
+  | "source"
+  | "key"
+  | "type"
+  | "data"
+  | "subject"
+  | "answers"
 >;
 
 /**
@@ -190,7 +208,10 @@ export const acceptedEvent = async (
   delivery: DeliveredAs
 ): Promise<AdmittedEvent | undefined> => {
   const id = await eventIdOf(delivery);
-  const sent = await runEngine(env).eventOf(delivery.runId, id);
+  const sent = await runEngine(env).eventOf(
+    delivery.runId,
+    delivery.answers ?? id
+  );
   if (sent === null) {
     return undefined;
   }
@@ -199,6 +220,7 @@ export const acceptedEvent = async (
   const same =
     stored.success &&
     data.success &&
+    stored.data.id === id &&
     sent.type === (await eventTypeKey(delivery.binding, delivery.type)) &&
     stored.data.type === delivery.type &&
     stored.data.subject === delivery.subject &&
@@ -334,8 +356,9 @@ export const admitRunEvent = async (
   const outcome = await runEngine(env).admitEvent(event.runId, {
     type: await eventTypeKey(event.binding, event.type),
     payload: stored,
-    // Its ID names the delivery: a sender's key is its own, never another's.
-    key: id,
+    // Its ID names the delivery: a sender's key is its own, never
+    // another's; or the wait it answers does, one event a wait.
+    key: event.answers ?? id,
     attributes: attributesWith(stored, event.match),
     sender: event.sender,
   });

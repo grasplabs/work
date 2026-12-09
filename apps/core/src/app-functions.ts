@@ -6,7 +6,6 @@ import type {
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { actorOf, delegateActorOf } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { internalErrors, isExpectedError } from "@grasp-os/shared/errors";
 import { functionRequestMaxBytes } from "@grasp-os/shared/function-limits";
 import {
@@ -37,7 +36,6 @@ import {
   memberPeople,
   peopleReadOf,
 } from "./app-people.ts";
-import { requireNotRevokedIn, revokedRead } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import {
   formHeard,
@@ -56,11 +54,11 @@ import type { AdmittedCall } from "./call-admission.ts";
 import { listedStore } from "./data-stores.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation, ProgressSink, UseRefusal } from "./function-host.ts";
-import { releaseGraphsRevokedRead } from "./packages/approvals.ts";
 import {
   answerWorkflowMutation,
   isWorkflowMutationPath,
 } from "./page-workflows.ts";
+import { releaseStandingRead, requireInForceIn } from "./release-in-force.ts";
 import { hostedRelease, noStore } from "./release-runner.ts";
 import { invocationSources } from "./resource-adapter.ts";
 import type {
@@ -191,9 +189,8 @@ const callerActor = (
 /**
  * What `by` may do through the functions of `release` now, for a gate
  * that reads again (`authorize` past a call's start), in one round trip:
- * refused with `version.not_sealed` or `version.revoked` once the release
- * is revoked, then with `dependency.revoked` once a package graph it
- * bundles no longer is in force, then by the caller's own check
+ * refused unless the release is in force (`requireInForceIn`), then by
+ * the caller's own check
  * (`stillAllowed`, an agent's permission), then as `functionRoles`
  * refuses.
  */
@@ -208,15 +205,11 @@ const rolesNow = async (
   const app = release.manifest.resourceId as AppId;
   const version = release.manifest.resourceVersion;
   const db = drizzle(env.DB);
-  const [revoked, revokedGraphs, ...roles] = await db.batch([
-    revokedRead(db, app, version),
-    releaseGraphsRevokedRead(db, app, version),
+  const [standing, ...roles] = await db.batch([
+    releaseStandingRead(db, app, version),
     ...functionRoleReads(env, db, by.userId, app),
   ]);
-  requireNotRevokedIn(revoked);
-  if (revokedGraphs.length > 0) {
-    throw dependencyErrors.create("dependency.revoked");
-  }
+  requireInForceIn(standing);
   await stillAllowed?.();
   return await decidedFunctionRoles(env, by, app, roles);
 };
@@ -393,9 +386,9 @@ export const readFunctionRequest = (request: unknown): FunctionRequest => {
  * release that answers the call: refused as one that doesn't exist
  * (`function.not_found`) when there is none or it is internal, and
  * `function.kind_mismatch` for another kind. A page's calls always name
- * the App's current release, whatever build it runs (its lease only
- * says who opened it and what core served), so an old page, a replayed
- * lease or a forged name reaches only the current code's public
+ * the App's current release, whatever build it runs (its mark only says
+ * what core served), so an old page, a replayed mark or a forged name
+ * reaches only the current code's public
  * functions, with what their own validators accept; a page whose
  * function is gone hears so and switches to the new version.
  */

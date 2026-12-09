@@ -128,6 +128,24 @@ export const memoryUses = sqliteTable(
 );
 
 /**
+ * What a personal connection of this person's reported that a run of
+ * theirs may wait for (workflows/event-waits.ts): the event's data alone,
+ * by the ID core's D1 keeps it under (`kept_events`), with what each
+ * check needs, until it expires (a day). Core reads it only once a wait
+ * of theirs took the event there; a payload missing here is an event
+ * gone. Theirs alone: erased with their Workspace.
+ */
+export const keptEventPayloads = sqliteTable(
+  "kept_event_payloads",
+  {
+    id: text().primaryKey(),
+    data: text().notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [index("kept_event_payloads_expires").on(table.expiresAt)]
+);
+
+/**
  * Audit events of changes to this object's chats (made, renamed, deleted,
  * started to fix a failed run), each stored in the same transaction as its
  * change, until the object has

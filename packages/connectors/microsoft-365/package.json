@@ -9,6 +9,7 @@
     "./drive-delta": "./src/drive-delta.ts",
     "./graph": "./src/graph.ts",
     "./library-items": "./src/library-items.ts",
+    "./onedrive-items": "./src/onedrive-items.ts",
     "./mail-sync": "./src/mail-sync.ts"
   },
   "dependencies": {

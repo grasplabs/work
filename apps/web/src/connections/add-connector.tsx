@@ -39,6 +39,7 @@ import { useId, useRef, useState } from "react";
 
 import { useCoreAction } from "../use-core-action.ts";
 import { integrationKey } from "./integrations.ts";
+import { RedirectAddress } from "./redirect-address.tsx";
 
 // Adding a connector by its MCP server's URL (GRA-1375), for an admin: its
 // name, the server's address, and how it signs in, at the server (MCP's
@@ -302,18 +303,21 @@ const AddConnectorForm = ({
                 </FieldDescription>
               </Field>
               {clientId.trim() === "" ? null : (
-                <Field>
-                  <FieldLabel>{t`Client secret (optional)`}</FieldLabel>
-                  <SecretInput
-                    size="sm"
-                    onValueChange={setClientSecret}
-                    spellCheck={false}
-                    value={clientSecret}
-                  />
-                  <FieldDescription>
-                    {t`Grasp keeps it sealed and never shows it again.`}
-                  </FieldDescription>
-                </Field>
+                <>
+                  <Field>
+                    <FieldLabel>{t`Client secret (optional)`}</FieldLabel>
+                    <SecretInput
+                      size="sm"
+                      onValueChange={setClientSecret}
+                      spellCheck={false}
+                      value={clientSecret}
+                    />
+                    <FieldDescription>
+                      {t`Grasp keeps it sealed and never shows it again.`}
+                    </FieldDescription>
+                  </Field>
+                  <RedirectAddress size="sm" />
+                </>
               )}
             </>
           )}

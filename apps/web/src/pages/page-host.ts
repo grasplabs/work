@@ -1,35 +1,38 @@
-import { fileChannel, linkChannel } from "@grasp-os/runtime/host";
-import type { FileChannel, LinkChannel } from "@grasp-os/runtime/host";
 import { versionErrors } from "@grasp-os/shared/app-releases";
 import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftTold } from "@grasp-os/shared/drafts";
-import { authErrors, errorPayloadSchema } from "@grasp-os/shared/errors";
+import { authErrors } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
+  PageBuild,
   PageBundle,
+  PageDelivery,
   PreviewStart,
   PreviewStartReason,
 } from "@grasp-os/shared/pages";
 import { permissionErrors } from "@grasp-os/shared/permissions";
 import { roleErrors } from "@grasp-os/shared/roles";
-import { RpcStub } from "capnweb";
 
 import type { CoreConnection } from "../core-connection.ts";
 import { wait as pauseFor, reconnectDelay } from "../core.ts";
-import { answerInWords, inWords } from "../error-words.ts";
+import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
+import { loadAnewForFailedStart } from "../newer-build.ts";
 import { frameActs } from "./frame-acts.ts";
 import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
-import { frameGesture, openFilePort } from "./page-files.ts";
-import { openLinkPort, openOutside } from "./page-links.ts";
-import { cancelStream, followStream } from "./page-stream.ts";
+import { linkOpener, openOutside, refuseLinks } from "./page-links.ts";
+import type { LinkOpener } from "./page-links.ts";
+import { fileSaves } from "./page-saves.ts";
+import type { FileSaves } from "./page-saves.ts";
 import { takeEarlyOpen } from "./preview-opens.ts";
 import type { PreviewOpening } from "./preview-opens.ts";
 import { PreviewUpdates } from "./preview-updates.ts";
@@ -38,64 +41,51 @@ import { tabLink } from "./tab-link.ts";
 import type { FrameLink } from "./tab-link.ts";
 
 // The page's side of an App's page. The page runs in a sandboxed frame
-// (core's page-frame.ts) with no network, whose document core serves for
-// the one build it handed the page, and which runs that build's modules
-// and nothing else; the page hands it a Cap'n Web bridge over a
-// `MessagePort`, which reaches only its own App's server, through the
-// page's own connection to core. Core checks the
-// person's session and role on every call; the page binds the bridge to
-// one App, which the frame can't change.
+// at its App's own address (core's page-frame.ts and app-hosts.ts), whose
+// document core serves for the one build it handed the page, and which
+// runs that build's modules and nothing else. The frame reaches its App
+// itself, at that address, as the person its cookie names: its calls,
+// live queries, streams, files and problems never pass through the page
+// (runtime/src/app/frame-link.ts). The page hands it a Cap'n Web bridge
+// over a `MessagePort` for what is the page's alone (page-bridge.ts): a
+// decision the person confirms in the page's own dialog, a link the page
+// opens, a key that renews the frame's cookie once the session it named
+// ended, core's refusals in the person's words, and where the page's
+// address is.
 //
-// A preview of an App's draft (`runPreview`) runs the same way, in the same
-// frame, with its bridge bound to the draft instead: its server calls go to
-// the draft's preview in core, which has no side effects; what its page
-// reports goes to the agent's next check of the draft, whoever's chat
-// wrote it; and its calls on the App's workflow
-// runs start nothing and find none.
+// A preview of an App's draft (`runPreview`) runs the same way, in the
+// same frame, at the draft's own address: its calls run on the draft's
+// preview in core, which has no side effects; what its page reports goes
+// to the agent's next check of the draft, whoever's chat wrote it; and
+// its calls on the App's workflow runs start nothing and find none.
 //
 // Nothing the frame sends or its App answers is ever read as the platform
-// speaking: answers and failures go back to the frame as they are, and the
-// page shows a session as ended only when its own connection says so.
+// speaking: the page shows a session as ended only when its own
+// connection says so.
 //
 // A page starts in two stages, ten seconds each (frame-stages.ts): the
 // frame's document says it listens, then the page says it has rendered.
 // The page shows it as running only after the second, and a frame that
 // misses either, or that leaves for another address, is stopped: its
-// port, its bridge, its timers and what it follows in core all go, and
-// the frame is emptied. Which App, version and page a frame runs is
-// what the page opened, never what the frame says.
+// port, its bridge and its timers all go, and the frame is emptied. Which
+// App, version and page a frame runs is what the page opened, never what
+// the frame says.
 //
-// Core hands an App's data to the build it leased the page, as the
+// Core hands an App's data to the build it served the frame, as the
 // person viewing it, and to nothing once that build's release was revoked
-// (core's page-delivery.ts). So a page of a revoked release isn't
-// started at all (`open` refuses it), and one whose release is revoked
-// while it runs is stopped: the page gives core's lease on the frame's build back on the frame's
-// connection when it opens the frame (`frame`), core decides every call
-// on that build, and
-// when it says the build no longer gets the data (as a refused call, or
-// when the App's version subscription says access may have dropped and
-// the page asks) the frame is emptied, and with it what the page had
-// been handed. That is all the page can take back; what a
-// page sent elsewhere before, it can't.
+// (core's page-delivery.ts), read on every call and push. So a page of a
+// revoked release isn't started at all (`open` refuses it), and one whose
+// release is revoked while it runs is stopped: when the App's version
+// subscription says access may have dropped, the page asks core about the
+// build it opened, and empties the frame once core says it no longer gets
+// the data.
 //
-// A frame is for the person its page's connection was first made for
-// (core-connection.ts). When the browser's session turns out to be someone
-// else's (a connection made again, or a streaming call or file request core
-// refused with `auth.principal_changed`), or ends, the frame is stopped and emptied,
-// so nothing the page held for the first person, such as their data or
-// a save it would send again, is left on the page or sent as the next.
-//
-// A tab's frames go over the shell's own connection (tab-link.ts, spec
-// 11.2), a draft's preview as a running App's page, and each reaches its
-// App on it through a way of its own (core's `pages.frame`): bound to its
-// App, its build and its person, decided on its own build alone, and
-// closed when the frame stops, which lets go in core of everything the
-// frame followed. The frames never see the
-// connection or each other. What ends the connection for its person
-// (signed out, or someone else's session) stops every frame on it before
-// the page loads again; what stops one frame (its build's release
-// revoked, a broken channel, a timeout, the page leaving) stops that frame
-// alone.
+// A tab's frames share the shell's own connection for what the page asks
+// (tab-link.ts, spec 11.2): opening a page, the App's version, decisions,
+// links and renewals. What ends the connection for its person (signed
+// out, or someone else's session) stops every frame on it before the page
+// loads again; what stops one frame (its build's release revoked, a broken
+// channel, a timeout, the page leaving) stops that frame alone.
 //
 // A frame keeps the version it opened (spec 11.5). When another is made
 // current, the tab's one subscription to the App's version says so
@@ -149,10 +139,12 @@ export type FailureReason =
   | "left"
   /** The frame's channel to the page ended: over a limit, or closed. */
   | "disconnected"
-  /** Core didn't confirm the frame's build: it leased it none. */
+  /** Core didn't confirm the frame's build: it served it none. */
   | "unreviewed"
   /** The release the page's build runs was revoked. */
   | "revoked"
+  /** A code package the page's App uses was found harmful and blocked. */
+  | "blocked"
   /** Someone else signed in on the browser since the frame was opened. */
   | "principal-changed"
   /** The version's sealed code no longer matches what was sealed. */
@@ -193,6 +185,7 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
+  "dependency.revoked": "blocked",
   "page.no_address": "no-address",
   "auth.principal_changed": "principal-changed",
   // A sealed version's page, refused as it is opened (`sealedPages`).
@@ -210,6 +203,7 @@ export const failureOf = (error: unknown): FailureReason => {
     appErrors.codeOf(error) ??
     pageErrors.codeOf(error) ??
     versionErrors.codeOf(error) ??
+    dependencyErrors.codeOf(error) ??
     authErrors.codeOf(error) ??
     permissionErrors.codeOf(error);
   return (code === undefined ? undefined : failures[code]) ?? "unknown";
@@ -261,291 +255,61 @@ const failedWith = (
  */
 const forCore = (value: unknown): never =>
   // SAFETY: core checks every value a page sends (pages-rpc.ts); the
-  // page only binds the call to the page's own App.
+  // page only binds the call to the page's own App and build.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
   value as never;
 
 /** A signed-in session's API, as the page's link to core gives it. */
 type Session = Awaited<ReturnType<FrameLink["session"]>>;
 
-/** Runs `run` on the link's signed-in session. */
-const on = async <T>(
-  link: FrameLink,
-  run: (session: Session) => Promise<T>
-): Promise<T> => {
-  const session = await link.session();
-  return await run(session);
-};
+/** Why core's answer stops a frame: its build no longer gets the App's data. */
+type Refused = Exclude<PageDelivery, "open">;
+
+/** The build of the App a page's bundle opened, as core takes it back. */
+const buildOf = ({ artifact, version }: PageBundle): PageBuild => ({
+  artifact,
+  version,
+});
 
 /**
- * Why core's answer stops a frame: its build no longer gets the App's
- * data, or the browser's session is someone else's now.
- */
-type Refused = Extract<
-  FailureReason,
-  "unreviewed" | "revoked" | "principal-changed"
->;
-
-/** A frame's own way to its App, as core's `pages.frame` answers it. */
-type FrameApi = Awaited<ReturnType<Session["pages"]["frame"]>>;
-
-/**
- * The frame's own way to its App on the tab's link (core's
- * `pages.frame`), for the build core leased it: asked for on each
- * connection the link makes, as one made again knows nothing of the last.
- * `close` lets go of it, and core of everything the frame followed
- * through it; nothing is asked for once it is closed.
- */
-export interface FrameHold {
-  /**
-   * Asks core for it now, ahead of the frame's first call, which then
-   * finds it asked (`use`). One refused is asked again by that call, which
-   * hears why.
-   */
-  ask: () => void;
-  use: <T>(run: (frame: FrameApi) => Promise<T>) => Promise<T>;
-  /**
-   * Sends one of the frame's plain requests as the link's person: `send`
-   * is called right after the last check that the frame still runs, in
-   * the same turn, so a frame stopped meanwhile (also while the link
-   * connected again) sends nothing.
-   */
-  asPerson: <T>(send: (person: string) => Promise<T>) => Promise<T>;
-  /** The link's session, refused as `person` is. */
-  session: () => Promise<Session>;
-  /** One call of the frame's App over `use`, its connection kept checked meanwhile. */
-  call: (request: string) => Promise<unknown>;
-  close: () => void;
-}
-
-const frameClosedError = (): Error => new Error("The frame was stopped.");
-
-/** Closes `frame` in core and lets go of it, gone already or not. */
-const letGo = async (frame: Promise<FrameApi>): Promise<void> => {
-  try {
-    const held = await frame;
-    try {
-      await held.close();
-    } finally {
-      held[Symbol.dispose]();
-    }
-  } catch {
-    // Gone with its connection, which let go of it in core too.
-  }
-};
-
-export const holdFrame = (
-  link: FrameLink,
-  { app, lease }: Pick<PageBundle, "app" | "lease">
-): FrameHold => {
-  let held: { session: Session; frame: Promise<FrameApi> } | undefined;
-  let closed = false;
-  const ask = async (session: Session): Promise<FrameApi> => {
-    try {
-      return await session.pages.frame(app, lease);
-    } catch (error) {
-      // Asked again by the next call, not refused for good.
-      if (held?.session === session) {
-        held = undefined;
-      }
-      throw error;
-    }
-  };
-  /** `wait`'s answer, unless the frame is stopped before or meanwhile. */
-  const whileOpen = async <T>(wait: () => Promise<T>): Promise<T> => {
-    if (closed) {
-      throw frameClosedError();
-    }
-    const answer = await wait();
-    if (closed) {
-      throw frameClosedError();
-    }
-    return answer;
-  };
-  const current = async (): Promise<FrameApi> => {
-    // Stopped while the link connected: nothing is asked for that would
-    // never be closed.
-    const session = await whileOpen(async () => await link.session());
-    // Checked again in the turn it is asked for: a frame stopped since
-    // would hold a capability nobody closes.
-    if (closed) {
-      throw frameClosedError();
-    }
-    if (held?.session !== session) {
-      // The last connection's broke with it, and core let go of it then.
-      held = { session, frame: ask(session) };
-    }
-    // Stopped while core made it: nothing is sent on it.
-    const { frame } = held;
-    return await whileOpen(async () => await frame);
-  };
-  const inFrame: FrameHold["use"] = async (run) => {
-    const frame = await current();
-    if (closed) {
-      throw frameClosedError();
-    }
-    // In this same turn, as `asPerson`: nothing stops the frame between.
-    return await run(frame);
-  };
-  return {
-    ask: () => {
-      void (async () => {
-        try {
-          await current();
-        } catch {
-          // The frame's first call asks again, and hears why.
-        }
-      })();
-    },
-    use: inFrame,
-    asPerson: async (send) => {
-      if (closed) {
-        throw frameClosedError();
-      }
-      const person = await link.person();
-      if (closed) {
-        throw frameClosedError();
-      }
-      // In this same turn: nothing can stop the frame in between.
-      return await send(person);
-    },
-    session: async () => await whileOpen(async () => await link.session()),
-    call: async (request) => {
-      // A socket that dies under the call without saying so is let go of
-      // (`FrameLink.keepAlive`), and the call fails as one whose answer
-      // was lost, which the frame's client sends again under its key.
-      const checked = link.keepAlive();
-      try {
-        return await inFrame(async (frame) => await frame.call(request));
-      } finally {
-        checked();
-      }
-    },
-    close: () => {
-      closed = true;
-      const last = held;
-      held = undefined;
-      if (last !== undefined) {
-        void letGo(last.frame);
-      }
-    },
-  };
-};
-
-/**
- * Asks core whether the frame's build still gets its App's data, and
- * calls `refused` when it doesn't. Core's own answer on the page's own
- * connection: never an error a call came back with, which an App's server
- * can word as it likes.
+ * Asks core whether `build`, which the frame runs, still gets its App's
+ * data, and calls `refused` when it doesn't. Core's own answer on the
+ * page's own connection: never an error a frame's call came back with,
+ * which an App's server can word as it likes.
  */
 const checkDelivery = async (
-  hold: FrameHold,
+  link: FrameLink,
+  app: string,
+  build: PageBuild,
   refused: (reason: Refused) => void
 ): Promise<void> => {
-  const delivery = await hold.use(async (frame) => await frame.delivery());
+  const { pages } = await link.session();
+  const delivery = await pages.delivery(app, build);
   if (delivery !== "open") {
     refused(delivery);
   }
 };
 
-/** `checkDelivery`, for a call that doesn't wait for it. */
-const checkDeliveryNow = async (
-  hold: FrameHold,
-  refused: (reason: Refused) => void
-): Promise<void> => {
-  try {
-    await checkDelivery(hold, refused);
-  } catch {
-    // Asked again at the page's next check.
-  }
-};
-
-/** The code of a refusal core answered, read from a copy of `response`. */
-const refusalCodeOf = async (response: Response): Promise<unknown> => {
-  try {
-    const payload = errorPayloadSchema.safeParse(await response.clone().json());
-    return payload.success ? payload.data.code : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
 /**
- * What core's answer to one of a frame's file requests means for the
- * frame: someone else's session (`principal-changed`), a refusal for the
- * build it runs (`build`, which the page then asks core about at once, as
- * for a refused call), or nothing.
+ * Whether core refused a decision for the build the frame runs: its trust
+ * taken back, or its release out of force, whatever the cause.
  */
-export const fileRefusal = async (
-  response: Response
-): Promise<"principal-changed" | "build" | undefined> => {
-  if (response.ok) {
-    return undefined;
-  }
-  const code = await refusalCodeOf(response);
-  if (response.status === 401 && code === "auth.principal_changed") {
-    return "principal-changed";
-  }
-  return code === "page.unreviewed" || code === "page.revoked"
-    ? "build"
-    : undefined;
-};
-
-/** Whether core refused a call for the build the frame runs. */
 const refusedForBuild = (error: unknown): boolean => {
-  const code = pageErrors.codeOf(error);
-  return code === "page.unreviewed" || code === "page.revoked";
-};
-
-/** What core pushes a query's subscriber: a refusal ends it. */
-type SnapshotCallback = (push: unknown) => Promise<unknown>;
-
-/** The error of a query's push that is core's refusal, if it is one. */
-const refusalOf = (push: unknown): unknown => {
-  if (typeof push !== "object" || push === null || !("result" in push)) {
-    return undefined;
-  }
-  const { result } = push;
-  return typeof result === "object" &&
-    result !== null &&
-    "ok" in result &&
-    result.ok === false &&
-    "error" in result
-    ? result.error
-    : undefined;
+  const code = refusalCode(error);
+  return code !== undefined && (code === "page.unreviewed" || outOfForce(code));
 };
 
 /**
- * The frame's query callback, as the page passes it on to core: a push
- * that is core's refusal (it checks access again while it follows) goes
- * to `sawRefusal` before the frame hears it. Let go of once core lets go
- * of it, as the frame's own stub would be.
+ * A key that renews the cookie of the frame at `address`, its App's own
+ * address, for the person signed in on the page (core's `pages.renew`).
  */
-const seeingRefusals = (
-  onSnapshot: unknown,
-  sawRefusal: (error: unknown) => void
-): unknown => {
-  if (!(onSnapshot instanceof RpcStub)) {
-    return onSnapshot;
+const renewalAt = async (link: FrameLink, address: string): Promise<string> => {
+  try {
+    const { pages } = await link.session();
+    return await pages.renew(address);
+  } catch (error) {
+    throw inWords(error);
   }
-  // SAFETY: the frame's stub is only called; a stub of anything else
-  // fails in the frame, not here, as the bridge's callbacks do.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const toFrame = onSnapshot.dup() as RpcStub<SnapshotCallback>;
-  return Object.assign(
-    async (push: unknown): Promise<unknown> => {
-      const refusal = refusalOf(push);
-      if (refusal !== undefined) {
-        sawRefusal(refusal);
-      }
-      return await toFrame(answerInWords(push));
-    },
-    {
-      [Symbol.dispose]: () => {
-        toFrame[Symbol.dispose]();
-      },
-    }
-  );
 };
 
 /**
@@ -599,10 +363,34 @@ export type ConfirmDecision = (
 ) => Promise<boolean>;
 
 /**
- * A running App's page: its own App's server, runs and error log. Its
- * calls go through the frame's own way to its App (`hold`), so each is
- * decided on the build this frame runs, whatever other frames of the App
- * on the tab's connection run.
+ * What asks the page's `pages` for the frame running `bundle`'s build on
+ * the tab's `link`, its failure as the frame gets it: one core refuses
+ * for the build has the page ask core about the build at once.
+ */
+const askingFor =
+  (link: FrameLink, bundle: PageBundle, refused: (reason: Refused) => void) =>
+  async <T>(ask: (pages: Session["pages"]) => Promise<T>): Promise<T> => {
+    try {
+      const { pages } = await link.session();
+      return await ask(pages);
+    } catch (error) {
+      if (refusedForBuild(error)) {
+        void (async () => {
+          try {
+            await checkDelivery(link, bundle.app, buildOf(bundle), refused);
+          } catch {
+            // Asked again at the page's next check.
+          }
+        })();
+      }
+      throw inWords(error);
+    }
+  };
+
+/**
+ * A running App's page: what is the page's alone for its frame, on the
+ * tab's `link`, for the build `bundle` opened. Links open through
+ * `links` (page-links.ts).
  *
  * A page's answer to a decision is the person's only once they
  * confirmed it in the page's own dialog (`confirm`): the page shows them
@@ -610,112 +398,27 @@ export type ConfirmDecision = (
  * confirmation on their click, and answers with it. The frame gets the
  * answered decision, never the confirmation; nothing the frame sends can
  * stand in for one. Cancelled, nothing is recorded, and the frame gets
- * `decision.cancelled`.
+ * `decision.cancelled`. One core refuses for the build has the page ask
+ * core about the build at once.
  */
 const appTarget = (
   bundle: PageBundle,
+  link: FrameLink,
   refused: (reason: Refused) => void,
-  hold: FrameHold,
   confirm: ConfirmDecision,
+  links: LinkOpener,
   opening: PageOpening,
-  acted: () => boolean
+  acted: () => boolean,
+  saves: FileSaves
 ): FrameTarget => {
-  const { app, version, lease } = bundle;
-  // Core's refusal pushed to what the page follows, after it started:
-  // one of the build is core's to confirm to the page, which then stops
-  // the frame.
-  const sawRefusal = (error: unknown): void => {
-    if (refusedForBuild(error)) {
-      void checkDeliveryNow(hold, refused);
-    }
-  };
-  /**
-   * What `send`, of the frame's way to its App, answers: its failure as
-   * the frame gets it, core asked about the build once it refused it.
-   */
-  const refusing = async <T>(send: () => Promise<T>): Promise<T> => {
-    try {
-      return await send();
-    } catch (error) {
-      if (refusedForBuild(error)) {
-        // The frame gets the refusal as it is; whether to stop it is
-        // core's answer to the page.
-        void checkDeliveryNow(hold, refused);
-      }
-      // Never acted on as `auth.principal_changed`: what a call comes back
-      // with may be the App server's own error, worded as it likes, and
-      // ending the session reloads the tab for every frame. The frame's
-      // capability is bound to its connection's session, whose person
-      // never changes; someone else's cookie shows on a connection made
-      // again (core-connection.ts) or a plain request (`plain`).
-      throw inWords(error);
-    }
-  };
-  const framed = async <T>(run: (frame: FrameApi) => Promise<T>): Promise<T> =>
-    await refusing(async () => await hold.use(run));
-  /**
-   * One of the frame's plain requests, as the link's person: it waits for
-   * a connection being made again, which fails when it is someone else's,
-   * and is never sent once the frame stopped. Core refusing it for the
-   * build, or as someone else's, is handled as for a call.
-   */
-  const plain = async <T>(send: (person: string) => Promise<T>): Promise<T> => {
-    try {
-      return await hold.asPerson(send);
-    } catch (error) {
-      if (refusedForBuild(error)) {
-        void checkDeliveryNow(hold, refused);
-      }
-      if (authErrors.codeOf(error) === "auth.principal_changed") {
-        refused("principal-changed");
-      }
-      throw inWords(error);
-    }
-  };
+  const { app } = bundle;
+  const build = buildOf(bundle);
+  const asking = askingFor(link, bundle, refused);
   return {
-    callFunction: async (request) =>
-      answerInWords(await refusing(async () => await hold.call(request))),
-    streamFunction: async (what, request, onFrame, onEnded) =>
-      await plain(
-        async (person) =>
-          await followStream(
-            app,
-            { lease, person },
-            what,
-            request,
-            // A stream core refuses after it started (its access checked
-            // again) is refused like any call: the frame hears it as it is.
-            async (sent) => {
-              if (
-                typeof sent === "object" &&
-                sent !== null &&
-                "type" in sent &&
-                sent.type === "refused" &&
-                "error" in sent
-              ) {
-                sawRefusal(sent.error);
-              }
-              return await onFrame(sent);
-            },
-            onEnded
-          )
-      ),
-    cancelStream: async (request) =>
-      await plain(
-        async (person) => await cancelStream(app, { lease, person }, request)
-      ),
-    report: async (problem) => {
-      const { pages } = await hold.session();
-      await pages.report(
-        app,
-        { version, path: opening.location.current() },
-        problem
-      );
-    },
     decide: async (run, decision, answer) => {
-      const review = await framed(
-        async (frame) =>
-          await frame.reviewDecision(run, decision, forCore(answer))
+      const review = await asking(
+        async (pages) =>
+          await pages.reviewDecision(app, build, run, decision, forCore(answer))
       );
       if (review.state === "recorded") {
         return review.decision;
@@ -723,28 +426,33 @@ const appTarget = (
       if (!(await confirm(review))) {
         throw inWords(decisionErrors.create("decision.cancelled"));
       }
-      const { confirmation } = await framed(
-        async (frame) =>
-          await frame.confirmDecision(
+      const { confirmation } = await asking(
+        async (pages) =>
+          await pages.confirmDecision(
+            app,
+            build,
             run,
             decision,
             review.decision.revision,
             review.response
           )
       );
-      return await framed(
-        async (frame) =>
-          await frame.decide(run, decision, review.response, confirmation)
+      return await asking(
+        async (pages) =>
+          await pages.decide(
+            app,
+            build,
+            run,
+            decision,
+            review.response,
+            confirmation
+          )
       );
     },
-    watchQuery: async (request, onSnapshot) =>
-      await framed(
-        async (frame) =>
-          await frame.watchQuery(
-            request,
-            forCore(seeingRefusals(onSnapshot, sawRefusal))
-          )
-      ),
+    openLink: links.open,
+    save: saves.save,
+    renew: async () => await renewalAt(link, bundle.frame.address),
+    keepAlive: link.keepAlive,
     location: opening.location.current,
     // A new entry of the page's history only for the person's own act in
     // the frame (frame-acts.ts), one act one entry: an App that moves on
@@ -760,10 +468,9 @@ const appTarget = (
 };
 
 /**
- * What a preview refuses: starting, reading or answering a workflow run,
- * here in the page before core is asked (`app.preview_side_effect`): the
- * refusal itself fails no check, and what the page reports of it is the
- * draft's, as of any failed call (core's preview-reports.ts).
+ * What a preview refuses: answering a workflow run's decision, here in the
+ * page before core is asked (`app.preview_side_effect`): the refusal
+ * itself fails no check.
  */
 const refusedInPreview = async (): Promise<never> => {
   await Promise.resolve();
@@ -788,262 +495,50 @@ export interface PreviewFollow {
   runningAt: () => PreviewAt;
 }
 
-/** Whether `answer`, a preview call's, failed through the draft's own fault. */
-const failedByDraft = (answer: unknown): boolean => {
-  const error = refusalOf(answer);
-  const code: unknown =
-    typeof error === "object" && error !== null
-      ? Reflect.get(error, "code")
-      : undefined;
-  return typeof code === "string" && isDraftFault(code);
-};
-
-/** A live query the frame follows in a preview, followed again at each revision. */
-interface PreviewWatch {
-  readonly request: string;
-  /** The page's own hold on the frame's callback, across subscriptions. */
-  readonly toFrame: RpcStub<SnapshotCallback>;
-  /** Its current subscription, once asked for. */
-  subscription?: Promise<{ release: () => Promise<void> }>;
-  /** Which of its subscriptions is current: the last one asked for. */
-  generation: number;
-  ended: boolean;
-  /**
-   * The highest push number the frame was handed (`QuerySnapshotPush`'s
-   * `revision`): core numbers each subscription's pushes afresh, and the
-   * frame's client shows only a push numbered past the last it showed.
-   */
-  handed: number;
-}
-
 /**
- * `push`, the push of a subscription that took another's place, numbered
- * past `after`, the highest the frame was handed before it: core numbers
- * a subscription's pushes from where its own evaluation stands, which the
- * frame's client, following one query throughout, would take for older
- * than what it shows and drop. Their order, a repeat included, is kept.
- */
-const renumbered = (push: unknown, after: number): unknown => {
-  if (typeof push !== "object" || push === null || !("revision" in push)) {
-    return push;
-  }
-  const { revision } = push;
-  return typeof revision === "number"
-    ? { ...push, revision: after + revision }
-    : push;
-};
-
-/** Releases `subscription`, gone already or not. */
-const releaseWatch = async (
-  subscription: Promise<{ release: () => Promise<void> }>
-): Promise<void> => {
-  try {
-    const held = await subscription;
-    await held.release();
-  } catch {
-    // Gone with its connection, which let go of it in core too.
-  }
-};
-
-/**
- * A preview of the App's draft: what its page reports to the agent; it
- * starts no workflow run, finds none, and follows none. Its function
- * calls, streams and live queries go where every page's go, under the
- * bundle's lease, through `frameHold` (made as the frame's start asked
- * for it), which names the App's draft (core's page-calls.ts): they
- * run on the draft as it is, on the App's preview's test data. A version of the draft opened read-only has no lease:
- * nothing it calls runs (`app.preview_outdated`).
- *
- * Once the frame takes a newer revision (`moved`), its live queries are
- * followed again, so they read the draft's new code, the old ones let go
- * only once the new ones are asked for, so the page's data never goes.
+ * A preview of the App's draft: it opens no link and answers no run's
+ * decision. Its calls, streams, live queries, files and reports go to the
+ * draft's own address, from the frame; the frame tells the page only that
+ * a call was answered (`called`), and asks which build a problem it
+ * reports is of (`reported`): what it runs now (`moved`).
  */
 export const previewTarget = (
   link: FrameLink,
   bundle: PreviewBundle,
-  frameHold: FrameHold | undefined,
   location: FrameLocation,
   follow?: PreviewFollow
 ): FrameTarget & { moved: (at: PreviewAt) => void } => {
-  const { app, lease } = bundle;
-  const hold =
-    lease === undefined || frameHold === undefined
-      ? undefined
-      : { lease, frame: frameHold };
-  /** The frame's hold and lease: a version opened read-only calls nothing. */
-  const leased = (): { lease: string; frame: FrameHold } => {
-    if (hold === undefined) {
-      throw inWords(appErrors.create("app.preview_outdated"));
-    }
-    return hold;
-  };
   // What its reports name: what its refresh shows, or the revision of a
   // version of the draft opened read-only.
   let shows: PreviewAt =
     bundle.refresh === undefined ? bundle.revision : shownAt(bundle.refresh);
-  const watches = new Set<PreviewWatch>();
-  /**
-   * The build of the page code running now, read as each report arrives:
-   * while the frame tries an update, its first render and mount effects
-   * run that update's code, and what they report is that build's;
-   * otherwise the build it shows.
-   */
-  const runningAt = (): PreviewAt => follow?.runningAt() ?? shows;
-  /** Ends `watch` for good: the frame hears its query is no longer followed. */
-  const endWatch = (watch: PreviewWatch): void => {
-    if (!watch.ended) {
-      watch.ended = true;
-      watches.delete(watch);
-      watch.toFrame[Symbol.dispose]();
-    }
-  };
-  /**
-   * Follows `watch`'s query, as its current subscription. Core letting go
-   * of it ends the watch, as core letting go of the frame's own callback
-   * would (the frame follows it again then), unless another subscription
-   * took its place.
-   */
-  const subscribe = async (
-    watch: PreviewWatch
-  ): Promise<{ release: () => Promise<void> }> => {
-    watch.generation += 1;
-    const { generation } = watch;
-    // The first subscription's pushes go as core numbers them; each that
-    // takes another's place, past what the frame was handed already.
-    const after = generation === 1 ? 0 : watch.handed;
-    const current = (): boolean => watch.generation === generation;
-    const relay = Object.assign(
-      async (push: unknown): Promise<unknown> => {
-        if (!current()) {
-          return null;
-        }
-        const numbered = renumbered(push, after);
-        const at: unknown =
-          typeof numbered === "object" && numbered !== null
-            ? Reflect.get(numbered, "revision")
-            : undefined;
-        if (typeof at === "number") {
-          watch.handed = Math.max(watch.handed, at);
-        }
-        return await watch.toFrame(answerInWords(numbered));
-      },
-      {
-        [Symbol.dispose]: () => {
-          if (current()) {
-            endWatch(watch);
-          }
-        },
-      }
-    );
-    return await leased().frame.use(
-      async (frame) => await frame.watchQuery(watch.request, forCore(relay))
-    );
-  };
-  /**
-   * Follows `watch`'s query again, in place of its subscription. One that
-   * fails (its connection dropped on the way, or the frame stopped) ends
-   * the watch, so the frame follows its query anew, unless another took
-   * its place meanwhile.
-   */
-  const followAgain = async (watch: PreviewWatch): Promise<void> => {
-    const subscription = subscribe(watch);
-    watch.subscription = subscription;
-    try {
-      await subscription;
-    } catch {
-      if (watch.subscription === subscription) {
-        endWatch(watch);
-      }
-    }
-  };
   return {
     moved: (next) => {
       shows = next;
-      for (const watch of watches) {
-        const before = watch.subscription;
-        void followAgain(watch);
-        if (before !== undefined) {
-          void releaseWatch(before);
-        }
-      }
     },
-    callFunction: async (request) => {
-      let answer: unknown;
-      try {
-        answer = answerInWords(await leased().frame.call(request));
-      } catch (error) {
-        throw inWords(error);
-      }
-      if (failedByDraft(answer)) {
+    called: (code) => {
+      if (code !== null && isDraftFault(code)) {
         follow?.problem();
       }
       follow?.called();
-      return answer;
     },
-    streamFunction: async (what, request, onFrame, onEnded) => {
-      const held = leased();
-      return await held.frame.asPerson(
-        async (person) =>
-          await followStream(
-            app,
-            { lease: held.lease, person },
-            what,
-            request,
-            onFrame,
-            onEnded
-          )
-      );
-    },
-    cancelStream: async (request) => {
-      const held = leased();
-      return await held.frame.asPerson(
-        async (person) =>
-          await cancelStream(app, { lease: held.lease, person }, request)
-      );
-    },
-    report: async (problem) => {
-      const at = runningAt();
-      // The page's own failures, never a library's warnings, are
-      // problems to fix.
-      if (problem.kind !== "warning") {
+    // The build of the page code running now, read as each report
+    // arrives: while the frame tries an update, its first render and
+    // mount effects run that update's code, and what they report is that
+    // build's; otherwise the build it shows. The page's own failures,
+    // never a library's warnings, are problems to fix.
+    reported: (kind) => {
+      if (kind !== "warning") {
         follow?.problem();
       }
-      await on(link, async ({ apps }) => {
-        await apps.preview.report(app, at, location.current(), problem);
-      });
+      return follow?.runningAt() ?? shows;
     },
     ...(follow === undefined ? {} : { followUpdates: follow.followUpdates }),
     decide: refusedInPreview,
-    watchQuery: async (request, onSnapshot) => {
-      if (!(onSnapshot instanceof RpcStub)) {
-        throw pageErrors.create("page.invalid");
-      }
-      const watch: PreviewWatch = {
-        request,
-        // SAFETY: the frame's stub is only called; a stub of anything
-        // else fails in the frame, not here, as the bridge's callbacks do.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-        toFrame: onSnapshot.dup() as RpcStub<SnapshotCallback>,
-        generation: 0,
-        ended: false,
-        handed: 0,
-      };
-      const subscription = subscribe(watch);
-      watch.subscription = subscription;
-      try {
-        await subscription;
-      } catch (error) {
-        endWatch(watch);
-        throw error;
-      }
-      watches.add(watch);
-      return {
-        release: async () => {
-          endWatch(watch);
-          await releaseWatch(watch.subscription ?? subscription);
-        },
-      };
-    },
+    openLink: refuseLinks,
+    save: refusedInPreview,
+    renew: async () => await renewalAt(link, bundle.frame.address),
+    keepAlive: link.keepAlive,
     // Where the preview is, kept by the page beside the chat, never in its
     // address: the preview isn't the App's own page.
     location: location.current,
@@ -1059,30 +554,23 @@ export const previewTarget = (
 
 /**
  * Which build a frame runs, of which App, the App's name to show around
- * it, where it opens it, and core's lease for it, if it has one (a version
- * of a draft opened read-only has none).
+ * it, and where it opens it.
  */
-type FrameCode = Pick<PageBundle, "app" | "name" | "artifact" | "frame"> & {
-  lease?: string | undefined;
-};
+type FrameCode = Pick<PageBundle, "app" | "name" | "artifact" | "frame">;
 
 /** What a frame's bridge reaches, and what runs once its page does. */
 interface Connected {
   target: FrameTarget;
   /** Called once the page runs, if given: `onState` says what the page shows. */
   running?: (onState: (state: PageState) => void) => void;
-  /**
-   * The page's file channel (spec 10.7.5), if it has one: a running
-   * App's page does, under its lease and for the person the tab's link
-   * is for; a draft's preview doesn't.
-   */
-  files?: FileChannel;
-  /**
-   * The page's link channel (spec 10.7.7), if it has one, and how the
-   * person is asked to confirm a link to an origin: a running App's
-   * page has both; a draft's preview opens no links.
-   */
-  links?: { channel: LinkChannel; confirm: ConfirmLink };
+}
+
+/** What the page needs to open a frame's links and save its files (`appPage`). */
+export interface FrameLinks {
+  /** Spends the person's latest act in the frame, if one is unspent. */
+  acted: () => boolean;
+  /** Takes the person's click in the frame for a link or a save, if they made one. */
+  take: () => boolean;
 }
 
 /** What a frame runs, and what its bridge reaches. */
@@ -1090,25 +578,19 @@ interface FrameSource<Bundle extends FrameCode> {
   open: (session: Session) => Promise<Bundle>;
   /** How long `open` may take before the start gives up (`timed-out`). */
   openMs: number;
-  /** The tab's connection, which the frame goes over (`tabLink`). */
+  /** The tab's connection, which the page asks over (`tabLink`). */
   core: CoreConnection;
   /**
-   * What the frame's bridge reaches on the tab's `link`, through `hold`,
-   * the frame's way to its App for a leased build: `refused` stops
-   * the frame (core no longer hands its build the data, or the browser's
-   * session is someone else's), and `cleanups` stop what it starts.
+   * What the frame's bridge reaches on the tab's `link`: `refused` stops
+   * the frame (core no longer hands its build the data), `cleanups` stop
+   * what it starts, and `frame` is the person's acts and clicks in it.
    */
   connect: (
     link: FrameLink,
     bundle: Bundle,
-    hold: FrameHold | undefined,
     refused: (reason: Refused) => void,
     cleanups: (() => void)[],
-    /**
-     * Spends the person's latest act in the frame, if one is unspent;
-     * none, never one.
-     */
-    acted?: () => boolean
+    frame: FrameLinks
   ) => Connected;
   /**
    * Told once how the start went (`FrameStart`), with the bundle core
@@ -1149,10 +631,10 @@ const runFrame = <Bundle extends FrameCode>(
 
   /**
    * Stops it all, once: what waits for the frame stops waiting, the
-   * frame leaves the tab's link (the first cleanup), its own way to its
-   * App closes, and with it what the frame followed in core, and the
-   * bridge and its port close and timers end. The link stays, for the
-   * tab's other frames.
+   * frame leaves the tab's link (the first cleanup), its socket and
+   * requests to its App end with its document, and the bridge and its
+   * port close and timers end. The link stays, for the tab's other
+   * frames.
    */
   const stop = (): void => {
     if (stopped.signal.aborted) {
@@ -1167,9 +649,10 @@ const runFrame = <Bundle extends FrameCode>(
   /**
    * Stops a start that went wrong, and says so. The frame is emptied, so
    * no code of the page runs on behind the message; trying again is a
-   * new frame (page-frame.tsx).
+   * new frame (page-frame.tsx). `unheard`: the frame's document never
+   * said it listens, before any of the App's code ran.
    */
-  const fail = (state: PageState): void => {
+  const fail = (state: PageState, unheard = false): void => {
     if (stopped.signal.aborted) {
       return;
     }
@@ -1179,7 +662,16 @@ const runFrame = <Bundle extends FrameCode>(
     // frame merely lost its `src` runs on.
     frame.contentWindow?.location.replace("about:blank");
     frame.removeAttribute("src");
+    // Shown first, so a load the person stays from leaves the failure.
     onState(state);
+    // A frame whose document never answered, where another build of
+    // Grasp's page is live: this page may no longer speak to the frame
+    // core served, so it loads anew, once for that build. Never for a
+    // failure of the App's own code, which could load Grasp's page again
+    // at will.
+    if (unheard) {
+      loadAnewForFailedStart();
+    }
   };
 
   // The session ending stops the frame, signed out or not, as it stops
@@ -1197,17 +689,8 @@ const runFrame = <Bundle extends FrameCode>(
     joined.leave();
   });
 
-  /**
-   * Stops the frame for `reason`. Core saying the browser's session is
-   * someone else's ends the person's session on the page, which stops
-   * every frame of the tab, this one too, and loads the page again;
-   * anything else stops this frame alone.
-   */
+  /** Stops this frame alone: core no longer hands its build the data. */
   const refused = (reason: Refused): void => {
-    if (reason === "principal-changed") {
-      joined.end("principal-changed");
-      return;
-    }
     fail({ status: "failed", reason });
   };
 
@@ -1274,20 +757,6 @@ const runFrame = <Bundle extends FrameCode>(
     if (stopped.signal.aborted) {
       return;
     }
-    // The frame's way to its App, for a leased build: asked for now,
-    // beside the frame's document, so the frame's first call finds it
-    // asked rather than wait a round for it.
-    const { lease } = bundle;
-    const hold =
-      lease === undefined
-        ? undefined
-        : holdFrame(link, { app: bundle.app, lease });
-    if (hold !== undefined) {
-      cleanups.push(() => {
-        hold.close();
-      });
-      hold.ask();
-    }
     let running: Connected["running"];
     const framed = await startFrame(frame, bundle, stopped.signal, {
       ready: (load) => {
@@ -1295,53 +764,25 @@ const runFrame = <Bundle extends FrameCode>(
         listening = { origin: bundle.frame.address, load };
       },
       ports: () => {
-        // The person's acts in the frame over a port of their own, which
-        // only the frame's bootstrap holds (frame-acts.ts).
-        const actPorts = new MessageChannel();
-        const acts = frameActs(actPorts.port1, () => performance.now());
-        cleanups.push(acts.close);
-        const connected = source.connect(
-          link,
-          bundle,
-          hold,
-          refused,
-          cleanups,
-          acts.take
-        );
-        ({ running } = connected);
-        const { target, files: channel, links } = connected;
+        // The person's acts in the frame, which the frame's bootstrap
+        // reports on the bridge's own port, each before what the frame
+        // asked after it (frame-acts.ts): read before the bridge is.
         const { port1, port2 } = new MessageChannel();
+        const acts = frameActs(port1, window);
+        cleanups.push(acts.close);
+        // A save or a link asked for by the person in this frame: their
+        // act there, which is the proof (frame-acts.ts).
+        const connected = source.connect(link, bundle, refused, cleanups, {
+          acted: acts.entry,
+          take: acts.gesture,
+        });
+        ({ running } = connected);
         cleanups.push(
-          openBridge(port1, target, () => {
+          openBridge(port1, connected.target, () => {
             fail({ status: "failed", reason: "disconnected" });
           })
         );
-        // The frame's files go over a port of their own, as `Blob`s, never
-        // in the bridge's text (page-files.ts).
-        const files = new MessageChannel();
-        // Asked for by the person in this frame: a click (activation) with
-        // the frame focused, never one elsewhere on the page.
-        const gesture = frameGesture(frame, {
-          events: window,
-          active: () => navigator.userActivation.isActive,
-          focused: () => document.activeElement,
-          now: () => performance.now(),
-        });
-        // Its links over a third port: the page alone decides whether the
-        // person asked, and opens (page-links.ts).
-        const linkPorts = new MessageChannel();
-        cleanups.push(
-          gesture.close,
-          openFilePort(files.port1, channel, gesture.take),
-          openLinkPort(linkPorts.port1, links?.channel, {
-            take: gesture.take,
-            active: () => navigator.userActivation.isActive,
-            confirm: async (asked) =>
-              links === undefined ? false : await links.confirm(asked),
-            open: openOutside,
-          })
-        );
-        return [port2, files.port2, linkPorts.port2, actPorts.port2];
+        return [port2];
       },
       posted: () => {
         onOpened(bundle.name);
@@ -1380,7 +821,10 @@ const runFrame = <Bundle extends FrameCode>(
       await start();
     } catch (error) {
       if (error instanceof StageTimeoutError) {
-        fail({ status: "failed", reason: "timed-out" });
+        fail(
+          { status: "failed", reason: "timed-out" },
+          error.stage === "ready"
+        );
         return;
       }
       fail(
@@ -1397,7 +841,8 @@ const runFrame = <Bundle extends FrameCode>(
 
 /**
  * What the page runs for the pages of `app`, for one frame: its bridge
- * reaches the App (`appTarget`), and the page checks on it while it runs.
+ * reaches what is the page's alone (`appTarget`), and the page checks on
+ * it while it runs.
  */
 export const appPage = (
   app: string,
@@ -1407,53 +852,54 @@ export const appPage = (
 ): Omit<FrameSource<PageBundle>, "core"> => ({
   openMs: pageLimits.openMs,
   open: async (session) => await session.pages.open(app),
-  connect: (link, bundle, hold, refused, cleanups, acted = () => false) => {
-    // A page's build is always leased (`PageBundle.lease`), so held.
-    if (hold === undefined) {
-      throw new Error("A page's frame is held for its lease.");
-    }
-    // A request of core's own channels (files, links), as the page sends
-    // it: one refused as someone else's stops the frame, and one refused
-    // for the build has the page ask core about it.
-    const coreFetch = async (
-      path: string,
-      init: RequestInit
-    ): Promise<Response> => {
-      const response = await fetch(path, {
-        ...init,
-        credentials: "same-origin",
-      });
-      const refusal = await fileRefusal(response);
-      if (refusal === "principal-changed") {
-        refused("principal-changed");
-      }
-      if (refusal === "build") {
-        void checkDeliveryNow(hold, refused);
-      }
-      return response;
-    };
-    return {
-      target: appTarget(bundle, refused, hold, confirm, opening, acted),
-      // Core's file channel, under the page's lease, with the person's
-      // session: a plain request of the page's own origin, naming the
-      // person the frame is for, refused as `coreFetch` handles it.
-      files: fileChannel({
-        app,
-        lease: bundle.lease,
-        person: async () => await link.person(),
-        fetch: coreFetch,
-      }),
-      // Core's link channel likewise; the person confirms in the page's
-      // own dialog (page-links.ts).
-      links: {
-        channel: linkChannel({
-          app,
-          lease: bundle.lease,
-          person: async () => await link.person(),
-          fetch: coreFetch,
-        }),
-        confirm: confirmLink,
+  connect: (link, bundle, refused, cleanups, { acted, take }) => {
+    const build = buildOf(bundle);
+    // Core decides each link over the tab's own connection, for the build
+    // the page opened and the person it was opened for; the person
+    // confirms in the page's own dialog (page-links.ts).
+    const links = linkOpener(
+      {
+        check: async (resource, url, signal) => {
+          signal?.throwIfAborted();
+          const { pages } = await link.session();
+          return await pages.checkLink(app, build, resource, url);
+        },
+        open: async (resource, url, intent, signal) => {
+          signal?.throwIfAborted();
+          const { pages } = await link.session();
+          return await pages.openLink(app, build, resource, url, intent);
+        },
       },
+      {
+        take,
+        active: () => navigator.userActivation.isActive,
+        confirm: confirmLink,
+        open: openOutside,
+      }
+    );
+    // Saved by the page, on the person's click in the frame, from where
+    // core says for the build the page opened (page-saves.ts).
+    const saves = fileSaves({
+      take,
+      address: async (resource, file) =>
+        await askingFor(
+          link,
+          bundle,
+          refused
+        )(async (pages) => await pages.saveFile(app, build, resource, file)),
+    });
+    cleanups.push(links.close, saves.close);
+    return {
+      target: appTarget(
+        bundle,
+        link,
+        refused,
+        confirm,
+        links,
+        opening,
+        acted,
+        saves
+      ),
       // The App's version, as the tab's one subscription of it pushes it
       // (app-versions.ts, spec 11.5): no frame asks on a timer.
       running: (setState) => {
@@ -1461,7 +907,9 @@ export const appPage = (
         let updated = false;
         const frame = { open: true };
         // Asked again, after a pause that grows, while core can't answer
-        // and the frame runs: no timer asks later in its place.
+        // and the frame runs: no timer asks later in its place. Once the
+        // connection is back, the App's version is followed again, and
+        // its first push asks again (app-versions.ts).
         const recheck = async (): Promise<void> => {
           for (
             let attempt = 0;
@@ -1470,7 +918,7 @@ export const appPage = (
           ) {
             try {
               // oxlint-disable-next-line no-await-in-loop -- one ask at a time
-              await checkDelivery(hold, refused);
+              await checkDelivery(link, app, build, refused);
               return;
             } catch {
               // oxlint-disable-next-line no-await-in-loop -- one ask at a time
@@ -1586,9 +1034,9 @@ export const previewPage = (
         await session.apps.preview.open(app, point, version),
       openMs: pageLimits.previewOpenMs,
       // A preview reads no real data.
-      connect: (link, bundle, hold, _refused, cleanups) => {
+      connect: (link, bundle, _refused, cleanups) => {
         if (bundle.refresh === undefined || tellings === undefined) {
-          return { target: previewTarget(link, bundle, hold, location) };
+          return { target: previewTarget(link, bundle, location) };
         }
         const moves: { to?: (at: PreviewAt) => void } = {};
         const updates = new PreviewUpdates(
@@ -1617,7 +1065,7 @@ export const previewPage = (
           }
         );
         ({ health } = updates);
-        const target = previewTarget(link, bundle, hold, location, {
+        const target = previewTarget(link, bundle, location, {
           problem: () => {
             updates.problem();
           },

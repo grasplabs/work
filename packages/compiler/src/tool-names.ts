@@ -3,7 +3,7 @@ import {
   isNeverTool,
   ruledDeclaration,
 } from "@grasp-os/runtime/connector";
-import type { DeclaredMail } from "@grasp-os/runtime/connector";
+import type { DeclaredMail, RuledRoute } from "@grasp-os/runtime/connector";
 import { isImplicitAction } from "@grasp-os/runtime/host";
 
 import { shortened } from "./shortened.ts";
@@ -194,10 +194,10 @@ export const primaryRoute = (routes: readonly string[]): string | undefined => {
 
 /**
  * What the tool rules read of a tool besides its name and input
- * (`ruledDeclaration`): its routes' paths as it sends them, and its mail.
+ * (`ruledDeclaration`): its routes as it sends them, and its mail.
  */
 export interface RuledShape {
-  readonly paths: readonly string[];
+  readonly routes: readonly RuledRoute[];
   readonly mail?: DeclaredMail;
 }
 
@@ -219,22 +219,22 @@ const noInput = { type: "object" };
  * They read no input, so a tool's name never depends on its fields, which
  * a tool held to its vendor's spec may narrow. They read its mail, as a
  * mail tool that only sorts its mailbox writes no conversation, whatever
- * its name's words: `users.messages.move` is named so only as such a tool.
- * So a change to a tool's mail can change its name, which the mirror
- * check then refuses until the tool is renamed.
+ * its name's words, so its vendor's name may class it no lower only with
+ * that mail. So a change to a tool's mail can change its name, which the
+ * mirror check then refuses until the tool is renamed.
  */
 const classedNoLower = (
   named: string,
   plain: string,
   method: HttpMethod,
-  { paths, mail }: RuledShape
+  { routes, mail }: RuledShape
 ): boolean => {
   const least = {
     readOnly: method === "GET" || method === "HEAD",
     reach: "own" as const,
   };
-  const byNamed = ruledDeclaration(named, noInput, least, paths, mail);
-  const byPlain = ruledDeclaration(plain, noInput, least, paths, mail);
+  const byNamed = ruledDeclaration(named, noInput, least, routes, mail);
+  const byPlain = ruledDeclaration(plain, noInput, least, routes, mail);
   return (
     (!isNeverTool(plain) || isNeverTool(named)) &&
     (byPlain.readOnly || !byNamed.readOnly) &&

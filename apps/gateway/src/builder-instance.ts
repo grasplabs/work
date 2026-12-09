@@ -25,7 +25,13 @@ import { packagesHost } from "./package-store.ts";
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
 
-/** One container: what every graph measured builds in, with room (findings: package-builds-container-test). */
+/**
+ * One container: what every graph measured builds in, with room (findings:
+ * package-builds-container-test). A change of memory or disk changes no
+ * `BUILDER_VERSION` (builder.ts), so a "too large to build" kept from the
+ * smaller machine would stand: whoever raises it changes the image too, or
+ * what the version is the hash of (deploy-platform).
+ */
 const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
 
 /** The builder's log record, as its answer's `x-builder-log` header carries it (packages/builder's `logHeader`). */
@@ -75,11 +81,12 @@ export class BuilderInstance extends DurableObject {
         enableInternet: false,
         env: { PACKAGES_URL: `http://${packagesHost}` },
       });
-      // `start` returns before the builder listens: ready once it answers.
+      // `start` returns before the builder listens: ready once it answers,
+      // unless its asker went first.
       const port = container.getTcpPort(builderPort);
       // oxlint-disable-next-line no-await-in-loop -- until it serves
       for (let tries = 0; !(await serving(port)); tries += 1) {
-        if (tries >= 300) {
+        if (tries >= 300 || request.signal.aborted) {
           throw new Error("The builder's container didn't start serving.");
         }
         // oxlint-disable-next-line no-await-in-loop -- until it serves
@@ -91,6 +98,8 @@ export class BuilderInstance extends DurableObject {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: request.body,
+          // Its asker gone, so is the build: the builder stops it.
+          signal: request.signal,
         })
       );
       let header: unknown = null;

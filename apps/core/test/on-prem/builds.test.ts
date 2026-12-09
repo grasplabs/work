@@ -1,14 +1,11 @@
 import type { SavedBuild } from "@grasp-os/shared/apps";
-import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
-import { wholeEntry } from "@grasp-os/shared/packages";
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createApp } from "../../src/apps.ts";
 import { appPreview } from "../../src/durable-objects.ts";
-import { runBuilder } from "../../src/packages/build.ts";
 import { buildPages } from "../../src/pages.ts";
 import { platformRunner } from "../../src/platform-sandbox.ts";
 import { sandboxCpuHeader } from "../../src/sandbox-headers.ts";
@@ -38,7 +35,7 @@ import {
 // place held a moment … comes free" in builds-asks.test.ts.
 
 describe("a build task's CPU on-prem", () => {
-  it("gives the compiler, the type checker and the package builder each one build task's CPU, spec 18.1's 60 s, on the sandbox host", async () => {
+  it("gives the compiler, the type checker and the connector builder each one build task's CPU, spec 18.1's 60 s, on the sandbox host", async () => {
     const host = env.SANDBOX_HOST;
     if (host === undefined) {
       throw new Error("The on-prem project binds SANDBOX_HOST.");
@@ -63,22 +60,12 @@ describe("a build task's CPU on-prem", () => {
       "app-test"
     );
     const compiled = asked.length;
-    // A lock with nothing to build: the builder answers why, after the
-    // call this asks the sandbox host to start.
-    const answer = await runBuilder(
-      watched,
-      "app:cpu-test",
-      {
-        lockfileVersion: 2,
-        registry: npmRegistryOrigin,
-        requested: {},
-        direct: {},
-        entries: ["missing"],
-        packages: {},
-      },
-      new Map(),
-      "worker",
-      { missing: [wholeEntry] }
+    // A connector with no files: the builder answers why, after the call
+    // this asks the sandbox host to start.
+    const answer = await platformRunner(watched, "app:cpu-test").run(
+      "connector-builder",
+      "connector",
+      [{}, "src/index.ts"]
     );
     expect({
       built: built.ok,
@@ -171,6 +158,7 @@ describe("the App compiler on-prem", () => {
       FILES: {
         get: env.FILES.get.bind(env.FILES),
         head: env.FILES.head.bind(env.FILES),
+        delete: env.FILES.delete.bind(env.FILES),
         put: async (...args: Parameters<R2Bucket["put"]>) => {
           // A whole build says whether it is `ok`; a transform doesn't.
           if (typeof args[1] === "string" && args[1].startsWith('{"ok":')) {
@@ -324,7 +312,7 @@ describe("the platform's programs on the sandbox host", () => {
     ["App compiler", "compiler", "/compiler.js"],
     ["type checker", "type-checker", "/checker.js"],
     ["Ultracite's lint", "ultracite", "/ultracite.js"],
-    ["package builder", "package-builder", "/package-builder.js"],
+    ["connector builder", "connector-builder", "/connector-builder.js"],
     ["spec reader", "spec-reader", "/spec-reader.js"],
   ] as const)(
     "run the %s with no bindings and no network",

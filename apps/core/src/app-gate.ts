@@ -40,13 +40,12 @@ import { draftErased } from "./draft-store.ts";
 import type { DraftState } from "./draft-store.ts";
 import { filesOf } from "./drafts.ts";
 import { allInOrder } from "./in-order.ts";
-import { latestApproval } from "./packages/approvals.ts";
 import { packageTypesNow } from "./packages/build.ts";
 import type { PackageTypesNow } from "./packages/build.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
-import { stagedPreview } from "./preview-build.ts";
+import { stagedPreview, withPackageFilesAgain } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
 
 // The one gate every change of an App's draft passes before its preview
@@ -206,18 +205,6 @@ const keptBuild = (build: SavedBuild): SavedBuild => {
 };
 
 /**
- * The App's approved packages as they are now, as a verdict is keyed by
- * them (`GateStore.verdict`): the graph of its latest approval, which an
- * approval changes and a revocation of it changes back; null for none.
- * One read of D1, the same the draft's seal keys itself by.
- */
-export const currentApproval = async (
-  env: Env,
-  app: AppId
-): Promise<string | null> =>
-  (await latestApproval(env, { type: "app", id: app })) ?? null;
-
-/**
  * What the gate keeps in the App's object, beside its draft, in the
  * draft's own schema (db/draft-store): its records, the set the latest
  * gate used of each kind, and its verdict of the newest revision it
@@ -314,7 +301,7 @@ export class GateStore {
   /**
    * The verdict kept of the draft at `revision`, by the toolchain now
    * (`sealedBy`), against the App's approved packages as they are now
-   * (`approval`, `currentApproval`), over `base` when given: one of
+   * (`approval`, packages/build.ts `currentApproval`), over `base` when given: one of
    * another base (the version a never-written draft reads as moved) is
    * none, and so is one built against other approvals, whether or not
    * their change reached this object.
@@ -382,6 +369,27 @@ export class GateStore {
       .where(eq(gateResults.revision, revision))
       .get();
     return row?.outcome === "refused" && row.toolchain === sealedBy;
+  }
+
+  /**
+   * Whether this toolchain's verdict of the draft at `revision` was
+   * type-checked without the App's package types, which couldn't be had
+   * then (`SavedBuild.typesLater`).
+   */
+  typesLater(revision: number): boolean {
+    const row = this.#db
+      .select({
+        builds: gateResults.builds,
+        toolchain: gateResults.toolchain,
+      })
+      .from(gateResults)
+      .where(eq(gateResults.revision, revision))
+      .get();
+    return (
+      row?.toolchain === sealedBy &&
+      (row.builds.pages.typesLater === true ||
+        row.builds.server.typesLater === true)
+    );
   }
 
   /**
@@ -548,6 +556,8 @@ export interface GateFrame {
    * against; none for an App with no server code.
    */
   run?: BuildRun;
+  /** The approved package graph its server code bundles, as sealed: none where it bundles none. */
+  serverGraph?: string;
 }
 
 /**
@@ -622,36 +632,40 @@ const gatePages = async (
     if (unread !== undefined) {
       throw unread;
     }
-    const compiled = await compiledPreview(
-      env,
-      app,
-      withReferences,
-      store.previewRecords("module"),
-      store.previewRecords("check"),
-      packageTypes
-    );
-    const { built } = compiled;
-    // Stopped at a bound: unfinished (`savedBuild`), built again next time.
-    if (!built.ok && "stopped" in built) {
-      return { ...built, stopped: true as const };
-    }
-    // Both settled before the pass goes on, whatever either does, so
-    // nothing is staged after it.
-    const framing =
-      built.ok && !standIn
-        ? timedStage("stageMs", async () => {
-            const page = await framedPages(env, built, "preview");
-            const { artifact, staged } = await stagedPreview(env, app, page, {
-              updates: true,
-              staging,
-            });
-            frame = { page, artifact, staged };
-          })
-        : undefined;
-    const [checked] = await allInOrder([compiled.check(), framing]);
-    // A type check that couldn't finish (`rule: "check"`) is unfinished
-    // too (`savedBuild`), its compile's findings answered beside it.
-    return standIn ? { ...checked, standIn: true as const } : checked;
+    // Built and staged once more where a file of the App's packages was
+    // gone as it was staged; gone again, it is unfinished (`savedBuild`).
+    return await withPackageFilesAgain(env, async () => {
+      const compiled = await compiledPreview(
+        env,
+        app,
+        withReferences,
+        store.previewRecords("module"),
+        store.previewRecords("check"),
+        packageTypes
+      );
+      const { built } = compiled;
+      // Stopped at a bound: unfinished (`savedBuild`), built again next time.
+      if (!built.ok && "stopped" in built) {
+        return { ...built, stopped: true as const };
+      }
+      // Both settled before the pass goes on, whatever either does, so
+      // nothing is staged after it.
+      const framing =
+        built.ok && !standIn
+          ? timedStage("stageMs", async () => {
+              const page = await framedPages(env, built, "preview");
+              const { artifact, staged } = await stagedPreview(env, app, page, {
+                updates: true,
+                staging,
+              });
+              frame = { page, artifact, staged };
+            })
+          : undefined;
+      const [checked] = await allInOrder([compiled.check(), framing]);
+      // A type check that couldn't finish (`rule: "check"`) is unfinished
+      // too (`savedBuild`), its compile's findings answered beside it.
+      return standIn ? { ...checked, standIn: true as const } : checked;
+    });
   });
   return frame === undefined ? { pages } : { pages, frame };
 };
@@ -689,11 +703,14 @@ export interface GateRun {
  * | server check | `version.inspection_failed`, stopped, `rule: "check"`, threw | no |
  * | lint | ok, none, failed (Ultracite's findings) | yes |
  * | lint | a file stopped at its bounds alone (`unlinted`), a batch thrown (deadline, crash) | no |
+ * | packages | checked against their types, or loosely without them | yes |
+ * | packages | refused, for good or for now, or the builder unavailable (save-builds.ts `packages`) | no: held by the App's object (app-preview.ts) |
  */
 const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   registered &&
   [builds.pages, builds.server, builds.lint].every(
-    ({ status, standIn }) => status !== "error" || standIn === true
+    ({ status, standIn, packages }) =>
+      (status !== "error" || standIn === true) && packages !== true
   );
 
 /**
@@ -719,8 +736,7 @@ export const gate = async (
   sealer: Sealer,
   staging: Staging
 ): Promise<GateRun> => {
-  // Read once as it starts, for every check of it: whether the App's
-  // package types are ready decides whether its verdict may be kept.
+  // Read once as it starts, for every check of it.
   const packageTypes = await packageTypesNow(env, app);
   const files = Object.fromEntries(
     await timedStage(
@@ -794,9 +810,17 @@ export const gate = async (
     ),
     timedStage("lintMs", async () => await draftLint(env, store, changed)),
   ]);
+  // Checked without the App's package types, which couldn't be had now:
+  // kept all the same, and said, so an explicit check checks it again and
+  // publishing refuses it for now (app-preview.ts `checked`).
+  const later = packageTypes?.missed() === true;
+  const typed = (build: SavedBuild): SavedBuild =>
+    later && build.status !== "none" && build.packages !== true
+      ? { ...keptBuild(build), typesLater: true }
+      : keptBuild(build);
   const builds = {
-    pages: keptBuild(pages),
-    server: keptBuild(server),
+    pages: typed(pages),
+    server: typed(server),
     lint: keptBuild(lint),
   };
   // What its pages' calls run on: its server code as sealed, whatever the
@@ -814,16 +838,23 @@ export const gate = async (
   const kept =
     frame === undefined || sealed === undefined || sealed === "unsealed"
       ? undefined
-      : { ...frame, ...(sealed === null ? {} : { run: sealed.run }) };
+      : {
+          ...frame,
+          ...(sealed === null ? {} : { run: sealed.run }),
+          ...(sealed === null || sealed.release.packageGraph === null
+            ? {}
+            : { serverGraph: sealed.release.packageGraph }),
+        };
+  // One checked without the App's package types, which weren't ready
+  // (or can't be made here, air-gapped), is kept all the same: checked
+  // loosely, a conclusion until the next change, so no check asks for
+  // them again (packages/build.ts); they are checked again with them
+  // once they are made after an approval (app-preview.ts
+  // `packagesApproved`).
   return {
     outcome: verdictOf(builds),
     builds,
     ...(kept === undefined ? {} : { frame: kept }),
-    // Nor one whose checks were handed none of the App's pinned package
-    // types, which it has: not kept as it started, or their blob unread.
-    lasting:
-      concluded(builds, registered) &&
-      (packageTypes === undefined ||
-        (packageTypes.entry !== undefined && !packageTypes.missed())),
+    lasting: concluded(builds, registered),
   };
 };

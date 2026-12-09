@@ -5,6 +5,7 @@ import {
 import type {
   CatalogAuth,
   CatalogGroup,
+  CatalogHost,
   CatalogLogin,
   CatalogSource,
   ListedConnection,
@@ -56,11 +57,27 @@ export interface Integration {
    */
   companyNetwork?: string;
   /**
+   * For a built-in that signs in with the client the company registered
+   * at its vendor (`CatalogEntry.companyClient`): "needed" while it has
+   * none, when only an admin connects it, entering that client; "entered"
+   * once it has one, which an admin can enter again in its place.
+   */
+  companyClient?: "needed" | "entered";
+  /**
    * For a native app that signs in with a login, its fields by name and
-   * the one that names the account (`CatalogEntry.login`): only admins
-   * connect it, shared.
+   * the one that names the account (`CatalogEntry.login`).
    */
   login?: CatalogLogin;
+  /**
+   * For a native app whose connector declares host templates, each of
+   * them (`CatalogEntry.hosts`), given a host as it is connected.
+   */
+  hosts?: CatalogHost[];
+  /**
+   * Set where only admins connect it, shared (`CatalogEntry.sharedOnly`):
+   * a native app that signs in with a login, or at a whole host.
+   */
+  sharedOnly?: true;
   /** Whether the catalog lists it to this person. */
   listed: boolean;
   /** Its connections this person can see, newest first. */
@@ -142,7 +159,12 @@ export const integrationsOf = (
     ...(entry.companyNetwork === undefined
       ? {}
       : { companyNetwork: entry.companyNetwork }),
+    ...(entry.companyClient === undefined
+      ? {}
+      : { companyClient: entry.companyClient }),
     ...(entry.login === undefined ? {} : { login: entry.login }),
+    ...(entry.hosts === undefined ? {} : { hosts: entry.hosts }),
+    ...(entry.sharedOnly === true && { sharedOnly: true }),
     listed: true,
     connections: of(entry.source, entry.id),
   }));

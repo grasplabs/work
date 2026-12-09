@@ -7,6 +7,7 @@ import { defineErrorFamily } from "./errors.ts";
 import type { EventSourcesApi } from "./event-sources.ts";
 import { chatIdSchema, identifierSchema, workspaceIdSchema } from "./ids.ts";
 import type { Json } from "./json.ts";
+import type { SubscriptionApi } from "./pages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import type { RunFileListing } from "./run-files.ts";
 import { isEventType } from "./sealed-builds.ts";
@@ -121,6 +122,10 @@ export const workflowResourceErrors = defineErrorFamily({
     "That event isn't one this run takes: its binding doesn't admit its type, or its data doesn't match the type's contract.",
   "workflow.event_denied":
     "This run may no longer take events through that binding: its approval, or the run's own access, was revoked.",
+  "workflow.event_unconsented":
+    "This run can't wait for events of a personal connection until its owner approves this workflow's use of it. Ask the connection's owner to approve it.",
+  "workflow.event_unheard":
+    "This run can't wait for that event: Grasp already listens for as many events as it can. Ask an admin to remove triggers or approvals nobody uses, then run it again.",
   "workflow.event_refused":
     "This run can't take that event now: its inbox is full, the event is too large, the run is too old, or it hasn't started yet. Nothing was accepted.",
   "workflow.event_conflict":
@@ -261,9 +266,12 @@ const catalogContractMaxBytes = 512 * 1024;
  * run-inboxes.ts), the workflow's `inbox.<alias>`; or an event source an
  * admin made (`webhook`, core's event-sources.ts), the one the binding's
  * approval names, matched to a waiting run by a field of its data (core's
- * workflows/event-waits.ts).
+ * workflows/event-waits.ts); or a connection's own event (`connector`,
+ * the type as connect reports it, its data the event's payload), from
+ * the connection and part the binding's approval's grant names, matched
+ * the same way.
  */
-export const eventIngressKinds = ["email", "webhook"] as const;
+export const eventIngressKinds = ["email", "webhook", "connector"] as const;
 export type EventIngressKind = (typeof eventIngressKinds)[number];
 
 /**
@@ -374,6 +382,20 @@ export const catalogContractSchema = z
     { message: "An event contract admits at most one type of email replies." }
   )
   .refine(
+    // An approval names one webhook source or one connection's grant,
+    // never both: a contract takes outside events from one of them.
+    (contract) => {
+      const ingresses = new Set(
+        Object.values(contract.events ?? {}).map(({ ingress }) => ingress)
+      );
+      return !(ingresses.has("webhook") && ingresses.has("connector"));
+    },
+    {
+      message:
+        "An event contract takes events from a webhook source or from a connection, not both.",
+    }
+  )
+  .refine(
     // One row of the catalog: well under what a database row may hold.
     (contract) =>
       new TextEncoder().encode(JSON.stringify(contract)).byteLength <=
@@ -431,11 +453,21 @@ export const workflowBindingTargetSchema = z.discriminatedUnion("kind", [
   }),
   // An event binding, and for one whose contract takes types from a
   // webhook source, the event source whose events reach it (core's
-  // event-sources.ts): only that one's, only as those types.
-  z.strictObject({
-    kind: z.literal("event"),
-    source: identifierSchema.optional(),
-  }),
+  // event-sources.ts): only that one's, only as those types. For one
+  // whose contract takes a connection's own events, the workflow's own
+  // grant to read the connection, on the part of it whose events reach
+  // it (core's workflows/event-waits.ts). At most one of the two.
+  z
+    .strictObject({
+      kind: z.literal("event"),
+      source: identifierSchema.optional(),
+      permissionId: identifierSchema.optional(),
+    })
+    .refine(
+      ({ source, permissionId }) =>
+        source === undefined || permissionId === undefined,
+      { message: "Name a webhook source or a connection's grant, not both." }
+    ),
   // The Brain, through the workflow's own `{ type: "platform" }`
   // permission to read it (`brain`): its runs recall what the person a
   // run acts for may read, never more.
@@ -1188,6 +1220,13 @@ export type WorkflowActivity =
       change: "started" | "ended";
     };
 
+/**
+ * What a page that follows a run is told (`WorkflowResourcesApi.watchRun`):
+ * that it changed, and nothing of it. The page reads it again, as its
+ * person.
+ */
+export type WorkflowRunTold = Record<string, never>;
+
 export interface WorkflowResourcesApi {
   /**
    * Creates a workflow the caller owns, named `name`; for builders.
@@ -1270,6 +1309,17 @@ export interface WorkflowResourcesApi {
   /** One of its runs, for anyone with a role (`WorkflowResourceRun`). */
   run: (id: string, runId: string) => Promise<WorkflowResourceRun>;
   /**
+   * Follows one of its runs as it goes, for whoever may read it (`run`):
+   * `onTold` hears each time it changed (`WorkflowRunTold`), and once as
+   * it follows, until the hold is released or the person may read it no
+   * more. The page reads it again then.
+   */
+  watchRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
+  /**
    * Its runs, newest first, the latest page: every run for its builders,
    * a user's own for a user; never what one returned or why it failed.
    */
@@ -1305,6 +1355,12 @@ export interface WorkflowResourcesApi {
   startCandidateRun: (id: string, input: unknown) => Promise<{ runId: string }>;
   /** One of its test runs, for builders. */
   candidateRun: (id: string, runId: string) => Promise<WorkflowCandidateRun>;
+  /** Follows one of its test runs as it goes, as `watchRun` a run; for builders. */
+  watchCandidateRun: (
+    id: string,
+    runId: string,
+    onTold: (told: WorkflowRunTold) => void
+  ) => Promise<SubscriptionApi>;
   /** Stops one of its test runs that hasn't ended; for builders. */
   terminateCandidateRun: (
     id: string,

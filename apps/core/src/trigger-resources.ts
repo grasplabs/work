@@ -264,7 +264,8 @@ const fitsPart = (
  * A connector trigger's fields, from `config`, checked: its connection
  * must be one `principal` may use (`requireUsableConnection`); its event
  * must be one the connection reports, naming a part of the connection
- * exactly where the event takes one. It keeps the event's read action and
+ * exactly where the event takes one, and one connect listens on for it
+ * (`ConnectApi.listensOn`). It keeps the event's read action and
  * description as the connection reports them.
  */
 const connectorFieldsOf = async (
@@ -288,6 +289,19 @@ const connectorFieldsOf = async (
       heard.resource === "none"
         ? "config.connection.resource: This event is of the whole connection: name no part of it."
         : "config.connection.resource: This event needs a part of the connection, such as a mailbox or a drive."
+    );
+  }
+  // What part an event comes from is connect's to say (a mailbox, a
+  // drive): a trigger on one it would never listen on never starts.
+  if (
+    !(await env.CONNECT.listensOn(
+      connection.connectionId,
+      event,
+      connection.resource ?? null
+    ))
+  ) {
+    throw invalid(
+      "config.connection.resource: This event doesn't come from this part of the connection."
     );
   }
   return {

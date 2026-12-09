@@ -1,5 +1,5 @@
 import type { OfferedModels } from "@grasp-os/shared/models";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
 import {
   createContext,
@@ -10,8 +10,8 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 
-import type { CoreConnection } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { isShortcut } from "../shortcuts.ts";
@@ -27,6 +27,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
+import type { ChatNames } from "./chat-details.ts";
 import { closeChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
@@ -88,15 +89,17 @@ const useMatches = (query: string): boolean =>
 // docked beside them.
 
 /** The models a question may name, as core lists them, with their efforts. */
-const readModels = async (
-  core: CoreConnection,
-  signal: AbortSignal
-): Promise<Loaded<OfferedModels>> =>
-  await loadFromCore(
-    core,
-    async (session) => await session.chats.offered(),
-    signal
-  );
+export const offeredModels: FrameRead<Loaded<OfferedModels>> = {
+  name: "offered-models",
+  read: async (core) =>
+    await loadFromCore(core, async (session) => await session.chats.offered()),
+};
+
+/** The chat's names, as core says them. */
+const chatNames: FrameRead<Loaded<ChatNames>> = {
+  name: "chat-names",
+  read: readChatNames,
+};
 
 /** Why nothing can be asked yet: no AI provider, or the models unreadable. */
 export type ModelsUnavailable =
@@ -172,7 +175,7 @@ const useChatWords = (): ChatWords => {
  */
 const useQuestionSubject = (
   slot: ChatSlot
-): { about: Subject | undefined; name: string | undefined } => {
+): { about: ChatSubject | undefined; name: string | undefined } => {
   const name = useShownName();
   const about = subjectOf(slot);
   return { about, name: about === undefined ? undefined : name };
@@ -184,7 +187,7 @@ const useGlobalChatValue = () => {
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
   // and on a chat's own page too, where the dock has no place.
-  const { value: models, readAgain } = useFrameRead(readModels);
+  const { value: models, readAgain } = useFrameRead(offeredModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
   const words = useChatWords();
@@ -242,7 +245,7 @@ const useGlobalChatValue = () => {
     roomBeside,
     barHere: presence.bar,
   });
-  const { value: names } = useFrameRead(readChatNames);
+  const { value: names } = useFrameRead(chatNames);
   return {
     chatId,
     view,
@@ -366,7 +369,7 @@ export const useChatToggles = (): boolean => {
  * and what the person calls it, its chat's title, which the plan named.
  */
 export const useChatAbout = (
-  subject: Subject | undefined,
+  subject: ChatSubject | undefined,
   name: string,
   /** Whether the subject has no version yet: only then does `built` read the chat back. */
   fresh = false

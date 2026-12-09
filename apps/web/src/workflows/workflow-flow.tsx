@@ -11,6 +11,7 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -54,8 +55,11 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { formatList } from "../format.ts";
+import { HeadLogo, stepAppOf } from "./canvas/step-app.tsx";
+import type { StepCatalog } from "./canvas/step-app.tsx";
 import {
   stepName,
   useKindWords,
@@ -63,6 +67,7 @@ import {
   useStepLine,
   WorkflowCanvas,
 } from "./canvas/workflow-canvas.tsx";
+import type { RunFace } from "./start-run.tsx";
 import { stepFieldsAt } from "./step-body.ts";
 
 // A workflow's Flow (GRA-1402): its steps drawn on a canvas that pans and
@@ -261,29 +266,38 @@ const StepFacts = ({ task }: { task: DiagramTask }) => {
 };
 
 /**
- * The panel of the step open on the canvas, read only: its mark, name and
- * kind in one row with its state and close; what it is and where it goes;
+ * The panel of the step open on the canvas, read only: its mark (the logo
+ * of the app it acts in, else its kind's), name and kind (with the app's
+ * name) in one row with its state and close; what it is and where it goes;
  * and, where its fields are known (its builders, from the draft), how it
  * is set up and how it behaves, a tab each.
  */
 const StepPanel = ({
   task,
   fields,
+  catalog,
   onClose,
 }: {
   task: DiagramTask;
   fields: Record<string, unknown> | undefined;
+  catalog: StepCatalog;
   onClose: () => void;
 }) => {
   const { t } = useLingui();
   const kindOf = useKindWords();
+  const lineOf = useStepLine();
+  const app = stepAppOf(task.app, catalog);
   const own =
     fields === undefined
       ? undefined
       : Object.entries(fields).filter(([key]) => !placing.has(key));
   const head = (
     <div {...stylex.props(styles.head)}>
-      <IconTile icon={panelMarkOf(task.kind)} />
+      {app?.logo === undefined ? (
+        <IconTile icon={panelMarkOf(task.kind)} />
+      ) : (
+        <HeadLogo app={app} icon={panelMarkOf(task.kind)} />
+      )}
       <div {...stylex.props(styles.headWords)}>
         <h2 {...stylex.props(styles.name)}>
           <Text as="span" truncate weight="medium">
@@ -291,7 +305,7 @@ const StepPanel = ({
           </Text>
         </h2>
         <Text as="div" color="muted" size="sm" truncate>
-          {kindOf(task.kind).kind}
+          {app === undefined ? kindOf(task.kind).kind : lineOf(task, app)}
         </Text>
       </div>
       <span {...stylex.props(styles.state)}>
@@ -369,12 +383,14 @@ const Caption = ({ drawn }: { drawn: boolean }) => {
 };
 
 /** Nothing to draw: `words`, in the middle of the room the canvas would take. */
-const Nothing = ({ words }: { words: string }) => (
+const Nothing = ({ words, run }: { words: string; run?: ReactNode }) => (
   <div {...stylex.props(styles.nothing)}>
     <Empty size="sm" style={styles.empty}>
       <EmptyHeader>
         <EmptyDescription>{words}</EmptyDescription>
       </EmptyHeader>
+      {/* Run stays at hand with no drawing to carry its bar. */}
+      {run === undefined ? null : <EmptyContent>{run}</EmptyContent>}
     </Empty>
   </div>
 );
@@ -421,14 +437,20 @@ const useOpenStep = (diagram: WorkflowDiagram | null) => {
 
 /**
  * The Flow of a workflow, drawn from its draft, for its builders, with
- * `trigger`, the kind of its first trigger (null: by hand).
+ * `trigger`, the kind of its first trigger (null: by hand); `catalog`
+ * names the apps its steps act in.
  */
 export const WorkflowFlow = ({
   draft,
   trigger,
+  run,
+  catalog,
 }: {
   draft: WorkflowDraft;
   trigger: TriggerKind | null | undefined;
+  /** Run, which starts its live version by hand, in the face asked for; none before one is live. */
+  run?: (face: RunFace) => ReactNode;
+  catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
   const diagram = useDrawn(draft);
@@ -438,12 +460,14 @@ export const WorkflowFlow = ({
       {draft.diagram === null ? <Caption drawn={diagram !== null} /> : null}
       {diagram === null ? (
         // Nothing passed yet, as a new workflow starts: its builders
-        // tell Grasp how the work runs, in its chat beside the Flow.
+        // tell Grasp how the work runs, in its chat beside the canvas.
         <Nothing
+          run={run?.("words")}
           words={t`Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here.`}
         />
       ) : (
         <WorkflowCanvas
+          catalog={catalog}
           chosen={step?.id ?? null}
           diagram={diagram}
           label={t`Diagram`}
@@ -454,6 +478,7 @@ export const WorkflowFlow = ({
               : {
                   content: (
                     <StepPanel
+                      catalog={catalog}
                       // From the text the drawing came from: while the
                       // draft doesn't pass, the drawing is an earlier one.
                       fields={
@@ -470,7 +495,7 @@ export const WorkflowFlow = ({
                   onClose: close,
                 }
           }
-          source={draft.source}
+          run={run?.("icon")}
           trigger={trigger}
         />
       )}
@@ -481,12 +506,18 @@ export const WorkflowFlow = ({
 /**
  * The Flow of a workflow's live version, for anyone it is shared with who
  * doesn't build it: read only, as core drew what runs (never the draft,
- * nor its steps' fields, which can hold a sensitive default).
+ * nor its steps' fields, which can hold a sensitive default). `catalog`
+ * names the apps its steps act in.
  */
 export const LiveFlow = ({
   published,
+  run,
+  catalog,
 }: {
   published: WorkflowPublishedDiagram | null;
+  /** Run, which starts it by hand, in the face asked for. */
+  run?: (face: RunFace) => ReactNode;
+  catalog: StepCatalog;
 }) => {
   const { t } = useLingui();
   const { step, open, close } = useOpenStep(published?.diagram ?? null);
@@ -498,16 +529,19 @@ export const LiveFlow = ({
         />
       ) : (
         <WorkflowCanvas
+          catalog={catalog}
           chosen={step?.id ?? null}
           diagram={published.diagram}
           label={t`Diagram`}
           onStep={open}
+          run={run?.("icon")}
           panel={
             step === null
               ? undefined
               : {
                   content: (
                     <StepPanel
+                      catalog={catalog}
                       fields={undefined}
                       key={step.pointer}
                       onClose={close}

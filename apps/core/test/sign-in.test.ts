@@ -1,10 +1,5 @@
 import { authErrors } from "@grasp-os/shared/errors";
 import { microsoftOrigin } from "@grasp-os/shared/identity-providers";
-import {
-  readRelayRequest,
-  relayStateValid,
-  relayTarget,
-} from "@grasp-os/shared/oauth-relay";
 import { routerClientIpHeader } from "@grasp-os/shared/router";
 import { createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -377,7 +372,7 @@ describe("the IdP's keys", () => {
       coreEnv,
     });
     expect({ location: early.location, session: early.session }).toStrictEqual({
-      location: "/?error=invalid_provider&error_description=token_not_verified",
+      location: "/?error=invalid_provider",
       session: undefined,
     });
     vi.setSystemTime(start + 31_000);
@@ -403,7 +398,7 @@ describe("the IdP's keys", () => {
       coreEnv,
     });
     expect({ location: late.location, session: late.session }).toStrictEqual({
-      location: "/?error=invalid_provider&error_description=token_not_verified",
+      location: "/?error=invalid_provider",
       session: undefined,
     });
   });
@@ -485,6 +480,34 @@ describe("tenant and domain spoofing", () => {
       refused("email_unverified"),
     ]);
   });
+
+  it.each([
+    [
+      "Entra tenant",
+      "microsoft",
+      { entra: { ...signInConfig.entra, tenantId: otherTenant } },
+      () => entraPerson(acmeTenant),
+    ],
+    [
+      "Google Workspace",
+      "google",
+      { google: { ...signInConfig.google, hostedDomain: "globex.test" } },
+      () => googlePerson(),
+    ],
+  ])(
+    "refuses someone from the %s the config named before it changed",
+    async (_case, providerId, change, person) => {
+      const coreEnv = withSignIn({});
+      await signedIn(idp, providerId, person(), { coreEnv });
+      coreEnv.SIGN_IN = { ...signInConfig, ...change };
+      const after = await signIn(idp, providerId, person(), { coreEnv });
+
+      expect({
+        error: errorOf(after.location),
+        session: after.session,
+      }).toStrictEqual({ error: "tenant_mismatch", session: undefined });
+    }
+  );
 
   it("checks again on every sign-in, not only the first", async () => {
     const person = entraPerson(acmeTenant);
@@ -836,160 +859,5 @@ describe("local development's stand-in for Entra and Google", () => {
     expect(started.authorizationUrl.origin).toBe(
       "https://login.microsoftonline.com"
     );
-  });
-});
-
-/**
- * The OAuth relay's step, as the router takes it with the secret it
- * derives for this client (the same as core's `ROUTER_SECRET`): where it
- * sends a browser the IdP brought back. Fails the test when it would
- * refuse.
- */
-const relayed = async (returned: URL): Promise<URL> => {
-  const request = readRelayRequest(returned, "production");
-  if (
-    request === null ||
-    !(await relayStateValid(env.ROUTER_SECRET, request))
-  ) {
-    throw new Error("The relay would refuse this callback");
-  }
-  return new URL(relayTarget(returned, request));
-};
-
-/** A session cookie a response sets, as a `Cookie` pair, if any. */
-const sessionOf = (response: Response): string | undefined =>
-  response.headers
-    .getSetCookie()
-    .find((cookie) => cookie.startsWith(`${sessionCookieName}=`))
-    ?.split(";")[0];
-
-describe("in relay mode", () => {
-  const hostedOrigin = "https://acme.joingrasp.app";
-  const relayOrigin = "https://auth.joingrasp.app";
-  const relayEnv = withSignIn({
-    origin: hostedOrigin,
-    callbackOrigin: relayOrigin,
-  });
-  const options = { coreEnv: relayEnv, origin: hostedOrigin };
-
-  it("sends the IdP to the relay with a state only this client could sign, and signs in once the relay sends the browser on", async () => {
-    const person = entraPerson(acmeTenant);
-    const started = await startSignIn("microsoft", options);
-    expect(started.authorizationUrl.searchParams.get("redirect_uri")).toBe(
-      `${relayOrigin}/callback/sign-in`
-    );
-
-    // The IdP sends the browser to the relay, which sends it on here; the
-    // fake IdP checks the code is exchanged with the redirect URI it was
-    // given for.
-    const callback = idp.authorize(started.authorizationUrl, person);
-    expect(callback.origin).toBe(relayOrigin);
-    const onward = await relayed(callback);
-    expect(onward.origin).toBe(hostedOrigin);
-    const response = await finishSignIn(onward, {
-      cookie: started.cookie,
-      coreEnv: relayEnv,
-    });
-
-    expect(response.headers.get("location")).toBe("/");
-    await expect(whoami(sessionOf(response))).resolves.toMatchObject({
-      email: person.email,
-    });
-  });
-
-  it("signs in through Google the same way", async () => {
-    const person = googlePerson();
-    const started = await startSignIn("google", options);
-    const callback = idp.authorize(started.authorizationUrl, person);
-    const response = await finishSignIn(await relayed(callback), {
-      cookie: started.cookie,
-      coreEnv: relayEnv,
-    });
-
-    expect(sessionOf(response)).toBeDefined();
-  });
-
-  it("lets Grasp's staff in through the relay too, with Google", async () => {
-    const started = await startSignIn("grasp-staff", options);
-    const callback = idp.authorize(started.authorizationUrl, staffPerson());
-    const response = await finishSignIn(await relayed(callback), {
-      cookie: started.cookie,
-      coreEnv: relayEnv,
-    });
-
-    await expect(whoami(sessionOf(response))).resolves.toMatchObject({
-      staff: true,
-    });
-  });
-
-  it("signs nobody in with a code the relay brings back to another browser's sign-in, or with a callback replayed", async () => {
-    const person = entraPerson(acmeTenant);
-    const victim = await startSignIn("microsoft", options);
-    const attacker = await startSignIn("microsoft", options);
-    const onward = await relayed(
-      idp.authorize(attacker.authorizationUrl, person)
-    );
-    const crossed = await finishSignIn(onward, {
-      cookie: victim.cookie,
-      coreEnv: relayEnv,
-    });
-    const own = await finishSignIn(onward, {
-      cookie: attacker.cookie,
-      coreEnv: relayEnv,
-    });
-    const replayed = await finishSignIn(onward, {
-      cookie: attacker.cookie,
-      coreEnv: relayEnv,
-    });
-
-    expect({
-      crossed: sessionOf(crossed),
-      own: sessionOf(own) === undefined,
-      replayed: sessionOf(replayed),
-    }).toStrictEqual({ crossed: undefined, own: false, replayed: undefined });
-  });
-
-  it.each([
-    [
-      "another stage's relay",
-      hostedOrigin,
-      "https://auth.staging.joingrasp.app",
-    ],
-    ["a relay with a path", hostedOrigin, `${relayOrigin}/x`],
-    ["a host that isn't a relay", hostedOrigin, "https://auth.grasp.test"],
-    ["an origin the relay doesn't serve", clientOrigin, relayOrigin],
-    [
-      "an origin on a port the relay doesn't return to",
-      `${hostedOrigin}:8443`,
-      relayOrigin,
-    ],
-  ])("starts no sign-in with %s", async (_case, origin, callbackOrigin) => {
-    const response = await routed(
-      "/api/auth/sign-in/sso",
-      {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify({ providerId: "microsoft", callbackURL: "/" }),
-      },
-      withSignIn({ origin, callbackOrigin })
-    );
-
-    expect(response.status).toBe(404);
-  });
-
-  it("leaves a deployment without it as it was: the IdP comes back to its own origin with Better Auth's own state", async () => {
-    const started = await startSignIn("microsoft");
-    const callback = idp.authorize(
-      started.authorizationUrl,
-      entraPerson(acmeTenant)
-    );
-
-    expect({
-      redirect: started.authorizationUrl.searchParams.get("redirect_uri"),
-      relayable: readRelayRequest(callback, "production"),
-    }).toStrictEqual({
-      redirect: `${clientOrigin}/api/auth/sso/callback/microsoft`,
-      relayable: null,
-    });
   });
 });

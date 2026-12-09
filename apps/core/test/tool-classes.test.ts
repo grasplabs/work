@@ -224,13 +224,11 @@ const chatCalling = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => {
-        const tried = async (action, input) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
+      `const tried = async (action, input) => { try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action, input }); return pending === null ? "done" : "held"; } catch (error) { return error.message; } };
         return {
           list: await tried("users.messages.list", { mailbox: ${JSON.stringify(mailbox)} }),
           send: await tried("users.sendMail", { mailbox: ${JSON.stringify(mailbox)}, message: { toRecipients: [{ emailAddress: { address: "ben@acme.test" } }], subject: ${JSON.stringify(subject)}, body: { content: "Attached." } } }),
-        };
-      };`
+        };`
     ),
     says("Done.")
   );
@@ -349,7 +347,7 @@ const chatSending = async (
   const chat = await chatOf(
     personId,
     codeStep(
-      `export default async (self, env) => { try { const { pending } = await env.connectionsCall({ connection: "MAIL", action: "gmail.users.messages.send", input: ${JSON.stringify(mail)} }); return pending === null ? "sent" : "held"; } catch (error) { return error.message; } };`
+      `try { const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "gmail.users.messages.send", input: ${JSON.stringify(mail)} }); return pending === null ? "sent" : "held"; } catch (error) { return error.message; }`
     ),
     says("Done.")
   );
@@ -397,15 +395,22 @@ describe("the native tools on by default", () => {
       classes: ["change-own", "read-own"],
       tools: [
         "google calendar.calendars.events.create",
+        // The person's own primary calendar, by Google's keyword: the read
+        // action of the Brain's calendar sync.
+        "google calendar.calendars.primary.events.list",
+        "google drive.changes.list",
         "google gmail.users.drafts.create",
         "google gmail.users.labels.list",
+        "google gmail.users.me.messages.list",
         "google gmail.users.messages.attachments.get",
         "google gmail.users.messages.get",
         "google gmail.users.messages.list",
         "google gmail.users.messages.modify",
         "google upload.drive.files.create",
         "microsoft me.calendarView.list",
+        "microsoft me.drive.items.content.download",
         "microsoft me.drive.root.content.upload",
+        "microsoft me.mailFolders.messages.list",
         "microsoft me.onenote.pages.get",
         "microsoft me.onenote.sections.list",
         "microsoft me.onenote.sections.pages.create",
@@ -643,7 +648,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => { try { await env.connectionsCall({ connection: ${JSON.stringify(id)}, action: ${JSON.stringify(tool)}, input: { userId: ${JSON.stringify(mailbox)} } }); return "read"; } catch (error) { return error.message; } };`
+        `try { await tools.connectionsCall({ connection: ${JSON.stringify(id)}, action: ${JSON.stringify(tool)}, input: { userId: ${JSON.stringify(mailbox)} } }); return "read"; } catch (error) { return error.message; }`
       ),
       says("Done.")
     );
@@ -721,9 +726,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const chat = await chatOf(
       person.userId,
       codeStep(
-        `export default async (self, env) => {
-          try { await env.connectionsCall({ connection: "TEAMS", action: "me.chats.list", input: {} }); return "read"; } catch (error) { return error.message; }
-        };`
+        `try { await tools.connectionsCall({ connection: "TEAMS", action: "me.chats.list", input: {} }); return "read"; } catch (error) { return error.message; }`
       ),
       says("Done.")
     );
@@ -895,9 +898,10 @@ describe("the classes a company turned on", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const google = googleConsent(person);
 
-    // Started before Read company was turned on, which asks Drive's reading.
+    // Started while Change own was off; turned on before it came back.
+    await admin.api.connections.setToolClass("change-own", { who: "nobody" });
     const started = await google.consent();
-    await admin.api.connections.setToolClass("read-company", {
+    await admin.api.connections.setToolClass("change-own", {
       who: "everyone",
     });
     const refused = await google.comeBack(started);
@@ -920,13 +924,15 @@ describe("the classes a company turned on", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const person = await signedInApi(idp, "user");
     const google = googleConsent(person);
+    // Started while Change own was off.
+    await admin.api.connections.setToolClass("change-own", { who: "nobody" });
     const started = await google.consent();
     // Held after connect checked its grant, before it stores the connection.
     await providersAt(googleHoldUrl, { hold: true });
     const finishing = google.comeBack(started);
     try {
       await heldAtGoogle();
-      await admin.api.connections.setToolClass("read-company", {
+      await admin.api.connections.setToolClass("change-own", {
         who: "everyone",
       });
     } finally {

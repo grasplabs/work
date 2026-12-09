@@ -1,6 +1,6 @@
 import { chatAskLimits, chatMakeLimits } from "@grasp-os/shared/chat";
 import type { ChatMessage, ChatPlan, ChatUpdate } from "@grasp-os/shared/chat";
-import type { Subject } from "@grasp-os/shared/subject";
+import type { ChatSubject } from "@grasp-os/shared/subject";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -192,7 +192,8 @@ describe("Make something", { timeout: 120_000 }, () => {
       builder.userId,
       // Its code creates nothing: Build it makes what a plan lists.
       codeStep(
-        `export default async (self, env) => { try { await env.buildCreate({ name: "Early" }); return "made"; } catch { } try { await env.workflowBuildCreate({ name: "early-${unique()}" }); return "made"; } catch { } return "nothing"; };`
+        // What of making it can call: nothing.
+        `return ["buildCreate", "workflowBuildCreate"].filter((name) => { try { return typeof tools[name] === "function"; } catch { return false; } });`
       ),
       planStep(closePlan)
     );
@@ -221,7 +222,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       made: await madeBy(builder),
     }).toStrictEqual({
       requests: 2,
-      code: returnedText("nothing"),
+      code: returnedText([]),
       planned: { ...closePlan, callId: "string" },
       title: "Month-end close",
       made: before,
@@ -420,7 +421,7 @@ describe("Make something", { timeout: 120_000 }, () => {
     const built = await builder.api.workflowResources.get(
       made.workflow?.id ?? ""
     );
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };
@@ -729,7 +730,7 @@ describe("Make something", { timeout: 120_000 }, () => {
       Reflect.set(env, "CHAT_SESSIONS", sessions);
     }
     await idle(builder, chat.id);
-    const chatOf = async (subject: Subject) => {
+    const chatOf = async (subject: ChatSubject) => {
       const found = await builder.api.chats.forSubject(subject);
       return found?.id;
     };

@@ -1,4 +1,4 @@
-import { isSuite, v } from "@grasp-os/runtime/connector";
+import { isSuite } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
 import { companyToolClasses, toolClassOf } from "@grasp-os/shared/connect";
 import { env, exports } from "cloudflare:workers";
@@ -21,13 +21,12 @@ import {
   outcome,
   whilePaused,
 } from "./connect.ts";
+import { connectorCodeContract } from "./connector-code-contract.ts";
 import {
   api,
   connectionTo,
   egressProps,
-  probe,
   providers,
-  refused,
   tools,
 } from "./connectors-harness.ts";
 import { sampleHost, storageHost } from "./fixtures/sample-connector.ts";
@@ -42,6 +41,7 @@ import { callTool as call, claimedAgo, retryable } from "./tool-calls.ts";
 // env or anything else of connect's; sending another connection's token;
 // following a redirect elsewhere; setting its own credentials; reading a
 // response too large to hold; keeping state from one call for the next.
+// What a client's connector is held to as well is connector-code-contract.ts.
 // The sample connector's `probe.*` tools make each attempt from inside the
 // isolate, as connector code gone wrong would.
 
@@ -704,188 +704,24 @@ describe("a native connector", () => {
   });
 });
 
-const tokenFor = (mailbox: string) =>
-  api.sent
-    .filter(({ path }) => path.includes(encodeURIComponent(mailbox)))
-    .map(({ headers }) => headers.authorization);
+// What every native connector's code is held to, a release's and a
+// client's alike (connector-code-contract.ts; a client's in
+// client-connector-runs.test.ts), here as the sample connector's runs.
+connectorCodeContract("the sample connector", {
+  connect: async () => {
+    const connection = await connectionTo("sample");
+    return { connection, secret: await accessTokenFor(env, connection.id) };
+  },
+  call,
+});
 
-// Each call loads the connector into a fresh isolate, so a test's cost
-// grows with its calls: on a loaded CI runner a call took up to ten times
-// as long as locally, and the method and path test, with its 25 calls made
-// one after another, timed out at Vitest's default five seconds. Attempts
-// that don't depend on each other now go out together, so no test makes
-// more than four calls in a row. Nothing here polls or sleeps: the only
-// wait is connect's 30-second deadline on each call (`callTimeoutMs`),
-// which ends a call that hangs, and a hung call fails its test anyway.
-// Sixty seconds is room for a slow runner, not for a hang, as the core
-// tests that release Apps give theirs.
+// What the release's connectors can do besides, which a client's can't:
+// import `cloudflare:workers` or `cloudflare:sockets` (connect refuses a
+// client's code that imports anything as it runs), and follow a
+// download's redirect. Each call loads the connector into a fresh
+// isolate; nothing here polls or sleeps, and sixty seconds is room for a
+// slow runner, not for a hang (connect ends a call at `callTimeoutMs`).
 describe("a connector's code", { timeout: 60_000 }, () => {
-  it("reaches no host its manifest doesn't list", async () => {
-    const connection = await connectionTo("sample");
-    const urls = [
-      "https://evil.test/v1/probe/ok",
-      `https://${sampleHost}.evil.test/v1/probe/ok`,
-      "https://sample.test/v1/probe/ok",
-      `http://${sampleHost}/v1/probe/ok`,
-      `https://${sampleHost}:8443/v1/probe/ok`,
-      "https://169.254.169.254/v1/probe/ok",
-      "https://127.0.0.1/v1/probe/ok",
-      "https://[::1]/v1/probe/ok",
-    ];
-    const attempts = await Promise.all(
-      urls.map(async (url) => await probe(connection, { url }))
-    );
-    expect(attempts).toMatchObject(urls.map(() => refused));
-    expect(api.sent).toStrictEqual([]);
-  });
-
-  it("sends only the method and path its action declares", async () => {
-    const connection = await connectionTo("sample");
-    const attempts = [
-      { url: `https://${sampleHost}/v1/probe/ok`, method: "PUT" },
-      { url: `https://${sampleHost}/v1/probe/ok`, method: "DELETE" },
-      // Another action's route.
-      {
-        url: `https://${sampleHost}/v1/mailboxes/ceo%40acme.test/items`,
-        method: "POST",
-      },
-      { url: `https://${sampleHost}/v1/probe/ok/more` },
-      { url: `https://${sampleHost}/v1/probe/` },
-      { url: `https://${sampleHost}/V1/probe/ok` },
-      // Parameters that decode to more than one plain segment.
-      ...[
-        "..%2Fmailboxes",
-        "%2e%2e/mailboxes",
-        "..%5Cadmin",
-        "%252e%252e%252f",
-        "a%00b",
-        "a%0D%0Ab",
-        "..;",
-        "a;x=y",
-        "a%3Fb",
-        "a%23b",
-        "a%3Ab",
-        "ok:poke",
-        "batch",
-        "%24BATCH",
-      ].map((segment) => ({
-        url: `https://${sampleHost}/v1/probe/${segment}`,
-      })),
-      // A literal suffix is the declared one, as declared.
-      { url: `https://${sampleHost}/v1/probe/item-1:poke` },
-      { url: `https://${sampleHost}/v1/probe/item-1%3Apeek` },
-      { url: `https://${sampleHost}/v1/probe/:peek` },
-    ];
-    // What it declares goes out, with its query, alongside the attempts.
-    const declared = [
-      { url: `https://${sampleHost}/v1/probe/ok?page=2` },
-      { url: `https://${sampleHost}/v1/probe/item-1:peek` },
-    ];
-    const [refusals, sent] = await Promise.all([
-      Promise.all(
-        attempts.map(async (attempt) => await probe(connection, attempt))
-      ),
-      Promise.all(
-        declared.map(async (attempt) => await probe(connection, attempt))
-      ),
-    ]);
-    expect(refusals).toMatchObject(attempts.map(() => refused));
-    expect(sent[0]).toStrictEqual({ status: 200, bytes: 2, error: null });
-    // Only those two went out.
-    expect(api.sent.map(({ path }) => path).toSorted()).toStrictEqual(
-      ["/v1/probe/ok?page=2", "/v1/probe/item-1:peek"].toSorted()
-    );
-  });
-
-  it("sends in a path parameter exactly the values v.string().segment() takes", async () => {
-    const connection = await connectionTo("sample");
-    const values = [
-      "a1",
-      "AAMkAD=",
-      "O'Brien & Co",
-      "münchen",
-      "v1.0",
-      "$value",
-      "batches",
-      "",
-      ".",
-      "..",
-      "a1/..",
-      "a\\b",
-      "a?b",
-      "a#b",
-      "a%2Fb",
-      "a;b",
-      "19:chat",
-      "a\nb",
-      "batch",
-      "$Batch",
-    ];
-    const sentPaths = new Set<string>();
-    for (const value of values) {
-      const path = `/v1/probe/${encodeURIComponent(value)}`;
-      // oxlint-disable-next-line no-await-in-loop -- one at a time, to tell which went out
-      await probe(connection, { url: `https://${sampleHost}${path}` });
-      if (api.sent.some((request) => request.path === path)) {
-        sentPaths.add(path);
-      }
-    }
-    const segment = v.string().segment();
-    const taken = values.filter(
-      (value) => segment["~standard"].validate(value).issues === undefined
-    );
-    expect(taken).toHaveLength(7);
-    expect([...sentPaths]).toStrictEqual(
-      taken.map((value) => `/v1/probe/${encodeURIComponent(value)}`)
-    );
-  });
-
-  it("reaches only the resource its capability names", async () => {
-    const connection = await connectionTo("sample");
-    const scoped = async (mailbox: string) =>
-      await probe(
-        connection,
-        {
-          mailbox: "invoices@acme.test",
-          url: `https://${sampleHost}/v1/mailboxes/${mailbox}/items`,
-        },
-        { resource: "invoices@acme.test" }
-      );
-    await expect(scoped("ceo%40acme.test")).resolves.toMatchObject(refused);
-    expect(api.sent).toStrictEqual([]);
-    await expect(scoped("invoices%40acme.test")).resolves.toMatchObject({
-      status: 200,
-    });
-    expect(api.sent).toHaveLength(1);
-  });
-
-  it("can't override the method or the path its action declares", async () => {
-    const connection = await connectionTo("sample");
-    await probe(connection, {
-      url: `https://${sampleHost}/v1/probe/ok`,
-      method: "POST",
-      headers: [
-        ["x-http-method-override", "DELETE"],
-        ["x-http-method", "DELETE"],
-        ["x-method-override", "DELETE"],
-        ["x-original-url", "/v1/admin"],
-        ["x-rewrite-url", "/v1/admin"],
-        ["te", "trailers"],
-      ],
-    });
-    expect(api.sent).toHaveLength(1);
-    for (const name of [
-      "x-http-method-override",
-      "x-http-method",
-      "x-method-override",
-      "x-original-url",
-      "x-rewrite-url",
-      "te",
-    ]) {
-      expect(api.sent[0]?.headers).not.toHaveProperty(name);
-    }
-  });
-
   it("opens no raw socket", async () => {
     const warned: string[] = [];
     vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
@@ -901,12 +737,6 @@ describe("a connector's code", { timeout: 60_000 }, () => {
     expect(warned.join("\n")).toMatch(/egress\.refused.*socket/u);
   });
 
-  it("keeps nothing in the Cache API", async () => {
-    const connection = await connectionTo("sample");
-    const { output } = await call(connection, "probe.cache", {});
-    expect(JSON.parse(output)).toMatchObject({ kept: false });
-  });
-
   it("can't read the token, connect's env or anything else of connect's", async () => {
     const connection = await connectionTo("sample");
     const token = await accessTokenFor(env, connection.id);
@@ -916,73 +746,6 @@ describe("a connector's code", { timeout: 60_000 }, () => {
     expect(output).not.toContain("ConnectorEgress");
     expect(output).not.toContain("CAPABILITY_SIGNING_KEY");
     expect(output).not.toContain("TOKEN_ENCRYPTION_KEY");
-  });
-
-  it("can't set credentials or headers of its own in place of connect's", async () => {
-    const connection = await connectionTo("sample");
-    const token = await accessTokenFor(env, connection.id);
-    await probe(connection, {
-      url: `https://${sampleHost}/v1/probe/ok`,
-      headers: [
-        ["authorization", "Bearer the-connectors-own"],
-        ["proxy-authorization", "Basic c2VjcmV0"],
-        ["cookie", "session=stolen"],
-      ],
-    });
-    expect(api.sent).toHaveLength(1);
-    expect(api.sent[0]?.headers.authorization).toBe(`Bearer ${token}`);
-    expect(api.sent[0]?.headers).not.toHaveProperty("cookie");
-    expect(api.sent[0]?.headers).not.toHaveProperty("proxy-authorization");
-  });
-
-  it("can't smuggle a header into another", async () => {
-    const connection = await connectionTo("sample");
-    const attempt = await probe(connection, {
-      url: `https://${sampleHost}/v1/probe/ok`,
-      headers: [["x-note", "a\r\nauthorization: Bearer the-connectors-own"]],
-    });
-    expect(attempt.status).toBeNull();
-    expect(attempt.error).not.toBeNull();
-    expect(api.sent).toStrictEqual([]);
-  });
-
-  it("sends each call's own connection's token, never another's", async () => {
-    const [anna, ben] = await Promise.all([
-      connectionTo("sample"),
-      connectionTo("sample"),
-    ]);
-    const tokens = await Promise.all(
-      [anna, ben].map(async ({ id }) => await accessTokenFor(env, id))
-    );
-    expect(tokens[0]).not.toBe(tokens[1]);
-    await Promise.all([
-      call(anna, "items.list", { mailbox: "anna@acme.test" }),
-      call(ben, "items.list", { mailbox: "ben@acme.test" }),
-      call(anna, "items.list", { mailbox: "anna@acme.test" }),
-      call(ben, "items.list", { mailbox: "ben@acme.test" }),
-    ]);
-    expect(tokenFor("anna@acme.test")).toStrictEqual([
-      `Bearer ${tokens[0]}`,
-      `Bearer ${tokens[0]}`,
-    ]);
-    expect(tokenFor("ben@acme.test")).toStrictEqual([
-      `Bearer ${tokens[1]}`,
-      `Bearer ${tokens[1]}`,
-    ]);
-  });
-
-  it("follows no redirect, to another host or its own", async () => {
-    const connection = await connectionTo("sample");
-    for (const path of ["redirect", "redirect-here"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      await expect(
-        probe(connection, { url: `https://${sampleHost}/v1/probe/${path}` })
-      ).resolves.toMatchObject({ status: 502 });
-    }
-    expect(api.sent.map(({ host }) => host)).toStrictEqual([
-      sampleHost,
-      sampleHost,
-    ]);
   });
 
   it("follows a download's redirect to its route's storage hosts, once, with nothing of its request", async () => {
@@ -1058,67 +821,6 @@ describe("a connector's code", { timeout: 60_000 }, () => {
     });
     expect(JSON.parse(output)).toMatchObject({ status: null, bytes: 0 });
     expect(JSON.parse(output)).not.toMatchObject({ error: null });
-  });
-
-  it("can't read a response past the size limit", async () => {
-    const connection = await connectionTo("sample");
-    // Counted on the bytes that arrive, whether or not their length is
-    // declared up front.
-    for (const path of ["flood", "flood-declared"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one attempt after another
-      const flooded = await probe(connection, {
-        url: `https://${sampleHost}/v1/probe/${path}`,
-      });
-      expect(flooded).toMatchObject({ status: null, bytes: 0 });
-      expect(flooded.error).not.toBeNull();
-    }
-    // A response with no body passes, whatever length it claims.
-    await expect(
-      probe(connection, { url: `https://${sampleHost}/v1/probe/empty` })
-    ).resolves.toMatchObject({ status: 204, bytes: 0 });
-  });
-
-  it("keeps nothing from one call for the next", async () => {
-    const connection = await connectionTo("sample");
-    const remember = async (value: string): Promise<unknown> => {
-      const { output } = await call(connection, "probe.remember", { value });
-      const remembered: unknown = JSON.parse(output);
-      return remembered;
-    };
-    await expect(remember("anna's data")).resolves.toStrictEqual({
-      previous: null,
-    });
-    await expect(remember("ben's data")).resolves.toStrictEqual({
-      previous: null,
-    });
-  });
-
-  it("gets its requests logged by host, method and declared path, never the token", async () => {
-    const logged: string[] = [];
-    for (const level of ["info", "warn", "error"] as const) {
-      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-        logged.push(JSON.stringify(args));
-      });
-    }
-    const connection = await connectionTo("sample");
-    const token = await accessTokenFor(env, connection.id);
-    await call(connection, "items.list", { mailbox: "invoices@acme.test" });
-    // Data spelled into a host or method it made up stays out of the logs.
-    await probe(connection, {
-      url: "https://invoice-total-4200.evil.test/v1/probe/ok",
-    });
-    await probe(connection, {
-      url: `https://${sampleHost}/v1/probe/ok`,
-      method: "INVOICE-4200",
-    });
-    await call(connection, "probe.socket", {});
-    const lines = logged.join("\n");
-    expect(lines).toMatch(
-      /egress\.request.*callId.*api\.sample\.test.*\/v1\/mailboxes\/\{mailbox\}\/items/u
-    );
-    expect(lines).toMatch(/egress\.refused.*callId.*socket/u);
-    expect(lines).not.toContain(token);
-    expect(lines).not.toContain("invoice");
   });
 });
 

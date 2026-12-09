@@ -1,4 +1,5 @@
 import type { ListedConnection } from "@grasp-os/shared/connect";
+import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { useState } from "react";
@@ -81,9 +82,16 @@ const connectsNow = (
   (integration.connections.length === 0 ||
     (integration.source === "composio" && stopped.length > 0));
 
-/** What the dialog is open for: connecting (again, beside `from`), or signing in again to one connection. */
+/**
+ * What the dialog is open for: connecting (again, beside `from`), signing
+ * in again to one connection, or entering the company's client again.
+ */
 type Open =
-  | { again: ListedConnection | undefined; from?: ListedConnection }
+  | {
+      again: ListedConnection | undefined;
+      from?: ListedConnection;
+      newClient?: true;
+    }
   | undefined;
 
 /**
@@ -125,6 +133,19 @@ export const useAppActions = ({
   if (again !== undefined && !accountRows) {
     actions.onSignIn = openNative(again);
   }
+  // The client the company registered at a built-in's vendor, entered
+  // by an admin: again, when the vendor turned it down or it was rotated
+  // there, or once a release moved its server while connections remain.
+  // Not for an app the organization hid: core starts no sign-in to one.
+  if (
+    integration.offered &&
+    integration.companyClient !== undefined &&
+    isAdmin(identity.role)
+  ) {
+    actions.onNewClient = () => {
+      setNative({ again: undefined, newClient: true });
+    };
+  }
   // A second account: a native connector's, or a toolkit's that signs in
   // (an admin's, beside one that works: a stopped one is connected again
   // instead). A key stays the toolkit's one.
@@ -146,6 +167,7 @@ export const useAppActions = ({
           setNative(undefined);
         }
       }}
+      newClient={native?.newClient === true}
       open={native !== undefined}
       // Only a stopped key goes as the new one comes: connect keeps one.
       replacing={integration.auth === "key" ? stopped : []}

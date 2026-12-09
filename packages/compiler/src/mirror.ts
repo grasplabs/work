@@ -7,6 +7,7 @@ import {
   isPathSegment,
   validateValue,
 } from "@grasp-os/runtime/host";
+import { specSchemeSchema, specUrlSchema } from "@grasp-os/shared/connect";
 import { canonicalText } from "@grasp-os/shared/json";
 import { permissionActionSchema } from "@grasp-os/shared/permissions";
 import { z } from "zod";
@@ -103,9 +104,9 @@ export const declaredShapesSchema: z.ZodType<DeclaredShapes> = z.strictObject({
   base: z.string().max(2048).regex(unspaced).optional(),
   openapi: z
     .strictObject({
-      url: z.url().max(2048),
+      url: specUrlSchema,
       sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-      scheme: z.string().max(256).regex(unspaced).optional(),
+      scheme: specSchemeSchema.optional(),
     })
     .optional(),
   tools: z.record(
@@ -727,7 +728,7 @@ export const mirrorToolsOf = (
       args: each.args,
       returns: each.returns,
       ruled: {
-        paths: routes.map((route) => route.path),
+        routes,
         mail:
           mail === undefined || resource === null
             ? undefined

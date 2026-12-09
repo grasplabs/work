@@ -1,20 +1,27 @@
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
+import { subjectKinds } from "@grasp-os/shared/subject";
 import type { SubjectKind } from "@grasp-os/shared/subject";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
-import { apps, workflowResources } from "./db/core/schema.ts";
-import { appPreview, callObject, draftWatch } from "./durable-objects.ts";
+import { apps, clientConnectors, workflowResources } from "./db/core/schema.ts";
+import {
+  appPreview,
+  callObject,
+  connectorDraft,
+  draftWatch,
+} from "./durable-objects.ts";
 
-// Erasing the draft of a removed App or a deleted workflow, kept in the
-// subject's own object (draft-store.ts), which can hold anything its
-// builders wrote, a sensitive default among it: nothing reads it from the
-// moment the subject goes (a removed App or deleted workflow is never
-// served), and it is gone once its object erased it, which the subject's
-// row records (`draft_erased_at`). An erasure that fails as the subject
-// goes is the clock's (`eraseOwedDrafts`). One mechanism for both kinds;
-// only where each keeps its draft and when it went differ.
+// Erasing the draft of a removed App, a deleted workflow or a deleted
+// client connector, kept in the subject's own object (draft-store.ts),
+// which can hold anything its builders wrote, a sensitive default or an
+// internal host among it: nothing reads it from the moment the subject
+// goes (a removed App or deleted workflow is never served), and it is
+// gone once its object erased it, which the subject's row records
+// (`draft_erased_at`). An erasure that fails as the subject goes is the
+// clock's (`eraseOwedDrafts`). One mechanism for every kind; only where
+// each keeps its draft and when it went differ.
 
 /** How one kind of subject keeps its draft, and records it erased. */
 interface Erasable {
@@ -74,7 +81,7 @@ const erasable: Record<SubjectKind, Erasable> = {
   },
   workflow: {
     erase: async (env, id) => {
-      await draftWatch(env, { kind: "workflow", id }).erase();
+      await draftWatch(env, id).erase();
     },
     erased: async (env, id) => {
       await drizzle(env.DB)
@@ -114,6 +121,48 @@ const erasable: Record<SubjectKind, Erasable> = {
         .where(eq(workflowResources.id, id));
     },
   },
+  connector: {
+    erase: async (env, id) => {
+      await connectorDraft(env, id).erase();
+    },
+    erased: async (env, id) => {
+      await drizzle(env.DB)
+        .update(clientConnectors)
+        .set({ draftErasedAt: new Date() })
+        .where(
+          and(
+            eq(clientConnectors.id, id),
+            isNotNull(clientConnectors.deletedAt),
+            isNull(clientConnectors.draftErasedAt)
+          )
+        );
+    },
+    owed: async (env, limit) =>
+      await drizzle(env.DB)
+        .select({
+          id: clientConnectors.id,
+          goneAt: clientConnectors.deletedAt,
+          triedAt: clientConnectors.draftEraseTriedAt,
+        })
+        .from(clientConnectors)
+        .where(
+          and(
+            isNotNull(clientConnectors.deletedAt),
+            isNull(clientConnectors.draftErasedAt)
+          )
+        )
+        .orderBy(
+          asc(clientConnectors.draftEraseTriedAt),
+          asc(clientConnectors.deletedAt)
+        )
+        .limit(limit),
+    tried: async (env, id) => {
+      await drizzle(env.DB)
+        .update(clientConnectors)
+        .set({ draftEraseTriedAt: new Date() })
+        .where(eq(clientConnectors.id, id));
+    },
+  },
 };
 
 /** Most gone subjects of each kind one sweep erases the draft of. */
@@ -138,7 +187,8 @@ export const eraseDraft = async (
 };
 
 /**
- * Erases the drafts still owed of removed Apps and deleted workflows
+ * Erases the drafts still owed of removed Apps, deleted workflows and
+ * deleted connectors
  * (`eraseDraft`), a few of each kind at a time, those never tried by the
  * clock first, then the one tried longest ago, so a few that keep failing
  * never keep the rest waiting. Each failure is noted and logged, as an
@@ -147,7 +197,7 @@ export const eraseDraft = async (
  * draft had an object) is never an error at its first try.
  */
 export const eraseOwedDrafts = async (env: Env): Promise<void> => {
-  for (const kind of ["app", "workflow"] as const) {
+  for (const kind of subjectKinds) {
     // oxlint-disable-next-line no-await-in-loop -- one kind at a time
     const owed = await erasable[kind].owed(env, draftErasuresPerSweep);
     for (const { id, goneAt, triedAt } of owed) {

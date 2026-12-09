@@ -1,16 +1,20 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 
 import { ChatBar } from "../chat/chat-bar.tsx";
 import { useChatPanels } from "../chat/chat-panel.tsx";
 import { ChatSwitcherProvider } from "../chat/chat-switcher.tsx";
-import { GlobalChatProvider, useGlobalChat } from "../chat/global-chat.tsx";
+import {
+  GlobalChatProvider,
+  offeredModels,
+  useGlobalChat,
+} from "../chat/global-chat.tsx";
 import { shellStatus } from "../core-connection.ts";
 import { CoreTimeoutError, timeoutMs } from "../core.ts";
-import { providersOf } from "../frame/ai-key-banner.tsx";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { frameReadsIn } from "../frame/frame-entered.ts";
+import { readUnlessFresh } from "../frame/frame-read.ts";
 import { heldWhileOnboarding, onboardingIsBehind } from "../landing.ts";
-import { signInErrorSearch } from "../sign-in-errors.ts";
+import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 
 // The signed-in product: the app's sidebar beside the page, each page
 // headed by its own site header (frame/site-header.tsx). Everyone else goes
@@ -26,7 +30,6 @@ const ShellFrame = () => {
   // A page about the chat's subject fills the card (an App's workspace):
   // on a phone, where its chat is a bar to open, it ends above the bar.
   const { stage, subject } = useGlobalChat();
-  const { providers } = Route.useLoaderData();
   return (
     <AppFrame
       core={core}
@@ -34,7 +37,6 @@ const ShellFrame = () => {
       dockRoom={stage.bar && subject.about !== undefined}
       identity={identity}
       panels={panels}
-      providersRead={providers}
     >
       <Outlet />
     </AppFrame>
@@ -56,15 +58,11 @@ const Shell = () => {
 };
 
 /**
- * The page to come back to after signing in: its path and search, less
- * `error`, which a refused sign-in adds and the sign-in page shows itself.
+ * The builders' workspace, a file of its own, which an App's route loads
+ * for one who builds it (routes/_shell.apps.$app.tsx): handed down with
+ * who is signed in, so the route loads it one way, wherever it is drawn.
  */
-const returnPathOf = (pathname: string, searchStr: string): string => {
-  const search = new URLSearchParams(searchStr);
-  search.delete("error");
-  const rest = search.toString();
-  return rest === "" ? pathname : `${pathname}?${rest}`;
-};
+const appWorkspace = async () => await import("../apps/app-workspace.tsx");
 
 export const Route = createFileRoute("/_shell")({
   // Before any page's loader, so each runs for someone signed in, with
@@ -115,19 +113,20 @@ export const Route = createFileRoute("/_shell")({
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: held, replace: true });
     }
-    return { identity };
+    return { identity, appWorkspace };
   },
-  // The AI providers, for the banner over every page (an admin's): read
-  // with the page, beside its own loader, and not waited for, so the page
-  // shows without them and the banner as they come. Only as the shell is
-  // entered: moving within it, preloading and `invalidate` (which runs
-  // this loader again whatever `shouldReload` says) read nothing, as the
-  // banner keeps itself current, reading again every minute.
-  loader: ({ cause, context: { core, identity } }) => ({
-    providers:
-      cause === "enter" && isAdmin(identity.role)
-        ? providersOf(core)()
-        : undefined,
-  }),
+  // What the frame shows of core's from its first paint, and the chat's
+  // models, which say over the page whether anything can be asked: read
+  // with the page, beside its own loader, and waited for, so they come in
+  // the one fade from the empty frame. Each is kept for every part that
+  // shows it (frame/frame-read.ts): only what isn't kept, is old or
+  // didn't load is read, so a later load (`invalidate`, a link read ahead)
+  // waits for nothing.
+  loader: async ({ context: { core, identity } }) => {
+    await Promise.all([
+      frameReadsIn(core, identity),
+      readUnlessFresh(core, offeredModels),
+    ]);
+  },
   component: Shell,
 });

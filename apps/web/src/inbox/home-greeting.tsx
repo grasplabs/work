@@ -8,10 +8,11 @@ import {
 } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useMinute } from "../use-minute.ts";
 import { DoneMark } from "./day/done-mark.tsx";
@@ -141,9 +142,11 @@ export const Greeting = ({ name }: { name: string | undefined }) => {
 export const HomeEmpty = ({
   name,
   foot,
+  title,
 }: {
   name: string | undefined;
   foot?: ReactNode;
+  title?: RefObject<HTMLDivElement | null>;
 }) => {
   const { t } = useLingui();
   return (
@@ -172,9 +175,11 @@ export const HomeEmpty = ({
                 <EmptyMedia>
                   <DoneMark scale="md" />
                 </EmptyMedia>
-                <EmptyTitle
-                  level={2}
-                >{t`You're all clear for today`}</EmptyTitle>
+                <div ref={title} tabIndex={-1} {...stylex.props(focusRingText)}>
+                  <EmptyTitle
+                    level={2}
+                  >{t`You're all clear for today`}</EmptyTitle>
+                </div>
                 <EmptyDescription>
                   {t`New tasks will show up here.`}
                 </EmptyDescription>

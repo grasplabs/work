@@ -398,6 +398,20 @@ export interface SavedBuild {
    * `error`. Check again once the server code registers.
    */
   standIn?: true;
+  /**
+   * `failed` on the App's packages, not its code (the package builder's
+   * refusal, for good or for now, or no answer from it): told as a
+   * refusal of the draft, never kept with its verdict. The App's object
+   * holds what the builder answered (apps/core's src/app-preview.ts).
+   */
+  packages?: true;
+  /**
+   * Type-checked without the App's package types, which couldn't be had
+   * then (not made yet, the builder or storage unavailable): kept as the
+   * verdict, never sealed so. An explicit check checks it again, and
+   * publishing refuses it for now (apps/core's src/app-publish.ts).
+   */
+  typesLater?: true;
 }
 
 /** Why an admin revokes a release or holds it: kept in the audit log. */
@@ -806,7 +820,7 @@ export const appErrors = defineErrorFamily({
   "app.answer_invalid":
     "This App ran into a problem. Tell the person who built it.",
   "app.no_workflows":
-    "An App holds no workflows of its own, nor code under workflows/. Build an independent workflow with env.workflowBuild, add it to the App's permissions with addPermission (permission.workflow) and bind it under that alias with bindWorkflow.",
+    "An App holds no workflows of its own, nor code under workflows/. Build an independent workflow with tools.workflowBuild, add it to the App's permissions with addPermission (permission.workflow) and bind it under that alias with bindWorkflow.",
   "app.generated_file":
     "grasp.config.ts and server/schema.ts are the code Grasp generates from the App's definition, which is no file: change it with the definition tools (addTable, addField, changeField, renameField, renameTable, setAccess, addIndex, addPermission, renameFunction and their remove counterparts), never by writing them.",
   "app.definition_invalid":

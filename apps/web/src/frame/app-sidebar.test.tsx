@@ -129,9 +129,21 @@ const reachable = (selector: string): Element[] =>
     (element) => element.closest("[inert]") === null
   );
 
-/** The rows `selector` finds, by their words, each once. */
+/** What a screen reader hears of `element`: its words, less those hidden from it. */
+const heard = (element: Element): string => {
+  const copy = element.cloneNode(true);
+  if (!(copy instanceof Element)) {
+    return "";
+  }
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+    hidden.remove();
+  }
+  return copy.textContent.trim();
+};
+
+/** The rows `selector` finds, by the words a screen reader hears, each once. */
 const named = (selector: string) => [
-  ...new Set(reachable(selector).map((row) => row.textContent.trim())),
+  ...new Set(reachable(selector).map(heard)),
 ];
 
 /** The rows the sidebar marks as the page, by each of the two marks. */
@@ -142,7 +154,7 @@ const marked = () => ({
 
 /** The rows marked as the page by `aria-current`, each element once: one, or a screen reader hears two. */
 const currentRows = (): string[] =>
-  reachable('[aria-current="page"]').map((row) => row.textContent.trim());
+  reachable('[aria-current="page"]').map(heard);
 
 /** A page that shows at once. */
 const page = (parent: AnyRoute, path: string, name: string) =>
@@ -263,6 +275,33 @@ const sidebarOn = async (start: string) => {
     }),
     component: () => <p data-page="An agent">An agent</p>,
   });
+  // A workflow, as its page reads it: its reader builds `built` and
+  // only uses any other.
+  const workflow = createRoute({
+    getParentRoute: () => shell,
+    path: "workflows/$workflow",
+    validateSearch: (search: Record<string, unknown>) => ({
+      view: typeof search.view === "string" ? search.view : undefined,
+      section: typeof search.section === "string" ? search.section : undefined,
+    }),
+    loader: ({ params }) => ({
+      resource: {
+        state: "ready" as const,
+        data: {
+          id: params.workflow,
+          name: "invoice-approval",
+          title: "Invoice approval",
+          role: params.workflow === "built" ? "builder" : "user",
+        },
+      },
+      blocked: null,
+      runs: {
+        state: "ready" as const,
+        data: [{ id: "run-1" }, { id: "run-2" }, { id: "run-3" }],
+      },
+    }),
+    component: () => <p data-page="A workflow">A workflow</p>,
+  });
   const settings = createRoute({
     getParentRoute: () => shell,
     path: "settings",
@@ -312,6 +351,7 @@ const sidebarOn = async (start: string) => {
         ]),
         connectors,
         builtApp,
+        workflow,
         agent,
         settings.addChildren([
           page(settings, "profile", "Profile"),
@@ -565,6 +605,46 @@ describe("the sidebar's rows", () => {
     gates.apps.resolve(true);
     await act(async () => {
       await fromAgent;
+    });
+  });
+
+  it("give a workflow's builder its own level, one row current on its canvas, Runs counted and a Settings section, and whoever only uses it the main list", async () => {
+    const { go } = await sidebarOn("/workflows/built");
+    await untilShown('[data-page="A workflow"]');
+    const level = named('nav[aria-label="Invoice approval\'s page"] a');
+    const canvas = currentRows();
+    await act(async () => {
+      await go("/workflows/built", { view: "runs" });
+    });
+    const runs = currentRows();
+    await act(async () => {
+      await go("/workflows/built", { view: "settings", section: "triggers" });
+    });
+    const triggers = currentRows();
+    await act(async () => {
+      await go("/workflows/used");
+    });
+
+    expect({
+      level,
+      canvas,
+      runs,
+      triggers,
+      used: currentRows(),
+    }).toStrictEqual({
+      level: [
+        "Runs3 runs",
+        "General",
+        "Sharing",
+        "Triggers",
+        "Files and apps",
+        "Parameters",
+        "History",
+      ],
+      canvas: ["Invoice approval"],
+      runs: ["Runs3 runs"],
+      triggers: ["Triggers"],
+      used: ["Workflows"],
     });
   });
 

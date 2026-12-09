@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import { releaseArtifacts } from "./packages.ts";
 
 // A sealed release of an App (spec 16): the immutable manifest that pins
 // everything one version runs with, and the content-addressed artifacts it
@@ -18,12 +19,14 @@ import { defineErrorFamily } from "./errors.ts";
  * The format of `ReleaseManifest`, of the check evidence it names and of
  * the contracts it seals (runtime's `contractsFormatVersion`, which
  * changes with it: 11 since those seal the workflow each binding names,
- * not a version it pinned). A release sealed in another format is
+ * not a version it pinned; 12 since the files of an App's packages are
+ * artifacts of their own, by address, which its modules import, never
+ * code inside them). A release sealed in another format is
  * refused as such (`version.format_unsupported`), sealing it again
  * included, since its manifest is stored for good: a new version
  * replaces it, and none is read as this.
  */
-export const releaseFormatVersion = 11;
+export const releaseFormatVersion = 12;
 
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -134,7 +137,7 @@ export const releaseManifestSchema = z.strictObject({
   artifacts: z
     .array(releaseArtifactSchema)
     .min(1)
-    .max(1024)
+    .max(releaseArtifacts)
     // One artifact per path: a load keeps one text per path, so a second
     // entry would be verified and then never be what runs.
     .refine(

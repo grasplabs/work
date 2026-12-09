@@ -17,9 +17,11 @@
  *   (`--answer <file>` writes it): the code, Rolldown with it, never runs
  *   beside the account's token.
  *
- * Fails unless both answer 200 with the same bytes: the container starts,
- * fetches through its route out, and builds as the code it was built from
- * does.
+ * Fails unless both answer 200 with the same bytes, a manifest line that
+ * builds both entries and the files it lists after it: the container
+ * starts, fetches through its route out, and builds as the code it was
+ * built from does. The deployed one must also answer its version (`GET
+ * /version`), a hash its deploy set.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,6 +29,10 @@ import path from "node:path";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import { platformWorkerName, stageNamed } from "@grasp-os/shared/names";
+import {
+  packageBuilderContract,
+  packageManifestSchema,
+} from "@grasp-os/shared/packages";
 import { getPlatformProxy } from "wrangler";
 
 /** The value after argument `name`, if given. */
@@ -85,6 +91,7 @@ const locked = await Promise.all(
 const packages = Object.fromEntries(locked);
 const direct = Object.fromEntries(versions);
 const body = JSON.stringify({
+  contract: packageBuilderContract,
   lock: {
     lockfileVersion: 2,
     registry: npmRegistryOrigin,
@@ -128,6 +135,18 @@ const containerAnswer = async (): Promise<Response> => {
     BUILDER: { fetch: (url: string, init: RequestInit) => Promise<Response> };
   }>({ configPath: config, remoteBindings: true });
   try {
+    // The version it answers with no container: its deploy's, a hash.
+    const asked = await env.BUILDER.fetch("http://builder/version", {});
+    const version: unknown = field(await asked.json(), "version");
+    if (
+      asked.status !== 200 ||
+      typeof version !== "string" ||
+      !/^[0-9a-f]{64}$/u.test(version)
+    ) {
+      throw new Error(
+        `The builder's version answered ${asked.status}: ${String(version)}`
+      );
+    }
     const answer = await env.BUILDER.fetch("http://builder/build", {
       method: "POST",
       body,
@@ -155,30 +174,65 @@ const codeAnswer = async (): Promise<Response> => {
   })(new Request("http://builder/build", { method: "POST", body }));
 };
 
+/**
+ * Why `bytes` aren't a build of both entries: its manifest line, then the
+ * files it lists, as many bytes as it says; undefined where they are.
+ */
+const notBuilt = (bytes: Uint8Array): string | undefined => {
+  const end = bytes.indexOf(10);
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)));
+  } catch {
+    return "its first line isn't JSON";
+  }
+  const parsed = packageManifestSchema.safeParse(manifest);
+  if (!parsed.success) {
+    return "its first line isn't a manifest";
+  }
+  const { files, entries, refused } = parsed.data;
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  if (end === -1 || bytes.byteLength - end - 1 !== size) {
+    return `its files aren't the ${size} bytes its manifest lists`;
+  }
+  return Object.keys(entries).length === 2 && Object.keys(refused).length === 0
+    ? undefined
+    : `it built ${Object.keys(entries).join(", ")} and refused ${JSON.stringify(refused)}`;
+};
+
+const decoded = (bytes: Uint8Array): string =>
+  new TextDecoder().decode(bytes.subarray(0, 500));
+
 try {
   const local =
     expectFile === undefined
       ? await codeAnswer()
-      : new Response(readFileSync(expectFile, "utf-8"));
-  const here = await local.text();
+      : new Response(readFileSync(expectFile));
+  const here = new Uint8Array(await local.arrayBuffer());
   if (answerFile === undefined) {
     const container = await containerAnswer();
-    const there = await container.text();
-    if (local.status !== 200 || container.status !== 200 || here !== there) {
+    const there = new Uint8Array(await container.arrayBuffer());
+    const why = container.status === 200 ? notBuilt(there) : undefined;
+    if (
+      local.status !== 200 ||
+      container.status !== 200 ||
+      Buffer.compare(here, there) !== 0 ||
+      why !== undefined
+    ) {
       console.error(
-        `The container answered ${container.status} (${there.length} bytes), its code ${local.status} (${here.length} bytes): ${there.slice(0, 500)}`
+        `The container answered ${container.status} (${there.byteLength} bytes${why === undefined ? "" : `, ${why}`}), its code ${local.status} (${here.byteLength} bytes): ${decoded(there)}`
       );
       process.exitCode = 1;
     } else {
       console.log(
-        `The container answered as its code does: ${there.length} bytes`
+        `The container answered as its code does: ${there.byteLength} bytes`
       );
     }
-  } else if (local.status === 200) {
+  } else if (local.status === 200 && notBuilt(here) === undefined) {
     writeFileSync(answerFile, here);
   } else {
     console.error(
-      `The builder's code answered ${local.status}: ${here.slice(0, 500)}`
+      `The builder's code answered ${local.status}${local.status === 200 ? `, ${notBuilt(here) ?? ""}` : ""}: ${decoded(here)}`
     );
     process.exitCode = 1;
   }

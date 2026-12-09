@@ -109,6 +109,41 @@ const flowSource = JSON.stringify({
   steps: [],
 });
 
+/** A vendor's spec of one deal's route, as JSON text, for a connector made from it. */
+const dealsSpec = JSON.stringify({
+  openapi: "3.1.0",
+  info: { title: "Deals", version: "1" },
+  servers: [{ url: "https://api.example.test/v1" }],
+  paths: {
+    "/deals/{id}": {
+      get: {
+        operationId: "getDeal",
+        parameters: [
+          {
+            name: "id",
+            in: "path",
+            required: true,
+            schema: { type: "integer" },
+          },
+        ],
+        responses: { "200": { description: "The deal." } },
+      },
+    },
+  },
+});
+
+/**
+ * The module that exports a connector made from {@link dealsSpec}, as an
+ * agent may first write it: without its sign-in, which its check names,
+ * so the problems it answers are read too.
+ */
+const dealsConnector = `import { defineConnector } from "@grasp-os/sdk/connector";
+
+import { base, hosts, openapi, tools } from "./tools.gen.ts";
+
+export default defineConnector({ name: "deals", title: "Deals", hosts, base, openapi, tools });
+`;
+
 /** The code that calls every capability the chat's code may call, each named with how it ended. */
 const everyCodeCall = ({
   app,
@@ -124,8 +159,7 @@ const everyCodeCall = ({
   string
 >) => {
   const q = JSON.stringify;
-  return `export default async (self, env) => {
-  const results = {};
+  return `const results = {};
   // Each call's answer, held to \`filled\` when it has one: a list
   // answered empty, or a change refused, isn't its success path.
   const ok = async (name, call, filled = () => true) => {
@@ -139,54 +173,53 @@ const everyCodeCall = ({
     }
   };
   const some = (list) => Array.isArray(list) && list.length > 0;
-  await ok("chatInfo", () => env.chatInfo());
-  const files = await ok("chatFiles", () => env.chatFiles(), some);
-  await ok("chatReadFile", () => env.chatReadFile({ id: files[0].id }), ({ text }) => text.includes("Lunch is at noon"));
-  await ok("connectionsList", () => env.connectionsList());
-  await ok("connectionsSearch", () => env.connectionsSearch({ queries: ["search mail"] }));
-  await ok("connectionsDescribe", () => env.connectionsDescribe({ connection: ${q(shared)}, actions: ["mail.search"] }));
-  await ok("connectionsAvailable", () => env.connectionsAvailable());
-  await ok("requestConnection", () => env.requestConnection({ connectionId: ${q(own)}, actions: ["mail.send"], binding: "OWNMAIL", reason: "To send your mail." }));
-  await ok("connectionsCall", () => env.connectionsCall({ connection: ${q(shared)}, action: "mail.search", input: { query: "lunch" } }));
-  await ok("appsList", () => env.appsList());
-  await ok("appsFiles", () => env.appsFiles({ app: ${q(app)} }));
-  await ok("appsVersions", () => env.appsVersions({ app: ${q(app)} }));
-  await ok("appsCall", () => env.appsCall({ app: ${q(app)}, request: { reference: { name: "notes.titles", kind: "query" }, args: {} } }));
-  await ok("buildBlueprints", () => env.buildBlueprints(), (listed) => listed.some(({ permissions }) => some(permissions)));
-  const draft = await ok("buildFiles", () => env.buildFiles({ app: ${q(app)} }));
-  await ok("buildWrite", () => env.buildWrite({ app: ${q(app)}, changes: { "docs/notes.md": "# Notes\\n" }, revision: draft.revision }));
-  await ok("buildCall", () => env.buildCall({ app: ${q(app)}, method: "notes.titles", args: {} }));
-  await ok("buildCalls", () => env.buildCalls({ app: ${q(app)}, calls: [{ method: "notes.titles", args: {} }] }));
-  await ok("buildCheck", () => env.buildCheck({ app: ${q(app)} }));
-  await ok("buildRequestPermission", () => env.buildRequestPermission({ app: ${q(app)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
-  await ok("buildResolveDependencies", () => env.buildResolveDependencies({ app: ${q(app)}, purpose: "Format dates.", dependencies: [{ name: ${q(pkg)}, range: "^1.0.0" }] }));
-  await ok("changeDefinition", () => env.changeDefinition({ app: ${q(app)}, changes: [{ op: "addTable", name: "tags", fields: { label: "v.string()" } }] }), ({ ok }) => ok === true);
-  await ok("workflowsIndependent", () => env.workflowsIndependent(), some);
-  await ok("workflowsIndependentRuns", () => env.workflowsIndependentRuns({ workflow: ${q(flow)} }), some);
-  await ok("workflowsStart", () => env.workflowsStart({ workflow: ${q(flow)}, args: { who: "Ada" }, key: "first" }));
-  await ok("workflowBuildCatalog", () => env.workflowBuildCatalog(), (contracts) => ["model", "connector", "decision"].every((kind) => contracts.some((each) => each.kind === kind)));
-  const flowDraft = await ok("workflowBuildDraft", () => env.workflowBuildDraft({ workflow: ${q(flow)} }));
-  const saved = await ok("editWorkflow", () => env.editWorkflow({ workflow: ${q(flow)}, revision: flowDraft.revision, source: ${q(flowSource)} }));
-  const defined = await ok("workflowBuildDefine", () => env.workflowBuildDefine({ workflow: ${q(flow)}, revision: saved.revision, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } } }));
-  const test = await ok("workflowBuildStartTest", () => env.workflowBuildStartTest({ workflow: ${q(flow)}, revision: defined.revision, args: { who: "Ada" }, fixtures: {} }));
-  await ok("workflowBuildTestRun", async () => {
-    let run = await env.workflowBuildTestRun({ workflow: ${q(flow)}, run: test.runId });
-    for (let tries = 0; tries < 150 && (run.status === "starting" || run.status === "running"); tries += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      run = await env.workflowBuildTestRun({ workflow: ${q(flow)}, run: test.runId });
-    }
-    return run;
-  }, ({ status }) => status === "completed");
-  await ok("workflowBuildRequestPermission", () => env.workflowBuildRequestPermission({ workflow: ${q(flow)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
-  const selected = await ok("skillsSelect", () => env.skillsSelect({ task: ${q(`File ${skill} receipts`)} }));
-  await ok("skillsRead", () => env.skillsRead({ skill: selected.skills[0] }));
-  await ok("brainRecall", () => env.brainRecall({ question: ${q(topic)}, budget: { tokens: 4000 } }), ({ items }) => some(items));
-  await ok("brainWhoKnows", () => env.brainWhoKnows({ question: ${q(topic)}, budget: { tokens: 4000 } }), ({ people }) => some(people));
-  const found = await ok("brainFindEntities", () => env.brainFindEntities({ name: ${q(customer)} }), ({ entities }) => some(entities));
-  await ok("brainGetEntity", () => env.brainGetEntity({ entity: found.entities[0].id }), (card) => card !== null && (some(card.notes) || card.attributes.some(({ memories }) => some(memories))));
-  await ok("brainGaps", () => env.brainGaps(), some);
-  return results;
-};`;
+  await ok("chatInfo", () => tools.chatInfo());
+  const files = await ok("chatFiles", () => tools.chatFiles(), some);
+  await ok("chatReadFile", () => tools.chatReadFile({ id: files[0].id }), ({ text }) => text.includes("Lunch is at noon"));
+  await ok("connectionsList", () => tools.connectionsList());
+  await ok("connectionsSearch", () => tools.connectionsSearch({ queries: ["search mail"] }));
+  await ok("connectionsDescribe", () => tools.connectionsDescribe({ connection: ${q(shared)}, actions: ["mail.search"] }));
+  await ok("connectionsAvailable", () => tools.connectionsAvailable());
+  await ok("requestConnection", () => tools.requestConnection({ connectionId: ${q(own)}, actions: ["mail.send"], binding: "OWNMAIL", reason: "To send your mail." }));
+  await ok("connectionsCall", () => tools.connectionsCall({ connection: ${q(shared)}, action: "mail.search", input: { query: "lunch" } }));
+  await ok("appsList", () => tools.appsList());
+  await ok("appsFiles", () => tools.appsFiles({ app: ${q(app)} }));
+  await ok("appsVersions", () => tools.appsVersions({ app: ${q(app)} }));
+  await ok("appsCall", () => tools.appsCall({ app: ${q(app)}, request: { reference: { name: "notes.titles", kind: "query" }, args: {} } }));
+  await ok("buildBlueprints", () => tools.buildBlueprints(), (listed) => listed.some(({ permissions }) => some(permissions)));
+  const draft = await ok("buildFiles", () => tools.buildFiles({ app: ${q(app)} }));
+  await ok("buildWrite", () => tools.buildWrite({ app: ${q(app)}, changes: { "docs/notes.md": "# Notes\\n" }, revision: draft.revision }));
+  await ok("buildCall", () => tools.buildCall({ app: ${q(app)}, method: "notes.titles", args: {} }));
+  await ok("buildCalls", () => tools.buildCalls({ app: ${q(app)}, calls: [{ method: "notes.titles", args: {} }] }));
+  await ok("buildCheck", () => tools.buildCheck({ app: ${q(app)} }));
+  await ok("buildRequestPermission", () => tools.buildRequestPermission({ app: ${q(app)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
+  await ok("buildResolveDependencies", () => tools.buildResolveDependencies({ app: ${q(app)}, purpose: "Format dates.", dependencies: [{ name: ${q(pkg)}, range: "^1.0.0" }] }));
+  await ok("changeDefinition", () => tools.changeDefinition({ app: ${q(app)}, changes: [{ op: "addTable", name: "tags", fields: { label: "v.string()" } }] }), ({ ok }) => ok === true);
+  await ok("workflowsIndependent", () => tools.workflowsIndependent(), some);
+  await ok("workflowsIndependentRuns", () => tools.workflowsIndependentRuns({ workflow: ${q(flow)} }), some);
+  await ok("workflowsStart", () => tools.workflowsStart({ workflow: ${q(flow)}, args: { who: "Ada" }, key: "first" }));
+  await ok("workflowBuildCatalog", () => tools.workflowBuildCatalog(), (contracts) => ["model", "connector", "decision"].every((kind) => contracts.some((each) => each.kind === kind)));
+  const flowDraft = await ok("workflowBuildDraft", () => tools.workflowBuildDraft({ workflow: ${q(flow)} }));
+  const saved = await ok("editWorkflow", () => tools.editWorkflow({ workflow: ${q(flow)}, revision: flowDraft.revision, source: ${q(flowSource)} }));
+  const defined = await ok("workflowBuildDefine", () => tools.workflowBuildDefine({ workflow: ${q(flow)}, revision: saved.revision, operation: { kind: "insert", list: "/steps", index: 0, id: "settle", step: { type: "wait", for: "1 second" } } }));
+  const test = await ok("workflowBuildStartTest", () => tools.workflowBuildStartTest({ workflow: ${q(flow)}, revision: defined.revision, args: { who: "Ada" }, fixtures: {} }));
+  // A script can't wait: how the test run stands, whatever that is now.
+  await ok("workflowBuildTestRun", () => tools.workflowBuildTestRun({ workflow: ${q(flow)}, run: test.runId }), ({ status }) => ["starting", "running", "completed"].includes(status));
+  const connector = await ok("connectorBuildFromSpec", () => tools.connectorBuildFromSpec({ title: "Deals", spec: ${q(dealsSpec)}, url: "https://api.example.test/openapi.json", reach: "company" }), ({ ok }) => ok === true);
+  await ok("connectorBuildCreate", () => tools.connectorBuildCreate({ title: "Stock" }));
+  await ok("connectorBuildList", () => tools.connectorBuildList(), some);
+  const connectorDraft = await ok("connectorBuildFiles", () => tools.connectorBuildFiles({ connector: connector.connector.id }), ({ files }) => "tools.gen.ts" in files);
+  await ok("connectorBuildWrite", () => tools.connectorBuildWrite({ connector: connector.connector.id, revision: connectorDraft.revision, changes: { "connector.ts": ${q(dealsConnector)} } }));
+  await ok("connectorBuildCheck", () => tools.connectorBuildCheck({ connector: connector.connector.id }), ({ problems }) => some(problems));
+  await ok("workflowBuildRequestPermission", () => tools.workflowBuildRequestPermission({ workflow: ${q(flow)}, request: { object: { type: "connection", connectionId: ${q(shared)} }, actions: ["mail.search"], binding: "MAIL" } }));
+  const selected = await ok("skillsSelect", () => tools.skillsSelect({ task: ${q(`File ${skill} receipts`)} }));
+  await ok("skillsRead", () => tools.skillsRead({ skill: selected.skills[0] }));
+  await ok("brainRecall", () => tools.brainRecall({ question: ${q(topic)}, budget: { tokens: 4000 } }), ({ items }) => some(items));
+  await ok("brainWhoKnows", () => tools.brainWhoKnows({ question: ${q(topic)}, budget: { tokens: 4000 } }), ({ people }) => some(people));
+  const found = await ok("brainFindEntities", () => tools.brainFindEntities({ name: ${q(customer)} }), ({ entities }) => some(entities));
+  await ok("brainGetEntity", () => tools.brainGetEntity({ entity: found.entities[0].id }), (card) => card !== null && (some(card.notes) || card.attributes.some(({ memories }) => some(memories))));
+  await ok("brainGaps", () => tools.brainGaps(), some);
+  return results;`;
 };
 
 /** Each tool the model calls of its own, called once, in an order each can answer. */
@@ -509,11 +542,9 @@ describe("what the agent's capabilities answer", setUpTime, () => {
     await publishDefinition(env, by, flow, flowSource);
     await setWorkflowAskable(env, by, flow, true);
     await fakeProvider(
-      codeStep(`export default async (self, env) => {
-  const askable = await env.workflowsAskable();
-  const offered = await env.workflowsOffer({ workflow: askable[0].id, args: { who: "Ada" } });
-  return { askable: askable.map(({ id }) => id), offered: offered.workflow };
-};`),
+      codeStep(`const askable = await tools.workflowsAskable();
+  const offered = await tools.workflowsOffer({ workflow: askable[0].id, args: { who: "Ada" } });
+  return { askable: askable.map(({ id }) => id), offered: offered.workflow };`),
       says("There's a card for it.")
     );
 

@@ -1,11 +1,19 @@
-import { connectorIsolateRequests } from "@grasp-os/runtime/connector";
+import {
+  connectorIsolateRequests,
+  manifestMethod,
+} from "@grasp-os/runtime/connector";
+import { sha256Hex } from "@grasp-os/shared/encoding";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
 import { isolateBase } from "@grasp-os/shared/runtime";
 
-// How connect loads a native connector's code: the one place it does
-// (connectors.ts, `nativeServer`). A fresh isolate per call, with an empty
-// env, limits the runtime enforces, and the call's egress handler as its
-// only way out.
+import type { NativeConnector } from "./bundled-connectors.ts";
+import { mcpServer } from "./mcp.ts";
+
+// How connect loads a native connector's code, a release's or a
+// client's approved version alike: the one place it does (connectors.ts,
+// `nativeServer`; and `manifestIn` here). A fresh isolate per call, with
+// an empty env, limits the runtime enforces, and the call's egress
+// handler as its only way out.
 //
 // Whatever the connector logs stays in it (GRA-940): it is loaded through
 // `quietLoader`, whose quiet module silences its console before any of its
@@ -43,3 +51,39 @@ export const loadConnector = (
     env: {},
     globalOutbound,
   });
+
+/** The URL connect's MCP client posts to; the isolate answers any. */
+export const connectorEndpoint = "https://connector.internal/mcp";
+
+/** The build of connector `name` whose code's SHA-256 is `codeSha256`. */
+export const releaseNamed = (name: string, codeSha256: string): string =>
+  `${name}+${codeSha256.slice(0, 16)}`;
+
+/** The build a connector's code makes (`releaseNamed`). */
+export const releaseOf = async ({
+  manifest,
+  code,
+}: NativeConnector): Promise<string> =>
+  releaseNamed(manifest.name, await sha256Hex(code));
+
+/**
+ * The manifest connector `code` makes, as its server answers it in a
+ * fresh isolate that reaches nothing (`manifestMethod`), read by the MCP
+ * client with its own cap (a manifest is a few kilobytes): unchecked, for
+ * its caller to check. Undefined when the code doesn't load or answer, or
+ * answers more than that.
+ */
+export const manifestIn = async (
+  loader: WorkerLoader,
+  code: string
+): Promise<unknown> => {
+  try {
+    const entrypoint = loadConnector(loader, code, null).getEntrypoint();
+    return await mcpServer(
+      connectorEndpoint,
+      async (request) => await entrypoint.fetch(request)
+    ).send(manifestMethod, {});
+  } catch {
+    return undefined;
+  }
+};

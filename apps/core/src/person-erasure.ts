@@ -73,6 +73,8 @@ import {
   users,
   workflowDecisionConfirmations,
   apps as appRegistry,
+  brainSyncItems,
+  brainSyncSequences,
   brainSyncSources,
   runChatSources,
   runStateWriters,
@@ -104,6 +106,7 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 import type { ErasureAreaName } from "./person-erasure-inventory.ts";
 import { channelWorkspaceId } from "./personal-workspace.ts";
 import { forgetTokens, keptAccountKeysOf } from "./source-readers.ts";
+import { deleteKeptOfOwner, noneKeptOf } from "./workflows/event-waits.ts";
 import { stopRunsFor } from "./workflows/resource-runs.ts";
 import { erasedChatPin } from "./workflows/run-evidence.ts";
 
@@ -748,13 +751,34 @@ const connect: ErasureStep = {
   after: "identity",
   erase: async (env, userId) => {
     await env.CONNECT.erasePersonal({ ownerUserId: userId });
+    // What their connections reported that waits may take
+    // (workflows/event-waits.ts): gone with the area, not only with each
+    // disconnect's drain, in bounded batches; the area is complete only
+    // once none is left, and none is kept after their erasure began.
+    await deleteKeptOfOwner(env, userId);
     const db = drizzle(env.DB);
-    // What native sync read through their connections from (brain-sync.ts):
-    // whose they were and the account's address, gone with the area, not
-    // only with each disconnect's drain.
+    // What sync read through their connections from (brain-sync.ts): whose
+    // they were and the account's address; and with them, in the same
+    // batch, the last page applied at each of their places and the rows of
+    // what their own store held, which is erased whole: nothing kept of
+    // their own outlives them. Rows of what a connection of theirs put in
+    // the shared store stay for its disconnect's drain, which erases those
+    // keys by them and then deletes every row of the connection.
+    const theirs = sql`SELECT ${brainSyncSources.connectionId} FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}`;
     await db.batch([
+      db.delete(brainSyncSequences).where(
+        sql`EXISTS (SELECT 1 FROM ${brainSyncSources} WHERE ${brainSyncSources.personId} = ${userId}
+            AND ${brainSyncSources.connectionId} = ${brainSyncSequences.connectionId}
+            AND ${brainSyncSources.feed} = ${brainSyncSequences.feed}
+            AND ${brainSyncSources.place} = ${brainSyncSequences.place})`
+      ),
+      db.delete(brainSyncItems).where(
+        sql`${brainSyncItems.connectionId} IN (${theirs})
+            AND coalesce(${brainSyncItems.store}, '') <> 'shared'
+            AND coalesce(${brainSyncItems.leavingStore}, '') <> 'shared'`
+      ),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
-      completed(db, userId, "connect"),
+      completed(db, userId, "connect", noneKeptOf(userId)),
     ]);
   },
 };

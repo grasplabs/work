@@ -26,13 +26,13 @@ import { functionRoles } from "./app-access.ts";
 import type { FunctionRoles } from "./app-access.ts";
 import { invokeAppAction, refusalOf } from "./app-functions.ts";
 import type { FunctionRequest } from "./app-functions.ts";
-import { requireNotRevoked } from "./app-releases.ts";
 import { formSubmissionOf, queueFormSent } from "./app-webhook-queue.ts";
 import type { FormSubmission } from "./app-webhook-queue.ts";
 import { currentVersionOf } from "./apps.ts";
 import { actionInvocations } from "./db/core/schema.ts";
 import { draftRunOf, invokeDraftAction } from "./draft-runs.ts";
 import { appHost, CoreObject, inJurisdiction } from "./durable-objects.ts";
+import { requireInForce } from "./release-in-force.ts";
 
 // One foreground action's invocation, in a Durable Object of its own,
 // named by who runs it, which App, version and contract, and the caller's
@@ -105,8 +105,8 @@ export interface InvocationOpen {
   readonly app: AppId;
   /**
    * Whether it runs on the App's draft (draft-runs.ts), as it is when its
-   * run starts, rather than the App's current release: from core's lease,
-   * never the request.
+   * run starts, rather than the App's current release: from the address
+   * and core's mark, never the request.
    */
   readonly draft?: true;
   /** The object's own name (`invocationName`), which the App's object holds. */
@@ -592,9 +592,10 @@ export class ActionInvocation extends CoreObject {
         refused(submissionErrors.create("submission.key_conflict"))
       );
     }
-    // Nothing of what ran under a release revoked since is handed over,
-    // nor while the App's current release is revoked, as a new call would
-    // be refused. A draft's runs no release.
+    // Nothing of what ran under a release out of force since (revoked, or
+    // a package graph of it revoked) is handed over, nor while the App's
+    // current release is, as a new call would be refused. A draft's runs
+    // no release.
     try {
       if (record.version !== null) {
         for (const version of new Set([
@@ -602,7 +603,7 @@ export class ActionInvocation extends CoreObject {
           await currentVersionOf(this.env, spec.app),
         ])) {
           // oxlint-disable-next-line no-await-in-loop -- one or two, in turn
-          await requireNotRevoked(this.env, spec.app, version);
+          await requireInForce(this.env, spec.app, version);
         }
       }
     } catch (error) {

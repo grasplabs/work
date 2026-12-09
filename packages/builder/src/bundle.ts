@@ -9,31 +9,41 @@
  * tree shaking cuts the entry down; one taken whole is the entry itself,
  * or for a CommonJS one, its namespace as `"*"`.
  *
+ * Each file Rolldown makes is then named by its address (shared's
+ * module-addresses.ts), importing the others by theirs, so the same file
+ * is the same name for every App; a page's imports of the kit's React by
+ * its flat name (`kitModuleName`), which the page's import map resolves.
+ *
  * An entry that turns out not to export a name the App takes is built
  * again without it, for the App's own check to refuse the import. A build
  * that fails is told apart entry by entry, each alone, so only the
  * entries that can't build are refused and the rest build together.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
+import { addressModules } from "@grasp-os/shared/module-addresses";
 import {
   entryLoads,
   entryPackage,
+  kitModuleName,
   kitPeers,
-  packageChunkPrefix,
+  packageBuildFiles,
   packageFileName,
+  packageManifestBytes,
   tooLargeSentence,
+  tooLargeTogetherSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
-import type { PackageBuildAnswer } from "@grasp-os/shared/packages";
+import type { PackageFile, PackageManifest } from "@grasp-os/shared/packages";
 import { build } from "rolldown";
-import type { Plugin } from "rolldown";
+import type { OutputChunk, Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
 
 import { graspPlugin } from "./plugin.ts";
-import { conditionsOf } from "./settings.ts";
+import type { ResolvedFile } from "./plugin.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
 import { isSystemError } from "./store.ts";
 
@@ -71,33 +81,27 @@ const field = (value: unknown, key: string): unknown =>
     : undefined;
 
 /**
- * Whether module `file` is CommonJS, as Rolldown tells (its
- * `ModuleInfo.inputFormat`): by its extension, then the nearest
- * package.json's `type`, then whether it has `import` or `export`
- * statements. A JSON or text file is an ES module Rolldown makes of it.
+ * Whether the file an import resolved to (`found`) is CommonJS, as
+ * Rolldown tells (its `ModuleInfo.inputFormat`): by its extension, then
+ * the `type` of the package.json the resolver found for it, then whether
+ * it has `import` or `export` statements; both read through the view the
+ * import was resolved in. A JSON or text file is an ES module Rolldown
+ * makes of it.
  */
-const isCommonJs = (file: string): boolean => {
-  if (/\.(?:cjs|cts)$/u.test(file)) {
+const isCommonJs = (found: ResolvedFile): boolean => {
+  if (/\.(?:cjs|cts)$/u.test(found.file)) {
     return true;
   }
-  if (/\.(?:mjs|mts|json|txt)$/u.test(file)) {
+  if (/\.(?:mjs|mts|json|txt)$/u.test(found.file)) {
     return false;
   }
-  for (
-    let dir = path.dirname(file);
-    dir !== path.dirname(dir);
-    dir = path.dirname(dir)
-  ) {
-    const manifest = path.join(dir, "package.json");
-    if (existsSync(manifest)) {
-      const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
-      if (field(parsed, "type") === "module") {
-        return false;
-      }
-      break;
-    }
+  if (field(found.manifest(), "type") === "module") {
+    return false;
   }
-  return !parseSync(file, readFileSync(file, "utf-8")).module.hasModuleSyntax;
+  const text = found.text();
+  return (
+    text !== undefined && !parseSync(found.file, text).module.hasModuleSyntax
+  );
 };
 
 /**
@@ -164,10 +168,125 @@ const plain = (text: string): string =>
   // oxlint-disable-next-line no-control-regex -- the escape that starts each colour
   text.replaceAll(/\u001B\[[0-9;]*m/gu, "");
 
+/**
+ * `text` without where the builder works: the folder its packages sit in
+ * (`dir`), as itself, as its real path or from where the builder runs,
+ * gone wherever it is named, a path into it or the folder alone (`.`);
+ * then each path into the App's packages from the package it is in on
+ * (`subject/index.js`).
+ */
+const withoutWorkDir = (text: string, dir: string): string => {
+  const forms = [realpathSync(dir), dir, path.relative(process.cwd(), dir)];
+  let said = text;
+  // First, whole: a folder whose name has a space or a quote in it is
+  // still one path. The folder alone after its paths, which start with it,
+  // and never a bare word (`tree`) where the builder runs in its parent.
+  for (const at of forms) {
+    if (at.length > 0) {
+      said = said.replaceAll(`${at}${path.sep}`, "");
+    }
+  }
+  for (const at of forms) {
+    if (at.includes(path.sep)) {
+      said = said.replaceAll(at, ".");
+    }
+  }
+  // Each path from after its last `node_modules/`, read in one pass: the
+  // line may be as long as what it names.
+  return said
+    .split(/(?<cut>[\s"'`])/u)
+    .map((part) => {
+      const at = part.lastIndexOf("node_modules/");
+      return at === -1 ? part : part.slice(at + "node_modules/".length);
+    })
+    .join("");
+};
+
+/** A file of a build, at its address: its manifest line and its bytes. */
+interface BuiltFile {
+  file: PackageFile;
+  bytes: Uint8Array;
+}
+
+/** A build's files, in the order a manifest lists them, and each entry's. */
+interface Built {
+  files: BuiltFile[];
+  entries: PackageManifest["entries"];
+}
+
+/** The kit's modules by the flat name a page's file imports them by. */
+const kitNames = new Set(kitPeers.map(kitModuleName));
+
+const encoder = new TextEncoder();
+
+/**
+ * Rolldown's `chunks` at their addresses: each one's bytes, what it
+ * imports of the others and of the kit, and each of `entries`' file and
+ * exports, CommonJS where `commonJs` says.
+ */
+const addressed = async (
+  chunks: readonly OutputChunk[],
+  entries: readonly string[],
+  commonJs: ReadonlySet<string>
+): Promise<Built> => {
+  // Each by the specifier the others import it by.
+  const { modules, addresses } = await addressModules(
+    Object.fromEntries(
+      chunks.map((chunk) => [`./${chunk.fileName}`, chunk.code])
+    )
+  );
+  const addressOf = (fileName: string): string | undefined =>
+    addresses[`./${fileName}`];
+  const files = chunks.map((chunk): BuiltFile => {
+    const bytes = encoder.encode(modules[`./${chunk.fileName}`] ?? "");
+    const imported = [...chunk.imports, ...chunk.dynamicImports];
+    return {
+      file: {
+        address: addressOf(chunk.fileName) ?? "",
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        size: bytes.byteLength,
+        imports: [
+          ...new Set(
+            imported.flatMap((name) => {
+              const address = addressOf(name);
+              return address === undefined ? [] : [address];
+            })
+          ),
+        ].toSorted(),
+        kit: [
+          ...new Set(imported.filter((name) => kitNames.has(name))),
+        ].toSorted(),
+      },
+      bytes,
+    };
+  });
+  const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  return {
+    files: files.toSorted(({ file: a }, { file: b }) =>
+      a.address < b.address ? -1 : 1
+    ),
+    entries: Object.fromEntries(
+      entries.flatMap((entry) => {
+        const chunk = byFile.get(packageFileName(entry));
+        const file =
+          chunk === undefined ? undefined : addressOf(chunk.fileName);
+        return chunk === undefined || file === undefined
+          ? []
+          : [
+              [
+                entry,
+                { file, exports: chunk.exports, commonJs: commonJs.has(entry) },
+              ],
+            ];
+      })
+    ),
+  };
+};
+
 /** What one bundle came to. */
 type Bundled =
-  | { ok: true; files: Map<string, string>; commonJs: string[] }
-  | { ok: false; output: true }
+  | ({ ok: true } & Built)
+  | { ok: false; tooLarge: true }
   | { ok: false; missing: [string, string][] }
   | { ok: false; refusal: string };
 
@@ -181,18 +300,26 @@ const bundleOnce = async (
   const refusals: string[] = [];
   const commonJs = new Set<string>();
   const taken = new Map(entries);
-  /** The package file each entry resolves to. */
+  const grasp = graspPlugin(path.dirname(appDir), target, refusals);
+  /** The package file each entry resolves to, on the disk. */
   const fileOf = new Map<string, string>();
   const importer = path.join(appDir, "app.js");
   const entryPlugin: Plugin = {
     name: "grasp-entries",
     resolveId: {
       order: "pre",
-      async handler(source) {
-        if (!source.startsWith(entryPrefix)) {
+      async handler(source, from) {
+        // Only Rolldown's own entries, each one this build takes: any
+        // other, a package's import above all, is the grasp plugin's to
+        // refuse.
+        const entry = source.slice(entryPrefix.length);
+        if (
+          !source.startsWith(entryPrefix) ||
+          from !== undefined ||
+          !taken.has(entry)
+        ) {
           return null;
         }
-        const entry = source.slice(entryPrefix.length);
         const resolved = await this.resolve(entry, importer, {
           kind: "import-statement",
           skipSelf: true,
@@ -202,16 +329,16 @@ const bundleOnce = async (
             `${entry} can't be found among the App's packages.`
           );
         }
-        if (!resolved.id.startsWith("\0")) {
-          fileOf.set(entry, resolved.id);
+        const found = grasp.resolvedFile(resolved.id);
+        if (found !== undefined) {
+          fileOf.set(entry, found.file);
         }
         const refusal = fileRefusal(entry, fileOf.get(entry) ?? "");
         if (refusal !== undefined) {
           refusals.push(refusal);
           return this.error(refusal);
         }
-        const commonJsEntry =
-          !resolved.id.startsWith("\0") && isCommonJs(resolved.id);
+        const commonJsEntry = found !== undefined && isCommonJs(found);
         if (commonJsEntry) {
           commonJs.add(entry);
         }
@@ -246,11 +373,10 @@ const bundleOnce = async (
       platform: "browser",
       // A package's own tsconfig.json says nothing of how it is bundled here.
       tsconfig: false,
-      resolve: { conditionNames: conditionsOf[target] },
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
         entryPlugin,
-        graspPlugin(path.dirname(appDir), target, refusals),
+        grasp.plugin,
         // A page's React is the kit's, never bundled; a CommonJS require
         // of it becomes an import, as a page has no `require`.
         ...(target === "browser"
@@ -272,24 +398,27 @@ const bundleOnce = async (
         chunkFileNames: "~[hash].js",
         hashCharacters: "base36",
         minify: true,
+        // The kit's React by the flat name a page imports it by.
+        paths: Object.fromEntries(
+          kitPeers.map((peer) => [peer, kitModuleName(peer)])
+        ),
       },
-      // Kept in memory: the answer is these files.
+      // Kept in memory, then addressed.
       write: false,
     });
-    const files = new Map<string, string>();
-    for (const chunk of output) {
-      if (chunk.type === "chunk") {
-        // As the answer carries it, in JSON; the whole answer is measured
-        // once, as it is printed (process.ts).
-        if (
-          Buffer.byteLength(JSON.stringify(chunk.code)) > limits.moduleBytes
-        ) {
-          return { ok: false, output: true };
-        }
-        files.set(chunk.fileName, chunk.code);
-      }
+    const built = await addressed(
+      output.filter((chunk) => chunk.type === "chunk"),
+      entries.map(([entry]) => entry),
+      commonJs
+    );
+    // A page's file past what one may be: its entry refused (`bundled`).
+    if (
+      target === "browser" &&
+      built.files.some(({ file }) => file.size > limits.fileBytes)
+    ) {
+      return { ok: false, tooLarge: true };
     }
-    return { ok: true, files, commonJs: [...commonJs].toSorted() };
+    return { ok: true, ...built };
   } catch (error) {
     // The machine's (a full disk, too many open files): the build's
     // process answers for it, never as the package's refusal.
@@ -319,6 +448,21 @@ const bundleOnce = async (
     if (missing.length > 0 && missing.length === logs.length) {
       return { ok: false, missing };
     }
+    // A name two of a package's modules give through `export *`: never
+    // guessed, refused naming the package and the name.
+    const ambiguous = logs.flatMap((log): string[] => {
+      const id = textOf(log, "id");
+      const name = / re-exports "(?<name>[^"]+)"/u.exec(
+        plain(textOf(log, "message"))
+      )?.groups?.name;
+      return field(log, "code") === "AMBIGUOUS_EXTERNAL_NAMESPACES" &&
+        id.startsWith(entryPrefix) &&
+        name !== undefined
+        ? [
+            `"${entryPackage(id.slice(entryPrefix.length))}" doesn't export "${name}": two of its modules give one by that name.`,
+          ]
+        : [];
+    });
     const [first] = logs;
     // An entry built alone, whose file Rolldown failed on: a JSON file
     // imports nothing, so its error is its own.
@@ -327,50 +471,41 @@ const bundleOnce = async (
       only === undefined || others.length > 0
         ? undefined
         : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
-    const why =
-      refusals[0] ??
-      alone ??
+    // Rolldown's own words otherwise: their first line, without where
+    // the builder works.
+    const said = withoutWorkDir(
       plain(first instanceof Error ? first.message : textOf(first, "message"))
         .split("\n")[0]
-        ?.replace(/^\[[A-Z_]+\] /u, "") ??
-      "The packages can't be built.";
+        ?.replace(/^\[[A-Z_]+\] /u, "") ?? "",
+      path.dirname(appDir)
+    );
+    const why =
+      refusals[0] ??
+      ambiguous[0] ??
+      alone ??
+      (said === "" ? "The packages can't be built." : said);
     return { ok: false, refusal: why.slice(0, 500) };
   }
 };
 
-/** The answer for the built `todo`, from the files the bundle made. */
-const answered = (
-  todo: readonly string[],
-  files: ReadonlyMap<string, string>,
-  commonJs: string[],
-  refused: Record<string, string[]>
-): PackageBuildAnswer => {
-  const modules: Record<string, string> = {};
-  const chunks: Record<string, string> = {};
-  const byFile = new Map(todo.map((entry) => [packageFileName(entry), entry]));
-  for (const [file, text] of files) {
-    const entry = byFile.get(file);
-    if (entry !== undefined) {
-      modules[entry] = text;
-    } else if (file.startsWith(packageChunkPrefix)) {
-      chunks[file] = text;
-    }
-  }
-  return { ok: true, modules, chunks, refused, commonJs };
-};
+/** What `entries` built come to: a build's manifest, its files' bytes by address, and whether they are too large together. */
+export interface BuildOutcome {
+  manifest: PackageManifest;
+  files: Map<string, Uint8Array>;
+  tooLarge: boolean;
+}
 
 /**
- * `entries` built for `target` from the App's packages at `appDir`, each
- * with the names taken of it: each entry's module, the chunks they share,
- * why each one that can't build doesn't, and which stand in for a
- * CommonJS module.
+ * `entries` built for `target`, each with the names taken of it, until
+ * each that builds does: its files and entries, and why each one that
+ * can't build doesn't.
  */
-export const bundled = async (
+const builtEach = async (
   appDir: string,
   target: BuildTarget,
   entries: readonly (readonly [string, readonly string[]])[],
   limits: BuilderLimits
-): Promise<PackageBuildAnswer> => {
+): Promise<Built & { refused: Record<string, string[]> }> => {
   const refused: Record<string, string[]> = {};
   const namesOf = new Map(
     entries.map(([entry, names]) => [entry, new Set(names)])
@@ -384,16 +519,7 @@ export const bundled = async (
     // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
     const ran = await bundleOnce(appDir, target, taken, limits);
     if (ran.ok) {
-      return answered(todo, ran.files, ran.commonJs, refused);
-    }
-    if ("output" in ran) {
-      // Past what core takes of an answer: each entry refused for it.
-      for (const entry of todo) {
-        refused[entry] = [
-          tooLargeSentence(entryPackage(entry), todo.length === 1),
-        ];
-      }
-      return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
+      return { files: ran.files, entries: ran.entries, refused };
     }
     if ("missing" in ran) {
       for (const [entry, name] of ran.missing) {
@@ -405,19 +531,125 @@ export const bundled = async (
     if (todo.length > 1) {
       for (const [entry, names] of taken) {
         // oxlint-disable-next-line no-await-in-loop -- one entry at a time
-        const alone = await bundled(appDir, target, [[entry, names]], limits);
-        const reasons = alone.ok ? alone.refused[entry] : undefined;
+        const alone = await builtEach(appDir, target, [[entry, names]], limits);
+        const reasons = alone.refused[entry];
         if (reasons !== undefined) {
           failing.set(entry, reasons);
         }
       }
     }
-    // Each builds alone and not all together: refused together.
+    // Each builds alone and not all together: refused together. A file
+    // past its size (`tooLarge`) refuses the entry it is of alone, named,
+    // the others building.
     for (const entry of failing.size === 0 ? todo : failing.keys()) {
-      refused[entry] = failing.get(entry) ?? [ran.refusal];
+      refused[entry] = failing.get(entry) ?? [
+        "refusal" in ran ? ran.refusal : tooLargeSentence(entryPackage(entry)),
+      ];
     }
     todo =
       failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
   }
-  return { ok: true, modules: {}, chunks: {}, refused, commonJs: [] };
+  return { files: [], entries: {}, refused };
+};
+
+/**
+ * The bytes and the count of each entry's file of `built` and every file
+ * it imports, statically or as it runs: what that entry alone takes.
+ */
+const entryReach = (
+  built: Built
+): Map<string, { bytes: number; files: number }> => {
+  const byAddress = new Map(
+    built.files.map(({ file }) => [file.address, file])
+  );
+  const reach = new Map<string, { bytes: number; files: number }>();
+  for (const [entry, { file }] of Object.entries(built.entries)) {
+    const seen = new Set<string>();
+    const todo = [file];
+    let sum = 0;
+    for (
+      let address = todo.pop();
+      address !== undefined;
+      address = todo.pop()
+    ) {
+      const found = byAddress.get(address);
+      if (found !== undefined && !seen.has(address)) {
+        seen.add(address);
+        sum += found.size;
+        todo.push(...found.imports);
+      }
+    }
+    reach.set(entry, { bytes: sum, files: seen.size });
+  }
+  return reach;
+};
+
+/**
+ * `entries` built for `target` from the App's packages at `appDir`, each
+ * with the names taken of it: its manifest (each file at its address,
+ * each entry's file and exports, why each one that can't build doesn't)
+ * and its files. A build whose files together are past what its target
+ * takes (`serverBytes`, `pageBytes`), more files than one build may make
+ * (`packageBuildFiles`) or a manifest past what core reads of one
+ * (`packageManifestBytes`) refuses each entry it built, for good: one
+ * whose files alone are past the bytes or the count named as the cause
+ * (`tooLargeSentence`), the others as too large together
+ * (`tooLargeTogetherSentence`).
+ */
+export const bundled = async (
+  appDir: string,
+  target: BuildTarget,
+  entries: readonly (readonly [string, readonly string[]])[],
+  limits: BuilderLimits
+): Promise<BuildOutcome> => {
+  const built = await builtEach(appDir, target, entries, limits);
+  const total = built.files.reduce((sum, { file }) => sum + file.size, 0);
+  const most = target === "worker" ? limits.serverBytes : limits.pageBytes;
+  const manifest = {
+    files: built.files.map(({ file }) => file),
+    entries: built.entries,
+    refused: built.refused,
+  };
+  if (
+    total > most ||
+    manifest.files.length > packageBuildFiles ||
+    Buffer.byteLength(JSON.stringify(manifest)) > packageManifestBytes
+  ) {
+    const alone = entryReach(built);
+    const pastAlone = (entry: string): boolean => {
+      const reach = alone.get(entry);
+      return (
+        reach !== undefined &&
+        (reach.bytes > most || reach.files > packageBuildFiles)
+      );
+    };
+    return {
+      manifest: {
+        files: [],
+        entries: {},
+        refused: {
+          ...built.refused,
+          ...Object.fromEntries(
+            Object.keys(built.entries).map((entry) => [
+              entry,
+              [
+                pastAlone(entry)
+                  ? tooLargeSentence(entryPackage(entry))
+                  : tooLargeTogetherSentence(
+                      target === "worker" ? "server" : "page"
+                    ),
+              ],
+            ])
+          ),
+        },
+      },
+      files: new Map(),
+      tooLarge: true,
+    };
+  }
+  return {
+    manifest,
+    files: new Map(built.files.map(({ file, bytes }) => [file.address, bytes])),
+    tooLarge: false,
+  };
 };

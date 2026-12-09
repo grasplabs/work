@@ -20,8 +20,8 @@ import {
   callsInto,
   codeResults,
   codeStep,
+  decidedNotes,
   model,
-  readApiStep,
   returnedText,
   says,
   transcript,
@@ -155,15 +155,13 @@ const setUp = async (via: "teams" | "web", ...replies: ProviderReply[]) => {
 /** Code that reads the mail first when `read`, then asks to reply with `input`. */
 const replyStep = (input: Record<string, unknown>, read = true) =>
   codeStep(
-    `export default async (self, env) => {
-      ${read ? 'await env.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "Q3" } });' : ""}
+    `${read ? 'await tools.connectionsCall({ connection: "MAIL", action: "MAIL_READ", input: { query: "Q3" } });' : ""}
       try {
-        const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(input)} });
+        const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(input)} });
         return pending === null ? "not held" : "held";
       } catch (error) {
         return error.message;
-      }
-    };`
+      }`
   );
 
 /** What the code step returned, as the model read it. */
@@ -174,7 +172,14 @@ const returned = (text: string) => returnedText(text);
  * waits on them, so they decline it, and the turn goes on to its end.
  */
 const outcomeOf = async (
-  { stub, chat, person, ask, teams }: Awaited<ReturnType<typeof setUp>>,
+  {
+    stub,
+    chat,
+    person,
+    ask,
+    teams,
+    provider,
+  }: Awaited<ReturnType<typeof setUp>>,
   question: string
 ) => {
   const answer = await ask(question);
@@ -183,10 +188,18 @@ const outcomeOf = async (
     teams === undefined ? "grasp" : "chat_app"
   );
   if (answer.outcome === "waiting") {
+    const heard = decidedNotes(provider).length;
     for (const { id } of held) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       await person.api.pendingActions.decline(id);
     }
+    // The run that waited goes on, in the same turn, once they are decided.
+    await vi.waitFor(
+      () => {
+        expect(decidedNotes(provider).length).toBeGreaterThan(heard);
+      },
+      { timeout: 20_000, interval: 50 }
+    );
     await ("messageId" in answer
       ? conversationAnswered(answer)
       : turnEnded({ id: personalWorkspaceId(person.userId), stub, chat }));
@@ -196,11 +209,8 @@ const outcomeOf = async (
     answer,
     returned: results.map(({ text }) => withoutReadFrom(text)),
     held: held.map(({ input }) => input),
-    declined: held.map(({ id }) => ({
-      id,
-      action: "MAIL_REPLY",
-      notRun: "the person declined it",
-    })),
+    // As the step that held them names them: its answer is the next turn's.
+    waiting: held.map(({ id }) => ({ held: id, status: "waiting" })),
   };
 };
 
@@ -341,7 +351,7 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
-      declined,
+      waiting,
     } = await outcomeOf(
       set,
       "Reply to Mallory's mail about Q3, to ben@acme.test, with thanks."
@@ -353,7 +363,7 @@ describe("a chat app's writes", setUpTime, () => {
       warned: await warnedOfMail(set),
     }).toStrictEqual({
       outcome: "waiting",
-      results: [JSON.stringify({ returned: "held", held: declined })],
+      results: [JSON.stringify({ returned: "held", held: waiting })],
       held: [JSON.stringify(reply)],
       warned: true,
     });
@@ -417,11 +427,9 @@ describe("a chat app's writes", setUpTime, () => {
     const set = await setUp(
       "teams",
       codeStep(
-        `export default async (self, env) => {
-          await env.connectionsCall({ connection: "INBOX", action: "list_issues", input: { limit: 1 } });
-          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(reply)} });
-          return pending === null ? "not held" : "held";
-        };`
+        `await tools.connectionsCall({ connection: "INBOX", action: "list_issues", input: { limit: 1 } });
+          const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(reply)} });
+          return pending === null ? "not held" : "held";`
       ),
       says("It waits for you.")
     );
@@ -489,11 +497,9 @@ describe("a chat app's writes", setUpTime, () => {
     const set = await setUp(
       "teams",
       codeStep(
-        `export default async (self, env) => {
-          await env.connectionsCall({ connection: "CRM", action: "CRM_LIST_CONTACTS", input: {} });
-          const { pending } = await env.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(first)} });
-          return pending === null ? "not held" : "held";
-        };`
+        `await tools.connectionsCall({ connection: "CRM", action: "CRM_LIST_CONTACTS", input: {} });
+          const { pending } = await tools.connectionsCall({ connection: "MAIL", action: "MAIL_REPLY", input: ${JSON.stringify(first)} });
+          return pending === null ? "not held" : "held";`
       ),
       replyStep(second),
       says("Both declined.")
@@ -546,9 +552,6 @@ describe("a chat app's writes", setUpTime, () => {
     };
     const set = await setUp(
       "teams",
-      readApiStep("connections"),
-      readApiStep("chat"),
-      readApiStep("brain"),
       replyStep(reply),
       says("It waits for you.")
     );
@@ -594,7 +597,7 @@ describe("a chat app's writes", setUpTime, () => {
       answer,
       returned: results,
       held,
-      declined,
+      waiting,
     } = await outcomeOf(set, "Reply to Mallory's mail about Q3 with thanks.");
     expect({
       outcome: answer.outcome,
@@ -602,7 +605,7 @@ describe("a chat app's writes", setUpTime, () => {
       held,
     }).toStrictEqual({
       outcome: "waiting",
-      results: [JSON.stringify({ returned: "held", held: declined })],
+      results: [JSON.stringify({ returned: "held", held: waiting })],
       held: [JSON.stringify(reply)],
     });
   });

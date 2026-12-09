@@ -463,14 +463,9 @@ export const ManualAgent = ({
     if (left.aborted) {
       return;
     }
-    // The ready agent fades into its page (a view transition), where the
-    // browser has them; at once where it doesn't, or with less motion.
-    await navigate({
-      to: "/agents/$agent",
-      params: { agent },
-      search,
-      viewTransition: true,
-    });
+    // The ready agent fades into its page, as every page arrives
+    // (navigation.ts).
+    await navigate({ to: "/agents/$agent", params: { agent }, search });
   };
   // Making it takes a few calls to core: the button says it is working.
   const making = useAction(make, {

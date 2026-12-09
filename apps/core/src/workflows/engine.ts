@@ -2,6 +2,7 @@ import type { AuditActor } from "@grasp-os/shared/audit";
 import { workflowResourceIdSchema } from "@grasp-os/shared/ids";
 import type { WorkflowResourceId } from "@grasp-os/shared/ids";
 import type { Json } from "@grasp-os/shared/json";
+import { errorFields, log } from "@grasp-os/shared/log";
 import { Workflow } from "@grasp-os/workerflow/binding";
 import type { WorkflowOptions } from "@grasp-os/workerflow/binding";
 import { encode } from "@grasp-os/workerflow/codec";
@@ -14,7 +15,7 @@ import type { RunStub } from "@grasp-os/workerflow/instance";
 import type { EventOutcome } from "@grasp-os/workerflow/run";
 import { z } from "zod";
 
-import { inJurisdiction } from "../durable-objects.ts";
+import { inJurisdiction, ownObjectNamed } from "../durable-objects.ts";
 
 // The engine that runs workflow runs, behind the little core asks of
 // it: create a run, see where it is, terminate it, send it an event, remove
@@ -340,14 +341,22 @@ const runs = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">
 ) => inJurisdiction(env, env.WORKFLOW_RUNS);
 
-/** The run `id`'s object, whether or not it has a run. */
-/** The object run `id` lives in, as core's own class (run-object.ts). */
+/**
+ * The object run `id` lives in, whether or not it has a run, as core's
+ * own class (run-object.ts): within that run's own work the object
+ * itself, in process (`ownObjectNamed`), as a wait it enters hands it an
+ * event it kept (event-waits.ts `enterMatchWait`).
+ */
 export const runObjectOf = (
   env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
   id: string
 ) => {
+  const name = runObjectName(runDefinition, id);
   const namespace = runs(env);
-  return namespace.get(namespace.idFromName(runObjectName(runDefinition, id)));
+  return (
+    ownObjectNamed(env, namespace, name) ??
+    namespace.get(namespace.idFromName(name))
+  );
 };
 
 const runStub = (env: Env, id: string): RunStub => runObjectOf(env, id);
@@ -366,6 +375,26 @@ export const markResourceRunStopped = async (
   actor: AuditActor
 ): Promise<"marked" | "rolling_back" | "ended" | "missing"> =>
   await runObjectOf(env, id).markStopped(id, actor, Date.now());
+
+/**
+ * Tells the pages that follow run `id` that it changed (run-followers.ts),
+ * for a change core made of it alone, which its object never wrote: its
+ * row ended while the engine had none of it. Best effort: a page that
+ * missed it reads the run again as it next follows or loads.
+ */
+export const tellRunFollowersOf = async (
+  env: Pick<Env, "WORKFLOW_RUNS" | "DURABLE_OBJECT_JURISDICTION">,
+  id: string
+): Promise<void> => {
+  try {
+    await runObjectOf(env, id).tellFollowers();
+  } catch (error) {
+    log.warn("workflow.run_followers_untold", {
+      runId: id,
+      ...errorFields(error),
+    });
+  }
+};
 
 /** Admits the run `id` of `pin`: created once, however often sent. */
 const admit = async (

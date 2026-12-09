@@ -311,7 +311,7 @@ export const writing = async (tab: Tab, text: string): Promise<void> => {
 
 /** Code that sends Ben a mail through the connection `binding`. */
 export const sendMailCode = (binding: string): string =>
-  `export default async (self, env) => await env.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });`;
+  `return await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "mail.send", input: { to: "ben@acme.test", subject: "Invoice" } });`;
 
 /**
  * A shared mail connection the chat's agent may send mail through as

@@ -1,18 +1,15 @@
-import type { LinkChannel, LinkDecision } from "@grasp-os/runtime/host";
-import type {
-  LinkIntent,
-  PageLinkMessage,
-} from "@grasp-os/shared/app-link-limits";
+import type { LinkIntent } from "@grasp-os/shared/app-link-limits";
+import type { LinkDecision } from "@grasp-os/shared/app-links";
 import { describe, expect, it } from "vite-plus/test";
 
-import { openLinkPort } from "./page-links.ts";
-import type { LinkPage } from "./page-links.ts";
+import { linkOpener, refuseLinks } from "./page-links.ts";
+import type { LinkChannel, LinkPage } from "./page-links.ts";
 
-// The page's side of a page's link port: a link opens only as core
-// answered it, directly after the person's click in the frame, otherwise
-// once they confirmed it in the page's dialog naming its origin; and the
-// frame hears only whether it opened. Core's own decisions are
-// app-links.test.ts's in core.
+// The page's side of a frame's links: a link opens only as core answered
+// it, directly after the person's click in the frame, otherwise once they
+// confirmed it in the page's dialog naming its origin; and the frame
+// hears only whether it opened. Core's own decisions are app-links.test.ts's
+// in core.
 
 /** What the fake core decided, and how it was asked. */
 interface Asked {
@@ -83,36 +80,50 @@ const pageWith = ({
   return { page, seen };
 };
 
-/** What the page answers the frame for one message `data`. */
-const answerTo = async (
-  data: unknown,
-  channel: LinkChannel | undefined,
-  page: LinkPage
-): Promise<PageLinkMessage> => {
-  const { port1, port2 } = new MessageChannel();
-  const close = openLinkPort(port1, channel, page);
-  const { promise, resolve } = Promise.withResolvers<PageLinkMessage>();
-  port2.addEventListener("message", (event: MessageEvent<PageLinkMessage>) => {
-    resolve(event.data);
-  });
-  port2.start();
-  port2.postMessage(data);
+/** What the frame hears of an open: opened, or refused with a code. */
+type Answer =
+  | { type: "opened" }
+  | { type: "failed"; error: { code: string; message: string } };
+
+/** How `opening`, a frame's open, ends, as the frame hears it. */
+const outcomeOf = async (opening: Promise<void>): Promise<Answer> => {
   try {
-    return await promise;
+    await opening;
+    return { type: "opened" };
+  } catch (error) {
+    return {
+      type: "failed",
+      error: {
+        code:
+          typeof error === "object" && error !== null && "code" in error
+            ? String(error.code)
+            : "",
+        message: error instanceof Error ? error.message : "",
+      },
+    };
+  }
+};
+
+/** What the page answers the frame for one open `asked`. */
+const answerTo = async (
+  asked: { resource: unknown; url: unknown },
+  channel: LinkChannel,
+  page: LinkPage
+): Promise<Answer> => {
+  const opener = linkOpener(channel, page);
+  try {
+    return await outcomeOf(opener.open(asked.resource, asked.url));
   } finally {
-    close();
-    port2.close();
+    opener.close();
   }
 };
 
 const open = (url = "https://help.example.com/guide") => ({
-  type: "open",
-  call: 1,
   resource: "help",
   url,
 });
 
-describe("a page's link port", () => {
+describe("a frame's links, as the page opens them", () => {
   it("opens a link right after the person's click, as core answered it, asking nothing", async () => {
     const core = coreDeciding({ url: "https://xn--bcher-kva.example/k" });
     const { page, seen } = pageWith({ clicked: true });
@@ -126,7 +137,7 @@ describe("a page's link port", () => {
       asked: core.asked,
       seen,
     }).toStrictEqual({
-      answer: { type: "opened", call: 1 },
+      answer: { type: "opened" },
       asked: {
         checked: ["https://bücher.example/k"],
         opened: [{ url: "https://bücher.example/k", intent: "activation" }],
@@ -145,7 +156,7 @@ describe("a page's link port", () => {
       intents: core.asked.opened.map(({ intent }) => intent),
       seen,
     }).toStrictEqual({
-      answer: { type: "opened", call: 1 },
+      answer: { type: "opened" },
       intents: ["confirmation"],
       seen: {
         confirmed: ["https://help.example.com"],
@@ -197,7 +208,7 @@ describe("a page's link port", () => {
       intents: core.asked.opened.map(({ intent }) => intent),
       seen,
     }).toStrictEqual({
-      answer: { type: "opened", call: 1 },
+      answer: { type: "opened" },
       intents: ["activation"],
       seen: {
         confirmed: ["https://help.example.com"],
@@ -223,7 +234,7 @@ describe("a page's link port", () => {
       checked: core.asked.checked.length,
       seen,
     }).toStrictEqual({
-      answer: { type: "opened", call: 1 },
+      answer: { type: "opened" },
       // Before the open, and after each confirmation.
       checked: 3,
       seen: {
@@ -244,7 +255,6 @@ describe("a page's link port", () => {
     }).toStrictEqual({
       answer: {
         type: "failed",
-        call: 1,
         error: { code: "link.declined", message: "The link wasn't opened." },
       },
       asked: 3,
@@ -263,7 +273,6 @@ describe("a page's link port", () => {
     }).toStrictEqual({
       answer: {
         type: "failed",
-        call: 1,
         error: { code: "link.declined", message: "The link wasn't opened." },
       },
       opened: [],
@@ -281,7 +290,6 @@ describe("a page's link port", () => {
     }).toStrictEqual({
       answer: {
         type: "failed",
-        call: 1,
         error: {
           code: "link.not_allowed",
           message: "This App isn't allowed to open links to this site.",
@@ -291,24 +299,29 @@ describe("a page's link port", () => {
     });
   });
 
-  it("refuses what isn't an open, and every open of a preview, which has no channel", async () => {
+  it("refuses what isn't an open, and every open of a preview, which opens no links", async () => {
     const { page } = pageWith({ clicked: true });
 
     expect({
-      extra: await answerTo(
-        { ...open(), target: "_top" },
+      resource: await answerTo(
+        { resource: "../other", url: "https://help.example.com/guide" },
         coreDeciding({}).channel,
         page
       ),
-      preview: await answerTo(open(), undefined, page),
+      url: await answerTo(
+        { resource: "help", url: { href: "https://help.example.com" } },
+        coreDeciding({}).channel,
+        page
+      ),
+      preview: await outcomeOf(refuseLinks()),
     }).toMatchObject({
-      extra: { type: "failed", call: 1, error: { code: "link.invalid" } },
-      preview: { type: "failed", call: 1, error: { code: "link.unavailable" } },
+      resource: { type: "failed", error: { code: "link.invalid" } },
+      url: { type: "failed", error: { code: "link.invalid" } },
+      preview: { type: "failed", error: { code: "link.unavailable" } },
     });
   });
 
-  it("answers an open still under way when the port closes, so the frame's caller never waits for ever", async () => {
-    const { port1, port2 } = new MessageChannel();
+  it("refuses an open still under way once the frame stops, so its caller never waits for ever", async () => {
     const held = Promise.withResolvers<never>();
     const asked = Promise.withResolvers<null>();
     const channel: LinkChannel = {
@@ -318,95 +331,16 @@ describe("a page's link port", () => {
       },
       open: async () => await held.promise,
     };
-    const close = openLinkPort(port1, channel, pageWith({}).page);
-    const answered = Promise.withResolvers<PageLinkMessage>();
-    port2.addEventListener(
-      "message",
-      (event: MessageEvent<PageLinkMessage>) => {
-        answered.resolve(event.data);
-      }
-    );
-    port2.start();
-    port2.postMessage(open());
+    const opener = linkOpener(channel, pageWith({}).page);
+    const answer = outcomeOf(opener.open("help", open().url));
     // The page's check is out when the frame stops.
     await asked.promise;
-    close();
+    opener.close();
 
-    await expect(answered.promise).resolves.toMatchObject({
+    await expect(answer).resolves.toMatchObject({
       type: "failed",
-      call: 1,
       error: { code: "link.unavailable" },
     });
-    port2.close();
-  });
-
-  it("refuses a second open under a call number still under way, and stops the first with the port", async () => {
-    const { port1, port2 } = new MessageChannel();
-    const held = Promise.withResolvers<LinkDecision>();
-    const asked = Promise.withResolvers<null>();
-    // Reached only if the page took the second open as one of its own.
-    const checkedTwice = Promise.withResolvers<null>();
-    // The first open reaching core after the port closed.
-    const reachedOpen = Promise.withResolvers<null>();
-    let checks = 0;
-    const channel: LinkChannel = {
-      check: async (_resource, url) => {
-        checks += 1;
-        asked.resolve(null);
-        if (checks === 2) {
-          checkedTwice.resolve(null);
-        }
-        await held.promise;
-        return { url, origin: "https://help.example.com", confirm: false };
-      },
-      open: async (_resource, url) => {
-        reachedOpen.resolve(null);
-        return await Promise.resolve({
-          url,
-          origin: "https://help.example.com",
-          confirm: false,
-        });
-      },
-    };
-    const { page, seen } = pageWith({ clicked: true });
-    const close = openLinkPort(port1, channel, page);
-    const answers: PageLinkMessage[] = [];
-    const second = Promise.withResolvers<null>();
-    port2.addEventListener(
-      "message",
-      (event: MessageEvent<PageLinkMessage>) => {
-        answers.push(event.data);
-        second.resolve(null);
-      }
-    );
-    port2.start();
-    port2.postMessage(open());
-    await asked.promise;
-    port2.postMessage(open("https://help.example.com/other"));
-    await Promise.race([second.promise, checkedTwice.promise]);
-    close();
-    // The first's check answers only after the port closed: it opens nothing.
-    held.resolve({
-      url: "https://help.example.com/guide",
-      origin: "https://help.example.com",
-      confirm: false,
-    });
-    // Past core's answer to the open, and every task after it.
-    await reachedOpen.promise;
-    const drained = Promise.withResolvers<null>();
-    setTimeout(() => {
-      drained.resolve(null);
-    }, 0);
-    await drained.promise;
-
-    expect({
-      first: answers[0],
-      opened: seen.opened,
-    }).toMatchObject({
-      first: { type: "failed", call: 1, error: { code: "link.invalid" } },
-      opened: [],
-    });
-    port2.close();
   });
 
   it("asks again, showing the whole URL, when core wants the link confirmed by the time it opens, after the person saw only the origin", async () => {
@@ -434,7 +368,7 @@ describe("a page's link port", () => {
       calls,
       seen: seen.confirmed,
     }).toStrictEqual({
-      answer: { type: "opened", call: 1 },
+      answer: { type: "opened" },
       calls: 1,
       seen: [
         "https://help.example.com",
@@ -482,7 +416,6 @@ describe("a page's link port", () => {
     }).toStrictEqual({
       answer: {
         type: "failed",
-        call: 1,
         error: {
           code: "link.not_allowed",
           message: "This App isn't allowed to open links to this site.",
@@ -493,37 +426,31 @@ describe("a page's link port", () => {
   });
 
   it("opens nothing confirmed after the frame ended while the dialog waited", async () => {
-    const { port1, port2 } = new MessageChannel();
     const core = coreDeciding({});
     const { page, seen } = pageWith({ clicked: true, stillActive: false });
     const asking = Promise.withResolvers<null>();
     const answer = Promise.withResolvers<boolean>();
-    const close = openLinkPort(port1, core.channel, {
+    const opener = linkOpener(core.channel, {
       ...page,
       confirm: async () => {
         asking.resolve(null);
         return await answer.promise;
       },
     });
-    port2.start();
-    port2.postMessage(open());
+    const outcome = outcomeOf(opener.open("help", open().url));
     await asking.promise;
-    close();
+    opener.close();
     answer.resolve(true);
-    const drained = Promise.withResolvers<null>();
-    setTimeout(() => {
-      drained.resolve(null);
-    }, 0);
-    await drained.promise;
 
     expect({
+      outcome: await outcome,
       checked: core.asked.checked.length,
       opened: seen.opened,
-    }).toStrictEqual({
+    }).toMatchObject({
+      outcome: { type: "failed", error: { code: "link.unavailable" } },
       // Only the check before the dialog: core isn't asked to open again.
       checked: 1,
       opened: [],
     });
-    port2.close();
   });
 });

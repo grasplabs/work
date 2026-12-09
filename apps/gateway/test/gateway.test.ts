@@ -265,7 +265,7 @@ describe("the gateway", () => {
       given.push(answer);
       return answer;
     };
-    const methods = ["page", "list", "file", "tarball"];
+    const methods = ["page", "list", "file", "bytes"];
     const counting = {
       get: () =>
         Object.fromEntries(

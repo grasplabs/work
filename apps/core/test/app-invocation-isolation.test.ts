@@ -90,7 +90,7 @@ const counting = (): { on: Env; started: () => number } => {
     get: (name, getCode) =>
       env.LOADER.get(name, async () => {
         // An App's functions' isolates only, not the platform's programs
-        // (the compiler, the package builder) a draft's build starts.
+        // (the compiler, the connector builder) a build starts.
         if (name?.startsWith("app-functions:") === true) {
           starts += 1;
         }
@@ -813,7 +813,7 @@ describe(
         id: other.userId,
         role: "builder",
       });
-      // With a page, which its preview opens, and its lease with it.
+      // With a page, which its preview opens, and its frame with it.
       const drafted = {
         "server/notes.ts": `${files.files["server/notes.ts"] ?? ""}\n// Drafted.\n`,
         "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";

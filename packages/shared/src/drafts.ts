@@ -66,6 +66,9 @@ export interface DraftProblem {
  * `revision`: whether it passes, and the errors it found (warnings never
  * fail it), at most 50.
  */
+/** The most problems a draft's check lists (`DraftCheck`). */
+export const draftCheckMaxProblems = 50;
+
 export interface DraftCheck {
   revision: number;
   passed: boolean;
@@ -222,9 +225,10 @@ export interface DraftsApi {
    * into the draft over `revision`, the one the person read, as their own
    * checkpoint; refused with `draft.conflict` once anyone wrote since. An
    * App's TypeScript is fixed and formatted as the lint does safely, and
-   * its definition changes only through `apps.define`. An App's alone: a
-   * workflow's draft is written with `workflowResources.edit`
-   * (`draft.invalid` here). For builders.
+   * its definition changes only through `apps.define`. A client
+   * connector's is written as it is sent, within
+   * `clientConnectorLimits` (`connector.too_large` past them). Not a workflow's: its draft is written
+   * with `workflowResources.edit` (`draft.invalid` here). For builders.
    */
   write: (
     subject: Subject,
@@ -261,7 +265,10 @@ export interface DraftsApi {
   /**
    * Checks the draft as publishing checks it: an App's builds, types,
    * lint and what its preview ran into; a workflow's definition, as the
-   * profile and the catalog take it.
+   * profile and the catalog take it; a client connector's code, every
+   * file but its spec, type-checked against the connector SDK and built
+   * from `connector.ts`. A connector's check says nothing yet of whether
+   * connect would run it.
    */
   check: (subject: Subject) => Promise<DraftCheck>;
   /**
@@ -274,7 +281,7 @@ export interface DraftsApi {
    * `app.draft_failed`, a workflow's `workflow.definition_invalid`). A
    * workflow's runs keep the version they started on; its triggers start
    * the new one. Not for an archived App or a deleted
-   * workflow.
+   * workflow, nor yet for a client connector (`draft.invalid`).
    */
   publish: (subject: Subject, revision: number) => Promise<LiveVersion>;
 }

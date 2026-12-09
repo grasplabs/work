@@ -15,7 +15,6 @@ import {
   UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
-import { radius } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -33,8 +32,10 @@ import { useOpenedAt } from "../current-page.ts";
 import { showsDay, useDayOpen } from "../inbox/day/day-lives.ts";
 import type { InboxItem } from "../inbox/items.ts";
 import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
+import { outlineStyles } from "../outline/outline.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
+import { useWorkflowSection } from "../workflows/workflow-section.tsx";
 import { GraspMark } from "./grasp-mark.ts";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
@@ -48,8 +49,8 @@ import type { Outside } from "./way-out.tsx";
 // with what waits on the person counted, then the person's recent chats;
 // while a page of an area with a
 // navigation of its own is open (Settings, the Brain, Integrations, one
-// App, one agent), that area's level in their place; the person at the
-// foot.
+// App, one agent, one workflow), that area's level in their place; the
+// person at the foot.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -61,15 +62,6 @@ const workflowsWaitingLabel = (waiting: number): string =>
     one: "# workflow needs you",
     other: "# workflows need you",
   });
-
-const styles = stylex.create({
-  home: {
-    display: "flex",
-    borderRadius: radius.sm,
-    cornerShape: radius.shape,
-    color: "inherit",
-  },
-});
 
 /** The product's sections, Home first, and the recent chats. */
 const useGroups = ({
@@ -224,7 +216,10 @@ const useSettingsSection = (
  * says.
  */
 const HomeMark = () => (
-  <UnmarkedLink to="/inbox" {...stylex.props(styles.home, focusRing)}>
+  <UnmarkedLink
+    to="/inbox"
+    {...stylex.props(outlineStyles.homeMark, focusRing)}
+  >
     <Icon icon={GraspMark} label="Grasp" />
   </UnmarkedLink>
 );
@@ -260,11 +255,13 @@ export const AppSidebar = ({
   const brainSection = useBrainSection(identity, outside);
   const appSection = useAppSection(identity);
   const integrationsSection = useIntegrationsSection(outside);
+  const workflowSection = useWorkflowSection();
   const section =
     settingsSection ??
     agentSection ??
     brainSection ??
     appSection ??
+    workflowSection ??
     integrationsSection;
   // On a phone the sidebar is a sheet over the page: going anywhere from it
   // closes it, so the page it went to is in view.

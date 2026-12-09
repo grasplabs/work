@@ -241,7 +241,7 @@ export const syncContentRequestSchema = z.strictObject({
   type: z.string().min(1).max(256),
   /** The place it reads, its read action's resource; empty for a sync of none. */
   place: z.string().max(256),
-  ids: z.array(z.string().min(1).max(1024)).min(1),
+  ids: z.array(z.string().min(1).max(syncItemLimits.idLength)).min(1),
 });
 export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
 

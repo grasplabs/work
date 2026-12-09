@@ -750,9 +750,14 @@ export const carry = ({
     return { kind: "removed", content: ours };
   }
   const merged = merge(was ?? new Uint8Array(), ours, now);
-  return merged.clean
-    ? { kind: "kept", content: merged.content }
-    : { kind: "conflict", content: merged.content };
+  if (!merged.clean) {
+    return { kind: "conflict", content: merged.content };
+  }
+  // Damsko took the change in along with changes of its own: nothing is
+  // left that is this repository's.
+  return sameContent(merged.content, now)
+    ? { kind: "dropped" }
+    : { kind: "kept", content: merged.content };
 };
 
 /** local-changes.json's entries; refused, with each reason, where one isn't right. */
@@ -997,3 +1002,31 @@ export const updateTree = async (input: UpdateInput): Promise<Updated> => {
     rmSync(scratch, { recursive: true, force: true });
   }
 };
+
+/**
+ * What the package manager that started this script set to make what it runs use itself, at its
+ * own version: Corepack's root, the npm-style script variables pnpm sets for a run, and pnpm's own
+ * run-time choices. Not the person's own settings (a registry, its token, a proxy, a CA, the
+ * store, `PNPM_HOME`): another repository's install needs those just the same.
+ */
+const startedBy = (name: string): boolean =>
+  [
+    "COREPACK_ROOT",
+    "npm_execpath",
+    "npm_node_execpath",
+    "npm_command",
+    "npm_config_user_agent",
+    "PNPM_PACKAGE_NAME",
+    "pnpm_config_verify_deps_before_run",
+    "pnpm_config_manage_package_manager_versions",
+  ].includes(name) ||
+  name.startsWith("npm_lifecycle_") ||
+  name.startsWith("npm_package_");
+
+/**
+ * `env` as a shell of its own has it, for a command in another repository that picks its own
+ * package manager: Damsko's checkout installs with Damsko's pinned pnpm, which refuses to switch
+ * while the environment says this repository's pnpm (through Corepack) started it.
+ */
+export const ownShell = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !startedBy(name)));

@@ -1,12 +1,7 @@
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema, triggerIdSchema } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
-import {
-  appFunctionPath,
-  pageLimits,
-  pagePersonHeader,
-} from "@grasp-os/shared/pages";
-import type { PageBundle } from "@grasp-os/shared/pages";
+import { appFunctionPath, pageLimits } from "@grasp-os/shared/pages";
 import type { Role } from "@grasp-os/shared/roles";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -32,35 +27,35 @@ import {
   kitFileOf,
   loadFrame,
   modulePartsOf,
+  enteredFrame,
+  frameApi,
+  frameCall,
+  frameWatch,
+  fromOwnFrame,
+  markedBuild,
 } from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { calledAs, person as actingAs } from "./sealed-apps.ts";
-import { clientOrigin } from "./sign-in-config.ts";
-import {
-  auditedDuring,
-  openRpc,
-  outcome,
-  routed,
-  signedInApi,
-  unique,
-} from "./sign-in.ts";
+import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { definitionOf, ended, endOf, started } from "./workflow-calls.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
-// wants it. A page core built and leased gets it with nobody's approval,
-// a new build of a new version too: it runs sandboxed, with no network,
-// and reaches only its App's functions as its viewer. What still keeps the
-// data from code: its release revoked, as a call lands, a push or the next
-// call; and code core didn't serve (no lease of core's, a forged or
-// borrowed one), refused while the App's data
-// is `sensitive`, until an admin classifies it `ordinary`, which a grant
-// to the App, or to a workflow, App or trigger whose data it may hold,
-// takes back. The sample App runs for real, sealed as each
-// version becomes current, and what it holds stands for a client's data.
-// A page calls its functions and follows them live over its frame on the
-// page's connection, opened with the frame's lease (`pages.frame`), as the
-// page relays both.
+// wants it. A page core built gets it with nobody's approval, a new build
+// of a new version too: it runs sandboxed, with no network, and reaches
+// only its App's functions as its viewer. What still keeps the data from
+// code: its release revoked, as a call lands, a push or the next call; and
+// code core didn't serve (no mark of core's on its document's build, a
+// forged one or another App's), refused while the App's data is
+// `sensitive`, until an admin classifies it `ordinary`, which a grant to
+// the App, or to a workflow, App or trigger whose data it may hold, takes
+// back. The sample App runs for real, sealed as each version becomes
+// current, and what it holds stands for a client's data. A frame calls its
+// functions and follows them live over its own socket at the App's
+// address, sending the mark core handed its document; the page asks how
+// its build stands (`pages.delivery`) and relays decisions, naming that
+// build.
 
 const idp = mockIdp();
 
@@ -288,15 +283,27 @@ const revoked = async (app: string, version = 1): Promise<void> => {
   );
 };
 
-/** Opens the page, as the page does: its lease names the build its frame runs. */
-const openFrame = async (person: Person, app: string): Promise<PageBundle> =>
-  await person.api.pages.open(app);
+/**
+ * Opens the App's page as `person`, and its frame as the frame's start-up
+ * does: the frame, at the App's address, marked with the build it runs.
+ */
+const openFrame = async (person: Person, app: string): Promise<AppFrame> =>
+  await enteredFrame(await person.api.pages.open(app));
 
-/** The lease core gives `person` opening the App's page. */
-const leaseOf = async (person: Person, app: string): Promise<string> => {
-  const { lease } = await openFrame(person, app);
-  return lease;
-};
+/**
+ * `person`'s frame at the App's address running code core didn't serve:
+ * their cookie, and no mark of core's.
+ */
+const unmarkedOf = async (person: Person, app: string): Promise<AppFrame> => ({
+  ...(await openFrame(person, app)),
+  build: undefined,
+});
+
+/** `frame` sending `mark` as its build's, as a frame that forged one does. */
+const withMark = (frame: AppFrame, mark: string): AppFrame => ({
+  ...frame,
+  build: mark,
+});
 
 /**
  * A call of `contractId` of `app`'s current release, as the page client
@@ -326,21 +333,21 @@ const requestFor = async (
 };
 
 /**
- * What `person`'s page gets calling `contractId` of `app` as the build
- * `lease` names (none: no lease of core's), over a frame on their
- * connection as the page relays it: the function's result, or the refusal's
- * code thrown, as the page rejects it.
+ * What `person`'s frame `frame` (none: one running code core didn't
+ * serve) gets calling `contractId` of `app` over its socket: the
+ * function's result, or the refusal's code thrown, as its runtime rejects
+ * it.
  */
 const called = async (
   person: Person,
   app: string,
   {
-    lease,
+    frame,
     contractId = "notes.read",
     input = {},
     key,
   }: {
-    lease?: string;
+    frame?: AppFrame;
     contractId?: string;
     input?: unknown;
     /**
@@ -352,9 +359,10 @@ const called = async (
     key?: string;
   } = {}
 ): Promise<unknown> => {
-  const answer: unknown = await person.api.pages
-    .frame(app, lease ?? "")
-    .call(await requestFor(app, contractId, input, key));
+  const answer = await frameCall(
+    frame ?? (await unmarkedOf(person, app)),
+    await requestFor(app, contractId, input, key)
+  );
   return z.object({ result: z.unknown() }).parse(answer).result;
 };
 
@@ -395,15 +403,19 @@ const pushWait = { timeout: 20_000, interval: 50 };
 
 /**
  * A live query of the App's notes, from a frame `person` opened (or one
- * with no lease of core's, `unleased`), once its first read was pushed:
- * what it is pushed afterwards.
+ * running code core didn't serve, `unmarked`), once its first read was
+ * pushed: what it is pushed afterwards.
  */
-const following = async (person: Person, app: string, unleased = false) => {
-  const lease = unleased ? "" : await leaseOf(person, app);
+const following = async (person: Person, app: string, unmarked = false) => {
+  const frame = unmarked
+    ? await unmarkedOf(person, app)
+    : await openFrame(person, app);
   const live = follower();
-  await person.api.pages
-    .frame(app, lease)
-    .watchQuery(await requestFor(app, "notes.live", {}), live.callback);
+  await frameWatch(
+    frame,
+    await requestFor(app, "notes.live", {}),
+    live.callback
+  );
   await vi.waitFor(() => {
     expect(live.values).toStrictEqual([[secret]]);
   }, pushWait);
@@ -567,29 +579,28 @@ export const told = action({
 };
 
 /**
- * Every frame a stream of `app`'s action `name` sends `person` with no
- * lease of core's, as code core didn't serve posts it: each frame's type,
- * and its refusal's code if it is one.
+ * Every frame a stream of `app`'s action `name` sends `person`'s frame
+ * running code core didn't serve, as it posts it: each frame's type, and
+ * its refusal's code if it is one.
  */
-const streamedUnleased = async (
+const streamedUnmarked = async (
   person: Person,
   app: string,
   name: string
 ): Promise<string[]> => {
-  const response = await routed(`${appFunctionPath}/${app}/stream`, {
-    method: "POST",
-    headers: {
-      origin: clientOrigin,
-      "content-type": "application/json",
-      cookie: person.session,
-      [pagePersonHeader]: person.userId,
-    },
-    body: JSON.stringify({
-      reference: { name, kind: "action" },
-      args: {},
-      idempotencyKey: `stream-${unique()}`,
-    }),
-  });
+  const response = await fromOwnFrame(
+    await unmarkedOf(person, app),
+    `${appFunctionPath}/stream`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        reference: { name, kind: "action" },
+        args: {},
+        idempotencyKey: `stream-${unique()}`,
+      }),
+    }
+  );
   if (!response.ok) {
     const { error } = z
       .object({ error: z.object({ code: z.string() }) })
@@ -644,84 +655,91 @@ describe("page delivery", { timeout: 60_000 }, () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
 
-    let first: PageBundle | undefined;
+    let firstFrame: AppFrame | undefined;
     let firstAnswer: unknown;
     const events = await auditedDuring(async () => {
-      first = await openFrame(builder, app);
-      firstAnswer = await called(builder, app, { lease: first.lease });
+      firstFrame = await openFrame(builder, app);
+      firstAnswer = await called(builder, app, { frame: firstFrame });
     });
-    if (first === undefined) {
+    if (firstFrame === undefined) {
       throw new Error("The page opened");
     }
+    // The same build opened again, its frame loaded as a browser does.
+    const first = await builder.api.pages.open(app);
     const frame = await loadFrame(first);
     if (frame === null) {
       throw new Error("An opened page has a frame");
     }
     // A new version whose page is other code: served as it is current.
     await release(builder, app, { "src/routes/index.tsx": pageOf("Send") });
-    const second = await openFrame(builder, app);
+    const second = await builder.api.pages.open(app);
 
     expect({
       firstAnswer,
-      delivery: await builder.api.pages.frame(app, first.lease).delivery(),
-      // The lease names the hash of everything the frame runs, as core
+      delivery: await builder.api.pages.delivery(app, markedBuild(firstFrame)),
+      // The build names the hash of everything the frame runs, as core
       // serves it to the frame: its modules, the kit's it loads, its CSS,
       // built for production. Its modules' imports of each other carry
       // the frame's token as core serves them, which is no part of it.
-      leasedIsWhatRuns:
+      markedIsWhatRuns:
+        first.artifact === markedBuild(firstFrame).artifact &&
         first.artifact ===
-        (await sha256Hex(
-          canonicalJson({
-            profile: "production",
-            code: {
-              entry: frame.entry,
-              runtime: frame.page.runtime,
-              modules: Object.fromEntries(
-                appModulesOf(frame).map((name) => [
-                  name,
-                  frame.modules[name]?.replaceAll(
-                    new URL(frame.page.entry).search,
-                    ""
-                  ),
-                ])
-              ),
-              addresses: Object.fromEntries(
-                appModulesOf(frame).map((name) => [
-                  name,
-                  modulePartsOf(frame.addresses[name] ?? "").hash,
-                ])
-              ),
-              // The kit's files by name, none of them loaded on demand.
-              kit: Object.fromEntries(
-                Object.entries(kitAddressesOf(frame)).map(([name, address]) => [
-                  name,
-                  kitFileOf(address),
-                ])
-              ),
-              lazyKit: [],
-              css: frame.page.css,
-            },
-          })
-        )),
+          (await sha256Hex(
+            canonicalJson({
+              profile: "production",
+              code: {
+                entry: frame.entry,
+                runtime: frame.page.runtime,
+                modules: Object.fromEntries(
+                  appModulesOf(frame).map((name) => [
+                    name,
+                    frame.modules[name]?.replaceAll(
+                      new URL(frame.page.entry).search,
+                      ""
+                    ),
+                  ])
+                ),
+                addresses: Object.fromEntries(
+                  appModulesOf(frame).map((name) => [
+                    name,
+                    modulePartsOf(frame.addresses[name] ?? "").hash,
+                  ])
+                ),
+                // An App of no packages: none of their files.
+                packages: {},
+                packageGraph: null,
+                // The kit's files by name, none of them loaded on demand.
+                kit: Object.fromEntries(
+                  Object.entries(kitAddressesOf(frame)).map(
+                    ([name, address]) => [name, kitFileOf(address)]
+                  )
+                ),
+                lazyKit: [],
+                css: frame.page.css,
+              },
+            })
+          )),
       second: {
         version: second.version,
         otherBuild: second.artifact !== first.artifact,
-        answer: await called(builder, app, { lease: second.lease }),
+        answer: await called(builder, app, {
+          frame: await enteredFrame(second),
+        }),
       },
       // The frame opened on version 1 is answered by the version current now.
-      firstFrameAfter: await called(builder, app, { lease: first.lease }),
+      firstFrameAfter: await called(builder, app, { frame: firstFrame }),
       refused: refusals(events),
     }).toStrictEqual({
       firstAnswer: data,
       delivery: "open",
-      leasedIsWhatRuns: true,
+      markedIsWhatRuns: true,
       second: { version: 2, otherBuild: true, answer: data },
       firstFrameAfter: data,
       refused: [],
     });
   });
 
-  it("answers a frame's calls with the version current now, whatever lease it keeps from the one before", async () => {
+  it("answers a frame's calls with the version current now, whatever build it runs from the one before", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
     const first = await openFrame(builder, app);
@@ -732,7 +750,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
         'handler: async () => ["version 2"],'
       ),
     });
-    const replayed = await called(builder, app, { lease: first.lease });
+    const replayed = await called(builder, app, { frame: first });
     // Version 3 takes `read` out of its API, and its page no longer reads it.
     await release(builder, app, {
       "server/notes.ts": functionsCode
@@ -748,100 +766,90 @@ describe("page delivery", { timeout: 60_000 }, () => {
     });
     expect({
       replayed,
-      gone: await called(builder, app, { lease: first.lease }),
+      gone: await called(builder, app, { frame: first }),
     }).toMatchObject({
       replayed: { ok: true, value: ["version 2"] },
       gone: { ok: false, error: { code: "function.not_found" } },
     });
   });
 
-  it("decides on the build core leased the person, whatever a caller presents", async () => {
+  it("decides on the build core marked the frame's document with, whatever a frame presents", async () => {
     const builder = await personApi("builder");
     const other = await personApi("builder");
-    const leased = await sampleApp(builder);
+    const shared = await sampleApp(builder);
     const target = await sampleApp(builder);
-    await builder.api.apps.members.add(leased, {
+    await builder.api.apps.members.add(shared, {
       type: "person",
       id: other.userId,
       role: "user",
     });
-    const real = await builder.api.pages.open(leased);
-    // A lease is `hash.version.mac`.
-    const mac = real.lease.split(".")[2] ?? "";
+    const real = await openFrame(builder, shared);
+    const mark = real.build ?? "";
+    // A mark is `hash.version.mac`.
+    const [artifact = "", version = "", mac = ""] = mark.split(".");
+    const inTarget = await openFrame(builder, target);
 
     const forgeries: Record<string, string> = {
-      "another App's lease": real.lease,
-      "a served hash, unsigned": `${real.artifact}.${real.version}.${"A".repeat(43)}`,
-      "a served hash alone": real.artifact,
-      "a made-up hash, with a real MAC": `${"0".repeat(64)}.${real.version}.${mac}`,
+      "another App's mark": mark,
+      "a served hash, unsigned": `${artifact}.${version}.${"A".repeat(43)}`,
+      "a served hash alone": artifact,
+      "a made-up hash, with a real MAC": `${"0".repeat(64)}.${version}.${mac}`,
       "a trust flag": "approved",
-      "nothing at all": "",
     };
     const presented: Record<string, unknown> = {};
-    for (const [name, lease] of Object.entries(forgeries)) {
-      // One connection each, as separate pages would.
+    for (const [name, forged] of Object.entries(forgeries)) {
       // oxlint-disable-next-line no-await-in-loop -- one forgery at a time
-      const forger = await openRpc(builder.session);
-      const api = forger.core.authenticate();
-      presented[name] = [
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await api.pages.frame(target, lease).delivery(),
-        // The same lease on the page's call of a function.
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await outcome(called(builder, target, { lease })),
-      ];
+      presented[name] = await outcome(
+        called(builder, target, { frame: withMark(inTarget, forged) })
+      );
     }
-    // Someone else's lease names a build core leased the builder: for
-    // anyone else it says nothing, while their own does.
-    const borrowed = [
-      await other.api.pages.frame(leased, real.lease).delivery(),
-      await outcome(called(other, leased, { lease: real.lease })),
-    ];
-    const own = await openFrame(other, leased);
+    // Someone else's mark names a build of the same App at the same
+    // address, for nobody: it gains them nothing their own doesn't.
+    const own = await openFrame(other, shared);
+    const borrowed = await called(other, shared, {
+      frame: withMark(own, mark),
+    });
     const withOwn = [
-      await called(other, leased, { lease: own.lease }),
+      await called(other, shared, { frame: own }),
       // Past the gate, to a decision there isn't.
       await outcome(
-        other.api.pages
-          .frame(leased, own.lease)
-          .reviewDecision("run-1", "review", { approved: true })
+        other.api.pages.reviewDecision(
+          shared,
+          markedBuild(own),
+          "run-1",
+          "review",
+          { approved: true }
+        )
       ),
     ];
-    // A forgery of their own lease names no build, whatever another frame
+    // A forgery of their own mark names no build, whatever another frame
     // of theirs runs.
-    const forged = other.api.pages.frame(
-      leased,
-      `${own.artifact}.${own.version}.forged`
+    const ownBuild = markedBuild(own);
+    const afterForgery = await outcome(
+      called(other, shared, {
+        frame: withMark(own, `${ownBuild.artifact}.${ownBuild.version}.forged`),
+      })
     );
-    const afterForgery = [
-      await forged.delivery(),
-      await outcome(
-        forged.reviewDecision("run-1", "review", { approved: true })
+    // The builder's real mark, changed only in the version it was opened
+    // on, or in a two-part form that signs no version: neither names a
+    // build. (The build a page names to core itself, as it asks how its
+    // frame's build stands or relays a decision, is Grasp's own page's
+    // word, which no frame's code reaches.)
+    const reshaped = {
+      "another version, with the real MAC": await outcome(
+        called(builder, shared, {
+          frame: withMark(real, `${artifact}.${Number(version) + 1}.${mac}`),
+        })
       ),
-    ];
-    // The builder's real lease, changed only in the version it was opened
-    // on, or in the two-part form leases had before they signed the
-    // version: neither names a build.
-    const reshaped: Record<string, unknown> = {};
-    for (const [name, lease] of Object.entries({
-      "another version, with the real MAC": `${real.artifact}.${real.version + 1}.${mac}`,
-      "the two-part form, with the real MAC": `${real.artifact}.${mac}`,
-    })) {
-      // oxlint-disable-next-line no-await-in-loop -- one forgery at a time
-      const forger = await openRpc(builder.session);
-      const api = forger.core.authenticate();
-      reshaped[name] = [
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await api.pages.frame(leased, lease).delivery(),
-        // oxlint-disable-next-line no-await-in-loop -- see above
-        await outcome(called(builder, leased, { lease })),
-      ];
-    }
-    const unchanged = await builder.api.pages
-      .frame(leased, real.lease)
-      .delivery();
+      "the two-part form, with the real MAC": await outcome(
+        called(builder, shared, { frame: withMark(real, `${artifact}.${mac}`) })
+      ),
+    };
+    const unchanged = await builder.api.pages.delivery(
+      shared,
+      markedBuild(real)
+    );
 
-    const refusedAsUnserved = ["unreviewed", "page.unreviewed"];
     expect({
       presented,
       borrowed,
@@ -851,20 +859,20 @@ describe("page delivery", { timeout: 60_000 }, () => {
       unchanged,
     }).toStrictEqual({
       presented: Object.fromEntries(
-        Object.keys(forgeries).map((name) => [name, refusedAsUnserved])
+        Object.keys(forgeries).map((name) => [name, "page.unreviewed"])
       ),
-      borrowed: refusedAsUnserved,
+      borrowed: data,
       withOwn: [data, "decision.not_found"],
-      afterForgery: refusedAsUnserved,
+      afterForgery: "page.unreviewed",
       reshaped: {
-        "another version, with the real MAC": refusedAsUnserved,
-        "the two-part form, with the real MAC": refusedAsUnserved,
+        "another version, with the real MAC": "page.unreviewed",
+        "the two-part form, with the real MAC": "page.unreviewed",
       },
       unchanged: "open",
     });
   });
 
-  it("decides a lease only for the App core signed it for, the same build served in another", async () => {
+  it("decides a mark only at the address of the App core made it for, the same build served in another", async () => {
     const builder = await personApi("builder");
     const plainApp = async (): Promise<string> => {
       const { id } = await builder.api.apps.create({ name: "Notes" });
@@ -879,15 +887,18 @@ describe("page delivery", { timeout: 60_000 }, () => {
     };
     const first = await plainApp();
     const second = await plainApp();
-    const inFirst = await builder.api.pages.open(first);
-    const inSecond = await builder.api.pages.open(second);
+    const inFirst = await openFrame(builder, first);
+    const inSecond = await openFrame(builder, second);
 
     expect({
-      sameBuild: inFirst.artifact === inSecond.artifact,
+      sameBuild:
+        markedBuild(inFirst).artifact === markedBuild(inSecond).artifact,
       borrowed: await outcome(
-        called(builder, second, { lease: inFirst.lease })
+        called(builder, second, {
+          frame: withMark(inSecond, inFirst.build ?? ""),
+        })
       ),
-      own: await called(builder, second, { lease: inSecond.lease }),
+      own: await called(builder, second, { frame: inSecond }),
     }).toStrictEqual({
       sameBuild: true,
       borrowed: "page.unreviewed",
@@ -898,11 +909,13 @@ describe("page delivery", { timeout: 60_000 }, () => {
   it("stops at a release's revocation: the answer of a call it lands in, the next push and the next call", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await openFrame(builder, app);
+    const frame = await openFrame(builder, app);
     const live = follower();
-    await builder.api.pages
-      .frame(app, bundle.lease)
-      .watchQuery(await requestFor(app, "notes.live", {}), live.callback);
+    await frameWatch(
+      frame,
+      await requestFor(app, "notes.live", {}),
+      live.callback
+    );
     // Its first read in before anything changes, so what it is pushed is
     // known exactly.
     await vi.waitFor(() => {
@@ -917,7 +930,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       // the release is revoked while it waits, before it answers.
       const slow = outcome(
         called(builder, app, {
-          lease: bundle.lease,
+          frame,
           contractId: "notes.slow",
           input: { step: "slow", held: true },
         })
@@ -930,11 +943,15 @@ describe("page delivery", { timeout: 60_000 }, () => {
       await letGo(builder, app, "slow");
       answered = [
         await slow,
-        await outcome(called(builder, app, { lease: bundle.lease })),
+        await outcome(called(builder, app, { frame })),
         await outcome(
-          builder.api.pages
-            .frame(app, bundle.lease)
-            .reviewDecision("run-1", "review", { approved: true })
+          builder.api.pages.reviewDecision(
+            app,
+            markedBuild(frame),
+            "run-1",
+            "review",
+            { approved: true }
+          )
         ),
       ];
       // The App's current version, whose release stands, opens.
@@ -950,7 +967,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       answered,
       opened,
       pushed: live.values,
-      delivery: await builder.api.pages.frame(app, bundle.lease).delivery(),
+      delivery: await builder.api.pages.delivery(app, markedBuild(frame)),
       refused: refusals(events).toSorted(),
     }).toStrictEqual({
       answered: ["page.revoked", "page.revoked", "page.revoked"],
@@ -991,33 +1008,33 @@ describe("page delivery", { timeout: 60_000 }, () => {
     const admin = await personApi("admin");
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await openFrame(builder, app);
+    const frame = await openFrame(builder, app);
     await nextVersion(builder, app);
     await revoked(app);
     await classifyAs(admin, app, "ordinary");
 
     expect({
-      delivery: await builder.api.pages.frame(app, bundle.lease).delivery(),
-      call: await outcome(called(builder, app, { lease: bundle.lease })),
+      delivery: await builder.api.pages.delivery(app, markedBuild(frame)),
+      call: await outcome(called(builder, app, { frame })),
       // Code core didn't serve calls the current version, which stands.
-      unleased: await outcome(called(builder, app)),
+      unmarked: await outcome(called(builder, app)),
     }).toStrictEqual({
       delivery: "revoked",
       call: "page.revoked",
-      unleased: "ok",
+      unmarked: "ok",
     });
   });
 
   it("hands a page no error of its App's once its release is revoked: the error carries what the App read", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await openFrame(builder, app);
+    const frame = await openFrame(builder, app);
 
     // Before, the App's own message reaches the page, and with it what
     // the App read.
     const before = await failureOf(
       called(builder, app, {
-        lease: bundle.lease,
+        frame,
         contractId: "notes.failing",
         input: { step: "before", held: false },
       })
@@ -1028,7 +1045,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       // The App reads, the release is revoked, then the App fails.
       const failing = failureOf(
         called(builder, app, {
-          lease: bundle.lease,
+          frame,
           contractId: "notes.failing",
           input: { step: "revoked", held: true },
         })
@@ -1054,14 +1071,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
   it("withholds the answer of an action sent under a key once its release is revoked as it runs", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await openFrame(builder, app);
+    const frame = await openFrame(builder, app);
     await nextVersion(builder, app);
     const key = crypto.randomUUID();
 
     let answered: unknown;
     const events = await auditedDuring(async () => {
       const running = called(builder, app, {
-        lease: bundle.lease,
+        frame,
         contractId: "notes.slow",
         input: { step: "keyed", held: true },
         key,
@@ -1106,14 +1123,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
   it("ends a held action nobody lets go with its own error, within its nested calls", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
-    const bundle = await openFrame(builder, app);
+    const frame = await openFrame(builder, app);
 
     // Every look spent, never let go: the action's own error, never the
     // platform's limit on nested calls or the call's deadline. Nobody lets
     // it go, so it looks without waiting between looks (`patient: false`).
     const failed = await failureOf(
       called(builder, app, {
-        lease: bundle.lease,
+        frame,
         contractId: "notes.slow",
         input: { step: "never", held: true, patient: false },
       })
@@ -1128,41 +1145,41 @@ describe("page delivery", { timeout: 60_000 }, () => {
     });
   });
 
-  it("runs no action sent under a key without a lease of core's", async () => {
+  it("runs no action sent under a key without a mark of core's", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);
 
-    let unleased = "";
+    let unmarked = "";
     const events = await auditedDuring(async () => {
-      unleased = await outcome(
+      unmarked = await outcome(
         called(builder, app, {
           contractId: "notes.slow",
-          input: { step: "unleased", held: false },
+          input: { step: "unmarked", held: false },
           key: crypto.randomUUID(),
         })
       );
     });
-    const ranUnleased = await tookStep(builder, app, "unleased: read");
-    // The same call from the page core leased, under a key of its own, runs.
-    const bundle = await openFrame(builder, app);
-    const leased = await called(builder, app, {
-      lease: bundle.lease,
+    const ranUnmarked = await tookStep(builder, app, "unmarked: read");
+    // The same call from the frame core marked, under a key of its own, runs.
+    const frame = await openFrame(builder, app);
+    const served = await called(builder, app, {
+      frame,
       contractId: "notes.slow",
-      input: { step: "leased", held: false },
+      input: { step: "served", held: false },
       key: crypto.randomUUID(),
     });
 
     expect({
-      unleased,
-      ranUnleased,
+      unmarked,
+      ranUnmarked,
       refused: refusals(events),
-      leased,
+      served,
     }).toStrictEqual({
-      unleased: "page.unreviewed",
+      unmarked: "page.unreviewed",
       // Refused before it ran: nothing of it was marked.
-      ranUnleased: false,
+      ranUnmarked: false,
       refused: ["call/admission: unreviewed"],
-      leased: data,
+      served: data,
     });
   });
 
@@ -1176,27 +1193,24 @@ describe("page delivery", { timeout: 60_000 }, () => {
       await classifyAs(admin, app, "ordinary");
       // Said again: nothing changes, and nothing is recorded.
       await classifyAs(admin, app, "ordinary");
-      ordinary = [
-        await called(builder, app),
-        await builder.api.pages.frame(app, "").delivery(),
-      ];
+      ordinary = [await called(builder, app)];
       await classifyAs(admin, app, "sensitive");
     });
 
     expect({
       ordinary,
       sensitiveAgain: await outcome(called(builder, app)),
-      // A page core leased is served either way.
-      leased: await called(builder, app, {
-        lease: await leaseOf(builder, app),
+      // A frame core marked is served either way.
+      served: await called(builder, app, {
+        frame: await openFrame(builder, app),
       }),
       classified: events
         .filter(({ action }) => action === "app.output.classified")
         .map(({ actor, target, detail }) => ({ actor, target, detail })),
     }).toStrictEqual({
-      ordinary: [data, "open"],
+      ordinary: [data],
       sensitiveAgain: "page.unreviewed",
-      leased: data,
+      served: data,
       classified: [
         {
           actor: { type: "person", userId: admin.userId },
@@ -1364,9 +1378,9 @@ describe("page delivery", { timeout: 60_000 }, () => {
       // A classification read before the grant no longer lands.
       generationMoved: after.generation > before,
       refused: await outcome(called(builder, app)),
-      // The page core leased is served still.
-      leased: await called(builder, app, {
-        lease: await leaseOf(builder, app),
+      // The frame core marked is served still.
+      served: await called(builder, app, {
+        frame: await openFrame(builder, app),
       }),
       quiet: quiet.map(({ action }) => action),
     }).toStrictEqual({
@@ -1393,7 +1407,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
       output: "sensitive",
       generationMoved: true,
       refused: "page.unreviewed",
-      leased: data,
+      served: data,
       quiet: ["permission.granted"],
     });
   });
@@ -1621,7 +1635,7 @@ describe("page delivery", { timeout: 60_000 }, () => {
     await classifyAs(admin, app, "ordinary");
     await release(builder, app, recallingFiles);
 
-    const frames = await streamedUnleased(builder, app, "brain.told");
+    const frames = await streamedUnmarked(builder, app, "brain.told");
 
     expect({
       frames,
@@ -1713,6 +1727,12 @@ describe("page delivery", { timeout: 60_000 }, () => {
     const app = await sampleApp(builder);
 
     const { calls, events, later } = await atStoppedClock(async (advance) => {
+      // Code core didn't serve, in the page the person opened: opening it
+      // counted one request, and opening its socket one more.
+      const socket = await frameApi(await unmarkedOf(builder, app));
+      const read = await requestFor(app, "notes.read", {});
+      const call = async (): Promise<unknown> =>
+        z.object({ result: z.unknown() }).parse(await socket.call(read)).result;
       const tried: string[] = [];
       const recorded = await auditedDuring(async () => {
         for (
@@ -1721,14 +1741,14 @@ describe("page delivery", { timeout: 60_000 }, () => {
           attempt += 1
         ) {
           // oxlint-disable-next-line no-await-in-loop -- one call after another, as a page retrying
-          tried.push(await outcome(called(builder, app)));
+          tried.push(await outcome(call()));
         }
       });
       // Long after: the same refusal is recorded again, once.
       advance(60 * 60_000);
       const again = await auditedDuring(async () => {
-        await outcome(called(builder, app));
-        await outcome(called(builder, app));
+        await outcome(call());
+        await outcome(call());
       });
       return { calls: tried, events: recorded, later: again };
     });
@@ -1739,8 +1759,8 @@ describe("page delivery", { timeout: 60_000 }, () => {
       refused: refusals(events),
       later: refusals(later),
     }).toStrictEqual({
-      unreviewed: pageLimits.requests.burst,
-      limited: 1,
+      unreviewed: pageLimits.requests.burst - 2,
+      limited: 3,
       refused: ["call/admission: unreviewed"],
       later: ["call/admission: unreviewed"],
     });

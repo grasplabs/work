@@ -10,7 +10,7 @@ import type { ConnectorFiles } from "./src/connector.ts";
 import { generateConnector } from "./src/openapi-source.ts";
 
 // The compiler's `connector` target, as connect's build runs it in Node
-// and core in the package builder's isolate: a connector's own files in,
+// and core in the connector builder's isolate: a connector's own files in,
 // one ES module out. The ways it can go wrong first: a connector importing
 // a package, Node's or the runtime's own modules, the runtime past the
 // SDK, a file outside its folder, or code from a URL, any of which would

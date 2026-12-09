@@ -12,9 +12,10 @@
 // It is FileUpload's machinery (UI SDK's File Input): the same checks of type and size, the same
 // refusals said with their reason. Given `onUpload`, a new picture is saved at once: the well shows
 // it dimmed with a spinner while it saves, and a destructive edge with Try again on it if the save
-// failed; remove then puts the picture back as it was. Without `onUpload` the file goes with the
-// form. Without script it is the browser's own file input, over the whole well. Every value is a
-// token. A caller may set layout only (the `style` prop).
+// failed; remove then puts the picture back as it was, and nothing goes with the form. Without
+// `onUpload` the file goes with the form. Without script it is the browser's own file input, over
+// the whole well, and a picture chosen there is kept as the script runs. Every value is a token. A
+// caller may set layout only (the `style` prop).
 "use client";
 
 import * as stylex from "@stylexjs/stylex";
@@ -51,7 +52,15 @@ import { className } from "../lib/utils";
 import type { LayoutStyle } from "../lib/utils";
 import { iconVars, motionVars } from "../lib/vars.stylex";
 import { useFieldControl } from "./field";
-import { useHandover } from "./file-upload-handover";
+import {
+  fieldWiringOf,
+  joined,
+  namesOf,
+  nativeInputOf,
+  outOfUse,
+  useFormReset,
+  useHandover,
+} from "./file-upload-handover";
 import { wellMarker } from "./file-upload.stylex";
 import { Spinner } from "./spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip";
@@ -183,8 +192,17 @@ const styles = stylex.create({
     fontFamily: "inherit",
     fontWeight: font.weightMedium,
     lineHeight: 1,
-    cursor: { default: "pointer", ":disabled": "default" },
-    opacity: { default: 1, ":disabled": sizes.opacityDisabled },
+    // Out of use, it looks it before the script runs, round the browser's own input, as after.
+    cursor: {
+      default: "pointer",
+      ":disabled": "not-allowed",
+      ":has(> input:disabled)": "not-allowed",
+    },
+    opacity: {
+      default: 1,
+      ":disabled": sizes.opacityDisabled,
+      ":has(> input:disabled)": sizes.opacityDisabled,
+    },
     transitionProperty: "box-shadow",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
@@ -248,16 +266,6 @@ const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     pointerEvents: "none",
-  },
-  // Without script: the browser's own file input, unseen over the whole well.
-  native: {
-    position: "absolute",
-    zIndex: 1,
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0,
-    cursor: "pointer",
   },
   // The small round buttons on the well: remove at its corner, Try again over it.
   mark: {
@@ -453,8 +461,8 @@ const usePicture = (
   >,
   words: Words
 ) => {
-  const { value, defaultValue = null, onValueChange, onUpload } = props;
-  const [own, setOwn] = useState<string | null>(defaultValue);
+  const { value, defaultValue, onValueChange, onUpload } = props;
+  const [own, setOwn] = useState<string | null>(defaultValue ?? null);
   const kept = value === undefined ? own : value;
   const [pending, setPending] = useState<Pending | null>(null);
   const [said, setSaid] = useState("");
@@ -462,8 +470,17 @@ const usePicture = (
   // The picture last picked: a preview read after another was picked, after remove, or after the
   // well unmounts, is dropped.
   const picked = useRef(0);
+  // The file behind the picture last kept: a reset that leaves the page's picture puts it back in
+  // the form, so what the form sends stays what the well shows.
+  const keptFile = useRef<{ url: string | null; file: File | null }>({
+    url: null,
+    file: null,
+  });
+  const isKept = (file: File) =>
+    keptFile.current.file === file && keptFile.current.url === kept;
 
   const commit = (next: string | null, file: File | null) => {
+    keptFile.current = { url: next, file };
     if (value === undefined) {
       setOwn(next);
     }
@@ -534,6 +551,31 @@ const usePicture = (
     commit(null, null);
   };
 
+  // Its form put back as it came: a preview being read is dropped, a save on its way stopped, and
+  // what was said goes. A picture not yet saved leaves the well. Without `onUpload` the well holds
+  // its first picture again (`defaultValue`, else none), as the form's own input does; one the page
+  // keeps (`value`) with no `defaultValue` is the page's to put back, as UI SDK's controls leave it:
+  // its file, which the form's reset emptied, is given back to go in the form again.
+  const reset = (): File | null => {
+    picked.current += 1;
+    running.current?.abort();
+    running.current = null;
+    setPending(null);
+    setSaid("");
+    const pagesOwn = value !== undefined && defaultValue === undefined;
+    const first = defaultValue ?? null;
+    if (onUpload) {
+      return null;
+    }
+    if (pagesOwn) {
+      return keptFile.current.url === kept ? keptFile.current.file : null;
+    }
+    if (kept !== first) {
+      commit(first, null);
+    }
+    return null;
+  };
+
   useEffect(
     () => () => {
       picked.current += 1;
@@ -554,7 +596,7 @@ const usePicture = (
         }
       : undefined;
 
-  return { kept, pending, said, setSaid, pick, remove, retry };
+  return { kept, pending, said, setSaid, pick, remove, retry, reset, isKept };
 };
 
 /** What the tooltip says: how to change it and its limits, or that the save failed. */
@@ -566,10 +608,6 @@ const tipFor = (
   status === "failed"
     ? words.retryTip
     : [words.how, description].filter(Boolean).join(" ");
-
-/** Ids joined for aria-describedby, or nothing. */
-const joined = (ids: (string | undefined)[]) =>
-  ids.filter(Boolean).join(" ") || undefined;
 
 interface WellProps {
   mounted: boolean;
@@ -584,12 +622,11 @@ interface WellProps {
   };
   tip: string;
   control: {
-    id?: string;
+    wiring: ReturnType<typeof fieldWiringOf>;
     label: string;
-    describedBy?: string;
     name?: string;
     accept: string | readonly string[];
-    disabled?: boolean;
+    disabled: boolean;
   };
   onOpen: () => void;
 }
@@ -608,18 +645,14 @@ const Well = ({ mounted, native, look, tip, control, onOpen }: WellProps) => {
         <Inside {...look} />
         <input
           ref={native}
-          id={control.id}
-          data-slot="image-upload-input"
-          type="file"
-          name={control.name}
-          accept={
-            typeof control.accept === "string"
-              ? control.accept
-              : control.accept.join(",")
-          }
-          disabled={control.disabled}
-          aria-label={control.label}
-          {...stylex.props(styles.native)}
+          {...nativeInputOf({
+            slot: "image-upload-input",
+            wiring: control.wiring,
+            "aria-label": control.label,
+            name: control.name,
+            accept: control.accept,
+            disabled: control.disabled,
+          })}
         />
       </span>
     );
@@ -628,11 +661,10 @@ const Well = ({ mounted, native, look, tip, control, onOpen }: WellProps) => {
     <Tooltip>
       <TooltipTrigger asChild>
         <button
-          id={control.id}
+          {...control.wiring}
           type="button"
           disabled={control.disabled}
           aria-label={control.label}
-          aria-describedby={control.describedBy}
           aria-busy={look.status === "saving" ? true : undefined}
           data-slot="image-upload-button"
           onClick={onOpen}
@@ -693,7 +725,10 @@ const Marks = ({
   </>
 );
 
-/** The well's wiring: its own, or the Field's round it, and its name from what a press does. */
+/**
+ * The well's wiring: the Field's round it (its own id and words first), its error, and its name from
+ * what a press does.
+ */
 const controlOf = ({
   field,
   id,
@@ -710,12 +745,17 @@ const controlOf = ({
   words: Words;
   describedBy: string | undefined;
   errorId: string | undefined;
-}) => ({
-  id: id ?? field?.id,
-  // Its own name says what a press does: add a picture, or change the one there.
-  label: label ?? (shown === null ? words.add : words.change),
-  describedBy: joined([describedBy ?? field?.["aria-describedby"], errorId]),
-});
+}) => {
+  const wiring = fieldWiringOf({ field, id, describedBy });
+  return {
+    wiring: {
+      ...wiring,
+      "aria-describedby": joined([wiring["aria-describedby"], errorId]),
+    },
+    // Its own name says what a press does: add a picture, or change the one there.
+    label: label ?? (shown === null ? words.add : words.change),
+  };
+};
 
 /** A picture in a form, the well itself the control: click or drop to change it. */
 export const ImageUpload = ({
@@ -734,10 +774,8 @@ export const ImageUpload = ({
   ...picture
 }: ImageUploadProps) => {
   const words = useI18n().imageUpload;
-  const { kept, pending, said, setSaid, pick, remove, retry } = usePicture(
-    picture,
-    words
-  );
+  const { kept, pending, said, setSaid, pick, remove, retry, reset, isKept } =
+    usePicture(picture, words);
   const [error, setError] = useState("");
   // oxlint-disable-next-line react/hook-use-state -- a controller made once, never replaced
   const [files] = useState(createFileInputController);
@@ -745,7 +783,7 @@ export const ImageUpload = ({
   const root = useRef<HTMLDivElement>(null);
   const native = useRef<HTMLInputElement>(null);
   // Until the page runs its script, the browser's own file input does the work.
-  const mounted = useHandover(native, () => {
+  const mounted = useHandover(native, files, () => {
     root.current
       ?.querySelector<HTMLElement>("[data-slot=image-upload-button]")
       ?.focus();
@@ -753,14 +791,30 @@ export const ImageUpload = ({
   // Inside a Field: its id (the label's `for`), its description, its name and whether it is out of use.
   const field = useFieldControl();
   const sentAs = name ?? field?.name;
-  const off = disabled ?? field?.disabled;
+  const off = outOfUse(disabled, field);
+  const names = namesOf({
+    sentAs,
+    savesItsOwn: Boolean(picture.onUpload),
+    mounted,
+  });
 
   const shown = pending?.preview ?? kept;
   const status: Status = pending?.status ?? "idle";
 
+  // Its form put back: what was refused goes with the rest, though the live control may have had
+  // nothing to put back.
+  useFormReset(root, () => {
+    setError("");
+    const back = reset();
+    if (back !== null) {
+      files.addFiles([back]);
+    }
+  });
+
   const change = (next: File[], details: FileInputValueChangeDetails) => {
     const file = details.added[0] ?? next[0];
-    if (file === undefined) {
+    // The kept picture's own file, given back after a reset: nothing new to read.
+    if (file === undefined || isKept(file)) {
       return;
     }
     setError("");
@@ -783,7 +837,7 @@ export const ImageUpload = ({
     setError(line);
     setSaid(line);
   };
-  const removable = shown !== null && off !== true;
+  const removable = shown !== null && !off;
   const wiring = controlOf({
     field,
     id,
@@ -804,7 +858,7 @@ export const ImageUpload = ({
       <FileInput
         accept={accept}
         maxSize={maxFileSize}
-        name={mounted ? sentAs : undefined}
+        name={names.live}
         disabled={off}
         controller={files}
         onValueChange={change}
@@ -817,7 +871,7 @@ export const ImageUpload = ({
             native={native}
             look={{ shown, fit, fallback, status, size }}
             tip={tipFor(status, words, description)}
-            control={{ ...wiring, name: sentAs, accept, disabled: off }}
+            control={{ ...wiring, name: names.native, accept, disabled: off }}
             onOpen={() => {
               files.open();
             }}

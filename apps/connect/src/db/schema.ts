@@ -255,7 +255,7 @@ export const connections = sqliteTable(
  * A connector's version: the one ES module core built for it (the
  * compiler's `connector` target), and the manifest connect read by loading
  * that module in an isolate of its own that reaches nothing, never one it
- * was handed. `id` names the build as `nativeRelease` names a release's:
+ * was handed. `id` names the build as `releaseNamed` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
  * Never changed once written: migration 0056's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID
@@ -359,8 +359,8 @@ export const connectorVersions = sqliteTable(
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
   /**
-   * The version an admin approved last, which its connections will run
-   * (GRA-1378's later issues); none until one is approved, and none again
+   * The version an admin approved last, which its connections run
+   * (src/connector-lookup.ts); none until one is approved, and none again
    * once the live one is withdrawn. Only ever an approved version of this
    * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.
@@ -1059,6 +1059,12 @@ export const callChanges = sqliteTable(
   ]
 );
 
+/** Who a source of `event_sources` reads for (its `consumer`). */
+export const sourceConsumers = ["workflows", "brain"] as const;
+
+/** One of `sourceConsumers`. */
+export type SourceConsumer = (typeof sourceConsumers)[number];
+
 /**
  * Where connect listens for events a workflow's trigger waits for
  * (src/events.ts): one row per connection, event type and resource,
@@ -1066,14 +1072,23 @@ export const callChanges = sqliteTable(
  * permission names, or `''` for the account's own, which a permission on
  * the whole connection covers. `cursor` is where reading what changed
  * goes on from: the provider's delta or next-page link, null until the
- * first read sets it. Reading is due at `poll_at`; `failures` counts reads
- * that failed in a row, each waiting longer, back to none with each read
- * kept. `failing_told_at` is when the audit log was told the source is
- * failing (`connection.events.failed` or `refused`, at `failedLimit`
- * failures in a row), until the stretch of failing ends: a read kept, or
- * for a sync's source, a page kept that ends a listing or isn't one of
- * its (src/events.ts `toldKept`), so a listing read again from the start
- * up to a page that keeps failing tells it once. `read_at` is when the
+ * first read sets it. Reading is due at `poll_at`, the one time every
+ * read is claimed by. `failures` counts reads that
+ * failed in a row, each waiting longer, back to none with each read kept,
+ * but a sync's page other than its changes once they reached
+ * `failedLimit` (src/events.ts `failuresKept`); `quiet`, a sync's polls in a row that
+ * found nothing new, each waiting longer. `failing_told_at` is when the
+ * audit log was told the source is failing (`connection.events.failed` or
+ * `refused`: at `failedLimit` failures in a row, or for a sync's source at
+ * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
+ * for a sync's source, a page of its changes kept (src/events.ts
+ * `toldKept`), or the connection signed in to again; or, for a sync's
+ * source, when its vendor's rate limit had held it for over a day.
+ * `limited_since` is when a sync's source was first rate limited since a
+ * read of it was last kept, or the connection signed in to again
+ * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * this is what says how long the vendor has had it wait.
+ * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
  * last lost its cursor, until it has one again; for a sync's source, when
@@ -1084,6 +1099,12 @@ export const callChanges = sqliteTable(
  * are told once each time it is set, as they listen (core's
  * connector-source-notices.ts, which names each notice by it).
  * Events are only of what the source got after `created_at`.
+ * `consumer` is who the source reads for, fixed when it starts: the
+ * workflows that listen there (`workflows`, by core's listeners), or the
+ * Brain (`brain`, a release's sync of Brain items on a connection core
+ * names for it). Each consumer starts and stops only its own sources, and
+ * takes and settles only their events (src/events.ts); the key leaves it
+ * out, so the two never hold one place at once, nor its index.
  */
 export const eventSources = sqliteTable(
   "event_sources",
@@ -1095,12 +1116,15 @@ export const eventSources = sqliteTable(
     cursor: text(),
     pollAt: timestamp("poll_at").notNull(),
     failures: integer().notNull().default(0),
+    quiet: integer().notNull().default(0),
     readAt: timestamp("read_at"),
     lostAt: timestamp("lost_at"),
     createdAt: timestamp("created_at").notNull(),
     updatedAt: timestamp("updated_at").notNull(),
     droppingSince: timestamp("dropping_since"),
     failingToldAt: timestamp("failing_told_at"),
+    consumer: text({ enum: sourceConsumers }).notNull().default("workflows"),
+    limitedSince: timestamp("limited_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(
@@ -1119,7 +1143,11 @@ export const eventSources = sqliteTable(
  * waits once. A failed delivery is tried again later, `attempts` making
  * each wait longer. `event` is the event as JSON, read from connection
  * `connection_id`: only an active connection's are delivered, and a
- * disconnected one's are dropped.
+ * disconnected one's are dropped. `triggered_at`, once core started its
+ * triggers and put off its routing to waiting runs: from then on it is in
+ * the second queue core takes from, so it never holds a trigger start
+ * back (events.ts `takeConnectorEvents`), nor counts toward the room a
+ * read needs (`outboxHeld`): it leaves within a day, dropped by core.
  */
 export const connectorEvents = sqliteTable(
   "connector_events",
@@ -1131,10 +1159,20 @@ export const connectorEvents = sqliteTable(
     attempts: integer().notNull().default(0),
     retryAt: timestamp("retry_at").notNull(),
     createdAt: timestamp("created_at").notNull(),
+    triggeredAt: timestamp("triggered_at"),
   },
   (table) => [
     uniqueIndex("connector_events_key_idx").on(table.key),
-    index("connector_events_retry_idx").on(table.retryAt),
+    // The first queue, in order, and what counts toward the outbox's room
+    // (events.ts `outboxHeld`): the events whose triggers haven't started.
+    index("connector_events_fresh_idx")
+      .on(table.retryAt)
+      .where(sql`${table.triggeredAt} IS NULL`),
+    // The second queue, each connection's in order: up to a day of
+    // put-off events, read a connection at a time (`takeConnectorEvents`).
+    index("connector_events_put_off_idx")
+      .on(table.connectionId, table.retryAt, table.id)
+      .where(sql`${table.triggeredAt} IS NOT NULL`),
     index("connector_events_connection_idx").on(table.connectionId),
   ]
 );

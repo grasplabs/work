@@ -83,7 +83,6 @@ const placed = async (model = "openai/gpt-5") => {
           onText={() => {
             // Typed elsewhere.
           }}
-          running={false}
           text=""
         >
           <button type="button">Open the chat</button>

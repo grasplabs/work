@@ -12,6 +12,8 @@ import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
 import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
+import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
+import type { SharePointWorld } from "./sharepoint-libraries-fake.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import type { signedInApi } from "./sign-in.ts";
 import { routed, unique } from "./sign-in.ts";
@@ -320,6 +322,74 @@ export const connectSharedSites = async (
     .run();
   ours.add(connection.id);
   return { connectionId: connection.id, subject };
+};
+
+/** Has the Microsoft account `subject`'s SharePoint hold `world` (test/sharepoint-libraries-fake.ts). */
+export const sharePointHolds = async (
+  subject: string,
+  world: SharePointWorld
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  await providers.fetch(sharePointControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ subject, sharePoint: world }),
+  });
+};
+
+/**
+ * A Microsoft 365 account `admin` connects for the company, read by the
+ * Microsoft 365 connector itself, whose SharePoint holds `world`: its
+ * connection, one of the test's own, and the account's subject.
+ */
+export const connectSharedLibraries = async (
+  admin: Person,
+  world: SharePointWorld
+): Promise<{ connectionId: string; subject: string }> => {
+  const subject = `shared-${unique()}`;
+  await sharePointHolds(subject, world);
+  const connection = await signInShared(admin, subject);
+  ours.add(connection.id);
+  return { connectionId: connection.id, subject };
+};
+
+/**
+ * A Google account `admin` connects for the company, which reads files:
+ * its connection, one of the test's own.
+ */
+export const connectSharedGoogle = async (admin: Person): Promise<string> => {
+  const subject = `shared-${unique()}`;
+  const { url } = await admin.api.connections.start({
+    provider: "google",
+    scope: "shared",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      domain,
+      subject,
+      askedAnd(
+        authorization,
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.readonly"
+      )
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: admin.session },
+  });
+  const listed = await admin.api.connections.list();
+  const connection = listed.find(
+    ({ accountName }) => accountName === `${subject}@${domain}`
+  );
+  if (connection === undefined) {
+    throw new Error("Expected the shared Google connection");
+  }
+  ours.add(connection.id);
+  return connection.id;
 };
 
 /** A message in a mailbox, or a part of one (`partOf`), as a sync item. */

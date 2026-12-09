@@ -14,11 +14,20 @@
  * in the lock, by plain resolution, as there is no `node_modules` above
  * the build's folder.
  *
- * No package is held to a size, a file count or a depth: a build has the
- * machine: a disk that fills is the machine's error, which the build's
- * process answers for (build.ts). A registry that stalls or drips
- * (`progressBytes` every `progressMs`), or a download short of or past its
- * stated length, may pass: unavailable.
+ * No package is held to a size, a file count or a depth of its own; a
+ * build's packages together are held to what it may download, unpack and
+ * hold in files and folders (settings.ts), counted as they stream. A
+ * registry that stalls or drips (`progressBytes` every `progressMs`), or
+ * a download short of or past its stated length, may pass: unavailable.
+ *
+ * What is final: only what the builder finds in bytes that match the
+ * lock's integrity: an archive it can't unpack, verified tarballs past
+ * `downloadBytes` together, or what they unpack to past `unpackedBytes`
+ * or `entries` (each archive is unpacked only once it matched). Whatever
+ * comes before a match (a status, bytes that don't match, a download
+ * running past what is left of `downloadBytes`) may be a mirror behind or
+ * a fault on the way in, so it is refused for now (`refusedForNow`), told
+ * to the agent and never kept.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
@@ -31,15 +40,22 @@ import { npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
 
+import { tooLargeToBuild } from "./settings.ts";
+import type { BuilderLimits } from "./settings.ts";
+
 /**
- * Why a package can't be used: `refused`, the same every time, or
+ * Why a package can't be used: `refused`, the same every time;
+ * `refusedForNow`, the registry's answer, which may change (above); or
  * `unavailable`, which may pass (the registry, now).
  */
 export class StoreError extends Error {
   override name = "StoreError";
-  readonly kind: "refused" | "unavailable";
+  readonly kind: "refused" | "refusedForNow" | "unavailable";
 
-  constructor(message: string, kind: "refused" | "unavailable") {
+  constructor(
+    message: string,
+    kind: "refused" | "refusedForNow" | "unavailable"
+  ) {
     super(message);
     this.kind = kind;
   }
@@ -50,11 +66,15 @@ const refusal = (message: string): StoreError =>
   new StoreError(message, "refused");
 
 /** What one build's store is held to (settings.ts). */
-export interface StoreLimits {
-  progressBytes: number;
-  progressMs: number;
-  fetchesAtOnce: number;
-}
+export type StoreLimits = Pick<
+  BuilderLimits,
+  | "progressBytes"
+  | "progressMs"
+  | "fetchesAtOnce"
+  | "downloadBytes"
+  | "unpackedBytes"
+  | "entries"
+>;
 
 /** Whether `file` is a type declaration file, which only a types request reads. */
 export const isDeclaration = (file: string): boolean =>
@@ -147,24 +167,25 @@ const eachAtMost = async <T>(
 
 /**
  * `response`'s body written to `file` as it comes, its SHA-512 (base64)
- * taken on the way, each part told to `moved`; undefined where it ended
- * short of, or past, the length it stated (the way it came, now). The
- * gateway's package store states it in `x-length`, as a body it streams
- * reaches the container chunked, without its `content-length`; a
- * registry or mirror reached directly states it in `content-length`.
+ * taken on the way, each part told to `took` first, which throws to stop
+ * it there (the download then cancelled); undefined where it ended short
+ * of, or past, the length it stated (the way it came, now). The gateway's
+ * package store states it in `x-length`, as a body it streams reaches the
+ * container chunked, without its `content-length`; a registry or mirror
+ * reached directly states it in `content-length`.
  */
 const downloaded = async (
   response: Response,
   file: string,
-  moved: (bytes: number) => void
+  took: (bytes: number) => void
 ): Promise<string | undefined> => {
   const hash = createHash("sha512");
   const handle = await open(file, "w");
   let received = 0;
   try {
     for await (const part of response.body ?? []) {
+      took(part.byteLength);
       received += part.byteLength;
-      moved(part.byteLength);
       hash.update(part);
       await handle.write(part);
     }
@@ -194,6 +215,26 @@ export const storeAt = (
       ? !isDeclaration(inner)
       : isDeclaration(inner) || inner === "package.json";
   const tree = path.join(dir, "tree");
+  /**
+   * What the build's versions came to so far, together, against `limits`:
+   * the bytes downloaded, verified or under way, which may never pass
+   * `downloadBytes` (each tarball removed once unpacked or refused, so
+   * the disk holds no more than it at once); and what they unpacked.
+   */
+  const held = { downloaded: 0, unpacked: 0, entries: 0 };
+  /** Counts `amount` more of `what` unpacked: past its limit, the packages are too large, for good. */
+  const count = (
+    what: "unpacked" | "entries",
+    amount: number,
+    limit: number
+  ): void => {
+    held[what] += amount;
+    if (held[what] > limit) {
+      throw refusal(tooLargeToBuild);
+    }
+  };
+  /** The registry's base: a mirror's own path kept, as each version's path is joined to it. */
+  const base = packagesUrl.endsWith("/") ? packagesUrl : `${packagesUrl}/`;
   /**
    * The build's downloads that came wrong: second downloads after bytes
    * that didn't match (`refetched`) and bodies short of or past their
@@ -235,6 +276,7 @@ export const storeAt = (
       try {
         for await (const chunk of gunzip.iterator()) {
           if (Buffer.isBuffer(chunk)) {
+            count("unpacked", chunk.byteLength, limits.unpackedBytes);
             await writer.write(new Uint8Array(chunk));
           }
         }
@@ -249,8 +291,29 @@ export const storeAt = (
       }
     };
     const fed = feeding();
+    /**
+     * Each folder made in `into`: an entry as each of the archive's is
+     * (`entries`), whether written or read past.
+     */
+    const folders = new Set<string>();
+    const folderOf = async (file: string): Promise<void> => {
+      const made: string[] = [];
+      for (
+        let folder = path.dirname(file);
+        folder !== into && !folders.has(folder);
+        folder = path.dirname(folder)
+      ) {
+        made.push(folder);
+      }
+      for (const folder of made) {
+        folders.add(folder);
+        count("entries", 1, limits.entries);
+      }
+      await mkdir(path.dirname(file), { recursive: true });
+    };
     try {
       for await (const { header, body } of decoder.readable) {
+        count("entries", 1, limits.entries);
         const inner = withinPackage(
           header.name.split("/").filter(Boolean).slice(1).join("/")
         );
@@ -265,7 +328,7 @@ export const storeAt = (
           continue;
         }
         const file = path.join(into, inner);
-        await mkdir(path.dirname(file), { recursive: true });
+        await folderOf(file);
         const handle = await open(file, "wx");
         try {
           for await (const part of body) {
@@ -295,10 +358,14 @@ export const storeAt = (
   const fetched = async (locked: LockedPackage): Promise<void> => {
     const who = `${locked.name}@${locked.version}`;
     const notApproved = (): StoreError =>
-      refusal(`${who} doesn't match its approved version.`);
+      new StoreError(
+        `${who} doesn't match its approved version.`,
+        "refusedForNow"
+      );
     const sha512 = sha512Of(locked.integrity);
     if (sha512 === undefined) {
-      throw notApproved();
+      // The lock's own integrity names no SHA-512: the same every time.
+      throw refusal(`${who} doesn't match its approved version.`);
     }
     const into = filesOf(locked);
     await mkdir(into, { recursive: true });
@@ -319,12 +386,22 @@ export const storeAt = (
     /** May pass: the registry stalled or failed, or a body came short or long (a log's code, naming no package). */
     const unavailable = (why = "registry"): StoreError =>
       new StoreError(stop.signal.aborted ? "stalled" : why, "unavailable");
-    /** The version downloaded once to `tarball`: its SHA-512 (base64). */
-    const downloadedOnce = async (): Promise<string> => {
+    /**
+     * The version downloaded once to `tarball`: its SHA-512 (base64) and
+     * its bytes, counted as they come with every download of the build
+     * (`held.downloaded`). Past `downloadBytes`, cancelled at once, too
+     * large for now: bytes that don't match the integrity aren't the
+     * package's size, and are never fetched again. A download that
+     * doesn't match is let go of from the count.
+     */
+    const downloadedOnce = async (): Promise<{
+      sha: string;
+      bytes: number;
+    }> => {
       let response: Response;
       try {
         response = await fetch(
-          new URL(npmTarballPath(locked.name, locked.version), packagesUrl),
+          new URL(npmTarballPath(locked.name, locked.version).slice(1), base),
           {
             headers: { "x-integrity": `sha512-${sha512}` },
             redirect: "error",
@@ -336,22 +413,35 @@ export const storeAt = (
       }
       if (!response.ok) {
         await response.body?.cancel();
-        // The registry's, or the mirror's, answer about the version
-        // itself: the same next time.
+        // The registry's answer about the version, never final (above).
         if (response.status === 404) {
-          throw refusal(`${who} is no longer available.`);
+          throw new StoreError(
+            `${who} is no longer available.`,
+            "refusedForNow"
+          );
         }
         throw response.status === 403 || response.status === 422
           ? notApproved()
           : unavailable();
       }
       let sha: string | undefined;
+      let bytes = 0;
       try {
-        sha = await downloaded(response, tarball, (bytes) => {
-          moved += bytes;
+        sha = await downloaded(response, tarball, (part) => {
+          moved += part;
+          if (held.downloaded + part > limits.downloadBytes) {
+            throw new StoreError(tooLargeToBuild, "refusedForNow");
+          }
+          bytes += part;
+          held.downloaded += part;
         });
       } catch (error) {
-        // The disk's own (full: build.ts), else the registry's.
+        held.downloaded -= bytes;
+        // Past the build's bytes, or the disk's own (full: build.ts), else
+        // the registry's.
+        if (error instanceof StoreError) {
+          throw error;
+        }
         throw isSystemError(error) && !stop.signal.aborted
           ? error
           : unavailable();
@@ -359,30 +449,38 @@ export const storeAt = (
       // Short of or past what it said: may pass, never a mismatch kept
       // for good.
       if (sha === undefined) {
+        held.downloaded -= bytes;
         downloads.wrongLength += 1;
         throw unavailable("wrong length");
       }
-      return sha;
+      if (sha !== sha512) {
+        held.downloaded -= bytes;
+      }
+      return { sha, bytes };
     };
     try {
       // Bytes that don't match, though as many as were stated, may be the
       // way in's fault, which a second download doesn't repeat: the
       // version is refused only when it doesn't match twice.
-      if ((await downloadedOnce()) !== sha512) {
+      const { sha } = await downloadedOnce();
+      if (sha !== sha512) {
         downloads.refetched += 1;
-        if ((await downloadedOnce()) !== sha512) {
+        const again = await downloadedOnce();
+        if (again.sha !== sha512) {
           throw notApproved();
         }
       }
       await unpack(tarball, into, who);
-      await rm(tarball);
     } finally {
       clearInterval(meter);
+      // Unpacked, refused or cut: its disk is free again for the others.
+      await rm(tarball, { force: true });
     }
   };
   /**
    * Each of `lock`'s versions fetched; one of `optional` (a types-only
-   * version) that is refused is left out rather than failing them all.
+   * version) refused, for good or for now, is left out rather than
+   * failing them all, unless the build's packages are too large.
    */
   const fetchedAll = async (
     lock: GraspLock,
@@ -399,7 +497,8 @@ export const storeAt = (
           if (
             !optional.has(key) ||
             !(error instanceof StoreError) ||
-            error.kind !== "refused"
+            error.kind === "unavailable" ||
+            error.message === tooLargeToBuild
           ) {
             throw error;
           }

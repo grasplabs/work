@@ -68,6 +68,9 @@ export class App extends CoreObject {
   /** Each person's requests of the App's pages. */
   readonly #requests = new TokenBuckets(pageLimits.requests);
 
+  /** The modules each person's frames load from the App's address. */
+  readonly #modules = new TokenBuckets(pageLimits.modules);
+
   /**
    * Each person's reads of their live queries that writes caused
    * (`querySubscriptionLimits.liveReads`, query-subscriptions.ts).
@@ -235,6 +238,15 @@ export class App extends CoreObject {
       }
     }
     return admitted;
+  }
+
+  /**
+   * Whether `userId`'s frame may load one more of the App's modules now
+   * (`pageLimits.modules`), asked beside who may: a module refused is
+   * read nowhere.
+   */
+  admitModule(userId: string): boolean {
+    return this.#modules.take(userId);
   }
 
   /**

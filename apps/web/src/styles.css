@@ -92,3 +92,45 @@
 :root[data-night] body:has(> #root:empty) {
   background-color: var(--damsko-brand-night);
 }
+
+/*
+ * The app's frame, empty (index.html's #outline, drawn by the build from
+ * src/outline/outline.tsx): from the first paint until the app has drawn
+ * in #root, which it does whole, the frame or a page of its own. Not on a
+ * page drawn outside the frame (theme.js's `data-frameless`).
+ */
+#root:not(:empty) + #outline,
+:root[data-frameless] #outline {
+  display: none;
+}
+
+/*
+ * A page arrives softly (navigation.ts `defaultViewTransition`): the
+ * browser's own cross-fade of the window, as long as a panel or a dialog
+ * opening (Damsko's ui time), on the ease of what is already on screen
+ * changing (Damsko's ease-in-out), opacity alone: no part grows or glides
+ * into place, and the window takes no press or scroll while it fades, so
+ * it is kept short. The window fades whole, no
+ * part of it named apart: what stands alike before and after (the frame,
+ * the sidebar, the chat's bar) shows no change, what changes fades, and
+ * whatever lies over the page (a dialog, the search, the onboarding's
+ * picture) stays over it. A sidebar level that comes in moves as it
+ * always does, under the fade. On the first page the window fades from
+ * the empty frame index.html drew, which stands as the app's does, so
+ * what fades in is what that frame had not drawn: the sidebar's rows, its
+ * chats, the person and the page, all in the one fade, as the shell waits
+ * for what it reads on entry (frame/frame-entered.ts). Under reduced
+ * motion nothing fades.
+ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--damsko-duration-ui);
+  animation-timing-function: var(--damsko-ease-in-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}

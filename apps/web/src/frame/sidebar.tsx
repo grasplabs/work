@@ -16,7 +16,7 @@ import type { ReactElement, ReactNode } from "react";
 
 // The product's sidebar levels, as the reference's (#2503's grasp/sidebar):
 // the main list, and while a page of an area with a navigation of its own
-// is open (Settings, an App, an agent, the Brain, Integrations) that area's
+// is open (Settings, an App, an agent, a workflow, the Brain, Integrations) that area's
 // level in its place, with Back and its name as one row and its
 // rows, drawn with Damsko's Sidebar and AppShell parts. The areas give
 // their levels as data.

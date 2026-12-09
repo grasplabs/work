@@ -1,8 +1,16 @@
+import { versionErrors } from "@grasp-os/shared/app-releases";
 import { isRecord } from "@grasp-os/shared/json";
+import { log } from "@grasp-os/shared/log";
 import { quietLoader } from "@grasp-os/shared/quiet-loader";
+import { z } from "zod";
 
-import { sandboxDeadlineHeader, sandboxWaitHeader } from "./sandbox-headers.ts";
+import {
+  sandboxDeadlineHeader,
+  sandboxUnstartedHeader,
+  sandboxWaitHeader,
+} from "./sandbox-headers.ts";
 import { sandbox } from "./sandbox.ts";
+import type { PackageFiles, ServerPackage } from "./server-packages.ts";
 
 // Running an env-less untrusted isolate (an App's inspection, app-releases.ts)
 // with a bound on its time, on either profile. Threat model, and how each
@@ -63,6 +71,13 @@ export interface SandboxedWorker {
   modules: Record<string, string>;
   /** Whether it gets `AsyncLocalStorage` alone of Node.js (`nodejs_als`). */
   asyncContext?: boolean;
+  /**
+   * The package files the isolate takes with `modules`: on-prem stored on
+   * the sandbox host and named in the call (sandboxed.ts `storedOnHost`), otherwise
+   * loaded right before they go where it runs (server-packages.ts). What
+   * either throws, the call throws as it is.
+   */
+  packages?: PackageFiles;
 }
 
 /** The sandbox didn't answer, or can't run here: nothing the App's code did. */
@@ -158,6 +173,145 @@ const answerOf = (body: unknown): unknown => {
   );
 };
 
+// An App's package files on-prem: the sandbox supervisor
+// (scripts/workerd-sandbox.ts) keeps them by SHA-256, checking each as it
+// is written. Core asks which of a call's files it lacks and sends only
+// those, as their bytes, never decoded; the call then names its files
+// (`{ name, sha256 }`), which the supervisor links into the folder of the
+// call's own process, read-only, where the sandbox host reads them.
+
+/** A package file as a call names it: its name in the isolate, and its bytes' SHA-256. */
+export interface PackageRef {
+  readonly name: string;
+  readonly sha256: string;
+}
+
+/** `files` as a call names them. */
+export const refsOf = (files: readonly ServerPackage[]): PackageRef[] =>
+  files.map(({ name, sha256 }) => ({ name, sha256 }));
+
+const missingSchema = z.object({ missing: z.array(z.string()) });
+
+/** What the supervisor answered `path` with, or why the sandbox is unavailable: none of the call started. */
+const asked = async (
+  host: Fetcher,
+  path: string,
+  init: RequestInit
+): Promise<Response> => {
+  try {
+    return await host.fetch(`http://sandbox${path}`, init);
+  } catch (error) {
+    throw new SandboxUnavailableError("The sandbox host didn't answer.", {
+      cause: error,
+      started: false,
+    });
+  }
+};
+
+/** The sandbox host refused, answering `status`: none of the call started. */
+const refusedWith = (status: number): SandboxUnavailableError =>
+  new SandboxUnavailableError(`The sandbox host answered ${status}.`, {
+    status,
+    started: false,
+  });
+
+/** `file` missing from where core keeps it, or not the bytes it was sealed with. */
+const corrupt = (file: ServerPackage): Error => {
+  log.error("release.artifact_corrupt", {
+    path: file.name,
+    sha256: file.sha256,
+  });
+  return versionErrors.create("version.artifact_corrupt", { path: file.name });
+};
+
+/**
+ * Stores on the sandbox host each of `packages`' files it lacks, read by
+ * their reader one after the other. Throws what a read threw,
+ * `version.artifact_corrupt` for a file missing or whose bytes the
+ * supervisor refused as not the ones named, and
+ * {@link SandboxUnavailableError} for any other refusal.
+ */
+export const storedOnHost = async (
+  host: Fetcher,
+  { files, read }: Pick<PackageFiles, "files" | "read">
+): Promise<void> => {
+  const unique = [
+    ...new Map(files.map((file) => [file.sha256, file])).values(),
+  ];
+  if (unique.length === 0) {
+    return;
+  }
+  const answer = await asked(host, "/files", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(
+      unique.map(({ sha256, bytes }) => ({ sha256, size: bytes }))
+    ),
+  });
+  if (answer.status !== 200) {
+    await answer.body?.cancel();
+    throw refusedWith(answer.status);
+  }
+  let said: unknown;
+  try {
+    said = await answer.json();
+  } catch {
+    said = undefined;
+  }
+  const parsed = missingSchema.safeParse(said);
+  if (!parsed.success) {
+    throw new SandboxUnavailableError(
+      "The sandbox host answered something else than the files it lacks.",
+      { started: false }
+    );
+  }
+  const missing = new Set(parsed.data.missing);
+  for (const file of unique.filter(({ sha256 }) => missing.has(sha256))) {
+    // oxlint-disable-next-line no-await-in-loop -- one file after another, what a failure stops is the rest
+    const bytes = await read(file.sha256, file.bytes);
+    if (bytes === undefined || bytes.byteLength !== file.bytes) {
+      throw corrupt(file);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    const stored = await asked(host, `/files/${file.sha256}`, {
+      method: "PUT",
+      body: bytes,
+    });
+    // oxlint-disable-next-line no-await-in-loop -- see above
+    await stored.body?.cancel();
+    if (stored.status === 422) {
+      throw corrupt(file);
+    }
+    if (stored.status !== 200) {
+      throw refusedWith(stored.status);
+    }
+  }
+};
+
+/**
+ * Links `packages`, stored on the sandbox host already
+ * ({@link storedOnHost}), into the folder of session `id`'s process,
+ * before a call that names them is sent in it.
+ */
+export const linkedOnHost = async (
+  host: Fetcher,
+  id: string,
+  packages: readonly PackageRef[]
+): Promise<void> => {
+  if (packages.length === 0) {
+    return;
+  }
+  const answer = await asked(host, `/link/${id}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([...new Set(packages.map(({ sha256 }) => sha256))]),
+  });
+  await answer.body?.cancel();
+  if (answer.status !== 200) {
+    throw refusedWith(answer.status);
+  }
+};
+
 /** The call on the sandbox host, through the supervisor. */
 const onHost = async (
   host: Fetcher,
@@ -166,6 +320,23 @@ const onHost = async (
   entrypoint: string,
   method: string
 ): Promise<unknown> => {
+  // Only the code, its package files by reference, stored first, and
+  // whether it gets `AsyncLocalStorage`: the sandbox host sets everything
+  // else itself.
+  if (worker.packages !== undefined) {
+    await storedOnHost(host, worker.packages);
+  }
+  const request = JSON.stringify({
+    worker: {
+      mainModule: worker.mainModule,
+      modules: worker.modules,
+      packages: refsOf(worker.packages?.files ?? []),
+    },
+    entrypoint,
+    method,
+    args: [],
+    asyncContext: worker.asyncContext === true,
+  });
   let response: Response;
   try {
     response = await host.fetch("http://sandbox/call", {
@@ -175,15 +346,7 @@ const onHost = async (
         [sandboxDeadlineHeader]: String(deadlineMs),
         [sandboxWaitHeader]: String(sandboxWaitMs),
       },
-      // Only the code, and whether it gets `AsyncLocalStorage`: the
-      // sandbox host sets everything else itself.
-      body: JSON.stringify({
-        worker: { mainModule: worker.mainModule, modules: worker.modules },
-        entrypoint,
-        method,
-        args: [],
-        asyncContext: worker.asyncContext === true,
-      }),
+      body: request,
       signal: AbortSignal.timeout(sandboxWaitMs + deadlineMs + backstopMs),
     });
   } catch (error) {
@@ -193,10 +356,17 @@ const onHost = async (
   }
   // Only the supervisor's own answer speaks for the App's code: anything
   // else (its refusals, a proxy's 504) is the sandbox being unavailable.
+  // Unstarted only where the supervisor says it refused before the call
+  // started; its process failing as the call ran, or a proxy, may come
+  // after.
   if (response.status !== 200) {
     await response.body?.cancel();
     throw new SandboxUnavailableError(
-      `The sandbox host answered ${response.status}.`
+      `The sandbox host answered ${response.status}.`,
+      {
+        status: response.status,
+        started: !response.headers.has(sandboxUnstartedHeader),
+      }
     );
   }
   let body: unknown;
@@ -288,17 +458,31 @@ export const callSandboxed = async (
     );
   }
   const { mainModule, modules, asyncContext } = worker;
-  const stub = quietLoader(env.LOADER)
-    .get(null, () => ({
-      ...sandbox,
-      compatibilityFlags: [
-        ...sandbox.compatibilityFlags,
-        ...(asyncContext === true ? ["nodejs_als"] : []),
-      ],
-      mainModule,
-      modules,
-      env: {},
-    }))
-    .getEntrypoint(entrypoint);
-  return await callStub(stub, method);
+  const load = await worker.packages?.load();
+  try {
+    const stub = quietLoader(env.LOADER)
+      .get(null, () => {
+        const started = {
+          ...sandbox,
+          compatibilityFlags: [
+            ...sandbox.compatibilityFlags,
+            ...(asyncContext === true ? ["nodejs_als"] : []),
+          ],
+          mainModule,
+          // The Loader's own copy: answered to it, the texts are its, and
+          // the load lets go of its own (`handOver`), keeping its slot
+          // until the call returned (`giveBack`).
+          modules: {
+            ...(load === undefined ? modules : load.modulesWith(modules)),
+          },
+          env: {},
+        };
+        load?.handOver();
+        return started;
+      })
+      .getEntrypoint(entrypoint);
+    return await callStub(stub, method);
+  } finally {
+    load?.giveBack();
+  }
 };

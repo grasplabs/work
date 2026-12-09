@@ -40,6 +40,8 @@ import {
 
 export const messagesRoute = "/users/{mailbox}/messages";
 const folderMessagesRoute = "/users/{mailbox}/mailFolders/{folder}/messages";
+/** A folder of the signed-in account's own mailbox: never another's. */
+export const ownFolderMessagesRoute = "/me/mailFolders/{folder}/messages";
 export const messageRoute = "/users/{mailbox}/messages/{message}";
 const attachmentRoute =
   "/users/{mailbox}/messages/{message}/attachments/{attachment}";
@@ -145,9 +147,8 @@ const conversationPattern = /^[\w=+/!.-]+$/u;
 /** Graph's followupFlagStatus. */
 export const flagStatus = v.enum(["notFlagged", "flagged", "complete"]);
 
-/** The filters both message lists take, in Graph's field names. */
-const listArgs = {
-  mailbox,
+/** The filters every message list takes, in Graph's field names. */
+const filterArgs = {
   search: v.string().min(1).max(256).optional(),
   isRead: v.boolean().optional(),
   flag: v.object({ flagStatus }).optional(),
@@ -155,6 +156,9 @@ const listArgs = {
   top,
   next,
 };
+
+/** A mailbox's message lists' arguments: the mailbox, and the filters. */
+const listArgs = { mailbox, ...filterArgs };
 
 /**
  * How many characters of a conversation message's own text a list returns
@@ -462,6 +466,30 @@ export const mailTools = {
         filters
       ),
   }),
+  // The signed-in account's own mailbox alone, by `/me`, held to one of
+  // its folders: what the mail sync's permission is (mail-items.ts), whose
+  // places are the mailbox's folders. It reaches no mailbox but the
+  // account's own, which the mail tools above reach already, and asks for
+  // `Mail.Read` alone, not `Mail.ReadWrite.Shared`. As a mail tool its
+  // resource is read as a mailbox (connect's mailboxes.ts): a folder's ID
+  // never names one by its address, so a chat's agent is refused it and
+  // keeps users.mailFolders.messages.list. `GET /me` is the sync's read of
+  // whose mailbox it is, as every route a sync sends of its own must name
+  // the folder; the list itself never sends it.
+  "me.mailFolders.messages.list": tool({
+    description:
+      "Lists the messages in one folder of the signed-in account's own mailbox (a folder ID, or a well-known name such as inbox or archive), newest first, a page at a time: filtered by isRead, flag or receivedDateTime (received at or after), or searched, but not both. It reads no other mailbox.",
+    readOnly: true,
+    reach: "own",
+    scopes: ["Mail.Read"],
+    resource: "folder",
+    mail: true,
+    routes: [`GET ${ownFolderMessagesRoute}`, "GET /me"],
+    args: { ...filterArgs, folder: graphId },
+    returns: page(Message),
+    handler: async ({ folder, ...filters }, api) =>
+      await listMessages(api, ownFolderMessagesRoute, { folder }, filters),
+  }),
   "users.messages.get": tool({
     description: `Gets one message of a mailbox with its body, as text unless bodyType is html, and its attachments' names, types and sizes without their content (read one with users.messages.attachments.get). ${mailboxNamed}`,
     readOnly: true,
@@ -588,7 +616,11 @@ export const mailTools = {
     readOnly: false,
     // A draft reaches nobody until it is sent, but the tool rules find
     // that it does: its name has no word for a draft, and Graph names a
-    // recipient's address `emailAddress.address`. Until they read Graph's
+    // recipient's address `emailAddress.address`. Its route posts to a
+    // mailbox's messages (`POST /users/{mailbox}/messages`), which they
+    // read as a collection of what people said, so they find it reaching
+    // others by its path too, as they would a draft posted to a folder's
+    // messages (`/me/mailFolders/{f}/messages`). Until they read Graph's
     // drafts as drafts, it is declared as far as they find it reaching.
     reach: "others",
     scopes: ["Mail.ReadWrite", "Mail.ReadWrite.Shared"],

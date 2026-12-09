@@ -447,7 +447,7 @@ const companySkill = async (word: string): Promise<string> => {
 /** Code that selects the skills for `asked` and reads the first. */
 const chatCode = (asked: string) =>
   codeStep(
-    `export default async (self, env) => { const { skills } = await env.skillsSelect({ task: ${JSON.stringify(asked)} }); return { skills, read: skills[0] === undefined ? null : await env.skillsRead({ skill: skills[0] }) }; };`
+    `const { skills } = await tools.skillsSelect({ task: ${JSON.stringify(asked)} }); return { skills, read: skills[0] === undefined ? null : await tools.skillsRead({ skill: skills[0] }) };`
   );
 
 const refusal = z.object({ failed: z.string() });

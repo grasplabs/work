@@ -14,7 +14,16 @@
   // other changes. Without it a new isolate compiled all of core's 11 MB
   // before its first answer, whatever the request needed (bundle.ts splits
   // it at each `await import()` so a request loads only what it needs).
-  "compatibility_flags": ["nodejs_compat", "new_module_registry"],
+  // `global_fetch_strictly_public`: a request core makes to its own zone's
+  // hosts goes through the front door, as anyone's would. Sign-in redeems
+  // its code at the sign-in broker on the relay host (src/auth/config.ts),
+  // which the router answers; without it, such a request skips the router
+  // and fails.
+  "compatibility_flags": [
+    "nodejs_compat",
+    "new_module_registry",
+    "global_fetch_strictly_public",
+  ],
   // No address of its own: the router reaches core through the clients'
   // dispatch namespace alone. Preview URLs stay off: each would serve an
   // uploaded version of core, older ones included, at an address of its own.
@@ -91,10 +100,12 @@
   // refuses every admin call. Locally, `vp run dev` gives it from
   // .dev.vars as a `--var` (scripts/core-dev-vars.ts).
   //
-  // Sign-in is deployment config the admin sets, not listed here: the
-  // `SIGN_IN` var (src/auth/config.ts) and the client secret of each IdP it
-  // names, ENTRA_CLIENT_SECRET and GOOGLE_CLIENT_SECRET. Without them nobody
-  // can sign in.
+  // Sign-in is deployment config, not listed here: the `SIGN_IN` var
+  // (src/auth/config.ts), which the admin sets. A Grasp-hosted core signs
+  // in through the router's sign-in broker with a client secret derived
+  // from ROUTER_SECRET; on-prem, the install sets the client secret of each
+  // IdP it names, ENTRA_CLIENT_SECRET and GOOGLE_CLIENT_SECRET. Without
+  // them nobody can sign in.
   //
   // Model calls need no secret: every provider key is connect's, the
   // organization's own (which its admins add in Settings) and Grasp's.
@@ -148,6 +159,9 @@
       // One object per workflow's draft, named by its subject: the draft
       // and the pages that follow it (src/draft-watch.ts).
       { "name": "DRAFT_WATCHES", "class_name": "DraftWatch" },
+      // One object per client connector's draft, named by its subject: the
+      // draft and the pages that follow it (src/connector-draft.ts).
+      { "name": "CONNECTOR_DRAFTS", "class_name": "ConnectorDraft" },
       { "name": "AUDIT_LOG", "class_name": "AuditLog" },
       // The one object that installs what ships with each release
       // (src/builtins.ts).
@@ -205,6 +219,7 @@
     { "tag": "v14", "new_sqlite_classes": ["AppPreview"] },
     { "tag": "v15", "new_sqlite_classes": ["DraftWatch"] },
     { "tag": "v16", "new_sqlite_classes": ["ChannelConversation"] },
+    { "tag": "v17", "new_sqlite_classes": ["ConnectorDraft"] },
   ],
   // Runs App sandboxes and the App compiler.
   "worker_loaders": [{ "binding": "LOADER" }],
@@ -260,5 +275,12 @@
   // The running version's ID, which core records once per version to
   // audit platform updates (src/platform-updates.ts).
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
-  "services": [{ "binding": "CONNECT", "service": "grasp-os-connect" }],
+  // `PACKAGE_BUILDER` builds an App's approved npm packages
+  // (src/packages/builder.ts). Hosted, the admin binds it to the gateway's
+  // `Builder`, its props naming the organization (apps/gateway); on-prem
+  // to the builder the sandbox supervisor serves (scripts/workerd-sandbox.ts).
+  "services": [
+    { "binding": "CONNECT", "service": "grasp-os-connect" },
+    { "binding": "PACKAGE_BUILDER", "service": "grasp-package-builder" },
+  ],
 }

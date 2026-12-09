@@ -13,16 +13,20 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
-import { act } from "react";
+import { act, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { tabOn } from "../test-core.ts";
 import { useWaitingItems } from "./sidebar-inbox.tsx";
 
 // What the sidebar's Home row counts, against core's feed of what waits,
 // faked as the page reaches it over RPC: counting marks no notification
-// read, as only the inbox does, and counts no notification already read.
+// read, as only the inbox does, and counts no notification already read;
+// nor blanks when the shell hears who is signed in again; and counts what
+// the role the frame shows decides, whatever role the connection last
+// heard.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -98,7 +102,45 @@ const question: WaitingFeed["items"][number] = {
 
 const admin: Identity = { ...identity, role: "admin" };
 
-const shown = async (feed: WaitingFeed, who: Identity = identity) => {
+/** A share of a skill with the company, waiting on the organization's admins. */
+const skillShare: WaitingFeed["items"][number] = {
+  kind: "skillShare",
+  id: "skillShare:share-1",
+  at,
+  urgent: false,
+  waitsOn: { type: "admin" },
+  verdicts: [],
+  share: {
+    id: "share-1",
+    name: "Travel claims",
+    audience: { kind: "company" },
+    status: "pending",
+    requestedAt: at,
+    requestedBy: { userId: "user-2", name: "Bram" },
+    decidedAt: null,
+    version: null,
+    superseded: false,
+  },
+};
+
+/** Who the frame is drawn for, as the shell last heard it: changed by `heard`. */
+let drawnFor: Identity = identity;
+const redraws = new Set<() => void>();
+const onRedraw = (redraw: () => void): (() => void) => {
+  redraws.add(redraw);
+  return () => {
+    redraws.delete(redraw);
+  };
+};
+
+const shown = async (
+  feed: WaitingFeed,
+  who: Identity = identity,
+  /** Who core said is signed in when the connection last asked. */
+  heardAs: Identity = who
+) => {
+  drawnFor = who;
+  let lists = 0;
   const markRead = vi.fn<(ids: string[], upTo: string) => Promise<void>>(
     async () => {
       await Promise.resolve();
@@ -107,18 +149,21 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
   const listAll = vi.fn<() => Promise<unknown>>(async () => {
     await Promise.resolve();
   });
-  const session = {
-    waiting: { list: async () => await Promise.resolve(feed) },
+  const core = tabOn({
+    whoami: async () => await Promise.resolve(heardAs),
+    waiting: {
+      list: async () => {
+        lists += 1;
+        return await Promise.resolve(feed);
+      },
+    },
     notifications: { markRead },
     unknownOutcomes: { listAll },
-  };
-  const core = {
-    withSession: async <T,>(
-      read: (reached: typeof session) => Promise<T>
-    ): Promise<T> => await read(session),
-  };
+  });
   const Frame = () => {
-    const items = useWaitingItems(who);
+    const items = useWaitingItems(
+      useSyncExternalStore(onRedraw, () => drawnFor)
+    );
     return <output>{items?.length}</output>;
   };
   const rootRoute = createRootRoute({ component: Frame });
@@ -141,7 +186,20 @@ const shown = async (feed: WaitingFeed, who: Identity = identity) => {
     );
     await router.load();
   });
-  return { markRead, listAll };
+  return {
+    markRead,
+    listAll,
+    lists: () => lists,
+    /** The shell heard who is signed in again: the same person, a new answer. */
+    heard: () => {
+      act(() => {
+        drawnFor = { ...drawnFor };
+        for (const redraw of redraws) {
+          redraw();
+        }
+      });
+    },
+  };
 };
 
 const counted = (): string =>
@@ -184,6 +242,34 @@ describe("what the sidebar counts as waiting", () => {
     await shown(feedOf([]));
     await vi.waitFor(() => {
       expect(counted()).toBe("0");
+    });
+  });
+
+  it("keeps the count shown, reading nothing more, when the shell hears again who is signed in", async () => {
+    const inbox = await shown(feedOf([heldWrite, question]));
+    await vi.waitFor(() => {
+      expect(counted()).toBe("2");
+    });
+
+    inbox.heard();
+
+    expect({ counted: counted(), lists: inbox.lists() }).toStrictEqual({
+      counted: "2",
+      lists: 1,
+    });
+  });
+
+  it("counts what an admin decides for someone shown as admin, before the connection hears they were made one", async () => {
+    await shown(feedOf([heldWrite, skillShare]), admin, identity);
+    await vi.waitFor(() => {
+      expect(counted()).toBe("2");
+    });
+  });
+
+  it("counts nothing an admin decides for someone shown as a builder, before the connection hears they no longer are one", async () => {
+    await shown(feedOf([heldWrite, skillShare]), identity, admin);
+    await vi.waitFor(() => {
+      expect(counted()).toBe("1");
     });
   });
 });

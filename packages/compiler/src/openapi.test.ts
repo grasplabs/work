@@ -773,17 +773,23 @@ describe("a spec as tools", () => {
     const answer = ok({ type: "object", properties: {} });
     const { source, spec } = await generateConnector(
       specText({
-        "/channels/{id}/messages": {
+        "/chats/{id}/topics": {
           parameters: [idParameter],
-          post: { operationId: "chat.channels.messages", responses: answer },
+          post: { operationId: "chats.topics", responses: answer },
         },
-        "/conversations/{id}/close": {
+        "/conversations/{id}/snapshot": {
           parameters: [idParameter],
-          post: { operationId: "conversations.close", responses: answer },
+          post: { operationId: "conversations.snapshot", responses: answer },
         },
         "/chats/{id}/messages/search": {
           parameters: [idParameter],
           post: { operationId: "chats.messages.search", responses: answer },
+        },
+        // Its path posts to what people said: it reaches others by that,
+        // so the vendor's name classes it no lower.
+        "/channels/{id}/messages": {
+          parameters: [idParameter],
+          post: { operationId: "chat.channels.messages", responses: answer },
         },
       }),
       url,
@@ -794,11 +800,12 @@ describe("a spec as tools", () => {
       reachingOthers: source.match(/reach: "others"/gu)?.length,
     }).toStrictEqual({
       tools: [
-        "channels.messages.create",
-        "conversations.close.create",
+        "chats.topics.create",
+        "conversations.snapshot.create",
         "chats.messages.search.create",
+        "channels.messages",
       ],
-      reachingOthers: 3,
+      reachingOthers: 4,
     });
   });
 

@@ -3,6 +3,7 @@ import { abortAllDurableObjects } from "cloudflare:test";
 import { describe, expect, it } from "vite-plus/test";
 
 import { mockSessionIdp, personApi } from "./page-client.ts";
+import { enteredFrame } from "./page-frames.ts";
 import {
   apiOf,
   clientFor,
@@ -120,7 +121,7 @@ describe("a streaming action's bounds and access", { timeout: 120_000 }, () => {
       })
     );
     await until(() => steps >= 1);
-    await callAuth("/sign-out", opened.builder.cookie, {});
+    await callAuth("/sign-out", opened.builderApi.session, {});
     const failed = await running;
     // Cancelled when the relay saw it, well before it would have ended.
     expect({
@@ -198,7 +199,6 @@ describe("a streaming action's bounds and access", { timeout: 120_000 }, () => {
       onProgress: ignoreProgress,
     });
     const attached = await post(
-      other.app,
       other.builder,
       "/attach",
       JSON.stringify(requestFor(api.draft, input, "one-app"))
@@ -208,46 +208,20 @@ describe("a streaming action's bounds and access", { timeout: 120_000 }, () => {
     );
   });
 
-  it("refuses a stream to a frame without a lease, as code core didn't serve", async () => {
+  it("refuses a stream from a frame without its build's mark, as code core didn't serve", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     const response = await post(
-      opened.app,
-      { ...opened.builder, lease: "" },
+      { ...opened.builder, build: undefined },
       "/stream",
       JSON.stringify(
-        requestFor(api.draft, { topic: "x", pauseMs: 0 }, "no-lease")
+        requestFor(api.draft, { topic: "x", pauseMs: 0 }, "no-mark")
       )
     );
     const refused: unknown = Reflect.get(await refusal(response), "code");
     expect({ status: response.status, code: refused }).toStrictEqual({
       status: 403,
       code: "page.unreviewed",
-    });
-  });
-
-  it("refuses a stream to a frame that names someone other than the person signed in, or no one", async () => {
-    const opened = await openedApp();
-    const api = apiOf(opened.release);
-    const request = JSON.stringify(
-      requestFor(api.draft, { topic: "x", pauseMs: 0 }, "someone-else")
-    );
-    const codeOf = async (named: string) => {
-      const response = await post(
-        opened.app,
-        { ...opened.builder, person: named },
-        "/stream",
-        request
-      );
-      const code: unknown = Reflect.get(await refusal(response), "code");
-      return { status: response.status, code };
-    };
-    expect({
-      someoneElse: await codeOf(opened.other.person),
-      noOne: await codeOf(""),
-    }).toStrictEqual({
-      someoneElse: { status: 401, code: "auth.principal_changed" },
-      noOne: { status: 401, code: "auth.principal_changed" },
     });
   });
 });
@@ -299,13 +273,10 @@ describe(
         id: shared.userId,
         role: "builder",
       });
-      const { lease } = await shared.api.pages.open(opened.app);
-      const { client } = clientFor(opened, {
-        lease,
-        cookie: shared.session,
-        person: shared.userId,
-        pages: shared.api.pages,
-      });
+      const { client } = clientFor(
+        opened,
+        await enteredFrame(await shared.api.pages.open(opened.app))
+      );
       const keyed = {
         idempotencyKey: "app-builder",
         onProgress: ignoreProgress,

@@ -2,12 +2,14 @@
 
 import { agentErrors } from "@grasp-os/shared/agent";
 import type {
+  ChatHeldStep,
   ChatQuestion,
   ChatSummary,
   ChatListUpdate,
   ChatMessage,
   ChatStop,
   ChatUpdate,
+  ChatWaits,
 } from "@grasp-os/shared/chat";
 import { internalErrors } from "@grasp-os/shared/errors";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -273,6 +275,15 @@ const drawn = (words = "Spain?") =>
     .filter((row) => row.textContent.includes(words))
     .map((row) => wordsOf(row));
 
+/**
+ * Whether `words` show only on a hover or focus: in a message's footer,
+ * which a pointer device shows only then (Damsko's MessageFooter).
+ */
+const hoverOnly = (words: string): boolean =>
+  [...document.querySelectorAll('[data-slot="message-footer"]')].some((foot) =>
+    foot.textContent.includes(words)
+  );
+
 /** Grasp answering France?, with `queued` behind it, as core sends it. */
 const answering = (queued: { id: string; text: string }[]): ChatUpdate => ({
   messages: [
@@ -336,6 +347,13 @@ const buttonLabelled = (name: string): HTMLButtonElement | undefined =>
     (each) => each.getAttribute("aria-label") === name || wordsOf(each) === name
   );
 
+/** Whether the box offers Stop, and Send, and shows Grasp working. */
+const offered = () => ({
+  stop: buttonLabelled("Stop") !== undefined,
+  send: buttonLabelled("Send") !== undefined,
+  working: document.querySelector('form[data-status="streaming"]') !== null,
+});
+
 /** A question or an answer of a chat, by its ID. */
 const message = (id: number, role: "user" | "assistant"): ChatMessage =>
   role === "user"
@@ -393,6 +411,8 @@ const endedAs =
       stopped,
       cutOff,
       worked: [],
+      // What waits, read: nothing.
+      waits: { at: 1, waiting: [], more: {}, refused: [] },
     });
     return await Promise.withResolvers<never>().promise;
   };
@@ -489,77 +509,86 @@ describe("a chat's own page", () => {
     });
   });
 
-  it("shows a question in the thread the moment it is sent, and puts it back in the box with why once core refuses it, before what was typed since", async () => {
-    const taken = Promise.withResolvers<undefined>();
-    await opened(
-      "chat-a",
-      undefined,
-      async (_chatId, _after, onUpdate) => {
-        await Promise.resolve();
-        onUpdate({
-          messages: [
-            {
-              id: 1,
-              role: "user",
-              text: "Which deals closed?",
-              at: "2026-11-01T08:00:00.000Z",
-            },
-          ],
-          partial: null,
-          running: false,
-          stopped: null,
-          cutOff: false,
-          worked: [],
-        });
-        return await Promise.withResolvers<never>().promise;
-      },
-      async () => {
-        await taken.promise;
-      }
-    );
-    await typed("And which are late?");
-    await sent();
-    // The thread, drawn once a chat is shown.
-    await vi.waitFor(async () => {
+  it.each([
+    // A question core can't take.
+    ["agent.invalid_question"],
+    // A change waits for its person, no run going on: its card first.
+    ["agent.change_waiting"],
+  ] as const)(
+    "shows a question in the thread the moment it is sent, and puts it back in the box with why once core refuses it (%s), before what was typed since",
+    async (code) => {
+      const taken = Promise.withResolvers<undefined>();
+      await opened(
+        "chat-a",
+        undefined,
+        async (_chatId, _after, onUpdate) => {
+          await Promise.resolve();
+          onUpdate({
+            messages: [
+              {
+                id: 1,
+                role: "user",
+                text: "Which deals closed?",
+                at: "2026-11-01T08:00:00.000Z",
+              },
+            ],
+            partial: null,
+            running: false,
+            stopped: null,
+            cutOff: false,
+            worked: [],
+          });
+          return await Promise.withResolvers<never>().promise;
+        },
+        async () => {
+          await taken.promise;
+        }
+      );
+      await typed("And which are late?");
+      await sent();
+      // The thread, drawn once a chat is shown.
+      await vi.waitFor(async () => {
+        await settled();
+        expect(document.querySelector("article")).not.toBeNull();
+      });
+      const meanwhile = {
+        box: box()?.textContent,
+        thread: [...document.querySelectorAll("article")].map((row) =>
+          wordsOf(row)
+        ),
+      };
+      await typed("Only this month");
+      await act(async () => {
+        taken.reject(agentErrors.create(code));
+        await taken.promise.catch(() => {});
+      });
       await settled();
-      expect(document.querySelector("article")).not.toBeNull();
-    });
-    const meanwhile = {
-      box: box()?.textContent,
-      thread: [...document.querySelectorAll("article")].map((row) =>
-        wordsOf(row)
-      ),
-    };
-    await typed("Only this month");
-    await act(async () => {
-      taken.reject(agentErrors.create("agent.invalid_question"));
-      await taken.promise.catch(() => {});
-    });
-    await settled();
 
-    expect({
-      meanwhile,
-      box: box()?.textContent,
-      thread: document.body.textContent.split("And which are late?").length - 1,
-      notes: [
-        ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
-      ].map((note) => note.textContent),
-    }).toStrictEqual({
-      meanwhile: {
-        box: "",
-        thread: [
-          expect.stringContaining("Which deals closed?"),
-          expect.stringContaining("And which are late?"),
+      expect({
+        meanwhile,
+        box: box()?.textContent,
+        thread:
+          document.body.textContent.split("And which are late?").length - 1,
+        notes: [
+          ...document.querySelectorAll('[data-slot="prompt-input-note"]'),
+        ].map((note) => note.textContent),
+      }).toStrictEqual({
+        meanwhile: {
+          box: "",
+          thread: [
+            expect.stringContaining("Which deals closed?"),
+            expect.stringContaining("And which are late?"),
+          ],
+        },
+        box: "And which are late?\n\nOnly this month",
+        thread: 1,
+        notes: [
+          "Could not send. Your message is kept.",
+          agentErrors.create(code).message,
         ],
-      },
-      box: "And which are late?\n\nOnly this month",
-      thread: 1,
-      notes: [
-        "Could not send. Your message is kept.",
-        agentErrors.create("agent.invalid_question").message,
-      ],
-    });
-  });
+      });
+    }
+  );
 
   it("attaches a file again with the key it went with on the next connection when the one it went on broke mid-upload, and the question names it once", async () => {
     const { asked, attachedWith, named } = await opened(
@@ -816,11 +845,183 @@ describe("a chat's own page", () => {
     });
     await settled();
 
-    expect({ onItsWay, queuedByCore: drawn() }).toStrictEqual({
+    expect({
+      onItsWay,
+      queuedByCore: drawn(),
+      hidden: hoverOnly("Queued"),
+    }).toStrictEqual({
       onItsWay: [expect.stringContaining("Queued")],
       queuedByCore: [expect.stringContaining("Queued")],
+      hidden: false,
     });
   });
+
+  it("says a question queued or asked while a change waits is answered once the person decides, with no Send now", async () => {
+    const hint = "This is answered once you decide on the change.";
+    // The step that holds the change, which waits for the person.
+    const waits: ChatWaits = {
+      at: 1,
+      waiting: [
+        {
+          kind: "step",
+          item: {
+            step: "call-1",
+            calls: [{ id: crypto.randomUUID(), state: "waiting" }],
+          },
+        },
+      ],
+      more: {},
+      refused: [],
+    };
+    const asked: ChatMessage = {
+      id: 1,
+      role: "user",
+      text: "France?",
+      at: "2026-11-01T08:00:00.000Z",
+    };
+    const held: ChatMessage = {
+      id: 2,
+      role: "assistant",
+      text: "",
+      code: [{ callId: "call-1", code: "return 1;", description: "" }],
+      tools: [],
+      end: "done",
+      at: "2026-11-01T08:00:01.000Z",
+    };
+    let update: ((next: ChatUpdate) => void) | undefined;
+    await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+      await Promise.resolve();
+      update = onUpdate;
+      // Its round still runs beside the change, Germany? queued into it.
+      onUpdate({
+        ...answering([{ id: "7", text: "Germany?" }]),
+        messages: [asked, held],
+        partial: null,
+        waits,
+      });
+      return await Promise.withResolvers<never>().promise;
+    });
+    await settled();
+    const queued = {
+      row: drawn("Germany?"),
+      sendNow: buttonNamed("Send now") !== undefined,
+      // Shown without a hover too: not in the footer that shows only then.
+      hidden: hoverOnly(hint),
+    };
+    // The round ended: Germany? is asked, and waits on the decision.
+    await act(async () => {
+      update?.({
+        ...answering([]),
+        messages: [
+          {
+            id: 3,
+            role: "user",
+            text: "Germany?",
+            at: "2026-11-01T08:00:02.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      queued,
+      asked: drawn("Germany?"),
+      askedHidden: hoverOnly(hint),
+    }).toStrictEqual({
+      queued: {
+        row: [expect.stringContaining(hint)],
+        sendNow: false,
+        hidden: false,
+      },
+      asked: [expect.stringContaining(hint)],
+      askedHidden: false,
+    });
+  });
+
+  it.each([
+    ["waiting", true],
+    ["sending", false],
+    ["done", false],
+    ["declined", false],
+    ["failed", false],
+    ["unknown", false],
+  ] as const)(
+    "says the step that holds a change waits for the person only while connect's record says it waits: %s",
+    async (state, waiting) => {
+      const id = crypto.randomUUID();
+      const update: ChatUpdate = {
+        ...answering([]),
+        messages: [
+          {
+            id: 1,
+            role: "user",
+            text: "Put the call-back in my calendar.",
+            at: "2026-11-01T08:00:00.000Z",
+          },
+          {
+            id: 2,
+            role: "assistant",
+            text: "",
+            code: [{ callId: "call-1", code: "return 1;", description: "" }],
+            tools: [],
+            end: "done",
+            at: "2026-11-01T08:00:01.000Z",
+          },
+          // Core keeps the step's result as it holds the change: the run
+          // waits on in pi's round, on its person's decision.
+          {
+            id: 3,
+            role: "result",
+            callId: "call-1",
+            text: '{"pending":{"id":"held"}}',
+            failed: false,
+            at: "2026-11-01T08:00:09.000Z",
+          },
+        ],
+        // The call its code held, recorded once, as it was held.
+        tools: [
+          {
+            id: 1,
+            callId: "call-1",
+            method: "connections.call",
+            target: null,
+            summary: {},
+            outcome: "pending",
+            reason: null,
+            at: "2026-11-01T08:00:01.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+        // Core still lists the step until the chat hears the decision.
+        waits: {
+          at: 1,
+          waiting: [
+            {
+              kind: "step",
+              item: { step: "call-1", calls: [{ id, state }] },
+            },
+          ],
+          more: {},
+          refused: [],
+        },
+      };
+      await opened("chat-a", undefined, async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        onUpdate(update);
+        return await Promise.withResolvers<never>().promise;
+      });
+      await settled();
+
+      expect(
+        document.body.textContent.includes("Waiting for you")
+      ).toStrictEqual(waiting);
+    }
+  );
 
   it("puts the questions Stop dropped back in an empty box", async () => {
     const { asked } = await opened("chat-a", undefined, answeringWithQueued);
@@ -833,6 +1034,93 @@ describe("a chat's own page", () => {
     expect({ asked, box: box()?.textContent }).toStrictEqual({
       asked: ["cancel chat-a"],
       box: "Germany?",
+    });
+  });
+
+  it("offers Stop while the answer waits on the person's decision on a change, in an empty box and beside Send once something is typed: pressed, the answer ends and the change reads declined", async () => {
+    const id = crypto.randomUUID();
+    // The answer's run waits on the change its step holds: not working,
+    // as core says, and not ended.
+    const parked = (
+      state: ChatHeldStep["calls"][number]["state"]
+    ): ChatUpdate => ({
+      ...answering([]),
+      messages: [
+        {
+          id: 1,
+          role: "user",
+          text: "Put the call-back in my calendar.",
+          at: "2026-11-01T08:00:00.000Z",
+        },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [{ callId: "call-1", code: "return 1;", description: "" }],
+          tools: [],
+          end: "done",
+          at: "2026-11-01T08:00:01.000Z",
+        },
+        {
+          id: 3,
+          role: "result",
+          callId: "call-1",
+          text: '{"pending":{"id":"held"}}',
+          failed: false,
+          at: "2026-11-01T08:00:09.000Z",
+        },
+      ],
+      partial: null,
+      running: false,
+      waits: {
+        at: state === "waiting" ? 1 : 2,
+        waiting: [
+          { kind: "step", item: { step: "call-1", calls: [{ id, state }] } },
+        ],
+        more: {},
+        refused: [],
+      },
+    });
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        onUpdate(parked("waiting"));
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
+    await settled();
+    const empty = offered();
+    await typed("Also add Cleo.");
+    const withText = offered();
+    act(() => {
+      buttonLabelled("Stop")?.click();
+    });
+    await settled();
+    // Core ends the answer, which declines the change.
+    await act(async () => {
+      update?.(parked("declined"));
+      await Promise.resolve();
+    });
+    await settled();
+
+    expect({
+      empty,
+      withText,
+      asked,
+      after: offered(),
+      waiting: document.body.textContent.includes("Waiting for you"),
+      declined: document.body.textContent.includes("Declined"),
+    }).toStrictEqual({
+      empty: { stop: true, send: false, working: false },
+      withText: { stop: true, send: true, working: false },
+      asked: ["cancel chat-a"],
+      after: { stop: false, send: true, working: false },
+      waiting: false,
+      declined: true,
     });
   });
 
@@ -858,7 +1146,7 @@ describe("a chat's own page", () => {
     // The turn's step was under way when core stopped it: no answer failed.
     const midStep: Partial<ChatMessage> = {
       text: "Let me look.",
-      code: [{ callId: "call-1", code: "export default async () => 1;" }],
+      code: [{ callId: "call-1", code: "return 1;", description: "" }],
     };
     // Core's code for why, which the page says in its own words.
     const overdue = "This answer took too long, so it was stopped.";
@@ -903,6 +1191,132 @@ describe("a chat's own page", () => {
         said: ["The answer was cut off."],
         asked: ["continueTurn chat-a openai/gpt-5"],
       },
+    });
+  });
+
+  it("asks a stopped question again with Try again or Ask again, but offers neither while a change still waits, whatever stopped the turn", async () => {
+    const heldUnheard = "Something went wrong, so the answer stopped.";
+    const notCancelled =
+      "The change that was waiting couldn't be cancelled. Try again.";
+    const unchecked =
+      "Grasp couldn't check your access just now, so the answer stopped.";
+    /**
+     * The page on an answer that stopped as `code` says (none: core said
+     * nothing, as after a restart), with the step that holds a change as
+     * connect's record has its call (none: no step holds one; unread: what
+     * waits not read yet; refused: the step couldn't be read).
+     */
+    const shownFor = async (
+      code: string | null,
+      state: "waiting" | "done" | null | "unread" | "refused"
+    ) => {
+      const { asked } = await opened(
+        "chat-a",
+        undefined,
+        async (chatId, after, onUpdate) =>
+          await endedAs(
+            { text: "Let me put it in." },
+            false,
+            code === null ? null : { code, message: "Core's English." }
+          )(chatId, after, (update) => {
+            const { waits: _read, ...unread } = update;
+            if (state === null || state === "unread") {
+              onUpdate(state === null ? update : unread);
+              return;
+            }
+            if (state === "refused") {
+              onUpdate({
+                ...update,
+                waits: {
+                  at: 1,
+                  waiting: [],
+                  more: {},
+                  refused: [
+                    {
+                      kind: "step",
+                      stop: {
+                        code: "agent.erasure_unchecked",
+                        message: "Core's English.",
+                      },
+                    },
+                  ],
+                },
+              });
+              return;
+            }
+            onUpdate({
+              ...update,
+              waits: {
+                at: 1,
+                waiting: [
+                  {
+                    kind: "step",
+                    item: {
+                      step: "call-1",
+                      calls: [{ id: crypto.randomUUID(), state }],
+                    },
+                  },
+                ],
+                more: {},
+                refused: [],
+              },
+            });
+          })
+      );
+      await endingShown();
+      const lines = [...document.querySelectorAll('[role="alert"]')].filter(
+        (alert) =>
+          [heldUnheard, notCancelled, unchecked].includes(wordsOf(alert))
+      );
+      const said = lines.map((alert) => wordsOf(alert));
+      // The way on beside the stop's line, not another failure's on the page.
+      const tryAgain = [
+        ...(lines[0]?.parentElement?.querySelectorAll("button") ?? []),
+      ].find((button) => wordsOf(button) === "Try again");
+      // The answer's own Ask again, offered on the last answer.
+      const askAgain =
+        document.querySelector('[aria-label="Ask again"]') !== null;
+      act(() => {
+        tryAgain?.click();
+      });
+      await settled();
+      act(() => {
+        root?.unmount();
+      });
+      await settled();
+      document.body.replaceChildren();
+      // The question asked again is on its way for good here (the watch
+      // never sends it back): not the next test's.
+      act(() => {
+        setPending("chat-a", undefined);
+      });
+      return { said, tryAgain: tryAgain !== undefined, askAgain, asked };
+    };
+    const neither = { tryAgain: false, askAgain: false, asked: [] };
+    const both = {
+      tryAgain: true,
+      askAgain: true,
+      asked: ["send chat-a France?"],
+    };
+
+    expect({
+      unheard: await shownFor("agent.held_unheard", "waiting"),
+      notCancelled: await shownFor("agent.held_not_cancelled", "waiting"),
+      unsaid: await shownFor(null, "waiting"),
+      decided: await shownFor("agent.held_unheard", "done"),
+      other: await shownFor("agent.turn_unchecked", null),
+      // Before core sent what waits: none offered, as one may wait.
+      unread: await shownFor("agent.turn_unchecked", "unread"),
+      // The step couldn't be read (connect out of reach): one may wait.
+      refused: await shownFor("agent.turn_unchecked", "refused"),
+    }).toStrictEqual({
+      unheard: { said: [heldUnheard], ...neither },
+      notCancelled: { said: [notCancelled], ...neither },
+      unsaid: { said: [], ...neither },
+      decided: { said: [heldUnheard], ...both },
+      other: { said: [unchecked], ...both },
+      unread: { said: [unchecked], ...neither },
+      refused: { said: [unchecked], ...neither },
     });
   });
 

@@ -43,6 +43,12 @@
 //   password is refused, and only the default port, or any port of a
 //   named private host, is taken.
 
+import {
+  carriesAddress,
+  isMetadataHost,
+  isPrivateHost,
+} from "@grasp-os/shared/private-hosts";
+
 /** Why an endpoint is refused, as logged and audited. */
 export type EndpointRefusal =
   | "invalid_url"
@@ -53,108 +59,12 @@ export type EndpointRefusal =
   | "private_address"
   | "address_in_name";
 
-/** Cloud metadata services, by every name and address they answer at. */
-const metadataHosts: ReadonlySet<string> = new Set([
-  "169.254.169.254",
-  "169.254.170.2",
-  "100.100.100.200",
-  "[fd00:ec2::254]",
-  "metadata.google.internal",
-  "metadata.goog",
-  "metadata",
-  "instance-data",
-  "instance-data.ec2.internal",
-]);
-
-/** Names that never leave the machine or its network. */
-const localSuffixes = [
-  ".localhost",
-  ".local",
-  ".internal",
-  ".intranet",
-  ".lan",
-  ".home.arpa",
-  ".corp",
-];
-
-const ipv4Pattern =
-  /^(?<a>\d{1,3})\.(?<b>\d{1,3})\.(?<c>\d{1,3})\.(?<d>\d{1,3})$/u;
-
-/** Whether `host` is an IPv4 address in a range that isn't the internet. */
-const privateIpv4 = (host: string): boolean => {
-  const match = ipv4Pattern.exec(host);
-  if (match === null) {
-    return false;
-  }
-  const a = Number(match.groups?.a);
-  const b = Number(match.groups?.b);
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 198 && (b === 18 || b === 19)) ||
-    a >= 224
-  );
-};
-
 /**
- * Whether `host`, an IPv6 literal as a URL writes it (`[...]`), is outside
- * the internet: loopback, unspecified, unique local, link-local, an
- * IPv4-mapped address, or multicast. Any other bracketed host counts too:
- * a custom endpoint names a public host by name.
+ * Whether `host` names the machine or a private network: an IPv6 literal
+ * of any kind among them, as a custom endpoint names a public host by name.
  */
-const privateIpv6 = (host: string): boolean => host.startsWith("[");
-
-/**
- * Wildcard DNS services, which answer a name with the address written in
- * it (`10.0.0.1.nip.io`, `7f000001.nip.io`), in any of their forms.
- */
-const wildcardDnsSuffixes = [
-  "nip.io",
-  "sslip.io",
-  "xip.io",
-  "nip.direct",
-  "traefik.me",
-  "localtest.me",
-  "lvh.me",
-  "vcap.me",
-  "localhost.direct",
-  "local.gd",
-];
-
-/** Four numeric labels in a row, anywhere in a name: `x.10.0.0.1.example`. */
-const dottedQuadInName = /(?:^|\.)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?:\.|$)/u;
-
-/** A label that is a dashed quad, as `169-254-169-254.example` writes one. */
-const dashedQuadLabel = /(?:^|[.-])\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}(?:[.-]|$)/u;
-
-/**
- * Whether `host`, a name rather than an address, carries an address in it
- * for a DNS server to answer with: a wildcard DNS service's name, or one
- * with a dotted or dashed quad among its labels. Such a name leads
- * wherever its writer chose, a private or metadata address included, and
- * connect can't resolve it to see (see the header).
- */
-const addressInName = (host: string): boolean =>
-  !ipv4Pattern.test(host) &&
-  !host.startsWith("[") &&
-  (wildcardDnsSuffixes.some(
-    (suffix) => host === suffix || host.endsWith(`.${suffix}`)
-  ) ||
-    dottedQuadInName.test(host) ||
-    dashedQuadLabel.test(host));
-
-/** Whether `host` names the machine or a private network. */
 const privateHost = (host: string): boolean =>
-  host === "localhost" ||
-  !host.includes(".") ||
-  localSuffixes.some((suffix) => host.endsWith(suffix)) ||
-  privateIpv4(host) ||
-  privateIpv6(host);
+  isPrivateHost(host) || host.startsWith("[");
 
 /** Where a custom endpoint may point, for this deployment. */
 export interface EndpointPolicy {
@@ -188,11 +98,11 @@ export const checkEndpoint = (
     return { refused: "credentials" };
   }
   const host = url.hostname.toLowerCase().replace(/\.$/u, "");
-  if (metadataHosts.has(host)) {
+  if (isMetadataHost(host)) {
     return { refused: "metadata_address" };
   }
   const named = policy.onPrem && policy.privateHosts.includes(host);
-  if (addressInName(host) && !named) {
+  if (carriesAddress(host) && !named) {
     return { refused: "address_in_name" };
   }
   if (privateHost(host) && !named) {

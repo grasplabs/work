@@ -2311,6 +2311,55 @@
       "when": 1796568539706,
       "tag": "0329_click_path_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "6",
+      "when": 1796613156617,
+      "tag": "0330_client_connectors",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "6",
+      "when": 1796677461575,
+      "tag": "0331_outside_event_origins",
+      "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "6",
+      "when": 1796719225907,
+      "tag": "0332_brain_takes_sync_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "6",
+      "when": 1796719228213,
+      "tag": "0333_libraries_cut_over",
+      "breakpoints": true
+    },
+    {
+      "idx": 334,
+      "version": "6",
+      "when": 1796749646655,
+      "tag": "0334_drop_stored_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 335,
+      "version": "6",
+      "when": 1796789359868,
+      "tag": "0335_calendars_cut_over",
+      "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "6",
+      "when": 1796798913764,
+      "tag": "0336_gmail_cut_over",
+      "breakpoints": true
     }
   ]
 }

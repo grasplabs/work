@@ -2,13 +2,24 @@
  * What a build is held to, wherever the builder runs (a fresh container
  * per build on Cloudflare, a process on-prem): the same numbers in both.
  *
- * None is a size of a package: a build has the machine, as a build on a
- * person's own computer does, and what doesn't fit its disk or memory is
- * refused (`tooLargeToBuild`): on Cloudflare a fresh machine of one size,
- * so the same every time; on-prem, the host's. What is held is time, so no
- * build runs (or bills) for ever; the size of the answer, which core takes
- * whole; and Rolldown's threads and heap.
+ * None is a size of one package: a build's packages together are held
+ * to what fits the container's disk with room (`downloadBytes`,
+ * `unpackedBytes`, `entries`), its heap to `buildHeapMb`, its files to
+ * what a page and an App's server take (`fileBytes`, `serverBytes`) and
+ * their count to what one build may make (shared's `packageBuildFiles`):
+ * each measured by the builder itself, so past it the packages are too
+ * large (`tooLargeToBuild`, or `tooLargeSentence` naming a package), for
+ * good. What the
+ * machine does to a build (its disk full, its memory taken by the
+ * kernel) is no verdict on the packages: too large for now. Time is held
+ * too, so no build runs (or bills) for ever, and Rolldown's threads.
  */
+import {
+  packageUnpackedBytes,
+  pagePackageBytes,
+  pagePackageFileBytes,
+  serverPackageBytes,
+} from "@grasp-os/shared/packages";
 
 /** The builder's limits: `builderLimits` in use, smaller ones in its tests. */
 export interface BuilderLimits {
@@ -44,18 +55,48 @@ export interface BuilderLimits {
   /** Packages fetched and unpacked at once. */
   fetchesAtOnce: number;
   /**
-   * One whole answer, modules and refusals together, as JSON: core takes
-   * the answer whole, in a Worker of 128 MB (250 versions came to about
-   * 3.5 MB).
+   * What one build may download, its verified tarballs together, and at
+   * any moment with the downloads under way (store.ts). Each tarball is
+   * checked before it is unpacked and deleted once it is.
    */
-  outputBytes: number;
-  /** One module of an answer, as JSON: what core keeps of one (core's packages/build.ts `maxModuleBytes`). */
-  moduleBytes: number;
+  downloadBytes: number;
   /**
-   * One lock's types object, a backstop behind what core's check is handed
-   * (`packageLimits.checkTypesBytes`, 8 MB, which types.ts keeps to).
+   * What one build's tarballs may unpack to, every byte of every archive
+   * counted as it streams (the files a build reads past too), so an
+   * archive that gunzips to far more than it is stops at it.
    */
-  typesBytes: number;
+  unpackedBytes: number;
+  /**
+   * The files and folders one build writes: the heaviest lock tried held
+   * 160,000 files, its declarations among them, which a build never
+   * writes. Each takes an inode, and up to a 4 KiB block more than its
+   * bytes.
+   */
+  entries: number;
+  /**
+   * Builds that may wait behind the one running, as many as the sandbox's
+   * calls (scripts/workerd-sandbox.ts's `maxWaiting`): past it,
+   * unavailable at once. Each holds its request, at most `requestBytes`:
+   * 128 MiB together, of the container's 2 GiB. One whose asker gave up
+   * leaves the line (server.ts).
+   */
+  waitingBuilds: number;
+  /**
+   * One file of a page's build (`pagePackageFileBytes`): past it, the
+   * entry it is of is refused alone as too large, naming its package, the
+   * others building (bundle.ts).
+   */
+  fileBytes: number;
+  /**
+   * An App's server build's files together (`serverPackageBytes`): past
+   * it, each entry asked for is refused as too large (bundle.ts).
+   */
+  serverBytes: number;
+  /**
+   * A page's build's files together (`pagePackageBytes`): past it, each
+   * entry asked for is refused as too large (bundle.ts).
+   */
+  pageBytes: number;
   /** One request's body: a lock and what an App imports of it (250 versions are about 100 KB). */
   requestBytes: number;
 }
@@ -67,13 +108,20 @@ export const builderLimits: BuilderLimits = {
   progressBytes: 64 * 1024,
   progressMs: 10_000,
   fetchesAtOnce: 8,
-  outputBytes: 32 * 1024 * 1024,
-  moduleBytes: 8 * 1024 * 1024,
-  typesBytes: 32 * 1024 * 1024,
+  // On the container's 4,000 MB (3,815 MiB) disk at most 512 MiB of
+  // tarballs, 1,536 MiB unpacked and 200,000 entries' blocks (781 MiB):
+  // 2,829 MiB, about 1 GiB left for the image and the build's output.
+  downloadBytes: 512 * 1024 * 1024,
+  unpackedBytes: packageUnpackedBytes,
+  entries: 200_000,
+  waitingBuilds: 32,
+  fileBytes: pagePackageFileBytes,
+  serverBytes: serverPackageBytes,
+  pageBytes: pagePackageBytes,
   requestBytes: 4 * 1024 * 1024,
 };
 
-/** The refusal of a build that didn't fit the machine: its disk or its memory. */
+/** The refusal of a build too large: past the builder's own limits for good, the machine's for now. */
 export const tooLargeToBuild =
   "The App's packages are too large to build. Choose fewer or smaller packages.";
 

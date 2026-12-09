@@ -156,13 +156,18 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // They go with the App (its preview's discard, app-removal.ts) and 30
   // to 31 days after they were last read (the build cache's daily sweep);
   // an organisation's deletion deletes its bucket.
-  // An App's or a workflow's draft in its own object (draft-store.ts),
-  // the company's; erased with the App or workflow, never with a person.
-  "draftStore.draft": { company: "drafts of Apps and workflows they wrote" },
-  "draftStore.checkpoints": {
-    company: "drafts of Apps and workflows they wrote",
+  // An App's, a workflow's or a client connector's draft in its own
+  // object (draft-store.ts), the company's; erased with its subject,
+  // never with a person.
+  "draftStore.draft": {
+    company: "drafts of Apps, workflows and connectors they wrote",
   },
-  "draftStore.blobs": { company: "drafts of Apps and workflows they wrote" },
+  "draftStore.checkpoints": {
+    company: "drafts of Apps, workflows and connectors they wrote",
+  },
+  "draftStore.blobs": {
+    company: "drafts of Apps, workflows and connectors they wrote",
+  },
   "draftStore.chats": {
     company: "the chats that worked on drafts of Apps and workflows",
   },
@@ -216,14 +221,24 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.opportunity_proposals": noPerson,
   "core.opportunity_dismissals": noPerson,
   "core.connection_brain_erasures": { company: "erasures an admin asked for" },
-  // Native sync (brain-sync.ts): a source names its connection's person
-  // and their own account (`account`), deleted by the connect area (and by each
-  // disconnect's drain); its items name keys, the provider's IDs and the
-  // Brain's versions, never a reader; a disconnect's record names who
-  // disconnected only until the erasure it owed ends, its event written.
+  // Sync (brain-sync.ts): a source names its connection's person and their
+  // own account (`account`), deleted by the connect area (and by each
+  // disconnect's drain). Its items name keys, the provider's IDs, the
+  // Brain's versions and their place, never a reader; the connect area
+  // deletes the rows of what their own store held, which is erased whole,
+  // and the last page applied at each of their places, with their
+  // sources, so no row of what was theirs alone outlives them. Rows of
+  // what their connections put in the shared store go with each
+  // disconnect's drain, which erases those keys by them. A disconnect's
+  // record names who disconnected only until the erasure it owed ends,
+  // its event written.
   "core.brain_sync_sources": { erased: "connect" },
-  "core.brain_sync_items": noPerson,
+  "core.brain_sync_items": { erased: "connect" },
   "core.brain_sync_catch_ups": noPerson,
+  // The places an admin picked on a shared connection, by connection, sync
+  // and place, never who: a person's own connection has none.
+  "core.brain_sync_picks": noPerson,
+  "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {
     company: "disconnects and the erasures they owed, by IDs",
   },
@@ -309,6 +324,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   },
   "core.business_stores": { company: "stores they created" },
   "core.workflow_resources": { company: "workflows they own" },
+  // A client connector: who made it and who deleted it, the company's
+  // record as its audit events are; its draft is its object's, the
+  // draft store's below.
+  "core.client_connectors": { company: "connectors they built" },
   "core.workflow_resource_versions": { company: "versions they wrote" },
   "core.workflow_resource_members": { company: "who has a role in a workflow" },
   "core.trigger_resources": { company: "triggers they own" },
@@ -326,19 +345,35 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
     none: "counts of deliveries by source, outcome and hour",
   },
   "core.event_waits": { none: "runs' waits, by run and hash" },
-  // An outside system's events may name people anywhere in their data,
-  // under no key of ours: erasing a person can't find them, so each is
-  // deleted within a day (workflows/event-waits.ts), and with its source.
+  // An outside system's events, an event source's or a connection's, may
+  // name people anywhere in their data, under no key of ours: each is
+  // deleted within a day (workflows/event-waits.ts), with its source, and
+  // once its connection is disconnected (audit-drains.ts). A personal
+  // connection's events are its owner's (their mail, their files): their
+  // data isn't here but in the owner's own Workspace object
+  // (`workspace.kept_event_payloads`); here only each one's ID, type,
+  // read action, the run that sent it if any, its owner (`owner_id`), and
+  // its data's hash and its values' hashes (`kept_event_keys`) keyed by
+  // the owner's own key, which only their object holds. These also go
+  // with the act that ends the last approval its owner consented to, and
+  // their erasure deletes them by `owner_id` before its `connect` area is
+  // complete. True of both kinds: each is gone within a day.
   "core.kept_events": {
     expires:
-      "an outside system's events, which may name people; deleted within 24 hours",
+      "outside events for waits, deleted within 24 hours; a personal connection's, which name their owner, also with their erasure",
   },
   "core.kept_event_keys": {
     expires:
-      "hashes of a kept event's values; deleted with it, within 24 hours",
+      "hashes of a kept event's values (a personal connection's keyed by its owner's key); deleted with it, within 24 hours",
   },
   "core.kept_event_takes": {
-    none: "which run took a kept event; deleted with it",
+    none: "which run took an outside event; deleted with it, or within 24 hours when it wasn't kept",
+  },
+  "core.event_wait_refusals": {
+    none: "which run's wait refused an outside event; deleted with it, or within 24 hours when it wasn't kept",
+  },
+  "core.stopped_connections": {
+    none: "the IDs of disconnected connections, so nothing of theirs is kept again",
   },
   "core.trigger_schedules": noPerson,
   "core.trigger_hour_slots": noPerson,
@@ -409,8 +444,6 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.sdk_release_manifests": noPerson,
   "core.sdk_release_pins": noPerson,
   "core.sdk_resource_bindings": noPerson,
-  // Public npm package versions, stored once for every App: no person.
-  "core.stored_packages": noPerson,
   // An approved graph's pinned types-only part: public packages, no person.
   "core.package_types": noPerson,
   "core.workflow_resource_run_control_keys": noPerson,
@@ -466,6 +499,15 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "chat.sources": { erased: "workspace" },
   "chat.run_sources": { erased: "workspace" },
   "chat.code_runs": { erased: "workspace" },
+  // The one write the chat waits on, at most one row: IDs only, never what
+  // the write would do. It names the action as connect holds it, and the
+  // turn, the code step and the run that held it; the action itself, its
+  // input and what became of it are connect's. Erasing the chat's object
+  // leaves the action as it is (chat-harness.ts `abort` with `decline`
+  // false): a deleted chat's is declined in connect before
+  // (agent-conversation.ts `deleteOutside`), and an erased person's goes
+  // with connect's own erasure of them (`erasePersonal`).
+  "chat.pending_write": { erased: "workspace" },
   "chat.tool_events": { erased: "workspace" },
   "chat.work": { erased: "workspace" },
   // Its audit events until delivered: the chat's erasure delivers them first.
@@ -486,6 +528,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   // their erasure removes neither, and the IDs stay in this person's chat,
   // as the company's records keep an erased person's ID (D3).
   "workspace.memory_uses": { erased: "workspace" },
+  // What their personal connections reported that their runs may wait
+  // for: the payloads alone, by the IDs core's `kept_events` keeps them
+  // under, each within a day; erased with their workspace.
+  "workspace.kept_event_payloads": { erased: "workspace" },
   // The onboarding: their interview, by its own deletion.
   // The company's roster (D5): their entry stays, without their address.
   "onboarding.people": { erased: "interview" },
@@ -808,6 +854,7 @@ export const reviewedPersonColumns: Readonly<
   "core.brain_uploads": ["uploaded_by"],
   "core.business_stores": ["closing_owner", "owner_id"],
   "core.channel_accounts": ["platform_user_id", "user_id"],
+  "core.client_connectors": ["created_by", "deleted_by"],
   "core.channel_conversations": ["user_id"],
   "core.channel_threads": ["user_id"],
   "core.channel_links": ["email_hash", "platform_user_id", "used_by"],
@@ -828,6 +875,7 @@ export const reviewedPersonColumns: Readonly<
   "core.hidden_connectors": ["hidden_by"],
   "core.improvement_signals": ["subject"],
   "core.invitations": ["email", "inviter_id"],
+  "core.kept_events": ["owner_id"],
   // The row goes with the removal erasure needs first.
   "core.members": ["user_id"],
   "core.notifications": ["person_id"],
@@ -863,7 +911,14 @@ export const reviewedPersonColumns: Readonly<
   "core.tool_class_settings": ["changed_by"],
   "core.trigger_resources": ["email_address", "owner_id", "principal_binding"],
   "core.users": ["email", "email_verified"],
-  "core.workflow_binding_approvals": ["approved_by", "revoked_by"],
+  "core.workflow_binding_approvals": [
+    "approved_by",
+    "revoked_by",
+    "owner_consented_by",
+    // When the owner consented: a time, naming them only beside
+    // `owner_consented_by`.
+    "owner_consented_at",
+  ],
   "core.workflow_candidate_runs": ["principal_id"],
   "core.workflow_catalog_contracts": ["published_by"],
   "core.workflow_decision_confirmations": ["user_id"],

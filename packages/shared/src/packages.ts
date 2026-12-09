@@ -12,11 +12,13 @@ import { defineErrorFamily } from "./errors.ts";
 import { appIdSchema } from "./ids.ts";
 import { canonicalJson } from "./json.ts";
 
-// npm packages as the registry has them, as connect fetches them for core.
-// Connect is the only part of Grasp that talks to the registry: core asks
-// it for a package's metadata and for one version's tarball by its
-// integrity hash, and gets back data it checks again. What a package's
-// metadata or bytes say is the package's own words, never instructions.
+// npm packages as the registry has them. Core asks connect for a
+// package's metadata, advisories and malware reports, and gets back data
+// it checks again; the package builder (packages/builder) fetches the
+// tarballs of an approved lock itself, through the gateway's package store
+// hosted and the registry or a mirror of it on-prem, each checked against
+// the lock's integrity. What a package's metadata or bytes say is the
+// package's own words, never instructions.
 
 /** What connect reads of the registry, at most, per answer. */
 export const registryLimits = {
@@ -78,7 +80,8 @@ export const npmVersionSchema = z.strictObject({
   /**
    * Install scripts its metadata names (`preinstall`, `install`,
    * `postinstall`), or `hasInstallScript` when the registry only says
-   * there are some. The tarball's own package.json is checked too.
+   * there are some. None is ever run: the builder only reads a
+   * package's files.
    */
   installScripts: z.array(z.string().max(32)).max(8),
   /** Whether it builds native code (`gypfile`, a binding.gyp). */
@@ -280,102 +283,124 @@ export const resolveMaxRangeTests = 3_500_000;
 export const resolveMaxUnifyPasses = 8;
 
 /**
- * What one package version may store, and what one build loads, in the
- * package builder's 128 MB isolate: past these a package is refused with
- * a reason rather than stopped by the runtime. A version is stored once,
- * for every App (the compiler's `packages/stored.ts`), and a build reads
- * only the files it loads, so nothing bounds a graph as a whole.
+ * The most an App's server code takes of its approved packages' files
+ * together: each runs in the App's server isolate, which the Worker
+ * Loader is handed as text (core reads it as the Loader asks for the
+ * isolate's modules, server-packages.ts `loadPackages`), and which parses it within
+ * the second a Worker's start has, in an isolate of 128 MB beside the
+ * App's own code and the text core holds as it hands it over. On-prem
+ * the text goes to the sandbox in one message with the App's modules,
+ * which the supervisor takes up to 14 MiB of for a call
+ * (rpc-target.ts `browserMessageSize`). Past it, the package builder
+ * refuses each entry asked for, naming the package that is past it alone
+ * (`tooLargeSentence`) or the packages together
+ * (`tooLargeTogetherSentence`), for good; core keeps no build that is.
  */
-export const packageLimits = {
-  /**
-   * The tarballs one request for packages fetches to check them, together:
-   * the versions not stored yet. Core holds one at a time, so this bounds
-   * the request's time and downloads, not its memory.
-   */
-  archiveBytes: 24 * 1024 * 1024,
-  /**
-   * Everything one version's tarball decompresses to: counted as gunzip
-   * makes it and never held, so an archive bomb ends here. Source maps,
-   * TypeScript sources, docs and other builds count only against this.
-   */
-  unpackedBytes: 256 * 1024 * 1024,
-  /**
-   * What one version stores: its JavaScript and JSON, each file deflated
-   * (about a quarter of its size), and its index. Bounds what the
-   * builder holds while it stores one, and core while it uploads it. The
-   * largest measured, @mui/icons-material (21,505 files of code, 16.3 MB),
-   * stores 8.9 MB.
-   */
-  storedBytes: 24 * 1024 * 1024,
-  /**
-   * The declaration files one version stores beside its code, as they
-   * are (`.d.ts`, `.d.mts`, `.d.cts`), for the type check of the App code
-   * that imports it: of the real requests' 552 versions, the most is
-   * 2.5 MB (@types/node). Past it, or where they would take the version past
-   * `storedBytes` or its index past `indexBytes`, none is stored and the
-   * package is typed loosely: no package is refused for its types.
-   */
-  typesBytes: 8 * 1024 * 1024,
-  /**
-   * The declaration files one type check is handed, of the packages the
-   * App's approved packages reach: the real requests' graphs hold 0.02
-   * to 4.7 MB. Past it, the check types the App's packages loosely.
-   */
-  checkTypesBytes: 8 * 1024 * 1024,
-  /**
-   * One version's index as a build reads it: its package.json and every
-   * file's path and place. What a build holds of a package it loads
-   * from; @mui/icons-material's is 2.3 MB.
-   */
-  indexBytes: 4 * 1024 * 1024,
-  /**
-   * The index text one build call reads together, of the packages it has
-   * reached, as each index inflates to: the largest graphs measured reach
-   * 3 to 4 MB. Parsed, an index takes about twice its text in heap
-   * (@mui/icons-material: 2.3 MB of text, 5.1 MB parsed). Past
-   * it, what the call hasn't built is refused as packages too large
-   * together (`tooLargeSentence`).
-   */
-  buildIndexBytes: 8 * 1024 * 1024,
-  /**
-   * The reads one build call has under way at once, of package files and
-   * indexes, and the bytes they hold together, deflated and inflated: a
-   * read waits for its place before it allocates. Many small reads under
-   * way let core merge them into few storage reads (`storedReader`); the
-   * bytes bound what a barrel's `export *` read ahead, or esbuild loading
-   * hundreds of modules at once, holds.
-   */
-  buildReads: 256,
-  buildReadBytes: 4 * 1024 * 1024,
-  /**
-   * What one build may load, in modules and in bytes of code, counted as
-   * esbuild asks for each: esbuild parses every module a build reaches,
-   * kept or not, in memory that grows with each module and each byte. A
-   * build is a group of the entries the App imports that share packages,
-   * the code they share loaded once; a group past these is refused, never
-   * built as copies, and an entry past them on its own refused alone.
-   * Counted by Cloudflare in the builder's Dynamic Worker (PR #3026), a
-   * group at both limits counts 90 to 92 MB alone, and 140 to 148 MB
-   * when the builder still held a graph's every package beside it. Code costs about 12 MB a MB, modules 2 to 6 MB a hundred
-   * up to 1,500 and more past it. Within them, one copy each: ag-grid with
-   * MUI and its icons, and MUI with recharts and date-fns (1,011 modules,
-   * 2.9 MB). lucide-react taken whole (1,862 modules) is refused.
-   */
-  buildModules: 1250,
-  buildBytes: 3 * 1024 * 1024,
-} as const;
+export const serverPackageBytes = 8 * 1024 * 1024;
+
+/**
+ * The most one file of an approved package's build for a page may be: a
+ * release artifact's most (`platformLimits.artifactBytes`), as each file
+ * is sealed as one. Past it, its entry is refused, naming its package.
+ */
+export const pagePackageFileBytes = 32 * 1024 * 1024;
+
+/**
+ * The most a page's build of its approved packages may come to, its
+ * files together: each is copied into the App's frame as it is previewed
+ * and into each release that seals it, storage to storage. Past it, the
+ * package builder refuses each entry asked for (`tooLargeSentence`,
+ * `tooLargeTogetherSentence`), for good.
+ */
+export const pagePackageBytes = 64 * 1024 * 1024;
+
+/**
+ * The most of a lock's package types one type check holds: the checker's
+ * isolate has 128 MB, of which its check may take 94.4 MB
+ * (`checkMemoryCeiling`, 90 MiB) and the kit's types 3.3 MB, leaving
+ * about 30 MB for the JavaScript heap, the compiled checker and these
+ * types, which it holds whole as the check reads them. The real requests'
+ * graphs hold 0.02 to 4.7 MB. Past it, the checker answers before
+ * reading any of them that they are past what one check can hold, and
+ * the App's packages are typed loosely (core's pages.ts `loosely`): no
+ * App is refused for its packages' types.
+ */
+export const checkTypesBytes = 8 * 1024 * 1024;
+
+/**
+ * The most of a lock's package types' list (`packageTypesSchema`'s
+ * `files`, as JSON) the package builder writes in their head: past it, as
+ * past `checkTypesBytes`, it writes none of their files and types every
+ * entry loosely, saying so (`tooLarge`). About 6,000 declaration files at
+ * their usual path's length, where a check of 8 MiB of them holds a few
+ * thousand; the head's other parts (its entries, and how its at most
+ * 1,000 packages link) take about 350 KiB at most, so the head stays
+ * under what core reads of it (`packageManifestBytes`). An icon set's
+ * types (21,500 files) pass it alone.
+ */
+export const checkTypesListBytes = 512 * 1024;
+
+/**
+ * What one package build may unpack, its tarballs' files together
+ * (packages/builder's `unpackedBytes`).
+ */
+export const packageUnpackedBytes = 1536 * 1024 * 1024;
+
+/**
+ * The most files one build of the package builder may make
+ * (`packageManifestSchema`), and so what one page's build loads of its
+ * packages at the most. Builds of popular packages made (December 2026,
+ * the builder's own build of each): 1 file for most (38 of 50), 97 for
+ * mermaid, 121 for @codemirror/language-data, 161 for excalidraw, 300 for
+ * react-syntax-highlighter's lazy Prism and 310 for shiki, the most of any
+ * one; Apps that take several such together made 322 to 1,193. Past it,
+ * the builder refuses each entry asked for as too large (alone or
+ * together), for good, as past `pagePackageBytes`.
+ */
+export const packageBuildFiles = 2048;
+
+/**
+ * The most the first line of the package builder's answer (its manifest,
+ * `packageManifestSchema`, or a types head, `packageTypesHeadSchema`)
+ * may be, as core reads it whole before the files after it: 512 bytes a
+ * file at `packageBuildFiles` (its address, SHA-256, size and the files
+ * it imports; the measured most was 362 a file on average, for 1,193
+ * files that import each other 3,080 times), and 512 KiB for the names
+ * its entries export (the most measured, an icon set's 10,750, took
+ * 207 KB). A build whose manifest is past it is refused as too large
+ * together, as one past `packageBuildFiles`.
+ */
+export const packageManifestBytes = packageBuildFiles * 512 + 512 * 1024;
+
+/**
+ * The most artifacts an App's own code makes in a release: its server
+ * modules, the files generated of it, the SDK's modules, its pages' code
+ * and the kit's files, for an App of at most `platformLimits.authoringFiles`
+ * files. What a release held at the most before its packages' files were
+ * artifacts of their own.
+ */
+export const appOwnArtifacts = 1024;
+
+/**
+ * The most artifacts one release names (`releaseManifestSchema`): the
+ * App's own and the files of both its builds of packages, its server
+ * code's and its pages', each at most `packageBuildFiles`, so a build
+ * that previews and passes the check never fails at publish for its
+ * count. Its manifest, about 250 bytes an artifact, is then at most about
+ * 1.3 MB, inside the 2 MB a database row holds.
+ */
+export const releaseArtifacts = appOwnArtifacts + 2 * packageBuildFiles;
 
 /** What to do instead of a package, or a set of them, too large for an App. */
 const smallerPackage = "Choose a smaller package, or one that does less.";
 
 /**
- * Why package `name` can't be used as the App's packages stand: it is too
- * large on its own (`alone`), or the App's packages are together. Core
- * says it of a graph past a limit, the package builder of a group of
- * entries too large together; both pass it on as it is.
+ * Why package `name` can't be used now: it is too large for an App. The
+ * package builder says it of an entry past what a page's file or an
+ * App's server code takes; core passes it on as it is.
  */
-export const tooLargeSentence = (name: string, alone: boolean): string =>
-  `${alone ? `${name} is too large to use in an App.` : `${name} can't be added: the App's packages are too large together.`} ${smallerPackage}`;
+export const tooLargeSentence = (name: string): string =>
+  `${name} is too large for an App right now. ${smallerPackage}`;
 
 /**
  * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
@@ -442,14 +467,19 @@ export const forNode =
 export const needsNode = (who: string, module: string): string =>
   `${who} needs Node.js's ${module} module, which a page and an App's server don't have. ${forNode}`;
 
+/**
+ * Why each entry of a build is refused where its files together are past
+ * what a page or the App's server takes, though no one entry's files are:
+ * none of them alone is the cause.
+ */
+export const tooLargeTogetherSentence = (target: "page" | "server"): string =>
+  `The App's ${target} packages are too large together for an App right now. Choose fewer or smaller packages.`;
+
 /** Whether `text` is a `tooLargeSentence`, of any package. */
 export const isTooLargeSentence = (text: string): boolean =>
-  /^\S+ (?:is too large to use in an App\.|can't be added: the App's packages are too large together\.) Choose a smaller package, or one that does less\.$/u.test(
+  /^\S+ is too large for an App right now\. Choose a smaller package, or one that does less\.$/u.test(
     text
   );
-
-/** `bytes` as a size a person reads, as the limits are written. */
-export const megabytes = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 
 /**
  * What code imports of its packages: a direct dependency's name, or a
@@ -692,12 +722,12 @@ export const moduleExportNameOf = (node: unknown): string | undefined => {
 };
 
 /**
- * What the file of a chunk the builder splits off starts with: code two
- * or more entries share, or that one loads only as it runs (`import()`),
- * named for a hash of its content. No entry's file can start with it, as
- * no entry does.
+ * The flat name of the kit module a specifier names, e.g. `react/jsx-runtime`
+ * as `react~jsx-runtime.js`: what an App's modules and its packages' files
+ * import the kit's React by, which a page's import map resolves.
  */
-export const packageChunkPrefix = "~";
+export const kitModuleName = (specifier: string): string =>
+  `${specifier.replaceAll("/", "~")}.js`;
 
 /**
  * The npm registry's path of version `version` of package `name`'s
@@ -716,151 +746,112 @@ export const packageFileName = (entry: string): string =>
   // `a/b`, say) share a name, in only the characters a release artifact's
   // path takes. An entry (`packageEntrySchema`) has `@` only as its first
   // character, a scope's, and never starts with `~`, so an `@` after the
-  // first is always a `~`, and no entry's file is a chunk's
-  // (`packageChunkPrefix`).
+  // first is always a `~`, and no entry's file is a chunk's (the
+  // builder names those `~<hash>.js`).
   `${entry.replaceAll("~", "@").replaceAll("/", "~")}.js`;
 
-/** A chunk's file: its prefix, a hash of its content (esbuild's in capitals and digits, the package builder's in base 36), `.js`. */
-const packageChunkSchema = z.string().regex(/^~[A-Za-z0-9]{1,32}\.js$/u);
+/**
+ * The package builder's contract (packages/builder): what its requests
+ * and answers are, which every request names, so a core and a builder
+ * deployed apart (the gateway's builder, each client's release) never
+ * read each other's other shape. A new shape is the next number.
+ */
+export const packageBuilderContract = 4;
+
+export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * Where a stored package version's index is in its blob (`at`, `length`
- * deflated, `size` inflated), its SHA-256 as stored, and what grouping
- * entries reads of it before any build: the dependencies its code never
- * names (`unnamed`) and whether it holds code at all (`holdsCode`).
+ * A file of an approved package's build, as the package builder made it:
+ * named by its address (shared's module-addresses.ts, so modules that
+ * import each other in a cycle are named too), `<address>.js`
+ * (`packageFileOf`), importing the build's other files by theirs, as
+ * `./<address>.js`, and the kit's React by its flat name
+ * (`kitModuleName`), which a page's import map resolves. The same file is
+ * the same name for every App.
  */
-export const storedPackageSchema = z.strictObject({
-  at: z.number().int().min(0),
-  length: z.number().int().min(0),
-  size: z.number().int().min(0),
-  sha256: z.string().max(64),
-  unnamed: z.array(packageNameSchema).max(registryLimits.edges * 3),
-  holdsCode: z.boolean(),
-  /**
-   * Where its declaration files' own index is, for the type check of the
-   * App code that imports it: a section of the blob a build never reads,
-   * so they cost a build nothing; none where it stores none.
-   */
-  types: z
-    .strictObject({
-      at: z.number().int().min(0),
-      length: z.number().int().min(0),
-      size: z.number().int().min(0),
-      sha256: z.string().max(64),
+export const packageFileSchema = z.strictObject({
+  address: sha256Schema,
+  /** The SHA-256 of its bytes, which storage and a page check them by. */
+  sha256: sha256Schema,
+  size: z.number().int().min(0).max(pagePackageFileBytes),
+  /** The build's other files it imports, statically or as it runs, by address. */
+  imports: z.array(sha256Schema).max(packageBuildFiles),
+  /** The kit's modules it imports, by flat name. */
+  kit: z.array(z.string().max(256)).max(64),
+});
+export type PackageFile = z.infer<typeof packageFileSchema>;
+
+/**
+ * What the package builder answers a build with, as the first line of
+ * its answer, each file's bytes after it back to back in the order
+ * `files` lists them: each entry's file (`file`), the names its module
+ * exports (`exports`), whether it stands in for a CommonJS module, whose
+ * `"*"` export is then the entry's namespace (`commonJs`), and why each
+ * entry that doesn't build for its target doesn't (`refused`).
+ */
+export const packageManifestSchema = z.strictObject({
+  files: z.array(packageFileSchema).max(packageBuildFiles),
+  entries: z.record(
+    packageEntrySchema,
+    z.strictObject({
+      file: sha256Schema,
+      // As many as the manifest's bytes hold (`"x",` is the shortest):
+      // an icon set's star import names 10,750.
+      exports: z.array(z.string().max(1024)).max(packageManifestBytes / 4),
+      commonJs: z.boolean(),
     })
-    .nullable(),
+  ),
+  refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
 });
-export type StoredPackage = z.infer<typeof storedPackageSchema>;
+export type PackageManifest = z.infer<typeof packageManifestSchema>;
 
 /**
- * The layout of a stored blob: what the package builder writes and reads
- * (the compiler's `packages/stored.ts`). Change it whenever either
- * changes.
+ * The module name of a package build's file at `address`: what the
+ * build's files import each other by (`./<address>.js`), what a page
+ * loads it as, and what an App's server isolate holds it under.
  */
-const storedLayout = 2;
+export const packageFileOf = (address: string): string => `${address}.js`;
 
 /**
- * The format of a stored version: its layout, and the `buildBytes` it was
- * stored under, which decides what it holds (a file past it is listed,
- * never stored; a nested package.json past it is never read). A row of
- * another format is stored again before a build reads it, so changing
- * either stores every version again as builds reach it.
- */
-export const storedPackageFormat = `${storedLayout}:${packageLimits.buildBytes}`;
-
-/** A stored package version's blob: its size, its SHA-256 (hex), and its index. */
-export const storedBlobSchema = z.strictObject({
-  size: z.number().int().min(0),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-  index: storedPackageSchema,
-});
-export type StoredBlob = z.infer<typeof storedBlobSchema>;
-
-/**
- * What the builder answers storing one tarball with: its blob (the blob
- * itself written piece by piece); or why it can't be stored, and the
- * limit it is past, when that is why.
- */
-export const packageStoreAnswerSchema = z.discriminatedUnion("ok", [
-  storedBlobSchema.extend({ ok: z.literal(true) }),
-  z.strictObject({
-    ok: z.literal(false),
-    refusals: z.array(z.string().max(500)).min(1).max(50),
-    limit: z.enum(["unpackedBytes", "storedBytes", "indexBytes"]).optional(),
-  }),
-]);
-export type PackageStoreAnswer = z.infer<typeof packageStoreAnswerSchema>;
-
-/**
- * What the builder answers a build with: each entry's module and the
- * chunks they share, which import each other by file (`./<file>`, an
- * entry's its `packageFileName`), and why each entry that doesn't build
- * for its target doesn't; or the stored packages it read back other than
- * they were stored (`corrupt`), of which it used nothing.
- */
-export const packageBuildAnswerSchema = z.discriminatedUnion("ok", [
-  z.strictObject({
-    ok: z.literal(true),
-    modules: z.record(packageEntrySchema, z.string()),
-    chunks: z.record(packageChunkSchema, z.string()),
-    refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
-    /** The entries whose module stands in for a CommonJS one: its `"*"` export is the entry's namespace. */
-    commonJs: z.array(packageEntrySchema),
-  }),
-  z.strictObject({
-    ok: z.literal(false),
-    corrupt: z.array(z.string().max(512)).min(1),
-  }),
-]);
-export type PackageBuildAnswer = z.infer<typeof packageBuildAnswerSchema>;
-
-/**
- * The head of a lock's package types: the size and SHA-256 of their one
- * object (`[u32 length][the list, packageTypesSchema][each file]`), which
- * the builder says before its first piece and storage checks it against.
- * What core keeps beside the object, the one read that tells whether the
- * types are kept, and what keys a check of them: the SHA-256 names all.
- */
-export const packageTypesBlobSchema = z.strictObject({
-  size: z
-    .number()
-    .int()
-    .min(0)
-    .max(packageLimits.checkTypesBytes + packageLimits.indexBytes),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
-});
-
-/**
- * The list at the start of a lock's package types' object, for the type
- * check of the App code that imports them (the compiler's
- * `packages/types.ts`): how the packages link (`direct`, `edges`, as the
- * lock has them), the entries typed loosely, because their package has
- * no types among the App's approved packages (`loose`), or because its
- * types with the others' are more than a check is handed (`tooLarge`),
- * and each declaration file and package.json after it, in the order
- * `files` lists them by `<name@version>/<path>` and size.
+ * A lock's package types, for the type check of the App code that
+ * imports them (packages/builder's `src/types.ts`): how the packages link
+ * (`direct`, `edges`, as the lock has them), the entries typed loosely,
+ * because their package has no types among the App's approved packages
+ * (`loose`), and each declaration file and package.json in their one
+ * object, in the order `files` lists them by `<name@version>/<path>` and
+ * size.
  */
 export const packageTypesSchema = z.strictObject({
   entries: z.array(packageEntrySchema).max(256),
   direct: z.record(z.string(), z.string()),
   edges: z.record(z.string(), z.record(z.string(), z.string())),
   loose: z.array(packageEntrySchema).max(256),
-  tooLarge: z.array(packageEntrySchema).max(256),
+  /**
+   * The entries typed loosely as their types are too large for one check
+   * (`checkTypesBytes`, `checkTypesListBytes`), where any is: none of the
+   * files is then written. Never a refusal.
+   */
+  tooLarge: z.array(packageEntrySchema).max(256).optional(),
   files: z
-    .array(z.tuple([z.string().max(1024), z.number().int().min(0)]))
+    .array(
+      z.tuple([
+        z.string().max(1024),
+        z.number().int().min(0).max(checkTypesBytes),
+      ])
+    )
     .max(65_536),
 });
+export type PackageTypesList = z.infer<typeof packageTypesSchema>;
 
 /**
- * What the builder answers for the types of a lock's packages: their
- * object's head (`packageTypesBlobSchema`), the object written piece by
- * piece; or the stored packages it read back other than stored.
+ * What the package builder answers a lock's types with, as the first
+ * line of its answer, their object after it: its list (`packageTypesSchema`),
+ * and the object's size and SHA-256, which storage checks its bytes by
+ * and a check of them is keyed by.
  */
-export const packageTypesAnswerSchema = z.discriminatedUnion("ok", [
-  packageTypesBlobSchema.extend({ ok: z.literal(true) }),
-  z.strictObject({
-    ok: z.literal(false),
-    corrupt: z.array(z.string().max(512)).min(1),
-  }),
-]);
-export type PackageTypesAnswer = z.infer<typeof packageTypesAnswerSchema>;
+export const packageTypesHeadSchema = z.strictObject({
+  size: z.number().int().min(0).max(checkTypesBytes),
+  sha256: sha256Schema,
+  list: packageTypesSchema,
+});
+export type PackageTypesHead = z.infer<typeof packageTypesHeadSchema>;

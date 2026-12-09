@@ -21,6 +21,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
+import { packageBuilderService } from "@grasp-os/shared/gateway";
 import {
   assetKey,
   bindingNameSchema as bindingName,
@@ -213,7 +214,12 @@ const bindingsOf = (
     ? [{ type: "version_metadata", name: config.version_metadata.binding }]
     : []),
   ...config.services.map((service) => {
-    if (!releaseNames.has(service.service)) {
+    // The package builder isn't the release's: the deployer binds it to
+    // the gateway's (apps/deployer/src/hosting/inventory.ts).
+    if (
+      !releaseNames.has(service.service) &&
+      service.service !== packageBuilderService
+    ) {
       throw new Error(
         `${config.name} binds ${service.service}, which isn't in the release`
       );

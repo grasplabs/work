@@ -755,8 +755,6 @@ jobs:
       # profile (scripts/workerd-smoke.ts), with the static files and the
       # compiler's version from the stack.
       - run: vp run smoke:workerd e2e/dist/release
-      # Code Mode's executor, with a Worker Loader, on plain workerd.
-      - run: vp run smoke:code-mode
 
   # The journeys (playwright.config.ts) in parts, a runner and a stack
   # each, every part on the stack e2e-build built. Playwright runs a
@@ -1144,9 +1142,9 @@ jobs:
   # deploy writes it (scripts/cf-deploy.ts, which stops when the build's
   # config isn't the one it should be: a changed Vite plugin shows here)
   # with stand-ins for what the deploy looks up, and cf's dry run of each;
-  # wrangler's of the router and the gateway (production's, which builds no
-  # container image). In the merge queue, part of the required `check`
-  # (above).
+  # wrangler's of the router and production's gateway, without building
+  # the package builder's image, which builder-image builds and runs. In
+  # the merge queue, part of the required `check` (above).
   platform-dry-run:
     name: platform-dry-run
     needs: admin-build
@@ -1173,7 +1171,7 @@ jobs:
       - run: |
           set -euo pipefail
           for stage in staging production; do
-            node scripts/platform-artifact.ts "$stage" "$RUNNER_TEMP/platform/platform-$stage.tar"
+            node scripts/platform-artifact.ts "$RUNNER_TEMP/platform/platform-$stage.tar"
             for app in deployer admin; do
               (
                 cd "apps/$app"
@@ -1189,7 +1187,7 @@ jobs:
             done
           done
           (cd apps/router && wrangler deploy --dry-run --env staging)
-          (cd apps/gateway && wrangler deploy --dry-run)
+          (cd apps/gateway && wrangler deploy --dry-run --containers-rollout none)
 
   # Core's tests' global-setup builds on main, where every run can read
   # them (the merge queue's, a run by hand, the nightly), built without a test

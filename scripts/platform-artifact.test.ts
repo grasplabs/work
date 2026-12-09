@@ -87,30 +87,46 @@ const fileOf = (bytes: Uint8Array): string => {
 /** A tar file of `entries`. */
 const archiveOf = (entries: Entry[]): string => fileOf(tarOf(entries));
 
-/** What a production build writes: both Workers' code, configs and the admin's static files. */
-const honest: Entry[] = ["deployer", "admin"].flatMap((app) => {
-  const output = `apps/${app}/.cloudflare/output`;
-  return [
-    { path: `${output}/`, type: "Directory" as const },
-    { path: `${output}/v1/config.json`, body: "{}" },
-    {
-      path: `${output}/v1/workers/default/worker.config.json`,
-      body: "{}",
-    },
-    {
-      path: `${output}/v1/workers/default/bundle/index.js`,
-      body: `export default "${app}";`,
-    },
-    ...(app === "admin"
-      ? [
-          {
-            path: `${output}/v1/workers/default/assets/app.css`,
-            body: "body{}",
-          },
-        ]
-      : []),
-  ];
-});
+/** The package builder's image context and its code's smoke answer, as each stage's build writes them. */
+const builder: Entry[] = [
+  { path: "packages/builder/image/main.js", body: "builder" },
+  { path: "packages/builder/smoke-answer.json", body: '{"ok":true}' },
+];
+
+/**
+ * What each stage's build writes: both Workers' code, configs and the
+ * admin's static files, and the package builder's.
+ */
+const honest: Entry[] = [
+  ...["deployer", "admin"].flatMap((app) => {
+    const output = `apps/${app}/.cloudflare/output`;
+    return [
+      { path: `${output}/`, type: "Directory" as const },
+      { path: `${output}/v1/config.json`, body: "{}" },
+      {
+        path: `${output}/v1/workers/default/worker.config.json`,
+        body: "{}",
+      },
+      {
+        path: `${output}/v1/workers/default/bundle/index.js`,
+        body: `export default "${app}";`,
+      },
+      ...(app === "admin"
+        ? [
+            {
+              path: `${output}/v1/workers/default/assets/app.css`,
+              body: "body{}",
+            },
+          ]
+        : []),
+    ];
+  }),
+  ...builder,
+];
+
+/** What each stage's build writes but the entries under `left`. */
+const without = (left: string): string =>
+  archiveOf(honest.filter((entry) => !entry.path.startsWith(left)));
 
 /** A checkout with a stale build output and the deploy's own script. */
 const checkout = (): string => {
@@ -135,7 +151,7 @@ describe("taking the platform build into a deploy's checkout", () => {
 
   it("puts each output in place of the checkout's, and nothing else", async () => {
     const root = checkout();
-    await unpackPlatform(archiveOf(honest), "production", root);
+    await unpackPlatform(archiveOf(honest), root);
     const bundle = "apps/deployer/.cloudflare/output/v1/workers/default/bundle";
     expect({
       deployer: readFileSync(path.join(root, bundle, "index.js"), "utf-8"),
@@ -148,50 +164,28 @@ describe("taking the platform build into a deploy's checkout", () => {
         "utf-8"
       ),
       script: readFileSync(path.join(root, "scripts/cf-deploy.ts"), "utf-8"),
-    }).toStrictEqual({
-      deployer: 'export default "deployer";',
-      stale: false,
-      assets: "body{}",
-      script: "the deploy's own",
-    });
-  });
-
-  it("takes staging's package builder image context with its file times, and its smoke answer", async () => {
-    const root = checkout();
-    await unpackPlatform(
-      archiveOf([
-        ...honest,
-        { path: "packages/builder/image/main.js", body: "builder" },
-        { path: "packages/builder/smoke-answer.json", body: '{"ok":true}' },
-      ]),
-      "staging",
-      root
-    );
-    expect({
       answer: readFileSync(
         path.join(root, "packages/builder/smoke-answer.json"),
         "utf-8"
       ),
       time: statSync(path.join(root, "packages/builder/image/main.js")).mtimeMs,
-    }).toStrictEqual({ answer: '{"ok":true}', time: 0 });
+    }).toStrictEqual({
+      deployer: 'export default "deployer";',
+      stale: false,
+      assets: "body{}",
+      script: "the deploy's own",
+      answer: '{"ok":true}',
+      time: 0,
+    });
   });
 
-  it("refuses an archive missing an output, or holding what only staging's build writes for production", async () => {
+  it("refuses an archive missing the package builder's image context or its smoke answer, which production deploys too", async () => {
     await expect(
-      unpackPlatform(archiveOf(honest), "staging", checkout())
+      unpackPlatform(without("packages/builder/image/"), checkout())
     ).rejects.toThrow("packages/builder/image: missing");
     await expect(
-      unpackPlatform(
-        archiveOf([
-          ...honest,
-          { path: "packages/builder/smoke-answer.json", body: "{}" },
-        ]),
-        "production",
-        checkout()
-      )
-    ).rejects.toThrow(
-      "packages/builder/smoke-answer.json: not what the build writes"
-    );
+      unpackPlatform(without("packages/builder/smoke-answer.json"), checkout())
+    ).rejects.toThrow("packages/builder/smoke-answer.json: missing");
   });
 
   it.each([
@@ -257,7 +251,7 @@ describe("taking the platform build into a deploy's checkout", () => {
     async (_what, entry, problem) => {
       const root = checkout();
       await expect(
-        unpackPlatform(archiveOf([...honest, entry]), "production", root)
+        unpackPlatform(archiveOf([...honest, entry]), root)
       ).rejects.toThrow(problem);
       expect({
         script: readFileSync(path.join(root, "scripts/cf-deploy.ts"), "utf-8"),
@@ -283,11 +277,7 @@ describe("taking the platform build into a deploy's checkout", () => {
     "refuses an archive compressed with %s, whose size the reader wouldn't bound",
     async (_name, compress) => {
       await expect(
-        unpackPlatform(
-          fileOf(compress(tarOf(honest))),
-          "production",
-          checkout()
-        )
+        unpackPlatform(fileOf(compress(tarOf(honest))), checkout())
       ).rejects.toThrow("not a plain tar archive");
     }
   );
@@ -296,9 +286,9 @@ describe("taking the platform build into a deploy's checkout", () => {
     const file = fileOf(tarOf(honest));
     // Sparse: no disk is written for it.
     truncateSync(file, 512 * 1024 * 1024 + 1);
-    await expect(
-      unpackPlatform(file, "production", checkout())
-    ).rejects.toThrow("more than 536870912");
+    await expect(unpackPlatform(file, checkout())).rejects.toThrow(
+      "more than 536870912"
+    );
   });
 
   it("refuses an archive with more entries than its cap", async () => {
@@ -311,7 +301,6 @@ describe("taking the platform build into a deploy's checkout", () => {
             path: `${bundle}/chunk-${at}.js`,
           })),
         ]),
-        "production",
         checkout()
       )
     ).rejects.toThrow("more than 20000 entries");
@@ -321,7 +310,6 @@ describe("taking the platform build into a deploy's checkout", () => {
     await expect(
       unpackPlatform(
         archiveOf([{ path: "", global: { linkpath: "/etc" } }, ...honest]),
-        "production",
         checkout()
       )
     ).rejects.toThrow("size or path in a global PAX header");
@@ -337,7 +325,6 @@ describe("taking the platform build into a deploy's checkout", () => {
             link: "/etc/passwd",
           },
         ]),
-        "production",
         checkout()
       )
     ).rejects.toThrow("bundle/run.js: not a file or a directory");
@@ -353,7 +340,6 @@ describe("taking the platform build into a deploy's checkout", () => {
             mode: 0o4755,
           },
         ]),
-        "production",
         checkout()
       )
     ).rejects.toThrow("bundle/run.js: special mode bits");
@@ -373,7 +359,6 @@ describe("taking the platform build into a deploy's checkout", () => {
             type: "Directory",
           },
         ]),
-        "production",
         checkout()
       )
     ).rejects.toThrow("worker.config.json/: not what the build writes");

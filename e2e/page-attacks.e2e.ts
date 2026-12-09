@@ -2,11 +2,20 @@ import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import type { Socket } from "node:dgram";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 
-import { appFilesPath } from "@grasp-os/shared/app-file-limits";
+import { appFilesPath, fileSavePart } from "@grasp-os/shared/app-file-limits";
+import { pageRenewPath } from "@grasp-os/shared/page-limits";
 import { pageKitPath } from "@grasp-os/shared/pages";
 import { expect } from "@playwright/test";
-import type { BrowserContext, Locator, Page } from "@playwright/test";
+import type {
+  BrowserContext,
+  Download,
+  FrameLocator,
+  Locator,
+  Page,
+  Route,
+} from "@playwright/test";
 import { z } from "zod";
 
 import type { TestSource } from "../apps/core/test/app-definitions.ts";
@@ -15,6 +24,7 @@ import {
   attackAppFiles,
   injectingAppFiles,
   readingAppFiles,
+  savingAppFiles,
 } from "./attack-apps.ts";
 import { requestIn } from "./call-gate.ts";
 import { fileCast, test } from "./contexts.ts";
@@ -62,6 +72,7 @@ const stopClock = async (page: Page): Promise<void> => {
  * would try on it.
  */
 interface PageBridge {
+  location: () => Promise<unknown>;
   call: (method: unknown, args: unknown[]) => Promise<unknown>;
   callFunction: (request: unknown) => Promise<unknown>;
   authenticate: () => Promise<unknown>;
@@ -228,9 +239,10 @@ test("a page reaches nothing but its own App's functions", async ({
     popups.push(popup.url());
   });
   // The request the page's client sends for its Ask call, as it goes over
-  // the page's connection: a valid one, for the probes below.
+  // the frame's own connection to its App: a valid one, for the probes
+  // below.
   const asked = Promise.withResolvers<string>();
-  await page.routeWebSocket("**/rpc", (socket) => {
+  await page.routeWebSocket(/\/_grasp\/live/u, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
       const request = requestIn(message, "notes.lookLikeThePlatform");
@@ -266,8 +278,8 @@ test("a page reaches nothing but its own App's functions", async ({
   });
 
   // An answer shaped like the platform's error is only an answer, whether
-  // a call's result or a live query's snapshot pushed over the page's own
-  // connection: the page doesn't end the session over it.
+  // a call's result or a live query's snapshot pushed over the frame's
+  // own connection: the page doesn't end the session over it.
   await appPage.getByRole("button", { name: "Ask" }).click();
   const validRequest = await asked.promise;
   expect(validRequest).toContain(
@@ -281,7 +293,8 @@ test("a page reaches nothing but its own App's functions", async ({
   );
   await expect(page.getByText("Your session has ended")).toHaveCount(0);
 
-  // The bridge, reached past the SDK, offers only the App's own functions.
+  // The bridge, reached past the SDK, offers only what Grasp's page itself
+  // does for the frame, and none of the App's functions or data.
   // A page's own code can't get there: the frame runs only its build's
   // modules (the test below), so the test reaches in itself, as a
   // browser's devtools can.
@@ -307,36 +320,14 @@ test("a page reaches nothing but its own App's functions", async ({
             : "refused";
         }
       };
-      // A function call that reached core: "ran" if the function ran,
-      // otherwise why not.
-      // oxlint-disable-next-line unicorn/consistent-function-scoping -- see above
-      const called = async (run: () => Promise<unknown>): Promise<string> => {
-        try {
-          const answer: unknown = await run();
-          const result: unknown =
-            typeof answer === "object" && answer !== null && "result" in answer
-              ? answer.result
-              : undefined;
-          if (typeof result === "object" && result !== null && "ok" in result) {
-            return result.ok === true ? "ran" : "failed";
-          }
-          return "unread";
-        } catch (error) {
-          return typeof error === "object" && error !== null && "code" in error
-            ? String(error.code)
-            : "refused";
-        }
-      };
-      // Arrays cross the port intact (Cap'n Web drops an object's own
-      // `toString`), and one of a single string reads as that string to
-      // anything that coerces it.
       return {
+        // What the page does answer: where the frame is.
+        control: await tried(async () => await toPage.location()),
         // A call of the App's server: the bridge has none.
         serverCall: await tried(async () => await toPage.call("notes", [])),
-        // The valid request as text runs (its key answers the kept answer)...
-        control: await called(async () => await toPage.callFunction(valid)),
-        // ...and the same request in an array is refused before core.
-        request: await called(async () => await toPage.callFunction([valid])),
+        // Nor a relay of the App's functions, even for a request the
+        // frame's own client sent its App.
+        relay: await tried(async () => await toPage.callFunction(valid)),
         session: await tried(async () => await toPage.authenticate()),
         apps: await tried(async () => await toPage.apps.list()),
         pages: await tried(
@@ -350,9 +341,9 @@ test("a page reaches nothing but its own App's functions", async ({
     { runtime: "@grasp-os~runtime~page.js", valid: validRequest }
   );
   expect(bridge).toStrictEqual({
+    control: "allowed",
     serverCall: "refused",
-    control: "ran",
-    request: "page.invalid",
+    relay: "refused",
     session: "refused",
     apps: "refused",
     pages: "refused",
@@ -1509,4 +1500,507 @@ test("a page draws as chart, component and diagram libraries do: emptied boxes, 
     svgChart: "3 bars, 1 icon",
     diagram: "Start, rgb(4, 5, 6)",
   });
+});
+
+/** A 1×1 PNG, as a person's file picker hands it over. */
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
+
+/** Whether `url` is a save's address, which Grasp's page follows. */
+const isSave = (url: URL): boolean =>
+  url.pathname.startsWith(`${appFilesPath}/`) &&
+  url.pathname.endsWith(`/${fileSavePart}`);
+
+/**
+ * Opens the page of a saving App of its own (attack-apps.ts) on `page`
+ * and uploads a picture there, counting every file the browser saves from
+ * then on, and noting in turn every time Grasp's page follows a save's
+ * address ("save") and the frame posts a renewal of its cookie ("renew"). Its own
+ * App, so no other test's saves count against what this one may ask.
+ */
+const uploadedIn = async (
+  page: Page
+): Promise<{
+  appPage: FrameLocator;
+  saves: Download[];
+  followed: () => number;
+  asked: string[];
+}> => {
+  const saves: Download[] = [];
+  page.on("download", (download) => {
+    saves.push(download);
+  });
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (isSave(url)) {
+      asked.push("save");
+    } else if (url.pathname === pageRenewPath) {
+      asked.push("renew");
+    }
+  });
+  const app = await releaseApp(builder, "Saving", savingAppFiles());
+  await open(page, pagePath(app));
+  const appPage = page.frameLocator('iframe[title="App"]');
+  await appPage
+    .getByLabel("Upload a file")
+    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: pixel });
+  // The page's first open builds it, which outlasts the usual wait.
+  await expect(appPage.getByRole("status", { name: "File" })).toHaveText(
+    /^[\da-f-]{36}$/u,
+    { timeout: 60_000 }
+  );
+  // From here on: a renewal while the page opened isn't a save's.
+  asked.length = 0;
+  return {
+    appPage,
+    saves,
+    followed: () => asked.filter((one) => one === "save").length,
+    asked,
+  };
+};
+
+/** The files the browser saved, `count` of them: each one's name and bytes. */
+const savedFiles = async (
+  saves: Download[],
+  count: number
+): Promise<{ name: string; bytes: Buffer }[]> => {
+  await expect.poll(() => saves.length).toBe(count);
+  return await Promise.all(
+    saves.map(async (download) => ({
+      name: download.suggestedFilename(),
+      bytes: await readFile(await download.path()),
+    }))
+  );
+};
+
+test("a page saves the person's file once for one click, under core's name, and nothing of its own", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // As the page opened, with no click in the frame: refused by Grasp's
+  // page, before core is asked.
+  await expect(
+    appPage.getByRole("status", { name: "Unasked save" })
+  ).toHaveText("file.gesture_required");
+  const unasked = followed();
+
+  // On a click, bytes and a link of the page's own: the frame may
+  // download nothing.
+  await appPage.getByRole("button", { name: "Save by itself" }).click();
+  await expect(appPage.getByRole("status", { name: "By itself" })).toHaveText(
+    "tried"
+  );
+  // Three saves on one click: one is the click's.
+  await appPage.getByRole("button", { name: "Save three times" }).click();
+
+  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
+    "saved, file.gesture_required, file.gesture_required"
+  );
+  expect({
+    unasked,
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    unasked: 0,
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a click on Grasp's own page first, then each click on Save in the App, however quick, saves once", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const save = appPage.getByRole("button", { name: "Save", exact: true });
+  const saved = appPage.getByRole("status", { name: "Saved" });
+
+  // Grasp's own bar over the frame, the App's name, then Save at once.
+  await page.getByRole("heading", { name: "Saving", exact: true }).click();
+  await save.click();
+  await expect(saved).toHaveText("saved");
+  await expect.poll(() => saves.length).toBe(1);
+  // Then Save twice in a row, each its own click.
+  await save.click();
+  await save.click();
+
+  expect({
+    saved: await savedFiles(saves, 3),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: Array.from({ length: 3 }, () => ({
+      name: "photo.png",
+      bytes: pixel,
+    })),
+    followed: 3,
+  });
+});
+
+test("a click the App's own code makes buys it no save", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const save = appPage.getByRole("button", { name: "Save", exact: true });
+  const saved = appPage.getByRole("status", { name: "Saved" });
+  // The person's click, spent on its save: the frame keeps the focus and
+  // the page its activation.
+  await save.click();
+  await expect(saved).toHaveText("saved");
+
+  // Then the App presses and clicks Save itself, events the browser
+  // marks as made by the page's code.
+  await save.dispatchEvent("pointerdown");
+  await save.dispatchEvent("click");
+
+  await expect(saved).toHaveText("file.gesture_required");
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+/**
+ * What each click on the App's Save came to, once every click it got has
+ * its answer: one save asked per click, in the order clicked.
+ */
+const saveLog = async (appPage: FrameLocator): Promise<string[]> => {
+  const clicks = appPage.getByRole("status", { name: "Save clicks" });
+  const log = appPage.getByRole("status", { name: "Save log" });
+  const read = async (): Promise<string[]> => {
+    const text = (await log.textContent()) ?? "";
+    return text === "" ? [] : text.split(", ");
+  };
+  await expect
+    .poll(async () => {
+      const count = Number((await clicks.textContent()) ?? "0");
+      const answered = await read();
+      return count > 0 && answered.length === count;
+    })
+    .toBe(true);
+  return await read();
+};
+
+test("a save asked on a press is refused, and its click's is not: one click, one save", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage
+    .getByRole("button", { name: "Save on press and click" })
+    .click();
+
+  await expect(
+    appPage.getByRole("status", { name: "Pair", exact: true })
+  ).toHaveText("file.gesture_required, saved");
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("one click on a label buys one save, though the App asks on its press, its click and the click it passes to its control", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByText("Save by its label").click();
+
+  await expect(appPage.getByRole("status", { name: "Label pair" })).toHaveText(
+    "file.gesture_required, saved, file.gesture_required"
+  );
+  expect({
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("Enter held on Save saves once, however often the browser repeats its click", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // A click in the App takes the focus to its frame, its act unspent.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
+
+  // Pressed, then repeating as a held key does, then let go.
+  for (let press = 0; press < 6; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key event after another, as a held key sends them
+    await page.keyboard.down("Enter");
+  }
+  await page.keyboard.up("Enter");
+
+  const log = await saveLog(appPage);
+  const files = await savedFiles(saves, 1);
+  // The browser did click again on the repeats, and each was refused.
+  expect({
+    clicked: log.length > 1,
+    refused: log.includes("file.gesture_required"),
+    saved: log.filter((outcome) => outcome === "saved").length,
+    files: files.length,
+    followed: followed(),
+  }).toStrictEqual({
+    clicked: true,
+    refused: true,
+    saved: 1,
+    files: 1,
+    followed: 1,
+  });
+});
+
+test("Space held on Save saves once, as it is let go", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // A click in the App takes the focus to its frame, its act unspent.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
+
+  // Pressed, then repeating as a held key does, then let go: a button
+  // clicks on Space's release.
+  for (let press = 0; press < 6; press += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one key event after another, as a held key sends them
+    await page.keyboard.down(" ");
+  }
+  await page.keyboard.up(" ");
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a click left unspent buys nothing once the person presses anything else: Escape, a modifier, a shortcut, the right button, a key that types", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  const heading = appPage.getByRole("heading", { name: "Saving" });
+  const keySave = appPage.getByRole("status", { name: "Key save" });
+
+  // Each time a click in the App that asks nothing, its act unspent; then
+  // a press the App saves on.
+  for (const key of ["Escape", "Shift", "Control+c", "a"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await heading.click();
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await page.keyboard.press(key);
+    // oxlint-disable-next-line no-await-in-loop -- one gesture after another
+    await expect(keySave).toHaveText(
+      `${key.split("+").at(-1)}: file.gesture_required`
+    );
+  }
+  await heading.click();
+  await heading.click({ button: "right" });
+
+  await expect(appPage.getByRole("status", { name: "Right save" })).toHaveText(
+    "file.gesture_required"
+  );
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 0,
+  });
+});
+
+test("a click from the keyboard after typing in a field saves, as assistive technology's click does", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  await appPage.getByRole("textbox", { name: "Note" }).click();
+  await page.keyboard.type(" ");
+  await appPage.getByRole("button", { name: "Save", exact: true }).focus();
+
+  await page.keyboard.press("Enter");
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a tap on Save saves once", async ({ pageOf }) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder, { hasTouch: true });
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).tap();
+
+  expect({
+    log: await saveLog(appPage),
+    saved: await savedFiles(saves, 1),
+    followed: followed(),
+  }).toStrictEqual({
+    log: ["saved"],
+    saved: [{ name: "photo.png", bytes: pixel }],
+    followed: 1,
+  });
+});
+
+test("a double click on Save is two clicks, and saves twice", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).dblclick();
+
+  const log = await saveLog(appPage);
+  const files = await savedFiles(saves, 2);
+  expect({ log, saved: files.length, followed: followed() }).toStrictEqual({
+    log: ["saved", "saved"],
+    saved: 2,
+    followed: 2,
+  });
+});
+
+test("a click on Grasp's own page after one in the App buys the App no save, though it takes the focus", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+
+  // The person clicks in the App, on its heading, then on Grasp's own bar
+  // over the frame, the App's name; then, nobody acting in it, the App
+  // takes the focus and saves.
+  await appPage.getByRole("heading", { name: "Saving" }).click();
+  await page.getByRole("heading", { name: "Saving", exact: true }).click();
+  await appPage
+    .getByRole("status", { name: "Fired later" })
+    .dispatchEvent("fire");
+
+  await expect(appPage.getByRole("status", { name: "Fired later" })).toHaveText(
+    "file.gesture_required"
+  );
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 0,
+  });
+});
+
+test("a save whose answer is slow still saves, with the page standing all the while", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves } = await uploadedIn(page);
+  // Core's answer held back until the page has moved on from the save.
+  const held = Promise.withResolvers<Route>();
+  await page.route(isSave, (route) => {
+    held.resolve(route);
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+  const route = await held.promise;
+  await expect(appPage.getByRole("status", { name: "Saved" })).toHaveText(
+    "saved"
+  );
+  await expect(appPage.getByRole("heading", { name: "Saving" })).toBeVisible();
+  await route.continue();
+
+  expect(await savedFiles(saves, 1)).toStrictEqual([
+    { name: "photo.png", bytes: pixel },
+  ]);
+  await page.unroute(isSave);
+});
+
+test("a save core refuses at its address is followed once more after the frame renewed its cookie, and saves, with no word to the person", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, asked } = await uploadedIn(page);
+  // The first follow as core didn't sign it: core refuses it there, as it
+  // does once the session the frame's cookie names ended.
+  let refused = 0;
+  await page.route(isSave, async (route) => {
+    if (refused > 0) {
+      await route.continue();
+      return;
+    }
+    refused += 1;
+    const unsigned = new URL(route.request().url());
+    unsigned.searchParams.set("mac", "A".repeat(43));
+    await route.continue({ url: unsigned.href });
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+
+  expect({
+    saved: await savedFiles(saves, 1),
+    asked,
+    refused,
+  }).toStrictEqual({
+    saved: [{ name: "photo.png", bytes: pixel }],
+    // The frame renewed before the page followed once more.
+    asked: ["save", "renew", "save"],
+    refused: 1,
+  });
+  await expect(page.getByText("The file wasn't saved. Try again.")).toHaveCount(
+    0
+  );
+  await page.unroute(isSave);
+});
+
+test("a save core refuses again after the renewal tells the person so, saves nothing, follows no more, and leaves no refused frame behind", async ({
+  pageOf,
+}) => {
+  skipWhereAppFramesCantOpen();
+  const page = await pageOf(builder);
+  const { appPage, saves, followed } = await uploadedIn(page);
+  // Every follow as core didn't sign it: refused each time, as an address
+  // past its time or a file gone is.
+  await page.route(isSave, async (route) => {
+    const unsigned = new URL(route.request().url());
+    unsigned.searchParams.set("mac", "A".repeat(43));
+    await route.continue({ url: unsigned.href });
+  });
+
+  await appPage.getByRole("button", { name: "Save", exact: true }).click();
+
+  await expect(
+    page.getByText("The file wasn't saved. Try again.")
+  ).toBeVisible();
+  await expect(page.locator('iframe[sandbox="allow-downloads"]')).toHaveCount(
+    0
+  );
+  expect({ saves: saves.length, followed: followed() }).toStrictEqual({
+    saves: 0,
+    followed: 2,
+  });
+  await page.unroute(isSave);
 });

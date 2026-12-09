@@ -265,7 +265,7 @@ const shown = async ({
         readAheadFor(router, identity);
       },
     },
-    ...navigation,
+    ...navigation(),
   });
   keepNoFailedPreload(router);
   // The pages' code first, as the app asks for it at once (app-routes.tsx):
@@ -512,5 +512,137 @@ describe("going from page to page", () => {
       expect(document.body.textContent).toContain("No Apps yet");
     });
     expect(asked).toStrictEqual(["apps.overview"]);
+  });
+});
+
+/**
+ * The browser's view transitions, as a browser that has them starts them:
+ * each one's types noted (none, started without), its change made at
+ * once. Reduced motion is on while `reduced()` says so. `types` false: a
+ * browser that has view transitions but not their types (Safari 18.0).
+ */
+const browserTransitions = (
+  reduced: () => boolean,
+  types = true
+): (readonly string[] | undefined)[] => {
+  const started: (readonly string[] | undefined)[] = [];
+  // The router asks `window.CSS`, a new one on each read in happy-dom:
+  // the one this file sees, every time.
+  vi.spyOn(window, "CSS", "get").mockReturnValue(CSS);
+  vi.spyOn(CSS, "supports").mockImplementation(
+    (condition: string) =>
+      types && condition === "selector(:active-view-transition-type(a))"
+  );
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query: string) =>
+      // SAFETY: only `matches` is read of a media query list here.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      ({
+        matches: reduced() && query === "(prefers-reduced-motion: reduce)",
+      }) as MediaQueryList
+  );
+  Reflect.set(
+    document,
+    "startViewTransition",
+    (
+      options:
+        | { update: () => Promise<void>; types?: string[] }
+        | (() => Promise<void>)
+    ) => {
+      const update = typeof options === "function" ? options : options.update;
+      started.push(typeof options === "function" ? undefined : options.types);
+      const done = update();
+      return { updateCallbackDone: done, ready: done, finished: done };
+    }
+  );
+  return started;
+};
+
+/** A chat's start and the Apps page with a search of its own, under the app's router settings. */
+const twoPages = async () => {
+  const top = createRootRoute({ component: Outlet });
+  const router = createRouter({
+    routeTree: top.addChildren([
+      createRoute({
+        getParentRoute: () => top,
+        path: "/",
+        component: () => <p>Chat</p>,
+      }),
+      createRoute({
+        getParentRoute: () => top,
+        path: "/apps",
+        validateSearch: (search: Record<string, unknown>) => ({
+          tab: typeof search.tab === "string" ? search.tab : undefined,
+        }),
+        component: () => <p>Apps</p>,
+      }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+    ...navigation(),
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(<RouterProvider router={router} />);
+    await router.load();
+  });
+  await settled();
+  return router;
+};
+
+describe("a page arriving", () => {
+  afterEach(() => {
+    unmounted();
+    Reflect.deleteProperty(document, "startViewTransition");
+    vi.restoreAllMocks();
+  });
+
+  it("fades the first page in on the frame, then each page it goes to, back too, but not a change of search alone, nor anything under reduced motion", async () => {
+    let reduced = false;
+    const started = browserTransitions(() => reduced);
+    const router = await twoPages();
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/apps", search: { tab: "shared" } });
+    });
+    // Back to the Apps page without its search, then back to the chat's start.
+    act(() => {
+      router.history.back();
+    });
+    await settled();
+    act(() => {
+      router.history.back();
+    });
+    await settled();
+    expect(document.body.textContent).toBe("Chat");
+    expect(started).toStrictEqual([[], [], []]);
+
+    reduced = true;
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await settled();
+    expect(document.body.textContent).toBe("Apps");
+    expect(started).toHaveLength(3);
+  });
+
+  it("starts none in a browser that has view transitions but not their types, where none could leave out a change of search or reduced motion", async () => {
+    const started = browserTransitions(() => true, false);
+    const router = await twoPages();
+    await act(async () => {
+      await router.navigate({ to: "/apps" });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/apps", search: { tab: "shared" } });
+    });
+    await settled();
+
+    expect({ shown: document.body.textContent, started }).toStrictEqual({
+      shown: "Apps",
+      started: [],
+    });
   });
 });

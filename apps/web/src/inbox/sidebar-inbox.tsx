@@ -1,7 +1,10 @@
+import type { Role } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 
 import type { CoreConnection } from "../core-connection.ts";
+import { shellStatus } from "../core-connection.ts";
 import { useFrameRead } from "../frame/frame-read.ts";
+import type { FrameRead } from "../frame/frame-read.ts";
 import { inboxItems, unread } from "./items.ts";
 import type { InboxItem } from "./items.ts";
 import { readWaiting } from "./read-waiting.ts";
@@ -34,49 +37,62 @@ const unreadOnly = (waiting: Waiting): Waiting =>
       }
     : waiting;
 
-/** The frame's read of what waits, one for each person who signs in. */
-const reads = new WeakMap<
-  Identity,
-  (core: CoreConnection) => Promise<InboxItem[] | undefined>
->();
+/**
+ * What waits on whoever is signed in on `core` and needs them, as someone
+ * of `role` (what they decide follows from it), read without marking
+ * anything read; none when core couldn't say any of it (the dot then shows
+ * nothing). Who that is, the connection says (`shellStatus`): the same
+ * person for the connection's life, though the role it last heard may be
+ * older or newer than the frame's.
+ */
+const readWaitingItems = async (
+  core: CoreConnection,
+  role: Role
+): Promise<InboxItem[] | undefined> => {
+  let said: InboxItem[] | undefined;
+  try {
+    const { identity: signedIn } = await shellStatus(core);
+    if (signedIn === undefined) {
+      return undefined;
+    }
+    const identity = { ...signedIn, role };
+    const waiting = await readWaiting(core, identity, {
+      markShownRead: false,
+    });
+    const items = inboxItems(
+      unreadOnly(waiting),
+      identity,
+      new Date().toISOString()
+    );
+    // Nothing read and something unread: core couldn't say, so say nothing.
+    if (items.length > 0 || unread(waiting).length === 0) {
+      said = items;
+    }
+  } catch {
+    // Core couldn't be read: say nothing.
+  }
+  return said;
+};
 
 /**
- * What waits on `identity` and needs them, read without marking anything
- * read; none when core couldn't say any of it (the Home row then counts nothing).
+ * The frame's read of what waits, one per role and read as that role: what
+ * an admin is shown (the permission requests they decide) is read afresh,
+ * at once, for someone whose role changed.
  */
-const readFor = (
-  identity: Identity
-): ((core: CoreConnection) => Promise<InboxItem[] | undefined>) => {
-  const known = reads.get(identity);
-  if (known !== undefined) {
-    return known;
+const waitingReads = new Map<Role, FrameRead<InboxItem[] | undefined>>();
+
+const waitingFor = (role: Role): FrameRead<InboxItem[] | undefined> => {
+  let read = waitingReads.get(role);
+  if (read === undefined) {
+    read = {
+      name: `waiting-${role}`,
+      read: async (core) => await readWaitingItems(core, role),
+    };
+    waitingReads.set(role, read);
   }
-  const read = async (
-    core: CoreConnection
-  ): Promise<InboxItem[] | undefined> => {
-    let said: InboxItem[] | undefined;
-    try {
-      const waiting = await readWaiting(core, identity, {
-        markShownRead: false,
-      });
-      const items = inboxItems(
-        unreadOnly(waiting),
-        identity,
-        new Date().toISOString()
-      );
-      // Nothing read and something unread: core couldn't say, so say nothing.
-      if (items.length > 0 || unread(waiting).length === 0) {
-        said = items;
-      }
-    } catch {
-      // Core couldn't be read: say nothing.
-    }
-    return said;
-  };
-  reads.set(identity, read);
   return read;
 };
 
 /** What waits on the person and needs them; `undefined` until core says. */
 export const useWaitingItems = (identity: Identity): InboxItem[] | undefined =>
-  useFrameRead(readFor(identity)).value;
+  useFrameRead(waitingFor(identity.role)).value;

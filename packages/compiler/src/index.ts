@@ -21,9 +21,9 @@ import { version } from "#version";
 
 import { brotliTwinPath } from "./brotli.ts";
 import type TypeChecker from "./checker.ts";
+import type ConnectorBuilder from "./connector-builder.ts";
 import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
-import type PackageBuilder from "./packages/worker.ts";
 import type SpecReader from "./spec-reader.ts";
 import type UltraciteLinter from "./ultracite-worker.ts";
 import type AppCompiler from "./worker.ts";
@@ -34,7 +34,11 @@ export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
 export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
 export { connectorCheckRequest } from "./type-check.ts";
-export type { PackageTypes, TypeCheckRequest } from "./type-check.ts";
+export type {
+  PackageTypes,
+  PackageTypesRequest,
+  TypeCheckRequest,
+} from "./type-check.ts";
 export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
 export type {
@@ -81,7 +85,6 @@ export {
 } from "./inputs.ts";
 export {
   appModuleName,
-  graphsOfModules,
   kitModuleName,
   packageModuleName,
   packageModulePrefix,
@@ -218,7 +221,7 @@ const reader = <T>(keep: boolean, turns?: Turns) => {
 
 /**
  * Loader isolates' code, never kept (`reader`): the compiler's source is
- * 22 MB as a string, its kit 11 MB of types, and the package builder's
+ * 22 MB as a string, its kit 11 MB of types, and the connector builder's
  * esbuild WebAssembly 14 MB, while core's isolate has 128 MB for everything it does, the chat's
  * agent and the connections of the people on it included. Kept for good
  * in every isolate that ever built, they left too little for the rest,
@@ -241,7 +244,7 @@ const workerCodeRead = reader<WorkerLoaderWorkerCode>(false, platformCodeTurns);
 const wasmRead = reader<ArrayBuffer>(false);
 
 /**
- * esbuild's WebAssembly, as the package builder loads it: one read shared
+ * esbuild's WebAssembly, as the connector builder loads it: one read shared
  * by the builds that start at once, as it is the largest file it reads.
  */
 const esbuildWasmOf = async (assets: Fetcher): Promise<ArrayBuffer> =>
@@ -502,11 +505,11 @@ export const loadAppCompiler = async (
   loader.load(await compilerWorker(assets)).getEntrypoint<AppCompiler>();
 
 /**
- * The App compiler's or the package builder's code as bytes, for the
+ * The App compiler's or the connector builder's code as bytes, for the
  * on-prem sandbox host, which loads it in a process of its own
  * (apps/core/src/platform-sandbox.ts): its modules, whether it needs
  * `nodejs_compat`, and the CPU time a call may use, as `isolateSettings`
- * and `packageBuilderSettings` give them a Loader isolate.
+ * and `connectorBuilderSettings` give them a Loader isolate.
  */
 export interface PlatformCode {
   mainModule: string;
@@ -657,12 +660,12 @@ export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
   });
 
 /**
- * How the package builder's isolate runs: no bindings, no importable env,
- * no network (`globalOutbound: null` and no subrequests), no Node.js
- * compatibility (`isolateBase`), and at most one build task's CPU per call (spec 18.1,
- * `compilerTaskCpuMs`: 60 s), as the compiler's.
+ * How the connector builder's isolate runs: no bindings, no importable
+ * env, no network (`globalOutbound: null` and no subrequests), no Node.js
+ * compatibility (`isolateBase`), and at most one build task's CPU per call
+ * (spec 18.1, `compilerTaskCpuMs`: 60 s), as the compiler's.
  */
-export const packageBuilderSettings = {
+export const connectorBuilderSettings = {
   ...isolateBase,
   env: {},
   globalOutbound: null,
@@ -670,65 +673,67 @@ export const packageBuilderSettings = {
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
- * The package builder (src/packages/worker.ts) in a fresh isolate of its
- * own, with its code read from core's static assets: one per resolve or
- * build, so nothing one App's packages leave in memory is there for the
- * next. It reads and bundles the bytes it is handed and runs none of
- * them.
+ * The connector builder (src/connector-builder.ts) in a fresh isolate of
+ * its own, with its code read from core's static assets: one per build,
+ * so nothing one connector's files leave in memory is there for the next.
+ * It builds the files it is handed and runs none of them.
  */
-export const startPackageBuilder = async (
+export const startConnectorBuilder = async (
   loader: WorkerLoader,
   assets: Fetcher
-): Promise<Service<PackageBuilder>> => {
+): Promise<Service<ConnectorBuilder>> => {
   const code = await workerCodeRead(
     assets,
-    `package-builder:${version}`,
+    `connector-builder:${version}`,
     async () => {
       const [source, wasm] = await Promise.all([
-        readCompilerFile(assets, compilerAssets.packageBuilder, "javascript"),
+        readCompilerFile(assets, compilerAssets.connectorBuilder, "javascript"),
         esbuildWasmOf(assets),
       ]);
       return {
-        ...packageBuilderSettings,
-        mainModule: "package-builder.js",
+        ...connectorBuilderSettings,
+        mainModule: compilerAssets.connectorBuilder,
         modules: {
-          "package-builder.js": source,
+          [compilerAssets.connectorBuilder]: source,
           // Compiled as the isolate loads; the isolate itself can't.
           "esbuild.wasm": { wasm },
         },
       };
     }
   );
-  return loader.load(code).getEntrypoint<PackageBuilder>();
+  return loader.load(code).getEntrypoint<ConnectorBuilder>();
 };
 
 /**
- * The package builder's code, for the on-prem sandbox host as
+ * The connector builder's code, for the on-prem sandbox host as
  * `appCompilerCode` gives the compiler's: esbuild's WebAssembly goes
  * as its bytes, which the sandbox host compiles as it loads the isolate.
  */
-export const packageBuilderCode = async (
+export const connectorBuilderCode = async (
   assets: Fetcher
 ): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `package-builder:${version}`, async () => {
+  await platformCodeRead(assets, `connector-builder:${version}`, async () => {
     const [source, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.packageBuilder, "javascript"),
+      readCompilerBytes(assets, compilerAssets.connectorBuilder, "javascript"),
       esbuildWasmOf(assets),
     ]);
     return {
-      mainModule: "package-builder.js",
+      mainModule: compilerAssets.connectorBuilder,
       modules: {
-        "package-builder.js": { type: "js", bytes: new Uint8Array(source) },
+        [compilerAssets.connectorBuilder]: {
+          type: "js",
+          bytes: new Uint8Array(source),
+        },
         "esbuild.wasm": { type: "wasm", bytes: new Uint8Array(wasm) },
       },
       nodejsCompat: false,
-      cpuMs: packageBuilderSettings.limits.cpuMs,
+      cpuMs: connectorBuilderSettings.limits.cpuMs,
     };
   });
 
 /**
  * The spec reader (src/spec-reader.ts) in a fresh isolate of its own, as
- * the package builder's runs (`packageBuilderSettings`), with its code
+ * the connector builder's runs (`connectorBuilderSettings`), with its code
  * read from core's static assets: one per read, so nothing one
  * vendor's spec leaves in memory is there for the next. It reads the
  * spec it is handed and runs nothing of it.
@@ -741,7 +746,7 @@ export const startSpecReader = async (
     assets,
     `spec-reader:${version}`,
     async () => ({
-      ...packageBuilderSettings,
+      ...connectorBuilderSettings,
       mainModule: compilerAssets.specReader,
       modules: {
         [compilerAssets.specReader]: await readCompilerFile(
@@ -775,7 +780,7 @@ export const specReaderCode = async (assets: Fetcher): Promise<PlatformCode> =>
         },
       },
       nodejsCompat: false,
-      cpuMs: packageBuilderSettings.limits.cpuMs,
+      cpuMs: connectorBuilderSettings.limits.cpuMs,
     };
   });
 
@@ -850,4 +855,3 @@ export const ultraciteCode = async (assets: Fetcher): Promise<PlatformCode> =>
       cpuMs: isolateSettings.limits.cpuMs,
     };
   });
-export type { PackageTarget } from "./packages/build.ts";

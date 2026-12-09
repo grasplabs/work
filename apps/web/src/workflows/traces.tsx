@@ -42,20 +42,17 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState } from "react";
 
-import { isTransient } from "../core.ts";
-import { ErrorText } from "../error-text.tsx";
-import { codeText, failureText } from "../error-words.ts";
+import { codeText } from "../error-words.ts";
 import { formatDateTime } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import type { Loaded } from "../load-from-core.tsx";
-import { useCore } from "../use-core.ts";
 import { activityKey, activityText } from "./activity-words.ts";
 import type { Names } from "./activity-words.ts";
 import { ItemTest } from "./item-test.tsx";
 import { ListedCount } from "./listed-count.tsx";
 import { WorkflowRunsTable } from "./resource-runs.tsx";
+import { RunReadFailed } from "./run-detail.tsx";
 import { SectionCard } from "./section-card.tsx";
 import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 
@@ -71,9 +68,6 @@ import { WorkflowDiagramView } from "./workflow-diagram.tsx";
 /** Which part of Traces shows. */
 export type TracesPart = "runs" | "activity";
 
-/** How often a run still going is read again. */
-const followMs = 1500;
-
 const styles = stylex.create({
   traces: { display: "grid", rowGap: space["6"], minWidth: 0 },
   // A run's steps, in the card of its "What it did".
@@ -86,7 +80,7 @@ const styles = stylex.create({
   },
 });
 
-/** Ended, or nothing more of it is shown: no need to read it again. */
+/** Ended, or nothing more of it is shown: its steps go on no more. */
 const settled = (trace: WorkflowRunTrace): boolean =>
   trace.status === "completed" ||
   trace.status === "failed" ||
@@ -173,63 +167,25 @@ const StepByStep = ({
   );
 };
 
-/** What run `runId` did, read again until it ends. */
+/**
+ * What a run did, as its page read it after the run (run-detail.tsx
+ * `useFollowedRun`): nothing until it is read. Why its last read failed,
+ * if it did, is said over what was read before, with `retry`.
+ */
 export const RunTraceDetail = ({
-  workflow,
-  runId,
+  trace,
+  failure,
+  retry,
 }: {
-  workflow: string;
-  runId: string;
+  trace: WorkflowRunTrace | undefined;
+  failure: string | undefined;
+  retry: (() => void) | undefined;
 }) => {
-  const core = useCore();
   const { t } = useLingui();
-  const [trace, setTrace] = useState<WorkflowRunTrace>();
-  const [failure, setFailure] = useState<string>();
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const follow = async (): Promise<void> => {
-      try {
-        const read = await core.withSession(
-          async (session) =>
-            await session.workflowResources.runTrace(workflow, runId),
-          undefined,
-          { repeatable: true }
-        );
-        if (stopped) {
-          return;
-        }
-        setTrace(read);
-        setFailure(undefined);
-        if (!settled(read)) {
-          timer = setTimeout(() => {
-            void follow();
-          }, followMs);
-        }
-      } catch (error) {
-        if (!stopped) {
-          setFailure(failureText(error));
-          if (isTransient(error)) {
-            timer = setTimeout(() => {
-              void follow();
-            }, followMs);
-          }
-        }
-      }
-    };
-    void follow();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [core, runId, workflow]);
-
+  const failed = <RunReadFailed failure={failure} retry={retry} />;
   if (trace === undefined) {
     return failure === undefined ? null : (
-      <div {...stylex.props(styles.did)}>
-        <ErrorText>{failure}</ErrorText>
-      </div>
+      <div {...stylex.props(styles.did)}>{failed}</div>
     );
   }
   const { version } = trace;
@@ -244,7 +200,7 @@ export const RunTraceDetail = ({
   // How it stands is said over it, with its result (run-detail.tsx).
   return (
     <div {...stylex.props(styles.did)}>
-      <ErrorText>{failure}</ErrorText>
+      {failed}
       {trace.detailsRemoved ? (
         <Text color="muted" size="sm">
           {t`The details of this run were removed when its retention ended.`}
@@ -368,7 +324,6 @@ export const Traces = ({
               count={
                 activity.state === "ready" ? activity.data.length : undefined
               }
-              of="activity"
             />
           </TabsTrigger>
         </TabsList>

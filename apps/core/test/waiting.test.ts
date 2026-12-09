@@ -66,7 +66,7 @@ const heldMail = async (person: Person, admin: Person) => {
   const chat = await chatOf(
     person.userId,
     codeStep(
-      `export default async (self, env) => await env.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} });`
+      `return await tools.connectionsCall({ connection: "MAIL", action: "mail.send", input: ${JSON.stringify(invoiceMail)} });`
     ),
     says("It waits for you to approve it.")
   );

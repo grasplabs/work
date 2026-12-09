@@ -17,46 +17,48 @@ describe("chat agent code output", () => {
   it("redacts a private key the code logs line by line, for the model", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async () => { for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); await scheduler.wait(1_100); } };"
+        "for (const line of ['-----BEGIN PRIVATE KEY-----', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'BKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj', '-----END PRIVATE KEY-----', 'done']) { console.log(line); }"
       ),
       says("Done.")
     );
 
     await ask("Log it.");
 
-    await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-      {
-        isError: false,
-        text: JSON.stringify({ logs: ["[redacted]", "done"] }),
-      },
-    ]);
+    const [result] = await codeResults(stub, chat.id);
+    const { returned } = readResult(result?.text);
+    expect({
+      redacted: String(returned).includes("[redacted]\ndone"),
+      key: String(returned).includes("MIIEvQ"),
+    }).toStrictEqual({ redacted: true, key: false });
   });
 
   it("redacts whole credential values in what is kept", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        `export default async () => { console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); await scheduler.wait(1_500); return 'done'; };`
+        `console.log("authorization: Basic dXNlcjpwYXNz"); console.log('password: "correct horse battery staple"'); return 'done';`
       ),
       says("Done.")
     );
 
     await ask("Log it.");
 
-    await expect(codeResults(stub, chat.id)).resolves.toStrictEqual([
-      {
-        isError: false,
-        text: JSON.stringify({
-          logs: ["authorization: [redacted]", 'password: "[redacted]"'],
-          returned: "done",
-        }),
-      },
-    ]);
+    const [result] = await codeResults(stub, chat.id);
+    const { returned } = readResult(result?.text);
+    expect(
+      [
+        "authorization: [redacted]",
+        'password: "[redacted]"',
+        "done",
+        "dXNlcjpwYXNz",
+        "correct horse",
+      ].map((part) => String(returned).includes(part))
+    ).toStrictEqual([true, true, true, false, false]);
   });
 
-  it("shares one output budget between logs and result, and keeps room for how the run ended", async () => {
+  it("keeps a flood of output within one budget, and room for how the run ended", async () => {
     const { stub, chat, ask } = await newChat(
       codeStep(
-        "export default async () => { for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); await scheduler.wait(1_500); throw new Error('the end'); };"
+        "for (let i = 0; i < 5_000; i++) console.log('é'.repeat(200)); throw new Error('the end');"
       ),
       says("Done.")
     );
@@ -69,7 +71,7 @@ describe("chat agent code output", () => {
     expect({
       within: utf8Bytes(text) <= codeLimits.outputBytes,
       cut,
-      ending: status === "threw" && error?.startsWith("Error: the end"),
+      ending: status === "threw" && error?.includes("Error: the end") === true,
     }).toStrictEqual({ within: true, cut: true, ending: true });
   });
 
