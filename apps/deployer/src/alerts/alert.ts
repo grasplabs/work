@@ -95,18 +95,30 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    /** The failure's own words (the operation's `errorDetail`), where it has them. */
+    detail: z.string().optional(),
+    /** Put back on the release before, which it runs (`runs`) when that's known. */
+    restored: z.literal(true).optional(),
+    runs: z.string().optional(),
   }),
   z.object({
     kind: z.literal("restore_refused"),
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    detail: z.string().optional(),
+    /** Why going back was refused: the refusal's own code. */
+    restoreCode: z.string().optional(),
   }),
   z.object({
     kind: z.literal("restore_failed"),
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    detail: z.string().optional(),
+    /** Why putting the release before back failed: its own code and words. */
+    restoreCode: z.string().optional(),
+    restoreDetail: z.string().optional(),
     /** The release it still runs whole, when that's sure (src/rollout/deploy.ts). */
     runs: z.string().optional(),
   }),
@@ -180,16 +192,22 @@ export const safeText = (text: string): string => {
 };
 
 /**
- * `event` with its code or message, if it has one, made safe to send
- * (`safeText`). Its whole text stays in the log beside it.
+ * `event` with its code or message, and the words that come with a
+ * code, where it has them, made safe to send (`safeText`). Its whole
+ * text stays in the log beside it.
  */
 const bounded = (event: AlertEvent): AlertEvent => {
   if (event.kind === "import_failed") {
     return { ...event, message: safeText(event.message) };
   }
-  return "code" in event && event.code !== undefined
-    ? { ...event, code: safeText(event.code) }
-    : event;
+  const fields: Record<string, unknown> = { ...event };
+  for (const field of ["code", "detail", "restoreCode", "restoreDetail"]) {
+    const text = fields[field];
+    if (typeof text === "string") {
+      fields[field] = safeText(text);
+    }
+  }
+  return alertEventSchema.parse(fields);
 };
 
 /** How many cron runs try a channel that refuses a message before giving up on it. */
@@ -197,8 +215,8 @@ export const MAX_ATTEMPTS = 5;
 
 /**
  * Failures a person must look at now: a restore refused or failed. One
- * replaces an organization's failure told already, so it's told too, an
- * urgent one too unless it's the same: its kind on the same release.
+ * replaces an organization's failure of the same release told already,
+ * so it's told too, unless it's the same: its kind on that release.
  */
 const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
   "restore_refused",
@@ -207,15 +225,21 @@ const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
 
 /**
  * When `event`, a failure, is told though what it's about fails already:
- * an urgent one unless it's the same, its kind on the same release; one
- * of an organization's setup in a new episode (`since`). Any failure is
- * told once what it's about no longer fails.
+ * an organization's failed deploy of a release not told yet, and an
+ * urgent one of the same release unless it's the same kind (the same
+ * release failing again is told once); one of an organization's setup in
+ * a new episode (`since`). Any failure is told once what it's about no
+ * longer fails.
  */
 const againWhen = (event: AlertEvent): SQL | undefined => {
-  if (urgentKinds.has(event.kind)) {
+  if (event.kind === "deploy_failed" || urgentKinds.has(event.kind)) {
+    const releaseId = "releaseId" in event ? event.releaseId : null;
     return or(
       eq(alerts.failing, false),
-      sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
+      sql`json_extract(${alerts.event}, '$.releaseId') IS NOT ${releaseId}`,
+      urgentKinds.has(event.kind)
+        ? sql`json_extract(${alerts.event}, '$.kind') IS NOT ${event.kind}`
+        : undefined
     );
   }
   if (event.kind === "setup_needs_person") {

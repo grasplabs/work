@@ -95,14 +95,14 @@ export const answeringVersion = async (
 /**
  * Asks `ask` until it answers something `accepts` takes, or until
  * `windowMs` from the first try has passed: each try with its own
- * deadline, `retryDelayMs` apart (a new hostname, the old version still
+ * deadline, `retryDelayMs` apart (a new hostname, another version still
  * answering, or a new version's static files still on their way, can take
  * a while). What it answered and how many tries it took, or undefined
  * once the time is up.
  */
 const tries = async <T>(
   ask: (timeoutMs: number) => Promise<T | undefined>,
-  accepts: (answer: T) => boolean,
+  accepts: (answer: T) => boolean | Promise<boolean>,
   {
     windowMs = defaultWindowMs,
     now = Date.now,
@@ -111,39 +111,47 @@ const tries = async <T>(
   }: SmokeOptions
 ): Promise<{ answer: T; attempts: number } | undefined> => {
   const until = now() + windowMs;
-  const taken = (answer: T | undefined): answer is T =>
-    answer !== undefined && accepts(answer);
+  const taken = async (answer: T | undefined): Promise<boolean> =>
+    answer !== undefined && (await accepts(answer));
   let attempts = 1;
   let answer = await ask(attemptTimeoutMs);
+  let took = await taken(answer);
   // oxlint-disable no-await-in-loop -- tries in turn, waiting between
-  while (!taken(answer) && now() + retryDelayMs < until) {
+  while (!took && now() + retryDelayMs < until) {
     await scheduler.wait(retryDelayMs);
     attempts += 1;
     answer = await ask(attemptTimeoutMs);
+    took = await taken(answer);
   }
   // oxlint-enable no-await-in-loop
-  return taken(answer) ? { answer, attempts } : undefined;
+  return took && answer !== undefined ? { answer, attempts } : undefined;
 };
 
 /**
- * Checks that `core` answers its health check at all, to a
- * request carrying the client's router secret: for a core whose live
- * version the admin can't read beforehand (a user Worker in a dispatch
- * namespace, whose upload is live at once and whose versions the
- * documented API doesn't list), so the version answering is the one to
- * hold the rest of the probe to, never `refuses` (the version it ran before,
- * which an isolate of it still answering names). Its version and how many
- * tries it took.
+ * Checks that `core` answers its health check, to a request carrying the
+ * client's router secret, as a version `accepts` takes: for a core whose
+ * live version the admin can't read beforehand (a user Worker in a
+ * dispatch namespace, whose upload is live at once and whose versions the
+ * documented API doesn't list), so the version answering that `accepts`
+ * holds to be the one just installed is the one to hold the rest of the
+ * probe to; any other one answering (an isolate of a version before it
+ * still running) is asked again until the window ends. Its version and
+ * how many tries it took.
  */
 export const smokeAnswering = async (
   core: CoreAddress,
   routerSecret: string,
-  { refuses, ...options }: SmokeOptions & { refuses?: string } = {}
+  {
+    accepts = () => true,
+    ...options
+  }: SmokeOptions & {
+    accepts?: (version: string) => boolean | Promise<boolean>;
+  } = {}
 ): Promise<{ version: string; attempts: number }> => {
   const answered = await tries(
     async (timeoutMs) =>
       await answeringVersion(core.fetch, core.origin, routerSecret, timeoutMs),
-    (version) => version !== refuses,
+    accepts,
     options
   );
   if (answered === undefined) {

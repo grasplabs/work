@@ -591,7 +591,7 @@ describe("when a rollout halts", () => {
 });
 
 describe("when a rollout is done", () => {
-  it("is done once every organization following its channel runs the release and none is out, pinned ones aside", () => {
+  it("is done once none is out and every organization following its channel runs the release or failed on it, pinned ones aside, but not while one that failed for the platform is tried again", () => {
     const pinned = org("pinned", { pinnedReleaseId: before, running: before });
     const out = planPass(
       factsOf([
@@ -601,6 +601,7 @@ describe("when a rollout is done", () => {
       ])
     );
     const done = planPass(factsOf([org("on", { running: release }), pinned]));
+    // Restored, or its restore failed: left to staff, nobody else left.
     const failedOne = planPass(
       factsOf([
         org("on", { running: release }),
@@ -617,6 +618,15 @@ describe("when a rollout is done", () => {
         },
       ])
     );
+    const platformFault = planPass(
+      factsOf([
+        org("on", { running: release }),
+        deployed(org("blocked"), "r-stable", "failed", "cloudflare_429"),
+      ])
+    );
+    const waiting = planPass(
+      factsOf([deployed(org("failed"), "r-stable", "failed"), org("waiting")])
+    );
     const empty = planPass(factsOf([]));
 
     expect({
@@ -627,12 +637,16 @@ describe("when a rollout is done", () => {
         failedPartWay.done,
         failedPartWay.counts.get("r-stable")?.done,
       ],
+      platformFault: platformFault.done,
+      waiting: waiting.done,
       empty: empty.done,
     }).toStrictEqual({
       out: [],
       done: ["r-stable"],
-      failedOne: [],
-      failedPartWay: [[], 1],
+      failedOne: ["r-stable"],
+      failedPartWay: [["r-stable"], 1],
+      platformFault: [],
+      waiting: [],
       empty: ["r-stable"],
     });
   });

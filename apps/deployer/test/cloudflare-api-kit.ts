@@ -132,6 +132,13 @@ export interface CoreState {
    */
   healthAnswersFirst?: string[];
   /**
+   * How many more requests through the namespace the version before its
+   * live one answers whole (its health check, its probe as its own
+   * release, with its own secrets): as an isolate of it still running
+   * just after an upload would.
+   */
+  earlierAnswers?: number;
+  /**
    * The version its cores name for their connect instead of its live one
    * (@grasp-os/shared/provision-probe), as an isolate of an old version
    * still answering would; null as a connect that doesn't answer, or has

@@ -14,10 +14,12 @@
  * - `person`: a person must look first (a policy or hosting check that
  *   didn't hold, the deployer's own setup, a resource someone else has).
  *
- * The first two pass (`passes`): a step tries them again
- * (src/workflow-steps.ts) and the reconciler resumes them, backing off
- * (src/hosting/reconcile.ts). Only `platform` never counts toward halting
- * a rollout (src/rollout/plan.ts, `isPlatformFault`).
+ * The first two pass (`passes`): a step tries them again, backing off,
+ * within its retries (src/workflow-steps.ts), an operation's own codes
+ * too, and the reconciler resumes them, backing off
+ * (src/hosting/reconcile.ts); the other two stop a run at once. Only
+ * `platform` never counts toward halting a rollout (src/rollout/plan.ts,
+ * `isPlatformFault`).
  */
 import type {
   DeployErrorCode,
@@ -40,14 +42,22 @@ const fixedKinds = {
   wfp_schedule_unqualified: "release",
   upload_unobserved: "transient",
   probe_unqualified: "person",
+  // What core's probe finds just after an upload. Momentary then, so
+  // tried again: a new version not answering yet, two versions answering
+  // in turn, a binding or a clock not ready yet (a Durable Object or
+  // connect still starting), its static files still on their way.
   probe_unanswered: "transient",
-  probe_identity_mismatch: "transient",
   probe_version_changed: "transient",
   probe_binding_unanswered: "transient",
   probe_clock_unarmed: "transient",
-  probe_release_mismatch: "transient",
-  probe_schema_mismatch: "transient",
   probe_assets_not_ready: "transient",
+  // Never healed by waiting: another client's config, a version that
+  // doesn't name itself, another release answering past the window that
+  // waits out every other version (src/hosting/operation.ts, `probe`),
+  // a database whose migrations didn't land.
+  probe_identity_mismatch: "person",
+  probe_release_mismatch: "person",
+  probe_schema_mismatch: "person",
   snapshot_unavailable: "transient",
   phase_out_of_order: "transient",
   probe_starts_open: "release",

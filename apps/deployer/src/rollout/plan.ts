@@ -32,8 +32,9 @@
  *   row set it aside, alerted, so it holds no one up; one that failed on
  *   the release for another rollout is tried again too. Below the threshold an organization that
  *   failed on it waits for staff (`retryClient`), and the rollout goes on.
- * - **Done.** Once every organization following its channel runs the
- *   release and none of its runs is out.
+ * - **Done.** Once none of its runs is out and every organization
+ *   following its channel runs the release or failed on it: nobody is
+ *   left for it, so it ends, its failures counted, rather than run on.
  * - After the rollouts, with the slots left: deploys that bring an
  *   organization back to its target outside any rollout (shared secrets,
  *   a pin, one joining a channel whose rollout is done). They never count
@@ -265,9 +266,13 @@ export const countsOf = (
 export const isHalting = (counts: RolloutCounts): boolean =>
   counts.failed >= rolloutLimits.failuresToHalt;
 
-/** Whether a rollout with `counts` is done: every organization following its channel runs its release, and none of its runs is out. */
+/**
+ * Whether a rollout with `counts` is done: none of its runs is out, and
+ * every organization following its channel runs its release or failed on
+ * it (restored or not), left to staff: nobody is left for it to take.
+ */
 export const isRolloutDone = (counts: RolloutCounts): boolean =>
-  counts.inFlight === 0 && counts.done === counts.following;
+  counts.inFlight === 0 && counts.done + counts.failed === counts.following;
 
 /** Smallest first, then by id. */
 const bySize = (a: Organization, b: Organization): number => {

@@ -34,6 +34,7 @@ import {
   setUp,
   operationOf,
   failing,
+  codeFrom,
   appliedMigrations,
   resourceOf,
   scriptsOf,
@@ -246,6 +247,48 @@ describe("provisioning a placed client", () => {
       past: "rollback_past_migration",
       behind: "release_behind_migration",
       uploaded: 0,
+    });
+  });
+
+  it("waits out an isolate of the release that failed while it puts the release before back, and records that release done", async () => {
+    const first = await importRelease();
+    const { clientId } = await liveClient(first);
+    const { core } = await scriptsOf(clientId);
+    const second = await importRelease({ notes: "feat(core): second" });
+    // The second release's database never answers its probe: never
+    // recorded as live, its version is nothing the rollback refuses.
+    cloudflare.coreOf(clientId).coreProbe = { down: ["DB"] };
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: second.releaseId,
+    });
+    const failed = codeFrom(await failing(await attempt(clientId)));
+    delete cloudflare.coreOf(clientId).coreProbe;
+    // Once the rollback's core upload landed, an isolate of the second
+    // release still answers its health check and its probe, as itself.
+    // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
+    cloudflare.afterAnswering(isUpload(core), async () => {
+      cloudflare.coreOf(clientId).earlierAnswers = 2;
+    });
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      rollback: true,
+    });
+    await runClientProvision(context, await attempt(clientId));
+
+    expect({
+      failed,
+      operation: await operationOf(clientId),
+      runs: await runs(clientId),
+      isolate: cloudflare.coreOf(clientId).earlierAnswers,
+    }).toMatchObject({
+      failed: "probe_binding_unanswered",
+      operation: {
+        releaseId: first.releaseId,
+        status: "done",
+        error: null,
+      },
+      runs: { core: first.releaseId, connect: first.releaseId },
+      // Its health check and its probe both answered by the isolate.
+      isolate: 0,
     });
   });
 

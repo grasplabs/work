@@ -70,7 +70,7 @@ describe("the smoke check", () => {
     const answered = await smokeAnswering(core, "secret", {
       retryDelayMs: 0,
       now,
-      refuses: "version-1",
+      accepts: (version) => version !== "version-1",
     });
 
     expect({ answered, at: started.at(-1) }).toStrictEqual({
@@ -86,7 +86,7 @@ describe("the smoke check", () => {
       smokeAnswering(core, "secret", {
         retryDelayMs: 0,
         now,
-        refuses: "version-1",
+        accepts: (version) => version !== "version-1",
       })
     ).rejects.toMatchObject({ code: "smoke_check_failed" });
     // A try every 5 s from 0 for its 120 s: the last at 115 s, none at 120.

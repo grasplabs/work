@@ -75,7 +75,7 @@ export const operationWords: Readonly<
   probe_clock_unarmed:
     "Its scheduled tasks weren't set to run after the signed health check.",
   probe_release_mismatch:
-    "The signed health check was answered by a different release than the one just deployed, or reported no release.",
+    "Another release, or one that names no release, kept answering the signed health check for as long as Grasp waits for the release just deployed.",
   probe_schema_mismatch:
     "One of its databases isn't on the release's latest version: not every database change was applied.",
   probe_assets_not_ready:
@@ -210,8 +210,21 @@ const cloudflareWords = (status: number): string => {
 /**
  * Why an operation stopped, by the code it recorded: its own, the
  * inventory's, or a deploy's (a Cloudflare answer, a deploy's refusal).
+ * For a binding that didn't answer, the stop's own words (`detail`, the
+ * operation's `errorDetail`) where it has them: they name the binding.
  */
-export const operationErrorWords = (code: string): string => {
+export const operationErrorWords = (
+  code: string,
+  detail?: string | null
+): string => {
+  if (
+    code === "probe_binding_unanswered" &&
+    detail !== undefined &&
+    detail !== null &&
+    detail !== ""
+  ) {
+    return detail;
+  }
   const known = knownWords[code];
   if (known !== undefined) {
     return known;

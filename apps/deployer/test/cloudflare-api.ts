@@ -1535,10 +1535,23 @@ export const fakeCloudflareApi = (token: string) => {
             script: scriptName,
             url: request.url,
           });
+          // An isolate of the version before still answering, while the
+          // client's core says one does.
+          const core = coreOf(clientOf(worker.live));
+          const earlier = script?.versions.findLast(
+            ({ number }) => number < worker.live.number
+          );
+          const answering =
+            earlier !== undefined && (core.earlierAnswers ?? 0) > 0
+              ? { account: worker.account, live: earlier }
+              : worker;
+          if (answering !== worker) {
+            core.earlierAnswers = (core.earlierAnswers ?? 0) - 1;
+          }
           return await workerAnswer(
             request,
             new URL(request.url),
-            worker,
+            answering,
             "namespace"
           );
         },

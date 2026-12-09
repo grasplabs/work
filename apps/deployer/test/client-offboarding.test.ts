@@ -51,7 +51,7 @@ import {
   placedRelease,
   scriptsOf,
 } from "./placed.ts";
-import { ended, followAdminRuns } from "./runs.ts";
+import { ended, followAdminRuns, hurry } from "./runs.ts";
 import { useStoreSecrets } from "./secrets-store.ts";
 
 // Offboarding stops a client, and taking it back provisions it again
@@ -629,7 +629,7 @@ describe("whether an organization has been live before", () => {
     await onChannel(withSessions);
     const stopped = await placedClientRecord(cloudflare);
     // Its first setup stops at its probe, after both uploads.
-    stopped.core.coreProbe = { asRelease: "26.01.1" };
+    stopped.core.coreProbe = { asClient: "someone-else" };
     const failedFirst = await codeOf(
       deployPlaced(stopped.clientId, withSessions)
     );
@@ -670,6 +670,16 @@ describe("whether an organization has been live before", () => {
     });
   });
 });
+
+/** Once provisioning run `id` ended, its step's retries made due until then: how it ended. */
+const hurriedToEnd = async (id: string) =>
+  await vi.waitFor(
+    async () => {
+      await hurry(adminWorkflows.provisionPlacedClient, id);
+      return await ended(adminWorkflows.provisionPlacedClient, id, 200);
+    },
+    { timeout: 20_000, interval: 50 }
+  );
 
 /** A live client on `withSessions`, offboarded, its channel on `withSessions`. */
 const offboardedClient = async () => {
@@ -788,7 +798,8 @@ describe("taking an organization back", () => {
     // Its core doesn't answer the health check yet: passing.
     client.core.coreProbe = "absent";
     const first = await takeBackPlacedClient(env, staff, client.clientId);
-    const failed = await ended(adminWorkflows.provisionPlacedClient, first);
+    // Its step's own retries spent first, then the run ends.
+    const failed = await hurriedToEnd(first);
     const shown = await getProvisioning(env, client.clientId);
     const phase = shown?.phase;
     client.core.coreProbe = undefined;
@@ -1036,7 +1047,7 @@ describe("taking an organization back", () => {
     const { client } = await offboardedClient();
     client.core.coreProbe = "absent";
     const runId = await takeBackPlacedClient(env, staff, client.clientId);
-    await ended(adminWorkflows.provisionPlacedClient, runId);
+    await hurriedToEnd(runId);
     const [takenBack] = await db
       .select({ at: auditEvents.at })
       .from(auditEvents)

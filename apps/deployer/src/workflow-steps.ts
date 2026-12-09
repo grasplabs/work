@@ -67,22 +67,30 @@ export const asStepError = (error: unknown): Error => {
 };
 
 /**
- * A failure of the client's operation as a step fails with it: the
- * operation's and the inventory's own codes stop the run at once, for
- * staff to act on; anything else as any step's (`asStepError`), so a smoke
- * check still starting or an API that didn't answer is retried, resuming
- * the operation.
+ * A failure of the client's operation as a step fails with it, by the one
+ * rule (`passes`, src/failure-kind.ts): the operation's and the
+ * inventory's own codes too, with their own words. One that may pass (a
+ * core still starting, a binding not answering yet) is retried, resuming
+ * the operation; any other stops the run at once, for staff to act on.
  */
-export const asOperationStepError = (error: unknown): Error =>
-  error instanceof ProvisionOperationError || error instanceof InventoryError
-    ? stop(error.code, error.message)
-    : asStepError(error);
+export const asOperationStepError = (error: unknown): Error => {
+  if (
+    !(error instanceof ProvisionOperationError) &&
+    !(error instanceof InventoryError)
+  ) {
+    return asStepError(error);
+  }
+  return passes(error.code)
+    ? new Error(`${error.code}: ${error.message}`)
+    : stop(error.code, error.message);
+};
 
-/** The codes a run stops with at once: the operation's and the inventory's own (`asOperationStepError`). */
-const runStops: ReadonlySet<string> = new Set([
-  ...provisionOperationErrorCodes,
-  ...inventoryErrorCodes,
-]);
+/** The codes a run stops with at once: the operation's and the inventory's own that don't pass (`asOperationStepError`). */
+const runStops: ReadonlySet<string> = new Set(
+  [...provisionOperationErrorCodes, ...inventoryErrorCodes].filter(
+    (code) => !passes(code)
+  )
+);
 
 /**
  * Whether a try of a step that runs a client's operation (provisioning

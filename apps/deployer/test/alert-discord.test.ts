@@ -363,12 +363,26 @@ describe("the Discord alert card", () => {
         clientId: "acme",
         releaseId: "26.11.7",
         code: "probe_release_mismatch",
+        restoreCode: "rollback_past_chat_storage",
       }),
       factsOf({
         kind: "restore_failed",
         clientId: "acme",
         releaseId: "26.11.7",
-        code: "probe_unanswered",
+        code: "probe_binding_unanswered",
+        detail:
+          "The database DB and the connector service's database DB didn't answer the health check after the deploy.",
+        restoreCode: "probe_unanswered",
+      }),
+      factsOf({
+        kind: "deploy_failed",
+        clientId: "acme",
+        releaseId: "26.11.7",
+        code: "probe_binding_unanswered",
+        detail:
+          "The App sandbox LOADER didn't answer the health check after the deploy.",
+        restored: true,
+        runs: "26.11.6",
       }),
       factsOf({
         kind: "deploy_set_aside",
@@ -415,12 +429,13 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and going back to the release before was refused: that release can't open what this one stored. The signed health check was answered by a different release than the one just deployed, or reported no release.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Another release, or one that names no release, kept answering the signed health check for as long as Grasp waits for the release just deployed. Going back to the release before was refused. The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
           "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
           "Organization ID: `acme`",
           "Code: `probe_release_mismatch`",
+          "Restore code: `rollback_past_chat_storage`",
           "Stage: staging",
         ],
         color: red,
@@ -428,12 +443,26 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy and restore failed: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The database DB and the connector service's database DB didn't answer the health check after the deploy. Putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "It may serve nothing. Someone needs to look at its Setup page now.",
         ],
         fields: [
           "Organization ID: `acme`",
-          "Code: `probe_unanswered`",
+          "Code: `probe_binding_unanswered`",
+          "Restore code: `probe_unanswered`",
+          "Stage: staging",
+        ],
+        color: red,
+      },
+      {
+        title: "Deploy failed, previous release back: Acme",
+        description: [
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and Grasp put 26.11.6 back. The App sandbox LOADER didn't answer the health check after the deploy.",
+          "It runs the release before, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          "Code: `probe_binding_unanswered`",
           "Stage: staging",
         ],
         color: red,
