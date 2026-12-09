@@ -5,7 +5,7 @@ import * as stylex from "@stylexjs/stylex";
 import { SiteHeader } from "../../frame/site-header.tsx";
 import { inboxStyles } from "../inbox-styles.ts";
 import { DayView } from "./day-view.tsx";
-import { PreferencesPanel, TuneButton } from "./preferences-panel.tsx";
+import { PreferencesPanel } from "./preferences-panel.tsx";
 import { labDayFor } from "./sample-cards.ts";
 import { toolDayFor } from "./sample-tools.ts";
 
@@ -36,7 +36,7 @@ export const DayPage = ({ name }: { name: string }) => {
   return (
     <div {...stylex.props(inboxStyles.page)}>
       <div {...stylex.props(inboxStyles.column)}>
-        <SiteHeader actions={<TuneButton />} crumbs={[{ label: t`Home` }]} />
+        <SiteHeader crumbs={[{ label: t`Home` }]} />
         <div {...stylex.props(styles.pane)}>
           <DayView day={day} name={name} tools={tools} />
         </div>

@@ -244,4 +244,30 @@ describe("the sample day when an action fails or waits", () => {
     });
     expect(() => button(document.body, "1 later")).toThrow("No button");
   });
+
+  it("opens a collapsed card in place when clicked instead of linking out, and keeps source badges icon-only", async () => {
+    const notion = card("notion");
+    const headButton = notion.querySelector<HTMLButtonElement>(
+      "button[aria-expanded]"
+    );
+    if (headButton === null) {
+      throw new Error("No collapsed card header button");
+    }
+    expect(headButton.getAttribute("aria-expanded")).toBe("false");
+    expect(headButton.closest("a")).toBeNull();
+    expect(headButton.querySelector("a")).toBeNull();
+    await press(headButton, 500);
+    expect(headButton.getAttribute("aria-expanded")).toBe("true");
+
+    const meeting = card("meeting");
+    const sourceButtons = [
+      ...meeting.querySelectorAll<HTMLButtonElement>("button[aria-label]"),
+    ].filter((each) =>
+      /^(?:Attio|Gmail): /u.test(each.getAttribute("aria-label") ?? "")
+    );
+    expect(sourceButtons).toHaveLength(3);
+    for (const chip of sourceButtons) {
+      expect(chip.textContent.trim()).toBe("");
+    }
+  });
 });

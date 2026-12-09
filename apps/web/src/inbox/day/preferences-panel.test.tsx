@@ -15,7 +15,7 @@ import {
 
 import { useDayOpen } from "./day-lives.ts";
 import { DayView } from "./day-view.tsx";
-import { PreferencesPanel, TuneButton } from "./preferences-panel.tsx";
+import { PreferencesPanel } from "./preferences-panel.tsx";
 import { labDayFor } from "./sample-cards.ts";
 import { toolDayFor } from "./sample-tools.ts";
 
@@ -137,7 +137,6 @@ describe("tuning Home in its popup", () => {
       root?.render(
         <I18nProvider i18n={i18n}>
           <HomeCount />
-          <TuneButton />
           <DayView day={labDayFor("en")} name="Sanne" tools={tools} />
           <PreferencesPanel tools={tools} />
         </I18nProvider>

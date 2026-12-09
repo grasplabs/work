@@ -15,7 +15,16 @@ import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { ClockIcon, Icon, MailIcon, VideoIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRing } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  duration,
+  media,
+  radius,
+  size as sizes,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -66,6 +75,26 @@ const styles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
+  },
+  // A source's icon alone at rest; resting on it opens its full context.
+  iconChip: {
+    display: "inline-grid",
+    placeItems: "center",
+    width: sizes.badgeLabelHeight,
+    height: sizes.badgeLabelHeight,
+    padding: 0,
+    margin: 0,
+    borderWidth: 0,
+    borderRadius: radius.full,
+    backgroundColor: {
+      default: colors.card,
+      ":hover": { default: null, [media.hover]: colors.muted },
+    },
+    boxShadow: sizes.borderStrong,
+    cursor: "default",
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
   },
 });
 
@@ -143,21 +172,32 @@ export const SourcePeek = ({ source }: { source: LabSource }) => {
   );
 };
 
-/** A source as its app's pill, a link to the record; rested on, what the record holds. */
-export const SourcePill = ({ source }: { source: LabSource }) => (
-  <HoverCard>
-    <HoverCardTrigger
-      href={source.href}
-      style={inline.trigger}
-      variant="default"
-    >
-      <AppPill kind={source.kind}>{source.label}</AppPill>
-    </HoverCardTrigger>
-    <HoverCardContent>
-      <SourcePeek source={source} />
-    </HoverCardContent>
-  </HoverCard>
-);
+/** A source as its app's icon alone; rested on, its full context and link to open it. */
+export const SourcePill = ({ source }: { source: LabSource }) => {
+  const app = apps[source.kind];
+  return (
+    <HoverCard openDelay={150}>
+      <HoverCardTrigger asChild style={inline.trigger} variant="default">
+        <button
+          aria-label={`${app.name}: ${source.label}`}
+          type="button"
+          {...stylex.props(styles.iconChip, focusRing)}
+        >
+          <BrandIcon
+            decorative
+            logo={app.logo}
+            name={app.name}
+            size="xs"
+            tile={false}
+          />
+        </button>
+      </HoverCardTrigger>
+      <HoverCardContent>
+        <SourcePeek source={source} />
+      </HoverCardContent>
+    </HoverCard>
+  );
+};
 
 /** A card's sources, in a row of their own under what they back. */
 export const SourcesRow = ({ sources }: { sources: readonly LabSource[] }) => {
