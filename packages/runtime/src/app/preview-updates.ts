@@ -72,15 +72,24 @@ export class ModuleNotLoadedError extends Error {
 }
 
 /**
+ * How Chromium and Firefox say an import didn't load, before the address
+ * imported: "Failed to fetch dynamically imported module: …" and "error
+ * loading dynamically imported module: …".
+ */
+const importFailed = /dynamically imported module: /u;
+
+/**
  * Whether `error`, from importing a module of `directory`, says the module
  * graph didn't load rather than that its code threw: the TypeError each
- * engine's loader rejects with, which Chromium and Firefox write with the
- * address imported, and WebKit as one fixed sentence. Code of the page
- * that throws rejects with what it threw.
+ * engine's loader rejects with, which Chromium and Firefox write in their
+ * own words with the address imported, and WebKit as one fixed sentence.
+ * Code of the page that throws rejects with what it threw, a TypeError
+ * naming one of its addresses too ("URL constructor: … is not a valid
+ * URL.").
  */
 export const notLoaded = (error: unknown, directory: string): boolean =>
   error instanceof TypeError &&
-  (error.message.includes(directory) ||
+  ((importFailed.test(error.message) && error.message.includes(directory)) ||
     error.message === "Importing a module script failed.");
 
 /** Whether `value` is a version as the page sends one. */

@@ -195,6 +195,16 @@ describe("a preview's frame taking its draft's updates", () => {
         new TypeError("Cannot read properties of undefined (reading 'x')"),
         directory
       ),
+      // The page's own code naming one of its addresses, as Firefox and
+      // WebKit write a URL it built wrong.
+      ownFirefoxUrl: notLoaded(
+        new TypeError(`URL constructor: ${imported}x y is not a valid URL.`),
+        directory
+      ),
+      ownWebkitUrl: notLoaded(
+        new TypeError(`"${imported}x y" cannot be parsed as a URL.`),
+        directory
+      ),
       ownSyntax: notLoaded(new SyntaxError("Unexpected token"), directory),
       thrownValue: notLoaded(imported, directory),
     }).toStrictEqual({
@@ -202,6 +212,8 @@ describe("a preview's frame taking its draft's updates", () => {
       firefox: true,
       webkit: true,
       ownTypeError: false,
+      ownFirefoxUrl: false,
+      ownWebkitUrl: false,
       ownSyntax: false,
       thrownValue: false,
     });

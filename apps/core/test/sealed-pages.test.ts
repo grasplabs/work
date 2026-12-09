@@ -625,14 +625,15 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, reading nothing, and stages the version anew at the one it has: a fresh start loads it all", async () => {
-    const { builder, app } = await releasedWithParts(1);
+  it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, reading nothing, and stages the version anew at the one it has: a fresh start loads it all, and the stale name asked again leaves that staging as it is", async () => {
+    const { builder, app, artifact } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));
     const [file = ""] = Object.keys(frame?.packages ?? {});
     // Kept by the SHA-256 of its bytes, which its name starts with.
     const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
     // Its artifact made again under another generation, as one whose
-    // releases all went, then sealed again by a later one, is.
+    // releases all went, then sealed again by a later one, is: the bytes
+    // at the generation before still there as the frame asks.
     const before = await artifactKey(sha256);
     const stored = await env.FILES.get(before);
     const bytes = await stored?.arrayBuffer();
@@ -643,22 +644,35 @@ export const Route = createFileRoute("/")({ component: Desk });
       .run();
     const moved = await artifactKey(sha256);
     await env.FILES.put(moved, bytes ?? "", { sha256 });
+    /** What the frame's ask for the file at its stale name is answered. */
+    const stale = async (): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    const asked = await stale();
     await env.FILES.delete(before);
-    const asked = await fromFrame(file, frame?.cookie ?? "");
-    await asked.body?.cancel();
     const again = await loadFrame(await builder.api.pages.open(app));
     const [named = ""] = Object.keys(again?.packages ?? {});
+    const manifest = await manifestKey({ app, artifact });
+    const staged = await env.FILES.head(manifest);
+    const askedAgain = await stale();
+    const after = await env.FILES.head(manifest);
 
     expect({
-      asked: asked.status,
+      asked,
       generation: named.split("/").at(-1)?.split(".")[2],
       served: Object.values(again?.packages ?? {}).every(
         (code) => code !== "Not found"
       ),
+      askedAgain,
+      kept: staged !== null && after?.version === staged.version,
     }).toStrictEqual({
       asked: 404,
       generation: moved.split("/").at(-1),
       served: true,
+      askedAgain: 404,
+      kept: true,
     });
   });
 

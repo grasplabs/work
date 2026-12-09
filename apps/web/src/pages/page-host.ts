@@ -126,6 +126,12 @@ export type PageState =
    * takes.
    */
   | { status: "updated"; full?: true; why?: PreviewReset }
+  /**
+   * The frame said the browser couldn't load a module of its page
+   * (`pageFrameNotLoaded`): the page starts it afresh, once a start
+   * (page-frame.tsx). The frame runs on meanwhile.
+   */
+  | { status: "unloaded" }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -347,6 +353,8 @@ export interface FrameLocation {
 export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
+  /** Whether this start is the one a module not loaded began (`unloaded`). */
+  afresh?: boolean;
 }
 
 /**
@@ -609,24 +617,22 @@ interface FrameSource<Bundle extends FrameCode> {
 export type FrameStart = Omit<PreviewStart, "modules" | "cold" | "why">;
 
 /**
- * What a frame's run says (`runFrame`): what the page shows, or that the
- * frame couldn't load a module of its page and was stopped, for it to be
- * started afresh (`runStartingAfresh`).
- */
-type RunState = PageState | { status: "unloaded" };
-
-/**
  * Runs what `source` opens in `frame`: loads the frame's document for the
  * build core opened, and hands the frame its bridge. Tells the page what
- * to show with `onState`, or that the frame couldn't load a module of its
- * page (`unloaded`), and the App's name with `onOpened`. Returns a
- * function that stops it all.
+ * to show with `onState`, and the App's name with `onOpened`. Once its
+ * frame says the browser couldn't load a module of its page, it tells the
+ * page so (`unloaded`), once, for the page to start it afresh; a start
+ * that is that fresh one (`afresh`) fails instead, as any failed start
+ * does, so nothing loops, and an App's code, which could say the same,
+ * reloads its frame no more than once a start. Returns a function that
+ * stops it all.
  */
 const runFrame = <Bundle extends FrameCode>(
   frame: HTMLIFrameElement,
   source: FrameSource<Bundle>,
-  onState: (state: RunState) => void,
-  onOpened: (appName: string) => void
+  onState: (state: PageState) => void,
+  onOpened: (appName: string) => void,
+  afresh: boolean
 ): (() => void) => {
   const stopped = new AbortController();
   const cleanups: (() => void)[] = [];
@@ -637,6 +643,8 @@ const runFrame = <Bundle extends FrameCode>(
   const took: Omit<FrameStart, "outcome"> = {};
   let opened: Bundle | undefined;
   let told = false;
+  // Whether the page was told the frame couldn't load a module (`unloaded`).
+  let saidUnloaded = false;
   const tell = (outcome: FrameStart["outcome"]): void => {
     if (!told) {
       told = true;
@@ -667,7 +675,7 @@ const runFrame = <Bundle extends FrameCode>(
    * new frame (page-frame.tsx). `unheard`: the frame's document never
    * said it listens, before any of the App's code ran.
    */
-  const fail = (state: RunState, unheard = false): void => {
+  const fail = (state: PageState, unheard = false): void => {
     if (stopped.signal.aborted) {
       return;
     }
@@ -778,20 +786,27 @@ const runFrame = <Bundle extends FrameCode>(
         took.readyMs = since();
         listening = { origin: bundle.frame.address, load };
         // The frame saying, as it starts or once it runs, that the
-        // browser couldn't load a module of its page: stopped, to be
-        // started afresh (`runStartingAfresh`).
+        // browser couldn't load a module of its page: the page is told,
+        // once, to start it afresh; the fresh start fails.
         window.addEventListener(
           "message",
           (message) => {
             if (
-              isNotLoaded(
+              !isNotLoaded(
                 message,
                 () => frame.contentWindow,
                 bundle.frame.address,
                 load
               )
             ) {
-              fail({ status: "unloaded" });
+              return;
+            }
+            if (afresh) {
+              fail({ status: "failed", reason: "unknown" });
+            } else if (!saidUnloaded) {
+              saidUnloaded = true;
+              tell("unloaded");
+              onState({ status: "unloaded" });
             }
           },
           { signal: stopped.signal }
@@ -871,49 +886,6 @@ const runFrame = <Bundle extends FrameCode>(
   void run();
 
   return stop;
-};
-
-/**
- * Runs what `source` opens in `frame` (`runFrame`), and once more, at
- * once, when its frame says the browser couldn't load a module of its
- * page (`pageFrameNotLoaded`), as it started or once it ran: core heard
- * of a file gone as the frame asked for it, and builds it again before it
- * answers, so a fresh start's open waits for that build (in its own time,
- * `FrameSource.openMs`) and loads it all again; a browser keeps no failed
- * load. Quietly: the page shows it loading meanwhile, as any start. Once
- * only, never for the fresh start itself, which fails as any failed start
- * does: so a file still gone loops nowhere, and an App's code, which
- * could say the same, reloads its frame no more than once a start.
- * `source` is told whether it is that fresh start.
- */
-const runStartingAfresh = <Bundle extends FrameCode>(
-  frame: HTMLIFrameElement,
-  source: (afresh: boolean) => FrameSource<Bundle>,
-  onState: (state: PageState) => void,
-  onOpened: (appName: string) => void
-): (() => void) => {
-  let stop: (() => void) | undefined;
-  const run = (afresh: boolean): void => {
-    stop = runFrame(
-      frame,
-      source(afresh),
-      (state) => {
-        if (state.status !== "unloaded") {
-          onState(state);
-        } else if (afresh) {
-          onState({ status: "failed", reason: "unknown" });
-        } else {
-          onState({ status: "loading" });
-          run(true);
-        }
-      },
-      onOpened
-    );
-  };
-  run(false);
-  return () => {
-    stop?.();
-  };
 };
 
 /**
@@ -1042,8 +1014,7 @@ export const appPage = (
 
 /**
  * Runs the pages of `app` in `frame`, and follows its App's current
- * version, and whether its build still gets the App's data
- * (`runStartingAfresh`).
+ * version, and whether its build still gets the App's data (`runFrame`).
  */
 export const runPage = (
   frame: HTMLIFrameElement,
@@ -1055,18 +1026,12 @@ export const runPage = (
   confirmLink: ConfirmLink,
   opening: PageOpening
 ): (() => void) =>
-  runStartingAfresh(
+  runFrame(
     frame,
-    (afresh) => {
-      // The document before is gone, and its unsaved edits with it: the
-      // fresh one says when its own forms hold some.
-      if (afresh) {
-        opening.leaveGuard(false);
-      }
-      return { ...appPage(app, confirm, confirmLink, opening), core };
-    },
+    { ...appPage(app, confirm, confirmLink, opening), core },
     onState,
-    onOpened
+    onOpened,
+    opening.afresh === true
   );
 
 /**
@@ -1217,7 +1182,7 @@ const reportStart = async (
 
 /**
  * Runs the pages of the draft of `app` in `frame`, as a preview
- * (`runStartingAfresh`), over the tab's connection `core`, at `location`: of the
+ * (`runFrame`), over the tab's connection `core`, at `location`: of the
  * draft's checkpoint `point`, or of the App's version `version`,
  * read-only. The draft as it is now takes each build of a newer revision
  * `tellings` pushes in the frame it has open (preview-updates.ts); one
@@ -1250,9 +1215,9 @@ export const runPreview = (
   // opens afresh when there was none, or it failed, and so does each try
   // after.
   let tried = false;
-  return runStartingAfresh(
+  return runFrame(
     frame,
-    (afresh) => ({
+    {
       ...source,
       core,
       open: async (session) => {
@@ -1263,15 +1228,11 @@ export const runPreview = (
       // Told on the tab's connection, not the frame's way to it, which a
       // start that failed has let go of already.
       started: (start, bundle) => {
-        void reportStart(
-          core,
-          opening.app,
-          { ...start, why: afresh ? "unloaded" : why },
-          bundle
-        );
+        void reportStart(core, opening.app, { ...start, why }, bundle);
       },
-    }),
+    },
     stateOf,
-    onOpened
+    onOpened,
+    why === "unloaded"
   );
 };

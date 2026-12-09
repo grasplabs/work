@@ -2393,6 +2393,64 @@ export default appTest(schema, {
     });
   });
 
+  it("recover a preview from a file of its page's packages and one of its server code's found gone at once: the second report, as the first's recovery builds, has the builder put its files too, and the frame's fresh open ends on a working App", async () => {
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const builder = await signedInApi(idp, "builder");
+    const files = appFiles(page, server);
+    const fixture = await appWith(files, "Charts", await builder.api.whoami());
+    await withTypes(fixture, [page, server]);
+    const before = await previewed(fixture);
+    const first = await loadFrame(
+      await builder.api.apps.preview.open(fixture.app)
+    );
+    const built = await buildAppCode(env, files.files, fixture.app);
+    const pageFiles = Object.keys(first?.packages ?? {});
+    const serverFiles = Object.values(built.ok ? built.packages : {}).map(
+      ({ sha256 }) => packageFileKey(sha256)
+    );
+    // Swept from where the builder keeps them: its page's files and its
+    // server code's.
+    await env.FILES.delete([
+      ...pageFiles.map((file) =>
+        packageFileKey(file.split("/").at(-1)?.split(".").at(0) ?? "")
+      ),
+      ...serverFiles,
+    ]);
+    const again = await withBuilderHeld(async ({ reached, release }) => {
+      // The frame finds its page's file gone: the recovery it begins asks
+      // the builder, held. A file its server code loads is then found
+      // gone, reported as the seal's reader reports it (draft-seals.ts).
+      const asked = await fromFrame(pageFiles[0] ?? "", first?.cookie ?? "");
+      await asked.body?.cancel();
+      await reached();
+      await appPreview(env, appIdSchema.parse(fixture.app)).packageFilesGone([
+        built.packagesManifest,
+      ]);
+      await release();
+      // The frame's fresh start: its open waits for the build.
+      return await loadFrame(await builder.api.apps.preview.open(fixture.app));
+    });
+    const putAgain = await Promise.all(
+      serverFiles.map(async (key) => (await env.FILES.head(key)) !== null)
+    );
+
+    expect({
+      before,
+      lost: serverFiles.length > 0,
+      again: Object.values(again?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      putAgain: putAgain.every(Boolean),
+      after: await previewed(fixture),
+    }).toStrictEqual({
+      before: { ok: true, value: 42 },
+      lost: true,
+      again: true,
+      putAgain: true,
+      after: { ok: true, value: 42 },
+    });
+  });
+
   it("keep running a preview's calls once the files of its packages were swept: its started isolate reads none of them again, nothing built again", async () => {
     const [page, server] = [await chart(), await mathsOf(64 * 1024)];
     const fixture = await appWith(appFiles(page, server), "Charts");

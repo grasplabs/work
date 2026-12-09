@@ -272,6 +272,7 @@ const start = (
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
         location,
         leaveGuard,
+        afresh: why === "unloaded",
       })
     : runPreview(
         frame,
@@ -829,8 +830,26 @@ const FramedPage = ({
     }
   }, [state, revision]);
   // Another version went live: a page with nothing unsaved switches
-  // at once; one holding edits asks once first (spec 11.5).
+  // at once; one holding edits asks once first (spec 11.5). A frame that
+  // couldn't load a module of its page (`unloaded`) starts afresh as one
+  // does, once a start: a start that is that fresh one fails instead
+  // (page-host.ts `runFrame`). With nothing unsaved, at once; while the
+  // page holds edits, once they are saved, never losing them, as a new
+  // version waits for them once the person chose to save first; while a
+  // new version waits already, its start is the fresh one.
   const changeState = (next: PageState) => {
+    if (next.status === "unloaded") {
+      if (updateNow.current !== "none") {
+        return;
+      }
+      if (guardedNow.current) {
+        updateWhy.current = "unloaded";
+        showUpdate("saving");
+        return;
+      }
+      reload("unloaded");
+      return;
+    }
     setStartedAgain((said) => saysStartedAgain(said, next));
     if (next.status === "updated") {
       updateWhy.current = next.why ?? "version";

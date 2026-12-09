@@ -351,8 +351,11 @@ export class AppPreview extends CoreObject {
    * runs under way, so two that ask the same share one ask.
    */
   readonly #packageWork: PackageWork = newPackageWork();
-  /** Whether a recovery from a package file found gone runs (`packageFilesGone`): one at a time. */
-  #recovering = false;
+  /**
+   * The recovery from a package file found gone under way
+   * (`packageFilesGone`), one at a time, with the manifests it forgot.
+   */
+  #recovering: Set<string> | undefined;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -1278,19 +1281,43 @@ export class AppPreview extends CoreObject {
    * that cache swept it. The manifests that named it, as its builds read
    * them (`manifests`), are forgotten (packages/build.ts
    * `forgetManifests`), so its build asks the builder again, which puts
-   * the files again, and it seals again. One recovery at a time: a report
-   * while one runs joins it, forgetting and building nothing. An ask like
-   * any other: the builder's "not now" held under a minute answers again
-   * (packages/build.ts `unlessHeld`). Its frame keeps showing the last
-   * build meanwhile. Answers once that build is under way, which an ask of
-   * `prepare` then waits for.
+   * the files again, and it seals again; none for a page's file, whose
+   * manifest its frame's report forgot already (`dropKeptFrame`). One
+   * recovery at a time: a report of what it forgot already joins it,
+   * forgetting and building nothing; any other report (another file's
+   * manifest, or a page's file) forgets its own and drops the pass under
+   * way, which read what is forgotten now, so one fresh pass builds after
+   * it. An ask like any other: the builder's "not now" held under a
+   * minute answers again (packages/build.ts `unlessHeld`). Its frame keeps
+   * showing the last build meanwhile. Answers once that build is under
+   * way, which an ask of `prepare` then waits for.
    */
   async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
-    if (this.#recovering) {
+    const recovering = this.#recovering;
+    const forgotten = [...new Set(manifests)].filter(
+      (key): key is string => key !== null && recovering?.has(key) !== true
+    );
+    if (
+      recovering !== undefined &&
+      manifests.length > 0 &&
+      forgotten.length === 0
+    ) {
       return;
     }
-    this.#recovering = true;
-    await forgetManifests(this.#env, manifests);
+    const forgetting = recovering ?? new Set();
+    this.#recovering = forgetting;
+    for (const key of forgotten) {
+      forgetting.add(key);
+    }
+    if (forgotten.length > 0) {
+      await forgetManifests(this.#env, forgotten);
+    }
+    if (recovering !== undefined && this.#recovering !== undefined) {
+      this.#dropVerdicts();
+      return;
+    }
+    // Its own, or one after the recovery it joined ended as it forgot.
+    this.#recovering = forgetting;
     this.ctx.waitUntil(
       (async () => {
         try {
@@ -1302,7 +1329,9 @@ export class AppPreview extends CoreObject {
             ...errorFields(error),
           });
         } finally {
-          this.#recovering = false;
+          if (this.#recovering === forgetting) {
+            this.#recovering = undefined;
+          }
         }
       })()
     );

@@ -2,7 +2,7 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 // @vitest-environment happy-dom
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
-import type { PageBundle } from "@grasp-os/shared/pages";
+import type { PageBundle, PreviewStartReason } from "@grasp-os/shared/pages";
 import {
   pageFrameMounted,
   pageFrameNotLoaded,
@@ -128,11 +128,16 @@ const tabOn = (
 
 /**
  * The App's page, or with `preview` its draft's, opened in a frame on
- * `core`: its frame, its states, and a way to boot it as a browser's would
- * (its document says it listens, then its page says it mounted), which
- * gives the frame's end of the page's bridge.
+ * `core`, for `why` (the page's start afresh is `unloaded`): its frame,
+ * its states, and a way to boot it as a browser's would (its document
+ * says it listens, then its page says it mounted), which gives the
+ * frame's end of the page's bridge.
  */
-const opening = (core: CoreConnection, preview = false) => {
+const opening = (
+  core: CoreConnection,
+  preview = false,
+  why: PreviewStartReason = "opened"
+) => {
   const frame = document.createElement("iframe");
   document.body.append(frame);
   const handed =
@@ -156,7 +161,7 @@ const opening = (core: CoreConnection, preview = false) => {
           atRoot.location,
           onState,
           onOpened,
-          "opened"
+          why
         )
       : runPage(
           frame,
@@ -166,7 +171,7 @@ const opening = (core: CoreConnection, preview = false) => {
           onOpened,
           confirmNothing,
           confirmNothing,
-          atRoot
+          { ...atRoot, afresh: why === "unloaded" }
         )
   );
   // As the browser sends it: from the frame's window, at its App's own
@@ -275,82 +280,87 @@ describe("a frame that couldn't load a module of its page", () => {
     vi.useRealTimers();
   });
 
-  it("starts a preview's frame afresh once, quietly, when a module of its page didn't load as it started, and runs the build that fresh start's open waits for, longer than a start's stage may take", async () => {
-    vi.useFakeTimers();
-    // Core builds the draft again as the frame's file was found gone: the
-    // fresh start's open waits for that build.
-    const rebuildMs = 30_000;
-    const tab = tabOn(async (before) => {
-      if (before > 0) {
-        await wait(rebuildMs);
-      }
-    });
-    const draft = opening(tab.core, true);
-    const { load } = await draft.listens();
-    draft.tell({ type: pageFrameNotLoaded, load });
-    await vi.advanceTimersByTimeAsync(rebuildMs);
-    await draft.loaded(load);
-    await draft.boot();
-    await vi.waitFor(() => {
-      expect(tab.starts).toHaveLength(2);
-    });
-
-    expect({
-      asked: tab.asked,
-      states: draft.states,
-      starts: tab.starts,
-    }).toStrictEqual({
-      asked: ["apps.preview.open", "apps.preview.open"],
-      states: [{ status: "loading" }, { status: "running" }],
-      starts: [
-        { why: "opened", outcome: "unloaded" },
-        { why: "unloaded", outcome: "running" },
-      ],
-    });
-  });
-
-  it("starts a running page's frame afresh once when a module its page imports later didn't load, and runs again", async () => {
+  it("tells the page so once, as a preview's frame starts or once a page's runs, and opens nothing more itself", async () => {
     const tab = tabOn();
+    const draft = opening(tab.core, true);
+    const { load: starting } = await draft.listens();
+    draft.tell({ type: pageFrameNotLoaded, load: starting });
+    draft.tell({ type: pageFrameNotLoaded, load: starting });
+    await vi.waitFor(() => {
+      expect(tab.starts).toHaveLength(1);
+    });
+
     const app = opening(tab.core);
-    const first = await app.loaded();
+    const running = await app.loaded();
     await app.boot();
     await vi.waitFor(() => {
       expect(app.states).toStrictEqual([{ status: "running" }]);
     });
-    app.tell({ type: pageFrameNotLoaded, load: first });
-    await app.loaded(first);
-    await app.boot();
+    app.tell({ type: pageFrameNotLoaded, load: running });
+    app.tell({ type: pageFrameNotLoaded, load: running });
     await vi.waitFor(() => {
-      expect(app.states).toHaveLength(3);
+      expect(app.states).toHaveLength(2);
     });
 
-    expect({ asked: tab.asked, states: app.states }).toStrictEqual({
-      asked: ["pages.open", "pages.open"],
-      states: [
-        { status: "running" },
-        { status: "loading" },
-        { status: "running" },
-      ],
+    expect({
+      asked: tab.asked,
+      preview: { states: draft.states, starts: tab.starts },
+      page: app.states,
+      loads: [
+        draft.frame.getAttribute("src"),
+        app.frame.getAttribute("src"),
+      ].map((src) =>
+        new URL(src ?? "about:blank", document.baseURI).searchParams.get("load")
+      ),
+    }).toStrictEqual({
+      asked: ["apps.preview.open", "pages.open"],
+      preview: {
+        states: [{ status: "unloaded" }],
+        starts: [{ why: "opened", outcome: "unloaded" }],
+      },
+      page: [{ status: "running" }, { status: "unloaded" }],
+      loads: [starting, running],
     });
   });
 
-  it("starts a frame afresh no more than once a start, however often its page says it, and fails the fresh start that says it again as a start that failed", async () => {
+  it("fails the start afresh that says it again, as a start that failed", async () => {
     const tab = tabOn();
-    const app = opening(tab.core);
+    const app = opening(tab.core, false, "unloaded");
     const { load } = await app.listens();
     app.tell({ type: pageFrameNotLoaded, load });
-    app.tell({ type: pageFrameNotLoaded, load });
-    const again = await app.loaded(load);
-    await app.listens();
-    app.tell({ type: pageFrameNotLoaded, load: again });
-    app.tell({ type: pageFrameNotLoaded, load: again });
     await vi.waitFor(() => {
       expect(app.states.at(-1)?.status).toBe("failed");
     });
 
-    expect({ asked: tab.asked, states: app.states }).toStrictEqual({
-      asked: ["pages.open", "pages.open"],
-      states: [{ status: "loading" }, { status: "failed", reason: "unknown" }],
+    expect({
+      asked: tab.asked,
+      states: app.states,
+      emptied: app.frame.getAttribute("src"),
+    }).toStrictEqual({
+      asked: ["pages.open"],
+      states: [{ status: "failed", reason: "unknown" }],
+      emptied: null,
+    });
+  });
+
+  it("runs the build a preview's start afresh waits for, longer than a start's stage may take", async () => {
+    vi.useFakeTimers();
+    // Core builds the draft again as the frame's file was found gone: the
+    // start afresh's open waits for that build.
+    const rebuildMs = 30_000;
+    const tab = tabOn(async () => {
+      await wait(rebuildMs);
+    });
+    const draft = opening(tab.core, true, "unloaded");
+    await vi.advanceTimersByTimeAsync(rebuildMs);
+    await draft.boot();
+    await vi.waitFor(() => {
+      expect(tab.starts).toHaveLength(1);
+    });
+
+    expect({ states: draft.states, starts: tab.starts }).toStrictEqual({
+      states: [{ status: "running" }],
+      starts: [{ why: "unloaded", outcome: "running" }],
     });
   });
 });
