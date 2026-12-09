@@ -38,6 +38,9 @@ import {
 // leaves for its identity provider, and the others are out of use. The way
 // used last time in this browser comes first, tagged "Last used".
 
+/** Grasp staff's own way in, as core names it. */
+export const staffProviderId = "grasp-staff";
+
 /** The website's terms and privacy policy, which signing in agrees to. */
 const termsUrl = "https://joingrasp.com/terms-of-service";
 const privacyUrl = "https://joingrasp.com/privacy-policy";
@@ -243,7 +246,14 @@ export const SignIn = ({
   const ways: Way[] = providers
     .map((given) => {
       const provider = given.name;
-      return { ...given, words: t`Continue with ${provider}` };
+      // Staff's own way says whose it is in every language, not as a name.
+      return {
+        ...given,
+        words:
+          given.id === staffProviderId
+            ? t`Continue with Grasp staff`
+            : t`Continue with ${provider}`,
+      };
     })
     .toSorted((a, b) => Number(b.id === last) - Number(a.id === last));
   const choose = (id: string) => {
@@ -284,20 +294,24 @@ export const SignIn = ({
           <Card style={styles.card}>
             <CardContent>
               <div {...stylex.props(styles.ways)}>
-                <SignInWays
-                  choose={choose}
-                  first={first}
-                  last={last}
-                  leaving={leaving}
-                  ways={ways}
-                />
+                {ways.length === 0 ? null : (
+                  <SignInWays
+                    choose={choose}
+                    first={first}
+                    last={last}
+                    leaving={leaving}
+                    ways={ways}
+                  />
+                )}
                 {codeHref === undefined ? null : (
                   <>
-                    <div {...stylex.props(styles.or)}>
-                      <Separator decorative style={styles.line} />
-                      <span>{t`or`}</span>
-                      <Separator decorative style={styles.line} />
-                    </div>
+                    {ways.length === 0 ? null : (
+                      <div {...stylex.props(styles.or)}>
+                        <Separator decorative style={styles.line} />
+                        <span>{t`or`}</span>
+                        <Separator decorative style={styles.line} />
+                      </div>
+                    )}
                     <Button asChild size="lg" variant="outline">
                       <a href={codeHref}>
                         <Icon icon={MailIcon} />
@@ -312,8 +326,8 @@ export const SignIn = ({
         )}
       </div>
       <div {...stylex.props(styles.foot)}>
-        <Link href={termsUrl}>{t`Terms`}</Link>
-        <Link href={privacyUrl}>{t`Privacy`}</Link>
+        <Link external href={termsUrl}>{t`Terms`}</Link>
+        <Link external href={privacyUrl}>{t`Privacy`}</Link>
       </div>
     </main>
   );

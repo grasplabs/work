@@ -16,7 +16,10 @@ import {
 import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
-import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
+import {
+  SignIn as SignInPage,
+  staffProviderId,
+} from "../frame/sign-in/sign-in.tsx";
 import type { SignInNotice } from "../frame/sign-in/sign-in.tsx";
 import { useLeave } from "../frame/sign-in/use-leave.ts";
 import { GuestCodeSignIn, NothingShared } from "../guest-sign-in.tsx";
@@ -28,12 +31,9 @@ import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 
 const signInPath = "/sign-in";
 
-/** Grasp staff's own way in, as core names it. */
-const staffProvider = "grasp-staff";
-
 /** A provider's own mark, by the key core gives it; a lock for one with no mark here. */
 const marks: Readonly<Record<string, IconData>> = {
-  [staffProvider]: GraspLogo,
+  [staffProviderId]: GraspLogo,
   microsoft: MicrosoftLogo,
   google: GoogleLogo,
 };
@@ -165,7 +165,7 @@ const WaysIn = ({
     if (
       code === undefined &&
       staff &&
-      !signInOptions.some(({ providerId }) => providerId === staffProvider)
+      !signInOptions.some(({ providerId }) => providerId === staffProviderId)
     ) {
       return { plain: true, words: t`Grasp's team can't sign in.` };
     }
@@ -199,7 +199,7 @@ const WaysIn = ({
         });
       }}
       providers={ways
-        .filter(({ providerId }) => (providerId === staffProvider) === staff)
+        .filter(({ providerId }) => (providerId === staffProviderId) === staff)
         .map(({ providerId, label }) => ({
           id: providerId,
           name: label,

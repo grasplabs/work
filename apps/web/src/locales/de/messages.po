@@ -5449,6 +5449,10 @@ msgstr "Weiter mit {0}"
 msgid "Continue with {provider}"
 msgstr "Weiter mit {provider}"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Continue with Grasp staff"
+msgstr "Weiter als Grasp-Mitarbeiter"
+
 #: src/apps/resource-bindings.tsx
 msgid "Contract"
 msgstr "Vertrag"

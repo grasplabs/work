@@ -5449,6 +5449,10 @@ msgstr "Continue with {0}"
 msgid "Continue with {provider}"
 msgstr "Continue with {provider}"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Continue with Grasp staff"
+msgstr "Continue with Grasp staff"
+
 #: src/apps/resource-bindings.tsx
 msgid "Contract"
 msgstr "Contract"
