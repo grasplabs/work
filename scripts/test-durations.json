@@ -117,7 +117,6 @@
   "@grasp-os/connect test/events.test.ts": 19.1,
   "@grasp-os/connect test/fixture-recorder.test.ts": 9.6,
   "@grasp-os/connect test/fixtures.live.test.ts": 6.7,
-  "@grasp-os/connect test/gmail-sync.test.ts": 51.1,
   "@grasp-os/connect test/google-drive-sync.test.ts": 78.1,
   "@grasp-os/connect test/google-events.test.ts": 12.9,
   "@grasp-os/connect test/google-shared-drives-sync.test.ts": 8.5,

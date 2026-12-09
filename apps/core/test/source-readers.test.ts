@@ -314,7 +314,7 @@ const renewedOnly = async (connectionId: string): Promise<void> => {
   await outcome(
     env.CONNECT.readSyncPage({
       connectionId,
-      feed: "gmail",
+      feed: "drive",
       place: "own",
       cursor: null,
     })

@@ -3362,7 +3362,7 @@ const completeSyncErasures = async (
 // and only then settles it (`ackBrainPages`), whose ack of a page's last
 // event commits the page at connect: a shared connection's places an
 // admin picked, and a person's own connection's own content (their
-// calendar), into their own store. Connect's index of a place remembers
+// calendar, their Gmail mailbox), into their own store. Connect's index of a place remembers
 // what it sent core, and core keeps what it applied: the two must never
 // part. The ways it can go wrong, and what stops each:
 //
@@ -3392,6 +3392,10 @@ const completeSyncErasures = async (
 //   calendar shared with them): it reads their connection whole, at no
 //   place, as connect allows alone (its brain-places.ts); a page of
 //   theirs at any place is refused all the same (`addBrainSource`).
+// - A shared connection's account read as a whole (the mailbox of the
+//   person who connected it for the company): a shared connection is read
+//   only at a place an admin picked; a page of it at no place is refused
+//   (`addBrainSource`), as connect never reads one (its brain-places.ts).
 // - Workflows and Apps: they read the Brain as no person, so never a
 //   person's own store (brain-recall.ts); connect never hands a workflow a
 //   page of the Brain's (its events.ts `laneOf`).
@@ -3641,8 +3645,9 @@ const takeBrainSource = async (
  * Adds the row of `page`'s source, never due (connect reads it), as whose
  * connect says its connection is (`connectionOwners`), never as the page
  * says: refused where the page names another owner than the connection's,
- * or one on a shared connection. On a shared connection, only where its
- * place is among the picks core hid by last (`brainSyncPicks`), no
+ * or one on a shared connection. On a shared connection, only at a place
+ * (a page of the whole connection is refused), where that place is among
+ * the picks core hid by last (`brainSyncPicks`), no
  * disconnect closed it and it has an audience: a page read before an
  * un-pick never brings the place back. On a person's own, as theirs,
  * where no disconnect closed it and their erasure hasn't begun, and only
@@ -3665,6 +3670,11 @@ const addBrainSource = async (
     return "refused";
   }
   if (owner.ownerUserId === null) {
+    // A shared connection is read only at a place an admin picked, never
+    // as a whole: its account's own mail and files are no one's to share.
+    if (page.place === "") {
+      return "refused";
+    }
     spend(budget, 1);
     await db
       .insert(brainSyncSources)
@@ -3997,6 +4007,7 @@ const brainSyncsTaken: Readonly<Record<string, Kind>> = {
   "microsoft-365/libraries": "file",
   "microsoft-365/calendar": "event",
   "google-workspace/calendar": "event",
+  "google-workspace/gmail": "mail",
 };
 
 /**
@@ -4124,8 +4135,8 @@ const syncAtConnect = async (
  * keep anything through, whose content waits, or that failed, as failed,
  * taken again later; one core can't read, of a sync it doesn't take,
  * whose owner isn't its connection's (or its parts name different ones),
- * of a person's own connection at a place, or of a source connect
- * replaced since, as rejected. A page of which not every part is taken yet waits for the
+ * of a person's own connection at a place, of a shared connection as a
+ * whole, or of a source connect replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, or `budget` is spent: what was
  * applied is settled first.
  */
