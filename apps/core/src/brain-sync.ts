@@ -2384,16 +2384,17 @@ const sourceStatement = (
  * row that lists them (`placesListing`), due at once when it is new. Its places are listed by that row in the queue
  * (`listPlaces`), never here: listing every mailbox's folders on every
  * run would leave no run for the pages. Returns the person's own
- * connections it listed (active, their person's erasure not begun), which
- * core names to connect for their declared syncs too (`brainConnections`):
- * the listing core reads anyway, so naming them costs no read of its own.
+ * connections it listed (active, their person's erasure not begun), each
+ * with its person, which core names to connect for their declared syncs
+ * too (`brainConnections`): the listing core reads anyway, so naming them
+ * costs no read of its own.
  */
 const refreshSources = async (
   env: Env,
   db: Database,
   budget: Budget
-): Promise<string[]> => {
-  const personal = new Set<string>();
+): Promise<Map<string, string>> => {
+  const personal = new Map<string, string>();
   // What connect lists is the registry of work, which taking a page of
   // it fences (`writesOf`): kept as it comes, not fenced by a token.
   const registered: Writes["insert"] = (table, select, where) =>
@@ -2408,7 +2409,7 @@ const refreshSources = async (
     for (const listed of page.sources) {
       const of = { ...listed, personId: listed.ownerUserId };
       if (listed.ownerUserId !== null) {
-        personal.add(listed.connectionId);
+        personal.set(listed.connectionId, listed.ownerUserId);
       }
       statements.push(
         listed.places === "own"
@@ -2431,7 +2432,7 @@ const refreshSources = async (
     }
     after = page.next;
   } while (after !== null);
-  return [...personal];
+  return personal;
 };
 
 /**
@@ -2620,6 +2621,10 @@ const droppedExcept = (
  * now, so a place picked now is read soon. Only for picks newer than the
  * last whose hide ran (`version`, connect's): an older save's hide that
  * lands late, after a newer one's, drops nothing the newer one picks.
+ * Kept as `personId`'s (null for an admin's picks), and only while no
+ * disconnect closed the connection and that person's erasure hasn't
+ * begun, checked in the statement that writes them: one that overtook
+ * connect's answer keeps nothing of it.
  */
 export const hideUnpickedPlaces = async (
   env: Pick<Env, "DB">,
@@ -2628,11 +2633,13 @@ export const hideUnpickedPlaces = async (
     feed,
     picks,
     version,
+    personId,
   }: {
     connectionId: string;
     feed: string;
     picks: readonly string[];
     version: number;
+    personId: string | null;
   }
 ): Promise<void> => {
   const db = drizzle(env.DB);
@@ -2642,7 +2649,10 @@ export const hideUnpickedPlaces = async (
     // The picks, unless a newer save's are here already.
     db
       .insert(brainSyncPicks)
-      .values({ connectionId, feed, version, places: kept })
+      .select(
+        sql`SELECT ${connectionId}, ${feed}, ${version}, ${kept}, ${personId}
+          WHERE NOT ${closed(connectionId)} AND ${personId === null ? sql`1 = 1` : sql`NOT ${erasureBegan(personId)}`}`
+      )
       .onConflictDoUpdate({
         target: [brainSyncPicks.connectionId, brainSyncPicks.feed],
         set: { version, places: kept },
@@ -3558,11 +3568,13 @@ const takeBrainSource = async (
  * Whether connect names `page`'s place for its connection's sync, as
  * core's copy holds it (`brainSyncPicks`): an admin's pick on a shared
  * connection, or a place a person's own account lists (a mailbox's
- * folder) that connect's last whole listing found.
+ * folder) that connect's last whole listing found, kept as the page's
+ * person's (none for a shared connection's): neither stands in for the
+ * other.
  */
 const placeNamed = (page: BrainPage): SQL =>
   sql`EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
-    WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`;
+    WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND ${brainSyncPicks.personId} IS ${page.owner} AND picked.value = ${page.place})`;
 
 /**
  * Adds the row of `page`'s source, never due (connect reads it), as whose
@@ -3978,6 +3990,44 @@ const picksVersionsOf = async (
   );
 };
 
+/** The feeds of the declared syncs core takes whose places are listed (`listed`), or not. */
+const feedsTaken = (listed: boolean): ReadonlySet<string> =>
+  new Set(
+    Object.entries(brainSyncsTaken).flatMap(([type, taken]) => {
+      const feed = taken.listed === listed ? feedOfType(type) : undefined;
+      return feed === undefined ? [] : [feed];
+    })
+  );
+
+/**
+ * What core's copy follows of connect's answer, each as whose it is: an
+ * admin's picks only of a shared connection (none of `personal`) and a
+ * sync of picked places, as no person's; a listing only of a person's own
+ * connection and a sync of listed places, as the connection's person
+ * (`personal`, core's own record of it). Any other entry is passed over:
+ * a pick never stands in for a person's listing, nor the reverse.
+ */
+const followedOf = (
+  answer: BrainSourcesHeld,
+  personal: ReadonlyMap<string, string>
+): (BrainSyncPlaces & { personId: string | null })[] => {
+  const picked = feedsTaken(false);
+  const listedFeeds = feedsTaken(true);
+  return [
+    ...answer.picks.flatMap((picks) =>
+      personal.has(picks.connectionId) || !picked.has(picks.feed)
+        ? []
+        : [{ ...picks, personId: null }]
+    ),
+    ...answer.listed.flatMap((listing) => {
+      const personId = personal.get(listing.connectionId);
+      return personId === undefined || !listedFeeds.has(listing.feed)
+        ? []
+        : [{ ...listing, personId }];
+    }),
+  ];
+};
+
 /** What core and connect settled of the Brain's declared syncs at a run. */
 interface AtConnect {
   /** The connections core named. */
@@ -3992,7 +4042,11 @@ interface AtConnect {
  * core dropped and hasn't erased yet, which connect reads no more from
  * this call on, its index of each erased. Then core's copy of the picks
  * follows connect's (`hideUnpickedPlaces`, by their version, so a save
- * core stopped short of learning of still lands), and of the dropped
+ * core stopped short of learning of still lands), and of the places each
+ * person's own connection lists (`personal`, by its person) alike: picks
+ * only of a shared connection's sync of picked places, a listing only of
+ * a person's own connection's sync of listed places, any other entry
+ * passed over (`followedOf`). Of the dropped
  * places, those connect no longer reads may be erased: never one connect
  * still reads from an index that remembers what it sent, so a place
  * picked again is read from nothing. Undefined where connect can't be
@@ -4002,9 +4056,9 @@ const syncAtConnect = async (
   env: Env,
   db: Database,
   budget: Budget,
-  personal: readonly string[]
+  personal: ReadonlyMap<string, string>
 ): Promise<AtConnect | undefined> => {
-  const connections = await brainConnections(db, budget, personal);
+  const connections = await brainConnections(db, budget, [...personal.keys()]);
   spend(budget, 1);
   const dropped = await db
     .select({
@@ -4034,11 +4088,9 @@ const syncAtConnect = async (
     log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
     return undefined;
   }
-  // An admin's picks on a shared connection, and the places a person's
-  // own account lists: core's copy of either follows connect's alike.
-  const followed = [...answer.picks, ...answer.listed];
+  const followed = followedOf(answer, personal);
   const heldPicks = await picksVersionsOf(db, budget, followed);
-  for (const { connectionId, feed, version, places } of followed) {
+  for (const { connectionId, feed, version, places, personId } of followed) {
     // Core holds these picks, or newer, hidden already in their batch.
     if (
       (heldPicks.get(placeKeyOf({ connectionId, feed, place: "" })) ?? -1) >=
@@ -4053,6 +4105,7 @@ const syncAtConnect = async (
       feed,
       picks: places,
       version,
+      personId,
     });
   }
   const held = new Set(answer.held.map(placeKeyOf));

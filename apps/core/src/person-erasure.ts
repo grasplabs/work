@@ -779,9 +779,7 @@ const connect: ErasureStep = {
             AND coalesce(${brainSyncItems.store}, '') <> 'shared'
             AND coalesce(${brainSyncItems.leavingStore}, '') <> 'shared'`
       ),
-      db
-        .delete(brainSyncPicks)
-        .where(sql`${brainSyncPicks.connectionId} IN (${theirs})`),
+      db.delete(brainSyncPicks).where(eq(brainSyncPicks.personId, userId)),
       db.delete(brainSyncSources).where(eq(brainSyncSources.personId, userId)),
       completed(db, userId, "connect", noneKeptOf(userId)),
     ]);

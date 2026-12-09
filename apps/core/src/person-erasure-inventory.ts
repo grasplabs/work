@@ -235,9 +235,9 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.brain_sync_sources": { erased: "connect" },
   "core.brain_sync_items": { erased: "connect" },
   "core.brain_sync_catch_ups": noPerson,
-  // The places an admin picked on a shared connection, and the places a
-  // person's own account lists (a mailbox's folders), by connection, sync
-  // and place ID: a person's go with their sources.
+  // The places an admin picked on a shared connection (no person), and the
+  // places a person's own account lists (a mailbox's folders), kept as
+  // theirs (`person_id`) and deleted by it, with their sources.
   "core.brain_sync_picks": { erased: "connect" },
   "core.brain_sync_sequences": { erased: "connect" },
   "core.brain_sync_disconnects": {

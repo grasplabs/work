@@ -2931,14 +2931,18 @@ export const brainSyncCatchUps = sqliteTable(
 );
 
 /**
- * The places of a shared connection's sync an admin last picked, as core
+ * The places of a shared connection's sync an admin last picked, or of a
+ * person's own connection's sync the places its account lists (a
+ * mailbox's folders, as connect's last whole listing found them), as core
  * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
- * version of the picks (connect's, one up with each save; a save that
- * lands late, after a newer one, changes nothing) and the places, as a
- * JSON array. What starts a source of a declared sync at a place: core
- * keeps a place's row only while this names it, checked in the statement
- * that adds the row, so a page read before an un-pick never makes the
- * place readable again.
+ * version (connect's, one up with each save or listing; one that lands
+ * late, after a newer one, changes nothing) and the places, as a JSON
+ * array. Whose they are (`personId`): the connection's person for a
+ * listing of their own, null for an admin's picks, so neither stands in
+ * for the other, and a person's go with their erasure. What starts a
+ * source of a declared sync at a place: core keeps a place's row only
+ * while this names it, checked in the statement that adds the row, so a
+ * page read before an un-pick never makes the place readable again.
  */
 export const brainSyncPicks = sqliteTable(
   "brain_sync_picks",
@@ -2947,6 +2951,7 @@ export const brainSyncPicks = sqliteTable(
     feed: text().notNull(),
     version: integer().notNull(),
     places: text().notNull(),
+    personId: text("person_id"),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
 );

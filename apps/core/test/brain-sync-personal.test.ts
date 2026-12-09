@@ -142,6 +142,8 @@ const outbox = (texts: Record<string, string>) => {
   let failAck = false;
   let beforeTake: (() => Promise<void>) | undefined;
   let listed: BrainSyncPlaces[] | undefined;
+  let picked: BrainSyncPlaces[] | undefined;
+  let afterAnswer: (() => Promise<void>) | undefined;
   const given = connectWith({
     takeBrainPages: async () => {
       const meanwhile = beforeTake;
@@ -183,7 +185,14 @@ const outbox = (texts: Record<string, string>) => {
           .connections
       );
       const held = await env.CONNECT.syncBrainSources(request);
-      return listed === undefined ? held : { ...held, listed };
+      const meanwhile = afterAnswer;
+      afterAnswer = undefined;
+      await meanwhile?.();
+      return {
+        ...held,
+        ...(listed === undefined ? {} : { listed }),
+        ...(picked === undefined ? {} : { picks: picked }),
+      };
     },
   });
   return {
@@ -208,6 +217,14 @@ const outbox = (texts: Record<string, string>) => {
     /** Connect answers `places` as the places its accounts list from the next run on. */
     lists: (places: BrainSyncPlaces[]) => {
       listed = places;
+    },
+    /** Connect answers `places` as the places an admin picked from the next run on. */
+    picks: (places: BrainSyncPlaces[]) => {
+      picked = places;
+    },
+    /** Runs `meanwhile` once connect answered the next run's call, before core follows the answer. */
+    afterNextAnswer: (meanwhile: () => Promise<void>) => {
+      afterAnswer = meanwhile;
     },
   };
 };
@@ -1489,14 +1506,20 @@ const foldersOf = (
   places,
 });
 
-/** How many listings of its folders core keeps of `connectionId`: none or one. */
+/** The places core keeps as listed or picked for each sync of `connectionId`. */
 const listingsOf = async (connectionId: string) => {
-  const listed = await env.DB.prepare(
-    "SELECT count(*) AS count FROM brain_sync_picks WHERE connection_id = ?"
+  const { results } = await env.DB.prepare(
+    "SELECT feed, places FROM brain_sync_picks WHERE connection_id = ? ORDER BY feed"
   )
     .bind(connectionId)
-    .first<{ count: number }>();
-  return listed?.count;
+    .all();
+  return z
+    .array(z.object({ feed: z.string(), places: z.string() }))
+    .parse(results)
+    .map(({ feed: of, places }) => ({
+      feed: of,
+      places: z.array(z.string()).parse(JSON.parse(places)),
+    }));
 };
 
 /** `at`'s message `name` in `folder`, its text holding a new marker. */
@@ -1595,7 +1618,11 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         // Connect lists no shared connection's folders: were it to, a page
         // of one is refused all the same.
         foldersOf({ connectionId: shared }, 1, ["inbox"]),
+        // Nor as the places of a sync whose places aren't listed.
+        { ...foldersOf(at, 1, ["inbox"]), feed },
       ]);
+      // Nor as an admin's picks on a person's own connection.
+      at.box.picks([foldersOf(at, 2, ["projects"])]);
       const waiting = [
         folderPage(at, { place: "projects", sequence: 1 }, at.records),
         folderPage(at, { place: "their-inbox", sequence: 1 }, at.records),
@@ -1630,6 +1657,7 @@ describe("a person's own Outlook mailbox in the Brain", () => {
           await findsEach(at.owner.userId, [at.message.marker]),
           await findsEach(admin.userId, [at.message.marker]),
         ],
+        listings: [await listingsOf(at.connectionId), await listingsOf(shared)],
       }).toStrictEqual({
         rejected: refused.map(({ id }) => id).toSorted(),
         failed: waiting.map(({ id }) => id).toSorted(),
@@ -1639,6 +1667,7 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         ],
         contentReads: 0,
         found: [[false], [false]],
+        listings: [[{ feed: outlookFeed, places: ["inbox"] }], []],
       });
     }
   );
@@ -1792,10 +1821,75 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         before: 2,
         late: { sources: [], items: [], sequences: [] },
         lateFound: false,
-        listedBefore: 1,
+        listedBefore: [{ feed: outlookFeed, places: ["inbox"] }],
         connect: "complete",
         after: { sources: [], items: [], sequences: [] },
-        listedAfter: 0,
+        listedAfter: [],
+      });
+    }
+  );
+
+  it(
+    "keeps no listing of a person's folders that their disconnect or erasure overtook between connect's answer and core's copy of it",
+    setUpTime,
+    async () => {
+      const disconnected = await ownOutlook();
+      disconnected.box.lists([foldersOf(disconnected, 1, ["inbox"])]);
+      disconnected.box.afterNextAnswer(async () => {
+        // The person acts now, not at the run's clock.
+        vi.useRealTimers();
+        await disconnected.owner.api.connections.disconnect(
+          disconnected.connectionId
+        );
+        await drainAuditOutboxes(env);
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      });
+      await run(disconnected.box);
+      const erased = await ownOutlook();
+      erased.box.lists([foldersOf(erased, 1, ["inbox"])]);
+      erased.box.afterNextAnswer(async () => {
+        await erasureBegins(erased.owner.userId);
+      });
+      await run(erased.box);
+
+      expect({
+        disconnected: await listingsOf(disconnected.connectionId),
+        erased: await listingsOf(erased.connectionId),
+      }).toStrictEqual({ disconnected: [], erased: [] });
+    }
+  );
+
+  it(
+    "erases the listing of a person's folders with them while core keeps no source of the connection",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const admin = await signedInApi(idp, "admin");
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      await run(at.box);
+      // Their folders listed, none read yet, and no other source of the
+      // connection kept.
+      await env.DB.prepare(
+        "DELETE FROM brain_sync_sources WHERE connection_id = ?"
+      )
+        .bind(at.connectionId)
+        .run();
+      const listedBefore = await listingsOf(at.connectionId);
+
+      await admin.api.members.remove(at.owner.userId);
+      const erasure = await admin.api.members.erase(
+        at.owner.userId,
+        String(at.owner.person.name)
+      );
+
+      expect({
+        listedBefore,
+        connect: erasure.areas.find(({ area }) => area === "connect")?.state,
+        listedAfter: await listingsOf(at.connectionId),
+      }).toStrictEqual({
+        listedBefore: [{ feed: outlookFeed, places: ["inbox"] }],
+        connect: "complete",
+        listedAfter: [],
       });
     }
   );
@@ -1835,7 +1929,7 @@ describe("a person's own Outlook mailbox in the Brain", () => {
         before: true,
         after: [false, false],
         rows: [],
-        listed: 0,
+        listed: [],
       });
     }
   );
