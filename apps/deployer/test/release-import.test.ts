@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { alertEventSchema } from "../src/alerts/alert.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
+  alertChannels,
   alerts,
   auditEvents,
   channels,
@@ -91,6 +92,7 @@ const alertOf = async (id: string) => {
   return {
     kind: event.kind,
     code: "code" in event ? event.code : undefined,
+    pending: row?.pending,
     told: row?.told,
   };
 };
@@ -553,7 +555,12 @@ CREATE TABLE t (id TEXT);`,
       row: { attempts: 1, refused: "proof_missing" },
       refusedEvents: [JSON.stringify({ code: "proof_missing", attempts: 1 })],
       failedEvents: [],
-      alert: { kind: "import_refused", code: "proof_missing", told: "[]" },
+      alert: {
+        kind: "import_refused",
+        code: "proof_missing",
+        pending: "[]",
+        told: "[]",
+      },
     });
     // Kept, as all releases are.
     await expect(
@@ -588,22 +595,125 @@ CREATE TABLE t (id TEXT);`,
       attempts: 0,
       told: JSON.stringify(["discord"]),
     });
+    await db.insert(alertChannels).values({ channel: "mail", on: true });
 
-    const result = await runImport();
+    try {
+      const result = await runImport();
+
+      expect({
+        refused: result.refused.includes(release.id),
+        row: await refusalOf(release.id),
+        // Told again, as a new state, to the channels switched on now; the
+        // channels the failure reached are kept, for a recovery.
+        alert: await alertOf(release.id),
+      }).toStrictEqual({
+        refused: true,
+        row: { attempts: 8, refused: "proof_missing" },
+        alert: {
+          kind: "import_refused",
+          code: "proof_missing",
+          pending: JSON.stringify(["mail"]),
+          told: JSON.stringify(["discord"]),
+        },
+      });
+    } finally {
+      await db.delete(alertChannels).where(eq(alertChannels.channel, "mail"));
+    }
+  });
+
+  it("refuses a release once when two runs refuse it at the same time", async () => {
+    const release = await buildRelease({ notes: "feat(core): refused twice" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    // Both runs count their attempt before either refuses it: each waits
+    // at the manifest until the other has reached it.
+    let arrived = 0;
+    const { promise: barrier, resolve: bothArrived } =
+      Promise.withResolvers<boolean>();
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => await env.RELEASES.list(options),
+      get: async (key: string) => {
+        if (key === manifestKey(release.id)) {
+          arrived += 1;
+          if (arrived === 2) {
+            bothArrived(true);
+          }
+          await barrier;
+        }
+        return await env.RELEASES.get(key);
+      },
+    };
+    const now = inMinutes(0);
+
+    const runs = await Promise.all([
+      runImport(store, { now }),
+      runImport(store, { now }),
+    ]);
+    const { store: later, reads } = countingStore();
+    await runImport(later, { now: inMinutes(3 * 24 * 60) });
+
+    const audited = await eventsFor("release.import_refused", release.id);
+    const failedEvents = await eventsFor("release.import_failed", release.id);
 
     expect({
-      refused: result.refused.includes(release.id),
+      refusedBy: runs.filter((run) => run.refused.includes(release.id)).length,
       row: await refusalOf(release.id),
-      // Told again, as a new state, beside the channels the failure reached.
+      audited: audited.length,
+      failedEvents: failedEvents.length,
       alert: await alertOf(release.id),
+      readLater: reads.get(manifestKey(release.id)),
     }).toStrictEqual({
-      refused: true,
-      row: { attempts: 8, refused: "proof_missing" },
+      refusedBy: 2,
+      row: { attempts: 2, refused: "proof_missing" },
+      audited: 1,
+      failedEvents: 0,
       alert: {
         kind: "import_refused",
         code: "proof_missing",
-        told: JSON.stringify(["discord"]),
+        pending: "[]",
+        told: "[]",
       },
+      readLater: undefined,
+    });
+  });
+
+  it("passes over a release another run refused for good after this run read what's due", async () => {
+    const release = await buildRelease({
+      notes: "feat(core): refused meanwhile",
+    });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    // This run has read what's due, and lists the bucket only once the
+    // other run refused it.
+    const { promise: listing, resolve: listed } =
+      Promise.withResolvers<boolean>();
+    const { promise: refusedMeanwhile, resolve: refused } =
+      Promise.withResolvers<boolean>();
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => {
+        listed(true);
+        await refusedMeanwhile;
+        return await env.RELEASES.list(options);
+      },
+      get: async (key: string) => await env.RELEASES.get(key),
+    };
+
+    const late = runImport(store);
+    await listing;
+    const other = await runImport();
+    refused(true);
+    const result = await late;
+
+    expect({
+      other: other.refused.includes(release.id),
+      tried: [...result.refused, ...result.failed].includes(release.id),
+      row: await refusalOf(release.id),
+    }).toStrictEqual({
+      other: true,
+      tried: false,
+      row: { attempts: 1, refused: "proof_missing" },
     });
   });
 

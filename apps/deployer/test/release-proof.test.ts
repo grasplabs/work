@@ -33,7 +33,12 @@ import { z } from "zod";
 import { adminDatabase } from "../src/db/act.ts";
 import { channels, releases } from "../src/db/schema.ts";
 import { importReleases } from "../src/releases/import.ts";
-import { githubKeysAnswer, githubProof, mockGitHub } from "./github.ts";
+import {
+  githubKeysAnswer,
+  githubProof,
+  mockGitHub,
+  rolledKeySet,
+} from "./github.ts";
 import {
   buildRelease,
   manifestSha256Of,
@@ -128,6 +133,7 @@ const bothProofs = async (
     kind?: ReleaseProofKind;
     claims?: JWTPayload;
     stranger?: boolean;
+    rolled?: boolean;
   } = {}
 ): Promise<Record<ReleaseProofKind, string>> => {
   const vouched = await vouchedFor(release);
@@ -141,6 +147,7 @@ const bothProofs = async (
             ...(change.stranger === undefined
               ? {}
               : { stranger: change.stranger }),
+            ...(change.rolled === undefined ? {} : { rolled: change.rolled }),
           }
         : {}
     );
@@ -189,14 +196,36 @@ describe("a release's proof of where it came from", () => {
     expect(staging.imported).toContain(staged.id);
   });
 
-  it("refuses a proof signed with a key GitHub never published", async () => {
+  it("refuses for good a proof whose signature doesn't hold under the GitHub key it names", async () => {
     const release = await buildRelease({ notes: "feat(core): self-signed" });
     await publishWith(release, await bothProofs(release, { stranger: true }));
 
     const result = await runImport();
 
-    expect(result.codes.get(release.id)).toBe("proof_invalid");
+    expect({
+      code: result.codes.get(release.id),
+      refused: result.refused.includes(release.id),
+    }).toStrictEqual({ code: "proof_invalid", refused: true });
     await expect(isImported(release.id)).resolves.toBeFalsy();
+  });
+
+  it("tries again a proof signed with a key GitHub rolled to after the run fetched its keys, and imports it once they have it", async () => {
+    const release = await buildRelease({ notes: "feat(core): rolled key" });
+    await publishWith(release, await bothProofs(release, { rolled: true }));
+
+    const stale = await runImport();
+
+    expect({
+      failed: stale.failed.includes(release.id),
+      code: stale.codes.get(release.id),
+    }).toStrictEqual({ failed: true, code: null });
+    await expect(isImported(release.id)).resolves.toBeFalsy();
+
+    githubKeysAnswer.answer = rolledKeySet;
+    // Its next attempt, past the wait after a failed one.
+    const fresh = await runImport("production", new Date(Date.now() + DAY));
+
+    expect(fresh.imported).toContain(release.id);
   });
 
   it("refuses real proofs lifted onto another manifest", async () => {

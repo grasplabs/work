@@ -39,7 +39,8 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
 import { alerts, clients } from "../db/schema.ts";
-import { importRefusals } from "../releases/import-refusals.ts";
+import { importRefusals, isFinalRefusal } from "../releases/import-refusals.ts";
+import type { FinalImportRefusal } from "../releases/import-refusals.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
@@ -89,7 +90,7 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("import_refused"),
     releaseId: z.string(),
-    code: z.enum(importRefusals),
+    code: z.custom<FinalImportRefusal>(isFinalRefusal),
     message: z.string(),
   }),
   z.object({

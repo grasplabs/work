@@ -74,71 +74,103 @@ const stuck = (fix: string): string =>
   `Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to ${fix}.`;
 
 /**
- * What an alert says of each refusal: `why`, in a sentence, and, for one
- * no retry passes, what someone needs to do (`stuck`): such a release is
- * refused for good (`refusedForGood`). One without passes by itself: a
- * read R2 failed, or an upload put right.
+ * When a refusal is final, the release never tried again (`refusedForGood`):
+ * `always`, as a published release never changes; `when_older`, only once
+ * a newer release imported; `never`, as it may pass by itself.
  */
-export const importRefusalWords: Readonly<
-  Record<ImportRefusal, { why: string; stuck?: string }>
-> = {
+type Final = "always" | "when_older" | "never";
+
+/** What an alert says of a refusal, by when it's final: once final, what it says next. */
+type RefusalWords =
+  | { final: "never"; why: string }
+  | { final: Exclude<Final, "never">; why: string; next: string };
+
+/**
+ * What an alert says of each refusal, `why`, in a sentence, and when it's
+ * final; for one that is, what the alert says next (`next`), mostly what
+ * someone needs to do. One that's never final passes by itself: a read R2
+ * failed, or an upload put right.
+ */
+export const importRefusalWords = {
   manifest_too_large: {
+    final: "always",
     why: `Its manifest is larger than the ${megabytes(MAX_MANIFEST_BYTES)} a manifest may be.`,
-    stuck: stuck(
+    next: stuck(
       "make the manifest smaller, or raise the import's limit, and publish a new release"
     ),
   },
   manifest_unreadable: {
+    // A newer release may be in a newer format, which a later version of
+    // Grasp's admin reads; an older one, once a newer imported, never is.
+    final: "when_older",
     why: "Its manifest can't be read: it isn't valid, or it's in a newer format than this version of Grasp's admin reads.",
-    // Said only once a newer release imported (`refusedForGood`).
-    stuck: "A newer release has imported since, so nothing needs to be done.",
+    next: "A newer release has imported since, so nothing needs to be done.",
   },
   manifest_other_release: {
+    final: "always",
     why: "Its manifest names another release.",
-    stuck: stuck("fix the build's release id and publish a new release"),
+    next: stuck("fix the build's release id and publish a new release"),
   },
   proof_missing: {
+    final: "always",
     why: "It has no proof from GitHub that Grasp's CI published it from main, or, in production, that a second person approved its promotion. It may not be Grasp's.",
-    stuck: stuck(
+    next: stuck(
       "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
     ),
   },
   proof_invalid: {
+    final: "always",
     why: "Its proof from GitHub doesn't hold: it isn't signed by GitHub, or it vouches for another release, repository, branch or workflow. It may not be Grasp's.",
-    stuck: stuck(
+    next: stuck(
       "find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow"
     ),
   },
   too_many_blobs: {
+    final: "always",
     why: `It names more than the ${MAX_BLOBS_PER_RELEASE.toLocaleString("en")} files a release may have.`,
-    stuck: stuck(
+    next: stuck(
       "cut the build's files, or raise the import's limit, and publish a new release"
     ),
   },
   blob_too_large: {
+    final: "always",
     why: `One of its files is larger than the ${megabytes(MAX_BLOB_BYTES)} a file may be.`,
-    stuck: stuck(
+    next: stuck(
       "make that file smaller in the build and publish a new release"
     ),
   },
   blob_mismatch: {
+    final: "never",
     why: "One of its files is missing, or isn't the size or checksum its manifest says: the upload may be incomplete.",
   },
   storage_read_failed: {
+    final: "never",
     why: `The release storage (R2) failed a read ${RETRY_DELAYS_MS.length + 1} times in a row.`,
   },
-};
+} as const satisfies Record<ImportRefusal, RefusalWords>;
+
+/** A refusal that can be final. */
+export type FinalImportRefusal = {
+  [
+    Code in ImportRefusal
+  ]: (typeof importRefusalWords)[Code]["final"] extends "never" ? never : Code;
+}[ImportRefusal];
+
+/** Whether `value` is a refusal that can be final. */
+export const isFinalRefusal = (value: unknown): value is FinalImportRefusal =>
+  importRefusals.some(
+    (code) => code === value && importRefusalWords[code].final !== "never"
+  );
 
 /**
  * Whether a release refused for `code` is refused for good, never tried
- * again: one no retry passes (its words say what someone needs to do,
- * `stuck`), as a published release never changes. Except a manifest that
- * can't be read while no newer release (`newerImported`) is: it may be in
- * a newer format, which a later version of Grasp's admin reads.
+ * again, as its refusal's `final` says: `newerImported`, whether a newer
+ * release is imported.
  */
 export const refusedForGood = (
   code: ImportRefusal,
   newerImported: boolean
-): boolean =>
-  importRefusalWords[code].stuck !== undefined &&
-  (code !== "manifest_unreadable" || newerImported);
+): code is FinalImportRefusal => {
+  const { final } = importRefusalWords[code];
+  return final === "always" || (final === "when_older" && newerImported);
+};

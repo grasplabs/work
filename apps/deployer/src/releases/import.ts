@@ -56,7 +56,9 @@
  * where the import refused it (src/releases/import-refusals.ts), else with
  * the error's message, and when it's tried next. One refused for a reason
  * no retry passes (`refusedForGood`) is refused for good: its failure
- * marked so, audited and alerted once more, and never tried again.
+ * marked so, audited and alerted once more, all at once, and never tried
+ * again, unless it's published again: its manifest written again
+ * (`publishedAgain`).
  *
  * Idempotent: an imported release is skipped, and one imported by a run
  * that overlapped this one is recorded, and audited, once, with nothing
@@ -90,9 +92,10 @@ import {
   compareReleaseIds,
   releaseIdSchema,
 } from "@grasp-os/shared/release-id";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
-import { alert } from "../alerts/alert.ts";
+import { alert, alertStatements } from "../alerts/alert.ts";
+import { switchedOn } from "../alerts/channels.ts";
 import { actIfChanged } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import {
@@ -110,7 +113,7 @@ import {
   refusedForGood,
   RETRY_DELAYS_MS,
 } from "./import-refusals.ts";
-import type { ImportRefusal } from "./import-refusals.ts";
+import type { FinalImportRefusal, ImportRefusal } from "./import-refusals.ts";
 import { checkProof, githubKeysOnce, proofsNeeded } from "./proof.ts";
 
 /**
@@ -751,10 +754,11 @@ const MAX_DOUBLINGS = 20;
 
 /**
  * Counts an attempt at release `id` and when the next is due, and returns
- * its number and that time; undefined when it's imported. Before the attempt's heavy
- * work, so one a run dies in counts too. Gone once it's imported. The
- * count goes up in SQL, so runs that try the same release at once each
- * count.
+ * its number and that time; undefined when it's imported, or refused for
+ * good (by a run since this one listed it), which it leaves as it is.
+ * Before the attempt's heavy work, so one a run dies in counts too. Gone
+ * once it's imported. The count goes up in SQL, so runs that try the same
+ * release at once each count.
  */
 const recordAttempt = async (
   db: AdminDatabase,
@@ -777,6 +781,7 @@ const recordAttempt = async (
         failedAt: now,
         nextAttemptAt: sql`${at} + min(${FIRST_RETRY_MS} * (1 << min(${attempts}, ${MAX_DOUBLINGS})), ${MAX_RETRY_MS})`,
       },
+      setWhere: isNull(releaseImportFailures.refused),
     })
     .returning({ attempts, nextAttemptAt });
   return attempt;
@@ -820,31 +825,69 @@ const recordFailure = async (
 };
 
 /**
- * Marks release `id` refused for good for `code` at attempt `attempt`, and
- * audits it, unless it's imported or marked so already (by a run beside
- * this one): whether it did.
+ * Marks release `id` refused for good for `code` at attempt `attempt`,
+ * audits it and alerts it (`message`, its error's), all at once, unless
+ * it's imported or marked so already (by a run beside this one).
  */
 const recordRefusal = async (
   db: AdminDatabase,
   id: string,
-  code: ImportRefusal,
+  code: FinalImportRefusal,
+  message: string,
   attempt: number,
   now: Date
-): Promise<boolean> => {
+): Promise<void> => {
   const { refused, releaseId } = releaseImportFailures;
-  const [marked] = await db.batch([
+  const audit = crypto.randomUUID();
+  await db.batch([
     db
       .update(releaseImportFailures)
       .set({ refused: code })
-      .where(and(eq(releaseId, id), isNull(refused)))
-      .returning({ releaseId }),
+      .where(and(eq(releaseId, id), isNull(refused), notImported(id))),
+    // Only as the mark is made: the statement before changed its row.
     db
       .insert(auditEvents)
       .select(
-        sql`SELECT ${crypto.randomUUID()}, ${now.getTime()}, 'system', 'release.import_refused', NULL, ${id}, json_object('code', ${code}, 'attempts', CAST(${attempt} AS INTEGER)) WHERE changes() > 0`
+        sql`SELECT ${audit}, ${now.getTime()}, 'system', 'release.import_refused', NULL, ${id}, json_object('code', ${code}, 'attempts', CAST(${attempt} AS INTEGER)) WHERE changes() > 0`
       ),
+    ...alertStatements(
+      db,
+      { kind: "import_refused", releaseId: id, code, message },
+      {
+        channels: await switchedOn(db),
+        now,
+        when: sql`EXISTS (SELECT 1 FROM ${auditEvents} WHERE ${auditEvents.id} = ${audit})`,
+      }
+    ),
   ]);
-  return marked.length > 0;
+};
+
+/**
+ * Lets each release refused for good whose manifest `keys` names be tried
+ * again at the next run: R2 said it was written (src/index.ts), so it was
+ * published again, and may now pass.
+ */
+export const publishedAgain = async (
+  db: AdminDatabase,
+  keys: readonly string[]
+): Promise<void> => {
+  const ids = keys.flatMap((key) => {
+    const id = key.slice(RELEASES_PREFIX.length, key.lastIndexOf("/"));
+    return manifestKey(id) === key && releaseIdSchema.safeParse(id).success
+      ? [id]
+      : [];
+  });
+  if (ids.length > 0) {
+    await db
+      .update(releaseImportFailures)
+      .set({ refused: null, nextAttemptAt: new Date(0) })
+      .where(
+        and(
+          inArray(releaseImportFailures.releaseId, ids),
+          isNotNull(releaseImportFailures.refused)
+        )
+      );
+  }
 };
 
 /**
@@ -926,16 +969,14 @@ export const importReleases = async (
           ...errorFields(error),
         });
         // oxlint-disable-next-line no-await-in-loop -- one release at a time
-        const marked = await recordRefusal(db, id, code, attempt.attempts, now);
-        if (marked) {
-          // oxlint-disable-next-line no-await-in-loop -- one release at a time
-          await alert(db, {
-            kind: "import_refused",
-            releaseId: id,
-            code,
-            message: reasonOf(error),
-          });
-        }
+        await recordRefusal(
+          db,
+          id,
+          code,
+          reasonOf(error),
+          attempt.attempts,
+          now
+        );
         continue;
       }
       result.failed.push(id);

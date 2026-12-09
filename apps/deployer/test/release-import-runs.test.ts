@@ -25,7 +25,14 @@ import worker from "../src/index.ts";
 import { releaseToEdge } from "./edge.ts";
 import { mockGitHub } from "./github.ts";
 import { release as builtRelease, staff } from "./hosting.ts";
-import { nextReleaseId, publishRelease, recordImported } from "./releases.ts";
+import {
+  buildRelease,
+  nextReleaseId,
+  publishRelease,
+  putBlobs,
+  putManifest,
+  recordImported,
+} from "./releases.ts";
 
 // What starts an import, as the deployer runs it (src/index.ts): its cron
 // every minute, the rest of its tick every fifth, and R2's word of a new
@@ -290,6 +297,44 @@ describe("what starts an import", () => {
       failureRows: 0,
       progressRows: 0,
     });
+  });
+
+  it("tries a release refused for good again once R2 says its manifest was written again, and imports it", async () => {
+    // Published before its proofs: refused for good.
+    const release = await buildRelease({ notes: "feat(core): again" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await quietly(async () => {
+      await worker.queue(written(manifestKey(release.id)), env);
+    });
+    const refused = await db
+      .select({ refused: releaseImportFailures.refused })
+      .from(releaseImportFailures)
+      .where(eq(releaseImportFailures.releaseId, release.id));
+    // Its proofs put right, then its manifest written again: the cron
+    // alone doesn't try it, R2's word does.
+    await putManifest(release);
+    // Long past the wait after its attempt.
+    await db
+      .update(releaseImportFailures)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(releaseImportFailures.releaseId, release.id));
+    await quietly(async () => {
+      await worker.scheduled(cronAt(1), env);
+    });
+    const byCron = await traceOf(release.id);
+    await quietly(async () => {
+      await worker.queue(written(manifestKey(release.id)), env);
+    });
+    const again = await traceOf(release.id);
+
+    expect({ refused, byCron: byCron.saved, again: again.saved }).toStrictEqual(
+      {
+        refused: [{ refused: "proof_missing" }],
+        byCron: 0,
+        again: 1,
+      }
+    );
   });
 
   it("imports what the bucket holds when R2 says a manifest was written, whatever its message names", async () => {
