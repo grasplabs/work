@@ -1,4 +1,9 @@
-import type { Team, TeamGroup } from "@grasp-os/shared/brain";
+import { actorOf } from "@grasp-os/shared/audit";
+import type { AuditActor } from "@grasp-os/shared/audit";
+import { brainErrors } from "@grasp-os/shared/brain";
+import type { Team, TeamGroup, TeamGroupInput } from "@grasp-os/shared/brain";
+import { requireAdmin } from "@grasp-os/shared/roles";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { asc, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -83,10 +88,14 @@ const keepGroups = async (
     before,
     groups,
     detail,
+    actor = { type: "system" },
+    action = "brain.team_groups.arranged",
   }: {
     before: readonly TeamGroup[];
     groups: readonly TeamGroup[];
     detail: Record<string, number>;
+    actor?: AuditActor;
+    action?: "brain.team_groups.arranged" | "brain.team_groups.saved";
   }
 ): Promise<void> => {
   const savedAt = Date.now();
@@ -108,8 +117,8 @@ const keepGroups = async (
         sql`SELECT json_extract(value, '$.id'), json_extract(value, '$.name'), json_extract(value, '$.teamIds'), key, ${savedAt} FROM json_each(${rows})`
       ),
     outboxed(db, {
-      actor: { type: "system" },
-      action: "brain.team_groups.arranged",
+      actor,
+      action,
       target: { type: "brain", id: "team_groups" },
       provenance: groups.map(({ id }) => id),
       detail: {
@@ -317,4 +326,60 @@ export const arrangeTeams = async (
     groups,
     detail: { arranged: unplaced.length - still.length },
   });
+};
+
+const saveSchema = z
+  .array(
+    z.object({
+      id: z.string().trim().min(1).max(80).optional(),
+      name: z.string().trim().min(1).max(80),
+      teamIds: z.array(z.string().trim().min(1)).max(200),
+    })
+  )
+  .max(20);
+
+/**
+ * Saves an admin's Brain spaces (names, order, and team membership), audited
+ * with the previous set kept in `brain_team_group_saves`. Unknown or duplicate
+ * team ids are dropped so every team belongs to at most one space.
+ */
+export const saveTeamGroups = async (
+  env: Env,
+  person: Identity,
+  input: readonly TeamGroupInput[],
+  teams: () => Promise<readonly Team[]>
+): Promise<TeamGroup[]> => {
+  requireAdmin(person);
+  const parsed = saveSchema.safeParse(input);
+  if (!parsed.success) {
+    throw brainErrors.create("brain.invalid");
+  }
+  const [all, before] = await Promise.all([teams(), teamGroupsOf(env)]);
+  const known = new Set(all.map(({ id }) => id));
+  const assigned = new Set<string>();
+  const taken = new Set<string>();
+  const groups: TeamGroup[] = [];
+  for (const item of parsed.data) {
+    const id =
+      item.id !== undefined && !taken.has(item.id)
+        ? item.id
+        : idFor(item.name, taken);
+    taken.add(id);
+    const teamIds: string[] = [];
+    for (const teamId of item.teamIds) {
+      if (known.has(teamId) && !assigned.has(teamId)) {
+        assigned.add(teamId);
+        teamIds.push(teamId);
+      }
+    }
+    groups.push({ id, name: item.name, teamIds });
+  }
+  await keepGroups(env, {
+    before,
+    groups,
+    detail: { teams: assigned.size },
+    actor: actorOf(person),
+    action: "brain.team_groups.saved",
+  });
+  return groups;
 };

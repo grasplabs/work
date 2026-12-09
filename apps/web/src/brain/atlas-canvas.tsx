@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
@@ -50,7 +49,7 @@ import {
   WAITING,
 } from "./atlas-map.ts";
 import type { AtlasDots, Exit, Neuron, NeuronMap } from "./atlas-map.ts";
-import { REGION_IDS } from "./brain-atlas.ts";
+import { REGION_IDS, spacePageCount } from "./brain-atlas.ts";
 import type { Atlas, RegionId } from "./brain-atlas.ts";
 import type { Brain } from "./brain.ts";
 import type { BrainDots } from "./dot-ink.ts";
@@ -256,19 +255,20 @@ const styles = stylex.create({
   clampTwo: { WebkitLineClamp: 2 },
   clampThree: { WebkitLineClamp: 3 },
   balance: { textWrap: "balance" },
-  // A region's name on the brain, its open questions counted beside it.
+  // A space's name on the brain, with its neutral page count beside it.
   region: {
     ...labelEdge,
     display: "flex",
     alignItems: "center",
     gap: 6,
     paddingBlock: space["1"],
-    paddingInline: `calc(2.5 * ${space["1"]})`,
-    borderRadius: radius.base,
+    paddingInline: space["3"],
+    borderRadius: radius.full,
     color: "inherit",
     fontFamily: "inherit",
-    fontSize: "inherit",
-    fontWeight: font.weightMedium,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightSemibold,
     whiteSpace: "nowrap",
     pointerEvents: "auto",
     cursor: "pointer",
@@ -276,6 +276,11 @@ const styles = stylex.create({
     transitionProperty: "box-shadow",
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
+  },
+  regionCount: {
+    color: colors.mutedForeground,
+    fontWeight: font.weightNormal,
+    fontVariantNumeric: "tabular-nums",
   },
   lifted: { boxShadow: shadow.md },
   // What the lifted region holds, on a card under its name.
@@ -732,10 +737,10 @@ const RegionNames = ({
             type="button"
           >
             {region.name}
-            {region.open.length > 0 ? (
-              <Badge size="sm" variant="warning">
-                {region.open.length}
-              </Badge>
+            {spacePageCount(region) > 0 ? (
+              <span {...stylex.props(styles.regionCount)}>
+                {spacePageCount(region)}
+              </span>
             ) : null}
           </button>
           {up ? (
