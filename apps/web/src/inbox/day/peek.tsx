@@ -1,6 +1,6 @@
-import { Link } from "@grasp-os/ui/components/link";
+import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon } from "@grasp-os/ui/lib/icons";
+import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import {
   colors,
@@ -11,18 +11,23 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { ReactNode } from "react";
 
 import { peekRowMarker } from "./peek.stylex.ts";
 import { photoOf } from "./photos.ts";
 
-// The inbox's hover cards, one standard: a header (a muted count or kind
-// over the thing's name, both at the body's weight), rows at one height,
-// one muted meta line that never wraps, and at most one quiet way out at
-// the foot. Damsko's HoverCard draws the surface, places it with collision
-// handling, waits a beat before opening and closing, and grows it in and
-// out on the motion tokens; these are only what goes inside.
+// The inbox's hover cards, one standard (C2):
+// - Every hover card opens with `<PeekLead>`: a 28px rounded square mark
+//   (`<PeekTile>` for an app or `<Face>` for a person), a tight two-line
+//   stack (title in medium ink over one muted meta line), and an optional
+//   compact action (`<PeekOpen>` or custom button) optically centred on the
+//   right — no separate footer link at the bottom.
+// - Underneath, the card's own body (a quiet excerpt, a list of rows at one
+//   height, or today's calendar slots).
+// Damsko's HoverCard draws the surface, places it with collision handling,
+// and animates it on motion tokens; these are only what goes inside.
 
 const styles = stylex.create({
   peek: {
@@ -32,25 +37,76 @@ const styles = stylex.create({
     minWidth: 0,
     fontWeight: font.weightNormal,
   },
-  head: { display: "flex", flexDirection: "column", minWidth: 0 },
-  // A face as the inbox draws people in a list: a rounded square, as an
-  // app's tile is, so a person and a tool read as the same kind of mark.
+  // A 28px rounded square tile for an app mark, matching Face's geometry.
+  tile: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    width: space["7"],
+    height: space["7"],
+    borderRadius: radius.md,
+    backgroundColor: colors.muted,
+    boxShadow: size.borderStrong,
+  },
+  // A face as the inbox draws people: the same 28px rounded square as PeekTile,
+  // so a person and a tool read as the same family of mark.
   face: {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
-    width: space["8"],
-    height: space["8"],
-    borderRadius: radius.sm,
+    width: space["7"],
+    height: space["7"],
+    borderRadius: radius.md,
     overflow: "clip",
     backgroundColor: colors.muted,
     color: colors.mutedForeground,
     fontSize: font.textXs,
     lineHeight: font.textXsLine,
-    boxShadow: `inset 0 0 0 1px ${colors.border}`,
+    fontWeight: font.weightMedium,
+    boxShadow: size.borderStrong,
   },
   photo: { width: "100%", height: "100%", objectFit: "cover" },
+  // The normalized header row: 28px mark, stacked title + muted meta, optional
+  // compact action at the end.
+  lead: {
+    display: "grid",
+    gridTemplateColumns: "auto minmax(0, 1fr) auto",
+    alignItems: "center",
+    columnGap: space["3"],
+  },
+  leadNoAction: {
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+  },
+  lines: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "1px",
+    minWidth: 0,
+  },
+  title: {
+    fontSize: font.textSm,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  meta: {
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  action: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+  },
   // A row in a hover card: one height, the face, two lines that never wrap,
   // and what it ends with; soft under the pointer, the whole row its link.
   row: {
@@ -84,7 +140,6 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  lines: { display: "flex", flexDirection: "column", minWidth: 0 },
   end: { display: "flex", alignItems: "center", gap: space["2"] },
   // What the row opens, shown with the pointer or the keys on it.
   open: {
@@ -99,21 +154,13 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  // The row a card opens on: the same geometry as a row, but no link.
-  lead: {
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    alignItems: "center",
-    columnGap: space["3"],
-    minHeight: space["10"],
-  },
   // A day in the calendar: the time in a column of its own, the event beside it.
   slot: {
     display: "grid",
     gridTemplateColumns: `${space["12"]} minmax(0, 1fr)`,
     alignItems: "center",
     columnGap: space["2"],
-    height: space["8"],
+    height: space["7"],
     paddingInline: space["2"],
     marginInline: `calc(-1 * ${space["2"]})`,
     borderRadius: radius.md,
@@ -128,22 +175,11 @@ export const Peek = ({ children }: { children: ReactNode }) => (
   <div {...stylex.props(styles.peek)}>{children}</div>
 );
 
-/** A hover card's header: what kind or how many, muted, over the thing's name. */
-export const PeekHead = ({
-  over,
-  title,
-}: {
-  over: ReactNode;
-  title: ReactNode;
-}) => (
-  <div {...stylex.props(styles.head)}>
-    <Text as="span" color="muted" size="xs">
-      {over}
-    </Text>
-    <Text as="span" size="sm">
-      {title}
-    </Text>
-  </div>
+/** A 28px rounded square tile holding an app mark or icon inside PeekLead. */
+export const PeekTile = ({ children }: { children: ReactNode }) => (
+  <span aria-hidden="true" {...stylex.props(styles.tile)}>
+    {children}
+  </span>
 );
 
 /** Words at the body's weight inside a part that would set them heavier (an ItemTitle). */
@@ -151,7 +187,7 @@ export const Plain = ({ children }: { children: ReactNode }) => (
   <span {...stylex.props(styles.plain)}>{children}</span>
 );
 
-/** A person's face, a rounded square: their photo, else their initials. */
+/** A person's face, a 28px rounded square matching PeekTile: their photo, else their initials. */
 export const Face = ({ name }: { name: string }) => {
   const photo = photoOf(name);
   const initials = name
@@ -170,6 +206,63 @@ export const Face = ({ name }: { name: string }) => {
     </span>
   );
 };
+
+/** Compact external open button anchored at the top-right of PeekLead. */
+export const PeekOpen = ({
+  href,
+  label,
+  ariaLabel,
+}: {
+  href: string;
+  /** Visible short text; defaults to "Open". */
+  label?: string;
+  /** Full accessible destination ("Open in Gmail"). */
+  ariaLabel: string;
+}) => {
+  const { t } = useLingui();
+  return (
+    <Button asChild size="xs" variant="outline">
+      <a
+        aria-label={ariaLabel}
+        href={href}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {label ?? t({ message: "Open", context: "opens a source in its app" })}
+        <Icon icon={ArrowUpRightIcon} />
+      </a>
+    </Button>
+  );
+};
+
+/**
+ * The normalized hover card header: a 28px tile or face, stacked title + muted
+ * meta line, and an optional compact top-right action (such as `<PeekOpen>`).
+ */
+export const PeekLead = ({
+  media,
+  name,
+  meta,
+  action,
+}: {
+  media: ReactNode;
+  name: ReactNode;
+  meta: ReactNode;
+  action?: ReactNode;
+}) => (
+  <div
+    {...stylex.props(styles.lead, action === undefined && styles.leadNoAction)}
+  >
+    {media}
+    <span {...stylex.props(styles.lines)}>
+      <span {...stylex.props(styles.title)}>{name}</span>
+      <span {...stylex.props(styles.meta)}>{meta}</span>
+    </span>
+    {action === undefined ? null : (
+      <span {...stylex.props(styles.action)}>{action}</span>
+    )}
+  </div>
+);
 
 /** A row in a hover card: a face, a name and one muted line, what it ends with, and the whole row a link. */
 export const PeekRow = ({
@@ -229,29 +322,6 @@ export const PeekList = ({
   </ul>
 );
 
-/** A hover card's opening row: a face or an app's tile, a name and one muted line; not a link itself. */
-export const PeekLead = ({
-  media,
-  name,
-  meta,
-}: {
-  media: ReactNode;
-  name: ReactNode;
-  meta: ReactNode;
-}) => (
-  <div {...stylex.props(styles.lead)}>
-    {media}
-    <span {...stylex.props(styles.lines)}>
-      <Text as="span" size="sm" truncate>
-        {name}
-      </Text>
-      <Text as="span" color="muted" size="xs" truncate>
-        {meta}
-      </Text>
-    </span>
-  </div>
-);
-
 /** One event in a day: its time, muted, and its name; the one being looked at, soft behind. */
 export const PeekSlot = ({
   time,
@@ -263,26 +333,11 @@ export const PeekSlot = ({
   now?: boolean;
 }) => (
   <li {...stylex.props(styles.slot, now && styles.now)}>
-    <Text as="span" color="muted" size="sm">
+    <Text as="span" color="muted" size="xs">
       {time}
     </Text>
     <Text as="span" size="sm" truncate>
       {title}
     </Text>
   </li>
-);
-
-/** A hover card's one quiet way out: the record in its own app. */
-export const PeekFoot = ({
-  href,
-  children,
-}: {
-  href: string;
-  children: ReactNode;
-}) => (
-  <Text as="span" size="sm">
-    <Link external href={href} variant="plain">
-      {children}
-    </Link>
-  </Text>
 );

@@ -13997,6 +13997,11 @@ msgctxt "opens a small card whole"
 msgid "Open"
 msgstr "Öffnen"
 
+#: src/inbox/day/peek.tsx
+msgctxt "opens a source in its app"
+msgid "Open"
+msgstr "Öffnen"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
@@ -14051,6 +14056,10 @@ msgstr "In Attio öffnen"
 #: src/inbox/draft/words.ts
 msgid "Open in calendar"
 msgstr "Im Kalender öffnen"
+
+#: src/inbox/day/rich.tsx
+msgid "Open in Gmail"
+msgstr "In Gmail öffnen"
 
 #: src/inbox/day/sources.tsx
 msgid "Open in Google Calendar"

@@ -59,7 +59,7 @@ import type { TaskDraftValue } from "../draft/task.tsx";
 import { Pill } from "../pill.tsx";
 import { DoneMark } from "./done-mark.tsx";
 import { Fold } from "./fold.tsx";
-import { Face, PeekLead } from "./peek.tsx";
+import { Face, PeekLead, PeekOpen } from "./peek.tsx";
 import { photoOf } from "./photos.ts";
 import type { LabDay, LabDraft, LabPerson, LabPrep } from "./sample-cards.ts";
 import { sessionStore } from "./session.ts";
@@ -138,18 +138,24 @@ export type Stage = "ready" | "sending" | "sent" | "failed" | "dismissed";
 const addressOf = (draft: LabDraft): string =>
   `${draft.from.split(" ")[0]?.toLowerCase() ?? ""}@${draft.company.toLowerCase().replaceAll(" ", "")}.example`;
 
-/** What a sender's hover card holds: their face, name, company and address. */
-export const SenderPeek = ({ draft }: { draft: LabDraft }) => (
-  <PeekLead
-    media={<Face name={draft.from} />}
-    meta={addressOf(draft)}
-    name={draft.from}
-  />
-);
+/** What a sender's hover card holds: their 28px face, name, address, and top-right Open. */
+export const SenderPeek = ({ draft }: { draft: LabDraft }) => {
+  const { t } = useLingui();
+  return (
+    <PeekLead
+      action={
+        <PeekOpen ariaLabel={t`Open in Gmail`} href={draft.source.href} />
+      }
+      media={<Face name={draft.from} />}
+      meta={addressOf(draft)}
+      name={draft.from}
+    />
+  );
+};
 
 /** A sender's face; rested on, who they are, their address and company. */
 export const FaceHover = ({ draft }: { draft: LabDraft }) => (
-  <HoverCard>
+  <HoverCard openDelay={150}>
     <HoverCardTrigger
       href={draft.source.href}
       style={styles.trigger}
