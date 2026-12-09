@@ -4207,11 +4207,14 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     const { person, chat } = await setUp(
       [],
       sendStep,
-      says("Not sent. Ann is on it.")
+      // The decision is answered on its own, then the queued question.
+      says("Not sent."),
+      says("Nothing went out, so there is no mail to copy Ann in on.")
     );
     const list = await listFollowed(person, chat);
     const shown = await followed(person, chat.chat.id);
-    await chat.ask("Send Ben the mail.");
+    const asked = "Send Ben the mail.";
+    await chat.ask(asked);
     await list.until(({ waiting }) => waiting);
     const message = "Copy Ann in too.";
     await person.api.chats.send(chat.chat.id, { text: message, model });
@@ -4219,16 +4222,27 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
       expect(shown.queued).toStrictEqual([message]);
     });
     const queued = await rowNow(person, chat);
-    const answer = await declined(person, chat);
+    await declined(person, chat);
     await list.until(({ running, waiting }) => !running && !waiting);
 
     expect({
       queued,
-      answer,
+      // What the person reads: the code step's calls carry no words.
+      said: saidFrom(await transcript(chat.stub, chat.chat.id), asked).filter(
+        ({ text }) => text !== ""
+      ),
       now: await rowNow(person, chat),
     }).toStrictEqual({
       queued: { running: false, waiting: true, unread: false },
-      answer: "Not sent. Ann is on it.",
+      said: [
+        { role: "user", text: asked },
+        { role: "assistant", text: "Not sent." },
+        { role: "user", text: message },
+        {
+          role: "assistant",
+          text: "Nothing went out, so there is no mail to copy Ann in on.",
+        },
+      ],
       now: { running: false, waiting: false, unread: true },
     });
   });
