@@ -325,12 +325,8 @@ export const SignIn = ({
         ) : null}
       </div>
       <div {...stylex.props(styles.foot)}>
-        <Link external href={termsUrl}>
-          {t`Terms`}
-        </Link>
-        <Link external href={privacyUrl}>
-          {t`Privacy`}
-        </Link>
+        <Link href={termsUrl}>{t`Terms`}</Link>
+        <Link href={privacyUrl}>{t`Privacy`}</Link>
       </div>
     </main>
   );
