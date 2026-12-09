@@ -210,8 +210,21 @@ const cloudflareWords = (status: number): string => {
 /**
  * Why an operation stopped, by the code it recorded: its own, the
  * inventory's, or a deploy's (a Cloudflare answer, a deploy's refusal).
+ * For a binding that didn't answer, the stop's own words (`detail`, the
+ * operation's `errorDetail`) where it has them: they name the binding.
  */
-export const operationErrorWords = (code: string): string => {
+export const operationErrorWords = (
+  code: string,
+  detail?: string | null
+): string => {
+  if (
+    code === "probe_binding_unanswered" &&
+    detail !== undefined &&
+    detail !== null &&
+    detail !== ""
+  ) {
+    return detail;
+  }
   const known = knownWords[code];
   if (known !== undefined) {
     return known;

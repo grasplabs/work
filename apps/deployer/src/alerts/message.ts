@@ -260,10 +260,10 @@ const stageField = (stage: string): AlertField => ({
   code: false,
 });
 
-/** The code's field, for a code that is one. */
-const codeFields = (code: string | undefined): AlertField[] =>
+/** The code's field, for a code that is one, under `name`. */
+const codeFields = (code: string | undefined, name = "Code"): AlertField[] =>
   code !== undefined && codeShape.test(code)
-    ? [{ name: "Code", value: code, code: true }]
+    ? [{ name, value: code, code: true }]
     : [];
 
 /**
@@ -272,9 +272,10 @@ const codeFields = (code: string | undefined): AlertField[] =>
  * `attempt_lost: <step>`, as those words name it), never anything else it
  * stopped with word for word.
  */
-const deployWhy = (code: string): string =>
+const deployWhy = (code: string, detail?: string): string =>
   operationErrorWords(
-    codeShape.test(code.split(":")[0] ?? "") ? code : "unexpected"
+    codeShape.test(code.split(":")[0] ?? "") ? code : "unexpected",
+    detail
   );
 
 /** What happens next, when nobody needs to act. */
@@ -483,6 +484,102 @@ const importFailureWords = (
     : words;
 };
 
+/** A failed deploy of an organization's: restored or not, or whose restore was refused or failed. */
+type FailedDeploy = Extract<
+  AlertEvent,
+  { kind: "deploy_failed" | "restore_refused" | "restore_failed" }
+>;
+
+/**
+ * What the alert of a failed deploy says: why it failed, in its own words
+ * where it has them, and, for a restore that didn't put the release
+ * before back, the restore's own reason.
+ */
+const failedDeployParts = (
+  event: FailedDeploy,
+  name: string,
+  when: AlertTime,
+  fields: (code?: string, restoreCode?: string) => AlertField[]
+): Parts => {
+  if (event.kind === "restore_refused") {
+    const refused =
+      event.restoreCode === undefined ? "" : ` ${deployWhy(event.restoreCode)}`;
+    return {
+      what: [
+        "Urgent: deploy failed, restore refused",
+        "Urgent: deploys failed, restores refused",
+      ],
+      about: name,
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code, event.detail)} Going back to the previous release was refused.${refused}`,
+      next: [
+        "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
+      ],
+      fields: fields(event.code, event.restoreCode),
+    };
+  }
+  if (event.kind === "restore_failed") {
+    const restoreWhy =
+      event.restoreCode === undefined
+        ? ""
+        : ` ${deployWhy(event.restoreCode, event.restoreDetail)}`;
+    const why = deployWhy(event.code, event.detail);
+    // Urgent only while it may serve nothing; otherwise it still runs the
+    // release before, which nobody needs to rescue. Its card is a failure's
+    // either way, as every failed deploy's is.
+    return {
+      about: name,
+      ...(event.runs === undefined
+        ? {
+            what: [
+              "Urgent: deploy and restore failed",
+              "Urgent: deploys and restores failed",
+            ],
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the previous release back failed too.${restoreWhy}`,
+            next: [
+              "It may serve nothing. Someone needs to look at its Setup page now.",
+            ],
+          }
+        : {
+            what: [
+              "Deploy failed, previous release kept",
+              "Deploys failed, previous releases kept",
+            ],
+            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why} Putting the previous release back was refused too, so ${name} still runs ${event.runs}.${restoreWhy}`,
+            next: [retryOnSetup],
+          }),
+      fields: fields(event.code, event.restoreCode),
+    };
+  }
+  const why = deployWhy(event.code, event.detail);
+  // A rollout tries a platform fault again by itself (src/rollout/plan.ts).
+  const platform = isPlatformFault(event.code)
+    ? "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
+    : undefined;
+  if (event.restored === true) {
+    const runs = event.runs ?? "the previous release";
+    return {
+      what: [
+        "Deploy failed, previous release back",
+        "Deploys failed, previous releases back",
+      ],
+      about: name,
+      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and Grasp put ${runs} back. ${why}`,
+      next: [
+        platform ??
+          "It runs the previous release, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
+      ],
+      fields: fields(event.code),
+    };
+  }
+  return {
+    what: ["Deploy failed", "Deploys failed"],
+    about: name,
+    line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${why}`,
+    next: [platform ?? retryOnSetup],
+    fields: fields(event.code),
+  };
+};
+
 /** What `facts` says: what happened and why, what happens next, and its fields. */
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
@@ -538,9 +635,11 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
     };
   }
   const name = organization?.name ?? event.clientId;
-  const fields = (code?: string): AlertField[] => [
+  const fields = (code?: string, restoreCode?: string): AlertField[] => [
     { name: "Organization ID", value: event.clientId, code: true },
     ...codeFields(code),
+    // The bare code: a missing secret's name stays in its words alone.
+    ...codeFields(restoreCode?.split(":", 1)[0], "Restore code"),
     stageField(stage),
   ];
   const when = moment(at);
@@ -555,61 +654,12 @@ const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
       fields: fields(event.code),
     };
   }
-  if (event.kind === "restore_refused") {
-    return {
-      what: [
-        "Urgent: deploy failed, restore refused",
-        "Urgent: deploys failed, restores refused",
-      ],
-      about: name,
-      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and going back to the release before was refused: that release can't open what this one stored. ${deployWhy(event.code)}`,
-      next: [
-        "It stays on the release that failed and may serve errors. Someone needs to release a fix to it now.",
-      ],
-      fields: fields(event.code),
-    };
-  }
-  if (event.kind === "restore_failed") {
-    // Urgent only while it may serve nothing; otherwise it still runs the
-    // release before, which nobody needs to rescue. Its card is a failure's
-    // either way, as every failed deploy's is.
-    return {
-      about: name,
-      ...(event.runs === undefined
-        ? {
-            what: [
-              "Urgent: deploy and restore failed",
-              "Urgent: deploys and restores failed",
-            ],
-            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back failed too. ${deployWhy(event.code)}`,
-            next: [
-              "It may serve nothing. Someone needs to look at its Setup page now.",
-            ],
-          }
-        : {
-            what: [
-              "Deploy failed, previous release kept",
-              "Deploys failed, previous releases kept",
-            ],
-            line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}, and putting the release before back was refused too. ${name} still runs ${event.runs}. ${deployWhy(event.code)}`,
-            next: [retryOnSetup],
-          }),
-      fields: fields(event.code),
-    };
-  }
-  if (event.kind === "deploy_failed") {
-    return {
-      what: ["Deploy failed", "Deploys failed"],
-      about: name,
-      line: say`The deploy of ${event.releaseId} to ${name} failed at ${when}. ${deployWhy(event.code)}`,
-      // A rollout tries a platform fault again by itself (src/rollout/plan.ts).
-      next: [
-        isPlatformFault(event.code)
-          ? "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet."
-          : retryOnSetup,
-      ],
-      fields: fields(event.code),
-    };
+  if (
+    event.kind === "restore_refused" ||
+    event.kind === "restore_failed" ||
+    event.kind === "deploy_failed"
+  ) {
+    return failedDeployParts(event, name, when, fields);
   }
   if (isSetup(event)) {
     return setupParts(event, name, at, fields);

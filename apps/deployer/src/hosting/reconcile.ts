@@ -235,7 +235,12 @@ const endedIfStale = async (
   // its resume waits: never over a run that took the client since.
   await db
     .update(clientProvisions)
-    .set({ status: "failed", error: staleCode, updatedAt: now })
+    .set({
+      status: "failed",
+      error: staleCode,
+      errorDetail: null,
+      updatedAt: now,
+    })
     .where(
       and(
         eq(clientProvisions.id, operation.id),

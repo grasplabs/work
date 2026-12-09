@@ -647,6 +647,7 @@ const changeOf = (
       status: "running",
       step: null,
       error: null,
+      errorDetail: null,
       runId: held.runId,
       change: operation.change + 1,
       what,
