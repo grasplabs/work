@@ -17892,10 +17892,6 @@ msgstr "¿Tarda mucho? Reintentar"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Te llevamos al inicio de sesión de Microsoft…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Hablar"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -17906,8 +17902,8 @@ msgid "Talked about in {source}"
 msgstr "Se habló de ello en {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "Hablar no funciona ahora mismo, así que hemos pasado a escribir. Pulsa Hablar para volver a intentarlo."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr "Hablar no funciona ahora mismo, así que hemos pasado a escribir. Pulsa el botón de voz para volver a intentarlo."
 
 #: src/brain/brain.ts
 msgid "Target design agreed"

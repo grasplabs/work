@@ -17892,10 +17892,6 @@ msgstr "Taking long? Try again"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Taking you to the Microsoft sign-in…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Talk"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -17906,8 +17902,8 @@ msgid "Talked about in {source}"
 msgstr "Talked about in {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
 
 #: src/brain/brain.ts
 msgid "Target design agreed"

@@ -249,7 +249,7 @@ describe(workAreas, () => {
 });
 
 describe(checkInNote, () => {
-  it("says the minutes, the areas and what is still open, as information", () => {
+  it("says the minutes used and left, the areas, what is still open, and to dig deeper while plenty of time remains", () => {
     expect(
       checkInNote({
         kind: "own",
@@ -263,9 +263,28 @@ describe(checkInNote, () => {
       })
     ).toBe(
       [
-        "Check-in: 10 of 20 minutes used.",
+        "Check-in: 10 of 20 minutes used (10 minutes left).",
         'Work areas written down so far: "invoices" (5 facts), "planning" (1 fact).',
         "Still open on your checklist: who gets it after them, and how; where it waits, and for what; when it does not go like that, how many out of ten; how they decide, and what tells them it is okay; how many in a normal week, and how long one takes.",
+        "Time remaining: 10 minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) so you finish with roughly 1 to 3 minutes left unless they ask to wrap up earlier.",
+      ].join("\n")
+    );
+  });
+
+  it("drops the dig-deeper reminder once 3 minutes or fewer remain", () => {
+    expect(
+      checkInNote({
+        kind: "own",
+        facts: inArea("invoices", "task"),
+        phase: "you",
+        minutes: 18,
+        budget: 20,
+      })
+    ).toBe(
+      [
+        "Check-in: 18 of 20 minutes used (2 minutes left).",
+        'Work areas written down so far: "invoices" (1 fact).',
+        "Still open on your checklist: whether any other work costs them a lot of time, or anything else they would change, until they say that is everything.",
       ].join("\n")
     );
   });
@@ -281,7 +300,7 @@ describe(checkInNote, () => {
       })
     ).toBe(
       [
-        "Check-in: 20 of 20 minutes used.",
+        "Check-in: 20 of 20 minutes used (0 minutes left).",
         "Work areas written down so far: none by name.",
         "Still open on your checklist: nothing.",
       ].join("\n")

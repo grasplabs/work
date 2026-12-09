@@ -17892,10 +17892,6 @@ msgstr "Duurt het lang? Opnieuw proberen"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Je gaat naar de aanmelding van Microsoft…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Praten"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -17906,8 +17902,8 @@ msgid "Talked about in {source}"
 msgstr "Besproken in {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "Praten werkt nu niet, dus we zijn overgestapt op typen. Druk op Praten om het opnieuw te proberen."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr "Praten werkt nu niet, dus we zijn overgestapt op typen. Druk op de spraakknop om het opnieuw te proberen."
 
 #: src/brain/brain.ts
 msgid "Target design agreed"

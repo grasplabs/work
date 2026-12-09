@@ -135,8 +135,13 @@ const styles = stylex.create({
     flexBasis: { default: "28%", "@media (max-height: 760px)": "6%" },
     minHeight: 0,
   },
-  // His summary: on the stage's middle, top to bottom, with no room kept over it (Ruben).
-  stageCentred: { justifyContent: "safe center" },
+  // His summary: fills the stage so its list scrolls down near the foot, with no room kept over it.
+  stageCentred: {
+    justifyContent: "safe center",
+    overflowY: "hidden",
+    paddingBlockStart: space["2"],
+    paddingBlockEnd: 0,
+  },
   leadGone: { flexBasis: 0 },
   question: {
     display: "flex",
@@ -157,6 +162,13 @@ const styles = stylex.create({
     alignItems: "start",
     width: "100%",
   },
+  stackSumming: {
+    flexGrow: 1,
+    minHeight: 0,
+    maxHeight: "100%",
+    gridTemplateRows: "minmax(0, 1fr)",
+    alignItems: "stretch",
+  },
   layer: {
     gridArea: "1 / 1",
     display: "flex",
@@ -172,6 +184,11 @@ const styles = stylex.create({
     },
     transitionDuration: duration.open,
     transitionTimingFunction: duration.ease,
+  },
+  layerSumming: {
+    minHeight: 0,
+    height: "100%",
+    justifyContent: "safe center",
   },
   stepsBack: {
     opacity: 0,
@@ -359,7 +376,7 @@ const Asking = ({
   // His summary, once he begins it: the one summary, what he says, big where his orb stood.
   const summing = loop.summary !== null;
   return (
-    <div {...stylex.props(styles.stack)}>
+    <div {...stylex.props(styles.stack, summing && styles.stackSumming)}>
       <div
         aria-hidden={summing}
         {...stylex.props(styles.layer, summing && styles.stepsBack)}
@@ -384,7 +401,7 @@ const Asking = ({
         ) : null}
       </div>
       {summing ? (
-        <div {...stylex.props(styles.layer)}>
+        <div {...stylex.props(styles.layer, styles.layerSumming)}>
           <SpokenSummary changing={changing} onChange={onChange} />
         </div>
       ) : null}
@@ -598,7 +615,9 @@ export const Conversation = ({
             />
           )}
         </div>
-        <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
+        {answered ? null : (
+          <div aria-hidden="true" {...stylex.props(styles.heardRoom)} />
+        )}
         <div
           ref={slot}
           {...stylex.props(styles.slot, paused && styles.slotHeld(boxHeight))}
