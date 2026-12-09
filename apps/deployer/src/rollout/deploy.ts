@@ -113,8 +113,8 @@ const doneOutsideWindow = (
 /**
  * The release client `clientId` still runs whole after run `runId`'s
  * restore failed (`runs`): every Worker recorded on one release, not
- * `releaseId` (the one that failed), its databases at that release or
- * never migrated (`databasesAtOf`), not changed by the one that failed;
+ * `releaseId` (the one that failed), its databases at that release
+ * (`databasesAtOf`), not changed by the one that failed;
  * the restore stopped on Cloudflare
  * refusing a call outright (`ranNothing`); and no upload of the deploy or
  * the restore went out without being seen (`uploadsSeen`), so nothing
@@ -134,10 +134,8 @@ const stillRunning = async (
     targetClient(db, clientId),
   ]);
   const running = client === undefined ? null : runningRelease(client);
-  const databasesAt =
-    operation === undefined ? undefined : databasesAtOf(operation);
   return operation?.runId === runId &&
-    (databasesAt === undefined || databasesAt === running) &&
+    databasesAtOf(operation) === running &&
     operation.error !== null &&
     ranNothing(operation.error) &&
     running !== null &&

@@ -124,6 +124,42 @@ const startRollout = async (
   return runId;
 };
 
+/**
+ * Client `clientId` claimed for a run of `releaseId`, its deploy recorded,
+ * as the pass does, with no run created: a test runs its steps itself.
+ */
+const claimedDeploy = async (
+  clientId: string,
+  releaseId: string
+): Promise<string> => {
+  const current = await currentRun(env, clientId);
+  const runId = await claimRun(
+    db,
+    "system",
+    clientId,
+    current?.runId ?? null,
+    { action: "deploy.start", clientId, target: releaseId },
+    { kind: "rollout", runId: `rollout-${crypto.randomUUID().slice(0, 12)}` }
+  );
+  if (runId === undefined) {
+    throw new Error(`${clientId} wasn't claimed`);
+  }
+  const deploy = {
+    releaseId,
+    runId,
+    status: "deploying" as const,
+    error: null,
+    startedAt: new Date(),
+    endedAt: null,
+    rolloutId: null,
+  };
+  await db
+    .insert(clientDeploys)
+    .values({ clientId, ...deploy })
+    .onConflictDoUpdate({ target: clientDeploys.clientId, set: deploy });
+  return runId;
+};
+
 /** `startRollout`, which must start. */
 const rollOut = async (clientId: string, releaseId: string) => {
   const runId = await startRollout(clientId, releaseId);
@@ -1614,6 +1650,42 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it.each([
+    { what: "a release", again: false, ends: "restore_failed" },
+    { what: "a run again of what it runs", again: true, ends: "run_ended" },
+  ])(
+    "settles $what that ended unrecorded once it reached its migrate step as $ends",
+    async ({ again, ends }) => {
+      const { client, from, to } = await clientAndRelease(withMigration);
+      const { clientId } = client;
+      const releaseId = again ? from : to;
+      const runId = await claimedDeploy(clientId, releaseId);
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        "system",
+        { clientId, runId },
+        {
+          releaseId,
+          again,
+        }
+      );
+      // Its run dies once its restore point is kept, as a crash leaves it.
+      await db
+        .update(clientProvisions)
+        .set({ step: "snapshot" })
+        .where(eq(clientProvisions.clientId, clientId));
+
+      await expect(
+        recordRunEnded(
+          db,
+          { clientId, runId, releaseId },
+          { terminated: false }
+        )
+      ).resolves.toBe(ends);
+    }
+  );
+
   it("tells staff at once, never that the release before still runs, when a run that changed a database ends unrecorded with every Worker on the release before", async () => {
     const { client, from, to } = await clientAndRelease({
       ...withMigration,
@@ -1621,33 +1693,9 @@ describe("an organization's rollout", () => {
     });
     const { clientId } = client;
     const { connect } = await scriptsOf(clientId);
-    // The run, as the pass starts it, its steps run here: it migrates, then
-    // connect's upload is refused, and it ends before any restore records.
-    const current = await currentRun(env, clientId);
-    const runId = await claimRun(
-      db,
-      "system",
-      clientId,
-      current?.runId ?? null,
-      { action: "deploy.start", clientId, target: to },
-      { kind: "rollout", runId: `rollout-${crypto.randomUUID().slice(0, 12)}` }
-    );
-    if (runId === undefined) {
-      throw new Error("The run wasn't claimed");
-    }
-    const deploy = {
-      releaseId: to,
-      runId,
-      status: "deploying" as const,
-      error: null,
-      startedAt: new Date(),
-      endedAt: null,
-      rolloutId: null,
-    };
-    await db
-      .insert(clientDeploys)
-      .values({ clientId, ...deploy })
-      .onConflictDoUpdate({ target: clientDeploys.clientId, set: deploy });
+    // Its steps run here: it migrates, then connect's upload is refused,
+    // and it ends before any restore records.
+    const runId = await claimedDeploy(clientId, to);
     const held = { clientId, runId };
     await startClientRelease(db, env.RELEASES, "system", held, {
       releaseId: to,

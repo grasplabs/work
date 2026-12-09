@@ -176,11 +176,14 @@ describe("moving a deployment between releases' databases", () => {
       // A release that failed before it migrated: its databases are at
       // the release before, which it may run again.
       unmigrated: canMove(newer, older, at(older)),
+      // Databases never migrated hold nothing back.
+      never: canMove(newer, older, { migrated: {}, databasesAt: null }),
     }).toStrictEqual({
       back: { reason: "behind_database", database: "grasp-os-core" },
       forward: null,
       same: null,
       unmigrated: null,
+      never: null,
     });
   });
 

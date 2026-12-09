@@ -432,8 +432,8 @@ const progressSchema = z.object({
    * the operation's release before its migrate step sends any (`migrate`),
    * the worst case, as `migrated` is for scripts, and kept across changes.
    * Unset when no migration was ever sent to them: nothing holds a move
-   * back (apps/deployer/src/db/migrations/0001_databases_at.sql recorded
-   * it for operations from before it).
+   * back (apps/deployer/src/db/migrations/0001_databases_at.sql set it on
+   * every operation from before it).
    */
   databasesAt: z.string().optional(),
   /**
@@ -1067,7 +1067,9 @@ export const startClientRelease = async (
         runId: held.runId,
         // A change of its own, counted.
         change: operation.change + 1,
-        what: target === operation.releaseId ? (what ?? "settings") : "release",
+        // A run again of what runs is never a release, whatever the
+        // operation last went to (a failed release of another).
+        what: again === true ? (what ?? "settings") : "release",
         startedBy: actorName(actor),
         createdAt: now,
         updatedAt: now,
