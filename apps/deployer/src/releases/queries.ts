@@ -123,16 +123,17 @@ export const getRelease = async (
 
 /** What a release's import alert recorded of why it failed. */
 const importAlertSchema = z.object({
-  kind: z.literal("import_failed"),
+  kind: z.enum(["import_failed", "import_refused"]),
   code: z.enum(importRefusals).optional(),
   message: z.string(),
 });
 
 /**
- * Every release that didn't import and is tried again, the newest failure
- * first, each with why, as its alert told it: only those whose alert says
- * it fails (not one whose first try is under way, nor one that recovered),
- * and none older than a release that imported since, which made it moot.
+ * Every release that didn't import, tried again or refused for good, the
+ * newest failure first, each with why, as its alert told it: only those
+ * whose alert says it fails (not one whose first try is under way, nor one
+ * that recovered), and none older than a release that imported since,
+ * which made it moot.
  * Home's banner counts these, and Platform and the releases page list them.
  */
 export const importFailures = async (
@@ -143,6 +144,7 @@ export const importFailures = async (
       releaseId: releaseImportFailures.releaseId,
       failedAt: releaseImportFailures.failedAt,
       nextAttemptAt: releaseImportFailures.nextAttemptAt,
+      refused: releaseImportFailures.refused,
       event: alerts.event,
     })
     .from(releaseImportFailures)
@@ -162,7 +164,7 @@ export const importFailures = async (
     ({ releaseId }) =>
       newest === null || compareReleaseIds(releaseId, newest) > 0
   );
-  return rows.map(({ event, ...row }) => {
+  return rows.map(({ event, refused, nextAttemptAt, ...row }) => {
     let parsed: z.infer<typeof importAlertSchema> | null = null;
     try {
       const read = importAlertSchema.safeParse(JSON.parse(event ?? "null"));
@@ -176,6 +178,10 @@ export const importFailures = async (
     } else if (parsed !== null) {
       why = `It failed with this error: ${parsed.message}`;
     }
-    return { ...row, why };
+    return {
+      ...row,
+      nextAttemptAt: refused === null ? nextAttemptAt : null,
+      why,
+    };
   });
 };

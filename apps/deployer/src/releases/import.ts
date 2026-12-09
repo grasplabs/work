@@ -54,7 +54,9 @@
  * releases after or before it. One that doesn't verify is audited, and
  * staff are alerted once (src/alerts/alert.ts): with its refusal's code
  * where the import refused it (src/releases/import-refusals.ts), else with
- * the error's message, and when it's tried next.
+ * the error's message, and when it's tried next. One refused for a reason
+ * no retry passes (`refusedForGood`) is refused for good: its failure
+ * marked so, audited and alerted once more, and never tried again.
  *
  * Idempotent: an imported release is skipped, and one imported by a run
  * that overlapped this one is recorded, and audited, once, with nothing
@@ -88,7 +90,7 @@ import {
   compareReleaseIds,
   releaseIdSchema,
 } from "@grasp-os/shared/release-id";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { alert } from "../alerts/alert.ts";
 import { actIfChanged } from "../db/act.ts";
@@ -105,6 +107,7 @@ import {
   ImportRefusedError,
   MAX_BLOB_BYTES,
   reasonOf,
+  refusedForGood,
   RETRY_DELAYS_MS,
 } from "./import-refusals.ts";
 import type { ImportRefusal } from "./import-refusals.ts";
@@ -196,6 +199,8 @@ export interface ImportResult {
   imported: string[];
   /** Published, but didn't verify: tried again after a wait. */
   failed: string[];
+  /** Published, but didn't verify for a reason no retry passes: never tried again. */
+  refused: string[];
 }
 
 /** The id of every release with a manifest in `store`. */
@@ -763,7 +768,7 @@ const recordAttempt = async (
   const [attempt] = await db
     .insert(releaseImportFailures)
     .select(
-      sql`SELECT ${id}, 1, ${at}, ${at + FIRST_RETRY_MS} WHERE ${notImported(id)}`
+      sql`SELECT ${id}, 1, ${at}, ${at + FIRST_RETRY_MS}, NULL WHERE ${notImported(id)}`
     )
     .onConflictDoUpdate({
       target: releaseImportFailures.releaseId,
@@ -815,14 +820,42 @@ const recordFailure = async (
 };
 
 /**
+ * Marks release `id` refused for good for `code` at attempt `attempt`, and
+ * audits it, unless it's imported or marked so already (by a run beside
+ * this one): whether it did.
+ */
+const recordRefusal = async (
+  db: AdminDatabase,
+  id: string,
+  code: ImportRefusal,
+  attempt: number,
+  now: Date
+): Promise<boolean> => {
+  const { refused, releaseId } = releaseImportFailures;
+  const [marked] = await db.batch([
+    db
+      .update(releaseImportFailures)
+      .set({ refused: code })
+      .where(and(eq(releaseId, id), isNull(refused)))
+      .returning({ releaseId }),
+    db
+      .insert(auditEvents)
+      .select(
+        sql`SELECT ${crypto.randomUUID()}, ${now.getTime()}, 'system', 'release.import_refused', NULL, ${id}, json_object('code', ${code}, 'attempts', CAST(${attempt} AS INTEGER)) WHERE changes() > 0`
+      ),
+  ]);
+  return marked.length > 0;
+};
+
+/**
  * Imports the releases published to `store` that `db` doesn't hold yet,
  * each only with the proofs a deployer of `stage` needs (`proofsNeeded`),
  * newest first: until {@link MAX_RELEASES_PER_RUN} are tried or
  * {@link MAX_REQUESTS_PER_RUN} are spent, a release the requests ran out in
  * going on from there next run. A release tried before is passed over
- * until its next attempt is due. One run at a time (src/index.ts holds
- * the `releases` lease), though overlapping runs still record and audit a
- * release once.
+ * until its next attempt is due; one refused for good, always. One run at
+ * a time (src/index.ts holds the `releases` lease), though overlapping
+ * runs still record and audit a release once.
  */
 export const importReleases = async (
   store: ImportStore,
@@ -833,8 +866,12 @@ export const importReleases = async (
   const imported = await db.select({ id: releases.id }).from(releases);
   const known = new Set(imported.map((row) => row.id));
   const failed = await db.select().from(releaseImportFailures);
+  // A release refused for good is never due again.
   const due = new Map(
-    failed.map((row) => [row.releaseId, row.nextAttemptAt.getTime()])
+    failed.map((row) => [
+      row.releaseId,
+      row.refused === null ? row.nextAttemptAt.getTime() : Infinity,
+    ])
   );
   const published = await publishedIds(store);
   const pending = published
@@ -847,7 +884,12 @@ export const importReleases = async (
     needed: proofsNeeded(stage),
     keys: githubKeysOnce(),
   };
-  const result: ImportResult = { imported: [], failed: [] };
+  const result: ImportResult = { imported: [], failed: [], refused: [] };
+  /** Whether a release newer than `id` is imported, before this run or in it. */
+  const newerImported = (id: string): boolean =>
+    [...known, ...result.imported].some(
+      (other) => compareReleaseIds(other, id) > 0
+    );
   let read = 0;
   // One release at a time, to bound the blobs read at once.
   for (const id of pending) {
@@ -875,8 +917,28 @@ export const importReleases = async (
         await takeBackAttempt(db, id, now);
         break;
       }
-      result.failed.push(id);
       const code = error instanceof ImportRefusedError ? error.code : undefined;
+      if (code !== undefined && refusedForGood(code, newerImported(id))) {
+        result.refused.push(id);
+        log.error("release.import_refused", {
+          releaseId: id,
+          code,
+          ...errorFields(error),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one release at a time
+        const marked = await recordRefusal(db, id, code, attempt.attempts, now);
+        if (marked) {
+          // oxlint-disable-next-line no-await-in-loop -- one release at a time
+          await alert(db, {
+            kind: "import_refused",
+            releaseId: id,
+            code,
+            message: reasonOf(error),
+          });
+        }
+        continue;
+      }
+      result.failed.push(id);
       log.error("release.import_failed", {
         releaseId: id,
         code,

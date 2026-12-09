@@ -472,7 +472,7 @@ const failedFor = (
  * claims, which isn't secret, so staff can act without the log.
  */
 const importFailureWords = (
-  event: Extract<AlertEvent, { kind: "import_failed" }>
+  event: Extract<AlertEvent, { kind: "import_failed" | "import_refused" }>
 ): { why: string; stuck?: string } => {
   if (event.code === undefined) {
     return { why: `It failed with this error: ${event.message}` };
@@ -487,15 +487,22 @@ const importFailureWords = (
 const partsOf = ({ event, organization, at, stage }: AlertFacts): Parts => {
   const stageOnly = [stageField(stage)];
   if (event.kind === "import_failed") {
-    const { why, stuck } = importFailureWords(event);
+    const { why } = importFailureWords(event);
     return {
       what: ["Release didn't import", "Releases didn't import"],
       about: event.releaseId,
       line: say`${event.releaseId} didn't import at ${moment(at)}. ${why}`,
-      next:
-        stuck === undefined
-          ? say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`
-          : [stuck],
+      next: say`It is tried again automatically, from about ${nextTry(tryAt(event.retryAt), at)} and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.`,
+      fields: [...codeFields(event.code), ...stageOnly],
+    };
+  }
+  if (event.kind === "import_refused") {
+    const { why, stuck } = importFailureWords(event);
+    return {
+      what: ["Release won't import", "Releases won't import"],
+      about: event.releaseId,
+      line: say`${event.releaseId} didn't import at ${moment(at)}, and won't be tried again. ${why}`,
+      next: [stuck ?? nothingToDo],
       fields: [...codeFields(event.code), ...stageOnly],
     };
   }

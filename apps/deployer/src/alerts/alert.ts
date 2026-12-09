@@ -62,7 +62,8 @@ const failedAtSchema = z.number().int().optional();
 /**
  * What changed: a release that failed to import (by the import's code for
  * its refusal, if it refused it, its error's message, and when it's tried
- * next), or imported after that;
+ * next), that's refused for good, never tried again, or imported after
+ * that;
  * an organization whose deploy of a release failed and wasn't restored to
  * the release before, whose restore was refused (it stays on the release
  * that failed) or failed too (it may serve nothing, or still run the
@@ -84,6 +85,12 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     code: z.enum(importRefusals).optional(),
     message: z.string(),
     retryAt: z.number().int(),
+  }),
+  z.object({
+    kind: z.literal("import_refused"),
+    releaseId: z.string(),
+    code: z.enum(importRefusals),
+    message: z.string(),
   }),
   z.object({
     kind: z.literal("imported"),
@@ -184,7 +191,7 @@ export const safeText = (text: string): string => {
  * (`safeText`). Its whole text stays in the log beside it.
  */
 const bounded = (event: AlertEvent): AlertEvent => {
-  if (event.kind === "import_failed") {
+  if (event.kind === "import_failed" || event.kind === "import_refused") {
     return { ...event, message: safeText(event.message) };
   }
   return "code" in event && event.code !== undefined
@@ -196,13 +203,15 @@ const bounded = (event: AlertEvent): AlertEvent => {
 export const MAX_ATTEMPTS = 5;
 
 /**
- * Failures a person must look at now: a restore refused or failed. One
- * replaces an organization's failure told already, so it's told too, an
- * urgent one too unless it's the same: its kind on the same release.
+ * Failures a person must look at now: a restore refused or failed, and a
+ * release refused for good. One replaces a failure told already, so it's
+ * told too, an urgent one too unless it's the same: its kind on the same
+ * release.
  */
 const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
   "restore_refused",
   "restore_failed",
+  "import_refused",
 ]);
 
 /**
@@ -258,7 +267,7 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
       }
     : {
         key: `import:${event.releaseId}`,
-        failing: event.kind === "import_failed",
+        failing: event.kind !== "imported",
       };
 };
 

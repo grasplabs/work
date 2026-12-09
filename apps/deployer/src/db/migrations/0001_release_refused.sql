@@ -1,0 +1,1 @@
+ALTER TABLE `release_import_failures` ADD `refused` text;

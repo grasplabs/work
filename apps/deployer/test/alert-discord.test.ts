@@ -112,27 +112,25 @@ const recovered = (releaseId: string, minutes: number) =>
   );
 
 describe("the Discord alert card", () => {
-  it("says a release the import refused for its manifest's size in plain words, its code beside it, and that trying again won't help", () => {
+  it("says a release the import refused for good for its manifest's size in plain words, its code beside it, and that it won't be tried again", () => {
     const card = embed(
       factsOf(
         {
-          kind: "import_failed",
+          kind: "import_refused",
           releaseId: "26.11.952",
           code: "manifest_too_large",
           message:
             "releases/26.11.952/manifest.json is 1636315 bytes; expected at most 1900000",
-          // The run started at 07:33:00, and tries it again 50 s later.
-          retryAt: Date.UTC(2026, 10, 28, 7, 33, 50),
         },
         { link: "https://admin.grasp.test/platform/releases" }
       )
     );
 
     expect(read(card)).toStrictEqual({
-      title: "Release didn't import: 26.11.952",
+      title: "Release won't import: 26.11.952",
       description: [
-        "26.11.952 didn't import at <t:1795851192:t>. Its manifest is larger than the 1.9 MB a manifest may be.",
-        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit.",
+        "26.11.952 didn't import at <t:1795851192:t>, and won't be tried again. Its manifest is larger than the 1.9 MB a manifest may be.",
+        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to make the manifest smaller, or raise the import's limit, and publish a new release.",
         "[Open in the admin dashboard](https://admin.grasp.test/platform/releases)",
       ].join("\n\n"),
       fields: ["Code: `manifest_too_large`", "Stage: staging"],

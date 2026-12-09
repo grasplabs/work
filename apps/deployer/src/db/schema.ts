@@ -22,6 +22,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import { importRefusals } from "../releases/import-refusals.ts";
+
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
 /**
@@ -53,7 +55,8 @@ export const releases = sqliteTable(
 /**
  * A published release the import has tried and not imported yet, and when
  * it tries it again (src/releases/import.ts): each attempt is counted as
- * it starts, so one a run died in counts too. Gone once it's imported.
+ * it starts, so one a run died in counts too. Gone once it's imported;
+ * kept for good, as its record, once it's refused for good.
  */
 export const releaseImportFailures = sqliteTable("release_import_failures", {
   /** The release's id, as its R2 prefix names it. */
@@ -63,6 +66,12 @@ export const releaseImportFailures = sqliteTable("release_import_failures", {
   /** When the last attempt started. */
   failedAt: timestamp("failed_at").notNull(),
   nextAttemptAt: timestamp("next_attempt_at").notNull(),
+  /**
+   * The refusal it's refused for good for, never tried again
+   * (`refusedForGood`, src/releases/import-refusals.ts); null while it is
+   * tried again.
+   */
+  refused: text({ enum: importRefusals }),
 });
 
 /**

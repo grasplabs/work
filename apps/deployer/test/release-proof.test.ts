@@ -52,7 +52,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 /** What the import logs of a release it refused. */
 const refusedLog = z.object({
-  event: z.literal("release.import_failed"),
+  event: z.enum(["release.import_failed", "release.import_refused"]),
   releaseId: z.string(),
   code: z.string().optional(),
   errorMessage: z.string(),
@@ -170,18 +170,23 @@ describe("a release's proof of where it came from", () => {
   });
 
   it("takes CI's proof alone in staging, and needs the promotion's too in production", async () => {
-    const release = await buildRelease({ notes: "feat(core): staged" });
-    const { ci } = await bothProofs(release);
-    await publishWith(release, { ci });
+    // One for each stage: a deployer of each keeps its own database.
+    const unpromoted = await buildRelease({ notes: "feat(core): unpromoted" });
+    const { ci: unpromotedCi } = await bothProofs(unpromoted);
+    await publishWith(unpromoted, { ci: unpromotedCi });
 
     const production = await runImport("production");
 
-    expect(production.codes.get(release.id)).toBe("proof_missing");
-    await expect(isImported(release.id)).resolves.toBeFalsy();
+    expect(production.codes.get(unpromoted.id)).toBe("proof_missing");
+    await expect(isImported(unpromoted.id)).resolves.toBeFalsy();
 
-    const staging = await runImport("staging", new Date(Date.now() + DAY));
+    const staged = await buildRelease({ notes: "feat(core): staged" });
+    const { ci: stagedCi } = await bothProofs(staged);
+    await publishWith(staged, { ci: stagedCi });
 
-    expect(staging.imported).toContain(release.id);
+    const staging = await runImport("staging");
+
+    expect(staging.imported).toContain(staged.id);
   });
 
   it("refuses a proof signed with a key GitHub never published", async () => {

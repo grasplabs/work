@@ -166,16 +166,25 @@ describe("Home's banner and Platform's Readiness", () => {
             nextAttemptAt: new Date(Date.UTC(2026, 10, 29, 7, 34)),
             why: "Its manifest is larger than the 1.9 MB a manifest may be.",
           },
+          {
+            releaseId: "26.11.951",
+            failedAt: new Date(Date.UTC(2026, 10, 29, 7, 32)),
+            nextAttemptAt: null,
+            why: "Its manifest names another release.",
+          },
         ],
       },
     });
 
     expect({
       banner,
-      look: rowsOf(platform.container, "needs-a-look")[0],
+      look: rowsOf(platform.container, "needs-a-look").slice(0, 2),
     }).toStrictEqual({
       banner: true,
-      look: "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
+      look: [
+        "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
+        "26.11.951 didn't importIts manifest names another release. It won't be tried again.Import failed",
+      ],
     });
   });
 

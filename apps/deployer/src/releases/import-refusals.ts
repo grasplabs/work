@@ -75,9 +75,9 @@ const stuck = (fix: string): string =>
 
 /**
  * What an alert says of each refusal: `why`, in a sentence, and, for one
- * no retry passes, what someone needs to do (`stuck`). One without passes
- * by itself: a read R2 failed, an upload put right, or an admin deployed
- * that reads a newer manifest format.
+ * no retry passes, what someone needs to do (`stuck`): such a release is
+ * refused for good (`refusedForGood`). One without passes by itself: a
+ * read R2 failed, or an upload put right.
  */
 export const importRefusalWords: Readonly<
   Record<ImportRefusal, { why: string; stuck?: string }>
@@ -85,11 +85,13 @@ export const importRefusalWords: Readonly<
   manifest_too_large: {
     why: `Its manifest is larger than the ${megabytes(MAX_MANIFEST_BYTES)} a manifest may be.`,
     stuck: stuck(
-      "publish a release with a smaller manifest, or raise the import's limit"
+      "make the manifest smaller, or raise the import's limit, and publish a new release"
     ),
   },
   manifest_unreadable: {
     why: "Its manifest can't be read: it isn't valid, or it's in a newer format than this version of Grasp's admin reads.",
+    // Said only once a newer release imported (`refusedForGood`).
+    stuck: "A newer release has imported since, so nothing needs to be done.",
   },
   manifest_other_release: {
     why: "Its manifest names another release.",
@@ -110,7 +112,7 @@ export const importRefusalWords: Readonly<
   too_many_blobs: {
     why: `It names more than the ${MAX_BLOBS_PER_RELEASE.toLocaleString("en")} files a release may have.`,
     stuck: stuck(
-      "publish a release with fewer files, or raise the import's limit"
+      "cut the build's files, or raise the import's limit, and publish a new release"
     ),
   },
   blob_too_large: {
@@ -126,3 +128,17 @@ export const importRefusalWords: Readonly<
     why: `The release storage (R2) failed a read ${RETRY_DELAYS_MS.length + 1} times in a row.`,
   },
 };
+
+/**
+ * Whether a release refused for `code` is refused for good, never tried
+ * again: one no retry passes (its words say what someone needs to do,
+ * `stuck`), as a published release never changes. Except a manifest that
+ * can't be read while no newer release (`newerImported`) is: it may be in
+ * a newer format, which a later version of Grasp's admin reads.
+ */
+export const refusedForGood = (
+  code: ImportRefusal,
+  newerImported: boolean
+): boolean =>
+  importRefusalWords[code].stuck !== undefined &&
+  (code !== "manifest_unreadable" || newerImported);
