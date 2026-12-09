@@ -39,7 +39,8 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
 import { alerts, clients } from "../db/schema.ts";
-import { importRefusals } from "../releases/import-refusals.ts";
+import { importRefusals, isFinalRefusal } from "../releases/import-refusals.ts";
+import type { FinalImportRefusal } from "../releases/import-refusals.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
@@ -62,7 +63,8 @@ const failedAtSchema = z.number().int().optional();
 /**
  * What changed: a release that failed to import (by the import's code for
  * its refusal, if it refused it, its error's message, and when it's tried
- * next), or imported after that;
+ * next), that's refused for good, never tried again, or imported after
+ * that;
  * an organization whose deploy of a release failed and wasn't restored to
  * the release before, whose restore was refused (it is left as the
  * failed deploy left it) or failed too (it may serve nothing, or still run the
@@ -86,6 +88,12 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     retryAt: z.number().int(),
   }),
   z.object({
+    kind: z.literal("import_refused"),
+    releaseId: z.string(),
+    code: z.custom<FinalImportRefusal>(isFinalRefusal),
+    message: z.string(),
+  }),
+  z.object({
     kind: z.literal("imported"),
     releaseId: z.string(),
     failedAt: failedAtSchema,
@@ -95,18 +103,30 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    /** The failure's own words (the operation's `errorDetail`), where it has them. */
+    detail: z.string().optional(),
+    /** Put back on the release before, which it runs (`runs`) when that's known. */
+    restored: z.literal(true).optional(),
+    runs: z.string().optional(),
   }),
   z.object({
     kind: z.literal("restore_refused"),
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    detail: z.string().optional(),
+    /** Why going back was refused: the refusal's own code. */
+    restoreCode: z.string().optional(),
   }),
   z.object({
     kind: z.literal("restore_failed"),
     clientId: z.string(),
     releaseId: z.string(),
     code: z.string(),
+    detail: z.string().optional(),
+    /** Why putting the release before back failed: its own code and words. */
+    restoreCode: z.string().optional(),
+    restoreDetail: z.string().optional(),
     /** The release it still runs whole, when that's sure (src/rollout/deploy.ts). */
     runs: z.string().optional(),
   }),
@@ -180,42 +200,62 @@ export const safeText = (text: string): string => {
 };
 
 /**
- * `event` with its code or message, if it has one, made safe to send
- * (`safeText`). Its whole text stays in the log beside it.
+ * `event` with its code or message, and the words that come with a
+ * code, where it has them, made safe to send (`safeText`). Its whole
+ * text stays in the log beside it.
  */
 const bounded = (event: AlertEvent): AlertEvent => {
-  if (event.kind === "import_failed") {
+  if (event.kind === "import_failed" || event.kind === "import_refused") {
     return { ...event, message: safeText(event.message) };
   }
-  return "code" in event && event.code !== undefined
-    ? { ...event, code: safeText(event.code) }
-    : event;
+  const fields: Record<string, unknown> = { ...event };
+  for (const field of ["code", "detail", "restoreCode", "restoreDetail"]) {
+    const text = fields[field];
+    if (typeof text === "string") {
+      fields[field] = safeText(text);
+    }
+  }
+  return alertEventSchema.parse(fields);
 };
 
 /** How many cron runs try a channel that refuses a message before giving up on it. */
 export const MAX_ATTEMPTS = 5;
 
 /**
- * Failures a person must look at now: a restore refused or failed. One
- * replaces an organization's failure told already, so it's told too, an
- * urgent one too unless it's the same: its kind on the same release.
- */
-const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
-  "restore_refused",
-  "restore_failed",
-]);
-
-/**
  * When `event`, a failure, is told though what it's about fails already:
- * an urgent one unless it's the same, its kind on the same release; one
- * of an organization's setup in a new episode (`since`). Any failure is
- * told once what it's about no longer fails.
+ * an organization's failed deploy, unless the failure told last says the
+ * same in every word, each field the message is made from (its kind,
+ * release, code and words, its restore's code and words, and the release
+ * it still runs): a retry that fails for another reason, or a restore
+ * that ends otherwise, is told too, while the same failure again is told
+ * once; one of an organization's setup in a new episode (`since`). Any
+ * failure is told once what it's about no longer fails. `event` is as
+ * it's stored (`bounded`), so the same failure is the same text.
  */
 const againWhen = (event: AlertEvent): SQL | undefined => {
-  if (urgentKinds.has(event.kind)) {
+  if (
+    event.kind === "deploy_failed" ||
+    event.kind === "restore_refused" ||
+    event.kind === "restore_failed"
+  ) {
     return or(
       eq(alerts.failing, false),
-      sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
+      sql`${alerts.event} IS NOT ${JSON.stringify(event)}`
+    );
+  }
+  // A release's refusal for good is told over its failure, or over its
+  // refusal for another reason; a failure over a refusal, of the manifest
+  // written since in its place.
+  if (event.kind === "import_refused") {
+    return or(
+      eq(alerts.failing, false),
+      sql`NOT (json_extract(${alerts.event}, '$.kind') = 'import_refused' AND json_extract(${alerts.event}, '$.code') IS ${event.code})`
+    );
+  }
+  if (event.kind === "import_failed") {
+    return or(
+      eq(alerts.failing, false),
+      sql`json_extract(${alerts.event}, '$.kind') = 'import_refused'`
     );
   }
   if (event.kind === "setup_needs_person") {
@@ -258,7 +298,7 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
       }
     : {
         key: `import:${event.releaseId}`,
-        failing: event.kind === "import_failed",
+        failing: event.kind !== "imported",
       };
 };
 

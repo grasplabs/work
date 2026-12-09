@@ -62,7 +62,7 @@ export const stepWords: Readonly<Record<DeployStep, string>> = {
   probe: "checking it works",
   route: "switching it over",
   record: "finishing",
-  restore: "putting the release before back",
+  restore: "putting the previous release back",
 };
 
 /** `n` as a place: "1st", "2nd", "3rd", "4th", "11th", "22nd". */
@@ -163,7 +163,7 @@ const leftOutWords = (rollout: RolloutProgress, now: Date): string => {
   const parts = [
     restoring === 0
       ? ""
-      : `${restoring} ${plural(restoring, "is", "are")} putting the release before back`,
+      : `${restoring} ${plural(restoring, "is", "are")} putting the previous release back`,
     windows === 0
       ? ""
       : `${windows} ${plural(windows, "waits for its window", "wait for their windows")}${opens}`,

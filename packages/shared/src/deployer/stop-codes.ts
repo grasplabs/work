@@ -248,3 +248,22 @@ export const provisionOperationErrorCodes = [
 
 export type ProvisionOperationErrorCode =
   (typeof provisionOperationErrorCodes)[number];
+
+/**
+ * Why a deploy stopped where nothing in its operation said: what it works
+ * with couldn't be read, its organization isn't active, or its run ended
+ * without recording how, or never started.
+ */
+export const runStopCodes = [
+  "client_domain_unset",
+  "run_errored",
+  "run_terminated",
+  "d1_overloaded",
+  "run_stale",
+  "run_gone",
+  "run_ended",
+  "run_not_created",
+  "not_active",
+] as const;
+
+export type RunStopCode = (typeof runStopCodes)[number];

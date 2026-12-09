@@ -69,7 +69,11 @@ const read = ({ title, description, fields, color, url }: DiscordEmbed) => ({
 const importFailed = (
   releaseId: string,
   given: {
-    code?: "manifest_too_large" | "storage_read_failed" | "proof_invalid";
+    code?:
+      | "manifest_too_large"
+      | "storage_read_failed"
+      | "proof_invalid"
+      | "proof_missing";
     message?: string;
     retryAt?: number;
   } = {}
@@ -112,27 +116,25 @@ const recovered = (releaseId: string, minutes: number) =>
   );
 
 describe("the Discord alert card", () => {
-  it("says a release the import refused for its manifest's size in plain words, its code beside it, and that trying again won't help", () => {
+  it("says a release the import refused for good for its manifest's size in plain words, its code beside it, and that it won't be tried again", () => {
     const card = embed(
       factsOf(
         {
-          kind: "import_failed",
+          kind: "import_refused",
           releaseId: "26.11.952",
           code: "manifest_too_large",
           message:
             "releases/26.11.952/manifest.json is 1636315 bytes; expected at most 1900000",
-          // The run started at 07:33:00, and tries it again 50 s later.
-          retryAt: Date.UTC(2026, 10, 28, 7, 33, 50),
         },
         { link: "https://admin.grasp.test/platform/releases" }
       )
     );
 
     expect(read(card)).toStrictEqual({
-      title: "Release didn't import: 26.11.952",
+      title: "Release won't import: 26.11.952",
       description: [
-        "26.11.952 didn't import at <t:1795851192:t>. Its manifest is larger than the 1.9 MB a manifest may be.",
-        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit.",
+        "26.11.952 didn't import at <t:1795851192:t>, and won't be tried again. Its manifest is larger than the 1.9 MB a manifest may be.",
+        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to make the manifest smaller, or raise the import's limit, and publish a new release.",
         "[Open in the admin dashboard](https://admin.grasp.test/platform/releases)",
       ].join("\n\n"),
       fields: ["Code: `manifest_too_large`", "Stage: staging"],
@@ -158,6 +160,16 @@ describe("the Discord alert card", () => {
       "26.11.952 didn't import at <t:1795851192:t>. The release storage (R2) failed a read 4 times in a row.",
       "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
     ]);
+  });
+
+  it("says what someone needs to do for a release without its proofs while it's tried again", () => {
+    const card = read(
+      embed(factsOf(importFailed("26.11.952", { code: "proof_missing" })))
+    );
+
+    expect(card.description.split("\n\n")[1]).toBe(
+      "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it. If it's Grasp's, someone needs to put its proofs back: in production, running the Promote release workflow again does. If it isn't, someone needs to find out who wrote it to the releases bucket; releases are published only by CI and the Promote release workflow."
+    );
   });
 
   it("says the next try once for releases told together, from the earliest", () => {
@@ -286,6 +298,96 @@ describe("the Discord alert card", () => {
     });
   });
 
+  it.each([
+    {
+      code: "run_ended",
+      why: "Its run ended without recording how the deploy went: retry it, and look at the run's logs if it fails again.",
+      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+    },
+    {
+      code: "run_not_created",
+      why: "Its run couldn't be started, for a reason in the platform. It's tried again by itself.",
+      next: "It failed for a reason in the platform, not in the release: the rollout tries it again by itself, and sets it aside, with an alert of its own, if it keeps failing. Nobody needs to do anything yet.",
+    },
+    {
+      code: "not_active",
+      why: "The organization isn't active any more, so nothing was changed.",
+      next: "Someone needs to retry it on its Setup page once what stopped it is fixed.",
+    },
+  ])(
+    "says a deploy that stopped with $code in words of its own",
+    ({ code, why, next }) => {
+      const { description, fields } = read(
+        embed(factsOf({ ...deployFailed, code }))
+      );
+
+      expect({
+        description: description.split("\n\n").slice(0, 2),
+        fields,
+      }).toStrictEqual({
+        description: [
+          `The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. ${why}`,
+          next,
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          `Code: \`${code}\``,
+          "Stage: staging",
+        ],
+      });
+    }
+  );
+
+  it("names the secret a deploy stopped without in its words, with its bare code beside them", () => {
+    const { description, fields } = read(
+      embed(
+        factsOf({
+          ...deployFailed,
+          code: "store_secret_missing: CLOUDFLARE_DEPLOY_TOKEN",
+        })
+      )
+    );
+
+    expect({
+      line: description.split("\n\n")[0],
+      fields,
+    }).toStrictEqual({
+      line: "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. Secrets Store has no CLOUDFLARE_DEPLOY_TOKEN, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
+      fields: [
+        "Organization ID: `acme`",
+        "Code: `store_secret_missing`",
+        "Stage: staging",
+      ],
+    });
+  });
+
+  it("names the secret a restore couldn't start without in its words, with the restore's bare code beside them", () => {
+    const { description, fields } = read(
+      embed(
+        factsOf({
+          kind: "restore_failed",
+          clientId: "acme",
+          releaseId: "26.11.7",
+          code: "d1_migration_failed",
+          restoreCode: "store_secret_missing: CLOUDFLARE_DEPLOY_TOKEN",
+        })
+      )
+    );
+
+    expect({
+      line: description.split("\n\n")[0],
+      fields,
+    }).toStrictEqual({
+      line: "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. A database migration failed to apply: release a fix. Putting the previous release back failed too. Secrets Store has no CLOUDFLARE_DEPLOY_TOKEN, so nothing was started: add it (Deploy platform copies the store's secrets from 1Password), then resume.",
+      fields: [
+        "Organization ID: `acme`",
+        "Code: `d1_migration_failed`",
+        "Restore code: `store_secret_missing`",
+        "Stage: staging",
+      ],
+    });
+  });
+
   it("says a deploy that failed on a platform fault is tried again by the rollout, and nobody needs to act yet", () => {
     const card = read(
       embed(factsOf({ ...deployFailed, code: "cloudflare_429_971" }))
@@ -363,12 +465,26 @@ describe("the Discord alert card", () => {
         clientId: "acme",
         releaseId: "26.11.7",
         code: "probe_release_mismatch",
+        restoreCode: "rollback_past_chat_storage",
       }),
       factsOf({
         kind: "restore_failed",
         clientId: "acme",
         releaseId: "26.11.7",
-        code: "probe_unanswered",
+        code: "probe_binding_unanswered",
+        detail:
+          "The database DB and the connector service's database DB didn't answer the health check after the deploy.",
+        restoreCode: "probe_unanswered",
+      }),
+      factsOf({
+        kind: "deploy_failed",
+        clientId: "acme",
+        releaseId: "26.11.7",
+        code: "probe_binding_unanswered",
+        detail:
+          "The App sandbox LOADER didn't answer the health check after the deploy.",
+        restored: true,
+        runs: "26.11.6",
       }),
       factsOf({
         kind: "deploy_set_aside",
@@ -415,12 +531,13 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy failed, restore refused: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and going back to the previous release was refused: nothing confirms that release can read what this one stored. The signed health check was answered by a different release than the one just deployed, or reported no release.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The signed health check was answered by a different release than the one just deployed, or reported no release. Going back to the previous release was refused. The release since changed how chats are stored, and the previous release can't read them, so the client stays where it is: release a fix instead.",
           "It was left as the failed deploy left it and may serve errors. Someone needs to release a fix to it now.",
         ],
         fields: [
           "Organization ID: `acme`",
           "Code: `probe_release_mismatch`",
+          "Restore code: `rollback_past_chat_storage`",
           "Stage: staging",
         ],
         color: red,
@@ -428,12 +545,26 @@ describe("the Discord alert card", () => {
       {
         title: "Urgent: deploy and restore failed: Acme",
         description: [
-          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and putting the release before back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>. The database DB and the connector service's database DB didn't answer the health check after the deploy. Putting the previous release back failed too. The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
           "It may serve nothing. Someone needs to look at its Setup page now.",
         ],
         fields: [
           "Organization ID: `acme`",
-          "Code: `probe_unanswered`",
+          "Code: `probe_binding_unanswered`",
+          "Restore code: `probe_unanswered`",
+          "Stage: staging",
+        ],
+        color: red,
+      },
+      {
+        title: "Deploy failed, previous release back: Acme",
+        description: [
+          "The deploy of 26.11.7 to Acme failed at <t:1795851192:t>, and Grasp put 26.11.6 back. The App sandbox LOADER didn't answer the health check after the deploy.",
+          "It runs the previous release, so nobody needs to act for it now. Someone needs to find out why the release failed. Later releases still go to it as usual.",
+        ],
+        fields: [
+          "Organization ID: `acme`",
+          "Code: `probe_binding_unanswered`",
           "Stage: staging",
         ],
         color: red,

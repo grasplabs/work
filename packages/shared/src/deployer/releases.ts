@@ -53,8 +53,8 @@ export interface ImportFailure {
   releaseId: string;
   /** When its last try failed. */
   failedAt: Date;
-  /** When it's tried again. */
-  nextAttemptAt: Date;
+  /** When it's tried again; null when it's refused for good, never tried again. */
+  nextAttemptAt: Date | null;
   /** Why, in plain words, as its alert said it (apps/deployer/src/alerts/message.ts); its last try's failure when unknown. */
   why: string;
 }

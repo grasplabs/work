@@ -167,14 +167,14 @@ describe("the release pages", () => {
 
     expect({
       compared: holds.includes(
-        `Compared with ${before.id}, the release before it:`
+        `Compared with ${before.id}, the previous release:`
       ),
       // Grouped by what each title says it is.
       own: holds.includes("Fixes Holds two"),
       skipped: holds.includes("New Merged, with no release of its own"),
       beforeItself: holds.includes("The one before"),
       short: short.includes(
-        `Compared with ${release.id}, the release before it, as far as it lists (older changes may be missing):`
+        `Compared with ${release.id}, the previous release, as far as it lists (older changes may be missing):`
       ),
     }).toStrictEqual({
       compared: true,

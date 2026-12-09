@@ -8,6 +8,7 @@ import type {
   DeployErrorCode,
   InventoryErrorCode,
   ProvisionOperationErrorCode,
+  RunStopCode,
 } from "./stop-codes.ts";
 
 /** Why an operation stopped, by the inventory's code. */
@@ -92,8 +93,7 @@ export const operationWords: Readonly<
     "The client isn't live: provision it first, then release it.",
   operation_running:
     "Its operation is still running: wait for it to end, or resume it if it stopped.",
-  nothing_to_roll_back:
-    "There's no release before the one it runs to go back to.",
+  nothing_to_roll_back: "There's no previous release to go back to.",
   rollback_past_migration:
     "The release since added Durable Object migrations, which a script never goes back past: release a fix instead.",
   release_behind_migration:
@@ -103,7 +103,7 @@ export const operationWords: Readonly<
   release_behind_database:
     "That release lacks a database change the client's release made, and nothing confirms it can read the database: pick a later release.",
   rollback_past_chat_storage:
-    "The release since changed how chats are stored, and the release before can't read them, so the client stays where it is: release a fix instead.",
+    "The release since changed how chats are stored, and the previous release can't read them, so the client stays where it is: release a fix instead.",
   release_behind_chat_storage:
     "That release can't read the chats the client's release stores, which changed how they're stored since: pick a later release.",
   release_older_than_config:
@@ -120,9 +120,10 @@ export const operationWords: Readonly<
 
 /**
  * Why it stopped, where nothing in the operation said: what it works
- * with couldn't be read, or its attempt ended without recording why.
+ * with couldn't be read, its organization isn't active, or its attempt
+ * ended without recording why.
  */
-const startWords: Readonly<Record<string, string>> = {
+const startWords: Readonly<Record<RunStopCode, string>> = {
   client_domain_unset:
     "The deployer has no CLIENT_DOMAIN set, so it deploys no client: set it in apps/deployer/wrangler.jsonc, then resume.",
   run_errored:
@@ -134,6 +135,11 @@ const startWords: Readonly<Record<string, string>> = {
     "Its attempt made no progress for half an hour, so it was ended and started again.",
   run_gone:
     "Its attempt is gone, or never started: resume it to start a new one.",
+  run_ended:
+    "Its run ended without recording how the deploy went: retry it, and look at the run's logs if it fails again.",
+  run_not_created:
+    "Its run couldn't be started, for a reason in the platform. It's tried again by itself.",
+  not_active: "The organization isn't active any more, so nothing was changed.",
 };
 
 /** Why a deploy stopped, for the deploy's codes the operation's words don't name. */
@@ -214,8 +220,21 @@ const cloudflareWords = (status: number): string => {
 /**
  * Why an operation stopped, by the code it recorded: its own, the
  * inventory's, or a deploy's (a Cloudflare answer, a deploy's refusal).
+ * For a binding that didn't answer, the stop's own words (`detail`, the
+ * operation's `errorDetail`) where it has them: they name the binding.
  */
-export const operationErrorWords = (code: string): string => {
+export const operationErrorWords = (
+  code: string,
+  detail?: string | null
+): string => {
+  if (
+    code === "probe_binding_unanswered" &&
+    detail !== undefined &&
+    detail !== null &&
+    detail !== ""
+  ) {
+    return detail;
+  }
   const known = knownWords[code];
   if (known !== undefined) {
     return known;

@@ -371,7 +371,7 @@ describe("the console's provisioning probe", () => {
     const asked = privateBindings(
       releasedWorker("core"),
       releasedWorker("connect")
-    );
+    ).map(({ name }) => name);
 
     const response = await probe();
     const { bindings } = provisionProbeSchema.parse(await response.json());

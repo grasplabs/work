@@ -635,12 +635,12 @@ CREATE TABLE t (id TEXT);`,
     ).toStrictEqual([
       [
         `Deploy failed, previous release kept: ${refused}`,
-        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC, and putting the release before back was refused too. ${refused} still runs 26.12.60. Cloudflare refused the new version because it took too long to start. This usually passes on a retry.`,
+        `The deploy of 26.12.61 to ${refused} failed at 01:12 UTC. Cloudflare refused the new version because it took too long to start. This usually passes on a retry. Putting the previous release back was refused too, so ${refused} still runs 26.12.60.`,
         "Someone needs to retry it on its Setup page once what stopped it is fixed.",
       ],
       [
         `Urgent: deploy and restore failed: ${broken}`,
-        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC, and putting the release before back failed too. A health check was answered by another organization, or by a version that doesn't identify itself.`,
+        `The deploy of 26.12.61 to ${broken} failed at 01:12 UTC. A health check was answered by another organization, or by a version that doesn't identify itself. Putting the previous release back failed too.`,
         "It may serve nothing. Someone needs to look at its Setup page now.",
       ],
     ]);
@@ -749,8 +749,8 @@ CREATE TABLE t (id TEXT);`,
     expect(cards).toStrictEqual([
       [
         {
-          title: `Release didn't import: ${id}`,
-          first: `${id} didn't import at <t:…:t>. Its manifest is larger than the 1.9 MB a manifest may be.`,
+          title: `Release won't import: ${id}`,
+          first: `${id} didn't import at <t:…:t>, and won't be tried again. Its manifest is larger than the 1.9 MB a manifest may be.`,
           fields: ["Code: `manifest_too_large`", "Stage: production"],
         },
       ],
@@ -800,8 +800,8 @@ CREATE TABLE t (id TEXT);`,
       {
         kind: "import_failed",
         releaseId: "26.11.952",
-        code: "manifest_too_large",
-        message: "releases/26.11.952/manifest.json is 2000000 bytes",
+        code: "blob_mismatch",
+        message: "releases/26.11.952/blobs/abc is missing",
         retryAt: at.getTime() + 50_000,
       },
       at
@@ -833,8 +833,8 @@ CREATE TABLE t (id TEXT);`,
       cards: 1,
       title: "Releases didn't import: 26.11.952, 26.11.953",
       description: [
-        "26.11.952 didn't import at <t:1795851180:t>. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read 4 times in a row.",
-        "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+        "26.11.952 didn't import at <t:1795851180:t>. One of its files is missing, or isn't the size or checksum its manifest says: the upload may be incomplete.\n26.11.953 didn't import at <t:1795851180:t>. The release storage (R2) failed a read 4 times in a row.",
+        "It is tried again automatically, from about <t:1795851240:t> and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
       ],
       // Their codes differ: each line says why.
       fields: ["Stage: production"],
@@ -842,8 +842,8 @@ CREATE TABLE t (id TEXT);`,
     });
     // Mail writes the same times in UTC, saying so.
     expect(mail.sent[0]?.text?.split("\n\n").slice(0, 2)).toStrictEqual([
-      "26.11.952 didn't import at 07:33 UTC. Its manifest is larger than the 1.9 MB a manifest may be.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read 4 times in a row.",
-      "Trying again won't change this, as a published release never changes, and later releases still import. Someone needs to publish a release with a smaller manifest, or raise the import's limit. It is tried again automatically, from about 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
+      "26.11.952 didn't import at 07:33 UTC. One of its files is missing, or isn't the size or checksum its manifest says: the upload may be incomplete.\n26.11.953 didn't import at 07:33 UTC. The release storage (R2) failed a read 4 times in a row.",
+      "It is tried again automatically, from about 07:34 UTC and then less often. Until it imports, no release channel gets it: if the reason won't pass by itself, someone needs to fix it.",
     ]);
   });
 

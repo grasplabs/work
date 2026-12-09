@@ -134,22 +134,36 @@ export const connectVersionOf = async (
 };
 
 /**
- * The binding kinds that are the client's own, which the probe asks: its
- * databases, buckets and Durable Object namespaces, the sandbox it runs
- * App code in (the Worker Loader), and connect, its other Worker.
+ * The binding kinds that are the client's own, which the probe asks, each
+ * as a person calls it: its databases, buckets and Durable Object
+ * namespaces, the sandbox it runs App code in (the Worker Loader), and
+ * connect, its other Worker.
  */
-const privateBindingKinds: ReadonlySet<string> = new Set([
-  "d1",
-  "r2_bucket",
-  "durable_object_namespace",
-  "worker_loader",
-  "service",
-]);
+const privateBindingWords: Readonly<Record<string, string>> = {
+  d1: "database",
+  r2_bucket: "file storage",
+  durable_object_namespace: "data storage",
+  worker_loader: "App sandbox",
+  service: "service",
+};
 
-const privateOf = (worker: WorkerEntry): string[] =>
-  worker.bindings
-    .filter(({ type }) => privateBindingKinds.has(type))
-    .map(({ name }) => name);
+/** A private binding the probe asks for, by its name in the probe's answer, and what a person calls it. */
+export interface PrivateBinding {
+  name: string;
+  words: string;
+}
+
+const privateOf = (
+  worker: WorkerEntry,
+  prefix: string,
+  owner: string
+): PrivateBinding[] =>
+  worker.bindings.flatMap(({ type, name }) => {
+    const kind = privateBindingWords[type];
+    return kind === undefined
+      ? []
+      : [{ name: `${prefix}${name}`, words: `${owner} ${kind} ${name}` }];
+  });
 
 /**
  * The private bindings of `core` and of `connect`, by name, connect's as
@@ -159,10 +173,16 @@ const privateOf = (worker: WorkerEntry): string[] =>
 export const privateBindings = (
   core: WorkerEntry,
   connect: WorkerEntry
-): string[] => [
-  ...privateOf(core),
-  ...privateOf(connect).map((name) => `connect.${name}`),
+): PrivateBinding[] => [
+  ...privateOf(core, "", "the"),
+  ...privateOf(connect, "connect.", "the connector service's"),
 ];
+
+/** `items` as a sentence lists them: "a", "a and b", "a, b and c". */
+const listed = (items: readonly string[]): string =>
+  items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 
 /** Why a probe's answer doesn't check out, as a code and identifiers. */
 export interface ProbeFault {
@@ -202,7 +222,7 @@ export const probeFault = (
     clientId: string;
     version: string;
     release: ReleaseManifest;
-    bindings: readonly string[];
+    bindings: readonly PrivateBinding[];
     startsClosed: boolean;
   }
 ): ProbeFault | null => {
@@ -230,11 +250,16 @@ export const probeFault = (
   }
   // Before the schema: a database that doesn't answer names no migration,
   // which would read as one behind the release.
-  const unanswered = bindings.filter((name) => answer.bindings[name] !== true);
+  const unanswered = bindings.filter(
+    ({ name }) => answer.bindings[name] !== true
+  );
   if (unanswered.length > 0) {
+    const named = listed(unanswered.map(({ words }) => words));
+    // In plain words, naming each, from the signed manifest alone: what
+    // its alert and Setup page say (src/hosting/operation.ts `detailOf`).
     return {
       code: "probe_binding_unanswered",
-      message: `Core's ${unanswered.join(", ")} didn't answer`,
+      message: `${named.charAt(0).toUpperCase()}${named.slice(1)} didn't answer the health check after the deploy.`,
     };
   }
   if (installed?.reason === "schema") {
