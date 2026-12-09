@@ -2,6 +2,7 @@ import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { errorFields, log } from "@grasp-os/shared/log";
 
 import type { BuildRun } from "./draft-runs.ts";
+import type { DraftState } from "./draft-store.ts";
 import { previewAccessMs } from "./page-frame.ts";
 
 // What the App's preview object built of the draft (app-preview.ts), for
@@ -41,6 +42,12 @@ export const previewResultFormat = 9;
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
 
+/**
+ * Where the object keeps the draft the build kept was built from, while
+ * that build loads files of the App's packages (`keptFrom`).
+ */
+const keptFromKey = "built-from";
+
 /** Where the object keeps the builds it let go of (`LetGo`). */
 const letGoKey = "let-go";
 
@@ -55,13 +62,11 @@ interface LetGo {
 
 /**
  * The addresses `kept` staged in its scope, to let go of: its App
- * modules', and, for one kept in format 8, its packages' files', which
- * no later format stages there. One kept in another format is only ever
- * let go of, never handed out (`kept`).
+ * modules'. One kept in another format is only ever let go of, never
+ * handed out (`kept`).
  */
-const modulesOf = (
-  kept: Pick<StoredResult, "refresh" | "packages">
-): string[] => [...Object.keys(kept.refresh.modules), ...(kept.packages ?? [])];
+const modulesOf = (kept: Pick<StoredResult, "refresh">): string[] =>
+  Object.keys(kept.refresh.modules);
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
@@ -90,11 +95,6 @@ export interface PreviewResult {
 /** A build kept, in whichever format. */
 type StoredResult = Omit<PreviewResult, "format"> & {
   readonly format: number;
-  /**
-   * The addresses of its packages' files it staged beside its modules: a
-   * build kept in format 8 alone, only ever let go of, which deletes them.
-   */
-  readonly packages?: readonly string[];
 };
 
 /** Whether `kept` is of this format: only then is it handed out. */
@@ -179,12 +179,34 @@ export class PreviewResults<Said> {
    * since its build began at `generation` (`drop`): then it is of what no
    * longer holds.
    */
-  keep(result: Omit<PreviewResult, "format">, generation: number): void {
+  keep(
+    result: Omit<PreviewResult, "format">,
+    generation: number,
+    from?: DraftState
+  ): void {
     if (!this.holds(generation)) {
       return;
     }
     this.#replace({ ...result, format: previewResultFormat });
+    if (from === undefined) {
+      this.#storage.delete(keptFromKey);
+    } else {
+      this.#storage.put(keptFromKey, from);
+    }
     this.#failed = undefined;
+  }
+
+  /**
+   * The draft the build kept was built from (`keep`), kept while that
+   * build loads files of the App's packages: its frame is trusted only so
+   * long (page-frame.ts `frameStaged`), past which it is built and staged
+   * again from it, as it was, whatever the draft is now
+   * (app-preview.ts `#keepLastGood`).
+   */
+  keptFrom(): DraftState | undefined {
+    return this.kept() === undefined
+      ? undefined
+      : this.#storage.get<DraftState>(keptFromKey);
   }
 
   /** `kept` as the last build that built, or none; the one before let go of, which frames may still load. */
@@ -192,6 +214,7 @@ export class PreviewResults<Said> {
     const before = this.#stored();
     if (kept === undefined) {
       this.#storage.delete(resultKey);
+      this.#storage.delete(keptFromKey);
     } else {
       this.#storage.put(resultKey, kept);
     }

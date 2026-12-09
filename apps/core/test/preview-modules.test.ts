@@ -1,5 +1,11 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
-import { fromHex, sha256HexOfBytes, toBase64 } from "@grasp-os/shared/encoding";
+import {
+  fromBase64Url,
+  fromHex,
+  sha256HexOfBytes,
+  toBase64,
+  toHex,
+} from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -475,9 +481,11 @@ describe(
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
       const { text, sha256, code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(63)}e`;
-      await stageFrame(env, artifact, code, { app });
+      await stageFrame(env, artifact, code, { app, preview: true });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact)
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
       );
       const [address, at] = Object.entries(frame.packageMap)[0] ?? ["", ""];
       const listed = await env.FILES.list({
@@ -508,10 +516,16 @@ describe(
       // What the build read of the builder's answer (packages/build.ts).
       const packagesManifest = `package-manifests/${"7".repeat(64)}.json`;
       await env.FILES.put(packagesManifest, "{}");
-      await stageFrame(env, artifact, code, { app, packagesManifest });
+      await stageFrame(env, artifact, code, {
+        app,
+        preview: true,
+        packagesManifest,
+      });
       const opened = async (): Promise<LoadedFrame> =>
         await framed(
-          await openedStaged(await sessionOf(builder.session), app, artifact)
+          await openedStaged(await sessionOf(builder.session), app, artifact, {
+            draft: true,
+          })
         );
       const frame = await opened();
       const [at = ""] = Object.keys(frame.packages);
@@ -530,7 +544,10 @@ describe(
       };
       // As the builder's next answer puts it.
       await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
-      const stagedAgain = await stageFrame(env, artifact, code, { app });
+      const stagedAgain = await stageFrame(env, artifact, code, {
+        app,
+        preview: true,
+      });
       const again = await opened();
       expect({
         ...after,
@@ -552,14 +569,18 @@ describe(
       const { code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(61)}eef`;
       const other = `${"d".repeat(61)}eee`;
-      await stageFrame(env, artifact, code, { app });
-      await stageFrame(env, other, code, { app });
+      await stageFrame(env, artifact, code, { app, preview: true });
+      await stageFrame(env, other, code, { app, preview: true });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact)
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
       );
       const [at = ""] = Object.keys(frame.packages);
       const otherFrame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, other)
+        await openedStaged(await sessionOf(builder.session), app, other, {
+          draft: true,
+        })
       );
       const [name = ""] = Object.keys(otherFrame.packages).map((file) =>
         file.split("/").at(-1)
@@ -567,7 +588,8 @@ describe(
       const [sha256 = "", graph = "", mac = ""] = (
         at.split("/").at(-1) ?? ""
       ).split(".");
-      const mark = mac.at(-1) === "A" ? "B" : "A";
+      // Its first character holds 6 of the MAC's bits.
+      const mark = mac.startsWith("A") ? "B" : "A";
       const status = async (file: string): Promise<number> => {
         const response = await fromFrame(new URL(file, at).href, frame.cookie);
         await response.body?.cancel();
@@ -578,7 +600,7 @@ describe(
         otherScope: await status(name),
         otherGraph: await status(`${sha256}.${"5".repeat(64)}.${mac}.js`),
         changedMac: await status(
-          `${sha256}.${graph}.${mac.slice(0, -1)}${mark}.js`
+          `${sha256}.${graph}.${mark}${mac.slice(1)}.js`
         ),
       };
       expect({
@@ -592,6 +614,41 @@ describe(
         file: true,
         served: 200,
       });
+    });
+
+    it("serves a package's file under the one spelling of its MAC its import map names, never another spelling of the same bytes", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { code } = await withPackageFile(app, builder.userId);
+      const artifact = `${"d".repeat(60)}efef`;
+      await stageFrame(env, artifact, code, { app, preview: true });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
+      );
+      const [at = ""] = Object.keys(frame.packages);
+      const [sha256 = "", graph = "", mac = ""] = (
+        at.split("/").at(-1) ?? ""
+      ).split(".");
+      // The last of 43 characters holds 4 of the MAC's bits and 2 no byte
+      // holds: setting the lowest of those spells the same 32 bytes.
+      const alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+      const otherSpelling = `${mac.slice(0, -1)}${
+        alphabet[alphabet.indexOf(mac.at(-1) ?? "") + 1] ?? ""
+      }`;
+      const status = async (file: string): Promise<number> => {
+        const response = await fromFrame(new URL(file, at).href, frame.cookie);
+        await response.body?.cancel();
+        return response.status;
+      };
+      expect({
+        sameBytes:
+          toHex(fromBase64Url(otherSpelling)) === toHex(fromBase64Url(mac)),
+        otherSpelling: await status(`${sha256}.${graph}.${otherSpelling}.js`),
+        served: await status(at),
+      }).toStrictEqual({ sameBytes: true, otherSpelling: 404, served: 200 });
     });
 
     it("trusts a preview's staged build naming the builder's files only for a quarter of how long they are kept, and one naming none at any age", async () => {

@@ -664,6 +664,33 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
     ]);
   });
 
+  it("starts a frame afresh at once, mounted or still starting, on another build of the revision it opened on whose package files core named anew, which a failed import of one never keeps it from", async () => {
+    const opened = refreshAt(1, { packages: { chart: "a".repeat(64) } });
+    // Core's build again of the revision, once a file was found gone.
+    const renamed = refreshAt(1, { packages: { chart: "b".repeat(64) } });
+    // Its document still loading: no receiver handed over yet.
+    const starting = following(undefined, { opened });
+    starting.pushed(renamed);
+    const running = following(undefined, { opened });
+    running.updates.follow(running.toFrame);
+    running.pushed(renamed);
+    // The same build told again, as the page follows again: nothing.
+    const replayed = following(undefined, { opened });
+    replayed.updates.follow(replayed.toFrame);
+    replayed.pushed(opened);
+    await Promise.resolve();
+    expect(
+      [starting, running, replayed].map(({ seen }) => ({
+        handed: revisionsOf(seen.handed),
+        why: seen.why,
+      }))
+    ).toStrictEqual([
+      { handed: [], why: ["packages"] },
+      { handed: [], why: ["packages"] },
+      { handed: [], why: [] },
+    ]);
+  });
+
   it("starts the frame afresh, rather than a new visit, for a write going back to code it ran that loads a file of the App's packages: no file of them ever loads at an address its import map doesn't name", async () => {
     const charts = { chart: "a".repeat(64) };
     const opened = refreshAt(1, { desk: "desk-1", packages: charts });

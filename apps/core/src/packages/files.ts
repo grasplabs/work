@@ -15,8 +15,6 @@ import { errorFields, log } from "@grasp-os/shared/log";
 // here, and its published frame loads them from those. The clock sweeps
 // what no build put for `packageFilesKeepMs` (pages.ts `sweepBuilds`).
 
-const day = 24 * 60 * 60 * 1000;
-
 /** Where the package builder's files are kept. */
 export const packageFilesPrefix = "package-files/";
 
@@ -33,7 +31,7 @@ export const packageTypesBlobKey = (sha256: string): string =>
  * the builder puts each of its files again, so a file of a build in use
  * is never older than its manifest.
  */
-export const packageFilesKeepMs = 30 * day;
+export const packageFilesKeepMs = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * How long a draft's frame staged on a build is trusted to load the
@@ -43,15 +41,15 @@ export const packageFilesKeepMs = 30 * day;
 export const packageFilesVouchMs = packageFilesKeepMs / 4;
 
 /**
- * How old a manifest (or a types head) may be when it is used: short of
- * `packageFilesKeepMs` by the time a frame staged on it is trusted
- * (`packageFilesVouchMs`) and a day for its build, so every file it names
- * was put no earlier than it, and stays here, out of the sweep's reach,
- * for as long as a frame of a build made with it loads them. One older is
- * a miss, and the builder is asked again, which puts its files again.
+ * How old a manifest (or a types head) may be when it is used: half of
+ * `packageFilesKeepMs`, as App modules are. Every file it names was put no
+ * earlier than it, so a frame staged on it is trusted (`packageFilesVouchMs`)
+ * until the files are at most three quarters of their keep, and a frame
+ * opened on it at the last moment it is trusted still loads them for
+ * another `packageFilesVouchMs` before the sweep may take them. One older
+ * is a miss, and the builder is asked again, which puts its files again.
  */
-export const packageManifestMaxAgeMs =
-  packageFilesKeepMs - packageFilesVouchMs - day;
+export const packageManifestMaxAgeMs = packageFilesKeepMs / 2;
 
 /**
  * A package file missing where core keeps it, or not the bytes its

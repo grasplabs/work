@@ -5,7 +5,11 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 
-import { dependencyRequests, sdkReleaseManifests } from "./db/core/schema.ts";
+import {
+  dependencyRequests,
+  sdkArtifactRefs,
+  sdkReleaseManifests,
+} from "./db/core/schema.ts";
 import { inForce } from "./packages/approvals.ts";
 
 // Whether a sealed release is in force: the one answer wherever a
@@ -119,6 +123,37 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS in_force
     WHERE in_force.app_id = ${app} AND in_force.version = ${version}
       AND ${releaseRevocationSql(sql.raw("in_force"))} IS NULL)`;
+
+/**
+ * Where file `sha256` of a published build of App `app` stands now, which
+ * the build loads as of package graph `graph`: `revoked` once that graph
+ * is in force for nobody (`bundlesRevoked`), `unheld` unless a release of
+ * the App in force (`releaseRevocationSql`) holds it among its artifacts
+ * (`sdk_artifact_refs`), else `served`. One statement. A release's
+ * artifacts stay for good, revoked or not, so this, not their presence,
+ * ends what a revoked release served.
+ */
+export const releasedFileStanding = async (
+  env: Pick<Env, "DB">,
+  app: string,
+  sha256: string,
+  graph: string
+): Promise<"revoked" | "unheld" | "served"> => {
+  const [row] = await drizzle(env.DB)
+    .select({
+      revoked: sql<number>`${graphRevokedSql(sql`${graph}`)}`,
+      held: sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifactRefs} AS held
+        JOIN ${sdkReleaseManifests} AS sealed
+          ON sealed.seal_id = held.seal AND sealed.app_id = ${app}
+        WHERE held.sha256 = ${sha256}
+          AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL)`,
+    })
+    .from(sql`(SELECT 1)`);
+  if (row?.revoked !== 0) {
+    return "revoked";
+  }
+  return row.held === 1 ? "served" : "unheld";
+};
 
 /**
  * Whether any of `graphs`, the approved package graphs a build of a draft

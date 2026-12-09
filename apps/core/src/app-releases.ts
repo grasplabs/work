@@ -1122,12 +1122,20 @@ export const sealedPages = async (
     }
     return await artifactBytes(await stored(), named);
   };
+  // Its pages' package files by SHA-256, found once for all a frame names.
+  let pagePackages:
+    | Map<string, (typeof manifest.artifacts)[number]>
+    | undefined;
   const packageGeneration = async (sha256: string): Promise<string> => {
-    const named = manifest.artifacts.find(
-      (each) =>
-        each.sha256 === sha256 &&
-        packagePattern.exec(each.path)?.groups?.kind === "page-packages"
+    pagePackages ??= new Map(
+      manifest.artifacts
+        .filter(
+          ({ path }) =>
+            packagePattern.exec(path)?.groups?.kind === "page-packages"
+        )
+        .map((each) => [each.sha256, each])
     );
+    const named = pagePackages.get(sha256);
     const known = named === undefined ? undefined : await generations();
     const generation = known?.get(sha256);
     if (named === undefined || generation === undefined) {

@@ -35,6 +35,7 @@ import { createRoot } from "react-dom/client";
 import { clientInternals, GraspClient } from "./client-core.ts";
 import { GraspError } from "./client-error.ts";
 import { frameLink, frameTransport } from "./frame-link.ts";
+import { moduleUnloaded } from "./module-load.ts";
 import { bridge, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
@@ -364,8 +365,9 @@ export const runPage = async (
     );
   } catch (error) {
     // A browser that keeps no cookie of the App's address is no error of
-    // the App's: its builders' error log hears nothing of it.
-    if (!(await saidNoCookie(entry, start))) {
+    // the App's: its builders' error log hears nothing of it. Nor is a
+    // module the browser couldn't load (`moduleUnloaded`).
+    if (!(await saidNoCookie(entry, start)) && !moduleUnloaded(error)) {
       report({ kind: "error", ...describe(error) });
     }
   }

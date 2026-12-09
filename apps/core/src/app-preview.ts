@@ -232,6 +232,13 @@ interface TestStoreState {
 const oldStoresKey = "oldStores";
 const oldSeedKey = "seed";
 
+/**
+ * Where the object keeps how many recoveries from a package file found
+ * gone it began (`packageFilesGone`): the round its builds' frames and
+ * package files' names carry (preview-build.ts `Staging`).
+ */
+const recoveriesKey = "packageFileRecoveries";
+
 /** How a test store refuses a change its records can't follow (`testStore`). */
 const testStoreRefusals: ReadonlySet<string> = new Set([
   "migration.required",
@@ -1281,15 +1288,22 @@ export class AppPreview extends CoreObject {
    * the files again, and it seals again. One recovery at a time: a report
    * while one runs joins it, forgetting and building nothing. An ask like
    * any other: the builder's "not now" held under a minute answers again
-   * (packages/build.ts `unlessHeld`). Its frame keeps showing the last
-   * build meanwhile. Answers once that build is under way, which an ask of
-   * `prepare` then waits for.
+   * (packages/build.ts `unlessHeld`). Each recovery names its builds'
+   * frames and package files anew (`recoveriesKey`), so what it builds is
+   * pushed to the frames as another build, even of the same revision, and
+   * one whose import of the file failed starts afresh on it (the web's
+   * preview-updates.ts). Answers once that build is under way, which an
+   * ask of `prepare` then waits for.
    */
   async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
     if (this.#recovering) {
       return;
     }
     this.#recovering = true;
+    // Its builds named anew: a frame whose import of the file failed
+    // keeps that failure, so it is told to start afresh on them.
+    const { kv } = this.ctx.storage;
+    kv.put(recoveriesKey, (kv.get<number>(recoveriesKey) ?? 0) + 1);
     await forgetManifests(this.#env, manifests);
     this.ctx.waitUntil(
       (async () => {
@@ -1530,8 +1544,9 @@ export class AppPreview extends CoreObject {
    * builds the draft as it is again and stages every module of it, the
    * draft unchanged. A package file's forgets the manifest of the
    * packages its build read (`dropManifestListing`) and builds again at
-   * once (`packageFilesGone`), so the builder puts the file again, and
-   * the frames open on that build load it again where they asked for it.
+   * once (`packageFilesGone`), so the builder puts the file again, under
+   * new names, which the frames open on that build start afresh on: a
+   * browser keeps a failed import for the document's life.
    */
   async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
@@ -1749,13 +1764,17 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * With no build kept, keeps the App's version that `draft` is over
-   * (`base`, none for an App with no version), built as a draft that
-   * changes nothing is (`#gateNow`), whatever its gate finds: what stands
-   * for a refused change. The version as it is, files and definition,
-   * never the draft's, and no verdict of it: the gate's answer stays the
-   * draft's, whatever building the version throws (logged). Its time is
-   * on `line` (`versionMs`), its stages on a line of their own.
+   * With no build kept that a frame may open on, keeps what stands for a
+   * refused change: the last good build, staged again from the draft it
+   * was built from (preview-results.ts `keptFrom`), at its own revision,
+   * once its frame is no longer trusted to load the files of its packages
+   * (page-frame.ts `frameStaged`); with none, the App's version that
+   * `draft` is over (`base`, none for an App with no version), built as a
+   * draft that changes nothing is (`#gateNow`). Either whatever its gate
+   * finds, as it is, files and definition, never the draft's now, and no
+   * verdict of it: the gate's answer stays the draft's, whatever building
+   * it throws (logged). Its time is on `line` (`versionMs`), its stages on
+   * a line of their own.
    */
   async #keepVersion(
     draft: DraftState,
@@ -1763,28 +1782,29 @@ export class AppPreview extends CoreObject {
     generation: number,
     line: StageFields
   ): Promise<void> {
-    if (base === null || !changesAnything(draft)) {
-      return;
-    }
     const started = Date.now();
     try {
       if ((await this.#kept()) !== undefined) {
         return;
       }
-      const version = await this.#shownOf({
-        ...draft,
-        changes: {},
-        definition: null,
-      });
+      const lastGood = this.#results.keptFrom();
+      const shown =
+        lastGood ??
+        (base === null || !changesAnything(draft)
+          ? undefined
+          : await this.#shownOf({ ...draft, changes: {}, definition: null }));
+      if (shown === undefined) {
+        return;
+      }
       const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
-        async () => await this.#gateOf(version)
+        async () => await this.#gateOf(shown)
       );
       if (frame !== undefined) {
         this.#keepFrame(
           frame,
-          version,
-          draft.revision,
+          shown,
+          lastGood?.revision ?? draft.revision,
           generation,
           line,
           outcome
@@ -1803,14 +1823,10 @@ export class AppPreview extends CoreObject {
 
   /** The gate of `shown`, what the preview shows (app-gate.ts). */
   async #gateOf(shown: DraftState): Promise<GateRun> {
-    return await gate(
-      this.#env,
-      this.#app,
-      shown,
-      this.#gate,
-      this.#sealer,
-      this.#staging
-    );
+    return await gate(this.#env, this.#app, shown, this.#gate, this.#sealer, {
+      round: this.ctx.storage.kv.get<number>(recoveriesKey) ?? 0,
+      note: this.#staging,
+    });
   }
 
   /** The draft's own seals: never a call of this object back into itself. */
@@ -1833,6 +1849,9 @@ export class AppPreview extends CoreObject {
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
+    // What it was built from, while its frame loads the builder's files,
+    // which it is trusted to only so long (`#keepVersion`).
+    const from = Object.keys(frame.packages).length > 0 ? shown : undefined;
     this.#results.keep(
       {
         revision,
@@ -1855,7 +1874,8 @@ export class AppPreview extends CoreObject {
             ? kitEntries
             : (this.#results.kept()?.kitEntries ?? 0),
       },
-      generation
+      generation,
+      from
     );
     Object.assign(line, { staging: frame.staged ? "staged" : "kept" });
   }
@@ -2038,10 +2058,12 @@ export class AppPreview extends CoreObject {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`, at any age), and every package graph it
-   * bundles still approved, as its frame's document checks
-   * (`bundlesRevoked`). Every way a kept build reaches a frame reads it
-   * here. One that bundles a graph no longer approved (revoked, or
+   * still staged (`frameStaged`: at any age, but one loading the
+   * builder's files of its packages, only while they are far from the
+   * sweep; past that a refused draft stages it again, `#keepVersion`),
+   * and every package graph it bundles still approved, as its frame's
+   * document checks (`bundlesRevoked`). Every way a kept build reaches a
+   * frame reads it here. One that bundles a graph no longer approved (revoked, or
    * replaced by a newer approval) is let go of, so the draft is built
    * again, and none of it reaches a frame meanwhile. What a call runs on
    * (`run`, `testStore`) is the kept build as it is: a graph its server

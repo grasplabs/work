@@ -31,6 +31,7 @@ import {
   publishedFrame,
   stageFrame,
 } from "../src/page-frame.ts";
+import { revokeRelease } from "../src/release-retention.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
 import {
@@ -61,7 +62,12 @@ import {
   sessionOf,
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame } from "./page-frames.ts";
-import { artifactKey, failure, sweptAway } from "./sealed-apps.ts";
+import {
+  person as actingPerson,
+  artifactKey,
+  failure,
+  sweptAway,
+} from "./sealed-apps.ts";
 import { signedInApi } from "./sign-in.ts";
 
 // A page of a published version opens from the bytes its release sealed
@@ -291,6 +297,66 @@ const hello = async (by: Identity, app: string) => {
  * Where App `app`'s published build `artifact`'s frame manifest is staged
  * in R2: under the App's own frame of it (page-frame.ts `publishedFrame`).
  */
+/**
+ * A published App whose page loads an approved package of `count` files
+ * beside its entry, each loaded as the page asks for it: its builder, its
+ * ID and its pages' artifact.
+ */
+const releasedWithParts = async (count: number) => {
+  const builder = await signedInApi(idp, "builder");
+  const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+  const parts = packageNamed("parts");
+  const numbers = Array.from({ length: count }, (_, index) => index);
+  await publish({
+    name: parts,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js" },
+    },
+    files: {
+      "index.js": `export const parts = [${numbers
+        .map((index) => `async () => (await import("./part-${index}.js")).part`)
+        .join(", ")}];`,
+      ...Object.fromEntries(
+        numbers.map((index) => [
+          `part-${index}.js`,
+          `export const part = "part ${index}";`,
+        ])
+      ),
+    },
+  });
+  const by = await memberOf(env, builder.userId);
+  if (by === undefined) {
+    throw new Error("No such member.");
+  }
+  const request = await resolveDependencies(env, by, {
+    app,
+    purpose: "Load the parts.",
+    dependencies: [{ name: parts, range: "^1.0.0" }],
+  });
+  await decideDependency(env, by, request.id, {
+    approved: true,
+    graphHash: request.graphHash,
+  });
+  await release(
+    builder,
+    app,
+    withFiles(files, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { parts } from ${JSON.stringify(parts)};
+
+const Desk = () => <button onClick={() => void parts[0]?.()}>Parts</button>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+    })
+  );
+  const { artifact } = await sealedPagesOf(app);
+  return { builder, app, artifact };
+};
+
 const manifestKey = async ({
   app,
   artifact,
@@ -520,60 +586,8 @@ export const Route = createFileRoute("/")({ component: Desk });
   });
 
   it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files, copying none of them: each is loaded from its release's own", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
-    const parts = packageNamed("parts");
     const count = 12;
-    const numbers = Array.from({ length: count }, (_, index) => index);
-    await publish({
-      name: parts,
-      version: "1.0.0",
-      manifest: {
-        type: "module",
-        license: "MIT",
-        exports: { ".": "./index.js" },
-      },
-      files: {
-        "index.js": `export const parts = [${numbers
-          .map(
-            (index) => `async () => (await import("./part-${index}.js")).part`
-          )
-          .join(", ")}];`,
-        ...Object.fromEntries(
-          numbers.map((index) => [
-            `part-${index}.js`,
-            `export const part = "part ${index}";`,
-          ])
-        ),
-      },
-    });
-    const by = await memberOf(env, builder.userId);
-    if (by === undefined) {
-      throw new Error("No such member.");
-    }
-    const request = await resolveDependencies(env, by, {
-      app,
-      purpose: "Load the parts.",
-      dependencies: [{ name: parts, range: "^1.0.0" }],
-    });
-    await decideDependency(env, by, request.id, {
-      approved: true,
-      graphHash: request.graphHash,
-    });
-    await release(
-      builder,
-      app,
-      withFiles(files, {
-        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { parts } from ${JSON.stringify(parts)};
-
-const Desk = () => <button onClick={() => void parts[0]?.()}>Parts</button>;
-
-export const Route = createFileRoute("/")({ component: Desk });
-`,
-      })
-    );
-    const { artifact } = await sealedPagesOf(app);
+    const { builder, app, artifact } = await releasedWithParts(count);
     // Its frame gone: the next open stages it again, cold.
     await env.FILES.delete(await manifestKey({ app, artifact }));
     // Every read of where artifacts are kept, as the open stages it.
@@ -608,6 +622,70 @@ export const Route = createFileRoute("/")({ component: Desk });
       files: count + 1,
       reads: 1,
       kept: frame === null ? -1 : appModulesOf(frame).length,
+    });
+  });
+
+  it("refuses every open of a published version once its frame found a file of its packages gone from its release, as of a damaged version, at once: never staged again to fail in the person's frame", async () => {
+    const { builder, app, artifact } = await releasedWithParts(1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [file = ""] = Object.keys(frame?.packages ?? {});
+    // Kept by the SHA-256 of its bytes, which its name starts with.
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    await env.FILES.delete(await artifactKey(sha256));
+    const asked = await fromFrame(file, frame?.cookie ?? "");
+    await asked.body?.cancel();
+    const key = await manifestKey({ app, artifact });
+    const marked = await env.FILES.head(key);
+    const opens = [
+      await failure(async () => await builder.api.pages.open(app)),
+      await failure(async () => await builder.api.pages.open(app)),
+    ];
+
+    const after = await env.FILES.head(key);
+
+    expect({
+      asked: asked.status,
+      opens,
+      // Neither open staged it again.
+      kept: after?.version === marked?.version,
+    }).toStrictEqual({
+      asked: 404,
+      opens: ["version.artifact_corrupt", "version.artifact_corrupt"],
+      kept: true,
+    });
+  });
+
+  it("serves a published page's package files only while a release of the App in force holds them: none once an admin revoked its release, whose artifacts stay", async () => {
+    const { builder, app } = await releasedWithParts(1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const named = Object.keys(frame?.packages ?? {});
+    /** What the frame's ask for each of its package files is answered now. */
+    const statuses = async (): Promise<number[]> =>
+      await Promise.all(
+        named.map(async (file) => {
+          const response = await fromFrame(file, frame?.cookie ?? "");
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+    const before = await statuses();
+    const { currentVersion } = await builder.api.apps.get(app);
+    await revokeRelease(
+      env,
+      await actingPerson("admin"),
+      { app: appIdSchema.parse(app), version: currentVersion ?? 0 },
+      "Leaks data"
+    );
+    const [sha256 = ""] = named[0]?.split("/").at(-1)?.split(".") ?? [];
+
+    expect({
+      before,
+      after: await statuses(),
+      kept: (await env.FILES.head(await artifactKey(sha256))) !== null,
+    }).toStrictEqual({
+      before: named.map(() => 200),
+      after: named.map(() => 404),
+      kept: true,
     });
   });
 
