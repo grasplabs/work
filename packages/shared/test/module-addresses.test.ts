@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { addressModules } from "./module-addresses.ts";
-import type { AddressedModules } from "./module-addresses.ts";
+import { addressModules } from "../src/module-addresses.ts";
+import type { AddressedModules } from "../src/module-addresses.ts";
 
 // An App's page modules at the addresses of their content: written to
 // a directory under those addresses and imported from it with Node's own

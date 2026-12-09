@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { lazyPromise } from "./lazy.ts";
+import { lazyPromise } from "../src/lazy.ts";
 
 describe("a value made once and kept", () => {
   it("is made again by the next ask once making it failed, then kept", async () => {
