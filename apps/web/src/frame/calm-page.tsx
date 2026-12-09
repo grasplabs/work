@@ -2,43 +2,88 @@ import {
   AppShellPage,
   AppShellPageSkeleton,
 } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { createContext, use } from "react";
 import type { ReactNode } from "react";
 
-/** Top clearance on pages without a top bar so headings sit well clear of corner controls. */
-const CALM_PAGE_TOP = `calc(${size.appShellBar} + ${space["3"]})`;
+const NeedsTopClearanceContext = createContext(false);
+
+/** Publishes whether the floating top-left sidebar button occupies the corner (inside `SidebarProvider`). */
+export const TopClearanceProvider = ({ children }: { children: ReactNode }) => {
+  const { state, isMobile } = useSidebar();
+  return (
+    <NeedsTopClearanceContext value={isMobile || state === "collapsed"}>
+      {children}
+    </NeedsTopClearanceContext>
+  );
+};
+
+/** Whether a calm page needs extra top room to clear the floating top-left sidebar button. */
+export const useNeedsTopClearance = (): boolean =>
+  use(NeedsTopClearanceContext);
 
 const styles = stylex.create({
-  appShellPage: { marginBlockStart: space["8"] },
+  // AppShellPage already provides a crisp 28px (space["7"]) top inset; only
+  // add extra room when the floating sidebar trigger occupies the top-left corner.
+  appShellPage: { marginBlockStart: 0 },
+  appShellPageCleared: { marginBlockStart: space["6"] },
   skeletonOffset: {
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minHeight: 0,
-    paddingBlockStart: space["8"],
+  },
+  skeletonCleared: {
+    paddingBlockStart: space["6"],
   },
   crumbBand: {
     display: "flex",
     alignItems: "center",
-    paddingBlockStart: CALM_PAGE_TOP,
+    paddingBlockStart: space["6"],
     paddingInline: size.appShellPageInline,
+  },
+  crumbBandCleared: {
+    paddingBlockStart: `calc(${size.appShellBar} + ${space["2"]})`,
   },
 });
 
-/** `AppShellPage` with top breathing room where no top bar sits above the page. */
-export const CalmPage = ({ children }: { children: ReactNode }) => (
-  <AppShellPage style={styles.appShellPage}>{children}</AppShellPage>
-);
+/** `AppShellPage` with crisp top spacing, stepping clear only when the sidebar is collapsed. */
+export const CalmPage = ({ children }: { children: ReactNode }) => {
+  const cleared = use(NeedsTopClearanceContext);
+  return (
+    <AppShellPage
+      style={cleared ? styles.appShellPageCleared : styles.appShellPage}
+    >
+      {children}
+    </AppShellPage>
+  );
+};
 
 /** `AppShellPageSkeleton` with matching top clearance while loading. */
-export const CalmSkeleton = () => (
-  <div {...stylex.props(styles.skeletonOffset)}>
-    <AppShellPageSkeleton />
-  </div>
-);
+export const CalmSkeleton = () => {
+  const cleared = use(NeedsTopClearanceContext);
+  return (
+    <div
+      {...stylex.props(
+        styles.skeletonOffset,
+        cleared && styles.skeletonCleared
+      )}
+    >
+      <AppShellPageSkeleton />
+    </div>
+  );
+};
 
 /** Borderless inline breadcrumb row aligned to the page's horizontal margins. */
-export const CrumbBand = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.crumbBand)}>{children}</div>
-);
+export const CrumbBand = ({ children }: { children: ReactNode }) => {
+  const cleared = use(NeedsTopClearanceContext);
+  return (
+    <div
+      {...stylex.props(styles.crumbBand, cleared && styles.crumbBandCleared)}
+    >
+      {children}
+    </div>
+  );
+};
