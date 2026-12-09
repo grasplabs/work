@@ -289,6 +289,21 @@ export const partialOf = (message: AssistantMessage): ChatPartial => ({
 });
 
 /**
+ * A question of the person's a stop of the chat's withdrew before it was
+ * asked (chat-harness.ts `#keepUnanswered`): no message of pi's, as the
+ * model never read it, only its words and when the stop kept it (ms).
+ * Part of the stop it came in under, never a question of a turn.
+ */
+export interface UnansweredMessage {
+  role: "unanswered";
+  content: string;
+  timestamp: number;
+}
+
+/** What one message the chat shows holds: pi's, or a question a stop withdrew. */
+export type ShownBody = Message | UnansweredMessage;
+
+/**
  * A stored message as the person reads it; `undefined` for a system one.
  * An answer thought for `thinkingMs`, as core kept it. It asks the person questions only in a chat whose agent is
  * offered `askQuestions` (`asking`, Grasp's own app), and proposes a
@@ -296,20 +311,21 @@ export const partialOf = (message: AssistantMessage): ChatPartial => ({
  * model calls anyway was never offered, so it shows as the failed call it
  * is, never as questions. The person's Build it shows what it built
  * (`built`). A question carries the key the page sent it with (`key`).
- * One a stop withdrew before it was asked shows as not answered
- * (`unanswered`).
+ * One a stop withdrew before it was asked shows as not answered.
  */
 export const chatMessageOf = (
   id: number,
-  message: Message,
+  message: ShownBody,
   createdAt: Date,
   thinkingMs: number | null = null,
   asking = false,
   built?: ShownBuilt,
-  key?: string,
-  unanswered?: true
+  key?: string
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
+  if (message.role === "unanswered") {
+    return { id, role: "unanswered", text: message.content, at };
+  }
   if (message.role === "user") {
     return {
       id,
@@ -317,7 +333,6 @@ export const chatMessageOf = (
       text: textOf(message.content),
       ...(built === undefined ? {} : { built }),
       ...(key === undefined ? {} : { key }),
-      ...(unanswered === undefined ? {} : { unanswered }),
       at,
     };
   }
@@ -369,7 +384,7 @@ export const withFiles = (
   shown: ChatMessage | undefined,
   carried: ReadonlyMap<number, ChatFile[]> | undefined
 ): ChatMessage | undefined => {
-  if (shown?.role !== "user") {
+  if (shown?.role !== "user" && shown?.role !== "unanswered") {
     return shown;
   }
   const files = carried?.get(shown.id);

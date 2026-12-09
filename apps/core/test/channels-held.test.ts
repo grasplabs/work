@@ -854,10 +854,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       await conversationObject(person),
       async (instance) => {
         const shown = await conversationIn(instance).transcript.between();
-        return shown.flatMap(({ shown: { message, unanswered } }) =>
-          unanswered === true && message.role === "user"
-            ? [message.content]
-            : []
+        return shown.flatMap(({ shown: { message } }) =>
+          message.role === "unanswered" ? [message.content] : []
         );
       }
     );

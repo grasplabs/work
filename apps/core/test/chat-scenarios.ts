@@ -111,7 +111,8 @@ const ofRecall = (message: ChatMessage): boolean =>
 export type Shown =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; end: string; failure?: string }
-  | { role: "result"; text: string };
+  | { role: "result"; text: string }
+  | { role: "unanswered"; text: string };
 
 const shownOf = (message: ChatMessage): Shown => {
   if (message.role === "assistant") {

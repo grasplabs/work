@@ -1019,11 +1019,20 @@ export type ChatMessage =
        * it under that key the moment it was sent, and knows it by it.
        */
       key?: string;
+      at: string;
+    }
+  | {
+      id: number;
       /**
-       * Sent while the agent worked, and withdrawn before it was asked as
-       * the chat stopped that turn itself: the agent never read it.
+       * The person's question sent while the agent worked, withdrawn
+       * before it was asked as the chat stopped that turn itself: the
+       * agent never read it. Part of that stop, never a question of a
+       * turn: shown under the stop, not answered.
        */
-      unanswered?: true;
+      role: "unanswered";
+      text: string;
+      /** The files it carried, in the order they were attached. */
+      files?: ChatFile[];
       at: string;
     }
   | {

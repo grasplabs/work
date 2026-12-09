@@ -14,6 +14,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { withheldResult } from "../src/agent.ts";
+import type { ShownBody } from "../src/chat-messages.ts";
 import { memberOf } from "../src/connections.ts";
 import {
   confirmPendingAction,
@@ -166,18 +167,25 @@ const pageOf = async (person: SetUp["person"], chatId: string) => {
 
 /**
  * The person's own messages chat `chatId` shows them, oldest first, once
- * it shows `count`: their words, and whether each says it wasn't answered.
+ * it shows `count`: their words, whether each says it wasn't answered,
+ * and the names of the files it carried.
  */
 const askedShown = async (
   person: SetUp["person"],
   chatId: string,
   count: number
-): Promise<{ text: string; unanswered: boolean }[]> => {
+): Promise<{ text: string; unanswered: boolean; files: string[] }[]> => {
   const page = await pageOf(person, chatId);
   const asked = () =>
     page.messages.flatMap((message) =>
-      message.role === "user"
-        ? [{ text: message.text, unanswered: message.unanswered === true }]
+      message.role === "user" || message.role === "unanswered"
+        ? [
+            {
+              text: message.text,
+              unanswered: message.role === "unanswered",
+              files: (message.files ?? []).map(({ name }) => name),
+            },
+          ]
         : []
     );
   await vi.waitFor(
@@ -187,6 +195,11 @@ const askedShown = async (
     { timeout: 20_000, interval: 20 }
   );
   return asked();
+};
+
+/** A turn's guard read as ever: nothing stops the turn. */
+const readable = async (): Promise<void> => {
+  await Promise.resolve();
 };
 
 /** A turn's guard that can't be read, as when what it checks is out of reach. */
@@ -416,7 +429,7 @@ const wordsOf = (message: Message): string =>
  * `question` on: each question and answer, by role and words.
  */
 const saidFrom = (
-  messages: readonly Message[],
+  messages: readonly ShownBody[],
   question: string
 ): { role: string; text: string }[] => {
   const at = messages.findIndex(
@@ -1786,8 +1799,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
       after: { held: [], inbox: [] },
       continued: "agent.nothing_to_continue",
       shown: [
-        { text: "Send Ben the mail.", unanswered: false },
-        { text: question, unanswered: true },
+        { text: "Send Ben the mail.", unanswered: false, files: [] },
+        { text: question, unanswered: true, files: [] },
       ],
       asked: 1,
       sent: 0,
@@ -1887,14 +1900,161 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           waits: null,
         },
         shown: [
-          { text: "Send Ben the mail.", unanswered: false },
-          ...questions.map((text) => ({ text, unanswered: true })),
+          { text: "Send Ben the mail.", unanswered: false, files: [] },
+          ...questions.map((text) => ({ text, unanswered: true, files: [] })),
         ],
         // As after any stop with nothing left to answer.
         continued: "agent.nothing_to_continue",
         requests: 1,
         carried: 0,
         waiting: [],
+        sent: 0,
+      });
+    }
+  );
+
+  it("keeps a message sent while it waits in the chat as not answered with the file it carried, when the chat stops the turn as it can't be checked once set up again", async () => {
+    const question = "Can Cleo have a copy of this?";
+    const { person, mail, chat } = await setUp([], sendStep);
+    const file = await person.api.chats.attachFile(chat.chat.id, {
+      name: "invoice.txt",
+      bytes: new TextEncoder().encode("Invoice 42: 120 euros."),
+    });
+    let guard: () => Promise<void> = readable;
+    const stopped = await hostedOn(
+      chat,
+      {
+        turnGuard: async () => {
+          await guard();
+        },
+      },
+      async (hosted) => {
+        const asked = await hosted.request("Send Ben the mail.");
+        void (async () => {
+          try {
+            await hosted.harness().run(asked);
+          } catch {
+            // Ends with the Harness, as the run waits on.
+          }
+        })();
+        await hosted.parkedNow();
+        await hosted.harness().queueQuestion(asked.turnId, {
+          id: crypto.randomUUID(),
+          text: question,
+          files: [{ id: file.id, type: file.type }],
+        });
+        // Opened again, its turn can't be checked: the chat stops it.
+        guard = unchecked;
+        await hosted.reopen();
+        await hosted.settled();
+        return { queued: hosted.queued(), waits: waitsOn(hosted) };
+      }
+    );
+    const shown = await askedShown(person, chat.chat.id, 2);
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+
+    expect({
+      stopped,
+      shown,
+      carried: bodies.filter((body) => body.includes(question)).length,
+      sent: await sentCalls(mail),
+    }).toStrictEqual({
+      stopped: { queued: [], waits: null },
+      shown: [
+        { text: "Send Ben the mail.", unanswered: false, files: [] },
+        { text: question, unanswered: true, files: ["invoice.txt"] },
+      ],
+      carried: 0,
+      sent: 0,
+    });
+  });
+
+  it.each([
+    [
+      "before the chat's stop keeps any: Stop hands both back, and none is kept",
+      "before",
+      ["Can Cleo have a copy?", "And thanks!"],
+      [],
+    ],
+    [
+      "once the chat's stop kept the first, before it withdrew it: Stop hands back the second alone, and the first stays kept, never both",
+      "between",
+      ["And thanks!"],
+      ["Can Cleo have a copy?"],
+    ],
+  ] as const)(
+    "lets its person's Stop win over the chat's own stop of a turn set up again that can't be checked, two messages queued while it waits, their Stop coming %s",
+    async (_, when, handedBack, kept) => {
+      const questions = ["Can Cleo have a copy?", "And thanks!"];
+      const { person, mail, chat } = await setUp([], sendStep);
+      let turnId = "";
+      let harness: HostedHarness["harness"] | undefined;
+      let stop: Promise<string[]> | undefined;
+      // The person's Stop, as the chat stops the turn.
+      const stopNow = () => {
+        stop ??= harness?.().abort(turnId);
+      };
+      let guard: () => Promise<void> = readable;
+      const gates: HostGates = {
+        turnGuard: async () => {
+          await guard();
+        },
+        // Once the chat's stop kept the first, before it withdraws it.
+        stored: (batches) => {
+          if (when === "between" && submitsUnder(batches, "unanswered:")) {
+            stopNow();
+          }
+        },
+      };
+      const result = await hostedOn(chat, gates, async (hosted) => {
+        ({ harness } = hosted);
+        const asked = await hosted.request("Send Ben the mail.");
+        ({ turnId } = asked);
+        void (async () => {
+          try {
+            await hosted.harness().run(asked);
+          } catch {
+            // Ends with the Harness, as the run waits on.
+          }
+        })();
+        await hosted.parkedNow();
+        for (const text of questions) {
+          // oxlint-disable-next-line no-await-in-loop -- in the order sent
+          await hosted.harness().queueQuestion(asked.turnId, {
+            id: crypto.randomUUID(),
+            text,
+            files: [],
+          });
+        }
+        // Opened again, its turn can't be checked: the chat stops it, and
+        // its person's Stop comes as it does.
+        guard = async () => {
+          if (when === "before") {
+            stopNow();
+          }
+          await unchecked();
+        };
+        await hosted.reopen();
+        await hosted.settled();
+        return { handedBack: await stop, queued: hosted.queued() };
+      });
+      const shown = await askedShown(person, chat.chat.id, 1 + kept.length);
+
+      expect({
+        ...result,
+        shown,
+        asked: chat.provider.requests.length,
+        sent: await sentCalls(mail),
+      }).toStrictEqual({
+        handedBack,
+        queued: [],
+        shown: [
+          { text: "Send Ben the mail.", unanswered: false, files: [] },
+          ...kept.map((text) => ({ text, unanswered: true, files: [] })),
+        ],
+        asked: 1,
         sent: 0,
       });
     }

@@ -1637,6 +1637,113 @@ describe(ChatThread, () => {
     });
   });
 
+  it("draws a question sent again in the words of one a stop withdrew as a question of its own, its answer under it, the withdrawn one still saying it wasn't answered", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "unanswered",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:00:06.000Z",
+        },
+        {
+          id: 4,
+          role: "user",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:01:00.000Z",
+        },
+        {
+          id: 5,
+          role: "assistant",
+          text: "Six.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-27T09:01:05.000Z",
+        },
+      ],
+      null,
+      []
+    );
+    const drawn = [...document.querySelectorAll("*")];
+    const bubbles = [
+      ...document.querySelectorAll('[data-slot="message"]'),
+    ].filter((row) => row.textContent.includes("And 3 + 3?"));
+    const six = [
+      ...document.querySelectorAll('article[aria-label="Grasp"]'),
+    ].find((each) => each.textContent.includes("Six."));
+
+    expect({
+      notAnswered: bubbles.map((row) =>
+        row.textContent.endsWith("Not answered")
+      ),
+      // The answer under the question sent again.
+      underIt:
+        drawn.indexOf(six ?? document.body) >
+        drawn.indexOf(bubbles[1] ?? six ?? document.body),
+    }).toStrictEqual({ notAnswered: [true, false], underIt: true });
+  });
+
+  it("keeps the questions a stop withdrew together under the line that says it stopped, over midnight too", async () => {
+    // The stop's questions kept either side of midnight, where the reader is.
+    const lateAt = new Date(2026, 9, 27, 23, 59, 59, 999).toISOString();
+    const earlyAt = new Date(2026, 9, 28, 0, 0, 0, 1).toISOString();
+    await thread(
+      [
+        { ...asked, at: new Date(2026, 9, 27, 23, 50).toISOString() },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: lateAt,
+        },
+        { id: 3, role: "unanswered", text: "And 3 + 3?", at: lateAt },
+        { id: 4, role: "unanswered", text: "And 4 + 4?", at: earlyAt },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      <p data-testid="stop">Grasp stopped.</p>
+    );
+    const items = [
+      ...document.querySelectorAll('[data-slot="message-scroller-item"]'),
+    ];
+    const rowOf = (selector: string) =>
+      items.findIndex((item) => item.querySelector(selector) !== null);
+    const rowSaying = (text: string) =>
+      items.findIndex((item) => item.textContent.includes(text));
+
+    expect({
+      // One row, the stop's line just over it.
+      together: rowSaying("And 3 + 3?") === rowSaying("And 4 + 4?"),
+      under: rowSaying("And 3 + 3?") - rowOf('[data-testid="stop"]'),
+      last: rowSaying("And 4 + 4?") === items.length - 1,
+    }).toStrictEqual({ together: true, under: 1, last: true });
+  });
+
   it("draws the questions a stop withdrew unanswered as the person's own under the line that says it stopped, each saying it wasn't answered, with its files, Ask again staying under the answer to the last question asked", async () => {
     const files: ChatFile[] = [
       {
@@ -1661,17 +1768,15 @@ describe(ChatThread, () => {
         },
         {
           id: 3,
-          role: "user",
+          role: "unanswered",
           text: "And 3 + 3?",
           files,
-          unanswered: true,
           at: "2026-10-27T09:00:06.000Z",
         },
         {
           id: 4,
-          role: "user",
+          role: "unanswered",
           text: "And 4 + 4?",
-          unanswered: true,
           at: "2026-10-27T09:00:07.000Z",
         },
       ],
