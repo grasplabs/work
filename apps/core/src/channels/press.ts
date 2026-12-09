@@ -518,10 +518,11 @@ const connectionEndOf = (call: HeldCall): Ended | undefined =>
  * ran, but its record keeps nothing of how: where to check is said. One
  * withdrawn as what its chat read was erased keeps no name to show.
  */
-const appEnds: Partial<Record<HeldAppCallEnd, Ended>> = {
+const appEnds: Record<HeldAppCallEnd, Ended | undefined> = {
   confirmed: { state: "unknown" },
   declined: { state: "notRun", line: "cancelled" },
   lapsed: { state: "notRun", line: "expired" },
+  withdrawn: undefined,
 };
 
 /**
