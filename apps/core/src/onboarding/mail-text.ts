@@ -75,15 +75,15 @@ const LINK: Record<Locale, LinkWords> = {
     open: "Open tot en met {closes}. Vragen? Beantwoord gewoon deze mail.",
   },
   de: {
-    subject: "Sprich mit Stephen über deine Arbeit bei {company}",
-    preheader: "20 Minuten. Nichts wird geteilt, bevor du es freigibst.",
+    subject: "Sprechen Sie mit Stephen über Ihre Arbeit bei {company}",
+    preheader: "20 Minuten. Nichts wird geteilt, bevor Sie es freigeben.",
     title:
-      "Hallo {name}, hast du 20 Minuten für ein Gespräch über deine Arbeit?",
+      "Hallo {name}, haben Sie 20 Minuten für ein Gespräch über Ihre Arbeit?",
     own: "{company} bittet alle um ein kurzes Gespräch mit Stephen, dem KI-Interviewer von Grasp.",
-    lead: "{company} bittet alle um ein kurzes Gespräch mit Stephen, dem KI-Interviewer von Grasp. Mit dir geht es um die Arbeit deines Teams.",
+    lead: "{company} bittet alle um ein kurzes Gespräch mit Stephen, dem KI-Interviewer von Grasp. Mit Ihnen geht es um die Arbeit Ihres Teams.",
     button: "Gespräch starten",
-    safe: "Nichts wird geteilt, bevor du es freigibst, und deine Stimme wird nicht gespeichert.",
-    open: "Offen bis zum {closes}. Fragen? Antworte einfach auf diese E-Mail.",
+    safe: "Nichts wird geteilt, bevor Sie es freigeben, und Ihre Stimme wird nicht gespeichert.",
+    open: "Offen bis zum {closes}. Fragen? Antworten Sie einfach auf diese E-Mail.",
   },
   fr: {
     subject: "Échangez avec Stephen sur votre travail chez {company}",
@@ -122,10 +122,11 @@ const REMINDER: Record<Locale, ReminderWords> = {
     open: "Open tot en met {closes}. Dit is de enige herinnering. Vragen? Beantwoord gewoon deze mail.",
   },
   de: {
-    subject: "Erinnerung: Sprich mit Stephen über deine Arbeit bei {company}",
+    subject:
+      "Erinnerung: Sprechen Sie mit Stephen über Ihre Arbeit bei {company}",
     title: "{name}, noch ist Zeit für ein Gespräch mit Stephen",
-    body: "Es dauert 20 Minuten, und du kannst jederzeit pausieren.",
-    open: "Offen bis zum {closes}. Das ist die einzige Erinnerung. Fragen? Antworte einfach auf diese E-Mail.",
+    body: "Es dauert 20 Minuten, und Sie können jederzeit pausieren.",
+    open: "Offen bis zum {closes}. Das ist die einzige Erinnerung. Fragen? Antworten Sie einfach auf diese E-Mail.",
   },
   fr: {
     subject: "Rappel : échangez avec Stephen sur votre travail chez {company}",
