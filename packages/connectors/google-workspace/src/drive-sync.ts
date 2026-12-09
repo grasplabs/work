@@ -31,6 +31,7 @@ import {
   permissionFields,
   readersUnder,
   rootAlias,
+  soleParent,
 } from "./drive-readers.ts";
 import type { Folder } from "./drive-readers.ts";
 import { googleFailure, googleUrl } from "./google-sync.ts";
@@ -300,7 +301,7 @@ const folderOf = async (
     folder = {
       id: read.id,
       limited: read.inheritedPermissionsDisabled === true,
-      parent: read.parents?.[0] ?? null,
+      parent: soleParent(read.parents),
     };
   } else {
     const failure = await googleFailure(response);
@@ -344,7 +345,7 @@ const ownDrive: Scope = {
       return top;
     }
     const chain = await chainOf(
-      file.parents?.[0] ?? null,
+      soleParent(file.parents),
       top.id,
       async (id) => await folderOf(room, ownDrive, id, folders)
     );

@@ -146,6 +146,17 @@ export type Folder = {
 } | null;
 
 /**
+ * The one folder `parents` names: null where they name none or more than
+ * one. Drive says "A file can only have one parent folder", but a file
+ * from before that rule may still name several; under more than one, no
+ * one chain says what it inherits, so it has no readers rather than those
+ * of whichever folder Drive named first.
+ */
+export const soleParent = (
+  parents: readonly string[] | null | undefined
+): string | null => (parents?.length === 1 ? (parents[0] ?? null) : null);
+
+/**
  * The alias of the person's My Drive root: "The alias `root` can be used
  * to refer to the root folder anywhere a file ID is provided"
  * (https://developers.google.com/workspace/drive/api/guides/folder).

@@ -550,11 +550,12 @@ describe("a person's own Drive as the Brain's items", () => {
     });
   });
 
-  it("asks Drive for the account's own files and its own change feed, naming no drive, and Google's userinfo whose they are, before each page", async () => {
+  it("asks Drive for the account's own files and its own change feed, naming no drive, and Google's userinfo whose they are, on each page", async () => {
     const { id: connectionId } = await connected();
     google.files = [own("plan")];
     google.changes["own-1"] = { newStartPageToken: "own-2", changes: [] };
     await readOn(connectionId, fresh());
+    const listed = requests();
     await readOn(connectionId, {
       items: new Map(),
       mode: "changes",
@@ -566,16 +567,24 @@ describe("a person's own Drive as the Brain's items", () => {
       orderBy: "createdTime",
       pageSize: "100",
     });
-    expect(requests()).toStrictEqual([
-      `${userinfoHost}/v1/userinfo`,
-      `${apisHost}/drive/v3/changes/startPageToken`,
-      `${apisHost}/drive/v3/files?${listing.toString()}`,
-      `${userinfoHost}/v1/userinfo`,
-      `${apisHost}/drive/v3/changes?pageToken=own-1&pageSize=100`,
-    ]);
+    // Each page's requests go at once, so in any order.
+    expect({
+      listed: listed.toSorted(),
+      changed: requests().slice(listed.length).toSorted(),
+    }).toStrictEqual({
+      listed: [
+        `${userinfoHost}/v1/userinfo`,
+        `${apisHost}/drive/v3/changes/startPageToken`,
+        `${apisHost}/drive/v3/files?${listing.toString()}`,
+      ].toSorted(),
+      changed: [
+        `${userinfoHost}/v1/userinfo`,
+        `${apisHost}/drive/v3/changes?pageToken=own-1&pageSize=100`,
+      ].toSorted(),
+    });
   });
 
-  it("reads no file where Google gives no verified address for the account: unverified, none, empty or unsaid", async () => {
+  it("passes on no file where Google gives no verified address for the account: unverified, none, empty or unsaid", async () => {
     const { id: connectionId } = await connected();
     google.files = [own("plan")];
     const answers: Record<string, Record<string, unknown>> = {
@@ -590,14 +599,13 @@ describe("a person's own Drive as the Brain's items", () => {
       // oxlint-disable-next-line no-await-in-loop -- one answer of Google's at a time
       refusals[name] = await refusalOf(connectionId, "listing", null);
     }
-    expect({ refusals, drive: sentToGoogle() }).toStrictEqual({
+    expect({ refusals }).toStrictEqual({
       refusals: {
         unverified: "failed",
         none: "failed",
         empty: "failed",
         unsaid: "failed",
       },
-      drive: [],
     });
   });
 
@@ -744,6 +752,20 @@ const inherited = (emailAddress: string) => ({
   permissionDetails: [{ inherited: true }],
 });
 
+/** A permission added on the file itself, as Drive may leave its fields out. */
+const unsaid = (fields: Record<string, unknown>) => ({
+  role: "reader",
+  permissionDetails: [{ inherited: false }],
+  ...fields,
+});
+
+/** A file the person owns in the folders `parents`, shared on a folder above it. */
+const inheritingIn = (parents: string[]) =>
+  own("inherits", {
+    parents,
+    permissions: [ownerPermission(), inherited("colleague@acme.test")],
+  });
+
 /** A folder, the person's unless `fields` says otherwise, in their My Drive root. */
 const folderOf = (
   id: string,
@@ -836,6 +858,7 @@ describe("who each file of a person's own Drive is shared with", () => {
       folderOf("unlisted"),
       folderOf("loop-a", { parents: ["loop-b"] }),
       folderOf("loop-b", { parents: ["loop-a"] }),
+      folderOf("in-two", { parents: ["team", google.root] }),
     ];
     const cases: Record<string, Record<string, unknown>> = {
       "at-top": { permissions: [ownerPermission(), sharedOn(colleague)] },
@@ -882,6 +905,15 @@ describe("who each file of a person's own Drive is shared with", () => {
       },
       "in-a-loop": {
         parents: ["loop-a"],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      // More than one folder: no one chain says what it inherits.
+      "in-two-folders": {
+        parents: ["team", google.root],
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      "in-a-folder-in-two": {
+        parents: ["in-two"],
         permissions: [ownerPermission(), inherited(colleague)],
       },
       "in-no-folder": {
@@ -938,6 +970,42 @@ describe("who each file of a person's own Drive is shared with", () => {
           },
         ],
       },
+      // Under limited access, a permission that doesn't say it was added
+      // on the file itself doesn't count; the owner's counts by its role.
+      "details-unsaid-under-limited": {
+        parents: ["hr"],
+        permissions: [
+          ownerPermission(),
+          { type: "user", emailAddress: colleague, role: "reader" },
+          {
+            type: "user",
+            emailAddress: "hr@acme.test",
+            role: "reader",
+            permissionDetails: [],
+          },
+        ],
+      },
+      "owner-details-unsaid-under-limited": {
+        parents: ["hr"],
+        permissions: [{ type: "user", emailAddress: owner, role: "owner" }],
+      },
+      // A domain that doesn't say it finds the file in its own search is a
+      // link; a user or a group with no address, and a kind Grasp doesn't
+      // know, name nobody.
+      "discovery-unsaid": {
+        permissions: [
+          ownerPermission(),
+          unsaid({ type: "domain", domain: "acme.test" }),
+        ],
+      },
+      "nobody-named": {
+        permissions: [
+          ownerPermission(),
+          unsaid({ type: "user" }),
+          unsaid({ type: "group" }),
+          unsaid({ type: "robot", emailAddress: colleague }),
+        ],
+      },
       "link-under-limited": {
         parents: ["hr"],
         permissions: [
@@ -987,6 +1055,8 @@ describe("who each file of a person's own Drive is shared with", () => {
       // A folder its listing leaves out: none rather than a guess.
       "in-unlisted": { native: [me, them], declared: null },
       "in-a-loop": both(null),
+      "in-two-folders": both(null),
+      "in-a-folder-in-two": both(null),
       "in-no-folder": both(null),
       "no-permissions": both(null),
       "share-deleted": both([me]),
@@ -1001,6 +1071,10 @@ describe("who each file of a person's own Drive is shared with", () => {
       ]),
       "also-on-itself-under-limited": both([me, them]),
       "link-under-limited": both([me]),
+      "details-unsaid-under-limited": both([me]),
+      "owner-details-unsaid-under-limited": both([me]),
+      "discovery-unsaid": both([me, { kind: "link" }]),
+      "nobody-named": both([me]),
     });
   });
 
@@ -1021,14 +1095,14 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("lists the folders once a page, however many files need them, within 4 requests: one folder more and those files have no readers, the rest theirs", async () => {
+  it("lists the folders once a page, however many files need them, within 3 requests: one folder more and those files have no readers, the rest theirs", async () => {
     const outcomes: unknown[] = [];
     const expected: unknown[] = [];
-    for (const folders of [300, 301]) {
+    for (const folders of [200, 201]) {
       // oxlint-disable-next-line no-await-in-loop -- one Drive after another
       const { id: connectionId, reader } = await connected();
       // Google answers 100 folders a request here, as it may answer fewer
-      // than asked: the root's request and 3 of the listing hold 300.
+      // than asked: the root's request and 2 of the listing hold 200.
       google.files = [
         folderOf("team"),
         ...Array.from({ length: folders - 1 }, (_, index) =>
@@ -1059,11 +1133,11 @@ describe("who each file of a person's own Drive is shared with", () => {
         { kind: "account", id: reader },
         { kind: "account", id: "colleague@acme.test" },
       ];
-      // The 301st folder doesn't fit: what may inherit gets none.
-      const fits = folders === 300;
+      // The 201st folder doesn't fit: what may inherit gets none.
+      const fits = folders === 200;
       expected.push({
         folders,
-        folderReads: 4,
+        folderReads: 3,
         readers: {
           "inherits-a": fits ? shared : null,
           "inherits-b": fits ? shared : null,
@@ -1186,6 +1260,64 @@ describe("who each file of a person's own Drive is shared with", () => {
       ],
       incomplete: [null],
       limited: "throttled",
+    });
+  });
+
+  it("sends who the person is beside where the change feed stands, then the page of files, then the root beside the first page of folders, and who the person is beside a page of changes", async () => {
+    const { id: connectionId, reader } = await connected();
+    const plan = own("plan", {
+      parents: ["team"],
+      permissions: [ownerPermission(), inherited("colleague@acme.test")],
+    });
+    google.files = [folderOf("team"), plan];
+    google.changes["own-1"] = {
+      newStartPageToken: "own-2",
+      changes: [changeOf({ ...plan, permissions: [ownerPermission()] })],
+    };
+    // Each batch is answered only once all of it has arrived. The files
+    // wait for the start token: a change made after it is in the feed.
+    google.together = [2, 1, 2];
+    const listed = await page(connectionId, "listing", null);
+    google.together = [2];
+    const changed = await page(
+      connectionId,
+      "changes",
+      JSON.stringify({ changes: { token: "own-1" } })
+    );
+    const me = { kind: "account", id: reader };
+    expect({
+      listed: listed.records.map(({ id, readers }) => ({ id, readers })),
+      changed: changed.records.map(({ id, readers }) => ({ id, readers })),
+    }).toStrictEqual({
+      listed: [
+        {
+          id: "plan",
+          readers: [me, { kind: "account", id: "colleague@acme.test" }],
+        },
+      ],
+      changed: [{ id: "plan", readers: [me] }],
+    });
+  });
+
+  it("refuses a page where Drive names an empty folder: a file's, a folder's above it, or the root a child of it names", async () => {
+    const { id: connectionId } = await connected();
+    const refusals: Record<string, string> = {};
+    google.files = [inheritingIn([""])];
+    refusals.file = await refusalOf(connectionId, "listing", null);
+    google.files = [
+      folderOf("team", { parents: [""] }),
+      inheritingIn(["team"]),
+    ];
+    refusals.folder = await refusalOf(connectionId, "listing", null);
+    // The root's child names "" as the root: a folder at "" would seem at
+    // the top of the person's My Drive.
+    google.root = "";
+    google.files = [folderOf("team"), inheritingIn(["team"])];
+    refusals.root = await refusalOf(connectionId, "listing", null);
+    expect(refusals).toStrictEqual({
+      file: "failed",
+      folder: "failed",
+      root: "failed",
     });
   });
 

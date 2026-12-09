@@ -20,8 +20,12 @@ import { apisHost, nextOf } from "./google.ts";
 // (`changes.getStartPageToken`), then reads every file of the feed
 // (`files.list`), a Google page at a time, and ends at that start token,
 // where its changes go on (`changes.list`): nothing changed while it went
-// on is missed. Google's links are never asked for or followed: every
-// request goes to www.googleapis.com. A token Drive no longer knows (410,
+// on is missed. What the feed reads on each page (`DriveFeed.open`) is
+// sent beside the page's own requests, but where the feed must check its
+// place before any file of it is asked for (`checksFirst`); a page that
+// fails fails as `open` did, else as its own requests did. Google's
+// links are never asked for or followed: every request goes to
+// www.googleapis.com. A token Drive no longer knows (410,
 // or a 404 to a token this sync kept) starts a new listing; a request
 // that sent no kept token fails as Drive answered.
 //
@@ -67,8 +71,8 @@ const DriveFile = v.object({
     .object({ emailAddress: v.string().nullable().optional() })
     .nullable()
     .optional(),
-  /** Asked only where a feed reads it: its folder ("A file can only have one parent folder"). */
-  parents: v.array(v.string()).nullable().optional(),
+  /** Asked only where a feed reads it: its folder (drive-readers.ts `soleParent`). */
+  parents: v.array(v.string().min(1)).nullable().optional(),
   /** Asked only where a feed reads it: who it is shared with (drive-readers.ts). */
   permissions: v.array(Permission).nullable().optional(),
 });
@@ -182,8 +186,9 @@ export interface OpenFeed {
  * The files a sync walks: the parameters that hold each of its Drive calls
  * to them (the start token's, the listing's, ending in its `q`, and the
  * change feed's), the fields of a file it asks for, and what it reads
- * before each page (`open`), which fails the page where the feed isn't
- * one to read.
+ * on each page (`open`), which fails the page where the feed isn't one to
+ * read: beside the page's requests, or before any of them where it
+ * `checksFirst`.
  */
 export interface DriveFeed {
   start: Readonly<Record<string, string | boolean>>;
@@ -191,7 +196,44 @@ export interface DriveFeed {
   changes: Readonly<Record<string, string | boolean>>;
   fields: string;
   open: () => Promise<OpenFeed>;
+  checksFirst: boolean;
 }
+
+/**
+ * Both answers of `first` and `second`, sent at once. Where either fails,
+ * the page fails as `first` did if it failed, else as `second` did, never
+ * as whichever failed sooner: how fast Drive answers never decides how a
+ * page fails.
+ */
+const together = async <First, Second>(
+  first: Promise<First>,
+  second: Promise<Second>
+): Promise<[First, Second]> => {
+  const [one, two] = await Promise.allSettled([first, second]);
+  if (one.status === "rejected") {
+    throw one.reason;
+  }
+  if (two.status === "rejected") {
+    throw two.reason;
+  }
+  return [one.value, two.value];
+};
+
+/**
+ * What the feed reads on a page (`open`) and the page's own reads of
+ * Drive (`read`): at once, or one after the other where the feed
+ * `checksFirst`.
+ */
+const opened = async <Answer>(
+  feed: DriveFeed,
+  read: () => Promise<Answer>
+): Promise<[OpenFeed, Answer]> => {
+  if (feed.checksFirst) {
+    const open = await feed.open();
+    return [open, await read()];
+  }
+  return await together(feed.open(), read());
+};
 
 /**
  * Where the feed's change feed stands, taken before anything is listed. It
@@ -216,25 +258,31 @@ const listed = async (
   if (position !== null && !("listing" in position)) {
     throw new Error("Not a listing's checkpoint");
   }
-  const open = await feed.open();
-  const began = position?.listing.began ?? (await startOf(api, feed));
   const token = position?.listing.token ?? null;
-  // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list
-  const page = await fromKept(
-    token,
-    async () =>
-      await api.get(filesRoute, {
-        query: {
-          ...feed.listing,
-          // An order no edit changes, as the native syncs list.
-          orderBy: "createdTime",
-          pageSize,
-          pageToken: token ?? undefined,
-          fields: `nextPageToken,incompleteSearch,files(${feed.fields})`,
-        },
-        returns: Listing,
-      })
-  );
+  const kept = position?.listing.began;
+  const [open, [began, page]] = await opened(feed, async () => {
+    // The start token answered before the page is asked for: a change
+    // Drive made after it is in the change feed, which a page read first
+    // could miss.
+    const at = kept ?? (await startOf(api, feed));
+    // https://developers.google.com/workspace/drive/api/reference/rest/v3/files/list
+    const listing = await fromKept(
+      token,
+      async () =>
+        await api.get(filesRoute, {
+          query: {
+            ...feed.listing,
+            // An order no edit changes, as the native syncs list.
+            orderBy: "createdTime",
+            pageSize,
+            pageToken: token ?? undefined,
+            fields: `nextPageToken,incompleteSearch,files(${feed.fields})`,
+          },
+          returns: Listing,
+        })
+    );
+    return [at, listing] as const;
+  });
   // Ending the listing on a search Drive says is incomplete would erase
   // every file it left out.
   if (page.incompleteSearch === true) {
@@ -293,20 +341,23 @@ const changed = async (
   feed: DriveFeed,
   token: string
 ): Promise<SyncPage<typeof brainItem>> => {
-  const open = await feed.open();
   // https://developers.google.com/workspace/drive/api/reference/rest/v3/changes/list
-  const page = await fromKept(
-    token,
+  const [open, page] = await opened(
+    feed,
     async () =>
-      await api.get(changesRoute, {
-        query: {
-          ...feed.changes,
-          pageToken: token,
-          pageSize,
-          fields: `nextPageToken,newStartPageToken,changes(fileId,removed,time,file(${feed.fields}))`,
-        },
-        returns: Changes,
-      })
+      await fromKept(
+        token,
+        async () =>
+          await api.get(changesRoute, {
+            query: {
+              ...feed.changes,
+              pageToken: token,
+              pageSize,
+              fields: `nextPageToken,newStartPageToken,changes(fileId,removed,time,file(${feed.fields}))`,
+            },
+            returns: Changes,
+          })
+      )
   );
   const next = nextOf(page.nextPageToken ?? undefined);
   const onward = next ?? nextOf(page.newStartPageToken ?? undefined);

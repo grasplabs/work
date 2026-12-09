@@ -170,6 +170,12 @@ export interface Google {
    * account, its address verified unless the account says otherwise.
    */
   userinfo?: Record<string, unknown>;
+  /**
+   * Requests to Google (Drive or its userinfo) answered only once a batch
+   * of them has all arrived: how many each of the next batches holds.
+   * Requests of a batch sent one after another never get an answer.
+   */
+  together: number[];
 }
 
 export const google: Google = {
@@ -190,6 +196,44 @@ export const google: Google = {
   gone: {},
   incomplete: false,
   listingPage: 100,
+  together: [],
+};
+
+/** How many requests of the batch `together` holds now have arrived. */
+let arrived = 0;
+
+/** Moves on once a batch has all arrived, or the fake is reset. */
+let batches = 0;
+
+/** Answers every request held back, as all of its batch had arrived. */
+const release = (): void => {
+  arrived = 0;
+  batches += 1;
+};
+
+/**
+ * Waits, where `together` holds a batch, until all of it has arrived. Each
+ * request waits in its own request's context: workerd runs nothing of one
+ * request's on a promise another request settles.
+ */
+const allArrived = async (): Promise<void> => {
+  const [batch] = google.together;
+  if (batch === undefined) {
+    return;
+  }
+  const mine = batches;
+  arrived += 1;
+  if (arrived >= batch) {
+    google.together = google.together.slice(1);
+    release();
+  }
+  for (;;) {
+    if (batches !== mine) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- until the rest of the batch arrives
+    await scheduler.wait(1);
+  }
 };
 
 export const sales = { id: "drive-sales", name: "Sales" };
@@ -262,6 +306,8 @@ export const reset = (): void => {
   google.refusedQuery = undefined;
   google.listingPage = 100;
   google.userinfo = undefined;
+  google.together = [];
+  release();
 };
 
 /** Whether a call asked for shared drives' items, as Drive requires to give them. */
@@ -516,7 +562,10 @@ const fileCall = (url: URL): Response => {
  * after the OAuth providers (`fakeProviders`), whose grants it reads.
  */
 export const googleDrive = (providers: ReturnType<typeof fakeProviders>) => {
-  const internet = fakeInternet((request, url) => {
+  const internet = fakeInternet(async (request, url) => {
+    if (url.hostname === userinfoHost || url.hostname === apisHost) {
+      await allArrived();
+    }
     const refused = scopeRefusal(providers, request, url);
     if (refused !== undefined) {
       return refused;

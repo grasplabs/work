@@ -12,6 +12,7 @@ import {
   readersOfPermissions,
   readersUnder,
   rootAlias,
+  soleParent,
 } from "./drive-readers.ts";
 import type { Folder, Reader } from "./drive-readers.ts";
 import { nextOf, userinfoHost } from "./google.ts";
@@ -37,8 +38,8 @@ import { nextOf, userinfoHost } from "./google.ts";
 // Who may read each file: its owner, the signed-in person, as the address
 // Google's OpenID userinfo gives for the token (`email`), the claim the
 // connection's own sign-in took its account from, and only while Google
-// says it verified it (`email_verified`); every page reads it before any
-// file. And whoever the file is shared with, as the native sync says
+// says it verified it (`email_verified`); every page reads it beside its
+// files, and passes none on without it. And whoever the file is shared with, as the native sync says
 // (drive-readers.ts): its permissions, which Drive gives with each file
 // listed or changed, and under a folder with limited access only those
 // added on the file itself. A file the person shared stays findable by
@@ -54,10 +55,11 @@ import { nextOf, userinfoHost } from "./google.ts";
 // route of its own reads a folder by its ID: the content route, which
 // connect's egress holds to the IDs asked for, stays the only one that
 // names a file. Where the readers can't be worked out whole (Drive gives
-// no permissions, the folders don't fit in a page's requests, or a chain
-// of them leaves the listing, comes back on itself or doesn't reach the
-// root), a file has no readers (`null`), and core keeps it for its owner
-// alone: never a guess.
+// no permissions, the folders don't fit in a page's requests, the file
+// or a folder above it names other than one folder, or a chain of them
+// leaves the listing, comes back on itself or doesn't reach the root), a
+// file has no readers (`null`), and core keeps it for its owner alone:
+// never a guess. A folder Drive names as "" fails the page.
 //
 // How it reads, and what goes away: the walk of Drive's files every
 // declared Drive sync shares (drive-feed.ts `drivePage`), over the
@@ -131,15 +133,17 @@ const fileFields = `id,name,mimeType,modifiedTime,version,headRevisionId,trashed
 /**
  * The requests one page may send for its folders: the root's, and the
  * listing of every folder, at most `files.list`'s largest page (1,000)
- * each, so 3,000 folders. A count alone decides, never a clock, so no
+ * each, so 2,000 folders. A count alone decides, never a clock, so no
  * file's readers depend on how fast Drive answered. A page sends at most
- * 7 of the 50 requests its isolate may (`connectorIsolateRequests`), 6
- * one after another (the root beside the folders' first page): few
- * enough to answer inside the 10 s connect gives a poll
- * (`pollTimeoutMs`), past which it would fail, and be read again, on
- * every try.
+ * 6 of the 50 requests its isolate may (`connectorIsolateRequests`), and
+ * waits on at most 4 answers one after another: the person's address
+ * beside the start token, then the files, on a listing's first page (the
+ * person's address beside the files, or the changes, on any other); the
+ * root beside the folders' first page; their second page. Few enough to
+ * answer inside the 10 s connect gives a poll (`pollTimeoutMs`), past
+ * which it would fail, and be read again, on every try.
  */
-const folderRequests = 4;
+const folderRequests = 3;
 
 /** Folders per page of their listing: "The maximum value is 1000". */
 const foldersPerPage = 1000;
@@ -147,7 +151,7 @@ const foldersPerPage = 1000;
 /** A folder of the listing: where it is, and whether its access is limited. */
 const FolderEntry = v.object({
   id: v.string().min(1),
-  parents: v.array(v.string()).nullable().optional(),
+  parents: v.array(v.string().min(1)).nullable().optional(),
   inheritedPermissionsDisabled: v.boolean().nullable().optional(),
 });
 
@@ -160,7 +164,9 @@ const FolderListing = v.object({
 /** A child of the root, as far as it says which folder the root is. */
 const RootChildren = v.object({
   files: v
-    .array(v.object({ parents: v.array(v.string()).nullable().optional() }))
+    .array(
+      v.object({ parents: v.array(v.string().min(1)).nullable().optional() })
+    )
     .nullable()
     .optional(),
 });
@@ -186,7 +192,7 @@ const isOwn = (file: FileEntry | FoundFile): boolean =>
 /**
  * The signed-in person, the owner every item names as a reader: the
  * address Google verified for the token, in lower case. Any other answer
- * fails the page before any file is read.
+ * fails the page: none of its files is passed on.
  */
 const readerOf = async (api: Api): Promise<string> => {
   const { email, email_verified: verified } = await api.get(userinfoRoute, {
@@ -231,8 +237,7 @@ const rootOf = async (api: Api): Promise<string | null> => {
     },
     returns: RootChildren,
   });
-  const parents = files?.[0]?.parents ?? [];
-  return parents.length === 1 ? (parents[0] ?? null) : null;
+  return soleParent(files?.[0]?.parents);
 };
 
 /** One page of the listing of every folder the account can list, from `token`. */
@@ -274,7 +279,7 @@ const folderTreeOf = async (api: Api): Promise<FolderTree | null> => {
       folders.set(folder.id, {
         id: folder.id,
         limited: folder.inheritedPermissionsDisabled === true,
-        parent: folder.parents?.[0] ?? null,
+        parent: soleParent(folder.parents),
       });
     }
     const token = nextOf(page.nextPageToken ?? undefined);
@@ -319,7 +324,7 @@ const readersOf = async (
       return null;
     }
     const chain = await chainOf(
-      file.parents?.[0] ?? null,
+      soleParent(file.parents),
       known.root,
       async (id) => await Promise.resolve(known.folders.get(id) ?? null)
     );
@@ -333,7 +338,7 @@ const readersOf = async (
     : [{ kind: "account", id: owner }, ...readers];
 };
 
-/** The person's own files: every page reads who they are first. */
+/** The person's own files: every page reads who they are. */
 const ownFeed = (api: Api): DriveFeed => ({
   start: {},
   listing: {
@@ -342,6 +347,9 @@ const ownFeed = (api: Api): DriveFeed => ({
   },
   changes: {},
   fields: fileFields,
+  // Who the person is goes beside the page's files: no file is passed on
+  // without it.
+  checksFirst: false,
   open: async () => {
     const owner = await readerOf(api);
     // The folders, read for the first file of the page that needs them.
