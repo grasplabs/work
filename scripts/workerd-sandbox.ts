@@ -106,6 +106,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type { Stats } from "node:fs";
 import {
   createServer,
   IncomingMessage,
@@ -3113,12 +3114,27 @@ const unwatchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
 };
 
 /**
+ * Whether `stat`, an `lstat` of a path, is a real directory (no link to
+ * one) that this process's user owns: what it may make its own or remove
+ * (`ownBuilderFolder`, `clearLeftovers`).
+ */
+const ownDirectory = (stat: Stats): boolean => {
+  const uid = process.getuid?.();
+  return (
+    stat.isDirectory() &&
+    !stat.isSymbolicLink() &&
+    (uid === undefined || stat.uid === uid)
+  );
+};
+
+/**
  * Makes `folder` the package builder's own, mode 0700, whether it was
  * there already or not, so no other user on the host reads or changes a
  * build core then keeps for good. A sandbox process that escaped V8 runs
  * as this same user, which this doesn't stop (the same-user limit). One
  * it can't make is left to the builder, which names `--builder-dir`; one
- * it can't make its own (another user's) is refused, naming it too.
+ * that is a link, or not a directory this user owns, is refused, naming
+ * it too.
  */
 const ownBuilderFolder = (folder: string): void => {
   try {
@@ -3126,15 +3142,18 @@ const ownBuilderFolder = (folder: string): void => {
   } catch {
     return;
   }
+  const refused = (why: string, cause?: unknown): Error =>
+    new Error(
+      `The package builder's folder ${folder} (--builder-dir) ${why}. Give it a folder of its own that this user owns.`,
+      { cause }
+    );
+  if (!ownDirectory(lstatSync(folder))) {
+    throw refused("is a link, or not a directory this user owns");
+  }
   try {
     chmodSync(folder, 0o700);
   } catch (error) {
-    const code =
-      error instanceof Error && "code" in error ? String(error.code) : "";
-    throw new Error(
-      `The package builder's folder ${folder} (--builder-dir${code === "" ? "" : `: ${code}`}) can't be made its own. Give it a folder this user owns.`,
-      { cause: error }
-    );
+    throw refused("can't be made its own", error);
   }
 };
 
@@ -3188,17 +3207,13 @@ const clearLeftovers = async (
   parent: string,
   log: Settings["log"]
 ): Promise<void> => {
-  const uid = process.getuid?.();
   const sockets = readdirSync(parent)
     .filter((name) => name.startsWith(dirPrefix))
     .flatMap((name) => {
       const dir = path.join(parent, name);
       const socket = path.join(dir, supervisorSocket);
       try {
-        const folder = lstatSync(dir);
-        return folder.isDirectory() &&
-          (uid === undefined || folder.uid === uid) &&
-          lstatSync(socket).isSocket()
+        return ownDirectory(lstatSync(dir)) && lstatSync(socket).isSocket()
           ? [socket]
           : [];
       } catch {

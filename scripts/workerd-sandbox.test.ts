@@ -330,6 +330,25 @@ describe("the sandbox supervisor", () => {
     });
   });
 
+  it("refuses a package builder's folder that is a link to one, naming --builder-dir, making nothing its own through it", async () => {
+    const real = tempDir();
+    chmodSync(real, 0o755);
+    const link = path.join(tempDir(), "builder");
+    symlinkSync(real, link);
+
+    let started = "started";
+    try {
+      await withSupervisor({ builderDir: link }, () => {});
+    } catch (error) {
+      started = error instanceof Error ? error.message : "failed";
+    }
+
+    expect({
+      named: started.includes("--builder-dir"),
+      real: statSync(real).mode.toString(8).slice(-3),
+    }).toStrictEqual({ named: true, real: "755" });
+  });
+
   it("makes a package builder's folder that was there already, open to every user, its own too", async () => {
     const builderDir = tempDir();
     chmodSync(builderDir, 0o755);
