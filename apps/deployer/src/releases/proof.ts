@@ -46,7 +46,13 @@
 import { readAtMost } from "@grasp-os/shared/http";
 import type { ReleaseProofKind } from "@grasp-os/shared/release";
 import { proofAudience } from "@grasp-os/shared/release";
-import { createLocalJWKSet, decodeJwt, errors, jwtVerify } from "jose";
+import {
+  createLocalJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  errors,
+  jwtVerify,
+} from "jose";
 import type { JSONWebKeySet } from "jose";
 import { z } from "zod";
 
@@ -197,10 +203,17 @@ export const checkProof = async (
   keys: JSONWebKeySet
 ): Promise<void> => {
   let issuedAt: number | undefined;
+  let keyId: unknown;
   try {
     ({ iat: issuedAt } = decodeJwt(token));
+    ({ kid: keyId } = decodeProtectedHeader(token));
   } catch {
     throw invalid(kind, "isn't a token");
+  }
+  // GitHub names the key of every token it signs: one that names none is
+  // never GitHub's, and is never tried again for a key set that has it.
+  if (typeof keyId !== "string") {
+    throw invalid(kind, "names no signing key");
   }
   if (typeof issuedAt !== "number") {
     throw invalid(kind, "has no issue time");

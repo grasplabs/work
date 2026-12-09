@@ -23,14 +23,13 @@
  * pages' sockets (src/live.ts).
  */
 import { log } from "@grasp-os/shared/log";
-import { z } from "zod";
 
 import { deliverAlerts } from "./alerts/alert.ts";
 import { adminDatabase } from "./db/act.ts";
 import { invocationLeaseMs, withLease } from "./db/lease.ts";
 import { errorCode } from "./deploy/errors.ts";
 import { reconcileProvisioning } from "./hosting/reconcile.ts";
-import { importReleases, publishedAgain } from "./releases/import.ts";
+import { importReleases } from "./releases/import.ts";
 import type { ImportResult } from "./releases/import.ts";
 import { runRolloutPass } from "./rollout/scheduler.ts";
 
@@ -40,9 +39,6 @@ export { Deployer } from "./deployer.ts";
 
 /** Every this many minutes, the cron resumes provisioning. */
 const TICK_MINUTES = 5;
-
-/** What R2 says of an object written: its key, the one thing read of it. */
-const writtenSchema = z.object({ object: z.object({ key: z.string() }) });
 
 /** What an import that didn't run did. */
 const nothingImported: ImportResult = {
@@ -90,21 +86,12 @@ export default {
     await deliverAlerts(env);
   },
   // R2's event notifications of a manifest written under releases/
-  // (wrangler.jsonc): each batch runs the import once, which reads the
-  // bucket, and is acknowledged, as the import logs its own failures and
-  // the cron tries again; nothing while the cron's import runs, which the
-  // next minute's follows. Of the messages only the keys are read: a
-  // release refused for good whose manifest was written again is tried
-  // again (`publishedAgain`), which costs reads and never imports one
-  // that doesn't verify.
-  queue: async (batch, env) => {
-    await publishedAgain(
-      adminDatabase(env.DB),
-      batch.messages.flatMap((message) => {
-        const written = writtenSchema.safeParse(message.body);
-        return written.success ? [written.data.object.key] : [];
-      })
-    );
+  // (wrangler.jsonc): each batch, whatever it holds, runs the import
+  // once, which reads the bucket, never the message, and is acknowledged,
+  // as the import logs its own failures and the cron tries again;
+  // nothing while the cron's import runs, which the next minute's
+  // follows.
+  queue: async (_batch, env) => {
     const { imported } = await importNow(env);
     if (imported.length > 0) {
       // Edge took the newest at once: its rollout starts now.

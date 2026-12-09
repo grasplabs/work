@@ -134,6 +134,7 @@ const bothProofs = async (
     claims?: JWTPayload;
     stranger?: boolean;
     rolled?: boolean;
+    keyless?: boolean;
   } = {}
 ): Promise<Record<ReleaseProofKind, string>> => {
   const vouched = await vouchedFor(release);
@@ -148,6 +149,9 @@ const bothProofs = async (
               ? {}
               : { stranger: change.stranger }),
             ...(change.rolled === undefined ? {} : { rolled: change.rolled }),
+            ...(change.keyless === undefined
+              ? {}
+              : { keyless: change.keyless }),
           }
         : {}
     );
@@ -207,6 +211,23 @@ describe("a release's proof of where it came from", () => {
       refused: result.refused.includes(release.id),
     }).toStrictEqual({ code: "proof_invalid", refused: true });
     await expect(isImported(release.id)).resolves.toBeFalsy();
+  });
+
+  it("refuses for good a proof that names no signing key", async () => {
+    const release = await buildRelease({ notes: "feat(core): keyless" });
+    await publishWith(release, await bothProofs(release, { keyless: true }));
+
+    const result = await runImport();
+
+    expect({
+      code: result.codes.get(release.id),
+      message: result.messages.get(release.id),
+      refused: result.refused.includes(release.id),
+    }).toStrictEqual({
+      code: "proof_invalid",
+      message: "The ci proof names no signing key",
+      refused: true,
+    });
   });
 
   it("tries again a proof signed with a key GitHub rolled to after the run fetched its keys, and imports it once they have it", async () => {

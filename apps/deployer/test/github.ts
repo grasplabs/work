@@ -63,6 +63,8 @@ interface Signing {
   stranger?: boolean;
   /** Signs with the key GitHub rolls to, under that key's id. */
   rolled?: boolean;
+  /** Names no key in its header, as GitHub's tokens always do. */
+  keyless?: boolean;
 }
 
 /** The private key a token is signed with, as `signing` says. */
@@ -86,6 +88,7 @@ export const githubProof = async (
     issuedAt = Math.floor(Date.now() / 1000),
     stranger = false,
     rolled = false,
+    keyless = false,
   }: Signing = {}
 ): Promise<string> =>
   await new SignJWT({
@@ -96,7 +99,7 @@ export const githubProof = async (
   })
     .setProtectedHeader({
       alg: algorithm,
-      kid: rolled ? rolledKeyId : keyId,
+      ...(keyless ? {} : { kid: rolled ? rolledKeyId : keyId }),
       typ: "JWT",
     })
     .setIssuedAt(issuedAt)

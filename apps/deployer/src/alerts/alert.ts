@@ -204,15 +204,13 @@ const bounded = (event: AlertEvent): AlertEvent => {
 export const MAX_ATTEMPTS = 5;
 
 /**
- * Failures a person must look at now: a restore refused or failed, and a
- * release refused for good. One replaces a failure told already, so it's
- * told too, an urgent one too unless it's the same: its kind on the same
- * release.
+ * Failures a person must look at now: a restore refused or failed. One
+ * replaces an organization's failure told already, so it's told too, an
+ * urgent one too unless it's the same: its kind on the same release.
  */
 const urgentKinds: ReadonlySet<AlertEvent["kind"]> = new Set([
   "restore_refused",
   "restore_failed",
-  "import_refused",
 ]);
 
 /**
@@ -226,6 +224,21 @@ const againWhen = (event: AlertEvent): SQL | undefined => {
     return or(
       eq(alerts.failing, false),
       sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
+    );
+  }
+  // A release's refusal for good is told over its failure, or over its
+  // refusal for another reason; a failure over a refusal, of the manifest
+  // written since in its place.
+  if (event.kind === "import_refused") {
+    return or(
+      eq(alerts.failing, false),
+      sql`NOT (json_extract(${alerts.event}, '$.kind') = 'import_refused' AND json_extract(${alerts.event}, '$.code') IS ${event.code})`
+    );
+  }
+  if (event.kind === "import_failed") {
+    return or(
+      eq(alerts.failing, false),
+      sql`json_extract(${alerts.event}, '$.kind') = 'import_refused'`
     );
   }
   if (event.kind === "setup_needs_person") {

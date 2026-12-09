@@ -5,6 +5,7 @@ import {
   blobsOf,
   manifestKey,
   moduleKey,
+  proofKey,
   sha256OfBytes,
 } from "@grasp-os/shared/release";
 import { nextReleaseId as nextPublishedId } from "@grasp-os/shared/release-id";
@@ -35,6 +36,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { mockGitHub } from "./github.ts";
 import {
   buildRelease,
+  manifestSha256Of,
   nextReleaseId,
   publishRelease,
   putBlobs,
@@ -714,6 +716,97 @@ CREATE TABLE t (id TEXT);`,
       other: true,
       tried: false,
       row: { attempts: 1, refused: "proof_missing" },
+    });
+  });
+
+  it("tries a release refused for good afresh once its manifest is written again, and imports it", async () => {
+    // Published without its proofs: refused for good.
+    const release = await buildRelease({ notes: "feat(core): unproved" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    const first = await runImport();
+    // Built and published again, under its id, as it should have been.
+    const again = await buildRelease(
+      { notes: "feat(core): published again" },
+      release.id
+    );
+    await putBlobs(again);
+    await putManifest(again);
+
+    const next = await runImport();
+
+    expect({
+      first: first.refused.includes(release.id),
+      imported: next.imported.includes(release.id),
+      row: await failureRow(release.id),
+    }).toStrictEqual({ first: true, imported: true, row: undefined });
+  });
+
+  it("imports a manifest written again while a run refused the one it read, though that refusal lands after", async () => {
+    // Published without its proofs; while a run checks them, it's built
+    // and published again, under its id, as it should have been.
+    const release = await buildRelease({ notes: "feat(core): mid-run" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    const again = await buildRelease(
+      { notes: "feat(core): mid-run, again" },
+      release.id
+    );
+    await putBlobs(again);
+    const ciProof = proofKey(await manifestSha256Of(release), "ci");
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => await env.RELEASES.list(options),
+      get: async (key: string) => {
+        if (key === ciProof) {
+          await putManifest(again);
+        }
+        return await env.RELEASES.get(key);
+      },
+    };
+
+    const stale = await runImport(store);
+    const refusedRow = await refusalOf(release.id);
+    const next = await runImport();
+
+    expect({
+      stale: stale.refused.includes(release.id),
+      refusedRow,
+      imported: next.imported.includes(release.id),
+    }).toStrictEqual({
+      stale: true,
+      refusedRow: { attempts: 1, refused: "proof_missing" },
+      imported: true,
+    });
+  });
+
+  it("tells a release's refusal again, in its own words, when the manifest written in its place is refused for another reason", async () => {
+    const release = await buildRelease({ notes: "feat(core): twice wrong" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await runImport();
+    const told = await alertOf(release.id);
+    // Written again, a manifest of another release in its place.
+    const other = await publishRelease({ notes: "feat(core): the other" });
+    await env.RELEASES.put(manifestKey(release.id), other.manifestText);
+
+    const next = await runImport();
+
+    expect({
+      told: told.code,
+      refused: next.refused.includes(release.id),
+      row: await refusalOf(release.id),
+      retold: await alertOf(release.id),
+    }).toStrictEqual({
+      told: "proof_missing",
+      refused: true,
+      row: { attempts: 1, refused: "manifest_other_release" },
+      retold: {
+        kind: "import_refused",
+        code: "manifest_other_release",
+        pending: "[]",
+        told: "[]",
+      },
     });
   });
 
