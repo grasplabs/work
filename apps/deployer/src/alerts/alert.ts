@@ -39,7 +39,8 @@ import { adminDatabase } from "../db/act.ts";
 import type { AdminDatabase } from "../db/act.ts";
 import { invocationLeaseMs, withLease } from "../db/lease.ts";
 import { alerts, clients } from "../db/schema.ts";
-import { importRefusals } from "../releases/import-refusals.ts";
+import { importRefusals, isFinalRefusal } from "../releases/import-refusals.ts";
+import type { FinalImportRefusal } from "../releases/import-refusals.ts";
 import { onChannels, setUpChannels, switchedOn } from "./channels.ts";
 import type { AlertFacts, AlertOrganization } from "./message.ts";
 import { factsOf, messageOf } from "./message.ts";
@@ -62,7 +63,8 @@ const failedAtSchema = z.number().int().optional();
 /**
  * What changed: a release that failed to import (by the import's code for
  * its refusal, if it refused it, its error's message, and when it's tried
- * next), or imported after that;
+ * next), that's refused for good, never tried again, or imported after
+ * that;
  * an organization whose deploy of a release failed and wasn't restored to
  * the release before, whose restore was refused (it stays on the release
  * that failed) or failed too (it may serve nothing, or still run the
@@ -84,6 +86,12 @@ export const alertEventSchema = z.discriminatedUnion("kind", [
     code: z.enum(importRefusals).optional(),
     message: z.string(),
     retryAt: z.number().int(),
+  }),
+  z.object({
+    kind: z.literal("import_refused"),
+    releaseId: z.string(),
+    code: z.custom<FinalImportRefusal>(isFinalRefusal),
+    message: z.string(),
   }),
   z.object({
     kind: z.literal("imported"),
@@ -184,7 +192,7 @@ export const safeText = (text: string): string => {
  * (`safeText`). Its whole text stays in the log beside it.
  */
 const bounded = (event: AlertEvent): AlertEvent => {
-  if (event.kind === "import_failed") {
+  if (event.kind === "import_failed" || event.kind === "import_refused") {
     return { ...event, message: safeText(event.message) };
   }
   return "code" in event && event.code !== undefined
@@ -216,6 +224,21 @@ const againWhen = (event: AlertEvent): SQL | undefined => {
     return or(
       eq(alerts.failing, false),
       sql`NOT (json_extract(${alerts.event}, '$.kind') = ${event.kind} AND json_extract(${alerts.event}, '$.releaseId') IS ${"releaseId" in event ? event.releaseId : null})`
+    );
+  }
+  // A release's refusal for good is told over its failure, or over its
+  // refusal for another reason; a failure over a refusal, of the manifest
+  // written since in its place.
+  if (event.kind === "import_refused") {
+    return or(
+      eq(alerts.failing, false),
+      sql`NOT (json_extract(${alerts.event}, '$.kind') = 'import_refused' AND json_extract(${alerts.event}, '$.code') IS ${event.code})`
+    );
+  }
+  if (event.kind === "import_failed") {
+    return or(
+      eq(alerts.failing, false),
+      sql`json_extract(${alerts.event}, '$.kind') = 'import_refused'`
     );
   }
   if (event.kind === "setup_needs_person") {
@@ -258,7 +281,7 @@ const subjectOf = (event: AlertEvent): { key: string; failing: boolean } => {
       }
     : {
         key: `import:${event.releaseId}`,
-        failing: event.kind === "import_failed",
+        failing: event.kind !== "imported",
       };
 };
 
