@@ -8949,6 +8949,7 @@ msgstr "De veiligheidscontrole van Grasp voor codepakketten loopt achter, dus er
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Het team van Grasp kan inloggen als beheerder om te helpen met je inrichting en support. Alles wat ze doen staat in je audittrail."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Het team van Grasp kan niet inloggen."

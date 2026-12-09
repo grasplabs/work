@@ -8949,6 +8949,7 @@ msgstr "Die Sicherheitsprüfung von Grasp für Code-Pakete hängt hinterher, dah
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Das Grasp-Team kann sich als Admin anmelden, um bei Einrichtung und Support zu helfen. Alles, was es tut, steht im Audit-Trail."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Das Grasp-Team kann sich nicht anmelden."

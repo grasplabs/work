@@ -154,6 +154,15 @@ const WaysIn = ({
     if (failed) {
       return { plain: false, words: signInErrorMessage("") };
     }
+    // Staff's own page where the company has turned staff access off: no
+    // way in to offer, and the page says why rather than stand empty.
+    if (
+      code === undefined &&
+      staff &&
+      !signInOptions.some(({ providerId }) => providerId === staffProvider)
+    ) {
+      return { plain: true, words: t`Grasp's team can't sign in.` };
+    }
     return code === undefined
       ? undefined
       : { plain: plainCodes.has(code), words: signInErrorMessage(code) };

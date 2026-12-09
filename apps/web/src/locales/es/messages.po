@@ -8949,6 +8949,7 @@ msgstr "La comprobación de seguridad de Grasp para paquetes de código va con r
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "El equipo de Grasp puede iniciar sesión como administrador para ayudarte con la configuración y el soporte. Todo lo que hace queda en tu registro de auditoría."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "El equipo de Grasp no puede iniciar sesión."

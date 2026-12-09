@@ -8949,6 +8949,7 @@ msgstr "Grasp's safety check for code packages is behind, so nothing can be adde
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Grasp's team can't sign in."

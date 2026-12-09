@@ -32,9 +32,9 @@ import {
 
 // Sign in: one calm page. Grasp's mark and the title in the middle, one
 // card under them with a button for each way in, and, where a guest can
-// use one, an emailed code after an "or". Why someone is back stands across the very top, as
-// a banner; the language sits in the top corner, and the terms at the
-// foot. Nothing moves: a chosen way says it is opening while the page
+// use one, an emailed code after an "or". Why someone is back stands
+// across the very top, as a banner; the language sits in the top corner,
+// and the terms at the foot. Nothing moves: a chosen way says it is opening while the page
 // leaves for its identity provider, and the others are out of use. The way
 // used last time in this browser comes first, tagged "Last used".
 
