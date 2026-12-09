@@ -210,11 +210,36 @@ const watching = () => ({
   },
 });
 
+/** The test's latest act, once it has settled: what cleanup waits for. */
+let acting: Promise<unknown> = Promise.resolve();
+/** Whether the test is over, past its timeout too, and starts no act. */
+let ended = false;
+
+/**
+ * Runs `work` in React's act, as the test's one act at a time. A test past
+ * its timeout is not stopped: its act runs on, and React counts act scopes
+ * across the file, so an act begun meanwhile (cleanup's, the next test's)
+ * would overlap it and leave every later render held in React's queue,
+ * failing each test after. Cleanup waits for this act; a test that is over
+ * begins none.
+ */
+const acted = async (work: () => Promise<void>): Promise<void> => {
+  if (ended) {
+    throw new Error("The test is over: it begins no act.");
+  }
+  const running = (async () => {
+    // React's act answers one `then`: awaited here alone.
+    await act(work);
+  })();
+  acting = Promise.allSettled([running]);
+  await running;
+};
+
 /** Lets every update on its way land, on the faked clock alone. */
 const settled = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) {
     // oxlint-disable-next-line no-await-in-loop -- one turn after another
-    await act(async () => {
+    await acted(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
   }
@@ -232,7 +257,7 @@ const watchSending = (
       return await Promise.resolve(watching());
     },
     send: async (sent) => {
-      await act(async () => {
+      await acted(async () => {
         received?.(sent);
         await Promise.resolve();
       });
@@ -336,7 +361,7 @@ const opened = async ({
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  await acted(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
@@ -385,17 +410,25 @@ const takenDown = async (): Promise<void> => {
 };
 
 describe("a new workflow's page while Grasp builds it", () => {
+  // The page's own code is split from its route (the router's
+  // autoCodeSplitting) and loads the first time it opens, some 230
+  // modules; the chat's thread loads on its own too. Both are loaded once
+  // here, so no test's first render waits on them on a busy machine.
   beforeAll(async () => {
+    await Route.options.component?.preload?.();
     await import("../chat/thread.tsx");
   });
 
   beforeEach(() => {
+    ended = false;
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
   });
 
   afterEach(async () => {
+    ended = true;
+    await acting;
     await takenDown();
     vi.useRealTimers();
     forgetActiveChats();
