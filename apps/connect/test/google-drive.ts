@@ -161,6 +161,8 @@ export interface Google {
   startFails?: number;
   /** Whether files.list says its search was incomplete. */
   incomplete: boolean;
+  /** How files.list refuses one query (`q`), where a test says: its status and reason. */
+  refusedQuery?: { q: string; status: number; reason: string };
   /** How many files a page of the listing holds when no page size is asked. */
   listingPage: number;
   /**
@@ -257,6 +259,7 @@ export const reset = (): void => {
   google.gone = {};
   google.startFails = undefined;
   google.incomplete = false;
+  google.refusedQuery = undefined;
   google.listingPage = 100;
   google.userinfo = undefined;
 };
@@ -356,6 +359,9 @@ const listing = (url: URL): Response => {
     }
   }
   const q = url.searchParams.get("q") ?? "";
+  if (google.refusedQuery?.q === q) {
+    return failure(google.refusedQuery.status, google.refusedQuery.reason);
+  }
   const own = corpora === "drive" || q.includes("'me' in owners");
   const files = own
     ? google.files.filter((file) =>

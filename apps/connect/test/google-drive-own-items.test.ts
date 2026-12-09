@@ -1021,14 +1021,14 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("lists the folders once a page, and only for a page with a file that may inherit, within 5 requests: one folder more and those files have no readers, the rest theirs", async () => {
+  it("lists the folders once a page, however many files need them, within 4 requests: one folder more and those files have no readers, the rest theirs", async () => {
     const outcomes: unknown[] = [];
     const expected: unknown[] = [];
-    for (const folders of [400, 401]) {
+    for (const folders of [300, 301]) {
       // oxlint-disable-next-line no-await-in-loop -- one Drive after another
       const { id: connectionId, reader } = await connected();
       // Google answers 100 folders a request here, as it may answer fewer
-      // than asked: the root's request and 4 of the listing hold 400.
+      // than asked: the root's request and 3 of the listing hold 300.
       google.files = [
         folderOf("team"),
         ...Array.from({ length: folders - 1 }, (_, index) =>
@@ -1059,11 +1059,11 @@ describe("who each file of a person's own Drive is shared with", () => {
         { kind: "account", id: reader },
         { kind: "account", id: "colleague@acme.test" },
       ];
-      // The 401st folder doesn't fit: what may inherit gets none.
-      const fits = folders === 400;
+      // The 301st folder doesn't fit: what may inherit gets none.
+      const fits = folders === 300;
       expected.push({
         folders,
-        folderReads: 5,
+        folderReads: 4,
         readers: {
           "inherits-a": fits ? shared : null,
           "inherits-b": fits ? shared : null,
@@ -1106,8 +1106,8 @@ describe("who each file of a person's own Drive is shared with", () => {
         ",parents,permissions(type,emailAddress,domain,allowFileDiscovery,deleted,role,permissionDetails(inherited))"
       ),
       rootless,
-      // The root's read alone: no folder is listed without it.
-      rootlessReads: sentToGoogle()
+      // The root, by a child of it.
+      rootRead: sentToGoogle()
         .slice(rootlessFrom)
         .filter(
           (url) => url.searchParams.get("q")?.includes(" in parents") === true
@@ -1123,7 +1123,7 @@ describe("who each file of a person's own Drive is shared with", () => {
       folderReads: 0,
       fileFields: true,
       rootless: { inherits: null },
-      rootlessReads: [
+      rootRead: [
         {
           corpora: "user",
           q: "'root' in parents",
@@ -1134,7 +1134,7 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("lists the folders with where each is and whether its access is limited, gives no readers to what may inherit where Drive says the listing is incomplete, and fails the page where Drive refuses it", async () => {
+  it("lists the folders with where each is and whether its access is limited, gives no readers to what may inherit where Drive says the listing is incomplete, and waits where Drive rate limits it", async () => {
     const { id: connectionId } = await connected();
     const inherits = own("inherits", {
       parents: ["team"],
@@ -1157,13 +1157,17 @@ describe("who each file of a person's own Drive is shared with", () => {
     google.incomplete = true;
     const incomplete = await page(connectionId, "changes", changesAt);
     google.incomplete = false;
-    google.gone = { "": 500 };
-    const refused = await refusalOf(connectionId, "changes", changesAt);
+    google.refusedQuery = {
+      q: `mimeType = '${folderType}' and trashed = false`,
+      status: 403,
+      reason: "rateLimitExceeded",
+    };
+    const limited = await refusalOf(connectionId, "changes", changesAt);
     expect({
       whole: whole.records.map(({ readers }) => readers),
       listed,
       incomplete: incomplete.records.map(({ readers }) => readers),
-      refused,
+      limited,
     }).toStrictEqual({
       whole: [
         [
@@ -1181,7 +1185,7 @@ describe("who each file of a person's own Drive is shared with", () => {
         },
       ],
       incomplete: [null],
-      refused: "failed",
+      limited: "throttled",
     });
   });
 

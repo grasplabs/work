@@ -49,15 +49,15 @@ import { nextOf, userinfoHost } from "./google.ts";
 // any folder, and none are read for it. For any other, the page reads the
 // person's folders once, through the listing route it already has
 // (`folderTreeOf`): the root of their My Drive, as the folder a child of
-// it names (`'root' in parents`), then every folder the account can list,
-// a thousand to a request, within a fixed number of requests. No
+// it names (`'root' in parents`), and every folder the account can
+// list, a thousand to a request, within a fixed number of requests. No
 // route of its own reads a folder by its ID: the content route, which
 // connect's egress holds to the IDs asked for, stays the only one that
 // names a file. Where the readers can't be worked out whole (Drive gives
-// no permissions, the folders don't fit in a page's requests, or
-// a chain of them leaves the listing, comes back on itself or doesn't
-// reach the root), a file has no readers (`null`), and core keeps it for
-// its owner alone: never a guess.
+// no permissions, the folders don't fit in a page's requests, or a chain
+// of them leaves the listing, comes back on itself or doesn't reach the
+// root), a file has no readers (`null`), and core keeps it for its owner
+// alone: never a guess.
 //
 // How it reads, and what goes away: the walk of Drive's files every
 // declared Drive sync shares (drive-feed.ts `drivePage`), over the
@@ -129,17 +129,17 @@ const Userinfo = v.object({
 const fileFields = `id,name,mimeType,modifiedTime,version,headRevisionId,trashed,driveId,ownedByMe,lastModifyingUser(emailAddress),parents,permissions(${permissionFields})`;
 
 /**
- * The requests one page may send for its folders: the root's, then the
+ * The requests one page may send for its folders: the root's, and the
  * listing of every folder, at most `files.list`'s largest page (1,000)
- * each, so 4,000 folders. With the account's, the change feed's start
- * and the page's own listing, a page sends at most 8 of the 50 its
- * isolate may (`connectorIsolateRequests`), few enough to answer well
- * inside the 10 s connect gives a poll (`pollTimeoutMs`). A count alone
- * decides, never a clock: no file's readers depend on how fast Drive
- * answered, and a page is never failed for it, which would hold back
- * every change after it.
+ * each, so 3,000 folders. A count alone decides, never a clock, so no
+ * file's readers depend on how fast Drive answered. A page sends at most
+ * 7 of the 50 requests its isolate may (`connectorIsolateRequests`), 6
+ * one after another (the root beside the folders' first page): few
+ * enough to answer inside the 10 s connect gives a poll
+ * (`pollTimeoutMs`), past which it would fail, and be read again, on
+ * every try.
  */
-const folderRequests = 5;
+const folderRequests = 4;
 
 /** Folders per page of their listing: "The maximum value is 1000". */
 const foldersPerPage = 1000;
@@ -217,8 +217,9 @@ const versionOf = (file: FileEntry): string =>
 /**
  * The ID of the person's My Drive root, as the folder a child of it names
  * (`'root' in parents`, the alias standing for the root's ID in a query
- * as anywhere a file ID is provided): null where it has no child, or the
- * child names other than one folder. One request.
+ * as anywhere a file ID is provided): null where Drive gives no child,
+ * which a partial page it may answer gives too, or the child names other
+ * than one folder. One request.
  */
 const rootOf = async (api: Api): Promise<string | null> => {
   const { files } = await api.get(filesRoute, {
@@ -234,36 +235,38 @@ const rootOf = async (api: Api): Promise<string | null> => {
   return parents.length === 1 ? (parents[0] ?? null) : null;
 };
 
+/** One page of the listing of every folder the account can list, from `token`. */
+const folderPage = async (api: Api, token: string | null) =>
+  await api.get(filesRoute, {
+    query: {
+      corpora: "user",
+      q: `mimeType = '${folderType}' and trashed = false`,
+      pageSize: foldersPerPage,
+      pageToken: token ?? undefined,
+      fields:
+        "nextPageToken,incompleteSearch,files(id,parents,inheritedPermissionsDisabled)",
+    },
+    returns: FolderListing,
+  });
+
 /**
  * Every folder the account can list (`files.list` over its own corpus,
  * "Files owned by or shared to the user"), with its My Drive root's ID,
- * read within `folderRequests`: null where that root can't be found, or
- * the listing doesn't end within them, or Drive says it searched
- * incompletely. Each fails closed for the files that need the folders,
- * and the daily relist reads them again; failing the page instead would
- * hold back every change after it while Drive answered so. A folder it leaves out ends every chain
- * through it with no readers (`readersOf`).
+ * the root read beside the listing's first page: null where that root
+ * can't be found, the listing doesn't end within `folderRequests`, or
+ * Drive says it searched incompletely. Each fails closed for the files
+ * that need the folders, and the daily relist reads them again. A folder
+ * it leaves out ends every chain through it with no readers
+ * (`readersOf`).
  */
 const folderTreeOf = async (api: Api): Promise<FolderTree | null> => {
-  const root = await rootOf(api);
+  const [root, first] = await Promise.all([rootOf(api), folderPage(api, null)]);
   if (root === null) {
     return null;
   }
   const folders = new Map<string, NonNullable<Folder>>();
-  let token: string | null = null;
-  for (let sent = 1; sent < folderRequests; sent += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one page of Drive's after another
-    const page = await api.get(filesRoute, {
-      query: {
-        corpora: "user",
-        q: `mimeType = '${folderType}' and trashed = false`,
-        pageSize: foldersPerPage,
-        pageToken: token ?? undefined,
-        fields:
-          "nextPageToken,incompleteSearch,files(id,parents,inheritedPermissionsDisabled)",
-      },
-      returns: FolderListing,
-    });
+  let page = first;
+  for (let sent = 2; ; sent += 1) {
     if (page.incompleteSearch === true) {
       return null;
     }
@@ -274,12 +277,16 @@ const folderTreeOf = async (api: Api): Promise<FolderTree | null> => {
         parent: folder.parents?.[0] ?? null,
       });
     }
-    token = nextOf(page.nextPageToken ?? undefined);
+    const token = nextOf(page.nextPageToken ?? undefined);
     if (token === null) {
       return { root, folders };
     }
+    if (sent >= folderRequests) {
+      return null;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one page of Drive's after another
+    page = await folderPage(api, token);
   }
-  return null;
 };
 
 /**
