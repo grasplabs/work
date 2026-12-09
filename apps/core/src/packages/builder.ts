@@ -649,7 +649,7 @@ const typesPathHolds = (inner: string): boolean =>
  * declaration file, never a path out of it. `undefined` for anything
  * else, which is no answer core keeps.
  */
-export const typesHeadOf = (
+const typesHeadOf = (
   line: string,
   request: Extract<BuildRequest, { types: unknown }>
 ): PackageTypesHead | undefined => {

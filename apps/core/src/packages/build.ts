@@ -56,6 +56,8 @@ import {
 } from "./files.ts";
 import { resolveTypes, typesWithout } from "./graph.ts";
 import { scanPackages } from "./malware.ts";
+import { unlessHeld } from "./not-now.ts";
+import type { NotNowHolds } from "./not-now.ts";
 import { cleanScanMaxAgeMs } from "./rescan.ts";
 
 /** What building an approved graph reads from core's env. */
@@ -149,74 +151,6 @@ const refusalLine = (refusal: string): string =>
 const refusedWith = (refusal: string, final: boolean): Error =>
   packageErrors.create("package.refused", { refusals: [refusal], final });
 
-/**
- * How long the builder's "not now" is held for an App (`unlessHeld`):
- * its sentences say to try again in a minute.
- */
-export const builderHoldMs = 60_000;
-
-/** The builder's "not now" an App had, and when. */
-interface NotNow {
-  readonly error: Error;
-  readonly at: number;
-}
-
-/** Where an App's "not now" of its builds or of its types (in its object's `PackageWork`), or of the builder's version (`versionFor`), is held. */
-interface NotNowHold {
-  notNow: NotNow | undefined;
-}
-
-/**
- * `ask` of the builder for the App whose hold `hold` is, unless its
- * "not now" is held under `builderHoldMs`: that thrown again instead,
- * the builder asked nothing. Past it, `ask` asks, its "not now" held
- * again from then until it answers (none where there was none, so asks
- * of a builder that answered go on at once): every other ask of the App
- * meanwhile gets that, so a builder just back is asked once, not by
- * all that waited. The builder unavailable (`dependency.unchecked`), or
- * what `notNowOf` makes of a refusal for now, held from then: a "not now"
- * of the builder, never of what was asked, so asking anything else of it
- * within the minute asks nothing. An ask that never answers (its object
- * reset) leaves the hold to end by itself.
- */
-const unlessHeld = async <T>(
-  hold: NotNowHold,
-  ask: () => Promise<T>,
-  notNowOf?: (answer: T) => Error | undefined
-): Promise<T> => {
-  const held = hold.notNow;
-  if (held !== undefined && Date.now() - held.at < builderHoldMs) {
-    throw held.error;
-  }
-  const mine =
-    held === undefined ? undefined : { error: held.error, at: Date.now() };
-  hold.notNow = mine;
-  /**
-   * A "not now" this ask found holds from now, whoever set the one
-   * before; an answer lets go only of the hold this ask set, never one
-   * another ask found meanwhile.
-   */
-  const settled = (next: NotNow | undefined): void => {
-    if (next !== undefined || hold.notNow === mine) {
-      hold.notNow = next;
-    }
-  };
-  try {
-    const answer = await ask();
-    const error = notNowOf?.(answer);
-    settled(error === undefined ? undefined : { error, at: Date.now() });
-    return answer;
-  } catch (error) {
-    settled(
-      error instanceof Error &&
-        dependencyErrors.codeOf(error) === "dependency.unchecked"
-        ? { error, at: Date.now() }
-        : undefined
-    );
-    throw error;
-  }
-};
-
 /** A refusal for now as it is held (`unlessHeld`): none for an answer, or a final refusal. */
 const refusedForNow = (
   answered: { refusal: string; final: boolean } | { line: string }
@@ -225,11 +159,8 @@ const refusedForNow = (
     ? refusedWith(answered.refusal, false)
     : undefined;
 
-/** How many Apps' holds on reading the builder's version an isolate keeps (`versionFor`), the oldest let go of first. */
-const versionHoldsMax = 1024;
-
 /** The holds on reading the builder's version (builder.ts `builderVersion`) this isolate keeps, by the App that asked. */
-const versionHolds = new Map<string, NotNowHold>();
+const versionHolds: NotNowHolds = new Map();
 
 /**
  * The builder's version, as App `app` asks it: a failure to read it held
@@ -238,23 +169,8 @@ const versionHolds = new Map<string, NotNowHold>();
  * was deployed would take the version a read started before it, and its
  * build be refused as made by another version.
  */
-const versionFor = async (
-  env: PackageBuildEnv,
-  app: string
-): Promise<string> => {
-  let hold = versionHolds.get(app);
-  if (hold === undefined) {
-    for (const oldest of versionHolds.keys()) {
-      if (versionHolds.size < versionHoldsMax) {
-        break;
-      }
-      versionHolds.delete(oldest);
-    }
-    hold = { notNow: undefined };
-    versionHolds.set(app, hold);
-  }
-  return await unlessHeld(hold, async () => await builderVersion(env));
-};
+const versionFor = async (env: PackageBuildEnv, app: string): Promise<string> =>
+  await unlessHeld(versionHolds, app, async () => await builderVersion(env));
 
 /** The manifest of a build of nothing: none is asked for where nothing is imported. */
 const nothingBuilt = JSON.stringify({ files: [], entries: {}, refused: {} });
@@ -328,8 +244,8 @@ export const currentApproval = async (
 export interface PackageWork {
   readonly builds: Map<string, SharedRun<string>>;
   readonly types: Map<string, SharedRun<PackageTypesHead>>;
-  readonly buildsHeld: NotNowHold;
-  readonly typesHeld: NotNowHold;
+  /** The builder's "not now" of its builds (`builds`) and of its types (`types`), each held apart. */
+  readonly held: NotNowHolds;
   checkedAt: number;
 }
 
@@ -337,8 +253,7 @@ export interface PackageWork {
 export const newPackageWork = (): PackageWork => ({
   builds: new Map(),
   types: new Map(),
-  buildsHeld: { notNow: undefined },
-  typesHeld: { notNow: undefined },
+  held: new Map(),
   checkedAt: 0,
 });
 
@@ -408,7 +323,8 @@ export const bundleHeld = async (
         throw refusedWith(kept.refusal, true);
       }
       const answered = await unlessHeld(
-        work.buildsHeld,
+        work.held,
+        "builds",
         async () => await builtByBuilder(env, request, version),
         refusedForNow
       );
@@ -803,7 +719,8 @@ export const preparePackageTypes = async (
       const { lock } = await approvedLock(env, subject, graphHash);
       const types = await pinnedTypesOf(env, subject, graphHash, lock);
       const answered = await unlessHeld(
-        work.typesHeld,
+        work.held,
+        "types",
         async () => await typesByBuilder(env, { lock, types }, version),
         refusedForNow
       );

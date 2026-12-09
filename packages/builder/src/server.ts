@@ -19,7 +19,7 @@
  *
  * Each request is built by a process of its own (process.ts) in a folder
  * of its own, deleted once its answer has been read to its end, or its
- * reader went, one at a time (`inTurn`), at most
+ * reader went, one at a time (`turnOf`), at most
  * `waitingBuilds` waiting: like a build on a person's own computer, it
  * has the machine, its heap and Rolldown's threads pinned. What is past
  * the builder's own limits is refused as too large (`tooLargeToBuild`),
@@ -41,7 +41,10 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
+import { constants } from "node:fs";
+import type { ReadStream } from "node:fs";
 import { mkdtemp, open, rm } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { Writable } from "node:stream";
@@ -93,6 +96,39 @@ const logged = (record: LogRecord): [string, string] => {
   const { level, ...line } = record;
   console[level](JSON.stringify(line));
   return [logHeader, JSON.stringify(record)];
+};
+
+/** How the answer file is opened: to read, never through a link, never waiting on a pipe. */
+const answerFlags =
+  // oxlint-disable-next-line no-bitwise -- open(2)'s flags, together
+  constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/**
+ * The answer file in build folder `dir` (build.ts `answerFile`), as a
+ * stream read only as its reader takes it, failed once `stopping`
+ * aborts: none where it isn't a regular file of the folder, never a
+ * link out of it nor a pipe that would hold the line.
+ */
+const answerStream = async (
+  dir: string,
+  stopping: AbortSignal
+): Promise<ReadStream | undefined> => {
+  let file: FileHandle;
+  try {
+    file = await open(answerFile(dir), answerFlags);
+  } catch {
+    return undefined;
+  }
+  try {
+    const stat = await file.stat();
+    if (stat.isFile()) {
+      return file.createReadStream({ signal: stopping });
+    }
+  } catch {
+    // Not one to read: none.
+  }
+  await file.close();
+  return undefined;
 };
 
 const json = (status: number, body: unknown, record: LogRecord): Response =>
@@ -264,57 +300,53 @@ const noAnswer: Record<
  * build starts.
  */
 export const builderServer = (place: BuilderPlace) => {
-  /** Settles once the last build in line has ended and its folder is gone. */
-  let line: Promise<void> = Promise.resolve();
-  /** The builds in line, the one running included. */
-  let inLine = 0;
+  /** Whether a build runs now; the turns of those waiting behind it, first first. */
+  let running = false;
+  const waiting = new Set<() => void>();
+  /** Told once no build runs any more, should the builder be stopping (`stop`). */
+  let idle: PromiseWithResolvers<null> | undefined;
   /** The process of the build running now, if any (`kill`). */
   let child: ChildProcess | undefined;
   /** Aborted once the builder stops (`stop`). */
   const stopping = new AbortController();
   /**
-   * A place in line, the last: its turn once every build before it has
-   * ended, told how it ends (the function returned), which gives the next
-   * its turn; or none, as `gone` aborts first, which leaves the line at
-   * once, its place freed.
+   * The turn of a build whose asker may go (`gone`): at once, with none
+   * running; else once the builds before it ended (true), or never, as
+   * its asker went first (false), which leaves the line at once.
    */
-  const inTurn = async (
-    gone: AbortSignal
-  ): Promise<(() => void) | undefined> => {
-    const before = line;
-    const { promise: done, resolve: end } = Promise.withResolvers<null>();
-    line = (async () => {
-      await before;
-      await done;
-    })();
-    inLine += 1;
-    let inIt = true;
-    const ended = (): void => {
-      if (inIt) {
-        inIt = false;
-        inLine -= 1;
-        end(null);
-      }
-    };
-    const { promise: left, resolve: leave } = Promise.withResolvers<false>();
+  const turnOf = async (gone: AbortSignal): Promise<boolean> => {
+    if (!running) {
+      running = true;
+      return true;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
     const taken = new AbortController();
-    const goneFirst = (): void => {
-      ended();
-      leave(false);
+    const go = (): void => {
+      taken.abort();
+      resolve(true);
     };
-    gone.addEventListener("abort", goneFirst, {
+    const leave = (): void => {
+      waiting.delete(go);
+      resolve(false);
+    };
+    waiting.add(go);
+    gone.addEventListener("abort", leave, {
       once: true,
       signal: taken.signal,
     });
-    const turn = await Promise.race([
-      (async () => {
-        await before;
-        return true;
-      })(),
-      left,
-    ]);
-    taken.abort();
-    return turn ? ended : undefined;
+    return await promise;
+  };
+  /** The next build's turn, once one ended: the first waiting, else none runs. */
+  const nextTurn = (): void => {
+    const [go] = waiting;
+    if (go === undefined) {
+      running = false;
+      idle?.resolve(null);
+      idle = undefined;
+    } else {
+      waiting.delete(go);
+      go();
+    }
   };
 
   /** `request` built in a folder of its own, in its turn, unless `asker` went first. */
@@ -341,11 +373,13 @@ export const builderServer = (place: BuilderPlace) => {
         }
       );
     const gone = AbortSignal.any([asker, stopping.signal]);
-    if (gone.aborted || inLine > place.limits.waitingBuilds) {
+    if (
+      gone.aborted ||
+      (running && waiting.size >= place.limits.waitingBuilds)
+    ) {
       return unavailable("full");
     }
-    const ended = await inTurn(gone);
-    if (ended === undefined) {
+    if (!(await turnOf(gone))) {
       return unavailable("gone");
     }
     const started = Date.now();
@@ -359,9 +393,10 @@ export const builderServer = (place: BuilderPlace) => {
       } catch {
         // Left for the next start (work-dir.ts).
       }
-      ended();
+      nextTurn();
     };
-    /** Whether the answer's stream releases the build, as it closes. */
+    /** The answer's stream, which releases the build as it closes once it streams. */
+    let answerBody: ReadStream | undefined;
     let streaming = false;
     try {
       if (gone.aborted) {
@@ -412,31 +447,32 @@ export const builderServer = (place: BuilderPlace) => {
       if (answer.status !== 200) {
         return json(answer.status, answer.body, record);
       }
-      let file: Awaited<ReturnType<typeof open>>;
-      try {
-        file = await open(answerFile(dir), "r");
-      } catch {
+      answerBody = await answerStream(dir, stopping.signal);
+      if (answerBody === undefined) {
         return json(
           503,
           { unavailable: true },
           { ...record, level: "error", outcome: "unavailable", why: "answer" }
         );
       }
-      // Read only as its reader takes it; failed as the builder stops.
-      const body = file.createReadStream({ signal: stopping.signal });
-      body.once("close", () => {
-        void release();
-      });
-      streaming = true;
       // SAFETY: Node's web stream is the global one, which its types
       // declare apart.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      const web = Readable.toWeb(body) as ReadableStream<Uint8Array>;
-      return new Response(web, {
+      const web = Readable.toWeb(answerBody, {
+        // Nothing read before its reader asks.
+        strategy: { highWaterMark: 0 },
+      }) as ReadableStream<Uint8Array>;
+      const response = new Response(web, {
         headers: [["content-type", "application/octet-stream"], logged(record)],
       });
+      answerBody.once("close", () => {
+        void release();
+      });
+      streaming = true;
+      return response;
     } finally {
       if (!streaming) {
+        answerBody?.destroy();
         await release();
       }
     }
@@ -487,7 +523,10 @@ export const builderServer = (place: BuilderPlace) => {
     /** Stops the build under way and every one waiting, once each folder is gone. */
     stop: async (): Promise<void> => {
       stopping.abort();
-      await line;
+      if (running) {
+        idle ??= Promise.withResolvers();
+        await idle.promise;
+      }
     },
     /** Kills the build's process under way at once, as its server ends (`killOnExit`). */
     kill: (): void => {

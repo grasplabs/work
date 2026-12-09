@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   existsSync,
+  chmodSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
@@ -646,15 +647,18 @@ const build = async (tarball: Uint8Array, limits: Partial<BuilderLimits>) =>
     imports: { subject: ["value"] },
   });
 
-/** The build request of package `name`, served as one small module. */
-const buildRequestOf = async (name: string) => {
+/** The build request of package `name`, served as one module: a small one unless named. */
+const buildRequestOf = async (
+  name: string,
+  module = "export const value = 1;"
+) => {
   const app: FixtureApp = {
     name,
     packages: [
       {
         name,
         version: "1.0.0",
-        files: { "index.js": "export const value = 1;" },
+        files: { "index.js": module },
       },
     ],
     direct: { [name]: "1.0.0" },
@@ -2348,6 +2352,35 @@ describe("the package builder", () => {
       });
     });
 
+    it("builds what a process answers whole after printing heap words of its own, never refusing it as too large", async () => {
+      // Node.js as a host may start it: its own words about a heap first,
+      // then the build, which ends well. Each build's process is started on
+      // this process's Node.js, so that is a script saying them for the
+      // build alone.
+      const real = process.execPath;
+      const node = path.join(mkdtempSync(path.join(work, "node-")), "node");
+      writeFileSync(
+        node,
+        `#!/bin/sh\necho "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" >&2\nexec "${real}" "$@"\n`
+      );
+      chmodSync(node, 0o755);
+      let response: Response;
+      process.execPath = node;
+      try {
+        response = await ask(builder(), "/build", {
+          lock: await lockOf(fixture),
+          target: "browser",
+          imports: fixture.imports,
+        });
+      } finally {
+        process.execPath = real;
+      }
+
+      expect(response.status).toBe(200);
+      const answer = await readBuild(response);
+      expect(Object.keys(answer.manifest.entries)).toStrictEqual(["subject"]);
+    });
+
     it("answers a build whose process something else killed as too large for now, never for good: the machine's memory isn't the packages' verdict", async () => {
       const at = npmTarballPath("subject", "1.0.0");
       hanging.add(at);
@@ -2720,36 +2753,53 @@ describe("the package builder", () => {
 
     it("holds the next build until an answer's reader is done with it, and frees it, its folder deleted, once the reader cancels it part-way", async () => {
       const workDir = mkdtempSync(path.join(work, "builds-"));
-      const handle = builder({}, workDir);
-      const [first, second] = await Promise.all([
-        buildRequestOf("cancelled-first"),
-        buildRequestOf("cancelled-next"),
-      ]);
-      const answer = await ask(handle, "/build", first);
+      const handle = builder({ waitingBuilds: 1 }, workDir);
+      const names = ["cancelled-first", "cancelled-next", "cancelled-past"];
+      const [first, ...after] = await Promise.all(
+        names.map(
+          async (name, at) =>
+            // The first's answer a megabyte: read in many parts.
+            await buildRequestOf(
+              name,
+              at === 0
+                ? `export const value = "${"a".repeat(1024 * 1024)}";`
+                : undefined
+            )
+        )
+      );
+      const answer = await ask(handle, "/build", first ?? {});
       const [folder = ""] = readdirSync(workDir);
       const reader = answer.body?.getReader();
       const part = await reader?.read();
-      // Asked while the first's answer is still being read: it waits.
-      const next = ask(handle, "/build", second);
-      const nextFetched =
-        asked.get(npmTarballPath("cancelled-next", "1.0.0")) ?? 0;
+      // Two more asked while the first's answer is still being read: one
+      // waits, and the room is full for the other, refused at once.
+      const [next, past] = after.map(
+        async (request) => await ask(handle, "/build", request)
+      );
+      const refused = await Promise.race([next, past]);
+      const held = {
+        refused: refused?.status,
+        folder: existsSync(path.join(workDir, folder)),
+        fetched: names
+          .slice(1)
+          .map((name) => asked.get(npmTarballPath(name, "1.0.0")) ?? 0),
+      };
       await reader?.cancel();
-      const nextStatus = await statusOf(await next);
+      const answers = await Promise.all([next, past]);
+      const waited = answers.find((response) => response !== refused);
 
       expect({
         status: answer.status,
         read: (part?.value?.byteLength ?? 0) > 0,
-        folder: folder.startsWith("build-"),
-        nextFetched,
-        nextStatus,
-        // The next build's turn came only once the first's folder was gone.
+        held,
+        waited: waited === undefined ? 0 : await statusOf(waited),
+        // The waiting build's turn came only once the first's folder was gone.
         left: existsSync(path.join(workDir, folder)),
       }).toStrictEqual({
         status: 200,
         read: true,
-        folder: true,
-        nextFetched: 0,
-        nextStatus: 200,
+        held: { refused: 503, folder: true, fetched: [0, 0] },
+        waited: 200,
         left: false,
       });
     });

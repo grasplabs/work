@@ -186,8 +186,8 @@ export const packageTypes = async (
   );
   const loose = entries.filter((entry) => !typed(entryPackage(entry)));
   const keys = [...declared.keys()].toSorted(byCode);
-  // What they would come to, measured before a byte is written: past what
-  // one check holds, none is.
+  // What they would come to, measured by their sizes before a file is
+  // read: past what one check holds, none is.
   if (await pastOneCheck(keys, declared)) {
     // Their object, of no files.
     return {
