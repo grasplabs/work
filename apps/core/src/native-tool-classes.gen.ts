@@ -141,12 +141,22 @@ export const nativeMailTools: Readonly<
 
 /**
  * Each native connector's syncs, by its provider: the feeds it can list
- * and follow the changes of. A connection of a provider in none can't
- * tell Grasp what changed in it (core's brain-rpc.ts shows it as a gap).
+ * and follow the changes of. Core reads each of them (brain-sync.ts
+ * `takesBrainSync`).
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
   "google": ["drive", "shared-drives"],
   "microsoft": ["drive"],
+};
+
+/**
+ * Each native connector's declared syncs of the Brain's items, by its
+ * provider: their types (`<connector>/<event>`). Core reads those it
+ * takes (brain-sync.ts `takesBrainSync`).
+ */
+export const nativeBrainSyncs: Readonly<Record<string, readonly string[]>> = {
+  "google": ["google-workspace/calendar", "google-workspace/drive", "google-workspace/gmail", "google-workspace/shared-drives-declared"],
+  "microsoft": ["microsoft-365/calendar", "microsoft-365/drive", "microsoft-365/libraries", "microsoft-365/mail"],
 };
 
 /**
