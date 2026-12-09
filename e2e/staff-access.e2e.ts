@@ -44,8 +44,16 @@ test("Grasp's staff sign in as an admin while the company lets them, and are sig
       adminPage.getByText("Grasp's team can't sign in.")
     ).toBeVisible();
     await expect(
-      staffPage.getByRole("link", { name: "Sign in with a code" })
+      staffPage.getByRole("link", { name: "Invited as a guest? Use a code" })
     ).toBeVisible();
+    // Staff's own sign-in page says why it offers them no way in.
+    await staffPage.goto("/sign-in?by=staff");
+    await expect(
+      staffPage.getByText("Grasp's team can't sign in.")
+    ).toBeVisible();
+    await expect(
+      staffPage.getByRole("button", { name: "Continue with Grasp staff" })
+    ).toHaveCount(0);
   } finally {
     // Back on for the tests after, whatever came of this one.
     const { core, api } = apiOf(admin);
