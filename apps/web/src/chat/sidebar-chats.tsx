@@ -139,7 +139,7 @@ export const useRecentChats = (): {
       current,
       // Its agent is still answering: the Working mark at the row's end.
       working: chat.running,
-      // Its answer waits on their OK of a change: a still pause mark where
+      // Its answer waits on their OK of a change: an hourglass where
       // the Working mark stands, named in the row's tooltip. Working comes
       // first, as in every list of chats (chat-window.tsx `RowEnd`); a chat
       // that waits is never unread (`ChatSummary.waiting`), and the row's
