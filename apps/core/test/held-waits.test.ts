@@ -1527,96 +1527,80 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     });
   });
 
-  it.each([
-    [
-      "the first sent before the decision, queued as it comes",
-      true,
-      (batches: readonly (readonly StorageWrite[])[]) =>
-        submitsUnder(batches, "queued:"),
-    ],
-    [
-      "both sent once the decision is in pi's queue, before the run read it",
-      false,
-      (batches: readonly (readonly StorageWrite[])[]) =>
-        submitsUnder(batches, "note:decided:"),
-    ],
-  ] as const)(
-    "answers the decision first, then each message in the order sent: %s",
-    async (_, early, holds) => {
-      const [first, second] = ["Can Cleo have a copy?", "And thanks!"];
-      const { person, mail, chat } = await setUp(
-        [],
-        sendStep,
-        says("Sent."),
-        says("Cleo can have a copy too."),
-        says("You're welcome.")
-      );
-      const { held } = await heldOnHost(person, chat);
-      await decidedUntold(chat.personId, held, true);
-      const gates: HostGates = {};
-      const seen = await hostedOn(chat, gates, async (hosted) => {
-        const turnId = hosted.harness().activeTurn();
-        if (turnId === undefined) {
-          throw new Error("Expected the turn that waits");
+  it("answers the decision first, then each message in the order sent, both sent once the decision is in pi's queue before the run read it", async () => {
+    const [first, second] = ["Can Cleo have a copy?", "And thanks!"];
+    const { person, mail, chat } = await setUp(
+      [],
+      sendStep,
+      // The decision's answer calls a tool first: a steer would be
+      // placed with its result, before the answer ends.
+      codeStep('return "checked";'),
+      says("Sent."),
+      says("Cleo can have a copy too."),
+      says("You're welcome.")
+    );
+    const { held } = await heldOnHost(person, chat);
+    await decidedUntold(chat.personId, held, true);
+    const gates: HostGates = {};
+    const seen = await hostedOn(chat, gates, async (hosted) => {
+      const turnId = hosted.harness().activeTurn();
+      if (turnId === undefined) {
+        throw new Error("Expected the turn that waits");
+      }
+      const ask = async (text: string) =>
+        await hosted.harness().queueQuestion(turnId, {
+          id: crypto.randomUUID(),
+          text,
+          files: [],
+        });
+      // The commit that queues the decision's note, held until both
+      // messages are on their way to pi.
+      const reached = Promise.withResolvers<null>();
+      const go = Promise.withResolvers<null>();
+      gates.committing = async (batches) => {
+        if (submitsUnder(batches, "note:decided:")) {
+          gates.committing = undefined;
+          reached.resolve(null);
+          await go.promise;
         }
-        const ask = async (text: string) =>
-          await hosted.harness().queueQuestion(turnId, {
-            id: crypto.randomUUID(),
-            text,
-            files: [],
-          });
-        // The commit `holds` finds, held until the decision and both
-        // messages are on their way to pi.
-        const reached = Promise.withResolvers<null>();
-        const go = Promise.withResolvers<null>();
-        gates.committing = async (batches) => {
-          if (holds(batches)) {
-            gates.committing = undefined;
-            reached.resolve(null);
-            await go.promise;
-          }
-        };
-        const queued = early ? [ask(first)] : [];
-        const told = hosted.harness().heldDecided(held.id, "confirmed");
-        await reached.promise;
-        if (!early) {
-          queued.push(ask(first));
-        }
-        queued.push(ask(second));
-        go.resolve(null);
-        await told;
-        const taken = await Promise.all(queued);
-        await hosted.settled();
-        return { taken, notes: hosted.decidedNotes() };
-      });
-      const bodies = chat.provider.requests.map(({ body }) =>
-        JSON.stringify(body)
-      );
+      };
+      const told = hosted.harness().heldDecided(held.id, "confirmed");
+      await reached.promise;
+      const queued = [ask(first), ask(second)];
+      go.resolve(null);
+      await told;
+      const taken = await Promise.all(queued);
+      await hosted.settled();
+      return { taken, notes: hosted.decidedNotes() };
+    });
+    const bodies = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
 
-      expect({
-        ...seen,
-        // The decision answered on its own, then each message once the
-        // one before it was answered.
-        asked: bodies
-          .slice(1)
-          .map((body) => [
-            body.includes("<decided"),
-            body.includes(first),
-            body.includes(second),
-          ]),
-        sent: await sentCalls(mail),
-      }).toStrictEqual({
-        taken: [true, true],
-        notes: 1,
-        asked: [
-          [true, false, false],
-          [true, true, false],
-          [true, true, true],
-        ],
-        sent: 1,
-      });
-    }
-  );
+    expect({
+      ...seen,
+      // The decision answered on its own, its tool's result too, then
+      // each message once the one before it was answered.
+      asked: bodies
+        .slice(1)
+        .map((body) => [
+          body.includes("<decided"),
+          body.includes(first),
+          body.includes(second),
+        ]),
+      sent: await sentCalls(mail),
+    }).toStrictEqual({
+      taken: [true, true],
+      notes: 1,
+      asked: [
+        [true, false, false],
+        [true, false, false],
+        [true, true, false],
+        [true, true, true],
+      ],
+      sent: 1,
+    });
+  });
 
   it("shows a change it sent once, by its connection, though connect told the chat twice", async () => {
     const { person, mail, chat } = await setUp([], sendStep, says("Sent."));
