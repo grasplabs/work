@@ -191,6 +191,16 @@ describe("a preview's frame taking its draft's updates", () => {
         new TypeError("Importing a module script failed."),
         directory
       ),
+      webkitNotScript: notLoaded(
+        new TypeError(
+          `'text/html' is not a valid JavaScript MIME type for module script '${imported}'.`
+        ),
+        directory
+      ),
+      webkitCancelled: notLoaded(
+        new TypeError("Importing a module script is canceled."),
+        directory
+      ),
       ownTypeError: notLoaded(
         new TypeError("Cannot read properties of undefined (reading 'x')"),
         directory
@@ -211,6 +221,8 @@ describe("a preview's frame taking its draft's updates", () => {
       chromium: true,
       firefox: true,
       webkit: true,
+      webkitNotScript: true,
+      webkitCancelled: true,
       ownTypeError: false,
       ownFirefoxUrl: false,
       ownWebkitUrl: false,

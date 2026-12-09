@@ -42,9 +42,10 @@ export const packageFilesVouchMs = packageFilesKeepMs / 4;
 
 /**
  * How old a manifest (or a types head) may be when it is used: half of
- * `packageFilesKeepMs`, as App modules are. Every file it names was put no
- * earlier than it, so a frame staged on it is trusted (`packageFilesVouchMs`)
- * until the files are at most three quarters of their keep, and a frame
+ * `packageFilesKeepMs`, as App modules are. Every file it names was put with
+ * it, just before it was written (build.ts `writeCache`), so a frame staged
+ * on it is trusted (`packageFilesVouchMs`) until the files are about three
+ * quarters of their keep, and a frame
  * opened on it at the last moment it is trusted still loads them for
  * another `packageFilesVouchMs` before the sweep may take them. One older
  * is a miss, and the builder is asked again, which puts its files again.
