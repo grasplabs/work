@@ -1,12 +1,10 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
-  chmodSync,
   existsSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -2350,32 +2348,6 @@ describe("the package builder", () => {
       });
     });
 
-    it("builds what a process answers whole after printing heap words of its own, never refusing it as too large", async () => {
-      // Node.js as a host may start it: its own words about a heap first,
-      // then the build, which ends well.
-      const node = path.join(mkdtempSync(path.join(work, "node-")), "node");
-      writeFileSync(
-        node,
-        `#!/bin/sh\necho "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" >&2\nexec "${process.execPath}" "$@"\n`
-      );
-      chmodSync(node, 0o755);
-      const handle = builderServer({
-        packagesUrl: registryUrl,
-        workDir: mkdtempSync(path.join(work, "builds-")),
-        limits: builderLimits,
-        node,
-      });
-      const response = await ask(handle, "/build", {
-        lock: await lockOf(fixture),
-        target: "browser",
-        imports: fixture.imports,
-      });
-
-      expect(response.status).toBe(200);
-      const answer = await readBuild(response);
-      expect(Object.keys(answer.manifest.entries)).toStrictEqual(["subject"]);
-    });
-
     it("answers a build whose process something else killed as too large for now, never for good: the machine's memory isn't the packages' verdict", async () => {
       const at = npmTarballPath("subject", "1.0.0");
       hanging.add(at);
@@ -2608,32 +2580,6 @@ describe("the package builder", () => {
         unavailable: true,
       });
     });
-
-    it("answers a build whose process can't be started unavailable, its turn freed for the next", async () => {
-      const handle = builderServer({
-        packagesUrl: registryUrl,
-        workDir: mkdtempSync(path.join(work, "builds-")),
-        limits: builderLimits,
-        // No Node.js there: the process can't be started.
-        node: path.join(work, "no-node"),
-      });
-      const request = {
-        lock: await lockOf(fixture),
-        target: "browser",
-        imports: fixture.imports,
-      };
-      const first = await ask(handle, "/build", request);
-      const next = await ask(handle, "/build", request);
-
-      await expect(
-        Promise.all([said(first), said(next)])
-      ).resolves.toStrictEqual(
-        Array.from({ length: 2 }, () => ({
-          status: 503,
-          body: { unavailable: true },
-        }))
-      );
-    });
   });
 
   describe("its way in", () => {
@@ -2792,7 +2738,7 @@ describe("the package builder", () => {
 
       expect({
         status: answer.status,
-        line: decoder.decode(part?.value).endsWith("\n"),
+        read: (part?.value?.byteLength ?? 0) > 0,
         folder: folder.startsWith("build-"),
         nextFetched,
         nextStatus,
@@ -2800,7 +2746,7 @@ describe("the package builder", () => {
         left: existsSync(path.join(workDir, folder)),
       }).toStrictEqual({
         status: 200,
-        line: true,
+        read: true,
         folder: true,
         nextFetched: 0,
         nextStatus: 200,
@@ -2929,20 +2875,17 @@ describe("the package builder", () => {
       const lock = await lockOf(fixture);
       const store = storeAt(dir, registryUrl, builderLimits, "types");
       await store.fetchedAll(lock);
-      const file = path.join(dir, "types");
-      const head = await packageTypes(
-        store,
-        lock,
-        { direct: {}, packages: {} },
-        file
-      );
+      const { head, object } = await packageTypes(store, lock, {
+        direct: {},
+        packages: {},
+      });
 
       expect({
         loose: head.list.loose,
         tooLarge: head.list.tooLarge,
         files: head.list.files,
         size: head.size,
-        written: readFileSync(file).byteLength,
+        written: object.length,
       }).toStrictEqual({
         loose: ["untyped"],
         tooLarge: ["huge", "small"],

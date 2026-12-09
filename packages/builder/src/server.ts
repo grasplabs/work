@@ -4,13 +4,13 @@
  * `Builder` entrypoint) and as a process on-prem.
  *
  * - `POST /build` `{ contract, lock, target, imports }`: the entries
- *   `imports` takes of the lock, built: its manifest
- *   (`packageManifestSchema`) as one line of JSON, then each file's bytes
- *   back to back, in the order the manifest lists them.
+ *   `imports` takes of the lock, built.
  * - `POST /types` `{ contract, lock, types }`: the lock's types for the
- *   App's type check: their head (`packageTypesHeadSchema`) as one line
- *   of JSON, then their object.
+ *   App's type check.
  * - `GET /health`: 200 once it serves.
+ *
+ * A 200's body is the answer file its build's process wrote (build.ts
+ * `answerFile`, which says its format), streamed as it is.
  *
  * Refusals and unavailable are small JSON bodies.
  *
@@ -19,7 +19,7 @@
  *
  * Each request is built by a process of its own (process.ts) in a folder
  * of its own, deleted once its answer has been read to its end, or its
- * reader went, one at a time, at most
+ * reader went, one at a time (`inTurn`), at most
  * `waitingBuilds` waiting: like a build on a person's own computer, it
  * has the machine, its heap and Rolldown's threads pinned. What is past
  * the builder's own limits is refused as too large (`tooLargeToBuild`),
@@ -42,24 +42,17 @@ import { spawn } from "node:child_process";
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, open, rm } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
-import type { Readable, Writable } from "node:stream";
+import { Readable } from "node:stream";
+import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-import {
-  packageFileOf,
-  packageManifestBytes,
-  packageManifestSchema,
-  packageTypesHeadSchema,
-} from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import {
+  answerFile,
   buildAnswerSchema,
   buildRequestSchema,
-  filesDir,
-  typesFile,
   typesRequestSchema,
 } from "./build.ts";
 import type { BuildAnswer, BuildTask } from "./build.ts";
@@ -72,8 +65,6 @@ export interface BuilderPlace {
   workDir: string;
   packagesUrl: string;
   limits: BuilderLimits;
-  /** The Node.js each build's process runs on: this one's unless named. */
-  node?: string;
 }
 
 /**
@@ -107,128 +98,6 @@ const logged = (record: LogRecord): [string, string] => {
 const json = (status: number, body: unknown, record: LogRecord): Response =>
   Response.json(body, { status, headers: [logged(record)] });
 
-/** What the answer's stream reads of a file at a time. */
-const partBytes = 256 * 1024;
-
-const encoder = new TextEncoder();
-
-/**
- * An answer's body: `head` as one line, then each of `files` read from
- * disk in turn, a part at a time, only as its reader takes them. `done`
- * once, as it has been read to its end, its reader cancelled it, it
- * failed, or `stopping` aborted, which fails it.
- */
-const streamed = (
-  head: unknown,
-  files: readonly string[],
-  stopping: AbortSignal,
-  done: () => void
-): ReadableStream<Uint8Array> => {
-  /** The file being read: -1 for the head. */
-  let at = -1;
-  let file: FileHandle | undefined;
-  let finished = false;
-  /** Aborted once it is finished: no longer stopped with the builder. */
-  const unheard = new AbortController();
-  const finish = async (): Promise<void> => {
-    if (!finished) {
-      finished = true;
-      unheard.abort();
-      const closing = file;
-      file = undefined;
-      await closing?.close().catch(() => null);
-      done();
-    }
-  };
-  return new ReadableStream<Uint8Array>(
-    {
-      start(controller) {
-        const stop = (): void => {
-          controller.error(new Error("The builder stopped."));
-          void finish();
-        };
-        if (stopping.aborted) {
-          stop();
-        } else {
-          stopping.addEventListener("abort", stop, {
-            once: true,
-            signal: unheard.signal,
-          });
-        }
-      },
-      async pull(controller) {
-        try {
-          if (at === -1) {
-            at = 0;
-            controller.enqueue(encoder.encode(`${JSON.stringify(head)}\n`));
-            return;
-          }
-          for (; at < files.length; at += 1) {
-            if (file === undefined) {
-              // oxlint-disable-next-line no-await-in-loop -- one file after another
-              const opened = await open(files[at] ?? "", "r");
-              if (finished) {
-                // Its reader went as it opened.
-                // oxlint-disable-next-line no-await-in-loop -- as above
-                await opened.close();
-                return;
-              }
-              file = opened;
-            }
-            const part = new Uint8Array(partBytes);
-            // oxlint-disable-next-line no-await-in-loop -- as above
-            const { bytesRead } = await file.read(part, 0, partBytes, null);
-            if (bytesRead > 0) {
-              controller.enqueue(part.subarray(0, bytesRead));
-              return;
-            }
-            // oxlint-disable-next-line no-await-in-loop -- as above
-            await file.close();
-            file = undefined;
-          }
-          controller.close();
-          await finish();
-        } catch (error) {
-          // A file gone, or the stream ended under it: its reader sees it.
-          controller.error(error);
-          await finish();
-        }
-      },
-      async cancel() {
-        await finish();
-      },
-    },
-    // Nothing read before its reader asks.
-    { highWaterMark: 0 }
-  );
-};
-
-/**
- * The head of a build's answer of `kind` its process printed (`body`), and
- * the files in its folder `dir` that follow it: a build's manifest and
- * each file it lists, or a types head and their object. No head where
- * `body` isn't one.
- */
-const headOf = (
-  kind: BuildTask["request"]["kind"],
-  body: unknown,
-  dir: string
-): { head?: unknown; files: string[] } => {
-  if (kind === "types") {
-    return {
-      head: packageTypesHeadSchema.safeParse(body).data,
-      files: [typesFile(dir)],
-    };
-  }
-  const manifest = packageManifestSchema.safeParse(body).data;
-  return {
-    head: manifest,
-    files: (manifest?.files ?? []).map(({ address }) =>
-      path.join(filesDir(dir), packageFileOf(address))
-    ),
-  };
-};
-
 /** Why a build's process has no answer. */
 type NoAnswer = "time" | "memory" | "killed" | "stopped";
 
@@ -239,10 +108,10 @@ interface Ran {
   stderrBytes: number;
 }
 
-/** A build's process, started within `limits` on Node.js `node`. */
-const spawned = (limits: BuilderLimits, node: string) =>
+/** A build's process, started within `limits` on this Node.js. */
+const spawned = (limits: BuilderLimits) =>
   spawn(
-    node,
+    process.execPath,
     [
       // Its heap pinned, as V8 otherwise sizes it by the machine's memory.
       `--max-old-space-size=${limits.buildHeapMb}`,
@@ -283,10 +152,9 @@ const ran = async (
   child.stdout.setEncoding("utf-8");
   child.stdout.on("data", (text: string) => {
     out += text;
-    // Its answer is one line: a manifest or a types head of at most
-    // `packageManifestBytes`, or a short refusal; its files are on disk.
-    // More is not an answer, never held.
-    if (out.length > packageManifestBytes + 64 * 1024) {
+    // Its answer is one short line; a 200's body is on disk. More is not
+    // an answer, never held.
+    if (out.length > 64 * 1024) {
       out = "";
       stop();
     }
@@ -353,13 +221,13 @@ const ran = async (
  */
 const run = async (
   task: BuildTask,
-  { limits, node = process.execPath }: BuilderPlace,
+  limits: BuilderLimits,
   signal: AbortSignal,
   started: (child?: ChildProcess) => void
 ): Promise<Ran> => {
   let child: ReturnType<typeof spawned>;
   try {
-    child = spawned(limits, node);
+    child = spawned(limits);
   } catch {
     return { why: "stopped", stderrBytes: 0 };
   }
@@ -396,58 +264,59 @@ const noAnswer: Record<
  * build starts.
  */
 export const builderServer = (place: BuilderPlace) => {
-  /** Whether a build runs now, and the turns of those waiting behind it, first first. */
-  let running = false;
-  const waiting: (() => void)[] = [];
-  /** Settles once the build running now has ended and its folder is gone (`stop`). */
-  let ended = Promise.withResolvers<null>();
-  ended.resolve(null);
-  /** Marks a build as running from its turn on, until `ended` is resolved. */
-  const begin = (): void => {
-    ended = Promise.withResolvers<null>();
-  };
+  /** Settles once the last build in line has ended and its folder is gone. */
+  let line: Promise<void> = Promise.resolve();
+  /** The builds in line, the one running included. */
+  let inLine = 0;
   /** The process of the build running now, if any (`kill`). */
   let child: ChildProcess | undefined;
   /** Aborted once the builder stops (`stop`). */
   const stopping = new AbortController();
   /**
-   * The turn of a build whose asker may go (`gone`): at once, with none
-   * running; else once the builds before it ended, or never, as its asker
-   * went first, which leaves the line at once, its place freed.
+   * A place in line, the last: its turn once every build before it has
+   * ended, told how it ends (the function returned), which gives the next
+   * its turn; or none, as `gone` aborts first, which leaves the line at
+   * once, its place freed.
    */
-  const turnOf = async (gone: AbortSignal): Promise<boolean> => {
-    if (!running) {
-      running = true;
-      begin();
-      return true;
-    }
-    const { promise, resolve } = Promise.withResolvers<boolean>();
+  const inTurn = async (
+    gone: AbortSignal
+  ): Promise<(() => void) | undefined> => {
+    const before = line;
+    const { promise: done, resolve: end } = Promise.withResolvers<null>();
+    line = (async () => {
+      await before;
+      await done;
+    })();
+    inLine += 1;
+    let inIt = true;
+    const ended = (): void => {
+      if (inIt) {
+        inIt = false;
+        inLine -= 1;
+        end(null);
+      }
+    };
+    const { promise: left, resolve: leave } = Promise.withResolvers<false>();
     const taken = new AbortController();
-    const go = (): void => {
-      taken.abort();
-      begin();
-      resolve(true);
+    const goneFirst = (): void => {
+      ended();
+      leave(false);
     };
-    const leave = (): void => {
-      waiting.splice(waiting.indexOf(go), 1);
-      resolve(false);
-    };
-    waiting.push(go);
-    gone.addEventListener("abort", leave, {
+    gone.addEventListener("abort", goneFirst, {
       once: true,
       signal: taken.signal,
     });
-    return await promise;
+    const turn = await Promise.race([
+      (async () => {
+        await before;
+        return true;
+      })(),
+      left,
+    ]);
+    taken.abort();
+    return turn ? ended : undefined;
   };
-  /** The next build's turn, once one ended: the first waiting, else none runs. */
-  const nextTurn = (): void => {
-    const go = waiting.shift();
-    if (go === undefined) {
-      running = false;
-    } else {
-      go();
-    }
-  };
+
   /** `request` built in a folder of its own, in its turn, unless `asker` went first. */
   const answered = async (
     request: BuildTask["request"],
@@ -472,38 +341,27 @@ export const builderServer = (place: BuilderPlace) => {
         }
       );
     const gone = AbortSignal.any([asker, stopping.signal]);
-    if (
-      gone.aborted ||
-      (running && waiting.length >= place.limits.waitingBuilds)
-    ) {
+    if (gone.aborted || inLine > place.limits.waitingBuilds) {
       return unavailable("full");
     }
-    if (!(await turnOf(gone))) {
+    const ended = await inTurn(gone);
+    if (ended === undefined) {
       return unavailable("gone");
     }
     const started = Date.now();
     let dir: string | undefined;
-    /** The build's folder deleted, then the next build's turn: once. */
-    let released = false;
-    const release = (): void => {
-      if (released) {
-        return;
-      }
-      released = true;
-      void (async () => {
-        try {
-          if (dir !== undefined) {
-            await rm(dir, { recursive: true, force: true });
-          }
-        } catch {
-          // Left for the next start (main.ts).
+    /** The build's folder deleted, then the next build's turn. */
+    const release = async (): Promise<void> => {
+      try {
+        if (dir !== undefined) {
+          await rm(dir, { recursive: true, force: true });
         }
-        const ending = ended;
-        nextTurn();
-        ending.resolve(null);
-      })();
+      } catch {
+        // Left for the next start (work-dir.ts).
+      }
+      ended();
     };
-    /** Whether the answer's stream releases the build, as it ends. */
+    /** Whether the answer's stream releases the build, as it closes. */
     let streaming = false;
     try {
       if (gone.aborted) {
@@ -519,7 +377,7 @@ export const builderServer = (place: BuilderPlace) => {
       }
       const { answer, why, stderrBytes } = await run(
         { dir, packagesUrl: place.packagesUrl, limits: place.limits, request },
-        place,
+        place.limits,
         gone,
         (now) => {
           child = now;
@@ -554,26 +412,32 @@ export const builderServer = (place: BuilderPlace) => {
       if (answer.status !== 200) {
         return json(answer.status, answer.body, record);
       }
-      const { head, files } = headOf(request.kind, answer.body, dir);
-      if (head === undefined) {
+      let file: Awaited<ReturnType<typeof open>>;
+      try {
+        file = await open(answerFile(dir), "r");
+      } catch {
         return json(
           503,
           { unavailable: true },
-          {
-            ...record,
-            level: "error",
-            outcome: "unavailable",
-            why: "answer",
-          }
+          { ...record, level: "error", outcome: "unavailable", why: "answer" }
         );
       }
+      // Read only as its reader takes it; failed as the builder stops.
+      const body = file.createReadStream({ signal: stopping.signal });
+      body.once("close", () => {
+        void release();
+      });
       streaming = true;
-      return new Response(streamed(head, files, stopping.signal, release), {
+      // SAFETY: Node's web stream is the global one, which its types
+      // declare apart.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+      const web = Readable.toWeb(body) as ReadableStream<Uint8Array>;
+      return new Response(web, {
         headers: [["content-type", "application/octet-stream"], logged(record)],
       });
     } finally {
       if (!streaming) {
-        release();
+        await release();
       }
     }
   };
@@ -623,11 +487,7 @@ export const builderServer = (place: BuilderPlace) => {
     /** Stops the build under way and every one waiting, once each folder is gone. */
     stop: async (): Promise<void> => {
       stopping.abort();
-      // oxlint-disable-next-line no-unmodified-loop-condition -- each build's end changes it
-      while (running) {
-        // oxlint-disable-next-line no-await-in-loop -- one build after another, each stopped
-        await ended.promise;
-      }
+      await line;
     },
     /** Kills the build's process under way at once, as its server ends (`killOnExit`). */
     kill: (): void => {

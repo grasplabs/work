@@ -2,8 +2,8 @@
  * The types of a lock's packages, for the type check of the App code that
  * imports them: each package the App's own packages and their
  * DefinitelyTyped types reach, its package.json and its declaration
- * files, read from the store (store.ts), written as one object, their
- * files back to back, beside their list (`packageTypesSchema`) and the
+ * files, read from the store (store.ts), as one object, their files
+ * back to back, beside their list (`packageTypesSchema`) and the
  * object's size and SHA-256 (`packageTypesHeadSchema`), which core keeps
  * and hands its checks. The kit's types for React and React DOM stand in
  * for any copy a package has (`kitTyped`).
@@ -13,13 +13,13 @@
  * version that can't be fetched has no types here. Where their files
  * together are past what one check holds (`checkTypesBytes`), or their
  * list past what their head names (`checkTypesListBytes`), none is
- * written, and every entry with types is typed loosely instead, said as
+ * read, and every entry with types is typed loosely instead, said as
  * too large (`tooLarge`): the same as a check past its memory with them
  * (core's pages.ts `loosely`).
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { open, readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -142,15 +142,14 @@ const pastOneCheck = async (
 };
 
 /**
- * The types of `lock` and its types-only part `types`, their object
- * written to `file` one part at a time, never held whole: its head.
+ * The types of `lock` and its types-only part `types`: their head, and
+ * their object as its files' bytes in turn (at most `checkTypesBytes`).
  */
 export const packageTypes = async (
   store: Store,
   lock: GraspLock,
-  types: PackageTypesLock,
-  file: string
-): Promise<PackageTypesHead> => {
+  types: PackageTypesLock
+): Promise<{ head: PackageTypesHead; object: Uint8Array[] }> => {
   const direct = { ...lock.direct, ...types.direct };
   const packages = { ...types.packages, ...lock.packages };
   // Each version the store holds: one a types-only part's couldn't be fetched counts as missing.
@@ -191,71 +190,63 @@ export const packageTypes = async (
   // one check holds, none is.
   if (await pastOneCheck(keys, declared)) {
     // Their object, of no files.
-    const none = await open(file, "w");
-    await none.close();
     return {
-      size: 0,
-      sha256: createHash("sha256").digest("hex"),
-      list: {
-        entries,
-        direct: {},
-        edges: {},
-        loose,
-        tooLarge: entries.filter((entry) => !loose.includes(entry)),
-        files: [],
+      head: {
+        size: 0,
+        sha256: createHash("sha256").digest("hex"),
+        list: {
+          entries,
+          direct: {},
+          edges: {},
+          loose,
+          tooLarge: entries.filter((entry) => !loose.includes(entry)),
+          files: [],
+        },
       },
+      object: [],
     };
   }
   const listed: [string, number][] = [];
+  const object: Uint8Array[] = [];
   const hash = createHash("sha256");
   let size = 0;
-  const out = await open(file, "w");
-  try {
-    const written = async (bytes: Uint8Array): Promise<number> => {
-      hash.update(bytes);
-      size += bytes.byteLength;
-      await out.write(bytes);
-      return bytes.byteLength;
-    };
-    for (const key of keys) {
-      const each = declared.get(key);
-      if (each !== undefined) {
-        listed.push([
-          `${key}/package.json`,
-          // oxlint-disable-next-line no-await-in-loop -- one file after another
-          await written(
-            encoder.encode(
-              // oxlint-disable-next-line no-await-in-loop -- as above
-              await manifestOf(path.join(each.dir, "package.json"))
-            )
-          ),
-        ]);
-        for (const declaration of each.files) {
-          listed.push([
-            `${key}/${declaration}`,
-            // oxlint-disable-next-line no-await-in-loop -- as above
-            await written(
-              // oxlint-disable-next-line no-await-in-loop -- as above
-              new Uint8Array(await readFile(path.join(each.dir, declaration)))
-            ),
-          ]);
-        }
+  const add = (named: string, bytes: Uint8Array): void => {
+    hash.update(bytes);
+    size += bytes.byteLength;
+    object.push(bytes);
+    listed.push([named, bytes.byteLength]);
+  };
+  for (const key of keys) {
+    const each = declared.get(key);
+    if (each !== undefined) {
+      add(
+        `${key}/package.json`,
+        // oxlint-disable-next-line no-await-in-loop -- one file after another
+        encoder.encode(await manifestOf(path.join(each.dir, "package.json")))
+      );
+      for (const declaration of each.files) {
+        add(
+          `${key}/${declaration}`,
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          new Uint8Array(await readFile(path.join(each.dir, declaration)))
+        );
       }
     }
-  } finally {
-    await out.close();
   }
   return {
-    size,
-    sha256: hash.digest("hex"),
-    list: {
-      entries,
-      direct: Object.fromEntries(names.flatMap((name) => rootsOf(name))),
-      edges: Object.fromEntries(
-        [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
-      ),
-      loose,
-      files: listed,
+    head: {
+      size,
+      sha256: hash.digest("hex"),
+      list: {
+        entries,
+        direct: Object.fromEntries(names.flatMap((name) => rootsOf(name))),
+        edges: Object.fromEntries(
+          [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
+        ),
+        loose,
+        files: listed,
+      },
     },
+    object,
   };
 };
