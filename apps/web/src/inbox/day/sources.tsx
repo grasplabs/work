@@ -11,7 +11,6 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@grasp-os/ui/components/hover-card";
-import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { ClockIcon, Icon, MailIcon, VideoIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
@@ -43,12 +42,12 @@ import type { PillTone } from "../pill.tsx";
 import {
   Face,
   Peek,
-  PeekFoot,
-  PeekHead,
   PeekLead,
   PeekList,
+  PeekOpen,
   PeekRow,
   PeekSlot,
+  PeekTile,
 } from "./peek.tsx";
 import { photoOf } from "./photos.ts";
 import type {
@@ -157,17 +156,37 @@ export const OldAppPill = ({
   );
 };
 
-/** What a source's hover card holds: its app and when, the record's name and a line of it. */
+/** A 28px app tile for hover card headers. */
+const AppTile = ({ kind }: { kind: LabSourceKind }) => {
+  const app = apps[kind];
+  return (
+    <PeekTile>
+      <BrandIcon
+        decorative
+        logo={app.logo}
+        name={app.name}
+        size="xs"
+        tile={false}
+      />
+    </PeekTile>
+  );
+};
+
+/** What a source's hover card holds: 28px app tile, title + app/date, top-right Open, and excerpt. */
 export const SourcePeek = ({ source }: { source: LabSource }) => {
   const { t } = useLingui();
   const app = apps[source.kind].name;
   return (
     <Peek>
-      <PeekHead over={`${app} · ${source.when}`} title={source.title} />
+      <PeekLead
+        action={<PeekOpen ariaLabel={t`Open in ${app}`} href={source.href} />}
+        media={<AppTile kind={source.kind} />}
+        meta={`${app} · ${source.when}`}
+        name={source.title}
+      />
       <Text as="p" color="muted" size="sm">
         {source.snippet}
       </Text>
-      <PeekFoot href={source.href}>{t`Open in ${app}`}</PeekFoot>
     </Peek>
   );
 };
@@ -214,14 +233,27 @@ export const SourcesRow = ({ sources }: { sources: readonly LabSource[] }) => {
   );
 };
 
-/** What the time's hover card holds: the day round the meeting as the calendar shows it, and Join. */
+/** What the time's hover card holds: calendar tile, time + Today, top-right Join, and the day's slots. */
 export const TimePeek = ({ meeting }: { meeting: LabDay["meeting"] }) => {
   const { t } = useLingui();
   return (
     <Peek>
-      <PeekHead
-        over={t({ message: "Today", context: "the calendar's day" })}
-        title={meeting.span}
+      <PeekLead
+        action={
+          <Button asChild size="xs" variant="outline">
+            <a
+              href={meeting.joinHref}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <Icon icon={VideoIcon} />
+              {t({ message: "Join", context: "joins a video meeting" })}
+            </a>
+          </Button>
+        }
+        media={<AppTile kind="calendar" />}
+        meta={t({ message: "Today", context: "the calendar's day" })}
+        name={meeting.span}
       />
       <PeekList label={t({ message: "Today", context: "the calendar's day" })}>
         {meeting.day.map((event) => (
@@ -233,21 +265,13 @@ export const TimePeek = ({ meeting }: { meeting: LabDay["meeting"] }) => {
           />
         ))}
       </PeekList>
-      <div {...stylex.props(styles.row)}>
-        <Button asChild size="sm" variant="outline">
-          <a href={meeting.joinHref} rel="noopener noreferrer" target="_blank">
-            <Icon icon={VideoIcon} />
-            {t({ message: "Join", context: "joins a video meeting" })}
-          </a>
-        </Button>
-      </div>
     </Peek>
   );
 };
 
 /** The meeting's time; rested on, the day round it as the calendar shows it. */
 export const TimePill = ({ meeting }: { meeting: LabDay["meeting"] }) => (
-  <HoverCard>
+  <HoverCard openDelay={150}>
     <HoverCardTrigger
       href={meeting.calendarHref}
       style={inline.trigger}
@@ -268,15 +292,19 @@ export const MeetPill = ({ href }: { href: string }) => (
   </a>
 );
 
-/** What a figure's hover card holds: where it came from and when. */
+/** What a figure's hover card holds: app tile, figure snippet + updated time, and top-right Open. */
 export const FigurePeek = ({ source }: { source: LabSource }) => {
   const { t } = useLingui();
   const app = apps[source.kind].name;
   const { when } = source;
   return (
     <Peek>
-      <PeekHead over={t`${app} · updated ${when}`} title={source.snippet} />
-      <PeekFoot href={source.href}>{t`Open in ${app}`}</PeekFoot>
+      <PeekLead
+        action={<PeekOpen ariaLabel={t`Open in ${app}`} href={source.href} />}
+        media={<AppTile kind={source.kind} />}
+        meta={t`${app} · updated ${when}`}
+        name={source.snippet}
+      />
     </Peek>
   );
 };
@@ -289,7 +317,7 @@ export const FigureHover = ({
   children: ReactNode;
   source: LabSource;
 }) => (
-  <HoverCard>
+  <HoverCard openDelay={150}>
     <HoverCardTrigger
       href={source.href}
       style={inline.trigger}
@@ -346,9 +374,11 @@ export const PeoplePeek = ({
   const count = people.length;
   return (
     <Peek>
-      <PeekHead
-        over={plural(count, { one: "# person", other: "# people" })}
-        title={meeting}
+      <PeekLead
+        action={<PeekOpen ariaLabel={t`Open in Google Calendar`} href={href} />}
+        media={<AppTile kind="calendar" />}
+        meta={plural(count, { one: "# person", other: "# people" })}
+        name={meeting}
       />
       <PeekList label={t`Who comes`}>
         {people.map((person) => {
@@ -377,11 +407,6 @@ export const PeoplePeek = ({
           );
         })}
       </PeekList>
-      <Text as="span" size="sm">
-        <Link external href={href} variant="plain">
-          {t`Open in Google Calendar`}
-        </Link>
-      </Text>
     </Peek>
   );
 };
@@ -403,7 +428,7 @@ export const PeopleHover = ({
   const rest = people.length - first.length;
   const names = first.join(", ");
   return (
-    <HoverCard>
+    <HoverCard openDelay={150}>
       <HoverCardTrigger href={href} style={inline.trigger} variant="default">
         <Pill lead={{ people: people.map(({ name }) => name) }}>
           {rest > 0 ? t`${names} +${rest}` : names}
@@ -416,13 +441,14 @@ export const PeopleHover = ({
   );
 };
 
-/** What a person's hover card holds: who they are, what they care about, their last mail. */
+/** What a person's hover card holds: 28px face, name + role, top-right Open, what they care about and last mail. */
 export const PersonPeek = ({ person }: { person: LabPerson }) => {
   const { t } = useLingui();
   const mail = person.lastMail;
   return (
     <Peek>
       <PeekLead
+        action={<PeekOpen ariaLabel={t`Open in Attio`} href={person.href} />}
         media={<Face name={person.name} />}
         meta={person.role}
         name={person.name}
@@ -431,11 +457,10 @@ export const PersonPeek = ({ person }: { person: LabPerson }) => {
         {person.cares}
       </Text>
       {mail === "" ? null : (
-        <Text as="p" color="muted" size="sm">
+        <Text as="p" color="muted" size="xs">
           {t`Last mail: ${mail}`}
         </Text>
       )}
-      <PeekFoot href={person.href}>{t`Open in Attio`}</PeekFoot>
     </Peek>
   );
 };
@@ -451,7 +476,7 @@ export const PersonHover = ({
   /** As a pill, the face leading the first name, in place of the face alone. */
   pill?: boolean;
 }) => (
-  <HoverCard>
+  <HoverCard openDelay={150}>
     <HoverCardTrigger
       href={person.href}
       style={inline.trigger}
