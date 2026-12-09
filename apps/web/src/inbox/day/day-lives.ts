@@ -7,8 +7,8 @@ import { sessionStore } from "./session.ts";
 // draws them (day-view.tsx), so the sidebar's Home row counts what Home
 // says is open (frame/app-sidebar.tsx) without drawing the day.
 
-/** Whether Home shows `identity` the day on sample cards: Grasp's staff, for now. */
-export const showsDay = (identity: Identity): boolean => identity.staff;
+/** Whether Home shows `identity` the day on sample cards: enabled for everyone in the YC demo. */
+export const showsDay = (_identity: Identity): boolean => true;
 
 /** Where an item stands: open, finished, or put off until later. */
 export type Status = "open" | "done" | "later";
