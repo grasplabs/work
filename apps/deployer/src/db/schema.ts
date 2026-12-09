@@ -625,6 +625,12 @@ export const clientProvisions = sqliteTable("client_provisions", {
   /** Why it stopped: an error code staff act on, never a message or a response body. */
   error: text(),
   /**
+   * The stop's own words, beside its code, as the operation's or the
+   * inventory's own error said them (which binding didn't answer, which
+   * database): never a response body. Null with no such error.
+   */
+  errorDetail: text("error_detail"),
+  /**
    * What its steps observed, to resume without repeating them: JSON
    * (`progressSchema`, src/hosting/operation.ts): each Worker's upload
    * fingerprint, its delivered secrets' fingerprint, the core origin its

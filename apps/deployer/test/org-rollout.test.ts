@@ -636,7 +636,7 @@ describe("an organization's rollout", () => {
           "error",
           "restored",
         ]),
-        // Restored: the rollout counts it, and nobody is told of it alone.
+        // Put back, and told so: with the release it runs again.
         alert: await alertOf(client.clientId),
       }).toStrictEqual({
         status: "errored",
@@ -649,7 +649,7 @@ describe("an organization's rollout", () => {
         releases: on(from),
         uploads: { connect: 2, core: 2 },
         failed: [{ error: "cloudflare_400_10000", restored: true }],
-        alert: null,
+        alert: { failing: true, kind: "deploy_failed", runs: from },
       });
     } finally {
       errors.mockRestore();
@@ -935,6 +935,79 @@ describe("an organization's rollout", () => {
         // Started once, from the release that failed.
         rollbacks: [{ from: to }],
         failed: [{ error: "probe_binding_unanswered", restored: true }],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("tells staff which binding failed the deploy, in plain words, though the restore's own retried try recorded another failure", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's App sandbox never answers; once the restore put the
+    // release before's connect back, core doesn't answer at all, for a try.
+    client.core.coreProbe = { down: ["LOADER"] };
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        client.core.coreProbe = "absent";
+      });
+    });
+    // oxlint-enable require-await
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await restoreFailed(runId, 1);
+      delete client.core.coreProbe;
+      // Followed only now: the next try waits out its retry delay until
+      // core answers again.
+      await using _runs = followAdminRuns();
+      await hurriedToEnd(runId);
+      const row = await db
+        .select({ event: alerts.event })
+        .from(alerts)
+        .where(eq(alerts.key, `deploy:${client.clientId}`))
+        .get();
+      const words =
+        "The App sandbox LOADER didn't answer the health check after the deploy.";
+
+      expect({
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+          "detail",
+        ]),
+        alert: z
+          .object({
+            kind: z.string(),
+            code: z.string(),
+            restored: z.boolean(),
+            runs: z.string(),
+            detail: z.string(),
+          })
+          .parse(JSON.parse(row?.event ?? "{}")),
+      }).toStrictEqual({
+        restore: ["failed", "succeeded"],
+        deploy: {
+          releaseId: to,
+          status: "failed",
+          error: "probe_binding_unanswered",
+        },
+        runner: null,
+        releases: on(from),
+        failed: [
+          { error: "probe_binding_unanswered", restored: true, detail: words },
+        ],
+        alert: {
+          kind: "deploy_failed",
+          code: "probe_binding_unanswered",
+          restored: true,
+          runs: from,
+          detail: words,
+        },
       });
     } finally {
       errors.mockRestore();
@@ -1294,12 +1367,20 @@ describe("an organization's rollout", () => {
         failed: await auditedOf(client.clientId, "deploy.fail", [
           "error",
           "cause",
+          "restoreCode",
         ]),
         alert: await alertOf(client.clientId),
       }).toStrictEqual({
         deploy: { releaseId: to, status: "failed", error: "restore_failed" },
         runner: null,
-        failed: [{ error: "restore_failed", cause: "store_secret_missing" }],
+        // Both name the secret, which their words need.
+        failed: [
+          {
+            error: "restore_failed",
+            cause: "store_secret_missing: DEPLOYER_API_TOKEN",
+            restoreCode: "store_secret_missing: DEPLOYER_API_TOKEN",
+          },
+        ],
         alert: { failing: true, kind: "restore_failed" },
       });
     } finally {

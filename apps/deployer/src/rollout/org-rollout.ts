@@ -59,6 +59,8 @@ import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import {
+  detailOf,
+  detailOfReason,
   operationErrorCode,
   provisionOf,
   recordUnstarted,
@@ -78,7 +80,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { failureCodeOf, recordEnd } from "./deploy.ts";
+import { failureCodeOf, recordEnd, stopCodeOf } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import { runningRelease, targetClient } from "./targets.ts";
@@ -424,10 +426,16 @@ const recordedFinished = async (
     onTarget,
     terminated,
     cause,
-  }: { onTarget: boolean; terminated: boolean; cause: string }
+    detail,
+  }: {
+    onTarget: boolean;
+    terminated: boolean;
+    cause: string;
+    detail: string | null;
+  }
 ): Promise<boolean> => {
   if (!onTarget) {
-    await endRun(env, ending, cause, { restored: true });
+    await endRun(env, ending, cause, { restored: true, detail });
     return true;
   }
   if (terminated && (await claimedBack(db, ending))) {
@@ -458,6 +466,8 @@ interface Restoring {
   held: HeldClient;
   /** What the run failed with. */
   cause: string;
+  /** Its own words, as the run's step failed with them (`detailOfReason`). */
+  detail: string | null;
   /**
    * Whether an earlier try started it already: the operation is on the
    * release before, and goes on there, never rolled back again (which
@@ -472,6 +482,22 @@ interface Outcome {
   end?: DeployEnd;
   code?: string;
 }
+
+/**
+ * A restore that didn't put the release before back (`error`): the run's
+ * failure, `cause` and its own words, and the restore's own `code` and
+ * words (`detailOf(why)`).
+ */
+const unrestored = (
+  error: "restore_refused" | "restore_failed",
+  { cause, detail }: { cause: string; detail: string | null },
+  code: string,
+  why: unknown
+): Outcome => ({
+  error,
+  end: { cause, detail, restoreCode: code, restoreDetail: detailOf(why) },
+  code,
+});
 
 /** Whether every Worker of client `clientId` runs `releaseId`, as observed. */
 const runsWhole = async (
@@ -513,8 +539,10 @@ const putBack = async ({
   context,
   held,
   cause,
+  detail,
   started,
 }: Restoring): Promise<Outcome> => {
+  const failure = { cause, detail };
   try {
     if (!started) {
       await startClientRelease(context.db, context.store, "system", held, {
@@ -525,22 +553,22 @@ const putBack = async ({
   } catch (error) {
     const code = operationErrorCode(error);
     if (refusals.has(code)) {
-      return { error: "restore_refused", end: { cause }, code };
+      return unrestored("restore_refused", failure, code, error);
     }
     const failed = asOperationStepError(error);
     if (!(failed instanceof NonRetryableError)) {
       throw failed;
     }
-    return { error: "restore_failed", end: { cause }, code };
+    return unrestored("restore_failed", failure, code, error);
   }
   const stopped = await runPhases(context, held, operationPhases);
   if (stopped === undefined) {
-    return { error: cause, end: { restored: true } };
+    return { error: cause, end: { restored: true, detail } };
   }
   if (!isFinal(stopped)) {
     throw stepError(stopped);
   }
-  return { error: "restore_failed", end: { cause }, code: stopped.code };
+  return unrestored("restore_failed", failure, stopped.code, stopped.error);
 };
 
 /**
@@ -597,11 +625,19 @@ const restore = async (
   }
   const onTarget = operation.releaseId === releaseId;
   const cause = await causeOf(db, ending, error);
+  // The failure's own words, as the run's step failed with them: never
+  // read from the operation, which a restore's try records its own on.
+  const detail = detailOfReason(stopReason(error));
   const terminated = error.name === "Terminated";
   if (
     operation.status === "done" &&
     operation.runId === runId &&
-    (await recordedFinished(env, db, ending, { onTarget, terminated, cause }))
+    (await recordedFinished(env, db, ending, {
+      onTarget,
+      terminated,
+      cause,
+      detail,
+    }))
   ) {
     return;
   }
@@ -631,10 +667,15 @@ const restore = async (
       cause,
       code: stopReason(contextError),
     });
-    await endRun(env, ending, "restore_failed", { cause, held });
+    await endRun(env, ending, "restore_failed", {
+      cause,
+      detail,
+      restoreCode: stopCodeOf(stopReason(contextError)),
+      held,
+    });
     return;
   }
-  const restoring = { context, held, cause, started: !onTarget };
+  const restoring = { context, held, cause, detail, started: !onTarget };
   let outcome: Awaited<ReturnType<typeof putBack>>;
   try {
     // Only past its probe: one the probe failed is broken. Staff
@@ -695,13 +736,14 @@ const recordStopped = async (
     return;
   }
   const operation = await provisionOf(db, params.clientId);
-  await endRun(
-    env,
-    ending,
-    isDoneBy(operation, runId, params.releaseId)
-      ? null
-      : await causeOf(db, ending, error)
-  );
+  if (isDoneBy(operation, runId, params.releaseId)) {
+    await endRun(env, ending, null);
+    return;
+  }
+  const cause = await causeOf(db, ending, error);
+  await endRun(env, ending, cause, {
+    detail: detailOfReason(stopReason(error)),
+  });
 };
 
 /** An organization's rollout of a release, as a run: its start, then a step a phase. */

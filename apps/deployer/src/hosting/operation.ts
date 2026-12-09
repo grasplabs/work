@@ -774,6 +774,7 @@ const switchProvisionRelease = async (
         // the release before counts for it (`runOperationPhase`).
         step: null,
         error: null,
+        errorDetail: null,
         runId: held.runId,
         startedBy: actorName(actor),
         updatedAt: new Date(),
@@ -1015,6 +1016,7 @@ export const startClientRelease = async (
         status: "running",
         step: null,
         error: null,
+        errorDetail: null,
         // The run it's started for, from the start: a run whose every
         // attempt is lost before its first step is still its own
         // (`lostAttemptOf`).
@@ -1083,6 +1085,7 @@ const resumedBy = async (
     .set({
       status: "running",
       error: null,
+      errorDetail: null,
       runId: held.runId,
       startedBy: actorName(actor),
       updatedAt: now,
@@ -1119,7 +1122,7 @@ export const startClientProvision = async (
     db
       .insert(clientProvisions)
       .select(
-        sql`SELECT ${id}, ${clientId}, ${releaseId}, NULL, 'running', NULL, NULL, NULL, ${held.runId}, NULL, 1, 'release', ${actorName(actor)}, ${now.getTime()}, ${now.getTime()} WHERE ${stillHolds(held)}`
+        sql`SELECT ${id}, ${clientId}, ${releaseId}, NULL, 'running', NULL, NULL, NULL, NULL, ${held.runId}, NULL, 1, 'release', ${actorName(actor)}, ${now.getTime()}, ${now.getTime()} WHERE ${stillHolds(held)}`
       )
       .onConflictDoNothing(),
     {
@@ -1240,6 +1243,7 @@ const recordStep = async (
         step,
         status: "running",
         error: null,
+        errorDetail: null,
         runId: held.runId,
         updatedAt: new Date(),
         ...(progress === undefined
@@ -3421,6 +3425,33 @@ const complete = async (db: AdminDatabase, loaded: Loaded): Promise<void> => {
 const recordRetriesMs = [250, 1000];
 
 /**
+ * Whether a stop recorded as `code` keeps its own words (`errorDetail`):
+ * only a private binding that didn't answer, named in words built from
+ * the release's own signed manifest alone. No other stop's are kept,
+ * since they may quote what a client's Worker or a provider answered.
+ */
+const keepsWords = (code: string): boolean =>
+  code === "probe_binding_unanswered";
+
+/** A stop's own words, where it keeps them (`keepsWords`); null for any other. */
+export const detailOf = (error: unknown): string | null =>
+  error instanceof ProvisionOperationError && keepsWords(error.code)
+    ? safeText(error.message)
+    : null;
+
+/**
+ * The own words (`detailOf`) a step's stop reason carries, as a run reads
+ * it back (`code: words`, src/workflow-steps.ts `stopReason`): what a run
+ * keeps of why its step failed, whatever the operation records after.
+ */
+export const detailOfReason = (reason: string): string | null => {
+  const at = reason.indexOf(": ");
+  return at !== -1 && keepsWords(reason.slice(0, at))
+    ? safeText(reason.slice(at + 2))
+    : null;
+};
+
+/**
  * Records that the operation failed in `step` with `code`, while the
  * runner holds the client: one that lost it records nothing, so the
  * runner that holds it now keeps the record. Tried again while the
@@ -3431,7 +3462,8 @@ const recordFailure = async (
   db: AdminDatabase,
   { operation, held }: Pick<Loaded, "operation" | "held">,
   step: ProvisionStep,
-  code: string
+  code: string,
+  detail: string | null = null
 ): Promise<void> => {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -3441,7 +3473,12 @@ const recordFailure = async (
         "system",
         db
           .update(clientProvisions)
-          .set({ status: "failed", error: code, updatedAt: new Date() })
+          .set({
+            status: "failed",
+            error: code,
+            errorDetail: detail,
+            updatedAt: new Date(),
+          })
           .where(and(eq(clientProvisions.id, operation.id), stillHolds(held))),
         {
           action: "provision.fail",
@@ -3827,7 +3864,13 @@ export const runOperationPhase = async (
     // A phase called out of order changed nothing: the operation keeps
     // how it stands, and why it last stopped.
     if (code !== "phase_out_of_order") {
-      await recordFailure(db, { operation, held }, at.step, code);
+      await recordFailure(
+        db,
+        { operation, held },
+        at.step,
+        code,
+        detailOf(error)
+      );
     }
     return { operation, step: at.step, code, error };
   }
