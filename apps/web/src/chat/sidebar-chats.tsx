@@ -9,7 +9,7 @@ import { toast } from "@grasp-os/ui/components/toast";
 import {
   ArchiveIcon,
   ArrowRightIcon,
-  PauseIcon,
+  HourglassIcon,
   PencilIcon,
   TrashIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -145,7 +145,7 @@ export const useRecentChats = (): {
       // that waits is never unread (`ChatSummary.waiting`), and the row's
       // status takes the place of either mark besides.
       ...(chat.waiting && !chat.running
-        ? { status: { icon: PauseIcon, label: t`Waiting for you` } }
+        ? { status: { icon: HourglassIcon, label: t`Waiting for you` } }
         : {}),
       // Answered while the person wasn't looking (chat/unread.ts): a dot,
       // never on the chat open in front of them, on its page or beside
