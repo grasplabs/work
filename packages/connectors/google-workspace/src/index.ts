@@ -9,7 +9,6 @@ import { driveSync } from "./drive-sync.ts";
 import { driveTools } from "./drive.ts";
 import { googleErrors } from "./errors.ts";
 import { gmailItems } from "./gmail-items.ts";
-import { gmailSync } from "./gmail-sync.ts";
 import { gmailTools } from "./gmail.ts";
 import {
   apisHost,
@@ -254,10 +253,11 @@ const googleAuth = auth.oauth2({
  *
  * It syncs the person's own Drive (drive-sync.ts, and on the declared
  * sync own-drive-items.ts, carried by `drive.changes.list`), on
- * `drive.readonly`, and mailbox (gmail-sync.ts), on `gmail.modify`, for
- * the Brain; and, on a shared connection, the shared drives an admin
- * picked (shared-drive-sync.ts), on `drive.readonly`. Their primary
- * calendar is the Brain's items on its declared sync (calendar-items.ts).
+ * `drive.readonly`, for the Brain; and, on a shared connection, the
+ * shared drives an admin picked (shared-drive-sync.ts), on
+ * `drive.readonly`. Their mailbox, on `gmail.readonly`, and primary
+ * calendar are the Brain's items on their declared syncs (gmail-items.ts,
+ * calendar-items.ts).
  */
 export default withNativeSyncs(
   defineConnector({
@@ -284,8 +284,7 @@ export default withNativeSyncs(
     events: {
       // The person's own calendar as the Brain's items (calendar-items.ts).
       calendar: calendarItems,
-      // The person's own mailbox on the declared sync, beside its native
-      // sync of the same name until GRA-2311's cutover (gmail-items.ts).
+      // The person's own mailbox as the Brain's items (gmail-items.ts).
       gmail: gmailItems,
       // The files the person owns in their own Drive on the declared sync,
       // beside its native sync of the same name until GRA-2311's cutover
@@ -296,5 +295,5 @@ export default withNativeSyncs(
       "shared-drives-declared": sharedDriveItems,
     },
   }),
-  [driveSync, gmailSync, sharedDriveSync]
+  [driveSync, sharedDriveSync]
 );

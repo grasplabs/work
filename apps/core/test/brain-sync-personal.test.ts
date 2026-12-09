@@ -14,10 +14,13 @@ import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
 import { recallAs } from "../src/brain-next.ts";
+import { chooseAudience } from "./brain-audiences.ts";
 import { appliedOf, connectWith } from "./brain-sync-libraries-world.ts";
 import {
   budget,
+  connectDrive,
   connectSampleFeed,
+  connectSharedGoogle,
   feedPage,
   finds,
   idp,
@@ -72,6 +75,8 @@ const eventRecord = (
 
 interface PageOf {
   connectionId: string;
+  /** The sync's type and read action: the calendar's, else. */
+  sync?: { type: string; action: string };
   place?: string;
   sequence: number;
   source: string;
@@ -93,8 +98,8 @@ const pageEvent = (
     owner: part.owner,
     // A whole connection's source names no resource, as connect writes it.
     ...(of.place === undefined ? {} : { resource: of.place }),
-    action: "me.calendarView.list",
-    type,
+    action: of.sync?.action ?? "me.calendarView.list",
+    type: of.sync?.type ?? type,
     payload: {
       sequence: of.sequence,
       part: part.part ?? 1,
@@ -213,18 +218,18 @@ const personal = async (person: Person) =>
     n: feedPage([], "n"),
   });
 
-/** The rows core keeps of `connectionId`'s calendar. */
-const rowsOf = async (connectionId: string) => {
+/** The rows core keeps of `connectionId`'s calendar, or its sync `of`. */
+const rowsOf = async (connectionId: string, of = feed) => {
   const [sources, items, sequences] = await env.DB.batch([
     env.DB.prepare(
       "SELECT place, person_id AS personId, kind, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
-    ).bind(connectionId, feed),
+    ).bind(connectionId, of),
     env.DB.prepare(
       "SELECT item_id AS itemId, place, key, store FROM brain_sync_items WHERE connection_id = ? AND feed = ? ORDER BY item_id"
-    ).bind(connectionId, feed),
+    ).bind(connectionId, of),
     env.DB.prepare(
       "SELECT place, sequence FROM brain_sync_sequences WHERE connection_id = ? AND feed = ? ORDER BY place"
-    ).bind(connectionId, feed),
+    ).bind(connectionId, of),
   ]);
   return {
     sources: z
@@ -253,12 +258,13 @@ const rowsOf = async (connectionId: string) => {
   };
 };
 
-/** The key an event of `connectionId`'s calendar is first added under. */
+/** The key an item of `connectionId`'s calendar, or its sync `of`, is first added under. */
 const firstKeyOf = async (
   connectionId: string,
-  itemId: string
+  itemId: string,
+  of = feed
 ): Promise<string> =>
-  `${connectionId}/1/${await sha256Hex(JSON.stringify([feed, itemId]))}`;
+  `${connectionId}/1/${await sha256Hex(JSON.stringify([of, itemId]))}`;
 
 /** Whether `personId` finds `marker` as an App's or a workflow's recall reads: at the company's reach. */
 const findsAsCode = async (
@@ -321,13 +327,13 @@ const erasureBegins = async (personId: string): Promise<void> => {
     .run();
 };
 
-/** Runs core's migration that moves the native calendars onto connect's sync. */
-const cutOver = async (): Promise<void> => {
+/** Runs core's migration `name` that moves a native sync onto connect's: the calendars', else. */
+const cutOver = async (migration = "calendars"): Promise<void> => {
   const migrations = z
     .array(z.object({ name: z.string(), queries: z.array(z.string()) }))
     .parse(testBinding("CORE_MIGRATIONS"));
   const moving =
-    migrations.find(({ name }) => name.endsWith("_calendars_cut_over.sql"))
+    migrations.find(({ name }) => name.endsWith(`_${migration}_cut_over.sql`))
       ?.queries ?? [];
   expect(moving.length).toBeGreaterThan(0);
   await env.DB.batch(moving.map((query) => env.DB.prepare(query)));
@@ -974,6 +980,424 @@ describe("a person's own calendar in the Brain", () => {
         active,
         disconnected: at.box.named.at(-1)?.includes(at.connectionId),
       }).toStrictEqual({ active: true, disconnected: false });
+    }
+  );
+});
+
+// A person's own Gmail mailbox, by connect's declared sync of it (no
+// place, as the calendars'): a message and each attachment kept (`partOf`
+// it) go to its owner's own store alone, a message deleted goes with its
+// attachments at once, a listing takes out only what it left out once it
+// is complete, and the native sync's rows carry over under their keys.
+const gmail = {
+  type: "google-workspace/gmail",
+  action: "gmail.users.me.messages.list",
+};
+const mailFeed = "gmail";
+
+/** A message of a person's mailbox, or an attachment of one (`partOf`), as connect's page names it. */
+const mailRecord = (
+  id: string,
+  address: string,
+  partOf: string | null = null
+) => ({
+  id,
+  kind: "mail",
+  version: partOf ?? id,
+  changedAt: "2026-11-10T09:00:00Z",
+  title: id,
+  readers: [{ kind: "account", id: address }],
+  changedBy: "sales@supplier.test",
+  partOf,
+});
+
+/** A person's own connection with one message of theirs and its attachment, each one's text holding a marker of its own. */
+const ownMail = async () => {
+  const [owner, colleague] = await Promise.all([
+    signedInApi(idp, "user"),
+    signedInApi(idp, "user"),
+  ]);
+  const { connectionId } = await personal(owner);
+  const address = String(owner.person.email);
+  const message = { id: `m-${unique()}`, marker: markerOf() };
+  const attachment = { id: `${message.id}/1`, marker: markerOf() };
+  const box = outbox({
+    [message.id]: `Quote ${message.marker}`,
+    [attachment.id]: `Prices ${attachment.marker}`,
+  });
+  return {
+    owner,
+    colleague,
+    connectionId,
+    address,
+    message,
+    attachment,
+    box,
+    source: crypto.randomUUID(),
+    records: [
+      mailRecord(message.id, address),
+      mailRecord(attachment.id, address, message.id),
+    ],
+  };
+};
+
+/** A page of `at`'s mailbox, as its owner's. */
+const mailPage = (
+  at: Awaited<ReturnType<typeof ownMail>>,
+  of: Omit<PageOf, "connectionId" | "source" | "sync"> & { source?: string },
+  records: unknown[],
+  deleted: string[] = []
+) =>
+  pageEvent(
+    {
+      connectionId: at.connectionId,
+      source: at.source,
+      sync: gmail,
+      ...of,
+    },
+    { owner: at.owner.userId },
+    records,
+    deleted
+  );
+
+/** Whether `personId` finds each of `markers`, in order. */
+const findsEach = async (personId: string, markers: readonly string[]) => {
+  const found: boolean[] = [];
+  for (const marker of markers) {
+    // oxlint-disable-next-line no-await-in-loop -- one recall at a time
+    found.push(await finds(personId, marker));
+  }
+  return found;
+};
+
+describe("a person's own Gmail mailbox in the Brain", () => {
+  beforeAll(parkWorkerSources, setUpTime.timeout);
+  beforeEach(ownSourcesOnly);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(
+    "puts a listing's messages and their attachments in the owner's own store alone, so no colleague, shared chat, App or workflow finds them",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 1, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      const markers = [at.message.marker, at.attachment.marker];
+
+      expect({
+        rows: await rowsOf(at.connectionId, mailFeed),
+        owner: await findsEach(at.owner.userId, markers),
+        ownerShared: await findsShared(at.owner.userId, at.message.marker),
+        ownerAsCode: await findsAsCode(at.owner.userId, at.message.marker),
+        colleague: await findsEach(at.colleague.userId, markers),
+        colleagueAsCode: await findsAsCode(
+          at.colleague.userId,
+          at.message.marker
+        ),
+        applied: await appliedOf(at.connectionId),
+      }).toStrictEqual({
+        rows: {
+          sources: [
+            { place: "", personId: at.owner.userId, kind: null, dropped: 0 },
+          ],
+          items: [
+            {
+              itemId: at.message.id,
+              place: "",
+              key: await firstKeyOf(at.connectionId, at.message.id, mailFeed),
+              store: "own",
+            },
+            {
+              itemId: at.attachment.id,
+              place: "",
+              key: await firstKeyOf(
+                at.connectionId,
+                at.attachment.id,
+                mailFeed
+              ),
+              store: "own",
+            },
+          ],
+          sequences: [{ place: "", sequence: 1 }],
+        },
+        owner: [true, true],
+        ownerShared: false,
+        ownerAsCode: false,
+        colleague: [false, false],
+        colleagueAsCode: false,
+        applied: [
+          { feed: mailFeed, added: 2, changed: 0, removed: 0, skipped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
+    "erases a deleted message from its owner's store with the page that says so, its attachments with it, holding nothing",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      at.box.offer(mailPage(at, { sequence: 1 }, at.records));
+      await run(at.box);
+      const markers = [at.message.marker, at.attachment.marker];
+      const before = await findsEach(at.owner.userId, markers);
+      at.box.offer(mailPage(at, { sequence: 2 }, [], [at.message.id]));
+      await run(at.box);
+
+      const owed = await env.DB.prepare(
+        "SELECT leaves_owed AS leavesOwed, (SELECT count(*) FROM brain_sync_items WHERE connection_id = ?1 AND feed = ?2 AND (held_since IS NOT NULL OR store IS NOT NULL)) AS kept FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
+      )
+        .bind(at.connectionId, mailFeed)
+        .all();
+
+      expect({
+        before,
+        after: await findsEach(at.owner.userId, markers),
+        owed: owed.results,
+        applied: await appliedOf(at.connectionId),
+      }).toStrictEqual({
+        before: [true, true],
+        after: [false, false],
+        owed: [{ leavesOwed: 0, kept: 0 }],
+        applied: [
+          { feed: mailFeed, added: 2, changed: 0, removed: 0, skipped: 0 },
+          { feed: mailFeed, added: 0, changed: 0, removed: 2, skipped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
+    "takes out nothing while connect's listing of the mailbox read again from nothing is under way, and what it left out once it is complete",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const left = { id: `left-${unique()}`, marker: markerOf() };
+      at.box.texts[left.id] = `Left ${left.marker}`;
+      at.box.offer(
+        mailPage(at, { sequence: 1 }, [
+          ...at.records,
+          mailRecord(left.id, at.address),
+        ])
+      );
+      await run(at.box);
+      const markers = [at.message.marker, at.attachment.marker, left.marker];
+      // Connect reads the mailbox again from nothing, by a source of its
+      // own, which tells nothing deleted: its listing does.
+      const again = crypto.randomUUID();
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 2, source: again, stream: "listing" },
+          at.records
+        )
+      );
+      await run(at.box);
+      const underWay = await findsEach(at.owner.userId, markers);
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 3, source: again, stream: "listing", complete: true },
+          []
+        )
+      );
+      await run(at.box);
+
+      expect({
+        underWay,
+        complete: await findsEach(at.owner.userId, markers),
+      }).toStrictEqual({
+        underWay: [true, true, true],
+        complete: [true, true, false],
+      });
+    }
+  );
+
+  it(
+    "refuses unread a page of a shared connection's mailbox, as a whole, and one of a person's own at a place",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const admin = await signedInApi(idp, "admin");
+      const shared = await connectSharedGoogle(admin);
+      await chooseAudience(admin.api, shared, { kind: "everyone" });
+      const pages = [
+        pageEvent(
+          { connectionId: shared, sequence: 1, source: at.source, sync: gmail },
+          { owner: null },
+          at.records
+        ),
+        mailPage(at, { sequence: 1, place: "INBOX" }, at.records),
+      ];
+      at.box.offer(...pages);
+      await run(at.box);
+
+      expect({
+        rejected: at.box.acks.rejected.toSorted(),
+        rows: [
+          await rowsOf(shared, mailFeed),
+          await rowsOf(at.connectionId, mailFeed),
+        ],
+        contentReads: at.box.contentReads(),
+        found: [
+          await findsEach(at.owner.userId, [at.message.marker]),
+          await findsEach(admin.userId, [at.message.marker]),
+          await findsAsCode(admin.userId, at.message.marker),
+        ],
+      }).toStrictEqual({
+        rejected: pages.map(({ id }) => id).toSorted(),
+        rows: [
+          { sources: [], items: [], sequences: [] },
+          { sources: [], items: [], sequences: [] },
+        ],
+        contentReads: 0,
+        found: [[false], [false], false],
+      });
+    }
+  );
+
+  it(
+    "moves the native mailbox's rows, messages and attachments onto connect's place under their keys, and its first complete listing takes out what the native sync left",
+    setUpTime,
+    async () => {
+      const at = await ownMail();
+      const left = { id: `left-${unique()}`, marker: markerOf() };
+      const leftPart = { id: `${left.id}/1`, marker: markerOf() };
+      at.box.texts[left.id] = `Left ${left.marker}`;
+      at.box.texts[leftPart.id] = `Left prices ${leftPart.marker}`;
+      at.box.offer(
+        mailPage(at, { sequence: 1 }, [
+          ...at.records,
+          mailRecord(left.id, at.address),
+          mailRecord(leftPart.id, at.address, left.id),
+        ])
+      );
+      await run(at.box);
+      const itemsOf = async () => {
+        const { results } = await env.DB.prepare(
+          "SELECT item_id AS itemId, place, key, store, part_of AS partOf FROM brain_sync_items WHERE connection_id = ? AND feed = ? ORDER BY item_id"
+        )
+          .bind(at.connectionId, mailFeed)
+          .all();
+        return results;
+      };
+      const kept = await itemsOf();
+      // As the native sync kept them before the cut-over: the account's
+      // own place, a kind, a cursor and a relist's catch-up; no page of
+      // connect's applied.
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE brain_sync_sources SET place = 'own', kind = 'mail', cursor = 'history-1', provider = 'google', listing_open = 0, due_at = 0, relist_at = 0, added = 4, changed = 0, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, mailFeed),
+        env.DB.prepare(
+          "UPDATE brain_sync_items SET place = 'own' WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, mailFeed),
+        env.DB.prepare(
+          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, mailFeed),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'own', ?)"
+        ).bind(at.connectionId, mailFeed, left.id),
+      ]);
+      await cutOver("gmail");
+      const [moved, catchUps] = await env.DB.batch([
+        env.DB.prepare(
+          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, mailFeed),
+        env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
+        ).bind(at.connectionId),
+      ]);
+      const movedItems = await itemsOf();
+      // A first listing of connect's source of it that names nothing, as
+      // an outage answers one: nothing taken out.
+      const after = crypto.randomUUID();
+      at.box.offer(
+        mailPage(at, { sequence: 1, source: after, stream: "listing" }, [])
+      );
+      await run(at.box);
+      const markers = [
+        at.message.marker,
+        at.attachment.marker,
+        left.marker,
+        leftPart.marker,
+      ];
+      const afterEmpty = await findsEach(at.owner.userId, markers);
+      const readsBefore = at.box.contentReads();
+      // Its first complete listing: the message deleted since the native
+      // sync's last read is left out, and its attachment goes with it.
+      at.box.offer(
+        mailPage(
+          at,
+          { sequence: 2, source: after, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      const cutOverItems = await itemsOf();
+
+      expect({
+        moved: moved?.results,
+        catchUps: catchUps?.results,
+        movedItems,
+        afterEmpty,
+        found: await findsEach(at.owner.userId, markers),
+        // The kept message and attachment under their keys, their content
+        // not read again.
+        items: cutOverItems.filter(
+          (row) =>
+            row.itemId === at.message.id || row.itemId === at.attachment.id
+        ),
+        contentReads: at.box.contentReads() - readsBefore,
+      }).toStrictEqual({
+        moved: [
+          {
+            place: "",
+            kind: null,
+            cursor: null,
+            dueAt: 8_640_000_000_000_000,
+            relistAt: 8_640_000_000_000_000,
+            added: 0,
+            changed: 0,
+            removed: 0,
+            throttled: 0,
+            listingOpen: 0,
+            dropped: 0,
+          },
+        ],
+        catchUps: [{ count: 0 }],
+        movedItems: kept,
+        afterEmpty: [true, true, true, true],
+        found: [true, true, false, false],
+        items: kept.filter(
+          (row) =>
+            row.itemId === at.message.id || row.itemId === at.attachment.id
+        ),
+        contentReads: 0,
+      });
+    }
+  );
+
+  it(
+    "still names a person's own Google connection to connect without the native mailbox, by its native Drive",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId } = await connectDrive(owner);
+      const box = outbox({});
+      await run(box);
+
+      expect({ named: box.named.at(-1)?.includes(connectionId) }).toStrictEqual(
+        { named: true }
+      );
     }
   );
 });

@@ -10,7 +10,6 @@ import {
 import type { Api } from "@grasp-os/runtime/connector";
 import { brainPagePartSchema } from "@grasp-os/shared/connect";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -43,19 +42,18 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // A person's own mailbox as the Brain's items on the declared sync
-// (gmail-items.ts), beside the native sync it replaces (gmail-sync.ts),
-// both read through connect against one Gmail mocked at its host: the
-// native one through connect's sync read, the declared one through a
-// poll in a fresh isolate of the connector and the egress, with each
-// item's content read by ID as core reads it. The sync takes no place:
+// (gmail-items.ts), read through connect against one Gmail mocked at its
+// host: a poll in a fresh isolate of the connector and the egress, with
+// each item's content read by ID as core reads it. The sync takes no place:
 // its read action (`gmail.users.me.messages.list`) and every route it sends
 // name the connected account's own mailbox, Google's `me`. The egress
 // binds a message (`messages/{message}`, the read action's route) and an
 // attachment's message to the IDs asked for (declared-syncs.test.ts holds
 // that binding). So the ways it can go wrong come first: say of an item anything
-// the native sync doesn't (an ID, a version, a title, a time, its sender,
-// its reader, its content), so the cutover adds the Brain's mail again or
-// leaves old mail behind; read any mailbox but the account's own; read a
+// but what the native sync it replaced said (an ID, a version, a title, a
+// time, its sender, its reader, its content), so the cut-over adds the
+// Brain's mail again or leaves old mail behind; read any mailbox but the
+// account's own; read a
 // message's content that wasn't asked for, or that is in the bin,
 // in spam or a draft; take a lost history ID for a failure, or a failure
 // for a lost history ID; say a message twice, or leave one out, where a
@@ -559,40 +557,6 @@ const readOn = async (connectionId: string, kept: Kept) => {
   }
 };
 
-/** What the native sync says of the person's mailbox from `cursor` until nothing more is due. */
-const nativeRead = async (connectionId: string, cursor: string | null) => {
-  const items: SyncItem[] = [];
-  let at = cursor;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const read = await exports.default.readSyncPage({
-      connectionId,
-      feed: "gmail",
-      place: "own",
-      cursor: at,
-    });
-    items.push(...read.items);
-    at = read.cursor;
-    if (!read.more) {
-      return { items, cursor: at };
-    }
-  }
-};
-
-/** A mailbox's items as the native sync's reader keeps them: by ID, the last word on each. */
-const keptNatively = (
-  kept: Map<string, SyncItem>,
-  items: readonly SyncItem[]
-): void => {
-  for (const item of items) {
-    if (item.gone) {
-      dropped(kept, item.id);
-    } else {
-      kept.set(item.id, item);
-    }
-  }
-};
-
 /**
  * The declared sync's source of `place` on `connectionId`, the
  * Brain's, as its lane makes it: made now or before.
@@ -734,35 +698,6 @@ const answeredOf = (read: Awaited<ReturnType<typeof contentOf>>) =>
     ? read
     : read.contents.map(({ id, content }) => [id, content?.type ?? null]);
 
-/** Each item of the mailbox as the native sync's reader keeps it, field by field, with its content, sorted. */
-const nativeView = (kept: Map<string, SyncItem>) =>
-  [...kept.values()]
-    .flatMap((item) => (item.gone ? [] : [item]))
-    .map(
-      ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      }) => ({
-        id,
-        kind,
-        version,
-        changedAt,
-        title,
-        readers,
-        changedBy,
-        partOf,
-        content,
-      })
-    )
-    .toSorted((one, other) => one.id.localeCompare(other.id));
-
 /** Each item of the mailbox as the declared sync's reader keeps it, its content read by ID, sorted. */
 const declaredView = async (
   connectionId: string,
@@ -782,6 +717,53 @@ const declaredView = async (
     .map((record) => ({ ...record, content: contents.get(record.id) }))
     .toSorted((one, other) => one.id.localeCompare(other.id));
 };
+
+/**
+ * An item of the mailbox as the native sync said it: sent at the time
+ * Gmail gives, read by the mailbox's own address alone, a part's version
+ * its message's.
+ */
+const nativelySaid = (
+  id: string,
+  title: string,
+  content: unknown,
+  {
+    partOf = null,
+    changedBy = "sales@supplier.test",
+  }: { partOf?: string | null; changedBy?: string | null } = {}
+) => ({
+  id,
+  version: partOf ?? id,
+  partOf,
+  kind: "mail",
+  changedAt: "2026-11-10T09:00:00.000Z",
+  title,
+  readers: [{ kind: "account", id: mail.address }],
+  changedBy,
+  content,
+});
+
+/** A message's text: its header lines, then its body. */
+const textOf = (
+  id: string,
+  body = `Coffee 3.20 (${id})`,
+  from = "Supplier <Sales@Supplier.test>",
+  subject = `Quote ${id}`
+) => ({
+  type: "text",
+  text: `From: ${from}\nTo: ${mail.address}\nSubject: ${subject}\n\n${body}`,
+});
+
+/** A file's content: its type and its bytes. */
+const fileOf = (contentType: string, bytes: string) => ({
+  type: "file",
+  contentType,
+  base64: btoa(bytes),
+});
+
+/** The `at`th PDF attached to message `id` (`message`). */
+const pdfOf = (id: string, at: number) =>
+  fileOf("application/pdf", `%PDF-1.7 ${id} ${at}`);
 
 /** Gmail's requests since `before`: each one's path below the mailbox, and its query. */
 const gmailSince = (before: number) =>
@@ -806,8 +788,8 @@ const gmailSince = (before: number) =>
 const askedSince = (before: number) =>
   gmailSince(before).map(({ below }) => below);
 
-describe("a person's own mailbox, declared as the native sync is", () => {
-  it("says of every item what the native sync says, field by field, with its content, through a listing over Gmail's pages and the history after it", async () => {
+describe("a person's own mailbox, declared", () => {
+  it("says of every item what the native sync said, field by field, with its content, through a listing over Gmail's pages and the history after it", async () => {
     const { connectionId, place } = await connected();
     mail.pageSize = 2;
     mail.listed = ["m1", "m2", "m3", "m4", "m5", "m6"];
@@ -854,15 +836,9 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       m6: message("m6", { subject: "Re: ".repeat(300) }),
     };
 
-    const native = new Map<string, SyncItem>();
-    const nativeListed = await nativeRead(connectionId, null);
-    keptNatively(native, nativeListed.items);
     const kept = fresh();
     await readOn(connectionId, kept);
-    const listed = {
-      native: nativeView(native),
-      declared: await declaredView(connectionId, place, kept),
-    };
+    const listed = await declaredView(connectionId, place, kept);
 
     // Then: an arrival with an attachment; a draft; one deleted for good
     // with its attachments; one binned; one to spam; one starred; one
@@ -918,27 +894,63 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       },
       510: { historyId: "510" },
     };
-    const nativeChanged = await nativeRead(connectionId, nativeListed.cursor);
-    keptNatively(native, nativeChanged.items);
     await readOn(connectionId, kept);
-    const changed = {
-      native: nativeView(native),
-      declared: await declaredView(connectionId, place, kept),
-    };
+    const changed = await declaredView(connectionId, place, kept);
 
-    expect({ listed, changed }).toStrictEqual({
-      listed: { native: listed.native, declared: listed.native },
-      changed: { native: changed.native, declared: changed.native },
-    });
-    // What both say, in short: the mail left, its attachments with it.
-    expect(changed.native.map(({ id }) => id)).toStrictEqual([
+    // As the native sync said each one, which the cut-over keeps the
+    // Brain's mail to: a message's version its ID, an attachment's its
+    // message's; its one reader the mailbox's own address, in lower case.
+    const subject = "Re: ".repeat(300);
+    const m4 = nativelySaid(
       "m4",
-      "m5",
-      "m5/0.1",
+      "Quote m4",
+      {
+        type: "file",
+        contentType: "text/html",
+        base64: btoa(
+          `<pre>From: "Ann, Sales" &lt;Ann@Acme.test&gt;, bob@acme.test\nTo: ${mail.address}\nSubject: Quote m4</pre>\n<p>Hi</p>`
+        ),
+      },
+      { changedBy: "ann@acme.test" }
+    );
+    const m5 = [
+      nativelySaid(
+        "m5",
+        "Quote m5",
+        textOf("m5", "Hello\n\nRegards", "undisclosed-recipients:;"),
+        { changedBy: null }
+      ),
+      nativelySaid("m5/0.1", "logo.png", fileOf("image/png", "png"), {
+        partOf: "m5",
+        changedBy: null,
+      }),
+    ];
+    const m6 = nativelySaid(
       "m6",
-      "m7",
-      "m7/1",
-    ]);
+      subject.slice(0, 1024),
+      textOf("m6", "Coffee 3.20 (m6)", undefined, subject)
+    );
+    expect({ listed, changed }).toStrictEqual({
+      listed: [
+        nativelySaid("m1", "Quote m1", textOf("m1")),
+        nativelySaid("m1/1", "quote-1.pdf", pdfOf("m1", 1), { partOf: "m1" }),
+        nativelySaid("m2", "Quote m2", textOf("m2")),
+        nativelySaid("m2/1", "quote-1.pdf", pdfOf("m2", 1), { partOf: "m2" }),
+        nativelySaid("m2/2", "quote-2.pdf", pdfOf("m2", 2), { partOf: "m2" }),
+        nativelySaid("m3", "Quote m3", textOf("m3", "Plain words")),
+        m4,
+        ...m5,
+        m6,
+      ],
+      // The mail left, its attachments with it.
+      changed: [
+        m4,
+        ...m5,
+        m6,
+        nativelySaid("m7", "Quote m7", textOf("m7")),
+        nativelySaid("m7/1", "quote-1.pdf", pdfOf("m7", 1), { partOf: "m7" }),
+      ],
+    });
   });
 
   it("reads the connected account's own mailbox alone, names its fields in every request, and sends nothing past Gmail", async () => {

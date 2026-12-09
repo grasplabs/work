@@ -145,7 +145,7 @@ export const nativeMailTools: Readonly<
  * tell Grasp what changed in it (core's brain-rpc.ts shows it as a gap).
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
-  "google": ["drive", "gmail", "shared-drives"],
+  "google": ["drive", "shared-drives"],
   "microsoft": ["drive", "mail"],
 };
 
