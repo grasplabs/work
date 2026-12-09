@@ -6,7 +6,9 @@ import type { Connection, ToolRule } from "./connections.ts";
 import type { McpServerTool, McpTool, McpToolResult } from "./mcp.ts";
 
 // What connect takes a tool to be. A native connector's tool is what its
-// manifest says: the manifest is ours, reviewed. A Composio server's tool
+// manifest says: the release's, ours and reviewed, or a client's
+// connector's live version's, which an admin approved and connect holds
+// to v1's rules (client-connectors.ts). A Composio server's tool
 // is what the admin's allowlist says (`composioTool`, threat model CN16),
 // whatever the server declares about it: one the admin didn't allow isn't
 // run at all (`allowedTool`), a read only if the admin allowed it as one,
@@ -131,8 +133,9 @@ export const freesKey = (result: McpToolResult): boolean =>
  * is `connect.outcome_unknown` with its key spent, not a failure kept as
  * the answer to every repeat. A tool that says so (`outcomeUnknownMetaKey`)
  * is believed from any server: it can only stop a repeat. A native
- * connector's other errors are refusals its reviewed code made before
- * acting (the kit marks the rest unknown).
+ * connector's other errors are refusals made before acting: before its
+ * write went out, or after its vendor refused it, as its run's writes say
+ * whatever its code marked (connectors.ts `takenAsSaid`).
  *
  * Every error of a remote server's tool that may act is unknown (GRA-539,
  * GRA-1375): a connector's server is as unseen as Composio's.

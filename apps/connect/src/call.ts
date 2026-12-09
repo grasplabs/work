@@ -40,7 +40,9 @@ import {
   usableConnection,
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
+import { manifestsFor } from "./connector-lookup.ts";
+import { nativeAction, nativeServer } from "./connectors.ts";
+import type { BuildRan } from "./connectors.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -80,6 +82,7 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
+import type { RefusedCall } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -141,21 +144,18 @@ const notPerformed = async (
  * class is on (`classesOn`, as core signed it), which marks it for its
  * person to reconnect, in place (tokens.ts `markIfGrantLacks`). Any other
  * refusal is the provider's to tell, with its reason: the connection stays
- * connected, its tokens kept.
+ * connected, its tokens kept. The tool is weighed as the call found it
+ * (`Refusable.rights`), never looked up again: a client connector's live
+ * version may have changed, or gone, since the call went out.
  */
 const refusedForRights = async (
-  { env, connection, tool, classesOn }: Refusable,
+  { env, connection, rights, classesOn }: Refusable,
   result: McpToolResult
 ): Promise<boolean> => {
-  if (!isAccessDenied(connection.serverKind, result)) {
+  if (rights === undefined || !isAccessDenied(connection.serverKind, result)) {
     return false;
   }
-  const { declared } = await nativeAction(env, connection, tool.name);
-  return await markIfGrantLacks(env, connection.id, {
-    toolClass: toolClassOf(declared),
-    readOnly: declared.readOnly,
-    classesOn,
-  });
+  return await markIfGrantLacks(env, connection.id, { ...rights, classesOn });
 };
 
 /** Most characters of a tool's error text connect logs. */
@@ -245,7 +245,7 @@ const heldAnswer: StoredAnswer = {
  * whether it claimed its key to go out (`claimed`): from then on, an error
  * leaves its outcome unknown.
  */
-export interface CallProgress extends Repeat {
+export interface CallProgress extends Repeat, BuildRan {
   sideEffect?: boolean;
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
@@ -263,6 +263,22 @@ const maxInputBytes = 64 * 1024;
 
 const isInput = (input: Json): input is Input =>
   typeof input === "object" && input !== null && !Array.isArray(input);
+
+/**
+ * A call's input as its tool takes it: an object of arguments, as MCP
+ * tools take, of at most `maxInputBytes`.
+ */
+const inputOf = (input: Json): Input => {
+  if (!isInput(input)) {
+    throw connectErrors.create("connect.invalid");
+  }
+  if (
+    new TextEncoder().encode(JSON.stringify(input)).byteLength > maxInputBytes
+  ) {
+    throw connectErrors.create("connect.input_too_large");
+  }
+  return input;
+};
 
 /** The tool's answer, as connect stores and returns it. */
 const answerOf = ({
@@ -305,14 +321,17 @@ const actionFor = async (
   env: Env,
   connection: Connection,
   claims: CapabilityClaims,
-  action: string
+  action: string,
+  ran: BuildRan
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
-  /** The native connector build that serves it (`nativeRelease`). */
+  /** The native connector build that serves it (`Connector.release`). */
   release: string | null;
   /** It attaches files (GRA-887): only a native connector's write does. */
   takesFiles: boolean;
+  /** A native connector's tool's own class, as declared: `Refusable.rights`. */
+  rights?: Refusable["rights"];
   open: () => Promise<CallServer>;
   openLookup: () => Promise<CallServer>;
 }> => {
@@ -327,7 +346,7 @@ const actionFor = async (
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = await nativeAction(env, connection, action);
+    const native = await nativeAction(env, connection, action, ran);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -339,7 +358,11 @@ const actionFor = async (
       ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
-      release: await nativeRelease(native.connector),
+      rights: {
+        toolClass: toolClassOf(native.declared),
+        readOnly: native.declared.readOnly,
+      },
+      release: native.connector.release,
       open: async () => await nativeServer(env, connection, native, claims),
       openLookup: async () =>
         await nativeServer(
@@ -690,6 +713,11 @@ interface Refusable {
   connection: Connection;
   tool: McpTool;
   input: Input;
+  /**
+   * A native connector's tool's own class and whether it only reads, as
+   * the call found it (`actionFor`); none for any other server's.
+   */
+  rights: Pick<RefusedCall, "toolClass" | "readOnly"> | undefined;
   /** The classes on for anyone: `CapabilityClaims.classesOn`. */
   classesOn: CapabilityClaims["classesOn"];
 }
@@ -1102,7 +1130,7 @@ export const requireHeldFiles = async (
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = await heldFilesOf(env, call, connection);
+  const entries = await heldFilesOf(manifestsFor(env), call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");
@@ -1126,6 +1154,27 @@ const storeOf = (
   scope === undefined ? undefined : idempotencyStore(env.DB, scope, inputHash);
 
 /**
+ * Tells `progress` what `ran` says of the build a call found: all of it
+ * for a first call. A call taken up to recover `recovering` is the one
+ * the build that claimed it made, so its event names that build (as the
+ * earlier call's row told `progress`), whichever is live now, and why a
+ * version isn't run only of that build.
+ */
+const tellBuild = (
+  progress: CallProgress,
+  ran: BuildRan,
+  recovering: Row | undefined
+): void => {
+  if (
+    recovering === undefined ||
+    recovering.connectorVersion === null ||
+    recovering.connectorVersion === ran.connectorVersion
+  ) {
+    Object.assign(progress, ran);
+  }
+};
+
+/**
  * `carryOut`, under the claim `taken` holds when given: then the call
  * answers no earlier call, claims nothing again, and always goes out
  * under it.
@@ -1141,16 +1190,7 @@ const carryOutCall = async (
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
   progress.provider = connection.provider;
-  const { input } = call;
-  // MCP tools take an object of arguments.
-  if (!isInput(input)) {
-    throw connectErrors.create("connect.invalid");
-  }
-  if (
-    new TextEncoder().encode(JSON.stringify(input)).byteLength > maxInputBytes
-  ) {
-    throw connectErrors.create("connect.input_too_large");
-  }
+  const input = inputOf(call.input);
   // A repeat of a side effect gets its stored result before anything goes
   // out, not even a look at the server's tools.
   const inputHash = await hashCall(resource, input);
@@ -1171,9 +1211,22 @@ const carryOutCall = async (
     progress.sideEffect = true;
     return { ...stored, sideEffect: true, replayed: true };
   }
+  // A call of unknown outcome taken up to recover is no repeat on its way
+  // there: a refusal before `requireRecoverable` (its action gone from the
+  // version live now, its tool turned off) is this call's own.
+  if (recovering !== undefined) {
+    progress.replayed = undefined;
+  }
 
-  const { tool, recovery, release, takesFiles, open, openLookup } =
-    await actionFor(env, connection, claims, call.action);
+  const ran: BuildRan = {};
+  let found: Awaited<ReturnType<typeof actionFor>>;
+  try {
+    found = await actionFor(env, connection, claims, call.action, ran);
+  } finally {
+    tellBuild(progress, ran, recovering);
+  }
+  const { tool, recovery, release, takesFiles, rights, open, openLookup } =
+    found;
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
@@ -1187,6 +1240,9 @@ const carryOutCall = async (
   requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
+    // Refused here, it is answered as the repeat it is: the earlier call's
+    // outcome, still unknown. A recovery clears it again (`recover`).
+    progress.replayed = true;
     // Recovered only as the call itself would run now: every check above
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
@@ -1217,7 +1273,14 @@ const carryOutCall = async (
   if (!sideEffect && taken === undefined) {
     return {
       ...(await readOnce(
-        { env, connection, tool, input, classesOn: claims.classesOn },
+        {
+          env,
+          connection,
+          tool,
+          input,
+          rights,
+          classesOn: claims.classesOn,
+        },
         open
       )),
       sideEffect,
@@ -1238,6 +1301,7 @@ const carryOutCall = async (
     connection,
     tool,
     input,
+    rights,
     classesOn: claims.classesOn,
     meta,
     files,

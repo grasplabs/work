@@ -5,6 +5,7 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
+  clientConnectorIdSchema,
   connectErrors,
   connectionCallbackPath,
   connectionErrors,
@@ -65,7 +66,7 @@ import {
   readToolNames,
   toolResourcesOf,
 } from "./connections.ts";
-import { connectorFor } from "./connector-lookup.ts";
+import { manifestFor } from "./connector-lookup.ts";
 import {
   builtIn,
   isConnectorId,
@@ -74,6 +75,7 @@ import {
   serverStands,
 } from "./connector-providers.ts";
 import {
+  clientConnectors,
   connections,
   connectionTokens,
   connectionToolChoices,
@@ -568,11 +570,13 @@ const confirmedAddressOf = (
 /**
  * What a connection is connected for: its scope, and its tenant if pinned.
  * `stateHash` is the sign-in flow it came back through; `connector` the
- * connector's server a key was checked at.
+ * connector's server a key was checked at; `liveVersion` the version of a
+ * client's connector whose sign-in checked it.
  */
 type Target = Pick<FlowRow, "scope" | "tenant"> & {
   stateHash?: string;
   connector?: ConnectorServer;
+  liveVersion?: { connector: string; version: string };
 };
 
 /**
@@ -580,18 +584,33 @@ type Target = Pick<FlowRow, "scope" | "tenant"> & {
  * its connector's server (connector-providers.ts `prepareBuiltIn`)
  * deletes its sign-in flows and changes the connector's URL or how it
  * signs in, and then what a flow's code was exchanged for, or a key
- * checked at the old server or in the old header, is kept nowhere.
+ * checked at the old server or in the old header, is kept nowhere. Nor is
+ * a key a client connector's version checked once another version, or
+ * none, is live: approving or withdrawing a version as the key is looked
+ * up keeps nothing of it.
  */
-const flowStands = ({ stateHash, connector }: Target): SQL =>
+const flowStands = ({ stateHash, connector, liveVersion }: Target): SQL =>
   sql.join(
     [
       stateHash === undefined
         ? sql`1`
         : sql`EXISTS (SELECT 1 FROM ${oauthFlows} WHERE ${oauthFlows.stateHash} = ${stateHash})`,
       connector === undefined ? sql`1` : serverStands(connector),
+      liveVersion === undefined
+        ? sql`1`
+        : sql`EXISTS (SELECT 1 FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${liveVersion.connector} AND ${clientConnectors.liveVersion} = ${liveVersion.version})`,
     ],
     sql` AND `
   );
+
+/**
+ * The version of a client's connector a connection's event names: the one
+ * whose sign-in checked its key (`Target.liveVersion`). None for any other.
+ */
+const versionDetail = ({
+  liveVersion,
+}: Target): Record<string, AuditDetailValue> =>
+  liveVersion === undefined ? {} : { connectorVersion: liveVersion.version };
 
 /** A connection's tenant: none (`null`) for an app's (`""`). */
 const tenantOf = ({ tenant }: Target): string | null =>
@@ -671,6 +690,7 @@ const storeConnection = async (
         ...companyNetworkDetail(tokens, null),
         outcome: "ok",
         ...hostsDetail(tokens),
+        ...versionDetail(flow),
       }),
     ],
     writes
@@ -739,6 +759,7 @@ const reconnect = async (
       ...companyNetworkDetail(tokens, held.companyNetwork),
       ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillWaiting },
     [
@@ -816,6 +837,7 @@ const renewInPlace = async (
       ...companyNetworkDetail(tokens, held.companyNetwork),
       ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(flow),
     }),
     { from: connections, where: stillActive },
     [
@@ -1531,8 +1553,13 @@ export const finishConnection = async (
  * since nothing tells connect the old one stopped working. Only one of
  * `scope` that the person may manage (their own if personal; any admin's
  * if shared, as checked before), so it keeps its ID and every permission
- * on it. In one write with its event, and only while it is still active.
- * Its ID if this call replaced the key.
+ * on it. In one write with its event, and only while it is still active
+ * and its flow still stands (`flowStands`). Its ID if this call replaced
+ * the key; none when no such connection holds the account. One that did
+ * as the key was checked, but no longer as it is written (disconnected,
+ * its owner's erasure begun, or its client connector's version moved), is
+ * refused as `connection.flow_invalid`, audited, with nothing kept: the
+ * key checked was for what is no longer there.
  */
 const replaceKey = async (
   env: Env,
@@ -1540,7 +1567,8 @@ const replaceKey = async (
   target: Target,
   person: ConnectionPerson,
   account: ProviderAccount,
-  tokens: Kept
+  tokens: Kept,
+  refuse: Refuse
 ): Promise<string | undefined> => {
   const held = await connectionHolding(env, provider.id, account.id);
   if (
@@ -1562,6 +1590,7 @@ const replaceKey = async (
       ...companyNetworkDetail(tokens, held.companyNetwork),
       ...hostsDetail(tokens),
       outcome: "ok",
+      ...versionDetail(target),
     }),
     { from: connections, where: stillActive },
     [
@@ -1610,7 +1639,11 @@ const replaceKey = async (
         .where(stillActive),
     ]
   );
-  return replaced ? held.id : undefined;
+  if (!replaced) {
+    await refuse("connection.flow_invalid", { connectionId: held.id });
+    throw connectionErrors.create("connection.flow_invalid");
+  }
+  return held.id;
 };
 
 /**
@@ -1618,7 +1651,8 @@ const replaceKey = async (
  * network (company-network.ts), if it is: the one a connector made from a
  * URL names, or the one the admin gave (`asked`) for an app whose
  * connector has one host. Refused, and audited, for a person's own
- * connection, and where the deployment has no route there.
+ * connection, for a client's connector, which v1 keeps off the company
+ * network, and where the deployment has no route there.
  */
 const keyCompanyNetwork = async (
   env: Env,
@@ -1635,7 +1669,7 @@ const keyCompanyNetwork = async (
   }
   const connector =
     provider.companyNetwork === undefined
-      ? await connectorFor(env, provider.server)
+      ? await manifestFor(env, provider.server)
       : undefined;
   const reachesOneHost =
     provider.companyNetwork !== undefined ||
@@ -1644,6 +1678,7 @@ const keyCompanyNetwork = async (
     companyNetwork === undefined ||
     (asked !== undefined && provider.companyNetwork !== undefined) ||
     scope !== "shared" ||
+    clientConnectorIdSchema.safeParse(provider.id).success ||
     !reachesOneHost
   ) {
     await refuse("connection.invalid");
@@ -1734,6 +1769,26 @@ const typedSignIn = async (
     },
   };
 };
+
+/**
+ * What a key's or a login's connection is connected for: its scope, the
+ * connector's server a key is checked at, and the version of a client's
+ * connector whose lookup checks it, which it is kept only while live
+ * (`flowStands`).
+ */
+const keyTarget = (
+  provider: TypedProviderConfig,
+  scope: ConnectionScope
+): Target => ({
+  scope,
+  tenant: "",
+  ...(provider.connector === undefined
+    ? {}
+    : { connector: provider.connector }),
+  ...(provider.kind === "api_key" && provider.liveVersion !== undefined
+    ? { liveVersion: { connector: provider.id, version: provider.liveVersion } }
+    : {}),
+});
 
 /** The error a typed sign-in's refusal `code` is, of its own family. */
 const refusalOf = (
@@ -1854,8 +1909,9 @@ export const connectWithKey = async (
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
   }
-  // The HR platform's connection reads the whole company: the
-  // organization's, never a person's own.
+  // The HR platform's connection reads the whole company, and a client's
+  // connector's lookup proves no person's account: the organization's,
+  // never a person's own, refused before anything is sent.
   if (provider.sharedOnly === true && scope !== "shared") {
     await refuse("connection.invalid");
     throw connectionErrors.create("connection.invalid");
@@ -1886,20 +1942,15 @@ export const connectWithKey = async (
     ...(companyNetwork === undefined ? {} : { companyNetwork }),
     ...(templates.length === 0 ? {} : { hosts }),
   };
-  const target: Target = {
-    scope,
-    tenant: "",
-    ...(provider.connector === undefined
-      ? {}
-      : { connector: provider.connector }),
-  };
+  const target = keyTarget(provider, scope);
   const replaced = await replaceKey(
     env,
     { provider, vault },
     target,
     person,
     account,
-    kept
+    kept,
+    refuse
   );
   if (replaced !== undefined) {
     return { connectionId: replaced };

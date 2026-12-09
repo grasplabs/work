@@ -724,13 +724,15 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed", async () => {
+  it("queues a message its person sends while the change waits into the run that waits, through an eviction, and posts one answer to it once the card is pressed, after the decision's", async () => {
+    const decided = `Cancelled. ${unique()}`;
     const answered = `Not sent, as you asked. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const { conversation } = person.teams;
@@ -779,10 +781,17 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const decision = JSON.stringify(person.provider.requests[1]?.body ?? "");
 
     expect({
       during,
       asked: person.provider.requests.length,
+      // The decision answered first, and posted, the message after it.
+      decision: {
+        decided: decision.includes("<decided"),
+        message: decision.includes("Don't send it after all."),
+        posted: count(await shownLast(conversation), decided),
+      },
       heard: {
         message: last.includes("Don't send it after all."),
         decided: last.includes("<decided"),
@@ -792,7 +801,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
       during: { asked: 1, waiting: 1 },
-      asked: 2,
+      asked: 3,
+      decision: { decided: true, message: false, posted: 1 },
       heard: { message: true, decided: true },
       shown: 1,
       sent: { calls: 0, sent: [] },
@@ -800,13 +810,15 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
-  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it", async () => {
+  it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it after the decision's answer", async () => {
+    const decided = `Not sent. ${unique()}`;
     const answered = `Not sent: the connection went. ${unique()}`;
     const { person, mail } = await mailing((send) => [
       saying(
         "It waits for you.",
         send({ to: "ben@acme.test", subject: "Invoice INV-7" })
       ),
+      says(decided),
       says(answered),
     ]);
     const admin = await signedInApi(idp, "admin");
@@ -832,9 +844,16 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       { timeout: 20_000, interval: 50 }
     );
     const last = JSON.stringify(person.provider.requests.at(-1)?.body ?? "");
+    const decision = JSON.stringify(person.provider.requests[1]?.body ?? "");
 
     expect({
       asked: person.provider.requests.length,
+      // The decision answered first, and posted, the message after it.
+      decision: {
+        why: decision.includes("connection.disconnected"),
+        message: decision.includes("Did it go?"),
+        posted: count(await shownLast(conversation), decided),
+      },
       heard: {
         message: last.includes("Did it go?"),
         why: last.includes("connection.disconnected"),
@@ -843,7 +862,8 @@ describe("a Teams turn that holds writes", setUpTime, () => {
       sent: await mail.did(),
       waiting: await heldFor(person, "chat_app"),
     }).toStrictEqual({
-      asked: 2,
+      asked: 3,
+      decision: { why: true, message: false, posted: 1 },
       heard: { message: true, why: true },
       shown: 1,
       sent: { calls: 0, sent: [] },

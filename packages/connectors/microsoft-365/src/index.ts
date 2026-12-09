@@ -9,6 +9,7 @@ import { fileTools } from "./files.ts";
 import { graphBase, graphErrors, graphHost } from "./graph.ts";
 import { libraryItems } from "./library-items.ts";
 import { listTools } from "./lists.ts";
+import { mailItems } from "./mail-items.ts";
 import { mailReplyTools } from "./mail-replies.ts";
 import { mailSortingTools } from "./mail-sorting.ts";
 import { mailSync } from "./mail-sync.ts";
@@ -86,6 +87,9 @@ export default withNativeSyncs(
       // The picked SharePoint libraries as the Brain's items, under the
       // name the admins' picks are kept by (library-items.ts).
       libraries: libraryItems,
+      // The person's own mail as the Brain's items, beside mail-sync.ts
+      // until GRA-2311 deletes that and renames this `mail` (mail-items.ts).
+      "mail-declared": mailItems,
     },
   }),
   [onedriveSync, mailSync]

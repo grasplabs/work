@@ -89,7 +89,9 @@ export interface CallMailbox {
 /**
  * The mailbox a call of a native mail tool names in its resource field,
  * read once: what its event records and what `requirePointedMailbox` holds
- * a chat's agent to. Undefined for any other tool.
+ * a chat's agent to. A mail tool that takes no mailbox reads the
+ * connection's own (Gmail's `gmail.users.me.messages.list`): its account's
+ * address, as the provider gives it. Undefined for any other tool.
  */
 export const mailboxOfCall = (
   claims: Pick<CapabilityClaims, "mailboxes">,
@@ -101,8 +103,14 @@ export const mailboxOfCall = (
   input: Readonly<Record<string, Json>>
 ): CallMailbox | undefined => {
   const { mail, resourceField } = tool;
-  if (mail !== true || resourceField === undefined) {
+  if (mail !== true) {
     return undefined;
+  }
+  if (resourceField === undefined) {
+    const own = connection.accountEmail;
+    return own === null || own.length > addressMaxLength
+      ? { known: true }
+      : { address: folded(own), known: true };
   }
   const mailbox = Object.hasOwn(input, resourceField)
     ? input[resourceField]

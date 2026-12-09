@@ -7,7 +7,7 @@ import type {
 } from "@grasp-os/sdk/connector";
 
 import { codeOf, itemId, requestsPerRead, restart } from "./drive-delta.ts";
-import { graphHost } from "./graph.ts";
+import { deltaTokenOf, tokenGoneCodes } from "./graph.ts";
 
 // A person's own Outlook calendar as the Brain's items (GRA-2311), on the
 // declared sync: every event of their primary calendar within a window,
@@ -246,34 +246,9 @@ const positionOf = (checkpoint: string): Position => {
 };
 
 /**
- * The codes Graph names a delta or skip token it no longer takes by, in
- * lower case, as an answer's code is matched whatever its case (Graph's
- * own pages write one code in more than one): `syncStateNotFound` ("Delta
- * query overview", its token duration,
- * https://learn.microsoft.com/en-us/graph/delta-query-overview: "a
- * 40X-series error with error codes such as syncStateNotFound");
- * `syncStateInvalid`, the same code's twin for a token Graph can't read,
- * which no page of Microsoft's names, kept as a token it can't read is as
- * lost (a code never sent costs nothing); and the resync codes of
- * OneDrive's error codes
- * (https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/errors)
- * and its delta's 410
- * (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0).
- */
-const tokenGoneCodes: ReadonlySet<string> = new Set([
-  "syncstatenotfound",
-  "syncstateinvalid",
-  "resyncrequired",
-  "resyncapplydifferences",
-  "resyncuploaddifferences",
-  "resyncchangesapplydifferences",
-  "resyncchangesuploaddifferences",
-]);
-
-/**
  * Whether Graph no longer takes the token the sync kept and sent: a 410,
  * the SDK's `gone`, whatever code it names (Graph's sync reset); one of
- * its codes for that (`tokenGoneCodes`); or not found, as the native sync
+ * its codes for that (graph.ts `tokenGoneCodes`); or not found, as the native sync
  * took a 404 to a token. A needless new listing costs a listing; a token
  * that is gone and not taken as gone would stop the calendar's sync for
  * good. Without a token, as a listing's first page reads, there is none
@@ -287,26 +262,6 @@ const isTokenGone = (error: unknown, fromToken: boolean): boolean =>
     codeOf(error) === "not_found" ||
     (error.reason !== undefined &&
       tokenGoneCodes.has(error.reason.toLowerCase())));
-
-/**
- * The token a link Graph handed back carries, only from Graph, over HTTPS;
- * the link is never followed. Its own, not drive-delta.ts's `tokenOf`:
- * calendarView's links carry `$skiptoken` and `$deltatoken`, never a
- * drive delta's `token=`.
- */
-const tokenOf = (link: string, kind: GraphToken["kind"]): GraphToken => {
-  let url: URL;
-  try {
-    url = new URL(link);
-  } catch {
-    throw new ToolError("Graph's link isn't a URL", { code: "failed" });
-  }
-  const value = url.searchParams.get(`$${kind}token`) ?? "";
-  if (url.protocol !== "https:" || url.hostname !== graphHost || value === "") {
-    throw new ToolError("Graph's link has no token", { code: "failed" });
-  }
-  return { kind, value };
-};
 
 /** An ISO 8601 time in UTC, to the second, as calendarView takes it. */
 const isoOf = (time: number): string =>
@@ -566,13 +521,13 @@ const followFeed = async (
     return {
       ...taken,
       checkpoint: checkpointOf(
-        { began: at.began, token: tokenOf(end ?? "", "delta") },
+        { began: at.began, token: deltaTokenOf(end ?? "", "delta") },
         true
       ),
       hasMore: false,
     };
   }
-  const on = { began: at.began, token: tokenOf(next, "skip") };
+  const on = { began: at.began, token: deltaTokenOf(next, "skip") };
   if (sent >= requestsPerRead || Date.now() >= read.until) {
     return { ...taken, checkpoint: checkpointOf(on, changes), hasMore: true };
   }
