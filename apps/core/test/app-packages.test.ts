@@ -29,7 +29,7 @@ import {
 } from "../src/packages/build.ts";
 import { packageFileKey, packageFilesPrefix } from "../src/packages/files.ts";
 import { decideDependency } from "../src/packages/requests.ts";
-import { cleanScanMaxAgeMs } from "../src/packages/rescan.ts";
+import { cleanScanMaxAgeMs, rescanPackages } from "../src/packages/rescan.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { buildAppCode, buildPages } from "../src/pages.ts";
 import { publish as publishDraft } from "../src/publish.ts";
@@ -96,6 +96,7 @@ import {
   markedBuild,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { tellingOf } from "./page-revocation.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
 import { auditedDuring, outcome, refusalCode, signedInApi } from "./sign-in.ts";
 import { startedChat } from "./started-chats.ts";
@@ -2797,6 +2798,57 @@ export const doubled = query({
     });
     shown.stop();
     await followed.release();
+  });
+
+  it("tell an App whose release is built on a graph when the graph is revoked again, though only another App's approval had kept it in force", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const files = appFiles(page, server);
+    const recorded = await appWith(files, "Charts");
+    const kept = await appWith(files, "Charts");
+    const request = await approved(recorded, [page, server]);
+    await seal(recorded);
+    await makeLive(env, recorded.owner, recorded.app, 1);
+    const other = await approved(kept, [page, server]);
+    await reportToOsv(server, "1.0.0", "MAL-2026-50008");
+    await rescannedUntil(request.id, rescanDue());
+    // The other App approves the same graph again (its row copied, in
+    // force and due a scan): the release built on it is in force again.
+    const columns = await env.DB.prepare(
+      "SELECT name FROM pragma_table_info('dependency_requests')"
+    ).all<{ name: string }>();
+    const names = columns.results.map((column) => column.name);
+    const placed: Readonly<Record<string, string>> = {
+      id: "?1",
+      status: "'approved'",
+      ended_at: "NULL",
+      ended_reason: "NULL",
+      malware_checked_at: "NULL",
+      malware_attempted_at: "NULL",
+    };
+    await env.DB.prepare(
+      `INSERT INTO dependency_requests (${names.join(", ")}) SELECT ${names.map((column) => placed[column] ?? column).join(", ")} FROM dependency_requests WHERE id = ?2`
+    )
+      .bind(crypto.randomUUID(), other.id)
+      .run();
+    const inForceAgain = await calledAs(
+      recorded.owner,
+      recorded.app,
+      { name: "points.doubled", kind: "query" },
+      { n: 21 }
+    );
+    const { namespace, told } = tellingOf(env.APPS);
+
+    await rescanPackages({ ...env, APPS: namespace }, rescanDue());
+
+    expect({
+      sameGraph: request.graphHash === other.graphHash,
+      inForceAgain: inForceAgain.ok,
+      told: [recorded.app, kept.app].filter((app) => told.has(app)),
+    }).toStrictEqual({
+      sameGraph: true,
+      inForceAgain: true,
+      told: [recorded.app, kept.app],
+    });
   });
 
   it("are no longer loaded, built or served once revoked as malware", async () => {

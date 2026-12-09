@@ -29,7 +29,12 @@ import { inForce } from "./packages/approvals.ts";
 /** Why a release is out of force: revoked by an admin, or a package graph it records revoked. */
 export type Revocation = "version" | "dependency";
 
-/** That package graph `graph` (SQL, its hash) is in force for nobody now, as SQL. */
+/**
+ * That package graph `graph` (SQL, its hash) is in force for nobody now,
+ * as SQL. Deployment-wide: any App's approval of the graph keeps every
+ * release recording it in force, so revoking it tells every App with
+ * such a release (packages/rescan.ts `revokeGraph`).
+ */
 const graphRevokedSql = (graph: SQL): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM ${dependencyRequests}
     WHERE ${dependencyRequests.graphHash} = ${graph}

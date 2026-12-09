@@ -32,6 +32,7 @@ import { setArchived } from "../src/app-status.ts";
 import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
+import { boundParametersMax } from "../src/db/d1.ts";
 import { appPackageModules, builderHoldMs } from "../src/packages/build.ts";
 import { builtByBuilder } from "../src/packages/builder.ts";
 import type {
@@ -71,6 +72,7 @@ import {
 } from "./npm.ts";
 import { builderAsked, setBuilder } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
+import { tellingOf } from "./page-revocation.ts";
 import { person } from "./sealed-apps.ts";
 import { auditedDuring, outcome, unique } from "./sign-in.ts";
 
@@ -2190,6 +2192,59 @@ describe("rescanning approved packages", () => {
       other: null,
       told: [{ name, advisory: "MAL-2026-40006" }],
     });
+  });
+
+  it("revokes a graph more Apps share than D1 binds to one statement, and tells every one of them", async () => {
+    const name = await published();
+    const first = await approvedPackage(name);
+    // As many more Apps as one statement binds, each approved with the
+    // same graph: its row copied for each.
+    const columns = await env.DB.prepare(
+      "SELECT name FROM pragma_table_info('dependency_requests')"
+    ).all<{ name: string }>();
+    const names = columns.results.map((column) => column.name);
+    const placed: Readonly<Record<string, string>> = {
+      id: "?1",
+      subject_id: "?2",
+    };
+    const copied = names.map((column) => placed[column] ?? column);
+    const others: string[] = [];
+    for (let at = 0; at < boundParametersMax; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one App after another
+      const { id } = await createApp(env, first.builder, {
+        name: `p-${unique()}`,
+      });
+      others.push(id);
+    }
+    await env.DB.batch(
+      others.map((app) =>
+        env.DB.prepare(
+          `INSERT INTO dependency_requests (${names.join(", ")}) SELECT ${copied.join(", ")} FROM dependency_requests WHERE id = ?3`
+        ).bind(crypto.randomUUID(), app, first.request.id)
+      )
+    );
+    await reportToOsv(name, "1.0.0", "MAL-2026-40007");
+    const { namespace, told } = tellingOf(env.APPS);
+    const at = rescanDue();
+
+    for (let run = 0; run < 20; run += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one run after another
+      await rescanPackages({ ...env, APPS: namespace }, at);
+      // oxlint-disable-next-line no-await-in-loop -- as above
+      if ((await approvedOf(first.builder, first.app)) === null) {
+        break;
+      }
+    }
+    const left = await env.DB.prepare(
+      "SELECT count(*) AS n FROM dependency_requests WHERE graph_hash = ? AND status IN ('approved', 'retired')"
+    )
+      .bind(first.request.graphHash)
+      .first<{ n: number }>();
+
+    expect({
+      inForce: left?.n,
+      untold: [first.app, ...others].filter((app) => !told.has(app)),
+    }).toStrictEqual({ inForce: 0, untold: [] });
   });
 
   it("stops on a removed App's packages: its approval is withdrawn, audited", async () => {
