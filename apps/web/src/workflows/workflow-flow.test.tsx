@@ -18,14 +18,18 @@ import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { catalogOf } from "./canvas/step-app.tsx";
+import type { DraftStore } from "./use-workflow-editing.ts";
+import { documentOf, stepIdsOf, stepRecordAt } from "./workflow-edit.ts";
 import { LiveFlow, WorkflowFlow } from "./workflow-flow.tsx";
 
-// A workflow's Flow, read only: its builders' draft drawn on its canvas
-// under what starts it (by hand, with no trigger), a step opened from its
-// card in a panel docked beside it, which says what it is and where it
-// goes, and, a tab away, its own fields as the draft holds them; Escape in
-// the panel or on its step closes it and gives focus back to its card, and
-// anywhere else is left alone. Nothing drawn while the
+// A workflow's Flow: its builders' draft drawn on its canvas under what
+// starts it (by hand, with no trigger), a step opened from its card in a
+// panel docked beside it, its fields to change, a change saved as the
+// draft's next revision over the one it was made from; a step added from
+// the picker where a `+` was pressed; a change the draft moved under
+// kept, with why; nothing changed while Grasp's chat changes the draft.
+// Escape in the panel or on its step closes it and gives focus back to
+// its card, and anywhere else is left alone. Nothing drawn while the
 // latest revision doesn't pass, with why. The live version someone who
 // uses it sees: drawn, a step opened, with no fields, never the draft's.
 
@@ -113,6 +117,63 @@ const act$ = async (run: () => void): Promise<void> => {
   });
 };
 
+/**
+ * A draft kept as core keeps it, from `start`: each edit saved as the
+ * next revision over the one it names, or refused with `refusal`.
+ */
+const storeOf = (start: WorkflowDraft, refusal?: { code: string }) => {
+  const saved: { revision: number; source: string }[] = [];
+  let at = start;
+  const store: DraftStore = {
+    edit: async (input) => {
+      saved.push(input);
+      if (refusal !== undefined) {
+        throw Object.assign(new Error("Refused"), refusal);
+      }
+      at = { ...at, revision: input.revision + 1, source: input.source };
+      return await Promise.resolve(at);
+    },
+    read: async () => await Promise.resolve(at),
+  };
+  return { saved, store };
+};
+
+/** Types `text` into the field named `name`, as typing lands. */
+const typeInto = async (name: string, text: string): Promise<void> => {
+  const field = document.querySelector<HTMLInputElement>(
+    `input[aria-label='${name}']`
+  );
+  await act$(() => {
+    if (field === null) {
+      return;
+    }
+    field.focus();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set?.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+
+/** Presses the button named `name`. */
+const pressNamed = async (name: string): Promise<void> => {
+  await act$(() => {
+    document
+      .querySelector<HTMLButtonElement>(`button[aria-label='${name}']`)
+      ?.click();
+  });
+};
+
+/** Picks `words` in the open picker of what to add. */
+const pick = async (words: string): Promise<void> => {
+  await act$(() => {
+    [...document.querySelectorAll<HTMLElement>("[role='option']")]
+      .find((option) => option.textContent.startsWith(words))
+      ?.click();
+  });
+};
+
 /** The open step's panel, as its words read. */
 const panel = (): string | undefined =>
   document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
@@ -142,6 +203,7 @@ const greetOpened = async (): Promise<void> => {
     <WorkflowFlow
       catalog={new Map()}
       draft={draftOf(2, ["greet", "finished"])}
+      store={storeOf(draftOf(2, ["greet", "finished"])).store}
       trigger={null}
     />
   );
@@ -160,11 +222,14 @@ describe("a workflow's Flow", () => {
     document.body.replaceChildren();
   });
 
-  it("draws the draft under what starts it, opens a step in its panel, read only, its fields a tab away, and closes it with Escape back to its card", async () => {
+  it("draws the draft under what starts it, opens a step in its panel with its fields to change, saves a new title on Enter as the draft's next revision, and closes it with Escape back to its card", async () => {
+    const draft = draftOf(2, ["greet", "finished"]);
+    const { saved, store } = storeOf(draft);
     await shown(
       <WorkflowFlow
         catalog={new Map()}
-        draft={draftOf(2, ["greet", "finished"])}
+        draft={draft}
+        store={store}
         trigger={null}
       />
     );
@@ -178,15 +243,25 @@ describe("a workflow's Flow", () => {
     const tabs = [...document.querySelectorAll("[role='tab']")].map(
       (each) => each.textContent
     );
-    await act$(() => {
-      tab("Setup")?.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, button: 0 })
-      );
-      tab("Setup")?.click();
-    });
     const setup = document.querySelector(
       "[role='tabpanel']:not([hidden])"
     )?.textContent;
+    const count = document.querySelector<HTMLInputElement>(
+      "input[aria-label='How many']"
+    )?.value;
+    await act$(() => {
+      document
+        .querySelector<HTMLElement>("[aria-label='Step'] h2 button")
+        ?.click();
+    });
+    await typeInto("Title", "Say hello");
+    await act$(() => {
+      document
+        .querySelector("input[aria-label='Title']")
+        ?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+        );
+    });
     await act$(() => {
       document
         .querySelector("[aria-label='Step']")
@@ -198,25 +273,99 @@ describe("a workflow's Flow", () => {
     expect({
       drawn: drawn(),
       starts: starts?.includes("By hand or from a chat"),
-      opened: [
-        opened?.includes("Read only"),
-        opened?.includes("What it does1 minute"),
-      ],
+      opened: [opened?.includes("Read only"), opened?.includes("Greet")],
       tabs,
-      setup: setup?.includes("Waits for1 minute"),
+      setup: setup?.includes("Waits for"),
+      count,
+      saved: saved.map(({ revision, source }) => [
+        revision,
+        stepRecordAt(source, "/steps/0"),
+      ]),
       closed: panel(),
       focused: document.activeElement === card("Greet"),
-      save: document.querySelector("textarea"),
     }).toStrictEqual({
       drawn: ["Greet", "Finished"],
       starts: true,
-      opened: [true, true],
-      tabs: ["Overview", "Setup", "Settings"],
+      opened: [false, true],
+      tabs: ["Setup", "Settings"],
       setup: true,
+      count: "1",
+      saved: [
+        [2, { id: "greet", type: "wait", for: "1 minute", title: "Say hello" }],
+      ],
       closed: undefined,
       focused: true,
-      save: null,
     });
+  });
+
+  it("adds the step picked where a `+` was pressed, as the draft's next revision", async () => {
+    const draft = draftOf(4, ["greet", "finished"]);
+    const { saved, store } = storeOf(draft);
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    await pressNamed("Add a step after Finished");
+    await pick("Wait");
+
+    expect(
+      saved.map(({ revision, source }) => [
+        revision,
+        [...stepIdsOf(documentOf(source))],
+      ])
+    ).toStrictEqual([[4, ["greet", "finished", "wait"]]]);
+  });
+
+  it("keeps a change the draft moved under, says so, and makes it again on the draft as it now is", async () => {
+    const draft = draftOf(4, ["greet"]);
+    const { saved, store } = storeOf(draft, { code: "draft.conflict" });
+    await shown(
+      <WorkflowFlow
+        catalog={new Map()}
+        draft={draft}
+        store={store}
+        trigger={null}
+      />
+    );
+    await pressNamed("Add a step after Greet");
+    await pick("Wait");
+    const said = document.body.textContent.includes(
+      "The draft changed meanwhile"
+    );
+    await act$(() => {
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+
+    expect({ said, tries: saved.length }).toStrictEqual({
+      said: true,
+      tries: 2,
+    });
+  });
+
+  it("changes nothing while Grasp's chat changes the draft, and says so", async () => {
+    const draft = draftOf(4, ["greet"]);
+    await shown(
+      <WorkflowFlow
+        busy
+        catalog={new Map()}
+        draft={draft}
+        store={storeOf(draft).store}
+        trigger={null}
+      />
+    );
+
+    expect({
+      said: document.body.textContent.includes("Grasp is updating the draft…"),
+      add: document.querySelector<HTMLButtonElement>(
+        "button[aria-label='Add a step after Greet']"
+      )?.disabled,
+    }).toStrictEqual({ said: true, add: true });
   });
 
   describe("Escape, with a step's panel open", () => {
@@ -324,7 +473,7 @@ describe("a workflow's Flow", () => {
     });
   });
 
-  it("heads a step's panel with the app it acts in: its mark and its name beside the kind", async () => {
+  it("heads a step's panel with the app it acts in: its mark and its name, in place of the kind", async () => {
     const send: DiagramTask = {
       ...task("send", 0),
       kind: "call",
@@ -351,13 +500,14 @@ describe("a workflow's Flow", () => {
     await act$(() => {
       card("Send")?.click();
     });
-    const head = document.querySelector("[aria-label='Step'] h2")?.parentElement
-      ?.parentElement;
+    const head = document.querySelector(
+      "[aria-label='Step'] h2"
+    )?.previousElementSibling;
 
     expect({
-      kind: head?.querySelector("h2 + div")?.textContent,
+      kind: head?.firstElementChild?.textContent,
       mark: head?.querySelector("[data-slot='brand-icon']") !== null,
       does: panel()?.includes("What it doesmail · send"),
-    }).toStrictEqual({ kind: "Do · Microsoft 365", mark: true, does: true });
+    }).toStrictEqual({ kind: "Microsoft 365", mark: true, does: true });
   });
 });
