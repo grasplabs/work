@@ -2,7 +2,6 @@ import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
 import { calendarItems } from "./calendar-items.ts";
-import { calendarSync } from "./calendar-sync.ts";
 import { calendarTools } from "./calendar.ts";
 import { draftTools } from "./drafts.ts";
 import { sharedDriveItems } from "./drive-items.ts";
@@ -255,11 +254,10 @@ const googleAuth = auth.oauth2({
  *
  * It syncs the person's own Drive (drive-sync.ts, and on the declared
  * sync own-drive-items.ts, carried by `drive.changes.list`), on
- * `drive.readonly`,
- * mailbox (gmail-sync.ts), on `gmail.modify`, and primary calendar
- * (calendar-sync.ts), on `calendar.events`, for the Brain; and, on a
- * shared connection, the shared drives an admin picked
- * (shared-drive-sync.ts), on `drive.readonly`.
+ * `drive.readonly`, and mailbox (gmail-sync.ts), on `gmail.modify`, for
+ * the Brain; and, on a shared connection, the shared drives an admin
+ * picked (shared-drive-sync.ts), on `drive.readonly`. Their primary
+ * calendar is the Brain's items on its declared sync (calendar-items.ts).
  */
 export default withNativeSyncs(
   defineConnector({
@@ -284,8 +282,7 @@ export default withNativeSyncs(
       ...draftTools,
     },
     events: {
-      // The person's own calendar on the declared sync, beside its native
-      // sync of the same name until GRA-2311's cutover (calendar-items.ts).
+      // The person's own calendar as the Brain's items (calendar-items.ts).
       calendar: calendarItems,
       // The person's own mailbox on the declared sync, beside its native
       // sync of the same name until GRA-2311's cutover (gmail-items.ts).
@@ -299,5 +296,5 @@ export default withNativeSyncs(
       "shared-drives-declared": sharedDriveItems,
     },
   }),
-  [driveSync, gmailSync, calendarSync, sharedDriveSync]
+  [driveSync, gmailSync, sharedDriveSync]
 );

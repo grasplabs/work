@@ -347,6 +347,7 @@ const pageWritesOf = (
 type Source = typeof brainSyncSources.$inferSelect;
 type Item = typeof brainSyncItems.$inferSelect;
 type Store = NonNullable<Item["store"]>;
+type Kind = NonNullable<Source["kind"]>;
 
 /**
  * Who reads a synced item, by the Brain's groups: its owner, in their own
@@ -480,10 +481,12 @@ const readerKeyOf = (reader: SourceReader): string | undefined => {
 
 /**
  * Where `item` goes and who reads it. Of a place picked on a shared
- * connection, the shared store, for the place's group. Else the owner's
- * own store for mail, events and attachments, and for a file whose
- * readers name nobody but the connection's own account (or couldn't be
- * read whole); else the shared store, read by its readers.
+ * connection, the shared store, for the place's group. Of a declared
+ * sync on a person's own connection, the owner's own store, whatever it
+ * is. Else (a native sync's) the owner's own store for mail, events and
+ * attachments, and for a file whose readers name nobody but the
+ * connection's own account (or couldn't be read whole); else the shared
+ * store, read by its readers.
  */
 const planOf = (
   source: Source,
@@ -504,6 +507,14 @@ const planOf = (
     };
   }
   const own: Plan = { store: "own", readersKey: null };
+  // A declared sync's place on a person's own connection (no kind of its
+  // own): its owner's, decided by the connection (`addBrainSource`), never
+  // by an address its items name, which a renamed account no longer
+  // matches. Its readers are checked as the page is read, used for none of
+  // this.
+  if (source.kind === null) {
+    return own;
+  }
   // Mail is its mailbox's own person's alone, an attachment its message's.
   if (item.kind !== "file" || item.partOf !== null || item.readers === null) {
     return own;
@@ -617,6 +628,13 @@ interface Applying {
    * `applyBrainPages`).
    */
   mode: "page" | "names" | "catchUp" | "declared";
+  /**
+   * The kind of the items the page's sync reads, as a person's steps name
+   * them (`stepped`): a native sync's own (its source's `kind`), or a
+   * declared sync's, as core takes it (`brainSyncsTaken`), its source
+   * having none.
+   */
+  kind: Kind;
   asked: string[];
   /**
    * The page's counters as stored, this read's included: as the claimed
@@ -764,7 +782,7 @@ const stepped = async (
   applying.steps.push({
     key: await stepKeyOf(saved),
     personId,
-    step: `${applying.source.kind}.${counter}`,
+    step: `${applying.kind}.${counter}`,
     system: applying.source.provider,
     writes: false,
     item,
@@ -929,12 +947,23 @@ const finishOwedLeaves = async (applying: Applying): Promise<void> => {
 };
 
 /**
+ * Whether `source` reads its person's whole account as its one place:
+ * the native sync's own place, or a declared sync's on a person's own
+ * connection, which reads at no place (`addBrainSource`). Nothing it
+ * names gone can have moved to another place of its sync.
+ */
+const wholeAccount = (source: Source): boolean =>
+  source.place === ownPlace ||
+  (source.personId !== null && source.kind === null);
+
+/**
  * Whether the removal of `row` from `source` is held for a move (`hold`):
- * only in a sync that lists places, and only for what is in its owner's
- * own store. Anything others may read goes at once.
+ * only in a sync that lists places (not `wholeAccount`), and only for
+ * what is in its owner's own store. Anything others may read goes at
+ * once.
  */
 const holds = (source: Source, row: Item): boolean =>
-  source.place !== ownPlace && row.store === "own";
+  !wholeAccount(source) && row.store === "own";
 
 /**
  * Holds the removal of `row`'s item, gone from one place of a sync that
@@ -980,7 +1009,7 @@ const hold = async (
  */
 const finishHeldRemovals = async (applying: Applying): Promise<void> => {
   const { db, budget, source } = applying;
-  if (source.place === ownPlace) {
+  if (wholeAccount(source)) {
     return;
   }
   const dayAgo = Date.now() - relistMs;
@@ -1141,11 +1170,14 @@ const changeReaders = async (
  * page's fence (which holds only while its place is listed or picked,
  * `writesOf`): for a place picked on a shared connection, an audience
  * chosen for the connection and no erasure of its records under way or
- * closed by a disconnect (`audienced`), as `claimSharedRead` checks it.
- * Nothing is kept while the audience is nobody.
+ * closed by a disconnect (`audienced`), as `claimSharedRead` checks it;
+ * for a person's own, that their erasure hasn't begun. Nothing is kept
+ * while the audience is nobody.
  */
 const mayKeep = (source: Source): SQL =>
-  source.personId === null ? audienced(source.connectionId) : sql`1 = 1`;
+  source.personId === null
+    ? audienced(source.connectionId)
+    : sql`NOT ${erasureBegan(source.personId)}`;
 
 /**
  * Names `item`'s key for `plan` before the Brain is given it, while the
@@ -2246,6 +2278,18 @@ const finishRelist = async (applying: Applying): Promise<void> => {
 };
 
 /**
+ * The kind of a native sync's source. Only a declared sync's has none,
+ * and connect reads those, never `syncPage` (`claimNext` claims no
+ * source without a kind).
+ */
+const nativeKindOf = (source: Source): Kind => {
+  if (source.kind === null) {
+    throw new Error("A declared sync's source is read by connect");
+  }
+  return source.kind;
+};
+
+/**
  * Reads the next page of `source`'s `stream`, which this run holds, and
  * applies it; a read that failed leaves the cursor where it was, due
  * again when the provider asked or at the next run; a "restart" lists it
@@ -2270,6 +2314,7 @@ const syncPage = async (
     skipped: 0,
     stream,
     mode: "page",
+    kind: nativeKindOf(source),
     asked: [],
     counts: {
       added: source.added,
@@ -2439,13 +2484,17 @@ const sourceStatement = (
  * that lists places, or reads those picked on a shared connection, as the
  * row that lists them (`placesListing`), due at once when it is new. Its places are listed by that row in the queue
  * (`listPlaces`), never here: listing every mailbox's folders on every
- * run would leave no run for the pages.
+ * run would leave no run for the pages. Returns the person's own
+ * connections it listed (active, their person's erasure not begun), which
+ * core names to connect for their declared syncs too (`brainConnections`):
+ * the listing core reads anyway, so naming them costs no read of its own.
  */
 const refreshSources = async (
   env: Env,
   db: Database,
   budget: Budget
-): Promise<void> => {
+): Promise<string[]> => {
+  const personal = new Set<string>();
   // What connect lists is the registry of work, which taking a page of
   // it fences (`writesOf`): kept as it comes, not fenced by a token.
   const registered: Writes["insert"] = (table, select, where) =>
@@ -2459,6 +2508,9 @@ const refreshSources = async (
     const statements = [];
     for (const listed of page.sources) {
       const of = { ...listed, personId: listed.ownerUserId };
+      if (listed.ownerUserId !== null) {
+        personal.add(listed.connectionId);
+      }
       statements.push(
         listed.places === "own"
           ? sourceStatement(
@@ -2480,6 +2532,7 @@ const refreshSources = async (
     }
     after = page.next;
   } while (after !== null);
+  return [...personal];
 };
 
 /**
@@ -3307,19 +3360,41 @@ const completeSyncErasures = async (
 // page the Brain's lane holds names), applies each page as a native
 // page is applied (`apply`, its source's row its fence and its record),
 // and only then settles it (`ackBrainPages`), whose ack of a page's last
-// event commits the page at connect. Only shared connections for now,
-// each place one an admin picked. Connect's index of a place remembers
+// event commits the page at connect: a shared connection's places an
+// admin picked, and a person's own connection's own content (their
+// calendar), into their own store. Connect's index of a place remembers
 // what it sent core, and core keeps what it applied: the two must never
 // part. The ways it can go wrong, and what stops each:
 //
-// - A person's own content in the company's store: core names connect
-//   only shared connections with an audience (`brainConnections`; an
-//   audience is refused on a personal connection), and only the syncs
-//   it takes (`brainSyncsTaken`), none a person's own, so connect starts
-//   no source of a person's own for the Brain, whose pages would name
-//   that person as their owner; a page any part of which names an owner
-//   is rejected unread all the same. A person's own belongs in their own
-//   store, which this doesn't write.
+// - A page applied for the wrong person: whose a place is comes from the
+//   connection, as connect says (`connectionOwners`), when its row is
+//   added (`addBrainSource`), never from the page or an address its items
+//   name; a page whose owner isn't the connection's is rejected, and so is
+//   one whose parts disagree (`pagesOf`). Every page after must name the
+//   row's person, checked in the statement that takes the row
+//   (`takeBrainSource`): one of a shared connection names none.
+// - A person's own content in the company's store: everything a person's
+//   own place applies goes to their own store, in the connection's group
+//   (`planOf`, `syncGroupOf`), whatever its kind or the readers its items
+//   name, which are checked as the page is read and route nothing; the
+//   shared store refuses an owner's source besides (brain-next's store).
+// - A person erased, or who may not act, mid-page: their place is taken
+//   only while their erasure hasn't begun and they may act, and added only
+//   before it began, each in its own statement; a page that can't be
+//   taken waits. Their erasure deletes their places, their last pages and
+//   what their own store's items were called here (person-erasure.ts),
+//   and their own store is erased whole.
+// - A disconnect: as for a native sync's, the connection's group in its
+//   person's own store is erased at once and closed to later adds, and no
+//   place of it is taken or added after (`closeSyncOfDisconnect`,
+//   `closed`).
+// - A person's own sync read at a place, which could be another's (a
+//   calendar shared with them): it reads their connection whole, at no
+//   place, as connect allows alone (its brain-places.ts); a page of
+//   theirs at any place is refused all the same (`addBrainSource`).
+// - Workflows and Apps: they read the Brain as no person, so never a
+//   person's own store (brain-recall.ts); connect never hands a workflow a
+//   page of the Brain's (its events.ts `laneOf`).
 // - A page of a sync core doesn't take (left in the outbox by a stop that
 //   failed): rejected before a place is added for it or any content read.
 // - A reader wider than the source allows: a place picked on a shared
@@ -3418,6 +3493,8 @@ interface BrainPage {
   feed: string;
   place: string;
   owner: string | null;
+  /** Whether its parts named different owners, or some one and some none. */
+  mixed: boolean;
   sequence: number;
   /** The source at connect that read it (`brainSyncSequences`). */
   source: string;
@@ -3466,6 +3543,7 @@ const pagesOf = (
       feed,
       place: resource,
       owner,
+      mixed: false,
       sequence: payload.data.sequence,
       source: payload.data.source,
       parts: payload.data.parts,
@@ -3476,9 +3554,9 @@ const pagesOf = (
       records: [],
       deleted: [],
     };
-    // An owner any part names is the page's: one part of a person's own
-    // makes the whole page theirs.
-    page.owner ??= owner;
+    // Every part names the page's one owner, or none does: a page whose
+    // parts disagree is no one's, and is rejected unread.
+    page.mixed ||= page.owner !== owner;
     if (!page.events.has(payload.data.part)) {
       page.events.set(payload.data.part, id);
       page.records.push(...payload.data.records);
@@ -3492,12 +3570,16 @@ const pagesOf = (
 /**
  * The connections the Brain reads declared syncs of, as core names them
  * to connect: each shared connection with an audience, none whose records
- * an erasure is erasing or a disconnect closed. Connect stops reading any
- * it no longer names.
+ * an erasure is erasing or a disconnect closed, and each person's own
+ * connection connect listed this run (`personal`, from `refreshSources`:
+ * active, their person's erasure not begun). Connect stops reading any it
+ * no longer names. At most `brainConnectionsMax`, a known limit: the rest
+ * are left out, and logged.
  */
 const brainConnections = async (
   db: Database,
-  budget: Budget
+  budget: Budget,
+  personal: readonly string[]
 ): Promise<string[]> => {
   spend(budget, 1);
   const rows = await db
@@ -3508,12 +3590,13 @@ const brainConnections = async (
     )
     .orderBy(connectionAudiences.connectionId)
     .limit(brainConnectionsMax + 1);
-  if (rows.length > brainConnectionsMax) {
+  const named = [
+    ...new Set([...rows.map(({ connectionId }) => connectionId), ...personal]),
+  ].toSorted();
+  if (named.length > brainConnectionsMax) {
     log.warn("brain.sync.connections_over", { most: brainConnectionsMax });
   }
-  return rows
-    .slice(0, brainConnectionsMax)
-    .map(({ connectionId }) => connectionId);
+  return named.slice(0, brainConnectionsMax);
 };
 
 /** The row of `page`'s source, as SQL. */
@@ -3522,9 +3605,12 @@ const brainSourceOf = (page: BrainPage): SQL =>
 
 /**
  * Takes the row of `page`'s source for this run (`leaseId`), unless
- * another run holds it, the place was dropped (an un-pick, an erase), or
- * the connection is no longer one the Brain may keep anything of: closed
- * by a disconnect, or without an audience (`audienced`).
+ * another run holds it, the place was dropped (an un-pick, an erase), the
+ * page isn't its person's (a shared connection's row has none, and its
+ * pages name none), or the connection is no longer one the Brain may keep
+ * anything of: closed by a disconnect; a shared one without an audience
+ * (`audienced`); a person's own once their erasure began, or while they
+ * may not act (suspended, as a native sync's source waits: `claimNext`).
  */
 const takeBrainSource = async (
   db: Database,
@@ -3540,40 +3626,70 @@ const takeBrainSource = async (
     .where(
       sql`${brainSourceOf(page)} AND ${brainSyncSources.kind} IS NULL AND ${brainSyncSources.dropped} = 0
         AND (${brainSyncSources.leaseUntil} IS NULL OR ${brainSyncSources.leaseUntil} <= ${now})
-        AND NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}`
+        AND NOT ${closed(page.connectionId)}
+        AND ${
+          page.owner === null
+            ? sql`${brainSyncSources.personId} IS NULL AND ${audienced(page.connectionId)}`
+            : sql`${brainSyncSources.personId} = ${page.owner} AND NOT ${erasureBegan(page.owner)} AND ${mayAct(page.owner)}`
+        }`
     )
     .returning();
   return taken;
 };
 
 /**
- * Adds the row of `page`'s source, never due (connect reads it), only
- * where its place is among the picks core hid by last (`brainSyncPicks`),
- * no disconnect closed its connection and it has an audience: a page read
- * before an un-pick never brings the place back. One there already, a
- * dropped one too, stays as it is.
+ * Adds the row of `page`'s source, never due (connect reads it), as whose
+ * connect says its connection is (`connectionOwners`), never as the page
+ * says: refused where the page names another owner than the connection's,
+ * or one on a shared connection. On a shared connection, only where its
+ * place is among the picks core hid by last (`brainSyncPicks`), no
+ * disconnect closed it and it has an audience: a page read before an
+ * un-pick never brings the place back. On a person's own, as theirs,
+ * where no disconnect closed it and their erasure hasn't begun, and only
+ * for the whole connection (place `''`): a sync of a person's own takes
+ * no place (connect's brain-places.ts), so a page at one is refused.
+ * One there already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
   env: Env,
   db: Database,
   budget: Budget,
   page: BrainPage
-): Promise<void> => {
+): Promise<"added" | "refused"> => {
   spend(budget, 1);
   const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
-  if (owner === undefined || owner.ownerUserId !== null) {
-    return;
+  if (owner === undefined) {
+    return "added";
   }
+  if (owner.ownerUserId !== page.owner) {
+    return "refused";
+  }
+  if (owner.ownerUserId === null) {
+    spend(budget, 1);
+    await db
+      .insert(brainSyncSources)
+      .select(
+        sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
+          WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}
+            AND EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
+              WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`
+      )
+      .onConflictDoNothing();
+    return "added";
+  }
+  if (page.place !== "") {
+    return "refused";
+  }
+  const person = owner.ownerUserId;
   spend(budget, 1);
   await db
     .insert(brainSyncSources)
     .select(
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-        WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}
-          AND EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
-            WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
+        WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)}`
     )
     .onConflictDoNothing();
+  return "added";
 };
 
 /**
@@ -3717,6 +3833,7 @@ const applyBrainPage = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
+  kind: Kind,
   taken: Source,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -3762,6 +3879,7 @@ const applyBrainPage = async (
     // A listing's items are the Brain's archive, a change's recent.
     stream: page.stream === "listing" ? "relist" : "changes",
     mode: "declared",
+    kind,
     asked: [],
     counts: {
       added: source.added,
@@ -3815,6 +3933,7 @@ const applyTaken = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
+  kind: Kind,
   named: ReadonlySet<string>,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -3823,7 +3942,9 @@ const applyTaken = async (
   }
   let source = await takeBrainSource(db, budget, page, leaseId);
   if (source === undefined) {
-    await addBrainSource(env, db, budget, page);
+    if ((await addBrainSource(env, db, budget, page)) === "refused") {
+      return "refused";
+    }
     source = await takeBrainSource(db, budget, page, leaseId);
   }
   if (source === undefined) {
@@ -3835,6 +3956,7 @@ const applyTaken = async (
       db,
       budget,
       page,
+      kind,
       source,
       leaseId
     );
@@ -3865,12 +3987,17 @@ const applyTaken = async (
 
 /**
  * The declared syncs of Brain items core takes (`syncBrainSources`), each
- * by its type (`<connector>/<sync>`): exactly those whose native sync was
- * cut over to them, so connect reads no sync for the Brain that a native
- * sync still reads, nor a person's own. Goes when the last native sync is
- * removed, and core takes every declared sync of Brain items.
+ * by its type (`<connector>/<sync>`), with the kind of its items as a
+ * person's steps name them (`stepped`): exactly those whose native sync
+ * was cut over to them, so connect reads no sync for the Brain that a
+ * native sync still reads. Goes when the last native sync is removed,
+ * and core takes every declared sync of Brain items.
  */
-const brainSyncsTaken = ["microsoft-365/libraries"];
+const brainSyncsTaken: Readonly<Record<string, Kind>> = {
+  "microsoft-365/libraries": "file",
+  "microsoft-365/calendar": "event",
+  "google-workspace/calendar": "event",
+};
 
 /**
  * The version of the picks core holds (`brainSyncPicks`) of each
@@ -3929,9 +4056,10 @@ interface AtConnect {
 const syncAtConnect = async (
   env: Env,
   db: Database,
-  budget: Budget
+  budget: Budget,
+  personal: readonly string[]
 ): Promise<AtConnect | undefined> => {
-  const connections = await brainConnections(db, budget);
+  const connections = await brainConnections(db, budget, personal);
   spend(budget, 1);
   const dropped = await db
     .select({
@@ -3954,7 +4082,7 @@ const syncAtConnect = async (
   try {
     answer = await env.CONNECT.syncBrainSources({
       connections,
-      syncs: brainSyncsTaken,
+      syncs: Object.keys(brainSyncsTaken),
       dropped,
     });
   } catch (error) {
@@ -3994,9 +4122,10 @@ const syncAtConnect = async (
  * (`applyBrainPage`), and settles what it took: a page applied, or one
  * applied already, as done; one whose source has no row the Brain may
  * keep anything through, whose content waits, or that failed, as failed,
- * taken again later; one core can't read, of a sync it doesn't take, of a
- * person's connection, or of a source connect replaced since, as
- * rejected. A page of which not every part is taken yet waits for the
+ * taken again later; one core can't read, of a sync it doesn't take,
+ * whose owner isn't its connection's (or its parts name different ones),
+ * of a person's own connection at a place, or of a source connect
+ * replaced since, as rejected. A page of which not every part is taken yet waits for the
  * next take. Until no page is left, or `budget` is spent: what was
  * applied is settled first.
  */
@@ -4007,7 +4136,6 @@ const applyBrainPages = async (
   leaseId: string,
   named: ReadonlySet<string>
 ): Promise<void> => {
-  const taken = new Set(brainSyncsTaken);
   for (;;) {
     spend(budget, 1);
     // oxlint-disable-next-line no-await-in-loop -- a take after each ack
@@ -4021,16 +4149,25 @@ const applyBrainPages = async (
         continue;
       }
       const ids = [...page.events.values()];
+      const kind = brainSyncsTaken[page.type];
       // A sync core doesn't take (connect stops reading one core no longer
-      // names, but a stop can fail), or a person's own: refused before
-      // anything of it is added or read.
-      if (!taken.has(page.type) || page.owner !== null) {
+      // names, but a stop can fail), or a page whose parts name different
+      // owners: refused before anything of it is added or read.
+      if (kind === undefined || page.mixed) {
         unreadable.push(...ids);
         continue;
       }
       try {
         // oxlint-disable-next-line no-await-in-loop -- one page at a time
-        const outcome = await applyTaken(env, db, budget, page, named, leaseId);
+        const outcome = await applyTaken(
+          env,
+          db,
+          budget,
+          page,
+          kind,
+          named,
+          leaseId
+        );
         ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
           ...ids
         );
@@ -4081,9 +4218,9 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const leaseId = crypto.randomUUID();
   try {
     await completeSyncErasures(env, budget, leaseId);
-    await refreshSources(env, db, budget);
+    const personal = await refreshSources(env, db, budget);
     await dropErasedPlaces(db, budget, leaseId);
-    const atConnect = await syncAtConnect(env, db, budget);
+    const atConnect = await syncAtConnect(env, db, budget, personal);
     await completeDroppedPlaces(
       env,
       db,
