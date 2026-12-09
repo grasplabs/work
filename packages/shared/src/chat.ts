@@ -465,6 +465,14 @@ export interface PreviewRefresh {
   /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
   kitOpened: number;
   /**
+   * The files of the App's packages it loads, by address, each with the
+   * SHA-256 its frame's import map names as its integrity: an update
+   * loading a file the map names none for, or another, can't come in
+   * through Refresh, as the map is fixed once it loaded, and the browser
+   * would load that file unchecked.
+   */
+  packages: Record<string, string>;
+  /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.

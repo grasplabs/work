@@ -98,6 +98,36 @@ describe("the builder's HTTP server", () => {
     await expect(reader.read()).rejects.toThrow("terminated");
   });
 
+  it("tells the handler its asker went, so a build nobody waits for stops", async () => {
+    const { promise: heard, resolve: hear } = Promise.withResolvers<true>();
+    const { promise: reached, resolve: reach } = Promise.withResolvers<true>();
+    const server = createBuilderHttpServer(async (request) => {
+      reach(true);
+      await once(request.signal, "abort");
+      hear(true);
+      return new Response("too late");
+    }, 1024);
+    servers.push(server);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    const port =
+      typeof address === "object" && address !== null ? address.port : 0;
+    const going = new AbortController();
+    const asking = fetch(`http://127.0.0.1:${port}/build`, {
+      method: "POST",
+      body: "{}",
+      signal: going.signal,
+    }).catch(() => "gone");
+    await reached;
+    going.abort();
+
+    await expect(Promise.all([heard, asking])).resolves.toStrictEqual([
+      true,
+      "gone",
+    ]);
+  });
+
   it("stops making the answer when its reader goes", async () => {
     const { url, writer } = await answering();
     const going = new AbortController();

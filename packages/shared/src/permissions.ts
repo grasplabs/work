@@ -333,6 +333,8 @@ const platformBindingNames: ReadonlySet<string> = new Set([
   "MODEL_FILES",
   "MODEL_SOURCE",
   "ONBOARDING",
+  // Core's package builder (core's src/packages/builder.ts).
+  "PACKAGE_BUILDER",
   "PACKAGE_LIMITS",
   "PLATFORM_CHANGE",
   "RELEASE_READ_MS",

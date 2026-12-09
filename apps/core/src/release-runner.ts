@@ -8,8 +8,12 @@ import {
 import type { MutationStart, FunctionChannel } from "@grasp-os/runtime/host";
 import { fileErrors } from "@grasp-os/shared/app-files";
 import { versionErrors } from "@grasp-os/shared/app-releases";
-import { whenAborted } from "@grasp-os/shared/deadline";
-import { sha256Hex } from "@grasp-os/shared/encoding";
+import { deadline, whenAborted } from "@grasp-os/shared/deadline";
+import {
+  fromBase64Url,
+  sha256Hex,
+  toBase64Url,
+} from "@grasp-os/shared/encoding";
 import {
   appErrorDetailsMaxBytes,
   appErrorMessageMaxLength,
@@ -36,8 +40,10 @@ import { inOrder } from "./build-cache.ts";
 import { callMain, callModule, callModules } from "./call-modules.ts";
 import type { CallTree, RunnerCall } from "./call-tree.ts";
 import type { OpenStore } from "./data-stores.ts";
+import { derivedHmacKey } from "./derived-keys.ts";
 import { IsolateLostError } from "./function-host.ts";
 import type { HostedApp, Runner } from "./function-host.ts";
+import { packageRoomWaitMs } from "./load-slots.ts";
 import {
   capability,
   runInSession,
@@ -45,7 +51,14 @@ import {
 } from "./sandbox-session.ts";
 import type { NestedRun, SessionCall } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
-import { sessionHost } from "./sandboxed.ts";
+import {
+  refsOf,
+  SandboxUnavailableError,
+  sessionHost,
+  storedOnHost,
+} from "./sandboxed.ts";
+import { loadPackages, packageFilesFailure } from "./server-packages.ts";
+import type { PackageLoad } from "./server-packages.ts";
 
 // Running an App's server functions from its sealed release (spec 6, 8,
 // 16, 32.6): the App's server code runs in one isolate per App, kind and
@@ -305,9 +318,28 @@ const answered = async (path, args, remote) => {
 };
 
 // Answers whatever happens in it, so a call the runtime itself ends is
-// all that ever throws to core (\`IsolateLostError\`).
+// all that ever throws to core (\`IsolateLostError\`). The isolate's
+// first call, whichever call that is, tells core it started
+// (\`started\`), before the App's function runs, so core gives back the
+// ticket its start's packages were loaded in, and answers whether that
+// call's caller still waits; no later call does.
+let first = true;
 export class Run extends WorkerEntrypoint {
-  async run(path, args, remote, start) {
+  async run(path, args, remote, start, started) {
+    if (first) {
+      first = false;
+      let waited = true;
+      try {
+        // None where nothing was loaded for it, as in a sandbox session.
+        waited = (await started?.()) !== false;
+      } catch {
+        // Its ticket ends by itself then.
+      }
+      if (!waited) {
+        // Given up on as it started: none of the App's code runs for it.
+        return { givenUp: true };
+      }
+    }
     try {
       const { answer, lines } = await runCall(start, async () => await answered(path, args, remote));
       return { ...answer, lines };
@@ -323,7 +355,8 @@ interface RunEntrypoint extends Rpc.WorkerEntrypointBranded {
     path: string,
     args: Json,
     remote: RpcTarget,
-    start: MutationStart | null
+    start: MutationStart | null,
+    started: () => boolean
   ) => Promise<Settled>;
 }
 
@@ -644,9 +677,15 @@ const deploymentOf = (
 /** Each release's server code's hash, by its modules, frozen once hashed. */
 const serverHashes = new WeakMap<object, string>();
 
-/** The hash of `release`'s server code: its modules and the SDK sealed with them. */
+/** What of a release its server code is: its modules, its packages' files by hash, and the SDK sealed with them. */
+type ServerCode = Pick<
+  Release,
+  "modules" | "sdk" | "packages" | "readPackages"
+>;
+
+/** The hash of `release`'s server code: its modules, its packages' files by their hashes, and the SDK sealed with them. */
 const serverHashOf = async (
-  release: Pick<Release, "modules" | "sdk">
+  release: Omit<ServerCode, "readPackages">
 ): Promise<string> => {
   const known = serverHashes.get(release.modules);
   if (known !== undefined) {
@@ -655,7 +694,11 @@ const serverHashOf = async (
   Object.freeze(release.modules);
   Object.freeze(release.sdk);
   const hash = await sha256Hex(
-    JSON.stringify([inOrder(release.modules), inOrder(release.sdk)])
+    JSON.stringify([
+      inOrder(release.modules),
+      inOrder(release.sdk),
+      release.packages.map(({ name, sha256 }) => [name, sha256]),
+    ])
   );
   serverHashes.set(release.modules, hash);
   return hash;
@@ -672,7 +715,7 @@ const isolateOf = async (
   env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">,
   app: string,
   kind: IsolateKind,
-  release: Pick<Release, "modules" | "sdk">
+  release: Omit<ServerCode, "readPackages">
 ): Promise<{ name: string; contentHash: string }> => {
   if (runModulesDigest === undefined) {
     const digest = await sha256Hex(
@@ -684,6 +727,406 @@ const isolateOf = async (
     name: `app-functions:${deploymentOf(env)}:${app}:${kind}`,
     contentHash: `${await serverHashOf(release)}:${runModulesDigest}`,
   };
+};
+
+/**
+ * How long an isolate's start waits for a slot to load its packages'
+ * files in (server-packages.ts `loadPackages`): its own deadline, never the
+ * first caller's, as every call that waits on that start shares it. Past
+ * it the start is told the App is busy.
+ */
+const coldStartWaitMs = packageRoomWaitMs;
+
+/**
+ * The most stand-ins (`standIn`) one call hops past, generation after
+ * generation, before it is told the App can't run right now: a stand-in
+ * stays only while the Loader keeps it, so a few minutes on, the Loader
+ * having let go of the idle ones, a call starts the isolate afresh.
+ */
+export const standInHopsMax = 8;
+
+/** The most isolates whose next generation this core isolate remembers. */
+export const coldReadHintsMax = 256;
+
+/**
+ * Where each isolate (by name and content hash, `isolateOf`) whose start
+ * couldn't read its packages' files is asked for next, by this core
+ * isolate: the generation after the last stand-in it met, and, where that
+ * stand-in's start was this core isolate's own, what it failed with. A
+ * hint, never needed: a call without one asks for generation 0 and hops
+ * past each stand-in it meets. Bounded, the oldest first.
+ */
+const coldReadHints = new Map<
+  string,
+  { readonly next: number; readonly failed?: { readonly failure: unknown } }
+>();
+
+/**
+ * That isolate `loaded`'s next call asks for it under `hint`'s generation,
+ * or a later one asked for already; at the same generation, what its
+ * start failed with stays.
+ */
+const hinted = (
+  loaded: string,
+  hint: { readonly next: number; readonly failed?: { failure: unknown } }
+): void => {
+  const known = coldReadHints.get(loaded);
+  if (
+    known !== undefined &&
+    (known.next > hint.next ||
+      (known.next === hint.next && hint.failed === undefined))
+  ) {
+    return;
+  }
+  coldReadHints.delete(loaded);
+  coldReadHints.set(loaded, hint);
+  for (const key of coldReadHints.keys()) {
+    if (coldReadHints.size <= coldReadHintsMax) {
+      return;
+    }
+    coldReadHints.delete(key);
+  }
+};
+
+/**
+ * The load of each isolate start under way in this core isolate, by its
+ * name, content hash and generation (`startOf`): the ticket belongs to
+ * the start, not to the call whose wait made the Loader read it, so the
+ * first call to enter the started isolate gives it back (`started`),
+ * whichever call that is. Each is removed as it is given back, or as the
+ * call that read it ends, and those whose ticket is over (given back, or
+ * past its time) as another is kept (`keptStarting`), so there are never
+ * more than tickets held (`packageLoadsAtOnce`).
+ */
+const startingLoads = new Map<string, PackageLoad>();
+
+/** Keeps `load` as start `key`'s, letting go of those whose ticket is over. */
+const keptStarting = (key: string, load: PackageLoad): void => {
+  for (const [each, kept] of startingLoads) {
+    if (!kept.held()) {
+      startingLoads.delete(each);
+    }
+  }
+  startingLoads.set(key, load);
+};
+
+/** The key of `loaded`'s start under `generation` in `startingLoads`. */
+const startOf = (loaded: string, generation: number): string =>
+  `${loaded}\u0000${generation}`;
+
+/** Gives back the ticket of start `key`, if one is held still. */
+const startedAt = (key: string): void => {
+  const load = startingLoads.get(key);
+  startingLoads.delete(key);
+  load?.giveBack();
+};
+
+/** The purpose of the MAC a stand-in carries (derived-keys.ts): its key is core's alone, never an App isolate's. */
+const standInPurpose = "grasp-os function isolate stand-in";
+
+/** What a stand-in's MAC is over: the isolate's name and content hash, and the generation it stands in at. */
+type StandInParts = readonly [
+  name: string,
+  contentHash: string,
+  generation: number,
+];
+
+/** Core's MAC over `parts` with the stand-in's key, in base64url. */
+const standInTag = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  parts: StandInParts
+): Promise<string> => {
+  const key = await derivedHmacKey(env, standInPurpose, ["sign"]);
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(JSON.stringify(parts))
+  );
+  return toBase64Url(new Uint8Array(mac));
+};
+
+/**
+ * The code the Loader keeps in place of an isolate whose start couldn't
+ * read its packages' files, at the generation `parts` names: its `Run`
+ * answers only that, with core's MAC over it (`tag`). It loads no App
+ * code, and the MAC's key never leaves core, so no App code can answer as
+ * a stand-in, whatever it does to the answer of its own isolate.
+ */
+const standIn = (generation: number, tag: string) => ({
+  mainModule: runModule,
+  modules: {
+    [runModule]: `import { WorkerEntrypoint } from "cloudflare:workers";
+export class Run extends WorkerEntrypoint {
+  run() {
+    return { unloaded: ${generation}, tag: ${JSON.stringify(tag)} };
+  }
+}
+`,
+  },
+});
+
+/**
+ * Whether `answer` is the stand-in core kept for `parts`: it names that
+ * generation exactly, and carries core's MAC over `parts`, checked in
+ * constant time. Any other answer, whatever it holds, is the isolate's
+ * own.
+ */
+const isStandIn = async (
+  env: Pick<Env, "BETTER_AUTH_SECRET">,
+  answer: unknown,
+  parts: StandInParts
+): Promise<boolean> => {
+  if (typeof answer !== "object" || answer === null || "ok" in answer) {
+    return false;
+  }
+  const tag: unknown = Reflect.get(answer, "tag");
+  // A SHA-256 HMAC is 32 bytes, 43 characters in base64url: anything
+  // else is no tag, never decoded.
+  if (
+    Reflect.get(answer, "unloaded") !== parts[2] ||
+    typeof tag !== "string" ||
+    tag.length !== 43
+  ) {
+    return false;
+  }
+  try {
+    const key = await derivedHmacKey(env, standInPurpose, ["verify"]);
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      fromBase64Url(tag),
+      new TextEncoder().encode(JSON.stringify(parts))
+    );
+  } catch {
+    return false;
+  }
+};
+
+/** What a call hands its isolate. */
+interface IsolateCall {
+  readonly path: string;
+  readonly args: Json;
+  readonly isolateChannel: IsolateChannel;
+  readonly start: MutationStart | undefined;
+}
+
+/**
+ * Runs `call` in the isolate the Loader keeps for `release`'s server code
+ * and `kind`, its packages' texts read and handed over only inside the
+ * Loader's start of it (`loadPackages`, a slot looked for until
+ * `coldStartWaitMs`: every call waiting on that start shares it, so no
+ * caller's own signal ends it). A start whose read failed keeps a
+ * stand-in (`standIn`): every call of this core isolate that waited on it
+ * fails as core's failure, and the next call asks for the next generation
+ * (`coldReadHints`), or hops there past the stand-in.
+ */
+const inLoader = async (
+  env: Pick<
+    Env,
+    "LOADER" | "CLIENT_ID" | "RUNTIME_PROFILE" | "BETTER_AUTH_SECRET"
+  >,
+  {
+    release,
+    owner,
+    kind,
+    modules,
+  }: {
+    release: ServerCode;
+    owner: string;
+    kind: IsolateKind;
+    modules: Readonly<Record<string, string>>;
+  },
+  {
+    path,
+    args,
+    isolateChannel,
+    start,
+    signal,
+  }: IsolateCall & { readonly signal: AbortSignal | undefined }
+): Promise<unknown> => {
+  const { name, contentHash } = await isolateOf(env, owner, kind, release);
+  const loaded = `${name}\u0000${contentHash}`;
+  /**
+   * The call in the isolate as it is asked for under `generation`, past
+   * `hops` stand-ins already: its start, should the Loader not keep one,
+   * reads its packages' files; one that can't keeps a stand-in instead.
+   */
+  const attempt = async (
+    generation: number,
+    hops: number
+  ): Promise<unknown> => {
+    let failed: { failure: unknown } | undefined;
+    // Its packages' texts, should this call's wait start the isolate:
+    // their slot held until it started, as the Loader holds its copy until
+    // then, and kept where any call entering it finds it (`startingLoads`).
+    let load: PackageLoad | undefined;
+    const startKey = startOf(loaded, generation);
+    // Given up on already: the Loader is never asked, nothing of the App's
+    // runs for it, and it waits on no start. Nothing awaits between this
+    // and the call below.
+    signal?.throwIfAborted();
+    const entrypoint = quietLoader(env.LOADER)
+      .kept(
+        name,
+        generation === 0 ? contentHash : `${contentHash}:${generation}`,
+        functionSandbox,
+        async () => {
+          const coldStart = deadline(coldStartWaitMs);
+          try {
+            load = await loadPackages(
+              release.readPackages,
+              release.packages,
+              owner,
+              coldStart.signal
+            );
+            // The Loader's own copy: answered to it, the texts are its,
+            // and the load lets go of its own (`handOver`), keeping its
+            // slot until the isolate started (`giveBack`).
+            const code = {
+              mainModule: runModule,
+              modules: { ...load.modulesWith(modules) },
+            };
+            keptStarting(startKey, load);
+            return code;
+          } catch (error) {
+            failed = { failure: error };
+            hinted(loaded, { next: generation + 1, failed });
+            return standIn(
+              generation,
+              await standInTag(env, [name, contentHash, generation])
+            );
+          } finally {
+            load?.handOver();
+            coldStart.clear();
+          }
+        }
+      )
+      .getEntrypoint<RunEntrypoint>("Run");
+    let answer: unknown;
+    try {
+      // One call: a start's isolate tells core it started, before the
+      // App's function runs, and its texts are then the Loader's, so the
+      // ticket they were loaded in is given back (`started`), whichever
+      // call entered first. Given up on while it started, the App's
+      // function doesn't run for this call.
+      answer = await entrypoint.run(
+        path,
+        args,
+        isolateChannel,
+        start ?? null,
+        () => {
+          startedAt(startKey);
+          return signal?.aborted !== true;
+        }
+      );
+    } catch (error) {
+      // `Run` answers everything as data: a throw is the runtime ending
+      // its isolate (a neighbour's memory or CPU, an eviction), which the
+      // host runs once more where it may.
+      throw new IsolateLostError(error);
+    } finally {
+      if (load !== undefined) {
+        if (startingLoads.get(startKey) === load) {
+          startingLoads.delete(startKey);
+        }
+        load.giveBack();
+      }
+    }
+    if (!(await isStandIn(env, answer, [name, contentHash, generation]))) {
+      return answer;
+    }
+    // A stand-in: none of the App's code ran. Its start failing here, or
+    // a start this call waited on that failed here, is core's failure;
+    // any other, kept from before, is hopped past to the next generation,
+    // which every call that meets it asks for, so the Loader starts it
+    // once for them all.
+    const known = coldReadHints.get(loaded);
+    const own =
+      failed ?? (known?.next === generation + 1 ? known.failed : undefined);
+    if (own !== undefined) {
+      throw packageFilesFailure(own.failure);
+    }
+    const next = Math.max(generation + 1, known?.next ?? 0);
+    hinted(loaded, { next });
+    if (hops >= standInHopsMax) {
+      throw new SandboxUnavailableError(
+        "The App's isolate couldn't be started again in time.",
+        { status: 503, started: false }
+      );
+    }
+    // Given up on meanwhile: no other start is asked for.
+    signal?.throwIfAborted();
+    return await attempt(next, hops + 1);
+  };
+  return await Promise.race([
+    attempt(coldReadHints.get(loaded)?.next ?? 0, 0),
+    // Given up on: settled at once, its call left to the runtime, as
+    // nothing of core's is held for it.
+    ...(signal === undefined ? [] : [whenAborted(signal)]),
+  ]);
+};
+
+/**
+ * Runs `call` in a sandbox session on-prem, whose modules go with each
+ * call: its packages' files stored on the sandbox host first, only those
+ * it lacks (sandboxed.ts `storedOnHost`), and named in the call by their SHA-256.
+ * What storing them threw is core's: a file gone or changed, or the
+ * sandbox host refusing (`packageFilesFailure`).
+ */
+const inSessionWithPackages = async (
+  host: Fetcher,
+  release: ServerCode,
+  modules: Readonly<Record<string, string>>,
+  {
+    path,
+    args,
+    isolateChannel,
+    start,
+    owner,
+    wallMs,
+  }: IsolateCall & { readonly owner: string; readonly wallMs: number },
+  {
+    signal,
+    call,
+  }: {
+    signal: AbortSignal | undefined;
+    call: RunnerCall | undefined;
+  }
+): Promise<unknown> => {
+  try {
+    await storedOnHost(host, {
+      files: release.packages,
+      read: release.readPackages,
+    });
+  } catch (error) {
+    throw packageFilesFailure(error);
+  }
+  return await inSession(
+    host,
+    {
+      mainModule: runModule,
+      modules,
+      packages: refsOf(release.packages),
+      entrypoint: "Run",
+      method: "run",
+      args: [
+        { value: path },
+        { value: args },
+        { capability: capability(isolateChannel) },
+        { value: start ?? null },
+      ],
+      owner,
+      // Each call's own clock, randomness and console, as
+      // `functionSandbox` gives it.
+      asyncContext: true,
+      cpuMs: sandbox.limits.cpuMs,
+      // The host's own deadline ends the invocation before this
+      // (function-host.ts), and frees the process (`signal`); this
+      // only bounds the session.
+      wallMs,
+    },
+    { signal, call }
+  );
 };
 
 /**
@@ -723,8 +1166,9 @@ export const releaseRunner =
       | "SANDBOX_IN_PROCESS"
       | "RUNTIME_PROFILE"
       | "APP_CALL_TIMEOUT_MS"
+      | "BETTER_AUTH_SECRET"
     >,
-    release: Pick<Release, "modules" | "sdk">,
+    release: ServerCode,
     /**
      * Whose release it is: the App, whose isolates are named by it, and
      * which the sandbox caps per owner.
@@ -740,11 +1184,11 @@ export const releaseRunner =
     logs?: (path: string, lines: ServerLog[]) => Promise<void>
   ): Runner =>
   async (path, args, channel, signal, call, start) => {
-    // Read before the Loader is asked, where the Loader would keep a
-    // failure under the isolate's name for every later call: a failed read
-    // fails this call alone. The App's modules can still fail as they load,
-    // which sealing refuses (call-modules.ts). The platform's modules
-    // last: no App module takes one's name.
+    // The platform's modules last: no App module takes one's name. The
+    // App's modules can still fail as they load, which sealing refuses
+    // (call-modules.ts). Its packages' files are read, checked and decoded
+    // only as an isolate of them starts (server-packages.ts), in a slot
+    // of this isolate's.
     const modules: Record<string, string> = {
       ...release.modules,
       ...release.sdk,
@@ -756,66 +1200,33 @@ export const releaseRunner =
     // process (sandbox-session.ts); on Cloudflare, whose runtime ends it
     // at the CPU limit, in the build's Loader isolate.
     const host = sessionHost(env);
-    let answered: unknown;
-    if (host === undefined) {
-      const { name, contentHash } = await isolateOf(env, owner, kind, release);
-      const entrypoint = quietLoader(env.LOADER)
-        .kept(
-          name,
-          contentHash,
-          functionSandbox,
-          async () =>
-            // Nothing awaited that can fail: see `modules`.
-            await Promise.resolve({ mainModule: runModule, modules })
-        )
-        .getEntrypoint<RunEntrypoint>("Run");
-      answered = await Promise.race([
-        (async () => {
-          try {
-            return await entrypoint.run(
+    const answered =
+      host === undefined
+        ? await inLoader(
+            env,
+            { release, owner, kind, modules },
+            {
               path,
               args,
               isolateChannel,
-              start ?? null
-            );
-          } catch (error) {
-            // `Run` answers everything as data: a throw is the runtime
-            // ending its isolate (a neighbour's memory or CPU, an
-            // eviction), which the host runs once more where it may.
-            throw new IsolateLostError(error);
-          }
-        })(),
-        // Given up on: settled at once, its call left to the runtime, as
-        // nothing of core's is held for it.
-        ...(signal === undefined ? [] : [whenAborted(signal)]),
-      ]);
-    } else {
-      answered = await inSession(
-        host,
-        {
-          mainModule: runModule,
-          modules,
-          entrypoint: "Run",
-          method: "run",
-          args: [
-            { value: path },
-            { value: args },
-            { capability: capability(isolateChannel) },
-            { value: start ?? null },
-          ],
-          owner,
-          // Each call's own clock, randomness and console, as
-          // `functionSandbox` gives it.
-          asyncContext: true,
-          cpuMs: sandbox.limits.cpuMs,
-          // The host's own deadline ends the invocation before this
-          // (function-host.ts), and frees the process (`signal`); this only
-          // bounds the session.
-          wallMs: callTimeoutMs(env),
-        },
-        { signal, call }
-      );
-    }
+              start,
+              signal,
+            }
+          )
+        : await inSessionWithPackages(
+            host,
+            release,
+            modules,
+            {
+              path,
+              args,
+              isolateChannel,
+              start,
+              owner,
+              wallMs: callTimeoutMs(env),
+            },
+            { signal, call }
+          );
     const answer = settledSchema.safeParse(answered);
     if (!answer.success) {
       throw Object.assign(new Error("The isolate answered something else"), {

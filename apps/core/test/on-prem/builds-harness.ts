@@ -83,7 +83,7 @@ export const answerTime = async (): Promise<number> => {
 
 /**
  * Core's env as on-prem, its assets answering `probeModule` in place of
- * the program at `program` (`/compiler.js`, `/package-builder.js`): what
+ * the program at `program` (`/compiler.js`, `/connector-builder.js`): what
  * runs there is the probe, on the sandbox host, as that program runs.
  */
 export const probing = (program: string) => ({

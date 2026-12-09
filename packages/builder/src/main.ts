@@ -13,24 +13,41 @@
  * Its HTTP server (`createBuilderHttpServer`) passes each answer on as it
  * streams, and starts only when this file is the program.
  */
-import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ReadableStream as NodeReadableStream } from "node:stream/web";
 
-import { builderServer } from "./server.ts";
+import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
+import { readyWorkDir } from "./work-dir.ts";
 
-/** A handler's answer to `incoming`, passed on as it streams: never held whole here. */
+/** Whether `outgoing` can still be answered: never twice, never once its asker went. */
+const open = (outgoing: ServerResponse): boolean =>
+  !outgoing.headersSent && !outgoing.destroyed;
+
+/**
+ * A handler's answer to `incoming`, passed on as it streams: never held
+ * whole here. Its request's signal aborts once its asker goes before the
+ * answer is sent, so a build nobody waits for stops (server.ts).
+ */
 const answer = async (
   handle: (request: Request) => Promise<Response>,
   incoming: IncomingMessage,
   outgoing: ServerResponse,
   body: Buffer
 ): Promise<void> => {
+  // Its asker gone while its body came: nothing to build for.
+  if (!open(outgoing)) {
+    return;
+  }
+  const asker = new AbortController();
+  outgoing.on("close", () => {
+    if (!outgoing.writableFinished) {
+      asker.abort();
+    }
+  });
   let response: Response;
   try {
     response = await handle(
@@ -43,10 +60,17 @@ const answer = async (
           incoming.method === "GET" || incoming.method === "HEAD"
             ? undefined
             : new Uint8Array(body),
+        signal: asker.signal,
       })
     );
   } catch {
-    outgoing.writeHead(500).end();
+    if (open(outgoing)) {
+      outgoing.writeHead(500).end();
+    }
+    return;
+  }
+  if (!open(outgoing)) {
+    await response.body?.cancel();
     return;
   }
   outgoing.writeHead(
@@ -77,17 +101,28 @@ export const createBuilderHttpServer = (
   createServer((incoming, outgoing) => {
     const parts: Buffer[] = [];
     let size = 0;
+    let past = false;
     incoming.on("data", (part: Buffer) => {
+      if (past) {
+        return;
+      }
       size += part.byteLength;
       if (size > requestBytes) {
-        outgoing.writeHead(413).end();
+        // Answered once; whatever more of it comes is dropped.
+        past = true;
+        parts.length = 0;
+        if (open(outgoing)) {
+          outgoing.writeHead(413).end();
+        }
         incoming.destroy();
         return;
       }
       parts.push(part);
     });
     incoming.on("end", () => {
-      void answer(handle, incoming, outgoing, Buffer.concat(parts));
+      if (!past) {
+        void answer(handle, incoming, outgoing, Buffer.concat(parts));
+      }
     });
   });
 
@@ -100,28 +135,18 @@ const required = (name: string): string => {
 };
 
 if (import.meta.main) {
-  const workDir = path.resolve(required("WORK_DIR"));
-  for (let dir = path.dirname(workDir); ; dir = path.dirname(dir)) {
-    if (existsSync(path.join(dir, "node_modules"))) {
-      throw new Error(
-        `${dir} has a node_modules folder, which builds in ${workDir} would reach`
-      );
-    }
-    if (dir === path.dirname(dir)) {
-      break;
-    }
-  }
-  for (const name of readdirSync(workDir)) {
-    if (name.startsWith("build-")) {
-      rmSync(path.join(workDir, name), { recursive: true, force: true });
-    }
-  }
-  createBuilderHttpServer(
-    builderServer({
-      workDir,
-      packagesUrl: required("PACKAGES_URL"),
-      limits: builderLimits,
-    }),
-    builderLimits.requestBytes
-  ).listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");
+  const builder = builderServer({
+    workDir: readyWorkDir(required("WORK_DIR")),
+    packagesUrl: required("PACKAGES_URL"),
+    limits: builderLimits,
+  });
+  killOnExit(builder.kill);
+  const server = createBuilderHttpServer(builder, builderLimits.requestBytes);
+  // As the sandbox's own server is held (scripts/workerd-sandbox.ts):
+  // a request's headers and body within these, and a connection idle
+  // between requests closed after a second.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 1000;
+  server.listen(Number(process.env.PORT ?? "8080"), "0.0.0.0");
 }

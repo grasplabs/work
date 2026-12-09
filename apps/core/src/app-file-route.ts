@@ -37,7 +37,7 @@ import { drizzle } from "drizzle-orm/d1";
 
 import { functionRoles } from "./app-access.ts";
 import type { FrameCaller } from "./app-hosts.ts";
-import { loadRelease, requireNotRevoked } from "./app-releases.ts";
+import { loadRelease } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { usableApp } from "./apps.ts";
 import {
@@ -55,6 +55,7 @@ import type {
   Publishable,
 } from "./file-host.ts";
 import { delivering } from "./page-delivery.ts";
+import { requireInForce } from "./release-in-force.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // Core's file channel (spec 10.7.5): how a running App's page moves the
@@ -402,7 +403,7 @@ const resolved = async (
     found.id,
     found.currentVersion
   );
-  await requireNotRevoked(env, found.id, found.currentVersion);
+  await requireInForce(env, found.id, found.currentVersion);
   const declared = declaredPermission(release.app, resource, "files");
   if (declared === undefined || !declared.operations.includes(operation)) {
     throw fileErrors.create("file.operation_denied");
@@ -438,12 +439,12 @@ const readerOf =
       throw authErrors.create("auth.unauthenticated");
     }
     // Pinned to the release it began on: another one current, or this
-    // one revoked, delivers no more of it.
+    // one out of force, delivers no more of it.
     const found = await usableApp(env, now, app);
     if (found.currentVersion !== version) {
       throw versionErrors.create("version.mismatch");
     }
-    await requireNotRevoked(env, app, version);
+    await requireInForce(env, app, version);
     return {
       principal: now.userId,
       roles: await functionRoles(env, now, app),

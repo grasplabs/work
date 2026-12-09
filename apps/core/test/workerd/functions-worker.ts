@@ -191,10 +191,19 @@ export default {
         ? endLost(env.SANDBOX_HOST)
         : env.SANDBOX_HOST;
     const run = releaseRunner(
-      { ...env, SANDBOX_HOST: host, ASSETS: callRuntimeStandIn },
+      {
+        ...env,
+        SANDBOX_HOST: host,
+        ASSETS: callRuntimeStandIn,
+        // Only the Worker Loader's stand-ins are signed: never on-prem.
+        BETTER_AUTH_SECRET: "the stand-in core's",
+      },
       {
         modules: { [appModuleName(serverEntryPath)]: appModule },
         sdk: { [kitModuleName(serverRunner)]: runner },
+        packages: [],
+        readPackages: async () =>
+          await Promise.reject(new Error("The stand-in imports no packages")),
       },
       searchParams.get("owner") ?? "app-stand-in",
       "live"

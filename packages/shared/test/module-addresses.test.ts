@@ -5,8 +5,8 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { addressModules } from "./module-addresses.ts";
-import type { AddressedModules } from "./module-addresses.ts";
+import { addressModules } from "../src/module-addresses.ts";
+import type { AddressedModules } from "../src/module-addresses.ts";
 
 // An App's page modules at the addresses of their content: written to
 // a directory under those addresses and imported from it with Node's own
@@ -123,5 +123,52 @@ export const pong = () => "pong to " + name();`,
     await expect(addressModules(reversed)).resolves.toStrictEqual(
       await addressModules(modules)
     );
+  });
+
+  it("point an import of a module already at an address (`fixed`) at that address, moving its importers as it moves, never addressing it again", async () => {
+    const withPackage = {
+      ...modules,
+      "app~src~components~shared.js":
+        'import { id } from "pkg~ids.js";\nexport default { id };',
+    };
+    /** `withPackage` addressed, the package's entry at `address`, written there as `code`. */
+    const at = async (address: string, code: string) => {
+      const addressed = await addressModules(withPackage, {
+        "pkg~ids.js": address,
+      });
+      return {
+        addressed,
+        runs: await ran({
+          modules: { ...addressed.modules, "pkg~ids.js": code },
+          addresses: { ...addressed.addresses, "pkg~ids.js": address },
+        }),
+      };
+    };
+    const first = await at("a".repeat(64), "export const id = 7;");
+    const second = await at("b".repeat(64), "export const id = 9;");
+
+    expect({
+      pointed: first.addressed.modules[
+        "app~src~components~shared.js"
+      ]?.includes(`./${"a".repeat(64)}.js`),
+      ownAddress: Object.hasOwn(first.addressed.addresses, "pkg~ids.js"),
+      runs: [first.runs, second.runs],
+      moved: moved(first.addressed, second.addressed),
+    }).toStrictEqual({
+      pointed: true,
+      ownAddress: false,
+      runs: ["Desk 7", "Desk 9"].map((label) => [
+        label,
+        "ping pong of ping",
+        "later",
+        "b",
+        "app~src~components~label.js",
+      ]),
+      moved: [
+        "app~src~components~label.js",
+        "app~src~components~shared.js",
+        "app~src~routes~desk.js",
+      ],
+    });
   });
 });

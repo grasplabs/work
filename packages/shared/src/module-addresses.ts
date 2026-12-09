@@ -1,6 +1,7 @@
-import { sha256Hex } from "@grasp-os/shared/encoding";
-import { canonicalJson } from "@grasp-os/shared/json";
 import { parse } from "es-module-lexer/js";
+
+import { sha256Hex } from "./encoding.ts";
+import { canonicalJson } from "./json.ts";
 
 // Where each of an App's page modules is served: an address of its
 // content, the way Vite's dev server serves a module, so a browser that
@@ -118,14 +119,21 @@ const components = (
 /**
  * `modules` (compiled, importing each other by flat name) at their
  * addresses: deterministic, so the same modules always have the same
- * addresses and code, whatever order they come in.
+ * addresses and code, whatever order they come in. `fixed` names modules
+ * already at an address of their own, by flat name (an approved
+ * package's files, addressed by the package builder): pointed at, never
+ * read, each part of what addresses those importing it.
  */
 export const addressModules = async (
-  modules: Readonly<Record<string, string>>
+  modules: Readonly<Record<string, string>>,
+  fixed: Readonly<Record<string, string>> = {}
 ): Promise<AddressedModules> => {
-  const names = new Set(Object.keys(modules));
+  const names = new Set([...Object.keys(modules), ...Object.keys(fixed)]);
   const sites = new Map(
-    [...names].map((name) => [name, sitesIn(modules[name] ?? "", names)])
+    Object.keys(modules).map((name) => [
+      name,
+      sitesIn(modules[name] ?? "", names),
+    ])
   );
   const edges = new Map(
     [...sites].map(([name, found]) => [
@@ -133,8 +141,10 @@ export const addressModules = async (
       [...new Set(found.map((site) => site.name))],
     ])
   );
-  const addresses = new Map<string, string>();
-  for (const component of components(edges)) {
+  const addresses = new Map<string, string>(Object.entries(fixed));
+  for (const component of components(edges).filter(
+    ([first]) => first === undefined || !Object.hasOwn(fixed, first)
+  )) {
     const members = new Set(component);
     const outside = [
       ...new Set(
@@ -162,6 +172,8 @@ export const addressModules = async (
         pointed(modules[name] ?? "", found, addresses),
       ])
     ),
-    addresses: Object.fromEntries(addresses),
+    addresses: Object.fromEntries(
+      [...addresses].filter(([name]) => !Object.hasOwn(fixed, name))
+    ),
   };
 };
