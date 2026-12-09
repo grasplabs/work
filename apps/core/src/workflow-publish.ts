@@ -1,6 +1,8 @@
 import { createAuditEvent } from "@grasp-os/shared/audit";
 import { draftErrors } from "@grasp-os/shared/drafts";
+import { isRecord } from "@grasp-os/shared/json";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowDefinitionProblem } from "@grasp-os/shared/workflow-resources";
 import { and, eq, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -249,14 +251,56 @@ export const madeLiveOf = (
     );
 
 /**
+ * What keeps a definition that passes its check from being published: no
+ * step after its start, so a run of it does nothing. A draft may have
+ * none while it is written (workflow-editor.ts); a version may not.
+ */
+const noSteps: WorkflowDefinitionProblem = {
+  code: "workflow.no_steps",
+  message: "The workflow has no steps after its start.",
+  pointer: "/steps",
+  remedy: "Add a step after its start.",
+};
+
+/** Whether `definition` is a document with no steps at all. */
+const stepless = (definition: string): boolean => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(definition);
+  } catch {
+    return false;
+  }
+  return (
+    isRecord(parsed) && Array.isArray(parsed.steps) && parsed.steps.length === 0
+  );
+};
+
+/**
+ * What keeps `definition`, whose `whose` names its workflow or blueprint,
+ * from being published for `by`: its problems as the profile and the
+ * catalog find them (`definitionProblems`), else `noSteps` when it has
+ * none. Empty when nothing does.
+ */
+export const publishProblems = async (
+  env: Env,
+  by: Acting | undefined,
+  definition: string,
+  whose: string
+): Promise<WorkflowDefinitionProblem[]> => {
+  const problems = await definitionProblems(env, by, definition, whose);
+  return problems.length === 0 && stepless(definition) ? [noSteps] : problems;
+};
+
+/**
  * How a workflow's draft is published (publish.ts): its one file,
- * `workflow.json`, checked as the profile and the catalog take it
- * (`definitionProblems`), built as its next version
- * (`buildWorkflowVersion`), made live by `activate`.
+ * `workflow.json`, checked as the profile and the catalog take it, with a
+ * step after its start (`publishProblems`), built as its next version
+ * (`buildWorkflowVersion`), refused with no steps, made live by
+ * `activate`.
  */
 export const workflowSteps: PublishSteps = {
   check: async (env, by, id, { files }) => {
-    const problems = await definitionProblems(
+    const problems = await publishProblems(
       env,
       by,
       files.get(workflowFile) ?? "",
@@ -273,12 +317,13 @@ export const workflowSteps: PublishSteps = {
   },
   build: async (env, by, id, { files }) => {
     const workflow = await requireWorkflowRole(env, by, id, "builder");
-    const built = await buildWorkflowVersion(
-      env,
-      by,
-      workflow,
-      files.get(workflowFile) ?? ""
-    );
+    const definition = files.get(workflowFile) ?? "";
+    if (stepless(definition)) {
+      throw workflowResourceErrors.create("workflow.definition_invalid", {
+        problems: [{ ...noSteps }],
+      });
+    }
+    const built = await buildWorkflowVersion(env, by, workflow, definition);
     return built.version;
   },
   activate,

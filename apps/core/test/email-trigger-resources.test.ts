@@ -54,7 +54,7 @@ import { keptOnceHandedOver } from "./run-hand-overs.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
-import { publishAs } from "./workflow-publishing.ts";
+import { idleStep, publishAs } from "./workflow-publishing.ts";
 
 // Independent workflows' email triggers (workflows/inbound-email.ts), from
 // their threat model: mail reaches a trigger only through the signed
@@ -513,7 +513,7 @@ describe("independent workflows' email triggers", { timeout: 120_000 }, () => {
           }),
           returns: objectOf({ subject: { kind: "string" } }),
           result: { subject: { $expr: "args.subject" } },
-          steps: [],
+          steps: [idleStep],
         }),
     });
 
@@ -1085,7 +1085,7 @@ const takingAttachments = (fields: readonly string[]) => (): string =>
     ),
     returns: objectOf({ subject: { kind: "string" } }),
     result: { subject: "Read" },
-    steps: [],
+    steps: [idleStep],
   });
 
 /** A mapping of a message's attachments into each of `fields`. */

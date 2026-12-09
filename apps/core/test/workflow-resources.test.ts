@@ -32,7 +32,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Independent workflows (workflow-resources.ts), from its threat model:
 // a definition's text names no workflow, so it carries no authority; a
@@ -84,7 +84,7 @@ interface Draft {
 const definitionOf = ({
   status = "done",
   permissions = {},
-  steps = [],
+  steps = [idleStep],
   instructions = "Greet the person.",
 }: Draft = {}): string =>
   JSON.stringify({

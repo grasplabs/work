@@ -43,6 +43,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { granted, person } from "./workflow-calls.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
@@ -100,7 +101,7 @@ const sharedWorkflow = async (
 ): Promise<string> => {
   const workflow = await published(
     owner,
-    definitionOf([], { value: { status: text } })
+    definitionOf([idleStep], { value: { status: text } })
   );
   for (const user of users) {
     // oxlint-disable-next-line no-await-in-loop -- one share at a time
@@ -1066,7 +1067,7 @@ describe("a person's run results once they lose the workflow", () => {
     const secret = word();
     const workflow = await published(
       ada,
-      definitionOf([], { value: { status: secret } })
+      definitionOf([idleStep], { value: { status: secret } })
     );
     // While the workflow is shared with Bob: a run he starts himself, and
     // one the App starts for him. Both are handed over, and his own puts
@@ -1121,7 +1122,7 @@ describe("a person's run results once they lose the workflow", () => {
     const secret = word();
     const workflow = await published(
       ada,
-      definitionOf([], { value: { status: secret } })
+      definitionOf([idleStep], { value: { status: secret } })
     );
     const app = await appStartingFor(ada, admin, workflow.id, bob);
     const appRun = await app.start();

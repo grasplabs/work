@@ -85,10 +85,9 @@ import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import { ensureReleaseContract } from "./workflow-catalog.ts";
-import { workflowSteps } from "./workflow-publish.ts";
+import { publishProblems, workflowSteps } from "./workflow-publish.ts";
 import {
   createWorkflowResource,
-  definitionProblems,
   deleteWorkflowResource,
   workflowFile,
 } from "./workflow-resources.ts";
@@ -255,7 +254,7 @@ const createShippedWorkflows = async (
   // publish.
   for (const { definition } of named) {
     // oxlint-disable-next-line no-await-in-loop -- a few, one at a time
-    const problems = await definitionProblems(
+    const problems = await publishProblems(
       env,
       undefined,
       definition,

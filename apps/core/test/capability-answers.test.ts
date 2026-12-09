@@ -33,7 +33,11 @@ import { liveNotes } from "./notes-app.ts";
 import { named, plain, publish } from "./npm.ts";
 import { signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { publishDefinition, publishAs } from "./workflow-publishing.ts";
+import {
+  idleStep,
+  publishAs,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 // Every answer a capability gives is what its `returns` declares: pi's
 // code mode holds each tool's structured output to its schema, and core
@@ -106,7 +110,7 @@ const flowSource = JSON.stringify({
   args: { kind: "object", fields: { who: { kind: "string" } } },
   returns: { kind: "object", fields: { status: { kind: "string" } } },
   result: { status: "done" },
-  steps: [],
+  steps: [idleStep],
 });
 
 /** A vendor's spec of one deal's route, as JSON text, for a connector made from it. */

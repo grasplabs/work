@@ -28,7 +28,11 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { person as identityOf } from "./sealed-run-harness.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { checkerDown, publishDefinition } from "./workflow-publishing.ts";
+import {
+  checkerDown,
+  idleStep,
+  publishDefinition,
+} from "./workflow-publishing.ts";
 
 // A workflow's draft as its editor writes it (workflow-editor.ts, on
 // drafts.ts), from its threat model: two edits at once never both land,
@@ -68,7 +72,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
 /** A definition that passes, ending in `status`, with `steps` (none by default). */
 const definitionOf = ({
   status = "done",
-  steps = [],
+  steps = [idleStep],
 }: { status?: string; steps?: unknown[] } = {}): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
@@ -120,7 +124,7 @@ const drawn = (
   }));
 
 describe("a workflow's draft", () => {
-  it("starts from a definition that passes, and publishes as the next version", async () => {
+  it("starts from a definition that passes, published only once it has a step, as the next version", async () => {
     const ada = await person("builder");
     const workflow = await workflowOf(ada);
     const started = await workflowDraft(env, ada, workflow.id);
@@ -131,8 +135,17 @@ describe("a workflow's draft", () => {
       source: started.source,
     });
     expect(saved).toMatchObject({ revision: 1, problems: [] });
-    const first = await publishAt(ada, workflow.id, 1);
-    expect(first).toMatchObject({ version: 1 });
+    // Its start alone: nothing a run of it would do.
+    const startOnly = await outcome(publishAt(ada, workflow.id, 1));
+    await editWorkflowDraft(env, ada, workflow.id, {
+      revision: 1,
+      source: definitionOf(),
+    });
+    const first = await publishAt(ada, workflow.id, 2);
+    expect({ startOnly, first: first.version }).toStrictEqual({
+      startOnly: "workflow.definition_invalid",
+      first: 1,
+    });
     // Once published, the draft is over that version: a later edit builds
     // on it, and publishes only at the revision it was read at.
     const after = await workflowDraft(env, ada, workflow.id);

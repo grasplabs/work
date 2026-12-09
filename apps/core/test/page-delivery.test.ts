@@ -39,7 +39,7 @@ import { calledAs, person as actingAs } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { definitionOf, ended, endOf, started } from "./workflow-calls.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Whether an App's data reaches code, taken from the side of the code that
 // wants it. A page core built gets it with nobody's approval, a new build
@@ -498,7 +498,12 @@ const failureOf = async (
 const workflowOf = async (builder: Person) => {
   const by = await builder.api.whoami();
   const workflow = await createWorkflowResource(env, by, `reach-${unique()}`);
-  await publishDefinition(env, by, workflow.id, definitionOf({ steps: [] }));
+  await publishDefinition(
+    env,
+    by,
+    workflow.id,
+    definitionOf({ steps: [idleStep] })
+  );
   return workflow.id;
 };
 

@@ -71,6 +71,7 @@ import { startedChat } from "./started-chats.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
 import { connectDb } from "./test-env.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   definitionOf,
   ended,
@@ -1248,7 +1249,9 @@ const plantWorld = async () => {
   }
   const workflow = await publishedWorkflow(
     holderMember,
-    definitionOf([], { value: { status: `${sharedWord} ${runMarker}` } })
+    definitionOf([idleStep], {
+      value: { status: `${sharedWord} ${runMarker}` },
+    })
   );
   const { runId } = await start(holderMember, workflow.id);
   await ended(holderMember, workflow.id, runId);

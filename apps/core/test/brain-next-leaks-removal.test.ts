@@ -35,6 +35,7 @@ import { answeringProvider } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
 import { carrying } from "./platform-providers.ts";
 import { signedInApi, signedInWithRole, unique } from "./sign-in.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   definitionOf,
   ended,
@@ -289,7 +290,9 @@ describe(
       const before = await answersOf(asPerson, ownedRecall);
       const workflow = await publishedWorkflow(
         owner,
-        definitionOf([], { value: { status: `${sharedWord} ${returned}` } })
+        definitionOf([idleStep], {
+          value: { status: `${sharedWord} ${returned}` },
+        })
       );
       await shareWorkflowResource(env, owner, workflow.id, {
         type: "person",

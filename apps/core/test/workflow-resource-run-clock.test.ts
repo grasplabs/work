@@ -15,6 +15,7 @@ import {
 import { removedText } from "../src/workflows/retention.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { aroundEngine, whileEngineRefuses } from "./runs.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
@@ -109,7 +110,7 @@ describe("whose word a run's row takes, and whose clock", () => {
 
   it("shows what a run returned only within its retention", async () => {
     const by = await builder();
-    const done = await published(by, definitionOf([]));
+    const done = await published(by, definitionOf([idleStep]));
     const failing = await published(by, failingDefinition);
     const completed = await start(by, done.id);
     const failed = await start(by, failing.id);
@@ -346,7 +347,7 @@ describe("whose word a run's row takes, and whose clock", () => {
 
   it("leaves a run that ended in the engine before its terminate to its end's notification, at the engine's time", async () => {
     const by = await builder();
-    const workflow = await published(by, definitionOf([]));
+    const workflow = await published(by, definitionOf([idleStep]));
     const { runId } = await whileEngineRefuses(
       () => true,
       async () => await start(by, workflow.id)
@@ -378,7 +379,7 @@ describe("whose word a run's row takes, and whose clock", () => {
 
   it("ends a run the repair finds ended in the engine at the engine's time, not the repair's", async () => {
     const by = await builder();
-    const workflow = await published(by, definitionOf([]));
+    const workflow = await published(by, definitionOf([idleStep]));
     const { runId } = await whileEngineRefuses(
       () => true,
       async () => await start(by, workflow.id)

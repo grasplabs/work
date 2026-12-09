@@ -20,6 +20,7 @@ import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
+import { idleStep } from "./workflow-publishing.ts";
 
 // Connector events end to end: a builder's connector trigger listens for
 // new mail on their Microsoft 365 connection and starts their independent
@@ -80,7 +81,7 @@ const inbox = JSON.stringify({
     id: { $expr: "args.id" },
     subject: { $expr: "args.subject" },
   },
-  steps: [],
+  steps: [idleStep],
 });
 
 /**
