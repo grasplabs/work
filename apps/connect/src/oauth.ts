@@ -76,6 +76,8 @@ import {
 } from "./connector-providers.ts";
 import type { EnteredBy, EnteredClient } from "./connector-providers.ts";
 import {
+  brainListedPlaces,
+  brainListings,
   clientConnectors,
   connections,
   connectionTokens,
@@ -1250,6 +1252,19 @@ const stop = async (
         .delete(connectionToolChoices)
         .where(
           sql`${connectionToolChoices.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
+      // And connect's listing of its account's places for the Brain (a
+      // mailbox's folders), list and all: nothing reads them once it is
+      // stopped, and a connection made again is listed anew.
+      db
+        .delete(brainListedPlaces)
+        .where(
+          sql`${brainListedPlaces.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
+        ),
+      db
+        .delete(brainListings)
+        .where(
+          sql`${brainListings.connectionId} = ${connection.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${connections.id} = ${connection.id} AND ${connections.status} = 'disconnected')`
         ),
     ]
   );
