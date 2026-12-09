@@ -21,7 +21,7 @@
  *   whole group (`SIGKILL`) and starts another.
  * - A call allocates without end. Its process's resident memory is read
  *   while it runs; past `memoryLimitBytes` it's killed and the App refused.
- *   Core's own platform code (the page compiler, the package builder)
+ *   Core's own platform code (the page compiler, the connector builder)
  *   may ask for more, up to `maxMemoryLimitBytes`, never App code: only
  *   a top-level session of an owner in `platformOwners` may ask, and only
  *   core reaches this supervisor.
@@ -79,17 +79,34 @@
  * Every answer meant for the App's code is a 200 with a well-formed body:
  * any other status (its own refusals, a proxy's 504) is the sandbox being
  * unavailable to core (apps/core/src/sandboxed.ts), never the App's fault.
+ *
+ * It serves core's package builder too (packages/builder, core's
+ * `PACKAGE_BUILDER`), on a socket of its own in the same directory
+ * (`builderSocket`), each build a Node process of its own in a folder
+ * of `--builder-dir` (`/var/lib/grasp-builder` by default: on a disk, as
+ * a build may write about 2.8 GiB), its packages fetched from npm's
+ * registry or, air-gapped, the mirror `--packages-url` names. It runs
+ * Grasp's code alone, never an App's: what it bounds is its own
+ * (packages/builder/src/server.ts: its builds' bytes and time, its
+ * waiting room, a build whose asker went); its socket is held to the
+ * same timeouts as the sandbox's, and stopping stops its build under way
+ * before its folder goes, as this process ending kills it, as it kills
+ * the pool's workerd.
  */
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { on, once, setMaxListeners } from "node:events";
 import {
   chmodSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import type { Stats } from "node:fs";
 import {
   createServer,
   IncomingMessage,
@@ -117,9 +134,14 @@ import {
   sandboxParentHeader,
   sandboxProgramHeader,
   sandboxSubOwnerHeader,
+  sandboxUnstartedHeader,
   sandboxVerdictHeader,
   sandboxWaitHeader,
 } from "../apps/core/src/sandbox-headers.ts";
+import { npmRegistry, serveBuilder } from "../packages/builder/src/serve.ts";
+import type { ServedBuilder } from "../packages/builder/src/serve.ts";
+import { builderLimits } from "../packages/builder/src/settings.ts";
+import { maxFileBytes, PackageStore, sha256Pattern } from "./sandbox-store.ts";
 import {
   checkUsageProbe,
   defaultUsageProbe,
@@ -172,6 +194,9 @@ export const parentHeader = sandboxParentHeader;
 export const programHeader = sandboxProgramHeader;
 export const verdictHeader = sandboxVerdictHeader;
 
+/** Sent with a refusal of a call before it started (`sandboxUnstartedHeader`). */
+const unstarted = { [sandboxUnstartedHeader]: "1" };
+
 /** What the supervisor is told; every field but `workerd` has a default. */
 export interface SandboxSupervisorOptions {
   /** The workerd binary: {@link nativeWorkerd} for this repo's. */
@@ -207,7 +232,7 @@ export interface SandboxSupervisorOptions {
   memoryLimitBytes?: number;
   /**
    * The most a session may ask for (`memoryHeader`): core's platform code
-   * (the page compiler, the package builder) needs more than App code.
+   * (the page compiler, the connector builder) needs more than App code.
    */
   maxMemoryLimitBytes?: number;
   /**
@@ -237,6 +262,16 @@ export interface SandboxSupervisorOptions {
   programIdleMs?: number;
   /** Where the supervisor says what it did: one JSON line each, by default to stderr. */
   log?: (event: Record<string, unknown>) => void;
+  /** Where the package builder fetches packages: npm's registry by default, or a mirror. */
+  packagesUrl?: string;
+  /**
+   * The folder on disk the package builder builds in (`--builder-dir`,
+   * `/var/lib/grasp-builder` when run on its own): a build's packages
+   * take up to about 2.8 GiB there (packages/builder's settings.ts), so a
+   * disk, never a temporary folder in memory. A folder of its own in the
+   * supervisor's by default, for its tests.
+   */
+  builderDir?: string;
 }
 
 /** What the supervisor has done, for its tests and logs. */
@@ -259,6 +294,8 @@ export interface SandboxStats {
   waitingForParents: number;
   /** Processes holding a platform program loaded, idle between its calls. */
   programProcesses: number;
+  /** The package files kept (sandbox-store.ts): how many, their bytes, how many in use, how many taken in. */
+  store: { files: number; bytes: number; inUse: number; received: number };
 }
 
 /** A running supervisor. */
@@ -267,6 +304,8 @@ export interface SandboxSupervisor {
   dir: string;
   /** The Unix socket it answers on: `POST /call`, `GET /health`. */
   socket: string;
+  /** The Unix socket the package builder answers on (packages/builder/src/serve.ts). */
+  builderSocket: string;
   /** The process IDs serving calls now. */
   pids: () => number[];
   stats: () => SandboxStats;
@@ -353,6 +392,8 @@ type Settings = typeof defaults & {
   maxPerOwner?: number;
   maxPerSubOwner?: number;
   log: (event: Record<string, unknown>) => void;
+  packagesUrl?: string;
+  builderDir?: string;
 };
 
 /** The first and the longest wait before starting a process again after one failed to. */
@@ -367,7 +408,12 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const hostConfig = `using Workerd = import "/workerd/workerd.capnp";
 
 const config :Workerd.Config = (
-  services = [(name = "sandbox", worker = .sandbox)],
+  services = [
+    (name = "sandbox", worker = .sandbox),
+    # The process's own folder, read-only: the package files the
+    # supervisor linked into it for its call (--directory-path).
+    (name = "files", disk = (path = "files", writable = false)),
+  ],
   # Each process's own Unix socket is given at start (--socket-addr).
   sockets = [(name = "http", address = "unix:sandbox.sock", http = (), service = "sandbox")],
 );
@@ -387,8 +433,12 @@ const sandbox :Workerd.Worker = (
     (name = "on-prem/@grasp-os/shared/quiet-isolate", esModule = embed "quiet-isolate.js"),
   ],
   compatibilityDate = "2026-09-15",
-  # Its only binding: no storage, no secrets, nothing for escaped code.
-  bindings = [(name = "LOADER", workerLoader = ())],
+  # A Loader, and its own folder of its call's package files, read-only:
+  # no storage, no secrets, nothing more for escaped code.
+  bindings = [
+    (name = "LOADER", workerLoader = ()),
+    (name = "FILES", service = "files"),
+  ],
 );
 `;
 
@@ -492,6 +542,10 @@ interface HostProcess {
   program?: string;
   /** How many calls it served. */
   calls: number;
+  /** Its own folder, all of the disk its sandbox host reads: its call's package files. */
+  folder: string;
+  /** The package files linked into its folder, by SHA-256. */
+  files: Set<string>;
   /** Lets it go once idle too long, while it waits for its program's next call. */
   idleTimer?: NodeJS.Timeout;
 }
@@ -935,10 +989,53 @@ const waitForExit = async (
   ]);
 };
 
+/** The most bytes core's list of a call's package files may have. */
+const maxListBytes = 1024 * 1024;
+
+const sha256Schema = z.string().regex(sha256Pattern);
+
+/** `POST /files`: the package files core means to load, to learn which the store lacks. */
+const filesAsked = z.array(z.object({ sha256: sha256Schema }));
+
+/** `POST /link/<id>`: the package files a session's next call loads. */
+const filesLinked = z.array(sha256Schema);
+
+/**
+ * What the supervisor reads of a one-shot call: the package files it names.
+ * Whether the rest is a call is the sandbox host's to judge.
+ */
+const callNaming = z.object({
+  worker: z.object({ packages: filesAsked.default([]) }),
+});
+
+/** `bytes` as the JSON `schema` takes, or undefined where they aren't. */
+const parsedAs = <T>(
+  schema: z.ZodType<T>,
+  bytes: Buffer | undefined
+): T | undefined => {
+  let json: unknown;
+  try {
+    json = JSON.parse(bytes?.toString("utf-8") ?? "");
+  } catch {
+    // Not JSON: nothing the schema takes.
+  }
+  return schema.safeParse(json).data;
+};
+
+/** A session in its owner's line: its sub-owner's place, if any, and what hands it its place. */
+interface OwnerWaiter {
+  readonly sub: string | undefined;
+  readonly admit: () => void;
+  /** Leaves the line, refused: as the pool stops. */
+  readonly leave: () => void;
+}
+
 /** The pool of sandbox processes, and the calls it serves. */
 class SandboxPool {
   readonly #settings: Settings;
   readonly #dir: string;
+  /** The package files its calls load, by SHA-256 (sandbox-store.ts). */
+  readonly store: PackageStore;
   readonly #config: string;
   readonly #live = new Set<HostProcess>();
   readonly #idle: HostProcess[] = [];
@@ -974,7 +1071,12 @@ class SandboxPool {
    */
   readonly #running = new Map<
     string,
-    { cancel: () => void; finish: () => void; ending: () => boolean }
+    {
+      cancel: () => void;
+      finish: () => void;
+      ending: () => boolean;
+      host: HostProcess;
+    }
   >();
   /** Sessions each owner holds now, waiting or running. */
   readonly #owners = new Map<string, number>();
@@ -986,10 +1088,18 @@ class SandboxPool {
   readonly #admissions = new Map<string, Set<AbortController>>();
   /** Parents with a child waiting for their one child place, at most one each. */
   readonly #childWaiting = new Set<string>();
-  /** Sessions each owner has waiting for its room, and all of them. */
-  readonly #ownerWaiters = new Map<string, number>();
+  /** Each owner's sessions waiting for its room, in the order they came, and all of them. */
+  readonly #ownerLines = new Map<string, OwnerWaiter[]>();
   #waitingForOwners = 0;
   readonly #maxPerOwner: number;
+  /**
+   * How many of an owner's sessions wait in its line at most: its share's
+   * part of the pool's waiting room, ⌊maxWaiting × maxPerOwner / processes⌋
+   * (16 by default: 32 × 2 / 4), at least one. One owner's callers never
+   * fill the whole room, so another owner's always find a turn; one past
+   * it is refused at once.
+   */
+  readonly #maxOwnerLine: number;
   /** Places each sub-owner holds, and its sessions waiting, by `placeOf`. */
   readonly #subOwners = new Map<string, number>();
   readonly #subOwnerWaiters = new Map<string, number>();
@@ -1006,11 +1116,16 @@ class SandboxPool {
   constructor(settings: Settings, dir: string) {
     this.#settings = settings;
     this.#dir = dir;
+    this.store = new PackageStore(path.join(dir, "files"));
     this.#config = writeSandboxHost(dir);
     this.#maxPerOwner =
       settings.maxPerOwner ?? Math.ceil(settings.processes / 2);
     this.#maxPerSubOwner =
       settings.maxPerSubOwner ?? Math.max(1, Math.floor(this.#maxPerOwner / 2));
+    this.#maxOwnerLine = Math.max(
+      1,
+      Math.floor((settings.maxWaiting * this.#maxPerOwner) / settings.processes)
+    );
     // Every waiting call listens; there may be many.
     setMaxListeners(0, this.#released);
   }
@@ -1036,6 +1151,7 @@ class SandboxPool {
       children: this.#children.size,
       waitingForParents: this.#childWaiting.size,
       programProcesses: this.#programs.size,
+      store: this.store.stats,
     };
   }
 
@@ -1058,6 +1174,7 @@ class SandboxPool {
 
   /** Starts the pool's processes, all of them. */
   async start(): Promise<void> {
+    await this.store.open();
     const starting: Promise<HostProcess>[] = [];
     for (let i = 0; i < this.#settings.processes; i += 1) {
       starting.push(this.#startProcess());
@@ -1077,6 +1194,10 @@ class SandboxPool {
   /** Kills every process; no call is served after. */
   async stop(): Promise<void> {
     this.#stopping = true;
+    // Every session waiting in an owner's line is refused.
+    for (const waiter of [...this.#ownerLines.values()].flat()) {
+      waiter.leave();
+    }
     const live = [...this.#live];
     this.#live.clear();
     this.#idle.length = 0;
@@ -1110,7 +1231,7 @@ class SandboxPool {
   ): Promise<void> {
     // Refused unread past what the pool serves and lets wait.
     if (this.#full()) {
-      send(response, 503, refusal("The sandbox is full."));
+      send(response, 503, refusal("The sandbox is full."), unstarted);
       request.resume();
       return;
     }
@@ -1135,7 +1256,12 @@ class SandboxPool {
     const waitMs =
       millisOf(request, waitHeader, settings.maxWaitMs) ?? settings.maxWaitMs;
     if (deadlineMs === undefined) {
-      send(response, 400, refusal(`A call needs ${deadlineHeader}.`));
+      send(
+        response,
+        400,
+        refusal(`A call needs ${deadlineHeader}.`),
+        unstarted
+      );
       request.resume();
       return;
     }
@@ -1148,7 +1274,7 @@ class SandboxPool {
     });
     const body = await readBytes(request, settings.maxCallBytes);
     if (body === undefined) {
-      send(response, 413, refusal("The call is too large."));
+      send(response, 413, refusal("The call is too large."), unstarted);
       return;
     }
     const host = await this.#acquire(
@@ -1159,7 +1285,12 @@ class SandboxPool {
         this.#counts.abandoned += 1;
         return;
       }
-      send(response, 503, refusal("No sandbox process came free in time."));
+      send(
+        response,
+        503,
+        refusal("No sandbox process came free in time."),
+        unstarted
+      );
       return;
     }
     // Gone while a process came free: its call never starts.
@@ -1167,6 +1298,29 @@ class SandboxPool {
       this.#counts.abandoned += 1;
       this.#busy -= 1;
       this.#release(host);
+      return;
+    }
+    // Its package files in its process's folder, all or none: one let go
+    // of since core stored it leaves the call unstarted.
+    const packages = parsedAs(callNaming, body)?.worker.packages ?? [];
+    let linked = false;
+    try {
+      linked = this.#linked(
+        host,
+        packages.map(({ sha256 }) => sha256)
+      );
+    } catch {
+      // Not linked: as a file not stored, the call never starts.
+    }
+    if (!linked) {
+      this.#busy -= 1;
+      this.#release(host);
+      send(
+        response,
+        503,
+        refusal("The call's package files aren't stored."),
+        unstarted
+      );
       return;
     }
     // A process serves one call, then goes: whatever the App's code left
@@ -1798,6 +1952,7 @@ class SandboxPool {
         finished.abort();
       },
       ending: () => ending || host.gone,
+      host,
     });
     const endsAt = Date.now() + deadlineMs;
     const guard = this.#guard(
@@ -2025,15 +2180,49 @@ class SandboxPool {
     );
   }
 
+  /** Takes `waiter` out of `owner`'s line: whether it was in it. */
+  #outOfLine(owner: string, waiter: OwnerWaiter): boolean {
+    const line = this.#ownerLines.get(owner) ?? [];
+    const at = line.indexOf(waiter);
+    if (at === -1) {
+      return false;
+    }
+    line.splice(at, 1);
+    if (line.length === 0) {
+      this.#ownerLines.delete(owner);
+    }
+    return true;
+  }
+
+  /** Whether `owner` has a place free for a session of sub-owner place `sub`. */
+  #ownerHasRoom(owner: string, sub: string | undefined): boolean {
+    return (
+      (this.#owners.get(owner) ?? 0) < this.#maxPerOwner &&
+      (sub === undefined ||
+        (this.#subOwners.get(sub) ?? 0) < this.#maxPerSubOwner)
+    );
+  }
+
+  /** Takes one of `owner`'s places, and of sub-owner place `sub`'s. */
+  #takeOwnerPlace(owner: string, sub: string | undefined): void {
+    this.#owners.set(owner, (this.#owners.get(owner) ?? 0) + 1);
+    if (sub !== undefined) {
+      this.#subOwners.set(sub, (this.#subOwners.get(sub) ?? 0) + 1);
+    }
+  }
+
   /**
    * Takes a place for one more session of `owner` (and of its `subOwner`,
-   * if it names one), waiting up to `waitMs` (or until the caller leaves)
-   * for one of its sessions to end; false if none comes. At most as many
-   * of an owner's sessions wait as it may hold: one past that is refused
-   * at once. A sub-owner holds at most `maxPerSubOwner` of its owner's
-   * places, and has at most as many sessions waiting: one App's builds
-   * never take the whole builder's share, nor its whole waiting room, so
-   * another App's build finds a place or a turn to wait for one.
+   * if it names one), or waits for one in the owner's line, in the order
+   * sessions came, up to `waitMs` or until the caller leaves; false if
+   * none comes. A place an owner's session gives back goes at once to the
+   * first in its line it fits (`#giveOwnerBack`), so a place is free while
+   * sessions wait only when none of them fits it. At most `#maxOwnerLine`
+   * of an owner's sessions wait: one past that is refused at once. A
+   * sub-owner holds at most `maxPerSubOwner` of its owner's places, and has
+   * at most as many sessions waiting: one App's builds never take the whole
+   * builder's share, nor its whole waiting room, so another App's build
+   * finds a place or a turn to wait for one.
    */
   async #ownerRoom(
     owner: string,
@@ -2043,58 +2232,79 @@ class SandboxPool {
     stop?: AbortSignal
   ): Promise<boolean> {
     const sub = subOwner === undefined ? undefined : placeOf(owner, subOwner);
-    const hasRoom = (): boolean =>
-      (this.#owners.get(owner) ?? 0) < this.#maxPerOwner &&
-      (sub === undefined ||
-        (this.#subOwners.get(sub) ?? 0) < this.#maxPerSubOwner);
-    if (!hasRoom()) {
-      const waiters = this.#ownerWaiters.get(owner) ?? 0;
-      const subWaiters =
-        sub === undefined ? 0 : (this.#subOwnerWaiters.get(sub) ?? 0);
-      if (
-        waiters >= this.#maxPerOwner ||
-        (sub !== undefined && subWaiters >= this.#maxPerSubOwner)
-      ) {
-        return false;
-      }
-      this.#ownerWaiters.set(owner, waiters + 1);
-      if (sub !== undefined) {
-        this.#subOwnerWaiters.set(sub, subWaiters + 1);
-      }
-      this.#waitingForOwners += 1;
-      const gone = new AbortController();
-      const leave = (): void => {
-        gone.abort();
-      };
-      client.once("close", leave);
-      const signal = AbortSignal.any([
-        gone.signal,
-        AbortSignal.timeout(waitMs),
-        ...(stop === undefined ? [] : [stop]),
-      ]);
-      try {
-        while (!hasRoom()) {
-          // oxlint-disable-next-line no-await-in-loop -- until one of its sessions ends
-          await once(this.#released, "released", { signal });
-        }
-      } catch {
-        return false;
-      } finally {
-        client.off("close", leave);
-        this.#waitingForOwners -= 1;
-        countDown(this.#ownerWaiters, owner);
-        if (sub !== undefined) {
-          countDown(this.#subOwnerWaiters, sub);
-        }
-      }
+    if (this.#ownerHasRoom(owner, sub)) {
+      this.#takeOwnerPlace(owner, sub);
+      return true;
     }
-    // Taken at once, in the same turn as the check: two waiters woken by
-    // one session's end never both take its place.
-    this.#owners.set(owner, (this.#owners.get(owner) ?? 0) + 1);
+    const line = this.#ownerLines.get(owner) ?? [];
+    const subWaiters =
+      sub === undefined ? 0 : (this.#subOwnerWaiters.get(sub) ?? 0);
+    if (
+      line.length >= this.#maxOwnerLine ||
+      (sub !== undefined && subWaiters >= this.#maxPerSubOwner)
+    ) {
+      return false;
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    // Out of the line as it is settled, in the same turn: a waiter that
+    // left is never handed a place, and one handed a place never leaves.
+    const waiter: OwnerWaiter = {
+      sub,
+      admit: () => {
+        if (this.#outOfLine(owner, waiter)) {
+          resolve(true);
+        }
+      },
+      leave: () => {
+        if (this.#outOfLine(owner, waiter)) {
+          resolve(false);
+        }
+      },
+    };
+    const { leave } = waiter;
+    line.push(waiter);
+    this.#ownerLines.set(owner, line);
     if (sub !== undefined) {
-      this.#subOwners.set(sub, (this.#subOwners.get(sub) ?? 0) + 1);
+      this.#subOwnerWaiters.set(sub, subWaiters + 1);
     }
-    return true;
+    this.#waitingForOwners += 1;
+    // Read while it waits, so a caller that leaves is seen (a paused
+    // socket never sees its end); what it sent meanwhile is put back,
+    // unread, for its session.
+    const early: Buffer[] = [];
+    const keep = (chunk: Buffer): void => {
+      early.push(chunk);
+    };
+    client.on("data", keep);
+    client.once("end", leave);
+    client.once("close", leave);
+    stop?.addEventListener("abort", leave, { once: true });
+    const timer = setTimeout(leave, waitMs);
+    if (
+      this.#stopping ||
+      stop?.aborted === true ||
+      client.destroyed ||
+      client.readableEnded
+    ) {
+      leave();
+    }
+    try {
+      return await promise;
+    } finally {
+      clearTimeout(timer);
+      client.off("data", keep);
+      client.pause();
+      for (const chunk of early.toReversed()) {
+        client.unshift(chunk);
+      }
+      client.off("end", leave);
+      client.off("close", leave);
+      stop?.removeEventListener("abort", leave);
+      this.#waitingForOwners -= 1;
+      if (sub !== undefined) {
+        countDown(this.#subOwnerWaiters, sub);
+      }
+    }
   }
 
   /**
@@ -2178,13 +2388,59 @@ class SandboxPool {
     return admitting;
   }
 
-  /** Gives one of `owner`'s places back, for a session that ended or never ran. */
+  /**
+   * Gives one of `owner`'s places back, for a session that ended or never
+   * ran: to the first in the owner's line it fits, taken for it in this
+   * same turn, so no session that came later takes it first.
+   */
   #giveOwnerBack(owner: string, subOwner: string | undefined): void {
     countDown(this.#owners, owner);
     if (subOwner !== undefined) {
       countDown(this.#subOwners, placeOf(owner, subOwner));
     }
+    const next = this.#ownerLines
+      .get(owner)
+      ?.find(({ sub }) => this.#ownerHasRoom(owner, sub));
+    if (next !== undefined) {
+      this.#takeOwnerPlace(owner, next.sub);
+      next.admit();
+    }
     this.#released.dispatchEvent(new Event("released"));
+  }
+
+  /**
+   * Links package files `wanted` into the folder of session `callId`'s
+   * process, before core sends a call naming them in it: 200, 404 for no
+   * such session, 409 for a file the store lacks.
+   */
+  link(callId: string, wanted: readonly string[]): number {
+    const host = this.#running.get(callId)?.host;
+    if (host === undefined || host.gone) {
+      return 404;
+    }
+    return this.#linked(host, wanted) ? 200 : 409;
+  }
+
+  /**
+   * Links `wanted` into `host`'s folder, all or none, in one step with
+   * the check that it isn't gone, so its files are let go of as it goes:
+   * whether the store held them all. Throws, nothing linked, should a
+   * link fail.
+   */
+  #linked(host: HostProcess, wanted: readonly string[]): boolean {
+    if (host.gone) {
+      return false;
+    }
+    const fresh = [...new Set(wanted)].filter(
+      (sha256) => !host.files.has(sha256)
+    );
+    if (this.store.linkInto(host.folder, fresh).length > 0) {
+      return false;
+    }
+    for (const sha256 of fresh) {
+      host.files.add(sha256);
+    }
+    return true;
   }
 
   /** Ends session `callId` as its caller gave up on it; false if none runs. */
@@ -2257,6 +2513,9 @@ class SandboxPool {
     this.#next += 1;
     const socket = path.join(this.#dir, `p${this.#next}.sock`);
     rmSync(socket, { force: true });
+    const folder = path.join(this.#dir, `p${this.#next}.files`);
+    rmSync(folder, { force: true, recursive: true });
+    mkdirSync(folder, { mode: 0o700 });
     const child = spawn(
       this.#settings.workerd,
       [
@@ -2264,6 +2523,7 @@ class SandboxPool {
         "--experimental",
         "--control-fd=3",
         `--socket-addr=http=unix:${socket}`,
+        `--directory-path=files=${folder}`,
         this.#config,
       ],
       // Its own process group, killed whole (`killGroup`).
@@ -2329,6 +2589,8 @@ class SandboxPool {
       gone: false,
       output,
       calls: 0,
+      folder,
+      files: new Set(),
     };
     this.#live.add(host);
     this.#settings.log({ event: "sandbox.process_started", pid });
@@ -2341,6 +2603,10 @@ class SandboxPool {
     await host.exited;
     host.gone = true;
     rmSync(host.socket, { force: true });
+    // Its folder goes with it, and its files are in use no more.
+    rmSync(host.folder, { force: true, recursive: true });
+    this.store.letGo(host.files);
+    host.files.clear();
     // One that held a program, gone while idle: nothing replaces it, as
     // the program's next call loads it again on a fresh process.
     if (this.#dropProgram(host)) {
@@ -2665,6 +2931,60 @@ const relaySession = async (
   }
 };
 
+/** Answers core's requests of the package-file store: which files it lacks, a file to keep, and a session's files to link. */
+const answerStore = async (
+  pool: SandboxPool,
+  pathname: string,
+  request: IncomingMessage,
+  response: ServerResponse
+): Promise<boolean> => {
+  if (pathname === "/files" && request.method === "POST") {
+    const asked = parsedAs(filesAsked, await readBytes(request, maxListBytes));
+    if (asked === undefined) {
+      send(response, 400, refusal("The list of files isn't one."));
+    } else {
+      const missing = pool.store.missing(asked.map(({ sha256 }) => sha256));
+      send(response, 200, JSON.stringify({ missing }));
+    }
+    return true;
+  }
+  const stored = /^\/files\/(?<sha256>[0-9a-f]{64})$/u.exec(pathname)?.groups
+    ?.sha256;
+  if (stored !== undefined && request.method === "PUT") {
+    const size = Number(request.headers["content-length"]);
+    if (!Number.isInteger(size) || size < 0 || size > maxFileBytes) {
+      send(response, 413, refusal("The file is too large."));
+      request.resume();
+      return true;
+    }
+    const outcome = await pool.store.put(stored, size, request);
+    if (outcome === "stored") {
+      send(response, 200, "{}");
+    } else if (outcome === "changed") {
+      send(response, 422, refusal("The file isn't the bytes it was named by."));
+    } else if (outcome === "full") {
+      send(response, 503, refusal("The sandbox's file store is full."));
+    } else {
+      send(response, 503, refusal("The sandbox couldn't store the file."));
+    }
+    return true;
+  }
+  const linkTo = /^\/link\/(?<id>[^/]+)$/u.exec(pathname)?.groups?.id;
+  if (linkTo !== undefined && request.method === "POST") {
+    const wanted = parsedAs(
+      filesLinked,
+      await readBytes(request, maxListBytes)
+    );
+    if (wanted === undefined) {
+      send(response, 400, refusal("The list of files isn't one."));
+    } else {
+      send(response, pool.link(linkTo, wanted), "{}");
+    }
+    return true;
+  }
+  return false;
+};
+
 /** Where core says a session is over: `/cancel/<id>` or `/end/<id>`. */
 const sessionEnding = /^\/(?<how>cancel|end)\/(?<id>[^/]+)$/u;
 
@@ -2699,6 +3019,14 @@ const answerRequest = async (
     request.resume();
     return;
   }
+  try {
+    if (await answerStore(pool, pathname, request, response)) {
+      return;
+    }
+  } catch {
+    send(response, 500, refusal("The supervisor failed."));
+    return;
+  }
   if (pathname !== "/call" || request.method !== "POST") {
     send(response, 404, refusal("Not found."));
     request.resume();
@@ -2720,6 +3048,7 @@ export const maxProcesses = 64;
 /** The supervisor's directory's prefix, and its socket's name in it. */
 const dirPrefix = "grasp-sandbox-";
 const supervisorSocket = "supervisor.sock";
+const builderSocketName = "builder.sock";
 
 /**
  * The longest path a Unix socket may have, in bytes: `sun_path` less its
@@ -2730,8 +3059,11 @@ const maxSocketPathBytes = process.platform === "linux" ? 107 : 103;
 
 const wholeNumber = /^\d+$/u;
 
-/** The pools running in this process, whose workerd dies with it. */
-const runningPools = new Set<SandboxPool>();
+/**
+ * What runs in this process's pools and its package builder, which dies
+ * with it: each pool's workerd, and the builder's build under way.
+ */
+const runningPools = new Set<Pick<SandboxPool, "killAll">>();
 const fatalSignals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 const killRunning = (): void => {
@@ -2760,8 +3092,8 @@ const onFatalSignal = (signal: NodeJS.Signals): void => {
   }
 };
 
-/** Kills `pool`'s workerd when this process exits or is signalled to end. */
-const watchProcess = (pool: SandboxPool): void => {
+/** Kills what `pool` runs when this process exits or is signalled to end. */
+const watchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
   if (runningPools.size === 0) {
     process.on("exit", killRunning);
     for (const signal of fatalSignals) {
@@ -2771,12 +3103,137 @@ const watchProcess = (pool: SandboxPool): void => {
   runningPools.add(pool);
 };
 
-const unwatchProcess = (pool: SandboxPool): void => {
+const unwatchProcess = (pool: Pick<SandboxPool, "killAll">): void => {
   runningPools.delete(pool);
   if (runningPools.size === 0) {
     process.off("exit", killRunning);
     for (const signal of fatalSignals) {
       process.off(signal, onFatalSignal);
+    }
+  }
+};
+
+/**
+ * Whether `stat`, an `lstat` of a path, is a real directory (no link to
+ * one) that this process's user owns: what it may make its own or remove
+ * (`ownBuilderFolder`, `clearLeftovers`).
+ */
+const ownDirectory = (stat: Stats): boolean => {
+  const uid = process.getuid?.();
+  return (
+    stat.isDirectory() &&
+    !stat.isSymbolicLink() &&
+    (uid === undefined || stat.uid === uid)
+  );
+};
+
+/**
+ * Makes `folder` the package builder's own, mode 0700, whether it was
+ * there already or not, so no other user on the host reads or changes a
+ * build core then keeps for good. A sandbox process that escaped V8 runs
+ * as this same user, which this doesn't stop (the same-user limit). One
+ * it can't make is left to the builder, which names `--builder-dir`; one
+ * that is a link, or not a directory this user owns, is refused, naming
+ * it too.
+ */
+const ownBuilderFolder = (named: string): void => {
+  // Resolved, so a trailing slash can't have a link read as its target.
+  const folder = path.resolve(named);
+  try {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+  } catch {
+    return;
+  }
+  const refused = (why: string, cause?: unknown): Error =>
+    new Error(
+      `The package builder's folder ${folder} (--builder-dir) ${why}. Give it a folder of its own that this user owns.`,
+      { cause }
+    );
+  if (!ownDirectory(lstatSync(folder))) {
+    throw refused("is a link, or not a directory this user owns");
+  }
+  try {
+    chmodSync(folder, 0o700);
+  } catch (error) {
+    throw refused("can't be made its own", error);
+  }
+};
+
+/**
+ * The package builder, building in `builderDir` (a folder of its own in
+ * `dir` unless named), fetching from `packagesUrl` (npm's registry unless
+ * named), its socket held to the sandbox's timeouts.
+ */
+const servedBuilder = (
+  dir: string,
+  { packagesUrl = npmRegistry, builderDir }: Partial<Settings>
+): ServedBuilder => {
+  const workDir = builderDir ?? path.join(dir, "builder");
+  ownBuilderFolder(workDir);
+  const builder = serveBuilder({
+    workDir,
+    packagesUrl,
+    setting: "--builder-dir",
+  });
+  // Its builds, running and waiting, each one connection, and `/version`
+  // and slack: 8.
+  builder.server.maxConnections = builderLimits.waitingBuilds + 1 + 8;
+  builder.server.keepAliveTimeout = KEEP_ALIVE_MS;
+  builder.server.headersTimeout = HEADERS_TIMEOUT_MS;
+  builder.server.requestTimeout = REQUEST_TIMEOUT_MS;
+  return builder;
+};
+
+/** Whether a supervisor answers on `socket`: one that crashed left it behind, answering no one. */
+const answers = async (socket: string): Promise<boolean> => {
+  const probe = connect(socket);
+  try {
+    await once(probe, "connect");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    probe.destroy();
+  }
+};
+
+/**
+ * Removes what supervisors that ended without stopping (a crash, a kill)
+ * left in `parent`: each directory of theirs whose socket answers no one,
+ * its package files with it. Only a real directory this user owns, whose
+ * socket is a socket: one still starting, its socket not there yet, is
+ * left alone, as is anything else of their name. One it can't remove is
+ * logged and left, never stopping this one from starting.
+ */
+const clearLeftovers = async (
+  parent: string,
+  log: Settings["log"]
+): Promise<void> => {
+  const sockets = readdirSync(parent)
+    .filter((name) => name.startsWith(dirPrefix))
+    .flatMap((name) => {
+      const dir = path.join(parent, name);
+      const socket = path.join(dir, supervisorSocket);
+      try {
+        return ownDirectory(lstatSync(dir)) && lstatSync(socket).isSocket()
+          ? [socket]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+  const answered = await Promise.all(sockets.map(answers));
+  for (const [at, socket] of sockets.entries()) {
+    if (answered[at] !== true) {
+      try {
+        rmSync(path.dirname(socket), { force: true, recursive: true });
+      } catch (error) {
+        log({
+          event: "sandbox.leftover_kept",
+          dir: path.dirname(socket),
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
   }
 };
@@ -2868,11 +3325,21 @@ export const startSandboxSupervisor = async (
       `The sandbox's socket path is too long: ${longest} is ${Buffer.byteLength(longest)} bytes, and a Unix socket's path may be at most ${maxSocketPathBytes} on ${process.platform}. Give it a shorter parent directory.`
     );
   }
-  // Its own directory, for its sockets and the host's files: no other user
-  // may reach a socket in it.
+  // What supervisors before it left behind, should one have crashed.
+  await clearLeftovers(settings.parent, settings.log);
+  // Its own directory, for its sockets, the host's files and the package
+  // files: no other user may reach anything in it.
   const dir = mkdtempSync(path.join(settings.parent, dirPrefix));
   chmodSync(dir, 0o700);
   const socket = path.join(dir, supervisorSocket);
+  const builderSocket = path.join(dir, builderSocketName);
+  let builder: ServedBuilder;
+  try {
+    builder = servedBuilder(dir, settings);
+  } catch (error) {
+    rmSync(dir, { force: true, recursive: true });
+    throw error;
+  }
   const pool = new SandboxPool(settings, dir);
   const server: Server = createServer((request, response) => {
     void answerRequest(pool, request, response);
@@ -2905,14 +3372,18 @@ export const startSandboxSupervisor = async (
   // - refusals on their way out, closed as written, and connections idle
   //   between requests, closed after `keepAliveTimeout`: a burst of up to C
   //   more within that second;
+  // - core storing a call's package files before it asks for a place, one
+  //   request at a time for each: at most C more;
   // - `/health` and slack: 8.
   // The control endpoints then always find room. A lost `/end` costs
   // nothing either: core's close frame ends the session as well.
-  server.maxConnections = 3 * (settings.processes + settings.maxWaiting) + 8;
+  server.maxConnections = 4 * (settings.processes + settings.maxWaiting) + 8;
   server.keepAliveTimeout = KEEP_ALIVE_MS;
   server.headersTimeout = HEADERS_TIMEOUT_MS;
   server.requestTimeout = REQUEST_TIMEOUT_MS;
   watchProcess(pool);
+  const building = { killAll: builder.kill };
+  watchProcess(building);
   let stopped = false;
   const stop = async (): Promise<void> => {
     if (stopped) {
@@ -2920,9 +3391,15 @@ export const startSandboxSupervisor = async (
     }
     stopped = true;
     unwatchProcess(pool);
+    unwatchProcess(building);
     if (server.listening) {
       server.close();
     }
+    if (builder.server.listening) {
+      builder.server.close();
+      builder.server.closeAllConnections();
+    }
+    await builder.stop();
     await pool.stop();
     rmSync(dir, { force: true, recursive: true });
   };
@@ -2930,6 +3407,8 @@ export const startSandboxSupervisor = async (
     await pool.start();
     server.listen(socket);
     await once(server, "listening");
+    builder.server.listen(builderSocket);
+    await once(builder.server, "listening");
   } catch (error) {
     await stop();
     throw error;
@@ -2937,6 +3416,7 @@ export const startSandboxSupervisor = async (
   return {
     dir,
     socket,
+    builderSocket,
     pids: () => pool.pids,
     stats: () => pool.stats,
     stop,
@@ -2958,13 +3438,15 @@ if (import.meta.main) {
         workerd: { type: "string", default: nativeWorkerd },
         parent: { type: "string" },
         processes: { type: "string" },
+        "packages-url": { type: "string" },
+        "builder-dir": { type: "string", default: "/var/lib/grasp-builder" },
       },
     });
   } catch (error) {
     process.stderr.write(
       `${JSON.stringify({
         event: "sandbox.failed_to_start",
-        error: `${String(error)} The supervisor takes only --workerd, --parent and --processes: its workerd command line is fixed.`,
+        error: `${String(error)} The supervisor takes only --workerd, --parent, --processes, --packages-url and --builder-dir: its workerd command line is fixed.`,
       })}\n`
     );
     process.exit(1);
@@ -2982,6 +3464,10 @@ if (import.meta.main) {
       workerd: values.workerd,
       ...(values.parent === undefined ? {} : { parent: values.parent }),
       ...(processes === undefined ? {} : { processes }),
+      ...(values["packages-url"] === undefined
+        ? {}
+        : { packagesUrl: values["packages-url"] }),
+      builderDir: values["builder-dir"],
     });
   } catch (error) {
     process.stderr.write(
@@ -2990,7 +3476,7 @@ if (import.meta.main) {
     process.exit(1);
   }
   process.stderr.write(
-    `${JSON.stringify({ event: "sandbox.listening", socket: supervisor.socket })}\n`
+    `${JSON.stringify({ event: "sandbox.listening", socket: supervisor.socket, builderSocket: supervisor.builderSocket })}\n`
   );
   const shutdown = async (signal: string): Promise<void> => {
     await supervisor.stop();

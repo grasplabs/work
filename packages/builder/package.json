@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
+    "enhanced-resolve": "catalog:",
     "modern-tar": "catalog:",
     "rolldown": "catalog:",
     "zod": "catalog:"

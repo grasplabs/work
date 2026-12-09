@@ -28,7 +28,12 @@ import {
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
-import { sandboxWaitMs, SandboxUnavailableError } from "./sandboxed.ts";
+import {
+  linkedOnHost,
+  sandboxWaitMs,
+  SandboxUnavailableError,
+} from "./sandboxed.ts";
+import type { PackageRef } from "./sandboxed.ts";
 
 // One call of an isolate that reaches back into core, on the on-prem
 // sandbox host (on-prem/sandbox-session.ts): an App function's
@@ -66,7 +71,7 @@ export type SessionArgument =
 
 /**
  * A module of the release's own platform code (the App compiler, the
- * package builder, and what they load), as its bytes: JavaScript, a JSON
+ * connector builder, and what they load), as its bytes: JavaScript, a JSON
  * module, a WebAssembly module or a data module (bytes as they are), which
  * the sandbox host reads a chunk at a time (`platformModules`).
  */
@@ -79,6 +84,13 @@ export interface PlatformModule {
 export interface SessionCall {
   readonly mainModule: string;
   readonly modules: Readonly<Record<string, string>>;
+  /**
+   * The package files the call's isolate takes with `modules`, by name and
+   * SHA-256: stored on the sandbox host before the call is made
+   * (sandboxed.ts `storedOnHost`), and linked into its process's
+   * folder before the call is sent, where the sandbox host reads them.
+   */
+  readonly packages?: readonly PackageRef[];
   /**
    * Modules too large for the call's message, or of another type than
    * JavaScript: the release's platform code, never an App's. The sandbox
@@ -186,8 +198,21 @@ export const inOrderReader = (
 /** A call made in a session already open, in its process. */
 export type NestedCall = Pick<
   SessionCall,
-  "mainModule" | "modules" | "entrypoint" | "method" | "args" | "asyncContext"
+  | "mainModule"
+  | "modules"
+  | "packages"
+  | "entrypoint"
+  | "method"
+  | "args"
+  | "asyncContext"
 >;
+
+/** A call as it is sent in a session: its own, or one nested in it. */
+type SentCall = NestedCall &
+  Pick<
+    SessionCall,
+    "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+  >;
 
 /**
  * Runs `call` in the open session it was given for, as the session's own
@@ -629,15 +654,17 @@ const openSession = async (
  * session carries).
  */
 const unsentError = (error: unknown): SandboxUnavailableError =>
-  new SandboxUnavailableError(
-    error instanceof Error ? error.message : String(error),
-    {
-      cause: error,
-      status:
-        error instanceof SandboxUnavailableError ? error.status : undefined,
-      started: false,
-    }
-  );
+  error instanceof SandboxUnavailableError && !error.started
+    ? error
+    : new SandboxUnavailableError(
+        error instanceof Error ? error.message : String(error),
+        {
+          cause: error,
+          status:
+            error instanceof SandboxUnavailableError ? error.status : undefined,
+          started: false,
+        }
+      );
 
 /**
  * What a session's call ended with, as `runInSession` throws it: the
@@ -762,9 +789,9 @@ export const runInSession = async (
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
   // Until the call's `run` has gone out on its socket, nothing of it ran:
-  // a stop before then (no socket, a session refused or ended, a transport
-  // that took nothing) is `started: false`. Once it went out the call may
-  // have run, so every failure from then on is one that may have.
+  // a stop before then (no load, no socket, a session refused or ended, a
+  // transport that took nothing) is `started: false`. Once it went out the
+  // call may have run, so every failure from then on is one that may have.
   const socket = await openSession(host, call, id, signal);
   // Every capability by a name of the session's own: the isolate never
   // sees these, only what the sandbox host makes of them.
@@ -849,14 +876,16 @@ export const runInSession = async (
   // A call in the session: each capability by a name of the call's own,
   // its forwarder live while `isLive` says; the isolate never sees these,
   // only what the sandbox host makes of them.
-  const callIn = (
-    given: NestedCall &
-      Pick<
-        SessionCall,
-        "platformModules" | "nodejsCompat" | "asyncContext" | "program"
-      >,
+  const sentIn = async (
+    given: SentCall,
     isCallLive: () => boolean
-  ): unknown => {
+  ): Promise<unknown> => {
+    // Its package files where its process reads them, before it is sent.
+    await linkedOnHost(host, id, given.packages ?? []);
+    if (!isCallLive()) {
+      // Given up on while its files were linked: nothing of it is sent.
+      throw new SandboxUnavailableError("The call ended before it was sent.");
+    }
     const specs: Record<string, { methods: string[] } | { function: true }> =
       {};
     const stubs: Record<string, object> = {};
@@ -900,10 +929,13 @@ export const runInSession = async (
     if (typeof run !== "function") {
       throw new SandboxUnavailableError("The session has no call to run.");
     }
-    return Reflect.apply(run, remote, [
+    const running: unknown = Reflect.apply(run, remote, [
       {
         mainModule: given.mainModule,
         modules: given.modules,
+        ...(given.packages === undefined || given.packages.length === 0
+          ? {}
+          : { packages: given.packages }),
         entrypoint: given.entrypoint,
         method: given.method,
         args,
@@ -915,6 +947,7 @@ export const runInSession = async (
       },
       stubs,
     ]);
+    return running;
   };
   const settled = new AbortController();
   const overdue = new SandboxUnavailableError(
@@ -942,7 +975,7 @@ export const runInSession = async (
     let nestedLive = true;
     try {
       return await Promise.race([
-        callIn(given, () => nestedLive && live),
+        sentIn(given, () => nestedLive && live),
         ...bounds,
         ...abortsOf(nestedSignal),
       ]);
@@ -969,7 +1002,7 @@ export const runInSession = async (
   let answered: { answer: unknown } | undefined;
   try {
     const answer = await Promise.race([
-      callIn(call, () => topLive && live),
+      sentIn(call, () => topLive && live),
       ...bounds,
     ]);
     topLive = false;

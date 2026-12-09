@@ -33,7 +33,6 @@ import type {
   FunctionRequest,
 } from "./app-functions.ts";
 import type { FrameCaller } from "./app-hosts.ts";
-import { requireNotRevoked } from "./app-releases.ts";
 import { currentVersionOf } from "./apps.ts";
 import { admittedFrom, callerNow, readCall } from "./call-admission.ts";
 import type { AdmittedCall, CallRows } from "./call-admission.ts";
@@ -42,6 +41,7 @@ import { appPreview } from "./durable-objects.ts";
 import { errorResponse } from "./errors.ts";
 import { delivering, requireDelivery } from "./page-delivery.ts";
 import type { FrameRun, Standing } from "./page-delivery.ts";
+import { requireInForce } from "./release-in-force.ts";
 import { routeMember } from "./staff-audit.ts";
 
 // How a page calls its App's functions (spec 32.6). A running App's page
@@ -398,7 +398,7 @@ const stillTheirs = async (
   await requireRuns(env, now, call, operation, stage);
   for (const version of versions) {
     // oxlint-disable-next-line no-await-in-loop -- one or two, in turn
-    await requireNotRevoked(env, call.app.id, version);
+    await requireInForce(env, call.app.id, version);
   }
 };
 

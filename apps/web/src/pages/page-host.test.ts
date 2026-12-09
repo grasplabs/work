@@ -761,6 +761,7 @@ const pagesAt = (revision: number): PreviewRefresh => ({
   css: "",
   kit: [],
   kitOpened: 0,
+  packages: {},
 });
 
 /** The build of the draft at `revision`, as the watch tells it. */

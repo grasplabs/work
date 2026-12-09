@@ -13,9 +13,9 @@ import path from "node:path";
 const root = path.join(import.meta.dirname, "..");
 
 /**
- * Ports from 20000 up, seven per checkout, picked by its path: parallel
- * worktrees each get their own, and none is dev's (8787 and 8788). Two
- * checkouts that land on the same seven fail loudly, as Playwright never
+ * Ports from 20000 up, eight per checkout, picked by its path: parallel
+ * worktrees each get their own, and none is dev's (8787 to 8789). Two
+ * checkouts that land on the same eight fail loudly, as Playwright never
  * reuses a server (playwright.config.ts); `E2E_PORT` then moves one.
  *
  * All below 32768, where Linux starts handing out ephemeral ports (the
@@ -27,7 +27,7 @@ const root = path.join(import.meta.dirname, "..");
  */
 const firstPort = 20_000;
 const ephemeralPorts = 32_768;
-const portsEach = 7;
+const portsEach = 8;
 const portBlocks = Math.floor((ephemeralPorts - firstPort) / portsEach);
 const hashed =
   firstPort +
@@ -79,6 +79,12 @@ export const adminPort = corePort + 5;
  * (e2e/router-stand-in.ts), which takes the origin's port.
  */
 export const routedCorePort = corePort + 6;
+/**
+ * The package builder, run as a Node process (packages/builder/src/
+ * serve.ts), which core reaches through its stand-in Worker
+ * (`builderConfig`).
+ */
+export const builderPort = corePort + 7;
 
 /** The secret the router's stand-in and core share (apps/core/src/router-secret.ts). */
 export const coreRouterSecret = "e2e-router-secret";
@@ -239,6 +245,17 @@ export const coreConfig = path.join(coreBundleDir, "wrangler.json");
 export const connectConfig = path.join(
   root,
   "apps/connect/.wrangler/e2e/wrangler.json"
+);
+
+/**
+ * The package builder's stand-in's Wrangler config for the stack, written
+ * before it starts (e2e/builder-config.ts): its own
+ * (apps/core/test/builder.wrangler.jsonc), sending each request to the
+ * stack's builder (`builderPort`).
+ */
+export const builderConfig = path.join(
+  root,
+  "apps/core/.wrangler/e2e/builder.wrangler.json"
 );
 
 /**

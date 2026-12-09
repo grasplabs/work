@@ -121,9 +121,9 @@ const boundTo = (
   }
 };
 
-/** Whether a rendered binding is the gateway's mail. */
-const ownMail = (binding: Record<string, unknown>): boolean =>
-  binding.entrypoint === "Mail";
+/** Whether a rendered binding is the gateway's mail or package builder, which serve the client its props name. */
+const gatewaysOwn = (binding: Record<string, unknown>): boolean =>
+  binding.entrypoint === "Mail" || binding.entrypoint === "Builder";
 
 /** Binding kinds rendering maps onto a client's resources, or the gateway. */
 const mapped: ReadonlySet<string> = new Set([
@@ -289,9 +289,9 @@ describe("a client's resources", () => {
 
     const renderedA = renderAll(realRelease, a.placement, inventoryA);
     const renderedB = renderAll(realRelease, b.placement, inventoryB);
-    for (const [rendered, inventory] of [
-      [renderedA, inventoryA],
-      [renderedB, inventoryB],
+    for (const [rendered, inventory, clientId] of [
+      [renderedA, inventoryA, a.clientId],
+      [renderedB, inventoryB, b.clientId],
     ] as const) {
       // What its Workers are and bind is exactly what it has...
       expect(
@@ -315,12 +315,30 @@ describe("a client's resources", () => {
         )
       );
       // ...a binding that names none of it is the release's own, as is,
-      // but the mail, which the gateway sends...
+      // but the mail and the package builder, which the gateway serves for
+      // this client, one for each the release declares...
       for (const [app, worker] of Object.entries(rendered)) {
+        expect(
+          worker.bindings
+            .filter(gatewaysOwn)
+            .map(({ name, entrypoint, props }) => ({ name, entrypoint, props }))
+        ).toStrictEqual(
+          (realRelease.workers[app]?.bindings ?? [])
+            .flatMap((binding) => {
+              if (binding.type === "send_email") {
+                return [{ name: binding.name, entrypoint: "Mail" }];
+              }
+              return binding.type === "service" &&
+                binding.service === packageBuilderService
+                ? [{ name: binding.name, entrypoint: "Builder" }]
+                : [];
+            })
+            .map((own) => ({ ...own, props: { organization: clientId } }))
+        );
         expect(
           worker.bindings.filter(
             (binding) =>
-              boundTo(worker, binding) === undefined && !ownMail(binding)
+              boundTo(worker, binding) === undefined && !gatewaysOwn(binding)
           )
         ).toStrictEqual(
           realRelease.workers[app]?.bindings.filter(

@@ -1,8 +1,4 @@
-import {
-  appModuleName,
-  packageModulePrefix,
-  pageIcons,
-} from "@grasp-os/compiler";
+import { appModuleName, pageIcons } from "@grasp-os/compiler";
 import {
   sha256Hex,
   sha256HexOfBytes,
@@ -37,6 +33,12 @@ import {
 } from "../src/page-frame.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import type { TestSource } from "./app-definitions.ts";
+import {
+  appFiles,
+  chart,
+  mathsOf,
+  packageFilesSwept,
+} from "./app-packages-harness.ts";
 import {
   rewritePages,
   sealedPagesOf,
@@ -499,9 +501,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
 
     const frame = await loadFrame(await builder.api.pages.open(app));
-    const packaged = Object.entries(frame?.modules ?? {}).filter(([name]) =>
-      name.startsWith(packageModulePrefix)
-    );
+    // Its packages' files, as the frame serves them from the release's own.
+    const packaged = Object.entries(frame?.packages ?? {});
     const [chunk = ""] = packaged
       .filter(([, code]) => code.includes("loaded only when asked for"))
       .map(([name]) => name);
@@ -515,6 +516,131 @@ export const Route = createFileRoute("/")({ component: Desk });
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
+  });
+
+  it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
+    const parts = packageNamed("parts");
+    const count = 12;
+    const numbers = Array.from({ length: count }, (_, index) => index);
+    await publish({
+      name: parts,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+      },
+      files: {
+        "index.js": `export const parts = [${numbers
+          .map(
+            (index) => `async () => (await import("./part-${index}.js")).part`
+          )
+          .join(", ")}];`,
+        ...Object.fromEntries(
+          numbers.map((index) => [
+            `part-${index}.js`,
+            `export const part = "part ${index}";`,
+          ])
+        ),
+      },
+    });
+    const by = await memberOf(env, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Load the parts.",
+      dependencies: [{ name: parts, range: "^1.0.0" }],
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { parts } from ${JSON.stringify(parts)};
+
+const Desk = () => <button onClick={() => void parts[0]?.()}>Parts</button>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      })
+    );
+    const { artifact } = await sealedPagesOf(app);
+    // Its frame gone: the next open stages it again, cold.
+    await env.FILES.delete(await manifestKey({ app, artifact }));
+    // Every read of where artifacts are kept, as the open stages it.
+    const reads: string[] = [];
+    const { prepare } = { prepare: env.DB.prepare.bind(env.DB) };
+    Reflect.set(env.DB, "prepare", (query: string) => {
+      if (/from "sdk_artifacts"/u.test(query)) {
+        reads.push(query);
+      }
+      return prepare(query);
+    });
+    let frame: LoadedFrame | null = null;
+    try {
+      frame = await loadFrame(await builder.api.pages.open(app));
+    } finally {
+      Reflect.set(env.DB, "prepare", prepare);
+    }
+
+    expect({
+      loaded: frame?.status,
+      files: Object.keys(frame?.packages ?? {}).length,
+      reads: reads.length,
+    }).toStrictEqual({ loaded: 200, files: count + 1, reads: 1 });
+  });
+
+  it("opens a published App whose packages' files were swept from where core keeps the builder's, and runs its server function: a release rests on its own copies", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Charts" });
+    const [page, server] = [await chart(), await mathsOf(64 * 1024)];
+    const by = await memberOf(env, builder.userId);
+    if (by === undefined) {
+      throw new Error("No such member.");
+    }
+    const request = await resolveDependencies(env, by, {
+      app,
+      purpose: "Chart the points.",
+      dependencies: [page, server].map((name) => ({ name, range: "^1.0.0" })),
+    });
+    await decideDependency(env, by, request.id, {
+      approved: true,
+      graphHash: request.graphHash,
+    });
+    await release(builder, app, appFiles(page, server));
+    await packageFilesSwept();
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const called = await callAppFunction(
+      env,
+      await builder.api.whoami(),
+      app,
+      JSON.stringify({
+        reference: { name: "points.doubled", kind: "query" },
+        args: { n: 21 },
+      }),
+      "workflow"
+    );
+
+    expect({
+      loaded: frame?.status,
+      packages: Object.values(frame?.packages ?? {}).some((code) =>
+        code.includes("aria-label")
+      ),
+      called: called.result,
+    }).toStrictEqual({
+      loaded: 200,
+      packages: true,
+      called: { ok: true, value: 42 },
+    });
   });
 
   it("refuses to open a page whose sealed bytes are gone, and builds nothing", async () => {
@@ -913,6 +1039,7 @@ export const Route = createFileRoute("/")({ component: Desk });
           runtime: "app~huge",
           modules: { "app~huge": "x".repeat(frameObjectMaxBytes + 1) },
           addresses: { "app~huge": "d".repeat(64) },
+          packages: {},
           ...noKit,
           css: "",
         },
@@ -943,6 +1070,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       runtime: "app~bom",
       modules: { "app~bom": bom, "app~surrogate": surrogate },
       addresses: { "app~bom": "1".repeat(64), "app~surrogate": "2".repeat(64) },
+      packages: {},
       ...noKit,
       css: "",
     };
