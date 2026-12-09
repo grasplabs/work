@@ -2862,10 +2862,7 @@ export const brainSyncSources = sqliteTable(
  * message), the listing that last named it, and the key it is leaving
  * (`leaving`, in the store `leavingStore`): named here before the Brain
  * erases it, so an erase a stopped run left is finished on its next read,
- * and a disconnect's erasure finds it; and since when its removal is held
- * (`heldSince`: gone from one place of a sync that lists places, kept
- * until the others have read, so a move between two leaves no hole), and
- * when a page last saved a change of it (`savedAt`: one saved since its
+ * and a disconnect's erasure finds it; and when a page last saved a change of it (`savedAt`: one saved since its
  * source last committed a page is the uncommitted page's own, whose step
  * a replay of that page records again). Never its readers: each
  * page gives them to the Brain again, so nothing here names a person.
@@ -2889,7 +2886,6 @@ export const brainSyncItems = sqliteTable(
     listing: integer().notNull(),
     leaving: text(),
     leavingStore: text("leaving_store", { enum: ["own", "shared"] }),
-    heldSince: timestamp("held_since"),
     savedAt: timestamp("saved_at"),
   },
   (table) => [
