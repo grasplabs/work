@@ -13,7 +13,9 @@
  * connect holds to the items asked for; and a sync that reads on from its
  * change feed's token and starts over when the app answers that the token
  * is gone; and a pipeline's files, read through the app's feed of them,
- * by IDs as long as Microsoft Graph's.
+ * by IDs as long as Microsoft Graph's. And every deal's followers, read on
+ * a read of any deal by its ID, held to no place: the sync's own route
+ * reads under the action's, which the egress lets through for any deal.
  */
 import {
   auth,
@@ -479,6 +481,23 @@ export default defineConnector({
         return { items: data, next: more.next_cursor };
       },
     }),
+    // Any deal by its ID, held to nothing: what the followers' sync reads
+    // under.
+    "deals.get": tool({
+      description: "Reads a deal by its ID",
+      readOnly: true,
+      reach: "company",
+      routes: ["GET /deals/{id}"],
+      args: { id: v.string().segment() },
+      returns: Deal,
+      handler: async ({ id }, api) => {
+        const { data } = await api.get("/deals/{id}", {
+          path: { id },
+          returns: v.object({ data: Deal }),
+        });
+        return data;
+      },
+    }),
     // Reads the deal before it writes it: a read before the write, through
     // the SDK's `api` as a release's connector sends
     // (test/one-write.test.ts).
@@ -530,6 +549,21 @@ export default defineConnector({
             path: { pipeline: place },
           });
           return `/api/v2/pipelines/${place}/changes`;
+        }),
+    }),
+    // On a read of any deal by its ID, which has no place: its own route
+    // reads a deal's followers under the action's route, as Microsoft
+    // Graph reads a file's permissions, for any deal the action reaches and
+    // nothing further under it.
+    "deal.followers": sync({
+      description: "Every deal's followers",
+      action: "deals.get",
+      routes: ["GET /deals/{id}/followers"],
+      record: Probe,
+      read: async ({ checkpoint }, api) =>
+        await probed(checkpoint, async () => {
+          await api.get("/deals/{id}/followers", { path: { id: "1" } });
+          return "/api/v2/deals/1/followers";
         }),
     }),
     // On a read that takes its pipeline in the query, as Google Drive
