@@ -99,7 +99,7 @@ describe("how long and how far a read of the mail's content goes", () => {
       [`${messagesPath}/m/attachments/a`, syncPageLimits.millis],
     ]);
     const answer = await call(syncContentMethod, {
-      name: "mail-declared",
+      name: "mail",
       arguments: { folder: "inbox" },
       ids: ["inbox/m/a", "inbox/m/b"],
     });
@@ -111,7 +111,7 @@ describe("how long and how far a read of the mail's content goes", () => {
 
   it("answers none for a message no read could ever answer, rather than leaving it to be asked for again and again", async () => {
     const answer = await call(syncContentMethod, {
-      name: "mail-declared",
+      name: "mail",
       arguments: { folder: "inbox" },
       ids: ["inbox/big", "inbox/m/a"],
     });
@@ -127,7 +127,7 @@ describe("how long and how far a read of the mail's content goes", () => {
 
   it("reads each file's content while the read has time", async () => {
     const answer = await call(syncContentMethod, {
-      name: "mail-declared",
+      name: "mail",
       arguments: { folder: "inbox" },
       ids: ["inbox/m/a", "inbox/m/b"],
     });

@@ -5,10 +5,8 @@ import { fakeInternet } from "./internet.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 
 // A person's Outlook mailbox as Microsoft Graph serves it, mocked at its
-// host, for the tests of both of Microsoft 365's mail syncs: the native one
-// (mail-sync.ts, outlook-mail-sync.test.ts) and the declared one that
-// replaces it (mail-items.ts, outlook-mail-declared-sync.test.ts), so both
-// read one Graph and say the same of it. It answers as Graph's reference
+// host, for the tests of Microsoft 365's mail sync (mail-items.ts,
+// outlook-mail-declared-sync.test.ts). It answers as Graph's reference
 // pages document: a `$select`, an `$expand` or a query option a call
 // doesn't take is refused, and a delta's skip and delta tokens carry the
 // query of the round's first request, as Graph encodes it into them.

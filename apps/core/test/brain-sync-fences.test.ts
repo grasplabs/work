@@ -23,7 +23,6 @@ import {
   later,
   syncOn,
   overlappingRun,
-  holdStatement,
   claimStatement,
   takeKeysStatement,
   deleteItemsStatement,
@@ -128,13 +127,12 @@ describe("native sync", () => {
   });
 
   it(
-    "leaves a message another folder brought back between a folder's read of its removal and the hold, the held removal's end, or a relist's sweep",
+    "leaves a message another folder brought back between a folder's read of its removal and its erase, or a relist's sweep",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
       const marks = {
-        held: markerOf(),
-        finished: markerOf(),
+        moved: markerOf(),
         swept: markerOf(),
         kept: markerOf(),
       };
@@ -148,12 +146,7 @@ describe("native sync", () => {
       });
       const a: Record<string, unknown> = {
         "": feedPage(
-          [
-            message("held"),
-            message("finished"),
-            message("swept"),
-            message("kept"),
-          ],
+          [message("moved"), message("swept"), message("kept")],
           "a1"
         ),
         a1: feedPage([], "a1"),
@@ -186,8 +179,7 @@ describe("native sync", () => {
       later(pollMs);
       await sync();
       const found = async () => ({
-        held: await finds(owner.userId, marks.held),
-        finished: await finds(owner.userId, marks.finished),
+        moved: await finds(owner.userId, marks.moved),
         swept: await finds(owner.userId, marks.swept),
         kept: await finds(owner.userId, marks.kept),
       });
@@ -209,44 +201,23 @@ describe("native sync", () => {
         await set();
       };
 
-      // a reads `held` gone; b brings it over before a's hold lands (a is
-      // read first: both are due at once).
-      a.a1 = feedPage([goneItem("held")], "a2");
+      // a reads `moved` gone; b brings it over before a's erase of it
+      // lands (a is read first: both are due at once).
+      a.a1 = feedPage([goneItem("moved")], "a2");
       a.a2 = feedPage([], "a2");
       await set();
       later(pollMs);
       await syncOn(
         interleaving(
-          { pattern: holdStatement, bound: connectionId },
-          async () => {
-            await intoB("held");
-            await overlappingRun();
-          }
-        )
-      );
-      await runs(4);
-      const afterHold = await finds(owner.userId, marks.held);
-
-      // a reads `finished` gone while b fails: held. b comes back empty,
-      // which ends the hold; b brings it over before a's end of it lands.
-      a.a2 = feedPage([goneItem("finished")], "a3");
-      a.a3 = feedPage([], "a3");
-      await set(["b"]);
-      await runs(1);
-      await set();
-      await runs(1);
-      later(pollMs);
-      await syncOn(
-        interleaving(
           { pattern: leaveStatement, bound: connectionId },
           async () => {
-            await intoB("finished");
+            await intoB("moved");
             await overlappingRun();
           }
         )
       );
       await runs(3);
-      const afterFinish = await finds(owner.userId, marks.finished);
+      const afterMove = await finds(owner.userId, marks.moved);
 
       // A day on, a's names-only relist doesn't name `swept`; b (failing
       // until then) brings it over before a's sweep takes it out.
@@ -263,10 +234,9 @@ describe("native sync", () => {
       );
       await runs(3);
 
-      expect({ afterHold, afterFinish, end: await found() }).toStrictEqual({
-        afterHold: true,
-        afterFinish: true,
-        end: { held: true, finished: true, swept: true, kept: true },
+      expect({ afterMove, end: await found() }).toStrictEqual({
+        afterMove: true,
+        end: { moved: true, swept: true, kept: true },
       });
     }
   );
