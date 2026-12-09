@@ -289,8 +289,8 @@ export const partialOf = (message: AssistantMessage): ChatPartial => ({
 });
 
 /**
- * A question of the person's a stop of the chat's withdrew before it was
- * asked (chat-harness.ts `#keepUnanswered`): no message of pi's, as the
+ * A question of the person's a stop withdrew before it was asked, whoever
+ * stopped the turn (chat-harness.ts `#keepUnanswered`): no message of pi's, as the
  * model never read it, only its words and when the stop kept it (ms).
  * Part of the stop it came in under, never a question of a turn.
  */

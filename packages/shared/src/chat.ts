@@ -1025,8 +1025,8 @@ export type ChatMessage =
       id: number;
       /**
        * The person's question sent while the agent worked, withdrawn
-       * before it was asked as the chat stopped that turn itself: the
-       * agent never read it. Part of that stop, never a question of a
+       * before it was asked as that turn was stopped, by the person or by
+       * the chat: the agent never read it. Part of that stop, never a question of a
        * turn: shown under the stop, not answered.
        */
       role: "unanswered";

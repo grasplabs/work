@@ -301,11 +301,6 @@ export const useAsk = (
   // The chat what is typed belongs to, and the chat a question asked here
   // made: the box is that one's still once it opens.
   const [draftOf, setDraftOf] = useState(chatId);
-  // The chat the box is now, for what comes back after an await.
-  const boxOf = useRef(chatId);
-  useEffect(() => {
-    boxOf.current = chatId;
-  }, [chatId]);
   const [made, setMade] = useState<string>();
   // Which box the draft is in: another once the box shows another chat's
   // draft, the same when a question made the chat it shows from its own.

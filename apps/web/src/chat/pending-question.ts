@@ -169,7 +169,7 @@ export const taken = (
   ) {
     return true;
   }
-  // Its copy, or the one a stop of Grasp's kept as not answered.
+  // Its copy, or the one a stop kept as not answered.
   return messages.some(
     (message) =>
       (message.role === "user" || message.role === "unanswered") &&

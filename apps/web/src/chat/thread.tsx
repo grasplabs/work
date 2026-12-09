@@ -113,7 +113,7 @@ type Result = Extract<ChatMessage, { role: "result" }>;
 type Answer = Extract<ChatMessage, { role: "assistant" }>;
 type Asked = Extract<ChatMessage, { role: "user" }>;
 
-/** A question a stop of Grasp's own withdrew before it was asked. */
+/** A question a stop withdrew before it was asked. */
 type Unanswered = Extract<ChatMessage, { role: "unanswered" }>;
 
 const styles = stylex.create({
@@ -647,7 +647,7 @@ type Row =
   | AnswerTurn
   | {
       /**
-       * The questions a stop of Grasp's own withdrew before it was asked,
+       * The questions a stop withdrew before they were asked,
        * oldest first: part of that stop, so one block under it, never
        * split by a day line nor taken for a question of a turn.
        */
@@ -1123,8 +1123,7 @@ const AnsweredOnceDecided = () => (
  * questions (`asked`, the reply before it) as each question and its
  * answer; anything else as they wrote it. One asked after the step whose
  * change waits (`waits`) says it is answered once they decide. One sent
- * while Grasp worked that a stop of Grasp's own withdrew before it was
- * asked (`unanswered`) says it wasn't answered.
+ * while Grasp worked that a stop withdrew before it was asked (`unanswered`) says it wasn't answered.
  */
 const Question = ({
   message,

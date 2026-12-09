@@ -81,7 +81,7 @@ describe("the question on its way", () => {
     });
   });
 
-  it("sent while Grasp works and withdrawn by Grasp's own stop before its send came back, goes once core keeps it as not answered under its key", () => {
+  it("sent while Grasp works and withdrawn by a stop before its send came back, goes once core keeps it as not answered under its key", () => {
     const queuing = { ...pending, queues: true, state: "sent" as const };
     const before = [asked(1, "Send Ben the invoice.")];
     const kept: ChatMessage = {

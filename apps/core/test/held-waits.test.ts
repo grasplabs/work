@@ -2107,6 +2107,58 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
     }
   );
 
+  it("keeps a message sent while it waits in the chat as not answered when the host gave the turn up as lost, and answers the person's next question alone", async () => {
+    const question = "Can Cleo have a copy?";
+    const { person, chat } = await setUp([], sendStep, says("Nothing new."));
+    await hostedOn(chat, {}, async (hosted) => {
+      const asked = await hosted.request("Send Ben the mail.");
+      void (async () => {
+        try {
+          await hosted.harness().run(asked);
+        } catch {
+          // Ends with the Harness, as the run waits on.
+        }
+      })();
+      await hosted.parkedNow();
+      await hosted.harness().queueQuestion(asked.turnId, {
+        id: crypto.randomUUID(),
+        text: question,
+        files: [],
+      });
+    });
+    // Opened again as after the host gave the turn up, then asked anew.
+    const seen = await hostedOn(chat, { lost: true }, async (hosted) => {
+      const next = await hosted.request("What's new?");
+      const end = await hosted.harness().run(next);
+      await hosted.settled();
+      return {
+        answer: end.answer,
+        queued: hosted.queued(),
+      };
+    });
+    const shown = await askedShown(person, chat.chat.id, 3);
+    const [, nextRequest] = chat.provider.requests.map(({ body }) =>
+      JSON.stringify(body)
+    );
+
+    expect({
+      ...seen,
+      shown,
+      asked: chat.provider.requests.length,
+      carried: nextRequest?.includes(question),
+    }).toStrictEqual({
+      answer: "Nothing new.",
+      queued: [],
+      shown: [
+        { text: "Send Ben the mail.", unanswered: false, files: [] },
+        { text: question, unanswered: true, files: [] },
+        { text: "What's new?", unanswered: false, files: [] },
+      ],
+      asked: 2,
+      carried: false,
+    });
+  });
+
   it("leaves no wait behind once pi ended the task that waited: the turn's end declines the change, and the chat's next turn reads as working, with its Stop, and its watchdog stops it once overdue", async () => {
     const { person, mail, chat } = await setUp(
       [],
