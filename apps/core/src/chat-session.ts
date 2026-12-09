@@ -9,7 +9,6 @@ import type {
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatStopped,
   ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
@@ -1047,22 +1046,22 @@ export class ChatSession extends ConversationObject {
   /**
    * Stops `personId`'s own chat's running turn, if there is one: the model
    * request or code run in flight ends, and the turn answers `cancelled`;
-   * the questions queued into it are dropped (pi withdraws them), as Codex
-   * hands queued messages back on an interrupt rather than send them. The
-   * page puts them back in its box. Answered once pi has the stop, kept
+   * the questions queued into it stay in the chat, not answered, never
+   * asked (`ChatHarness.abort`). Answered once pi has the stop, kept
    * (`abort`): a stop that can't reach it fails, for its person to try
-   * again.
+   * again. Whether there was a turn to stop.
    */
-  async cancel(personId: string): Promise<ChatStopped | false> {
+  async cancel(personId: string): Promise<boolean> {
     await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
-    if (turnId !== undefined) {
-      return { dropped: await this.abort(turnId) };
+    if (turnId === undefined) {
+      return false;
     }
-    return false;
+    await this.abort(turnId);
+    return true;
   }
 
   /**
@@ -1651,7 +1650,7 @@ export class ChatSession extends ConversationObject {
   }
 
   async abort(...args: Parameters<AgentConversation["abort"]>) {
-    return await this.conversation.abort(...args);
+    await this.conversation.abort(...args);
   }
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {

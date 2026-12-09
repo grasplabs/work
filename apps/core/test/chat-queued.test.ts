@@ -74,6 +74,13 @@ const follow = async (person: Person, chatId: string) => {
             ? [{ role: message.role, text: message.text }]
             : []
         ),
+    /** The questions it shows as not answered, by their words. */
+    unanswered: () =>
+      updates
+        .flatMap(({ messages }) => messages)
+        .flatMap((message) =>
+          message.role === "unanswered" ? [message.text] : []
+        ),
     /** The questions it shows queued now, by their words. */
     queued: () => (last()?.queued ?? []).map(({ text }) => text),
     /** The keys of the questions it shows, in order. */
@@ -383,7 +390,7 @@ describe("a question sent while the agent answers", slow, () => {
     });
   });
 
-  it("is dropped unanswered when the person stops the answer", async () => {
+  it("is kept in the chat as not answered, never asked, when the person stops the answer", async () => {
     const ann = await signedInApi(idp, "user");
     const provider = await fakeProvider({ hang: true }, says("Never."));
     const chat = await startedChat(ann, "Stopped");
@@ -402,16 +409,21 @@ describe("a question sent while the agent answers", slow, () => {
 
     await expect(ann.api.chats.cancel(chat.id)).resolves.toBeTruthy();
     await settled(tab);
+    await vi.waitFor(() => {
+      expect(tab.unanswered()).toHaveLength(1);
+    });
     // Nothing is asked after the stop.
     await scheduler.wait(500);
     const [record] = await turnRecordsOf(chat.id, 1);
     expect({
       shown: tab.shown().map(({ role }) => role),
+      unanswered: tab.unanswered(),
       queued: tab.queued(),
       requests: provider.requests.length,
       record: { outcome: record?.outcome, queued: record?.queued },
     }).toStrictEqual({
       shown: ["user", "assistant"],
+      unanswered: ["Second?"],
       queued: [],
       requests: 1,
       record: { outcome: "cancelled", queued: 0 },

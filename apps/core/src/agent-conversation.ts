@@ -1,4 +1,3 @@
-import type { Message } from "@earendil-works/pi-ai";
 import { SessionFailed } from "@earendil-works/pi-durable";
 import type { Storage, Wake } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
@@ -76,6 +75,7 @@ import type {
   HeldAppCallEnd,
   HeldOutcome,
 } from "./chat-held-calls.ts";
+import type { ShownBody } from "./chat-messages.ts";
 import type { ToolCall } from "./chat-tool-events.ts";
 import { ChatTranscript, messageIdOf } from "./chat-transcript.ts";
 import type { ChatFacts, TranscriptLog } from "./chat-transcript.ts";
@@ -369,7 +369,7 @@ export interface ConversationSurface {
    */
   turnLost: () => Promise<void>;
   /** The turn's messages the transcript just shows (`ChatHost.said`). */
-  said?: (messages: readonly Message[]) => void;
+  said?: (messages: readonly ShownBody[]) => void;
   /** Binds the files question `messageId` carried to it (`ChatHost.carried`). */
   carried?: (messageId: number, fileIds: readonly string[]) => void;
   /** One of the conversation's pictures whole (`ChatHost.picture`). */
@@ -3399,10 +3399,12 @@ export class AgentConversation {
 
   /**
    * Stops the turn under way, if there is one, or turn `turnId` as it
-   * starts: the words of the questions queued into it that it dropped.
+   * starts (`ChatHarness.abort`).
    */
-  async abort(turnId?: string): Promise<string[]> {
-    return await this.work(async (harness) => await harness.abort(turnId));
+  async abort(turnId?: string): Promise<void> {
+    await this.work(async (harness) => {
+      await harness.abort(turnId);
+    });
   }
 
   /**

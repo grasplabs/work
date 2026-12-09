@@ -12,7 +12,7 @@ import { z } from "zod";
 import { resultRunId, textOf, withheldResult } from "./agent.ts";
 import { questionText } from "./chat-agent.ts";
 import { chatMessageOf, planNameOf, savedOf } from "./chat-messages.ts";
-import type { ShownBuilt } from "./chat-messages.ts";
+import type { ShownBody, ShownBuilt } from "./chat-messages.ts";
 import { saidMax, saidOf } from "./chat-search.ts";
 import { answers } from "./db/chat/schema.ts";
 import { inList } from "./db/d1.ts";
@@ -59,7 +59,7 @@ export interface TranscriptAnswer {
 export interface ShownMessage {
   /** The entry it shows. */
   entryId: number;
-  message: Message;
+  message: ShownBody;
   /** For a question: the files it carries, by ID. */
   files?: string[];
   /** For the person's Build it: the plan it built and what that made. */
@@ -133,7 +133,7 @@ const stopsAt = (
  * times it (`durationMs`, on a monotonic clock, from when its request
  * began); any other as pi keeps it.
  */
-export const shownAt = (message: Message): number =>
+export const shownAt = (message: ShownBody): number =>
   message.role === "assistant"
     ? Math.round(message.timestamp + (message.durationMs ?? 0))
     : message.timestamp;
@@ -144,7 +144,7 @@ export const shownAt = (message: Message): number =>
  * place (`withheldResult`), which names no cause, its call, run and how it
  * ended kept; any other message as it is.
  */
-export const withheldCopy = (message: Message): Message =>
+export const withheldCopy = (message: ShownBody): ShownBody =>
   message.role === "toolResult"
     ? { ...message, content: [{ type: "text", text: withheldResult }] }
     : message;
@@ -160,7 +160,7 @@ const factsKey = "chat";
 const namedKey = "named";
 
 /** What the first plan `message` proposed (`proposePlan`) names the chat, if it is an answer that proposed one. */
-const namedBy = (message: Message): string | undefined => {
+const namedBy = (message: ShownBody): string | undefined => {
   if (message.role !== "assistant") {
     return undefined;
   }
@@ -234,7 +234,11 @@ export interface SaidPage {
 export const frameBytes = 4 * 1024 * 1024;
 
 /** A message's size in bytes as a frame counts it: its JSON's length. */
-const bytesOf = (message: Message): number => JSON.stringify(message).length;
+const bytesOf = (message: ShownBody): number => JSON.stringify(message).length;
+
+/** The run whose result `message` is, if it is one (`resultRunId`). */
+const runOf = (message: ShownBody): string | undefined =>
+  message.role === "unanswered" ? undefined : resultRunId(message);
 
 /** The size in bytes of `shown` as a frame counts it (`frameBytes`). */
 export const shownBytes = (shown: readonly Shown[]): number => {
@@ -291,6 +295,42 @@ interface Folded {
   results: Map<string, number[]>;
 }
 
+/** A question and what was said to it so far (`ChatTranscript.answersAfter`). */
+interface AnswerGroup {
+  question: Shown | undefined;
+  text: string;
+  rows: number;
+  through: number;
+  failed?: boolean;
+}
+
+/**
+ * `group` with `row` folded into it, a memory it saved into `saved`: only
+ * what the agent said or ran answers, so a question a stop withdrew
+ * leaves it as it is.
+ */
+const foldAnswer = (
+  group: AnswerGroup,
+  { id, shown: { message } }: Shown,
+  saved: { memory: ChatSavedMemory; id: number }[]
+): void => {
+  if (message.role !== "assistant" && message.role !== "toolResult") {
+    return;
+  }
+  group.rows += 1;
+  group.through = id;
+  if (message.role === "assistant") {
+    group.text = textOf(message).trim() || group.text;
+    group.failed =
+      message.stopReason === "error" || message.stopReason === "aborted";
+    return;
+  }
+  const memory = savedOf(message);
+  if (memory !== undefined) {
+    saved.push({ memory, id });
+  }
+};
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
@@ -310,7 +350,7 @@ const fold = (folded: Folded, { id, shown }: Shown): void => {
     }
     folded.asked = false;
   }
-  const run = resultRunId(message);
+  const run = runOf(message);
   if (run !== undefined) {
     folded.results.set(run, [...(folded.results.get(run) ?? []), id]);
   }
@@ -616,35 +656,17 @@ export class ChatTranscript {
       return false;
     });
     const rows = await this.between(after, upTo + 1);
-    const groups: {
-      question: Shown | undefined;
-      text: string;
-      rows: number;
-      through: number;
-      failed?: boolean;
-    }[] = [{ question: opening, text: "", rows: 0, through: after }];
+    const groups: AnswerGroup[] = [
+      { question: opening, text: "", rows: 0, through: after },
+    ];
     const saved: { memory: ChatSavedMemory; id: number }[] = [];
     for (const row of rows) {
       const { message } = row.shown;
+      const group = groups.at(-1);
       if (message.role === "user") {
         groups.push({ question: row, text: "", rows: 1, through: row.id });
-        continue;
-      }
-      const group = groups.at(-1);
-      if (group === undefined) {
-        continue;
-      }
-      group.rows += 1;
-      group.through = row.id;
-      if (message.role === "assistant") {
-        group.text = textOf(message).trim() || group.text;
-        group.failed =
-          message.stopReason === "error" || message.stopReason === "aborted";
-      } else if (message.role === "toolResult") {
-        const memory = savedOf(message);
-        if (memory !== undefined) {
-          saved.push({ memory, id: row.id });
-        }
+      } else if (group !== undefined) {
+        foldAnswer(group, row, saved);
       }
     }
     // The first question whose turn failed ends what goes now: its line
@@ -766,8 +788,8 @@ export class ChatTranscript {
     return found;
   }
 
-  /** Message `id` as pi shapes it; `undefined` for none. */
-  async message(id: number): Promise<Message | undefined> {
+  /** Message `id`: pi's, or a question a stop withdrew; `undefined` for none. */
+  async message(id: number): Promise<ShownBody | undefined> {
     const shown = await this.#one(id);
     return shown?.message;
   }
@@ -1005,7 +1027,7 @@ export class ChatTranscript {
             .map((row) => [row.messageId, row] as const)
     );
     return shown.flatMap(({ id, shown: each }) => {
-      const run = resultRunId(each.message);
+      const run = runOf(each.message);
       const note = notes.get(id);
       const message = chatMessageOf(
         id,

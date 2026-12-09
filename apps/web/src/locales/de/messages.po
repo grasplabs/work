@@ -12465,6 +12465,10 @@ msgstr "Nicht erlaubt"
 msgid "not an email address"
 msgstr "keine E-Mail-Adresse"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Nicht beantwortet"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Noch nicht beantwortet"

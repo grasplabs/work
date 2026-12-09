@@ -1024,6 +1024,22 @@ export type ChatMessage =
     }
   | {
       id: number;
+      /**
+       * The person's question sent while the agent worked, withdrawn
+       * before it was asked as that turn was stopped, by the person or by
+       * the chat: the agent never read it. Part of that stop, never a question of a
+       * turn: shown under the stop, not answered.
+       */
+      role: "unanswered";
+      text: string;
+      /** The files it carried, in the order they were attached. */
+      files?: ChatFile[];
+      /** The key the page sent it with (`ChatQuestion.key`), as a question's. */
+      key?: string;
+      at: string;
+    }
+  | {
+      id: number;
       role: "assistant";
       /** Its answer, in Markdown. */
       text: string;
@@ -1197,12 +1213,6 @@ export interface ChatToolEvent {
 
 /** Most calls a chat keeps the events of: its latest. */
 export const chatToolEventsKept = 200;
-
-/** A stop of the agent's work (`ChatsApi.cancel`). */
-export interface ChatStopped {
-  /** The words of the questions queued meanwhile that it dropped, oldest first. */
-  dropped: string[];
-}
 
 /**
  * A question the person sent while the agent worked, waiting for it: the
@@ -1780,11 +1790,11 @@ export interface ChatsApi {
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
   /**
    * Stops the agent's work on the chat; `false` when there was none. The
-   * questions queued meanwhile (`ChatUpdate.queued`) are dropped,
-   * unanswered: their words, oldest first, in `dropped`, for the page to
-   * hand back. Not one the agent took just before the stop.
+   * questions queued meanwhile (`ChatUpdate.queued`) stay in the chat, not
+   * answered (`ChatMessage` of role `unanswered`), never asked. Not one
+   * the agent took just before the stop.
    */
-  cancel: (chatId: string) => Promise<ChatStopped | false>;
+  cancel: (chatId: string) => Promise<boolean>;
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is
