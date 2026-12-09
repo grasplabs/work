@@ -442,6 +442,60 @@ describe("the connect dialog's steps", () => {
     }).toStrictEqual({ waiting: true, retry: undefined, sent: 1 });
   });
 
+  it("offers no retry while the company's client is on its way, and signs in once the first start answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const assign = vi
+      .spyOn(window.location, "assign")
+      .mockImplementation(() => {
+        // The browser stays here for the test to read.
+      });
+    const [canva] = integrationsOf(
+      [
+        {
+          ...entry("native", "canva", "Canva"),
+          source: "connector" as const,
+          companyClient: "needed" as const,
+        },
+      ],
+      []
+    );
+    const first = Promise.withResolvers<{ url: string }>();
+    let starts = 0;
+    await opened(
+      someone("admin"),
+      async () => {
+        starts += 1;
+        return await first.promise;
+      },
+      canva
+    );
+    const inputs = [...document.querySelectorAll("input")];
+    await type(
+      inputs.find((input) => input.type !== "password"),
+      "acme-grasp"
+    );
+    await type(
+      inputs.find((input) => input.type === "password"),
+      "acme-grasp-secret"
+    );
+    await press(button("Sign in to Canva"));
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await Promise.resolve();
+    });
+    const retry = button("Taking long? Try again");
+    await act(async () => {
+      first.resolve({ url: "https://www.canva.com/api/oauth/authorize" });
+      await Promise.resolve();
+    });
+    await settled();
+    expect({ retry, starts, sentTo: assign.mock.calls }).toStrictEqual({
+      retry: undefined,
+      starts: 1,
+      sentTo: [["https://www.canva.com/api/oauth/authorize"]],
+    });
+  });
+
   it("starts the wait over with each attempt", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await opened(someone("user"), async () => await waitingForever());

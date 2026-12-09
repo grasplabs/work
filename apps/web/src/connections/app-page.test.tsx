@@ -710,6 +710,56 @@ describe("changing what Grasp may do in a connected app", () => {
     });
   });
 
+  it("offers an admin to enter a built-in's company client again from its Manage menu while the organization offers it, and not once it hid it", async () => {
+    const canva: OfferedCatalog["entries"][number] = {
+      ...entry,
+      source: "connector",
+      id: "canva",
+      name: "Canva",
+      companyClient: "entered",
+    };
+    const adas: ListedConnection = {
+      ...connection,
+      source: "connector",
+      provider: "canva",
+      name: "Canva",
+      scope: "personal",
+      ownerUserId: "u1",
+      tools: [],
+      offeredTools: [],
+      readTools: [],
+    };
+    /** The Manage menu's items, as its page draws them for `app`. */
+    const menuOf = async (
+      app: OfferedCatalog["entries"][number]
+    ): Promise<string[]> => {
+      await shown(adas, { app });
+      // The connection's state is the menu's trigger, where it has any.
+      const trigger = document.querySelector(
+        '[data-slot="dropdown-menu-trigger"]'
+      );
+      if (trigger !== null) {
+        await press(trigger);
+      }
+      const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+        wordsOf
+      );
+      act(() => {
+        root?.unmount();
+      });
+      document.body.innerHTML = "";
+      return menu;
+    };
+
+    expect({
+      offered: await menuOf(canva),
+      hidden: await menuOf({ ...canva, offered: false }),
+    }).toStrictEqual({
+      offered: ["Connect another account", "Enter the client again"],
+      hidden: [],
+    });
+  });
+
   it("leaves a row's buttons to who may use them: a member none on a shared account", async () => {
     const microsoft: ListedConnection = {
       id: "connection-1",
