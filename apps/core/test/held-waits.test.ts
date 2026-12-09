@@ -9,7 +9,7 @@ import type {
   ChatWaits,
 } from "@grasp-os/shared/chat";
 import type { PendingAction } from "@grasp-os/shared/connect";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -23,6 +23,7 @@ import {
 import {
   askIn,
   chatObjectOf,
+  pausedReply,
   chatOf,
   codeResults,
   codeStep,
@@ -48,7 +49,7 @@ import { requestGranted } from "./apps.ts";
 import { waitsOf } from "./chat-follow.ts";
 import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
-import { heldFor, inboxHeld } from "./held-in-connect.ts";
+import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { mailConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
@@ -274,9 +275,9 @@ const asleepNow = async (hosted: HostedHarness): Promise<void> => {
 
 /**
  * How long the chat `hosted` hosts kept its turn as waiting on its person
- * (`TurnRecord.waitedMs`), and how long the task that waited on its held
- * write lived, from when pi stamped it running to when it stamped it
- * ended (`startedAt`, `endedAt`): each as pi keeps it, by pi's clock.
+ * (`TurnRecord.waitedMs`), and when the task that waited on its held write
+ * was stamped running and ended (`startedAt`, `endedAt`): each as pi keeps
+ * it, by pi's clock.
  */
 const waitedIn = (hosted: HostedHarness) => {
   const { startedAt, endedAt } = hosted.sql
@@ -290,7 +291,8 @@ const waitedIn = (hosted: HostedHarness) => {
         "SELECT json_extract(r.content, '$.waitedMs') AS waitedMs FROM pi_documents d JOIN pi_document_revisions r ON r.document_id = d.id WHERE d.kind = '\"grasp.turn\"' ORDER BY r.seq DESC LIMIT 1"
       )
       .one().waitedMs,
-    lived: startedAt === null || endedAt === null ? null : endedAt - startedAt,
+    startedAt,
+    endedAt,
   };
 };
 
@@ -1034,6 +1036,8 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           throw new Error("Expected a held change");
         }
         await decidedUntold(chat.personId, held, true);
+        // By the object's clock, which pi's reads too.
+        const decidedAt = Date.now();
         await hosted.harness().heldDecided(id, "confirmed");
         const end = await running;
         await hosted.settled();
@@ -1041,17 +1045,23 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
           during,
           end: end.outcome,
           answer: end.answer,
-          waited: waitedIn(hosted),
+          waited: { ...waitedIn(hosted), decidedAt },
           running: hosted.running(),
         };
       }
     );
 
     const { waited, ...rest } = seen;
+    const { kept, startedAt, endedAt, decidedAt } = waited;
     expect({
       ...rest,
-      // Its record's time leaves out the wait: the task's whole life.
-      waited: waited.kept === waited.lived && waited.lived !== null,
+      // Its record's time leaves out the wait: from the task's start until
+      // it heard the decision, read as it ended, never past its end.
+      waited:
+        startedAt !== null &&
+        endedAt !== null &&
+        startedAt + kept >= decidedAt &&
+        startedAt + kept <= endedAt,
     }).toStrictEqual({
       during: {
         running: false,
@@ -3954,5 +3964,286 @@ describe("the one check of a held change", setUpTime, () => {
     await expect(
       afterItsTurn(person, mail, held.id, held.inputHash)
     ).resolves.toStrictEqual(declinedForGood);
+  });
+});
+
+/** How a chat's row in its person's list stands. */
+interface ListedRow {
+  running: boolean;
+  waiting: boolean;
+  unread: boolean;
+}
+
+/**
+ * `chat`'s row in its person's list as each push of the list leaves it,
+ * each change once, and a wait for the push that makes `test` true of it
+ * (`until`), driven by the pushes alone.
+ */
+const listFollowed = async (person: SetUp["person"], chat: SetUp["chat"]) => {
+  const rows: ListedRow[] = [];
+  const waiters = new Set<{
+    test: (row: ListedRow) => boolean;
+    told: () => void;
+  }>();
+  await person.api.chats.watchList((update) => {
+    const listed = update.chats.find(({ id }) => id === chat.chat.id);
+    if (listed === undefined) {
+      return;
+    }
+    const row = {
+      running: listed.running,
+      waiting: listed.waiting,
+      unread: listed.unread,
+    };
+    const last = rows.at(-1);
+    if (
+      last?.running !== row.running ||
+      last.waiting !== row.waiting ||
+      last.unread !== row.unread
+    ) {
+      rows.push(row);
+    }
+    for (const waiter of waiters) {
+      if (waiter.test(row)) {
+        waiters.delete(waiter);
+        waiter.told();
+      }
+    }
+  });
+  return {
+    rows,
+    /** Once the row's last push makes `test` true: now, or at the push that does. */
+    until: async (test: (row: ListedRow) => boolean): Promise<void> => {
+      const last = rows.at(-1);
+      if (last !== undefined && test(last)) {
+        return;
+      }
+      const pushed = Promise.withResolvers<null>();
+      waiters.add({
+        test,
+        told: () => {
+          pushed.resolve(null);
+        },
+      });
+      await pushed.promise;
+    },
+  };
+};
+
+/** `chat`'s row as its person's list reads it now. */
+const rowNow = async (
+  person: SetUp["person"],
+  chat: SetUp["chat"]
+): Promise<ListedRow | undefined> => {
+  const listed = await person.api.chats.list();
+  const row = listed.find(({ id }) => id === chat.chat.id);
+  return row === undefined
+    ? undefined
+    : { running: row.running, waiting: row.waiting, unread: row.unread };
+};
+
+describe("a chat whose change waits, in its person's list", setUpTime, () => {
+  it("is marked waiting while the change waits; once approved, working while the answer is written, then unread, the mark gone", async () => {
+    // The decision's answer, held as it is written.
+    const sent = pausedReply(says("Sent."), 0);
+    const { person, chat } = await setUp([], sendStep, sent.reply);
+    try {
+      const list = await listFollowed(person, chat);
+      await chat.ask("Send Ben the mail.");
+      await list.until(({ waiting }) => waiting);
+      const waits = await rowNow(person, chat);
+      const held = await waitingOne(person, chat.chat.id);
+      await person.api.chats.decide(chat.chat.id, [
+        { id: held.id, decision: "approve", inputHash: held.inputHash },
+      ]);
+      await sent.reached;
+      await list.until(({ running }) => running);
+      const writing = list.rows.at(-1);
+      sent.release();
+      const answer = await decidedTurnEnded(chat);
+      await list.until(({ unread }) => unread);
+
+      expect({
+        waits,
+        writing,
+        answer,
+        now: await rowNow(person, chat),
+        // Working wins: never both at once.
+        both: list.rows.filter(({ running, waiting }) => running && waiting),
+      }).toStrictEqual({
+        waits: { running: false, waiting: true, unread: false },
+        writing: { running: true, waiting: false, unread: false },
+        answer: "Sent.",
+        now: { running: false, waiting: false, unread: true },
+        both: [],
+      });
+    } finally {
+      sent.release();
+    }
+  });
+
+  it("loses the mark once the change is declined and the turn answered", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Not sent."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    const answer = await declined(person, chat);
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({ answer, now: await rowNow(person, chat) }).toStrictEqual({
+      answer: "Not sent.",
+      now: { running: false, waiting: false, unread: true },
+    });
+  });
+
+  it("loses the mark once its person stops the turn, which declines the change", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Never."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    await person.api.chats.cancel(chat.chat.id);
+    await list.until(({ running, waiting }) => !running && !waiting);
+    await vi.waitFor(async () => {
+      await expect(heldFor(person, "grasp")).resolves.toStrictEqual([]);
+    });
+
+    await expect(rowNow(person, chat)).resolves.toMatchObject({
+      running: false,
+      waiting: false,
+    });
+  });
+
+  it("keeps the mark through a restart of the chat's object, and loses it once the change is decided after", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Sent."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    const held = await waitingOne(person, chat.chat.id);
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+    // Opened again as its page reads what waits.
+    await waitingOne(person, chat.chat.id);
+    const restarted = await rowNow(person, chat);
+    await person.api.pendingActions.confirm(held.id, held.inputHash);
+    const answer = await decidedTurnEnded(chat);
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({
+      restarted,
+      answer,
+      now: await rowNow(person, chat),
+    }).toStrictEqual({
+      restarted: { running: false, waiting: true, unread: false },
+      answer: "Sent.",
+      now: { running: false, waiting: false, unread: true },
+    });
+  });
+
+  it("loses the mark once its object, restarted after a Stop whose decline connect couldn't take, declines the change as its person's Inbox reads it", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Never."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    // Its person's Stop: the turn ends, its decline not reaching connect,
+    // and the change still waits, with no run parked on it.
+    const { CONNECT: connect } = env;
+    Reflect.set(env, "CONNECT", declineUnreachable(connect));
+    try {
+      await person.api.chats.cancel(chat.chat.id);
+      await vi.waitFor(async () => {
+        await expect(rowNow(person, chat)).resolves.toMatchObject({
+          running: false,
+        });
+      });
+    } finally {
+      Reflect.set(env, "CONNECT", connect);
+    }
+    const stopped = await rowNow(person, chat);
+    await restartObject(chatObjectOf(chat.stub, chat.chat.id));
+    // The Inbox checks it, which opens the chat's object again: declined
+    // now, it is listed no more.
+    const inbox = await inboxHeld(person);
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({
+      stopped,
+      inbox,
+      waits: await chatWaitsOn(chat),
+      now: await rowNow(person, chat),
+    }).toMatchObject({
+      stopped: { running: false, waiting: true },
+      inbox: [],
+      waits: null,
+      now: { running: false, waiting: false },
+    });
+  });
+
+  it("loses the mark once its own object gave the turn up", async () => {
+    const { person, chat } = await setUp([], sendStep, says("Not sent."));
+    const list = await listFollowed(person, chat);
+    await chat.ask("Send Ben the mail.");
+    await list.until(({ waiting }) => waiting);
+    // A stub of its own each time: one a restart broke answers nothing.
+    const object = () => chatObjectOf(chat.stub, chat.chat.id);
+    // What six opens a reset cut short leave, then a restart: the alarm
+    // that wakes it gives the turn up (agent-conversation.ts `#giveUp`).
+    await runInDurableObject(object(), async (_instance, state) => {
+      state.storage.kv.put("failedOpens", 6);
+      await state.storage.setAlarm(Date.now());
+    });
+    await restartObject(object());
+    const alarmed = await runDurableObjectAlarm(object());
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({
+      alarmed,
+      now: await rowNow(person, chat),
+    }).toMatchObject({
+      alarmed: true,
+      now: { running: false, waiting: false },
+    });
+  });
+
+  it("keeps the mark while a question sent to it waits in its queue, and loses it once the change is declined and both are answered", async () => {
+    const { person, chat } = await setUp(
+      [],
+      sendStep,
+      // The decision is answered on its own, then the queued question.
+      says("Not sent."),
+      says("Nothing went out, so there is no mail to copy Ann in on.")
+    );
+    const list = await listFollowed(person, chat);
+    const shown = await followed(person, chat.chat.id);
+    const asked = "Send Ben the mail.";
+    await chat.ask(asked);
+    await list.until(({ waiting }) => waiting);
+    const message = "Copy Ann in too.";
+    await person.api.chats.send(chat.chat.id, { text: message, model });
+    await vi.waitFor(() => {
+      expect(shown.queued).toStrictEqual([message]);
+    });
+    const queued = await rowNow(person, chat);
+    await declined(person, chat);
+    await list.until(({ running, waiting }) => !running && !waiting);
+
+    expect({
+      queued,
+      // What the person reads: the code step's calls carry no words.
+      said: saidFrom(await transcript(chat.stub, chat.chat.id), asked).filter(
+        ({ text }) => text !== ""
+      ),
+      now: await rowNow(person, chat),
+    }).toStrictEqual({
+      queued: { running: false, waiting: true, unread: false },
+      said: [
+        { role: "user", text: asked },
+        { role: "assistant", text: "Not sent." },
+        { role: "user", text: message },
+        {
+          role: "assistant",
+          text: "Nothing went out, so there is no mail to copy Ann in on.",
+        },
+      ],
+      now: { running: false, waiting: false, unread: true },
+    });
   });
 });

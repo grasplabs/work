@@ -52,6 +52,7 @@ const boardWeek: ChatSummary = {
   createdAt: "2026-12-01T09:00:00.000Z",
   lastAt: "2026-12-01T09:00:00.000Z",
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,

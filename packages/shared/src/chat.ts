@@ -152,8 +152,14 @@ export interface ChatSummary {
   /** Whether its agent is working on a question now. */
   running: boolean;
   /**
+   * Whether its answer waits on its person's OK of a change instead: never
+   * while `running`.
+   */
+  waiting: boolean;
+  /**
    * Whether an answer came that its person hasn't seen (`markRead`), now
-   * that its agent is done working on it: never while `running`.
+   * that its agent is done working on it: never while `running` or
+   * `waiting`.
    */
   unread: boolean;
   /** What "Make something" started it to make, for good; null for any other chat. */

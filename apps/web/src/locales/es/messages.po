@@ -21572,6 +21572,8 @@ msgid "Waiting for more voices"
 msgstr "Esperando más voces"
 
 #: src/chat/answer-steps.tsx
+#: src/chat/chat-window.tsx
+#: src/chat/sidebar-chats.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Te está esperando"
