@@ -1558,11 +1558,11 @@ export type GoneFile =
  * the next open of its build stages it again: one it doesn't list, or
  * another App's manifest, is left as it is, so nobody asking for a module
  * that was never there takes a build away from anyone. A package file it
- * lists forgets the manifest of its packages its build read first
- * (packages/build.ts `forgetManifests`), so the build of the next open,
- * which the manifest's going lets begin, asks the builder again, which
- * puts the file again. Both deletes, one after the other, change nothing
- * when made again: every ask for the file makes them.
+ * lists deletes the manifest of its packages its build read first, so
+ * the build of the next open, which the manifest's going lets begin,
+ * asks the builder again, which puts the file again. Both deletes, one
+ * after the other, change nothing when made again: every ask for the
+ * file makes them.
  */
 export const dropManifestListing = async (
   env: Env,

@@ -45,8 +45,10 @@ const resultKey = "built";
 /**
  * Where the object keeps the draft the build kept was built from, while
  * that build loads files of the App's packages (`keptFrom`): one value,
- * well under the 8 MB one takes (Cloudflare's limits page) for a draft
- * within the App's limits and a definition of at most a MiB.
+ * under the 8 MB one takes (Cloudflare's limits page), as its files are
+ * at most the App's limits, which leave out `server/_generated/`, kept
+ * without it (app-preview.ts `#keepFrame`), and its definition at most a
+ * MiB of JSON.
  */
 const keptFromKey = "built-from";
 

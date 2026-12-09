@@ -1,4 +1,7 @@
-import { manifestText } from "@grasp-os/runtime/host";
+import {
+  isUnderGeneratedServerFolder,
+  manifestText,
+} from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
@@ -1832,8 +1835,19 @@ export class AppPreview extends CoreObject {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
     // What it was built from, while its frame loads the builder's files,
-    // which it is trusted to only so long (`#keepVersion`).
-    const from = Object.keys(frame.packages).length > 0 ? shown : undefined;
+    // which it is trusted to only so long (`#keepVersion`): but its
+    // `server/_generated/`, which no build reads, each generating its own.
+    const from =
+      Object.keys(frame.packages).length > 0
+        ? {
+            ...shown,
+            changes: Object.fromEntries(
+              Object.entries(shown.changes).filter(
+                ([path]) => !isUnderGeneratedServerFolder(path)
+              )
+            ),
+          }
+        : undefined;
     this.#results.keep(
       {
         revision,

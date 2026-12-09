@@ -2,6 +2,7 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -13,6 +14,8 @@ import {
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
+import type { DraftState } from "../src/draft-store.ts";
 import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
 import {
   packageFileKey,
@@ -21,6 +24,7 @@ import {
 } from "../src/packages/files.ts";
 import { frameKey } from "../src/page-frame.ts";
 import { PreviewResults } from "../src/preview-results.ts";
+import { withFiles } from "./app-definitions.ts";
 import {
   answer,
   approvedFor,
@@ -401,6 +405,46 @@ const sweptPreview = async () => {
 /** `address` as a frame's second visit loads it: under `1/`. */
 const visited = (address: string): string =>
   address.replace(/\/(?<hash>[0-9a-f]{64}\.js)$/u, "/1/$<hash>");
+
+/**
+ * What App `app`'s preview opens on once the frame of its build
+ * `artifact` was staged long enough ago that it is trusted no more to
+ * load the builder's files of its packages, until it is staged again, and
+ * whether it was.
+ */
+const openedPastTrust = async (app: AppId, artifact: string) => {
+  const key = frameKey(artifact);
+  const aged = { restaged: false };
+  const opened = await withR2(
+    {
+      put: async (put, done) => {
+        if (put === key) {
+          aged.restaged = true;
+        }
+        return await done();
+      },
+      head: async (head, done) => {
+        const kept = await done();
+        if (head !== key || aged.restaged || !(kept instanceof Object)) {
+          return kept;
+        }
+        const uploaded = new Date(Date.now() - packageFilesVouchMs - hour);
+        return new Proxy(kept, {
+          get: (target, property): unknown =>
+            property === "uploaded" ? uploaded : Reflect.get(target, property),
+        });
+      },
+    },
+    async () => await previewOf(app).opened()
+  );
+  return {
+    state: opened.state,
+    revision: opened.result.revision,
+    shows: opened.result.refresh.appVersion,
+    frame: opened.result.artifact === artifact,
+    restaged: aged.restaged,
+  };
+};
 
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("pushes an open frame, and hands a new open, nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
@@ -1722,47 +1766,87 @@ export const Route = createFileRoute("/")({
     await writeDraft(builder, app, {
       "src/routes/index.tsx": "export default function Desk( {",
     });
-    // Its frame staged long enough ago that it is trusted no more to
-    // load them, until it is staged again.
-    const key = frameKey(before.result.artifact);
-    const aged = { restaged: false };
-    const opened = await withR2(
-      {
-        put: async (put, done) => {
-          if (put === key) {
-            aged.restaged = true;
-          }
-          return await done();
-        },
-        head: async (head, done) => {
-          const kept = await done();
-          if (head !== key || aged.restaged || !(kept instanceof Object)) {
-            return kept;
-          }
-          const uploaded = new Date(Date.now() - packageFilesVouchMs - hour);
-          return new Proxy(kept, {
-            get: (target, property): unknown =>
-              property === "uploaded"
-                ? uploaded
-                : Reflect.get(target, property),
-          });
-        },
-      },
-      async () => await previewOf(app).opened()
-    );
-
-    expect({
-      state: opened.state,
-      revision: opened.result.revision,
-      shows: opened.result.refresh.appVersion,
-      frame: opened.result.artifact === before.result.artifact,
-      restaged: aged.restaged,
-    }).toStrictEqual({
+    await expect(
+      openedPastTrust(app, before.result.artifact)
+    ).resolves.toStrictEqual({
       state: "fixing",
       revision: good,
       shows: undefined,
       frame: true,
       restaged: true,
+    });
+  });
+
+  it("keeps a good draft's build without its generated server code, which every build generates again, and stages it again once its frame is too old, while a newer revision is refused: fixing, its server calls answered", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const notes = notesFiles("released");
+    // As an agent's write saves it: its server code, and what Grasp
+    // generates of it under `server/_generated/`.
+    const drafted = withFiles(notes, {
+      "src/routes/index.tsx": deskCharting(chart),
+      "server/notes.ts": `${notes.files["server/notes.ts"] ?? ""}
+export const counted = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.length;
+  },
+});
+`,
+    }).files;
+    const good = await writeDraft(
+      builder,
+      app,
+      Object.fromEntries(
+        Object.entries(drafted).filter(
+          ([path]) =>
+            path === "src/routes/index.tsx" || path.startsWith("server/")
+        )
+      )
+    );
+    const before = await previewOf(app).opened();
+    const kept = await runInDurableObject(previewOf(app), (_, state) =>
+      state.storage.kv.get<DraftState>("built-from")
+    );
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await openedPastTrust(app, before.result.artifact);
+    const { result } = await callDraftOn(
+      env,
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      app,
+      JSON.stringify({
+        reference: { name: "notes.counted", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000, origin: "page" }
+    );
+
+    expect({
+      revision: kept?.revision,
+      generated: Object.keys(kept?.changes ?? {}).filter((path) =>
+        path.startsWith("server/_generated/")
+      ),
+      serverChanged: Object.hasOwn(kept?.changes ?? {}, "server/notes.ts"),
+      opened,
+      result,
+    }).toStrictEqual({
+      revision: good,
+      generated: [],
+      serverChanged: true,
+      opened: {
+        state: "fixing",
+        revision: good,
+        shows: undefined,
+        frame: true,
+        restaged: true,
+      },
+      result: { ok: true, value: 0 },
     });
   });
 
