@@ -1567,21 +1567,21 @@ export type GoneFile =
  * Deletes the manifest at `key` when it lists `gone` and is `owner`'s, so
  * the next open of its build stages it again: one it doesn't list, or
  * another App's manifest, is left as it is, so nobody asking for a module
- * that was never there takes a build away from anyone. Answers, once it
- * did, where the manifest of its packages its build read is kept
- * (`packagesManifest`, null for none): what a package file it lists gone
- * forgets (packages/build.ts `forgetManifests`), so the next build asks
- * the builder again, which puts the file again.
+ * that was never there takes a build away from anyone. A package file it
+ * lists forgets the manifest of its packages its build read first
+ * (packages/build.ts `forgetManifests`), so the build of the next open,
+ * which the manifest's going lets begin, asks the builder again, which
+ * puts the file again.
  */
 export const dropManifestListing = async (
   env: Env,
   key: string,
   gone: GoneFile,
   owner?: ModuleOwner
-): Promise<{ packagesManifest: string | null } | undefined> => {
+): Promise<void> => {
   const manifest = await env.FILES.get(key);
   if (manifest === null) {
-    return undefined;
+    return;
   }
   if (
     manifest.size > frameObjectMaxBytes ||
@@ -1590,7 +1590,7 @@ export const dropManifestListing = async (
         manifest.customMetadata.address !== addressMark(owner.draft)))
   ) {
     await manifest.body.cancel();
-    return undefined;
+    return;
   }
   const listed = z
     .object({
@@ -1612,10 +1612,12 @@ export const dropManifestListing = async (
             (gone.generation === undefined || generation === gone.generation)
         ))
   ) {
-    return undefined;
+    return;
+  }
+  if ("packageFile" in gone) {
+    await forgetManifests(env, [listed.data.packagesManifest ?? null]);
   }
   await env.FILES.delete(key);
-  return { packagesManifest: listed.data.packagesManifest ?? null };
 };
 
 /**
@@ -1624,12 +1626,12 @@ export const dropManifestListing = async (
  * stages that build again rather than take the manifest for its files
  * (`stageFrame`). Where each kind of frame keeps its manifest: a
  * published build, and a draft's version opened read-only, under their
- * scope, which is their artifact; the preview of the draft as it is now,
- * which shares one scope among its builds, under the build its object
- * keeps, which the object lets go of when it lists the file
- * (app-preview.ts `dropKeptFrame`), so its next open builds it again,
- * the draft unchanged. Only a manifest that lists the file, and only
- * `owner`'s own (`dropManifestListing`).
+ * scope, which is their artifact (`dropManifestListing`), only a manifest
+ * that lists the file, and only `owner`'s own; the preview of the draft
+ * as it is now, which shares one scope among its builds, under the build
+ * its object keeps, which the object lets go of when it serves the file
+ * (app-preview.ts `dropKeptFrame`), so its next open builds it again, the
+ * draft unchanged.
  */
 const dropManifestOf = async (
   env: Env,
@@ -1642,10 +1644,7 @@ const dropManifestOf = async (
     await appPreview(env, appIdSchema.parse(owner.app)).dropKeptFrame(gone);
     return;
   }
-  const dropped = await dropManifestListing(env, frameKey(scope), gone, owner);
-  if (dropped !== undefined && "packageFile" in gone) {
-    await forgetManifests(env, [dropped.packagesManifest]);
-  }
+  await dropManifestListing(env, frameKey(scope), gone, owner);
 };
 
 /** Deletes `owner`'s module at `key`, in `scope`, not as core staged it, and the manifest standing for it (`dropManifestOf`). */

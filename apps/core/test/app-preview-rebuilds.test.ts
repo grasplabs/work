@@ -2,6 +2,7 @@ import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -12,6 +13,7 @@ import {
   tooLargeToBuild,
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
+import { AppPreview } from "../src/app-preview.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
 import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
 import {
@@ -47,7 +49,13 @@ import {
   writeStopped,
 } from "./app-preview-harness.ts";
 import { mockIdpWith } from "./idp.ts";
-import { reportToOsv, rescanDue, rescannedUntil } from "./npm.ts";
+import {
+  named as packageNamed,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
 import {
   builderAsked,
   setBuilder,
@@ -206,6 +214,87 @@ const namesOf = (names: Record<string, string>): string[] =>
   Object.values(names)
     .map((name) => name.split("/").at(-1)?.replace(/\.js$/u, "") ?? "")
     .toSorted();
+
+/**
+ * The first forgetting of the manifest `key` in R2 held until `release`,
+ * in every isolate of the test's runtime: `reached` once it is held.
+ */
+const forgettingHeld = (key: string) => {
+  const { FILES: files } = env;
+  const state = { reached: false, released: false };
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "delete" || typeof value !== "function") {
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return async (deleted: unknown): Promise<unknown> => {
+        if (deleted === key && !state.reached) {
+          state.reached = true;
+          while (!state.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(5);
+          }
+        }
+        const done: unknown = await Reflect.apply(value, target, [deleted]);
+        return done;
+      };
+    },
+  });
+  onTestFinished(() => {
+    state.released = true;
+    env.FILES = files;
+  });
+  return {
+    files,
+    reached: () => state.reached,
+    released: () => state.released,
+    release: () => {
+      state.released = true;
+    },
+  };
+};
+
+/**
+ * Turns of App `app`'s preview object, each with a read of R2: what it
+ * does at once in answer to an ask, a read of R2 or two included, is done.
+ */
+const turnsOf = async (app: AppId): Promise<void> => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another
+    await runInDurableObject(previewOf(app), async () => {
+      await env.FILES.head(`turns/${app}`);
+    });
+  }
+};
+
+/** A package of two files: its entry, and the part it imports when asked. */
+const twoFilePackage = async (): Promise<string> => {
+  const name = packageNamed("parted");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js" },
+    },
+    files: {
+      "index.js":
+        'export const part = async () => (await import("./part.js")).part;',
+      "part.js": 'export const part = "the part";',
+    },
+  });
+  return name;
+};
+
+/** The notes App's desk page, importing package `parted`, whose part is a file of its own. */
+const deskParted = (parted: string): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+import { part } from ${JSON.stringify(parted)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{typeof part}</p> });
+`;
 
 /** `address` as a frame's second visit loads it: under `1/`. */
 const visited = (address: string): string =>
@@ -1398,36 +1487,14 @@ export const Route = createFileRoute("/")({
     const [sha256 = ""] = Object.values(packages).map((each) => each.sha256);
     await env.FILES.delete(packageFileKey(sha256));
     // The first report's forgetting of the manifest, held until let go.
-    const { FILES: files } = env;
-    const forgetting = { reached: false, released: false };
-    env.FILES = new Proxy(files, {
-      get: (target, property): unknown => {
-        const value: unknown = Reflect.get(target, property);
-        if (property !== "delete" || typeof value !== "function") {
-          return typeof value === "function" ? value.bind(target) : value;
-        }
-        return async (key: unknown): Promise<unknown> => {
-          if (key === packagesManifest && !forgetting.reached) {
-            forgetting.reached = true;
-            while (!forgetting.released) {
-              // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
-              await scheduler.wait(5);
-            }
-          }
-          const deleted: unknown = await Reflect.apply(value, target, [key]);
-          return deleted;
-        };
-      },
-    });
+    const forgetting = forgettingHeld(packagesManifest);
     const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
     onTestFinished(() => {
-      forgetting.released = true;
-      env.FILES = files;
       drops.mockRestore();
     });
     const reported = previewOf(app).packageFilesGone([packagesManifest]);
     await vi.waitFor(() => {
-      expect(forgetting.reached).toBeTruthy();
+      expect(forgetting.reached()).toBeTruthy();
     });
     const joining = { asked: false };
     const joined = runInDurableObject(previewOf(app), async (preview) => {
@@ -1441,7 +1508,8 @@ export const Route = createFileRoute("/")({
       await preview.prepare();
       return {
         begun,
-        putAgain: (await files.head(packageFileKey(sha256))) !== null,
+        putAgain:
+          (await forgetting.files.head(packageFileKey(sha256))) !== null,
       };
     });
     await vi.waitFor(() => {
@@ -1451,11 +1519,141 @@ export const Route = createFileRoute("/")({
     await runInDurableObject(previewOf(app), () => {
       // Nothing: one turn of the object.
     });
-    forgetting.released = true;
+    forgetting.release();
     await reported;
     const said = await joined;
 
     expect(said).toStrictEqual({ begun: true, putAgain: true });
+  });
+
+  it("answers a frame's ask for another file of its packages gone, while the recovery the first ask began still forgets, only once the build after it is under way", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const parted = await twoFilePackage();
+    await approvedFor(builder, app, [parted]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskParted(parted),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const { packagesManifest } = z
+      .object({ packagesManifest: z.string() })
+      .parse(await staged?.json());
+    const frame = await loadFrame(opened);
+    const files = Object.keys(frame?.packages ?? {});
+    await env.FILES.delete(
+      files.map((file) =>
+        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+      )
+    );
+    const drops = vi.spyOn(GateStore.prototype, "dropVerdicts");
+    onTestFinished(() => {
+      drops.mockRestore();
+    });
+    const forgetting = forgettingHeld(packagesManifest);
+    const before = drops.mock.calls.length;
+    /**
+     * The frame's ask for `file`, and whether, as it was answered, the
+     * forgetting was done and the build after it began (the draft's
+     * verdicts dropped).
+     */
+    const ask = async (file: string) => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return {
+        status: response.status,
+        begun: forgetting.released() && drops.mock.calls.length > before,
+      };
+    };
+    const asked = ask(files[0] ?? "");
+    await vi.waitFor(() => {
+      expect(forgetting.reached()).toBeTruthy();
+    });
+    // The object told of the second ask: let go once it answered that,
+    // or once it did what it does at once.
+    const told = vi.spyOn(AppPreview.prototype, "dropKeptFrame");
+    onTestFinished(() => {
+      told.mockRestore();
+    });
+    const other = ask(files[1] ?? "");
+    // Wrapped: what the object answers is awaited below, not here.
+    const { reached } = await vi.waitFor(() => {
+      const [result] = told.mock.results;
+      expect(result).toBeDefined();
+      const value: unknown = result?.value;
+      return { reached: value };
+    });
+    const whileForgetting = await Promise.race([
+      (async () => {
+        await reached;
+        return "answered";
+      })(),
+      (async () => {
+        await turnsOf(app);
+        return "waiting";
+      })(),
+    ]);
+    forgetting.release();
+
+    expect({
+      files: files.length,
+      whileForgetting,
+      first: await asked,
+      other: await other,
+    }).toStrictEqual({
+      files: 2,
+      whileForgetting: "waiting",
+      first: { status: 404, begun: true },
+      other: { status: 404, begun: true },
+    });
+  });
+
+  it("opens on a frame whose every file is served when the browser opens it afresh at the first 404, its other asks still under way", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const parted = await twoFilePackage();
+    await approvedFor(builder, app, [parted]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskParted(parted),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const { packagesManifest } = z
+      .object({ packagesManifest: z.string() })
+      .parse(await staged?.json());
+    const frame = await loadFrame(opened);
+    const files = Object.keys(frame?.packages ?? {});
+    await env.FILES.delete(
+      files.map((file) =>
+        packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+      )
+    );
+    const forgetting = forgettingHeld(packagesManifest);
+    // The frame's asks for its files, as its document loads them.
+    const asks = files.map(async (file) => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    });
+    await vi.waitFor(() => {
+      expect(forgetting.reached()).toBeTruthy();
+    });
+    // The page starts the frame afresh at the first 404 it hears.
+    const again = (async () => {
+      await Promise.race(asks);
+      return await loadFrame(await builder.api.apps.preview.open(app));
+    })();
+    await Promise.race([again, turnsOf(app)]);
+    forgetting.release();
+    const fresh = await again;
+
+    expect({
+      asked: await Promise.all(asks),
+      served: Object.values(fresh?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      files: Object.keys(fresh?.packages ?? {}).length,
+    }).toStrictEqual({ asked: [404, 404], served: true, files: 2 });
   });
 
   it("opens a preview afresh, once its frame's first open found a file of its packages gone, on the build that 404 began, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {

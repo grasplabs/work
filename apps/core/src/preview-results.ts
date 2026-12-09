@@ -76,6 +76,12 @@ export interface PreviewResult {
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
   readonly artifact: string;
   readonly refresh: PreviewRefresh;
+  /**
+   * Where the manifest of the packages its pages import is kept, as its
+   * build read it (pages.ts `BuiltPage`): what a file of them found gone
+   * forgets (app-preview.ts `dropKeptFrame`). Null for none.
+   */
+  readonly packagesManifest: string | null;
   /** The approved package graphs its server code and pages import (their builds' `packageGraph`). */
   readonly graphs: readonly string[];
   /**
