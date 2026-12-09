@@ -220,13 +220,18 @@ export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
  */
 export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 
+/** A client connector's ID as a pattern's part: `clientConnectorIdSchema`, and a contract's connector. */
+const clientConnectorIdPattern = "cc_[0-9a-f]{32}";
+
 /**
  * A connector a client builds in Grasp (GRA-1378): `cc_` and 32 random
  * hex digits, which core makes for its draft. Its manifest's name and
  * provider are this ID, so it never takes a suite's, a built-in's or a
  * URL-made connector's name: none of those has this form.
  */
-export const clientConnectorIdSchema = z.string().regex(/^cc_[0-9a-f]{32}$/u);
+export const clientConnectorIdSchema = z
+  .string()
+  .regex(new RegExp(`^${clientConnectorIdPattern}$`, "u"));
 
 /**
  * A connector served through its vendor's MCP server: one made from a
@@ -795,10 +800,16 @@ export const connectWithKeySchema = z
   .strictObject({
     person: connectionPersonSchema,
     /**
-     * An app's provider, or an HR platform's read-only admin connection,
-     * which no connector's calls use.
+     * An app's provider, a client's connector by its ID (its own
+     * provider), or an HR platform's read-only admin connection, which no
+     * connector's calls use.
      */
-    provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      clientConnectorIdSchema,
+      hrProviderSchema,
+      connectorIdSchema,
+    ]),
     scope: connectionScopeSchema,
     /** Printable ASCII only: it goes into a request header as it is. */
     key: z
@@ -3928,14 +3939,21 @@ export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 /**
  * A generated contract's ID: `<connector>.<family>@<major>`, or
- * `composio.<toolkit>@1`. A family is a tool's name but its last part, so
- * it is written as tool names are, and may have parts of its own
+ * `composio.<toolkit>@1`. The connector is a release's by its name, or a
+ * client's by its ID (`clientConnectorIdSchema`), never any other name with
+ * an underscore. A family is a tool's name but its last part, so it is
+ * written as tool names are, and may have parts of its own
  * (`deals.followers` of `deals.followers.list`).
  */
 export const connectorContractIdSchema = z
   .string()
   .max(256)
-  .regex(/^[a-z][a-z0-9-]{0,62}(?:\.[A-Za-z][\w-]*)+@[1-9]\d{0,5}$/u);
+  .regex(
+    new RegExp(
+      `^(?:[a-z][a-z0-9-]{0,62}|${clientConnectorIdPattern})(?:\\.[A-Za-z][\\w-]*)+@[1-9]\\d{0,5}$`,
+      "u"
+    )
+  );
 
 /** Which contract to read, and the connection that must serve it. */
 export const connectorContractRequestSchema = z.strictObject({

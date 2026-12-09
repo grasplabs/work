@@ -505,7 +505,17 @@ const retainable = (output: string): string | null =>
 /** Set once a call is answered from an earlier call's stored row. */
 export interface Repeat {
   replayed?: boolean;
+  /** The connector build that claimed the earlier call, for a repeat. */
+  connectorVersion?: string;
 }
+
+/** Marks `seen` as a repeat of the call `row` records. */
+const repeatOf = (seen: Repeat, row: Row): void => {
+  seen.replayed = true;
+  if (row.connectorVersion !== null) {
+    seen.connectorVersion = row.connectorVersion;
+  }
+};
 
 /** A claim time after `after`: never the same instant as the claim before. */
 const claimTime = (after: number): Date =>
@@ -557,7 +567,7 @@ export const idempotencyStore = (
       ) {
         return undefined;
       }
-      seen.replayed = true;
+      repeatOf(seen, row);
       return replay(row, inputHash, Date.now());
     },
 
@@ -566,7 +576,7 @@ export const idempotencyStore = (
      * `replay` gives it.
      */
     replayRow: (row: Row, seen: Repeat = {}): StoredAnswer => {
-      seen.replayed = true;
+      repeatOf(seen, row);
       return replay(row, inputHash, Date.now());
     },
 
@@ -663,7 +673,7 @@ export const idempotencyStore = (
       }
       const row = await find();
       if (row !== undefined) {
-        seen.replayed = true;
+        repeatOf(seen, row);
       }
       const earlier =
         row === undefined ? undefined : replay(row, inputHash, now);

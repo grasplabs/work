@@ -255,7 +255,7 @@ export const connections = sqliteTable(
  * A connector's version: the one ES module core built for it (the
  * compiler's `connector` target), and the manifest connect read by loading
  * that module in an isolate of its own that reaches nothing, never one it
- * was handed. `id` names the build as `nativeRelease` names a release's:
+ * was handed. `id` names the build as `releaseNamed` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
  * Never changed once written: migration 0056's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID
@@ -359,8 +359,8 @@ export const connectorVersions = sqliteTable(
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
   /**
-   * The version an admin approved last, which its connections will run
-   * (GRA-1378's later issues); none until one is approved, and none again
+   * The version an admin approved last, which its connections run
+   * (src/connector-lookup.ts); none until one is approved, and none again
    * once the live one is withdrawn. Only ever an approved version of this
    * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.

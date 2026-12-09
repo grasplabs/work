@@ -319,6 +319,13 @@ export interface ApiKeyProviderConfig {
   /** Only shared connections, never a person's own (the HR platform's). */
   sharedOnly?: boolean;
   /**
+   * For a client's connector, the version whose sign-in this is: its live
+   * version as read (connector-providers.ts `clientProviderOf`). A key
+   * checked by it is kept only while that version is still live (oauth.ts
+   * `flowStands`).
+   */
+  liveVersion?: string;
+  /**
    * For a connector whose server sits inside the company's own network,
    * the one address it is reached at (company-network.ts): its
    * connections are shared ones, through the company network, only.
