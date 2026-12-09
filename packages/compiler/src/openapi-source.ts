@@ -182,7 +182,7 @@ const toolOf = (
     operation.name,
     jsonSchemaOf(operation.args),
     { readOnly: operation.readOnly, reach },
-    [`${base}${operation.path}`]
+    [{ method: operation.method, path: `${base}${operation.path}` }]
   );
   const name = json(operation.name);
   let returns = "schema";
