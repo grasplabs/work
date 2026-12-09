@@ -849,7 +849,9 @@ export class ChatSession extends ConversationObject {
    * under way (`#turn`) to its end in pi, but for while its run only waits
    * on its person's decision (`AgentConversation.waitsOnPerson`); and,
    * while none runs, whether the chat holds a change that waits on its
-   * person, as its page's card of it reads (`AgentConversation.heldStep`).
+   * person (`conversation.write`), as the Inbox lists it. Its page's card
+   * also needs the run that waits on it, so the mark can outlast the card
+   * where a Stop's decline couldn't be told to connect, until it is.
    * None before the chat knows what it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {

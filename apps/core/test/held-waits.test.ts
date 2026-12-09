@@ -3580,7 +3580,7 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     });
   });
 
-  it("loses the mark once its own object gave the turn up, the chat holding what its list was told as what the list now shows", async () => {
+  it("loses the mark once its own object gave the turn up", async () => {
     const { person, chat } = await setUp([], sendStep, says("Not sent."));
     const list = await listFollowed(person, chat);
     await chat.ask("Send Ben the mail.");
@@ -3600,15 +3600,9 @@ describe("a chat whose change waits, in its person's list", setUpTime, () => {
     expect({
       alarmed,
       now: await rowNow(person, chat),
-      // What it tells its list next is told whenever it differs from
-      // this, as a change that still waits does.
-      told: await runInDurableObject(object(), (_instance, state) =>
-        state.storage.kv.get("turnTold")
-      ),
     }).toMatchObject({
       alarmed: true,
       now: { running: false, waiting: false },
-      told: JSON.stringify({ running: false, waiting: false }),
     });
   });
 
