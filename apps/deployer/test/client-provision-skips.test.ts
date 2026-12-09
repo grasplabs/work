@@ -346,7 +346,7 @@ describe("which Workers a run uploads", () => {
       },
       status: await statusOf(clientId),
     }).toStrictEqual({
-      stopped: "smoke_check_failed",
+      stopped: "probe_unanswered",
       before: { core: 1, connect: 1 },
       after: { core: 2, connect: 2 },
       status: "done",

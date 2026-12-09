@@ -8,7 +8,6 @@ import type {
   Admission,
   Organization,
   PassFacts,
-  PassPlan,
 } from "../src/rollout/plan.ts";
 
 // What the fleet's rollout pass decides (src/rollout/plan.ts). How it can
@@ -591,11 +590,8 @@ describe("when a rollout halts", () => {
   });
 });
 
-/** Which rollouts a pass calls done, and which it halts. */
-const ends = ({ done, halt }: PassPlan) => ({ done, halt });
-
 describe("when a rollout is done", () => {
-  it("is done once every organization following its channel runs the release and none is out, pinned ones aside, and halts instead once nobody is left but one that failed on it, though not while one that failed for the platform is tried again", () => {
+  it("is done once every organization following its channel runs the release and none is out, pinned ones aside", () => {
     const pinned = org("pinned", { pinnedReleaseId: before, running: before });
     const out = planPass(
       factsOf([
@@ -605,7 +601,6 @@ describe("when a rollout is done", () => {
       ])
     );
     const done = planPass(factsOf([org("on", { running: release }), pinned]));
-    // Restored, or its restore failed: left to staff, nobody else left.
     const failedOne = planPass(
       factsOf([
         org("on", { running: release }),
@@ -622,35 +617,23 @@ describe("when a rollout is done", () => {
         },
       ])
     );
-    const platformFault = planPass(
-      factsOf([
-        org("on", { running: release }),
-        deployed(org("blocked"), "r-stable", "failed", "cloudflare_429"),
-      ])
-    );
-    const waiting = planPass(
-      factsOf([deployed(org("failed"), "r-stable", "failed"), org("waiting")])
-    );
     const empty = planPass(factsOf([]));
+
     expect({
-      out: ends(out),
-      done: ends(done),
-      failedOne: ends(failedOne),
+      out: out.done,
+      done: done.done,
+      failedOne: failedOne.done,
       failedPartWay: [
-        ends(failedPartWay),
+        failedPartWay.done,
         failedPartWay.counts.get("r-stable")?.done,
       ],
-      platformFault: ends(platformFault),
-      waiting: ends(waiting),
-      empty: ends(empty),
+      empty: empty.done,
     }).toStrictEqual({
-      out: { done: [], halt: [] },
-      done: { done: ["r-stable"], halt: [] },
-      failedOne: { done: [], halt: ["r-stable"] },
-      failedPartWay: [{ done: [], halt: ["r-stable"] }, 1],
-      platformFault: { done: [], halt: [] },
-      waiting: { done: [], halt: [] },
-      empty: { done: ["r-stable"], halt: [] },
+      out: [],
+      done: ["r-stable"],
+      failedOne: [],
+      failedPartWay: [[], 1],
+      empty: ["r-stable"],
     });
   });
 });

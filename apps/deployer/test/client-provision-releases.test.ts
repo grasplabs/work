@@ -250,54 +250,69 @@ describe("provisioning a placed client", () => {
     });
   });
 
-  it("waits out an isolate of the release that failed while it puts the release before back, and records that release done", async () => {
-    const first = await importRelease();
-    const { clientId } = await liveClient(first);
-    const { core } = await scriptsOf(clientId);
-    const second = await importRelease({ notes: "feat(core): second" });
-    // The second release's database never answers its probe: never
-    // recorded as live, its version is nothing the rollback refuses.
-    cloudflare.coreOf(clientId).coreProbe = { down: ["DB"] };
-    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
-      releaseId: second.releaseId,
-    });
-    const failed = codeFrom(await failing(await attempt(clientId)));
-    // The failure's own words, naming the binding as its alert says them.
-    const { errorDetail } = (await operationOf(clientId)) ?? {};
-    delete cloudflare.coreOf(clientId).coreProbe;
-    // Once the rollback's core upload landed, an isolate of the second
-    // release still answers its health check and its probe, as itself.
-    // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
-    cloudflare.afterAnswering(isUpload(core), async () => {
-      cloudflare.coreOf(clientId).earlierAnswers = 2;
-    });
-    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
-      rollback: true,
-    });
-    await runClientProvision(context, await attempt(clientId));
+  it.each([1, 2])(
+    "waits out an isolate of the release that failed answering %i times while it puts the release before back, and records that release done",
+    async (stale) => {
+      const first = await importRelease();
+      const { clientId } = await liveClient(first);
+      const { core } = await scriptsOf(clientId);
+      const second = await importRelease({ notes: "feat(core): second" });
+      // The second release's database never answers its probe: never
+      // recorded as live, its version is nothing the rollback refuses.
+      cloudflare.coreOf(clientId).coreProbe = { down: ["DB"] };
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          releaseId: second.releaseId,
+        }
+      );
+      const failed = codeFrom(await failing(await attempt(clientId)));
+      // The failure's own words, naming the binding as its alert says them.
+      const { errorDetail } = (await operationOf(clientId)) ?? {};
+      delete cloudflare.coreOf(clientId).coreProbe;
+      // Once the rollback's core upload landed, an isolate of the second
+      // release still answers its health check and its probe, as itself.
+      // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
+      cloudflare.afterAnswering(isUpload(core), async () => {
+        cloudflare.coreOf(clientId).earlierAnswers = stale;
+      });
+      await startClientRelease(
+        db,
+        env.RELEASES,
+        staff,
+        await attempt(clientId),
+        {
+          rollback: true,
+        }
+      );
+      await runClientProvision(context, await attempt(clientId));
 
-    expect({
-      failed,
-      errorDetail,
-      operation: await operationOf(clientId),
-      runs: await runs(clientId),
-      isolate: cloudflare.coreOf(clientId).earlierAnswers,
-    }).toMatchObject({
-      failed: "probe_binding_unanswered",
-      errorDetail:
-        "The database DB didn't answer the health check after the deploy.",
-      operation: {
-        releaseId: first.releaseId,
-        status: "done",
-        error: null,
-      },
-      runs: { core: first.releaseId, connect: first.releaseId },
-      // Its health check and its probe both answered by the isolate.
-      isolate: 0,
-    });
-  });
+      expect({
+        failed,
+        errorDetail,
+        operation: await operationOf(clientId),
+        runs: await runs(clientId),
+        isolate: cloudflare.coreOf(clientId).earlierAnswers,
+      }).toMatchObject({
+        failed: "probe_binding_unanswered",
+        errorDetail:
+          "The database DB didn't answer the health check after the deploy.",
+        operation: {
+          releaseId: first.releaseId,
+          status: "done",
+          error: null,
+        },
+        runs: { core: first.releaseId, connect: first.releaseId },
+        // Each of its looks the isolate answered, waited out.
+        isolate: 0,
+      });
+    }
+  );
 
-  it("stops with what the last look found, not the first: an isolate of another release answering once, then no health check at all", async () => {
+  it("stops with what the last look found, not the first: an isolate of another release answering once, then nothing at all", async () => {
     const first = await importRelease();
     const { clientId } = await liveClient(first);
     const { core } = await scriptsOf(clientId);
@@ -309,8 +324,7 @@ describe("provisioning a placed client", () => {
     await failing(await attempt(clientId));
     delete cloudflare.coreOf(clientId).coreProbe;
     // Once the rollback's core upload landed, an isolate of the second
-    // release answers its first look whole (its health check and its
-    // probe); from the next request on no health check answers at all.
+    // release answers the first look; from the next on nothing answers.
     const state = cloudflare.coreOf(clientId);
     let isolate = 0;
     Object.defineProperty(state, "earlierAnswers", {
@@ -325,14 +339,14 @@ describe("provisioning a placed client", () => {
     });
     // oxlint-disable-next-line require-await -- the fake waits on it; nothing to wait for
     cloudflare.afterAnswering(isUpload(core), async () => {
-      state.earlierAnswers = 3;
+      state.earlierAnswers = 2;
     });
     await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
       rollback: true,
     });
 
     expect(codeFrom(await failing(await attempt(clientId)))).toBe(
-      "smoke_check_failed"
+      "probe_unanswered"
     );
   });
 
@@ -672,7 +686,7 @@ describe("provisioning a placed client", () => {
       operation: await operationOf(clientId),
     }).toMatchObject({
       notLive: "client_not_active",
-      lostStart: "operation_running",
+      lostStart: "runner_replaced",
       untouched: { releaseId: first.releaseId, status: "done" },
       started: "started",
       takenBack: "started",

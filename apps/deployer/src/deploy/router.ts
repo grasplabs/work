@@ -8,7 +8,6 @@
  * its core works.
  */
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
-import type { CoreAddress } from "@grasp-os/shared/deployer/core-address";
 import {
   routerHostKey,
   routerHostSchema,
@@ -45,8 +44,7 @@ export interface SmokeOptions {
 
 /**
  * How long a wait (`waitFor`: the probe's for the version just installed
- * to answer, and for its static files, `assetsReady`) goes on trying:
- * well past the 72 s an earlier version of
+ * to answer whole, its static files included) goes on trying: well past the 72 s an earlier version of
  * staging's core went on answering after an upload landed (December
  * 2026). A try that starts just before the end may take its whole
  * `defaultAttemptTimeoutMs` after it.
@@ -137,7 +135,7 @@ const assetsStub = "Assets have";
  * `timeoutMs`, its body included. Only the stub counts as not ready: what
  * the page is otherwise is core's, and the probe checks the rest.
  */
-const frontendServed = async (
+export const frontendServed = async (
   fetchCore: typeof fetch,
   origin: string,
   routerSecret: string,
@@ -160,26 +158,6 @@ const frontendServed = async (
   } finally {
     limit.clear();
   }
-};
-
-/**
- * Whether `core` serves its frontend's static files, waited for
- * (`waitFor`): a new version's files can reach Cloudflare's edge a moment
- * after its code does, and until then `/` answers Cloudflare's stub.
- * False once it still does when the time is up.
- */
-export const assetsReady = async (
-  core: CoreAddress,
-  routerSecret: string,
-  options: SmokeOptions = {}
-): Promise<boolean> => {
-  const { last } = await waitFor(
-    async (timeoutMs) =>
-      await frontendServed(core.fetch, core.origin, routerSecret, timeoutMs),
-    (served) => served === true,
-    options
-  );
-  return last === true;
 };
 
 /** The entry the map has for `key`: absent, or checked against the router's schema. */

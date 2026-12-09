@@ -215,12 +215,14 @@ export const MAX_ATTEMPTS = 5;
 
 /**
  * When `event`, a failure, is told though what it's about fails already:
- * an organization's failed deploy, unless it's the same failure told last
- * (its kind, release and code: the same release failing the same way
- * again is told once, while a retry that fails for another reason, or a
- * restore that's refused or fails after it, is told too); one of an
- * organization's setup in a new episode (`since`). Any failure is told
- * once what it's about no longer fails.
+ * an organization's failed deploy, unless the failure told last says the
+ * same in every word, each field the message is made from (its kind,
+ * release, code and words, its restore's code and words, and the release
+ * it still runs): a retry that fails for another reason, or a restore
+ * that ends otherwise, is told too, while the same failure again is told
+ * once; one of an organization's setup in a new episode (`since`). Any
+ * failure is told once what it's about no longer fails. `event` is as
+ * it's stored (`bounded`), so the same failure is the same text.
  */
 const againWhen = (event: AlertEvent): SQL | undefined => {
   if (
@@ -230,9 +232,7 @@ const againWhen = (event: AlertEvent): SQL | undefined => {
   ) {
     return or(
       eq(alerts.failing, false),
-      sql`json_extract(${alerts.event}, '$.kind') IS NOT ${event.kind}`,
-      sql`json_extract(${alerts.event}, '$.releaseId') IS NOT ${event.releaseId}`,
-      sql`json_extract(${alerts.event}, '$.code') IS NOT ${event.code}`
+      sql`${alerts.event} IS NOT ${JSON.stringify(event)}`
     );
   }
   if (event.kind === "setup_needs_person") {

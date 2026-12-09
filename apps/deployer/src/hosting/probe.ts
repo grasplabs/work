@@ -1,12 +1,11 @@
 /**
- * The second half of provisioning's probe (spec 40.2 step 7): after core
- * answers its health check, the admin asks it, signed, whether it runs
- * as the client it was deployed for, the release it was deployed with on
- * the release's schema, whether each private binding the release gives
- * it and connect answers, and arms core's and connect's durable clocks
- * (core's src/provision-probe.ts). What it finds either checks out or
- * names the first thing that doesn't, as a code; the hostname stays
- * unpublished until it checks out.
+ * Provisioning's probe (spec 40.2 step 7): the admin asks core, signed,
+ * whether it runs as the client it was deployed for, the release it was
+ * deployed with on the release's schema, whether each private binding the
+ * release gives it and connect answers, and arms core's and connect's
+ * durable clocks (core's src/provision-probe.ts). What it finds either
+ * checks out or names the first thing that doesn't, as a code; the
+ * hostname stays unpublished until it checks out.
  */
 import { hkdfHmacKey } from "@grasp-os/shared/client-secrets";
 import { deadline, whenAborted } from "@grasp-os/shared/deadline";
@@ -187,106 +186,129 @@ const listed = (items: readonly string[]): string =>
 /** Why a probe's answer doesn't check out, as a code and identifiers. */
 export interface ProbeFault {
   code:
+    | "probe_unanswered"
     | "probe_identity_mismatch"
-    | "probe_version_changed"
     | "probe_release_mismatch"
     | "probe_schema_mismatch"
+    | "probe_starts_open"
+    | "probe_assets_not_ready"
     | "probe_binding_unanswered"
     | "probe_clock_unarmed"
-    | "probe_starts_open";
+    | "smoke_check_failed";
   message: string;
 }
 
 /**
- * What the probe finds of a core that answered it signed, as this client
- * at the version and release just installed: what that version found
- * (its schema, its start, a binding, a clock, its static files), never
- * who answered. The upload is then the one that answers, its secrets and
- * vars included, so what's on record of it holds.
+ * One look at core (`lookAt`): `stop`, it can't become the release just
+ * installed by waiting; `keep` looking, the release just installed isn't
+ * what answered yet; `accepted`, it answered as that release.
  */
-const installedFindings: ReadonlySet<string> = new Set<
-  ProbeFault["code"] | "probe_assets_not_ready"
->([
-  "probe_schema_mismatch",
-  "probe_starts_open",
-  "probe_binding_unanswered",
-  "probe_clock_unarmed",
-  "probe_assets_not_ready",
-]);
+export type Look =
+  | { outcome: "stop" | "keep"; fault: ProbeFault }
+  | { outcome: "accepted"; answer: ProvisionProbe; version: string };
 
-/** Whether a probe that failed with `code` found it of the version just installed (`installedFindings`). */
-export const foundByInstalled = (code: string): boolean =>
-  installedFindings.has(code);
+/** What a look at core is held to (`lookAt`). */
+export interface Expected {
+  clientId: string;
+  /** The version this run replaced, whose answer is never taken for it. */
+  replaced: string | undefined;
+  release: ReleaseManifest;
+  /** The releases imported after it, which may take its database ahead (`installMismatch`). */
+  later: readonly ReleaseManifest[];
+  /** Whether the company has to start closed (`startsClosed`). */
+  startsClosed: boolean;
+}
+
+/**
+ * What one answer of core's signed probe says, as the probe's one table:
+ * the answer names its client, version and release itself, so no other
+ * request is held beside it, which another isolate may have answered.
+ *
+ * - Stop: another client's core, or one that names no version (no other
+ *   check means anything then); this client's core on this release whose
+ *   database isn't on the release's schema nor one a later release took
+ *   it to, or that starts open where the company has to start closed.
+ * - Keep looking: no answer (a version still starting), the version this
+ *   run replaced, or another release (an isolate of the one before, or
+ *   of the one a restore goes back from, still answering).
+ * - Accepted: this client, this release, not the version replaced.
+ */
+export const lookAt = (
+  answer: ProvisionProbe | undefined,
+  { clientId, replaced, release, later, startsClosed }: Expected
+): Look => {
+  if (answer === undefined) {
+    return {
+      outcome: "keep",
+      fault: {
+        code: "probe_unanswered",
+        message: "Core didn't answer the deployer's probe",
+      },
+    };
+  }
+  const { version } = answer;
+  if (answer.clientId !== clientId || version === null) {
+    return {
+      outcome: "stop",
+      fault: {
+        code: "probe_identity_mismatch",
+        message: `Core answered as ${answer.clientId ?? "no client"} at ${version ?? "no version"}, not as ${clientId}`,
+      },
+    };
+  }
+  if (version === replaced) {
+    return {
+      outcome: "keep",
+      fault: {
+        code: "smoke_check_failed",
+        message: `Core still answers as ${version}, the version this run replaced`,
+      },
+    };
+  }
+  const installed = installMismatch(release, "core", answer, later);
+  if (installed?.reason === "release") {
+    return {
+      outcome: "keep",
+      fault: {
+        code: "probe_release_mismatch",
+        message: `Core answered as release ${answer.release ?? "none"}, not ${release.releaseId}`,
+      },
+    };
+  }
+  if (installed?.reason === "schema") {
+    return {
+      outcome: "stop",
+      fault: {
+        code: "probe_schema_mismatch",
+        message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
+      },
+    };
+  }
+  if (startsClosed && answer.startsClosed !== true) {
+    return {
+      outcome: "stop",
+      fault: {
+        code: "probe_starts_open",
+        message: `Core doesn't start closed for ${clientId}'s onboarding`,
+      },
+    };
+  }
+  return { outcome: "accepted", answer, version };
+};
 
 /** Whether `clock` is armed and runs tasks. */
 const isArmed = (clock: ClockRegistration | null): boolean =>
   clock !== null && clock.armed && clock.tasks.length > 0;
 
 /**
- * Checks core's `answer` against what the deployer deployed: client
- * `clientId` at version `version`, running release `release` on its
- * schema, or one the releases imported after it (`later`) took it ahead
- * to (`installMismatch`), starting closed where the company has to
- * (`startsClosed`), each of `bindings` answering, and both clocks armed
- * with tasks to run. Null when it checks out. Another client first: no
- * other check means anything then. What no wait heals (another client, a
- * schema the release doesn't know, a core that starts open) comes before
- * what may pass (a binding or clock not ready yet), so the probe stops on
- * it at once, never waiting for the files first.
+ * What an accepted answer (`lookAt`) found not ready: one of `bindings`
+ * not answering, or a clock not armed with tasks to run. Null when
+ * everything answers.
  */
-export const probeFault = (
+export const unready = (
   answer: ProvisionProbe,
-  {
-    clientId,
-    version,
-    release,
-    later,
-    bindings,
-    startsClosed,
-  }: {
-    clientId: string;
-    version: string;
-    release: ReleaseManifest;
-    later: readonly ReleaseManifest[];
-    bindings: readonly PrivateBinding[];
-    startsClosed: boolean;
-  }
+  bindings: readonly PrivateBinding[]
 ): ProbeFault | null => {
-  if (answer.clientId !== clientId || answer.version === undefined) {
-    return {
-      code: "probe_identity_mismatch",
-      message: `Core answered as ${answer.clientId ?? "no client"} at ${answer.version ?? "no version"}, not ${clientId} at ${version}`,
-    };
-  }
-  // Two versions answering a moment after a deploy made both: its upload's,
-  // then the one removing its stray secrets (src/hosting/operation.ts,
-  // `removeStrays`), or an isolate of the version before. Looked again,
-  // as another release answering is: an isolate of one still running.
-  if (answer.version !== version) {
-    return {
-      code: "probe_version_changed",
-      message: `Core answered at ${answer.version}, not at ${version} as its health check did`,
-    };
-  }
-  const installed = installMismatch(release, "core", answer, later);
-  if (installed?.reason === "release") {
-    return {
-      code: "probe_release_mismatch",
-      message: `Core answered as release ${answer.release ?? "none"}, not ${release.releaseId}`,
-    };
-  }
-  if (installed?.reason === "schema") {
-    return {
-      code: "probe_schema_mismatch",
-      message: `Core's ${installed.binding} isn't at ${release.releaseId}'s last migration, nor one a later release takes it to`,
-    };
-  }
-  if (startsClosed && answer.startsClosed !== true) {
-    return {
-      code: "probe_starts_open",
-      message: `Core doesn't start closed for ${clientId}'s onboarding`,
-    };
-  }
   const unanswered = bindings.filter(
     ({ name }) => answer.bindings[name] !== true
   );

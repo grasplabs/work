@@ -125,9 +125,8 @@ const stepRetryDelay = retryDelay(10_000);
  * few API calls; `preflight` may create a resource and wait to read it
  * back (`observed`, about 31 s); `migrate` sends each database's
  * migrations and model files; `install` uploads connect and core, each
- * whole after a probe the version just installed didn't answer; `probe`
- * waits out another version or release and the new one's static files
- * (up to about 2 minutes each);
+ * whole after a failed probe; `probe` waits for the new version to answer
+ * whole, its static files included (up to about 2 minutes);
  * `record` also runs the fleet's pass.
  */
 const timeouts: Readonly<Record<Step, WorkflowDuration>> = {
@@ -150,8 +149,7 @@ const configOf = (step: Step) =>
 
 /**
  * The restore's: it may reconcile (a probe, the route), then run every
- * phase for the release before, its uploads whole after a probe the
- * version just installed didn't answer,
+ * phase for the release before, its uploads whole after a failed probe,
  * so it may take a whole deploy's time: the longest a Workerflow
  * attempt runs. Its retries are counted by Workerflow as a step's are:
  * a try the deployer's redeploy cut off spends none.
@@ -405,10 +403,16 @@ const recordedFinished = async (
     onTarget,
     terminated,
     cause,
-  }: { onTarget: boolean; terminated: boolean; cause: string }
+    detail,
+  }: {
+    onTarget: boolean;
+    terminated: boolean;
+    cause: string;
+    detail: string | null;
+  }
 ): Promise<boolean> => {
   if (!onTarget) {
-    await endRun(env, ending, cause, { restored: true });
+    await endRun(env, ending, cause, { restored: true, detail });
     return true;
   }
   if (terminated && (await claimedBack(db, ending))) {
@@ -559,8 +563,7 @@ const putBack = async ({
  *    harm than chats that no longer open.
  * 3. Every phase run for the release before, its migrations left as they
  *    are (expand only), the Workers whose upload and live script still
- *    match skipped (every one uploaded whole after a probe the version
- *    just installed didn't answer, `foundByInstalled`), then
+ *    match skipped, every one uploaded whole after a failed probe, then
  *    probed: the deploy failed, restored. A restore that fails for good,
  *    its probe or before, is recorded `restore_failed`, for staff.
  *
@@ -602,7 +605,12 @@ const restore = async (
   if (
     operation.status === "done" &&
     operation.runId === runId &&
-    (await recordedFinished(env, db, ending, { onTarget, terminated, cause }))
+    (await recordedFinished(env, db, ending, {
+      onTarget,
+      terminated,
+      cause,
+      detail,
+    }))
   ) {
     return;
   }

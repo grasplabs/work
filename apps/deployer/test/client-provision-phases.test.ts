@@ -1,4 +1,5 @@
 import { operationPhases } from "@grasp-os/shared/deployer/hosting";
+import { NonRetryableError } from "@grasp-os/workerflow/errors";
 import { env } from "cloudflare:workers";
 import { and, DrizzleQueryError, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -11,6 +12,7 @@ import {
   runOperationPhase,
   startClientRelease,
 } from "../src/hosting/operation.ts";
+import { asStepError } from "../src/workflow-steps.ts";
 import {
   appliedMigrations,
   attempt,
@@ -622,19 +624,27 @@ describe("an operation's phases, its restore point and its probe", () => {
     });
   });
 
-  it("never publishes a core that names no release, as no release is the one installed", async () => {
-    const manifest = await importRelease();
-    const { clientId, held } = await setUp(manifest);
-    cloudflare.coreOf(clientId).coreProbe = { asRelease: null };
-    const failed = await failing(held);
-    expect({
-      failed,
-      routed: await routed(clientId),
-    }).toMatchObject({
-      failed: { code: "probe_release_mismatch" },
-      routed: false,
-    });
-  });
+  it.each([
+    ["another release", "26.1.1"],
+    ["no release", null],
+  ])(
+    "never publishes a core that names %s for the whole window, and fails the step for good: the wrong release is installed",
+    async (_, named) => {
+      const manifest = await importRelease();
+      const { clientId, held } = await setUp(manifest);
+      cloudflare.coreOf(clientId).coreProbe = { asRelease: named };
+      const failed = await failing(held);
+      expect({
+        failed,
+        final: asStepError(failed) instanceof NonRetryableError,
+        routed: await routed(clientId),
+      }).toMatchObject({
+        failed: { code: "probe_release_mismatch" },
+        final: true,
+        routed: false,
+      });
+    }
+  );
 
   it("waits out Cloudflare's stub for a new core's static files, and leaves the hostname unpublished while it lasts", async () => {
     const manifest = await importRelease();

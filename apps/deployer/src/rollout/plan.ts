@@ -27,9 +27,7 @@
  * - **Halt.** A running rollout halts once `failuresToHalt` organizations
  *   failed on it since it started or was last resumed (resuming clears
  *   its failures), counting only organizations that still follow its
- *   channel; and once nobody is left for it while one of them failed,
- *   so it ends rather than run on, and isn't taken for done either. A
- *   platform fault (`isPlatformFault`) never counts, and its
+ *   channel. A platform fault (`isPlatformFault`) never counts, and its
  *   organization is tried again, until `platformFaultsToSetAside` in a
  *   row set it aside, alerted, so it holds no one up; one that failed on
  *   the release for another rollout is tried again too. Below the threshold an organization that
@@ -263,19 +261,9 @@ export const countsOf = (
   return { done, failed, inFlight, following };
 };
 
-/**
- * Whether a running rollout with `counts` halts: `failuresToHalt`
- * organizations failed on it, or one did and nobody is left for it (none
- * of its runs out, every other organization following its channel on its
- * release). Unlike after a rollout that's done, nothing on its channel
- * then takes the release outside it until someone resumes it or promotes
- * another release.
- */
+/** Whether a running rollout with `counts` halts. */
 export const isHalting = (counts: RolloutCounts): boolean =>
-  counts.failed >= rolloutLimits.failuresToHalt ||
-  (counts.failed > 0 &&
-    counts.inFlight === 0 &&
-    counts.done + counts.failed === counts.following);
+  counts.failed >= rolloutLimits.failuresToHalt;
 
 /** Whether a rollout with `counts` is done: every organization following its channel runs its release, and none of its runs is out. */
 export const isRolloutDone = (counts: RolloutCounts): boolean =>

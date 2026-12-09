@@ -638,9 +638,9 @@ export const stops: Stop[] = [
   {
     step: "probe",
     stopped: "core",
-    code: "smoke_check_failed",
+    code: "probe_unanswered",
     plan: (_account, clientId) => {
-      // More failed health checks than the smoke check tries.
+      // More failed answers than the probe's window looks.
       cloudflare.coreOf(clientId).unhealthy = 1000;
     },
   },

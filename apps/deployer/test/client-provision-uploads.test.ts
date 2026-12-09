@@ -216,8 +216,7 @@ describe("provisioning a placed client", () => {
         props: { script: connect },
       },
       dispatched: [
-        { script: core, path: "/health", host: `${clientId}.${domain}` },
-        // The probe at the version the health check named, as this release.
+        // The probe, answered as this client and this release.
         {
           script: core,
           path: provisionProbePath,

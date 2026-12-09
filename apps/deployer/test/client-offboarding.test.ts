@@ -795,8 +795,8 @@ describe("taking an organization back", () => {
 
   it("is resumed by the reconciler when it stops for something passing, as a failed setup is, and completes", async () => {
     const { client, scripts } = await offboardedClient();
-    // Its core doesn't answer the health check yet: passing.
-    client.core.coreProbe = "absent";
+    // Its core's database doesn't answer yet: passing.
+    client.core.coreProbe = { down: ["DB"] };
     const first = await takeBackPlacedClient(env, staff, client.clientId);
     // Its step's own retries spent first, then the run ends.
     const failed = await hurriedToEnd(first);
@@ -1045,7 +1045,7 @@ describe("taking an organization back", () => {
 
   it("starts the episode its automatic retries count from at its take-back, not at its first setup", async () => {
     const { client } = await offboardedClient();
-    client.core.coreProbe = "absent";
+    client.core.coreProbe = { down: ["DB"] };
     const runId = await takeBackPlacedClient(env, staff, client.clientId);
     await hurriedToEnd(runId);
     const [takenBack] = await db

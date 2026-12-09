@@ -51,21 +51,21 @@ const fixedKinds = {
   upload_unobserved: "transient",
   probe_unqualified: "person",
   // What core's probe finds just after an upload. Momentary then, so
-  // tried again: a new version not answering yet, another version or
-  // release still answering (an isolate of one before, which the probe
-  // also waits out within its window: src/hosting/operation.ts, `probe`),
-  // a binding or a clock not ready yet (a Durable Object or connect still
-  // starting), its static files still on their way.
+  // tried again: a new version not answering yet (or only the version it
+  // replaced, `smoke_check_failed`), a binding or a clock not ready yet (a
+  // Durable Object or connect still starting), its static files still on
+  // their way. The probe looks again within its window first
+  // (src/hosting/probe.ts, `lookAt`).
   probe_unanswered: "transient",
-  probe_version_changed: "transient",
-  probe_release_mismatch: "transient",
   probe_binding_unanswered: "transient",
   probe_clock_unarmed: "transient",
   probe_assets_not_ready: "transient",
-  // Never healed by waiting, so the probe stops on it at once: another
-  // client's config, or a version that doesn't name itself; a database
-  // whose migrations didn't land.
+  // Never healed by waiting: another client's config, or a version that
+  // doesn't name itself; another release still answering when the
+  // probe's window ended, the wrong one installed; a database whose
+  // migrations didn't land.
   probe_identity_mismatch: "person",
+  probe_release_mismatch: "person",
   probe_schema_mismatch: "person",
   snapshot_unavailable: "transient",
   phase_out_of_order: "transient",

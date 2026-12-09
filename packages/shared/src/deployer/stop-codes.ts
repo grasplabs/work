@@ -146,8 +146,6 @@ export const provisionOperationErrorCodes = [
   "probe_unanswered",
   /** Core answered the probe as another client, or with no version. */
   "probe_identity_mismatch",
-  /** Core answered the probe at another version than its health check named, as just after a deploy. */
-  "probe_version_changed",
   /** A private binding the release gives core didn't answer the probe. */
   "probe_binding_unanswered",
   /** Core's clock or connect's isn't armed with tasks after the probe. */

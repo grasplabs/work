@@ -68,8 +68,6 @@ export const operationWords: Readonly<
     "The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
   probe_identity_mismatch:
     "A health check was answered by another organization, or by a version that doesn't identify itself.",
-  probe_version_changed:
-    "A health check was answered by a different version than the one before it, which happens briefly after a deploy. This usually passes on a retry.",
   probe_binding_unanswered:
     "One of the databases, buckets or services the release uses didn't answer the signed health check.",
   probe_clock_unarmed:

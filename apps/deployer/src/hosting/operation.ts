@@ -21,13 +21,13 @@
  *    with its Durable Object migrations and its secrets (the client's
  *    derived and sealed ones, and the shared ones it needs), then
  *    observed.
- * 7. `probe`: core answers its health check, with the router secret the
- *    router will send, and the admin's signed probe (src/hosting/probe.ts)
- *    at that same version, as this client, as this release on its schema,
- *    each private binding the release gives core and connect answering
- *    and both clocks armed, and it serves its frontend's files: the
- *    version this change installed, whole. A failure that may pass is
- *    looked again within the window; any other stops it at once.
+ * 7. `probe`: core answers the admin's signed probe (src/hosting/probe.ts),
+ *    with the router secret the router will send, as this client and this
+ *    release on its schema, not as the version it replaced, serves its
+ *    frontend's files, and then each private binding the release gives
+ *    core and connect answers and both clocks are armed: the version this
+ *    change installed, whole. Any other answer is looked at again within
+ *    the window; one that can't change by waiting stops it at once.
  * 8. `route`: the client's hostname in the router's map.
  * 9. `done`: the operation recorded complete, the client active and the
  *    runner's claim released, in one batch.
@@ -150,12 +150,7 @@ import { modelsBucketOf, syncModelFiles } from "../deploy/model-files.ts";
 import type { ModelFilesSynced } from "../deploy/model-files.ts";
 import { importedAfter, importedManifest } from "../deploy/release.ts";
 import type { ManifestStore } from "../deploy/release.ts";
-import {
-  answeringVersion,
-  assetsReady,
-  registerHostname,
-  waitFor,
-} from "../deploy/router.ts";
+import { frontendServed, registerHostname, waitFor } from "../deploy/router.ts";
 import type { RouterHosts, SmokeOptions } from "../deploy/router.ts";
 import { sealedWorkerSecrets } from "../deploy/sealed-secrets.ts";
 import {
@@ -172,7 +167,6 @@ import {
   workerAssets,
 } from "../deploy/upload.ts";
 import { deployOrder, pendingMigrations } from "../deploy/versions.ts";
-import { passes } from "../failure-kind.ts";
 import { reasonOf } from "../releases/import-refusals.ts";
 import type { ReleaseStore } from "../releases/import.ts";
 import { holdsClient, releaseRun, stillHolds } from "../runners.ts";
@@ -193,12 +187,12 @@ import type {
 } from "./inventory.ts";
 import {
   connectVersionOf,
-  foundByInstalled,
+  lookAt,
   privateBindings,
   probeCore,
-  probeFault,
+  unready,
 } from "./probe.ts";
-import type { ProbeRequest } from "./probe.ts";
+import type { Look, ProbeFault, ProbeRequest } from "./probe.ts";
 import { ensureClientResources } from "./provision.ts";
 
 /** Why an operation stopped: a fixed code and identifiers only. */
@@ -902,9 +896,9 @@ export const startedAs = (started: {
  * one that can't read the chats the client stores
  * (`rollback_past_chat_storage`, `release_behind_chat_storage`), to one
  * whose core can't parse the config it would be sent
- * (`release_older_than_config`), and when
- * the claim or the operation changed as it started
- * (`operation_running`). `cause` goes in the audit event, as when a
+ * (`release_older_than_config`), when another runner holds the client
+ * (`runner_replaced`), and when the claim or the operation changed as it
+ * started (`operation_running`). `cause` goes in the audit event, as when a
  * failed rollout restores the release before (src/rollout/org-rollout.ts).
  */
 export const startClientRelease = async (
@@ -970,7 +964,7 @@ export const startClientRelease = async (
     ))
   ) {
     throw new ProvisionOperationError(
-      "operation_running",
+      "runner_replaced",
       `${held.runId} doesn't hold ${clientId}`
     );
   }
@@ -3076,51 +3070,26 @@ const reachableCore = (
   return { core, script };
 };
 
-/**
- * What core answered the signed probe at `version` with, checked
- * (`probeFault`): its answer, or why it doesn't pass (no answer too).
- */
-type Checked =
-  | { failure: ProvisionOperationError }
-  | { failure: null; answer: ProvisionProbe };
-
-/**
- * One look in the probe's wait: still waiting for the version just
- * installed (no health check answered, or only by the version this run
- * superseded, or by an isolate of another release, `failure` saying
- * which), or the version that answered as this release, and what its
- * answer found.
- */
-type Look =
-  | { waiting: true; failure: DeployError | ProvisionOperationError }
-  | {
-      waiting: false;
-      version: string;
-      failure: ProvisionOperationError | null;
-    };
+/** A probe's fault as the step fails with it. */
+const probeFailure = ({ code, message }: ProbeFault): Error =>
+  code === "smoke_check_failed"
+    ? new DeployError(code, message)
+    : new ProvisionOperationError(code, message);
 
 /**
  * Step 7: core, reached as the router will reach it (`reachableCore`),
- * answers as the version this change installed, whole.
- *
- * 1. The wait (`waitFor`): its health check, with the router secret the
- *    router will send, at a version other than the one this run
- *    superseded, and the signed probe at that same version as this
- *    release. Any other version or release answering (the one a restore
- *    puts back answers beside the one that failed for a while) is looked
- *    at again until the window ends; the run stops with what the last
- *    look found.
- * 2. What that answer found, but for what may yet pass once the files
- *    are there (a binding or clock not ready): anything else, another
- *    client first, stops it at once.
- * 3. Its frontend's files rather than Cloudflare's stub for them, waited
- *    for (`assetsReady`).
- * 4. The probe asked again, and its answer checked whole (`probeFault`):
- *    each private binding answering and both clocks armed after the
- *    files are there, never on an answer from before.
- *
- * What it answers of how many members may use it is recorded, for the
- * order a rollout takes organizations in.
+ * answers as the version this change installed, whole, within one window
+ * (`waitFor`). Each look asks the signed probe once, with the router
+ * secret the router will send, and what it answered decides by one table
+ * (`lookAt`): stop, keep looking, or accepted. An accepted answer stands
+ * once core serves its frontend's files rather than Cloudflare's stub for
+ * them, and the probe asked again after that is accepted too: its
+ * bindings and clocks are read from that answer (`unready`). Until then
+ * the look keeps looking: another isolate, of the version replaced or of
+ * another release, may answer any request while the new version
+ * propagates. When the window ends the run stops with what the last
+ * look found. What it answers of how many members may use it is
+ * recorded, for the order a rollout takes organizations in.
  */
 const probe = async (
   context: ProvisionContext,
@@ -3152,85 +3121,60 @@ const probe = async (
     timeoutMs: context.router.smoke?.attemptTimeoutMs ?? probeTimeoutMs,
   };
   const { superseded } = await progressNow(db, loaded.operation.id);
-  const checked = async (
-    version: string,
-    timeoutMs: number
-  ): Promise<Checked> => {
+  const asked = async (timeoutMs: number): Promise<Look> => {
     const answer = await probeCore({ ...asking, timeoutMs });
-    if (answer === undefined) {
-      return {
-        failure: new ProvisionOperationError(
-          "probe_unanswered",
-          `Core at ${origin} didn't answer the deployer's probe`
-        ),
-      };
-    }
-    const fault = probeFault(answer, {
+    return lookAt(answer, {
       clientId: held.clientId,
-      version,
+      replaced: superseded.core,
       release: loaded.manifest,
-      later: await laterOf(db, context.store, loaded.manifest, answer),
-      bindings: privateBindings(
-        workerOf(loaded.manifest, "core"),
-        workerOf(loaded.manifest, "connect")
-      ),
+      later:
+        answer === undefined
+          ? []
+          : await laterOf(db, context.store, loaded.manifest, answer),
       // Only before its address is first published: once its gate was
       // read, core keeps it, and a release from before it changes nothing.
       startsClosed:
         loaded.client.unpublished && loaded.client.closedFrom !== null,
     });
-    return fault === null
-      ? { failure: null, answer }
-      : { failure: new ProvisionOperationError(fault.code, fault.message) };
   };
   const look = async (timeoutMs: number): Promise<Look> => {
-    const version = await answeringVersion(
-      core.fetch,
-      origin,
-      routerSecret,
-      timeoutMs
-    );
-    if (version === undefined || version === superseded.core) {
+    const first = await asked(timeoutMs);
+    if (first.outcome !== "accepted") {
+      return first;
+    }
+    if (
+      (await frontendServed(core.fetch, origin, routerSecret, timeoutMs)) !==
+      true
+    ) {
       return {
-        waiting: true,
-        failure: new DeployError(
-          "smoke_check_failed",
-          `Core at ${origin} didn't answer its health check as a version this run installed`
-        ),
+        outcome: "keep",
+        fault: {
+          code: "probe_assets_not_ready",
+          message: `Core at ${origin} still answers Cloudflare's stub for its static files`,
+        },
       };
     }
-    const { failure } = await checked(version, timeoutMs);
-    return failure?.code === "probe_release_mismatch"
-      ? { waiting: true, failure }
-      : { waiting: false, version, failure };
+    return await asked(timeoutMs);
   };
   const { last, attempts } = await waitFor(
     look,
-    ({ waiting }) => !waiting,
+    ({ outcome }) => outcome !== "keep",
     context.router.smoke
   );
-  if (last.waiting) {
-    throw last.failure;
+  if (last.outcome !== "accepted") {
+    throw probeFailure(last.fault);
   }
-  const { version, failure } = last;
-  // Only what may yet pass once the files are there waits for them.
-  if (
-    failure !== null &&
-    !(foundByInstalled(failure.code) && passes(failure.code))
-  ) {
-    throw failure;
+  const { answer, version } = last;
+  const fault = unready(
+    answer,
+    privateBindings(
+      workerOf(loaded.manifest, "core"),
+      workerOf(loaded.manifest, "connect")
+    )
+  );
+  if (fault !== null) {
+    throw probeFailure(fault);
   }
-  if (!(await assetsReady(core, routerSecret, context.router.smoke))) {
-    throw new ProvisionOperationError(
-      "probe_assets_not_ready",
-      `Core at ${origin} still answers Cloudflare's stub for its static files`
-    );
-  }
-  const whole = await checked(version, asking.timeoutMs);
-  if (whole.failure !== null) {
-    throw whole.failure;
-  }
-  const { answer } = whole;
   const before = await progressNow(db, loaded.operation.id);
   const connect = await freshConnectVersion(
     context,
@@ -3263,14 +3207,10 @@ const probe = async (
 };
 
 /**
- * Step 7, a failure of core's to answer as the version just installed
- * forgetting what's on record as live of every Worker (`uploads`,
- * `live`): what a script reads back as doesn't show all it runs (a
- * secret's value), so the next run, a retry or the rollback, uploads each
- * whole rather than trust that record. Not one core answered signed, as
- * this client at that version and release (`foundByInstalled`: a binding
- * not answering yet, among others): its upload is proven, so a retry
- * resumes at the probe rather than upload the same again. Nor a
+ * Step 7, a failure of core's to answer it forgetting what's on record as
+ * live of every Worker (`uploads`, `live`): what a script reads back as
+ * doesn't show all it runs (a secret's value), so the next run, a retry or
+ * the rollback, uploads each whole rather than trust that record. Not a
  * namespace the router can't reach (`probe_unqualified`): nothing was
  * asked of the Workers. A failure to forget is logged, and the probe's
  * failure is what the run stops with.
@@ -3283,8 +3223,7 @@ const probeOrForget = async (
   try {
     await probe(context, loaded, inventory);
   } catch (error) {
-    const code = operationErrorCode(error);
-    if (code === "probe_unqualified" || foundByInstalled(code)) {
+    if (operationErrorCode(error) === "probe_unqualified") {
       throw error;
     }
     try {
