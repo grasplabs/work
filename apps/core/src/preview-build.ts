@@ -2,7 +2,6 @@ import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import { draftSealFailures } from "@grasp-os/shared/functions";
 import type { AppId } from "@grasp-os/shared/ids";
 
-import type { Staging } from "./app-gate.ts";
 import { withReferencesText } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
 import { forgetManifests } from "./packages/build.ts";
@@ -125,7 +124,7 @@ export const stagedPreview = async (
     staging,
   }: {
     updates: boolean;
-    staging?: Staging;
+    staging?: (artifact: string, modules: readonly string[]) => void;
   }
 ): Promise<{
   artifact: string;
@@ -136,8 +135,7 @@ export const stagedPreview = async (
     updates,
   });
   const named = await previewPackageFiles(env, built.code, id, scope);
-  // Told just before it is staged: what it may throw stages nothing.
-  staging?.noted(
+  staging?.(
     artifact,
     Object.keys(built.code.modules).map(
       (name) => built.code.addresses[name] ?? ""
@@ -149,7 +147,6 @@ export const stagedPreview = async (
     scope,
     packagesManifest: built.packagesManifest,
     named,
-    ...(staging === undefined ? {} : { stands: staging.stands }),
   });
   return {
     artifact,

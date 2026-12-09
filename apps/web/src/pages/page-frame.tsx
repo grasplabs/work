@@ -22,13 +22,7 @@ import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useBlocker } from "@tanstack/react-router";
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import type { ReactNode, Ref } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
@@ -278,7 +272,6 @@ const start = (
     ? runPage(frame, core, app, onState, onOpened, confirm, confirmLink, {
         location,
         leaveGuard,
-        afresh: why === "unloaded",
       })
     : runPreview(
         frame,
@@ -369,14 +362,6 @@ interface FrameProps extends FrameSource {
   onGuard: (guarded: boolean) => void;
   /** Out of sight: its page failed, and what failed shows in its place. */
   hidden: boolean;
-  /** Which start of the page's frame it is. */
-  ofStart: number;
-  /**
-   * Whether start `which` is still the page's own: what a start before
-   * says once a fresh one began, or once the page is gone (a message
-   * queued for it, its timers, its teardown), is said to nobody.
-   */
-  counts: (which: number) => boolean;
 }
 
 /**
@@ -399,8 +384,6 @@ const Frame = ({
   location,
   onGuard,
   hidden,
-  ofStart: own,
-  counts,
 }: FrameProps) => {
   const core = useCore();
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
@@ -440,27 +423,11 @@ const Frame = ({
               ...(point === undefined ? {} : { point }),
               ...(version === undefined ? {} : { version }),
             },
-            (state) => {
-              if (counts(own)) {
-                onState(state);
-              }
-            },
-            (appName) => {
-              if (counts(own)) {
-                onOpened(appName);
-              }
-            },
-            (asked) => {
-              if (counts(own)) {
-                onAsk(asked);
-              }
-            },
+            onState,
+            onOpened,
+            onAsk,
             location.current,
-            (guarded) => {
-              if (counts(own)) {
-                onGuard(guarded);
-              }
-            },
+            onGuard,
             tellings.current,
             why,
             () => {
@@ -481,8 +448,6 @@ const Frame = ({
       onAsk,
       location,
       onGuard,
-      own,
-      counts,
     ]
   );
   return (
@@ -838,38 +803,15 @@ const FramedPage = ({
     updateNow.current = next;
     setUpdate(next);
   };
-  // The start whose frame is the page's own (`attempt`), raised as a fresh
-  // one begins, and whether the page is still there: what a start before
-  // says once a fresh one began (a message queued for it, its timers, its
-  // teardown), or once the page went, is said to nobody (`Frame`). Set as
-  // the page commits, before any frame of it starts.
-  const starts = useRef(0);
-  const mounted = useRef(false);
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const counts = (which: number) => mounted.current && starts.current === which;
-  // A fresh start of the frame, for `why`: nothing of the start before is
-  // the page's any more, not its question (which its teardown refuses),
-  // its unsaved edits, or what it would still say.
-  const startAfresh = (why: PreviewStartReason) => {
-    starts.current += 1;
-    setState({ status: "loading" });
-    setAttempt({ count: starts.current, why });
-    setAsked(null);
-    guardedNow.current = false;
-    setGuarded(false);
-    reloadTo.current?.();
-  };
-  // A fresh start of the frame, on the version current now, for `why`:
-  // nothing is offered any more.
+  // A fresh start of the frame, on the version current now, for `why`.
+  // What the start before reports as it stops (its guard let go) changes
+  // nothing: nothing is offered any more.
   const reload = (why: PreviewStartReason) => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
-    startAfresh(why);
+    setState({ status: "loading" });
+    setAttempt((last) => ({ count: last.count + 1, why }));
+    reloadTo.current?.();
   };
   // The App's preview that failed (its first build didn't build, its
   // page wasn't there, it didn't start in time) takes no updates: only a
@@ -880,35 +822,15 @@ const FramedPage = ({
     const next = afterStart(state, revision, startedAt.current);
     startedAt.current = next.startedAt;
     if (next.afresh) {
-      // As `startAfresh`, from here: nothing was offered to a failed
-      // start, which holds no question or edits.
-      starts.current += 1;
+      // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
-      setAttempt({ count: starts.current, why: "failed" });
+      setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
   }, [state, revision]);
   // Another version went live: a page with nothing unsaved switches
-  // at once; one holding edits asks once first (spec 11.5). A frame that
-  // couldn't load a module of its page (`unloaded`) starts afresh as one
-  // does, once a start: a start that is that fresh one fails instead
-  // (page-host.ts `runFrame`). With nothing unsaved, at once; while the
-  // page holds edits, once they are saved, never losing them, as a new
-  // version waits for them once the person chose to save first; while a
-  // new version waits already, its start is the fresh one.
+  // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {
-    if (next.status === "unloaded") {
-      if (updateNow.current !== "none") {
-        return;
-      }
-      if (guardedNow.current) {
-        updateWhy.current = "unloaded";
-        showUpdate("saving");
-        return;
-      }
-      reload("unloaded");
-      return;
-    }
     setStartedAgain((said) => saysStartedAgain(said, next));
     if (next.status === "updated") {
       updateWhy.current = next.why ?? "version";
@@ -1006,8 +928,6 @@ const FramedPage = ({
           onAsk={setAsked}
           onGuard={changeGuard}
           key={attempt.count}
-          ofStart={attempt.count}
-          counts={counts}
           why={attempt.why}
           {...(onCalled === undefined ? {} : { onCalled })}
           onOpened={setAppName}

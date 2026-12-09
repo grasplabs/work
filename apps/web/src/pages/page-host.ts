@@ -25,13 +25,7 @@ import { inWords } from "../error-words.ts";
 import type { PendingConfirmation } from "../inbox/decision-confirmation.tsx";
 import { loadAnewForFailedStart } from "../newer-build.ts";
 import { frameActs } from "./frame-acts.ts";
-import {
-  inTime,
-  isNotLoaded,
-  isPong,
-  stage,
-  StageTimeoutError,
-} from "./frame-stages.ts";
+import { inTime, isPong, stage, StageTimeoutError } from "./frame-stages.ts";
 import { startFrame } from "./frame-start.ts";
 import { openBridge } from "./page-bridge.ts";
 import type { FrameTarget } from "./page-bridge.ts";
@@ -126,12 +120,6 @@ export type PageState =
    * takes.
    */
   | { status: "updated"; full?: true; why?: PreviewReset }
-  /**
-   * The frame said the browser couldn't load a module of its page
-   * (`pageFrameNotLoaded`): the page starts it afresh, once a start
-   * (page-frame.tsx). The frame runs on meanwhile.
-   */
-  | { status: "unloaded" }
   | { status: "signed-out" }
   /**
    * `detail`: what core or the browser said of it, for the technical
@@ -353,8 +341,6 @@ export interface FrameLocation {
 export interface PageOpening {
   location: FrameLocation;
   leaveGuard: (guarded: boolean) => void;
-  /** Whether this start is the one a module not loaded began (`unloaded`). */
-  afresh?: boolean;
 }
 
 /**
@@ -618,21 +604,14 @@ export type FrameStart = Omit<PreviewStart, "modules" | "cold" | "why">;
 
 /**
  * Runs what `source` opens in `frame`: loads the frame's document for the
- * build core opened, and hands the frame its bridge. Tells the page what
- * to show with `onState`, and the App's name with `onOpened`. Once its
- * frame says the browser couldn't load a module of its page, it tells the
- * page so (`unloaded`), once, for the page to start it afresh; a start
- * that is that fresh one (`afresh`) fails instead, as any failed start
- * does, so nothing loops, and an App's code, which could say the same,
- * reloads its frame no more than once a start. Returns a function that
- * stops it all.
+ * build core opened, and hands the frame its bridge. Tells the page what to show with `onState`, and the
+ * App's name with `onOpened`. Returns a function that stops it all.
  */
 const runFrame = <Bundle extends FrameCode>(
   frame: HTMLIFrameElement,
   source: FrameSource<Bundle>,
   onState: (state: PageState) => void,
-  onOpened: (appName: string) => void,
-  afresh: boolean
+  onOpened: (appName: string) => void
 ): (() => void) => {
   const stopped = new AbortController();
   const cleanups: (() => void)[] = [];
@@ -643,8 +622,6 @@ const runFrame = <Bundle extends FrameCode>(
   const took: Omit<FrameStart, "outcome"> = {};
   let opened: Bundle | undefined;
   let told = false;
-  // Whether the page was told the frame couldn't load a module (`unloaded`).
-  let saidUnloaded = false;
   const tell = (outcome: FrameStart["outcome"]): void => {
     if (!told) {
       told = true;
@@ -785,32 +762,6 @@ const runFrame = <Bundle extends FrameCode>(
       ready: (load) => {
         took.readyMs = since();
         listening = { origin: bundle.frame.address, load };
-        // The frame saying, as it starts or once it runs, that the
-        // browser couldn't load a module of its page: the page is told,
-        // once, to start it afresh; the fresh start fails.
-        window.addEventListener(
-          "message",
-          (message) => {
-            if (
-              !isNotLoaded(
-                message,
-                () => frame.contentWindow,
-                bundle.frame.address,
-                load
-              )
-            ) {
-              return;
-            }
-            if (afresh) {
-              fail({ status: "failed", reason: "unknown" });
-            } else if (!saidUnloaded) {
-              saidUnloaded = true;
-              tell("unloaded");
-              onState({ status: "unloaded" });
-            }
-          },
-          { signal: stopped.signal }
-        );
       },
       ports: () => {
         // The person's acts in the frame, which the frame's bootstrap
@@ -1030,8 +981,7 @@ export const runPage = (
     frame,
     { ...appPage(app, confirm, confirmLink, opening), core },
     onState,
-    onOpened,
-    opening.afresh === true
+    onOpened
   );
 
 /**
@@ -1232,7 +1182,6 @@ export const runPreview = (
       },
     },
     stateOf,
-    onOpened,
-    why === "unloaded"
+    onOpened
   );
 };

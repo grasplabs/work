@@ -82,24 +82,21 @@ export const reportProblem = (
  * Reports the pages' uncaught errors and `console.error` calls:
  * `entry` is the address of the route tree's module, beside which
  * every App module of the frame is (core's page-frame.ts). A module of
- * the frame the browser couldn't load (`notLoaded`), as one the pages
- * import as they go, is no problem of the App's: it goes to `unloaded`
- * instead.
+ * the frame the browser couldn't load (`notLoaded`) is no problem of the
+ * App's code: its error log hears nothing of it.
  */
-export const reportProblems = (entry: string, unloaded: () => void): void => {
+export const reportProblems = (entry: string): void => {
   const appDirectory = new URL("./", entry).href;
-  const problem = (kind: "error" | "rejection", value: unknown): void => {
-    if (notLoaded(value, appDirectory)) {
-      unloaded();
-    } else {
-      report({ kind, ...describe(value) });
-    }
-  };
   addEventListener("error", (event) => {
-    problem("error", event.error ?? event.message);
+    const value: unknown = event.error ?? event.message;
+    if (!notLoaded(value, appDirectory)) {
+      report({ kind: "error", ...describe(value) });
+    }
   });
   addEventListener("unhandledrejection", (event) => {
-    problem("rejection", event.reason);
+    if (!notLoaded(event.reason, appDirectory)) {
+      report({ kind: "rejection", ...describe(event.reason) });
+    }
   });
   const logError = console.error.bind(console);
   console.error = (...args: unknown[]) => {

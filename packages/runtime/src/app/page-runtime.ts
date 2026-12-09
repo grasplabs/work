@@ -1,7 +1,6 @@
 import {
   pageFrameMounted,
   pageFrameNoCookie,
-  pageFrameNotLoaded,
 } from "@grasp-os/shared/page-limits";
 /**
  * What runs an App's pages inside its sandboxed frame, as one single
@@ -244,17 +243,7 @@ export const runPage = async (
       }
     })();
   });
-  // A module of the frame the browser couldn't load, as it starts or
-  // later (`notLoaded`): no problem of the App's, which the page starts
-  // the frame afresh on (`pageFrameNotLoaded`).
-  const directory = new URL("./", entry).href;
-  const unloaded = (): void => {
-    parent.postMessage(
-      { type: pageFrameNotLoaded, load: start.load },
-      start.host
-    );
-  };
-  reportProblems(entry, unloaded);
+  reportProblems(entry);
   // Connected while the pages' modules load, so their first call waits on
   // neither: one that fails here is made again by that call. A card
   // picture's frame calls nothing of its App's.
@@ -332,23 +321,23 @@ export const runPage = async (
     await syncLocation(history, page, here);
     await router.load();
     const { mounted } = hooks;
+    // A module of the frame the browser couldn't load is no error of the
+    // App's code (`notLoaded`): its builders' error log hears nothing of it.
+    const directory = new URL("./", entry).href;
     createRoot(root, {
       onUncaughtError: (error) => {
-        if (notLoaded(error, directory)) {
-          unloaded();
-          return;
-        }
         hooks.renderFailed?.();
-        report({ kind: "error", ...describe(error) });
+        if (!notLoaded(error, directory)) {
+          report({ kind: "error", ...describe(error) });
+        }
       },
       // What a boundary caught: of a structured SDK error only its code
       // and request ID, never the domain message it may carry.
       onCaughtError: (error) => {
+        hooks.renderFailed?.();
         if (notLoaded(error, directory)) {
-          unloaded();
           return;
         }
-        hooks.renderFailed?.();
         report({
           kind: "error",
           ...(error instanceof GraspError
@@ -387,12 +376,10 @@ export const runPage = async (
     // the App's (its import fails as one not loaded does, so it is asked
     // first), nor is a module it couldn't load: its builders' error log
     // hears nothing of either.
-    if (await saidNoCookie(entry, start)) {
-      return;
-    }
-    if (notLoaded(error, directory)) {
-      unloaded();
-    } else {
+    if (
+      !(await saidNoCookie(entry, start)) &&
+      !notLoaded(error, new URL("./", entry).href)
+    ) {
       report({ kind: "error", ...describe(error) });
     }
   }

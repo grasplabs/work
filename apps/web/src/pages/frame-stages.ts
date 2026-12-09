@@ -1,7 +1,6 @@
 import {
   pageFrameNoCookie,
   pageFrameNotEntered,
-  pageFrameNotLoaded,
   pageFramePong,
   pageLimits,
   pageMountedSchema,
@@ -141,17 +140,6 @@ export const isNotEntered = (
   origin: string,
   load: string
 ): boolean => saysOfLoad(pageFrameNotEntered, message, frame, origin, load);
-
-/**
- * Whether `message` is the frame of this `load` saying the browser
- * couldn't load a module of its page (`pageFrameNotLoaded`).
- */
-export const isNotLoaded = (
-  message: FrameMessage,
-  frame: FrameWindow,
-  origin: string,
-  load: string
-): boolean => saysOfLoad(pageFrameNotLoaded, message, frame, origin, load);
 
 /** Which start of the frame the page expects `mounted` for. */
 export type ExpectedStart = Omit<PageMounted, "type">;

@@ -1245,8 +1245,6 @@ interface StageOptions {
   packageGeneration?: PackageGeneration;
   /** Its package files as named already for its frames (`previewPackageFiles`): named here otherwise. */
   named?: NamedPackageFiles;
-  /** Whether the build it is of still stands, read just before anything is written: one that doesn't throws, staging nothing. */
-  stands?: () => boolean;
 }
 
 /**
@@ -1399,9 +1397,6 @@ const stageBuild = async (
       return false;
     }
     const vouch = await stagedMac(env, stagedPurpose, artifact);
-    if (options.stands?.() === false) {
-      throw new Error("The build no longer stands: nothing of it was staged.");
-    }
     await stageAll(env, artifact, code, { ...options, now, vouch });
     return true;
   });
@@ -1576,8 +1571,8 @@ export type GoneFile =
  * lists forgets the manifest of its packages its build read first
  * (packages/build.ts `forgetManifests`), so the build of the next open,
  * which the manifest's going lets begin, asks the builder again, which
- * puts the file again; one not forgotten leaves the manifest too, so the
- * frame's next ask for the file tries again.
+ * puts the file again. Both deletes, one after the other, change nothing
+ * when made again: every ask for the file makes them.
  */
 export const dropManifestListing = async (
   env: Env,
@@ -1620,11 +1615,8 @@ export const dropManifestListing = async (
   ) {
     return;
   }
-  if (
-    "packageFile" in gone &&
-    !(await forgetManifests(env, [listed.data.packagesManifest ?? null]))
-  ) {
-    return;
+  if ("packageFile" in gone) {
+    await forgetManifests(env, [listed.data.packagesManifest ?? null]);
   }
   await env.FILES.delete(key);
 };
@@ -1638,7 +1630,7 @@ export const dropManifestListing = async (
  * scope, which is their artifact (`dropManifestListing`), only a manifest
  * that lists the file, and only `owner`'s own; the preview of the draft
  * as it is now, which shares one scope among its builds, under the build
- * its object keeps, which the object lets go of when it serves the file
+ * its object keeps, which the object lets go of when it lists the file
  * (app-preview.ts `dropKeptFrame`), so its next open builds it again, the
  * draft unchanged.
  */
@@ -1731,15 +1723,16 @@ const packageFileOutOfForce = async (
  * and served as it streams, never read here, only when storage recorded
  * its bytes as they were put as of that SHA-256, which the browser checks
  * them against again (`packageIntegrity`). One gone, of other bytes or
- * larger than core stages is a 404, logged. A draft's manifest naming it
- * goes (`dropManifestOf`), with the manifest of the packages its build
- * read, so it is built and staged afresh, the builder putting the file
- * again, before the 404 is answered; a file of the builder's not its bytes
- * is deleted. A release's artifact a release in force holds is never
- * deleted here, and nothing else changes: staging again couldn't put it
- * back, and nothing a frame asks for is kept, so the version opens again
- * once storage has the artifact again. The frame says it couldn't load
- * the file, and the page starts it afresh once (the web's page-host.ts).
+ * larger than core stages is a 404, logged. The manifest of the
+ * packages a draft's build read is forgotten, then the manifest of its
+ * frame naming the file goes (`dropManifestOf`), before the 404 is
+ * answered: nothing else, so the frame fails to start as any frame does,
+ * and its "Try again" builds the draft afresh, the builder putting the
+ * file again; a file of the builder's not its bytes is deleted. A
+ * release's artifact a release in force holds is never deleted here, and
+ * nothing else changes: staging again couldn't put it back, and nothing a
+ * frame asks for is kept, so the version opens again once storage has the
+ * artifact again.
  */
 const packageFileResponse = async (
   env: Env,
