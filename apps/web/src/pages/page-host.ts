@@ -3,9 +3,11 @@ import { appErrors } from "@grasp-os/shared/apps";
 import { shownAt } from "@grasp-os/shared/chat";
 import type { PreviewAt, PreviewBundle } from "@grasp-os/shared/chat";
 import { decisionErrors } from "@grasp-os/shared/decisions";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
   PageBuild,
@@ -141,6 +143,8 @@ export type FailureReason =
   | "unreviewed"
   /** The release the page's build runs was revoked. */
   | "revoked"
+  /** A code package the page's App uses was found harmful and blocked. */
+  | "blocked"
   /** Someone else signed in on the browser since the frame was opened. */
   | "principal-changed"
   /** The version's sealed code no longer matches what was sealed. */
@@ -181,6 +185,7 @@ const failures: Readonly<Record<string, FailureReason>> = {
   "page.build_slow": "timed-out",
   "page.unreviewed": "unreviewed",
   "page.revoked": "revoked",
+  "dependency.revoked": "blocked",
   "page.no_address": "no-address",
   "auth.principal_changed": "principal-changed",
   // A sealed version's page, refused as it is opened (`sealedPages`).
@@ -198,6 +203,7 @@ export const failureOf = (error: unknown): FailureReason => {
     appErrors.codeOf(error) ??
     pageErrors.codeOf(error) ??
     versionErrors.codeOf(error) ??
+    dependencyErrors.codeOf(error) ??
     authErrors.codeOf(error) ??
     permissionErrors.codeOf(error);
   return (code === undefined ? undefined : failures[code]) ?? "unknown";
@@ -284,10 +290,13 @@ const checkDelivery = async (
   }
 };
 
-/** Whether core refused a decision for the build the frame runs. */
+/**
+ * Whether core refused a decision for the build the frame runs: its trust
+ * taken back, or its release out of force, whatever the cause.
+ */
 const refusedForBuild = (error: unknown): boolean => {
-  const code = pageErrors.codeOf(error);
-  return code === "page.unreviewed" || code === "page.revoked";
+  const code = refusalCode(error);
+  return code !== undefined && (code === "page.unreviewed" || outOfForce(code));
 };
 
 /**

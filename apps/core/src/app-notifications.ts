@@ -7,6 +7,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { outOfForceCodes } from "@grasp-os/shared/in-force";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -37,7 +38,6 @@ import {
   unreadableTeamsBy,
 } from "./app-provenance.ts";
 import type { AppSources } from "./app-provenance.ts";
-import { requireNotRevoked } from "./app-releases.ts";
 import { auditedBatch, outboxed, outboxedWhere } from "./audit-outbox.ts";
 import { activeMember, mayAct, organizationId } from "./auth/auth.ts";
 import { appUserOf } from "./auth/identity.ts";
@@ -53,6 +53,7 @@ import {
 import { inList } from "./db/d1.ts";
 import { defaultMaxAttempts } from "./outbox-delivery.ts";
 import type { OutboxEntry } from "./outbox-delivery.ts";
+import { requireInForce } from "./release-in-force.ts";
 import { requireAgentAllowed, requireLive } from "./workflow-start-intents.ts";
 import type { CallingAgent } from "./workflow-start-intents.ts";
 
@@ -488,7 +489,8 @@ const settledRefusals: ReadonlySet<string> = new Set([
   "app.not_found",
   "app.unreadable",
   "app.archived",
-  "version.revoked",
+  // The release out of force, whatever the cause.
+  ...outOfForceCodes,
   "version.not_sealed",
   "role.forbidden",
 ]);
@@ -537,7 +539,7 @@ export const dispatchAppNotifyIntent = async (
   try {
     requireLive(entry.signal);
     // The person it acts for, the release and an agent's permission, now.
-    await requireNotRevoked(env, intent.app, intent.appVersion);
+    await requireInForce(env, intent.app, intent.appVersion);
     // A member or a guest, as the call that staged it was let in.
     const person = await appUserOf(env, intent.principal);
     if (person === undefined) {

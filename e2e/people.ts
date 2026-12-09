@@ -571,6 +571,7 @@ const cast = {
   exports: { admin: "admin" },
   chatBuilds: { builder: "builder", user: "user" },
   chartPackages: { builder: "builder" },
+  mermaidPackages: { builder: "builder" },
   chatPreview: { builder: "builder" },
   cardPictures: { builder: "builder" },
   appBuilt: { builder: "builder", user: "user" },

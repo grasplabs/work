@@ -47,29 +47,24 @@ export interface BrainAt {
 }
 
 /**
- * That connection `at.connectionId` is `scope` and reports `sync`, as SQL:
- * a native connection to its connector, for its provider.
+ * A sync the rule lets the Brain read, as the SQL below reads it: its
+ * type; whether it reads picked places (1) or a personal connection's
+ * whole account (0); the connector a connection must report it on, and
+ * its provider; and its name, which an admin's picks name it by.
  */
-const reportedOn = (
-  at: BrainAt,
-  sync: DeclaredEvent,
-  scope: "personal" | "shared",
-  also: SQL = sql`1`
-): SQL =>
-  sql`EXISTS (SELECT 1 FROM ${connections} AS ${reporting}
-    WHERE ${reporting.id} = ${at.connectionId}
-      AND ${reporting.scope} = ${scope}
-      AND ${reporting.serverKind} = 'native'
-      AND ${reporting.server} = ${sync.connector.manifest.name}
-      AND ${reporting.provider} = ${sync.connector.manifest.provider}
-      AND ${also})`;
+type Readable = [
+  type: string,
+  picked: 0 | 1,
+  server: string,
+  provider: string,
+  feed: string,
+];
 
-/** That the Brain may read `sync` (of type `type`) at `at` now, as SQL, or nowhere. */
-const mayReadSync = (
-  at: BrainAt,
+/** How the Brain may read `sync` (of type `type`), by the rule above, if at all. */
+const readableOf = (
   type: string,
   sync: DeclaredEvent
-): SQL | undefined => {
+): Readable | undefined => {
   if (
     sync.declared.record !== "brainItem" ||
     toolClassOf(sync.action) === "reach-others"
@@ -77,31 +72,48 @@ const mayReadSync = (
     return undefined;
   }
   const kind = sync.declared.places?.kind;
+  const { name: server, provider } = sync.connector.manifest;
   if (kind === undefined) {
     return sync.action.resource === null
-      ? sql`(${at.type} = ${type} AND ${at.resource} = ''
-          AND ${reportedOn(at, sync, "personal")})`
+      ? [type, 0, server, provider, sync.name]
       : undefined;
   }
-  if (kind === "picked") {
-    return sql`(${at.type} = ${type} AND ${reportedOn(at, sync, "shared")}
-      AND EXISTS (SELECT 1 FROM ${syncPicks} AS ${picked}
-        WHERE ${picked.connectionId} = ${at.connectionId}
-          AND ${picked.feed} = ${sync.name}
-          AND ${picked.place} = ${at.resource}))`;
-  }
-  return undefined;
+  return kind === "picked" ? [type, 1, server, provider, sync.name] : undefined;
 };
 
 /**
  * That the Brain may read a source at `at` now, as SQL (the rule above):
- * false for anywhere the rule doesn't name.
+ * false for anywhere the rule doesn't name. The syncs it may read are one
+ * JSON value, read with `json_each`, so the statement binds the same few
+ * values however many syncs a release declares: D1 binds at most 100 to a
+ * statement, and a clause per sync, each binding its own, outgrew that.
+ * `at` is read inside the subquery: a caller's column is named with its
+ * table, never as one of `json_each`'s (`key`, `value`, `type`).
  */
 export const brainMayRead = (at: BrainAt): SQL => {
-  const allowed = declaredSyncTypes().flatMap((type) => {
+  const readable = declaredSyncTypes().flatMap((type) => {
     const sync = declaredSyncOf(type);
-    const may = sync === undefined ? undefined : mayReadSync(at, type, sync);
-    return may === undefined ? [] : [may];
+    const how = sync === undefined ? undefined : readableOf(type, sync);
+    return how === undefined ? [] : [how];
   });
-  return allowed.length === 0 ? sql`0` : sql`(${sql.join(allowed, sql` OR `)})`;
+  if (readable.length === 0) {
+    return sql`0`;
+  }
+  return sql`EXISTS (SELECT 1 FROM json_each(${JSON.stringify(readable)}) AS brain_readable
+    JOIN ${connections} AS ${reporting}
+      ON ${reporting.id} = ${at.connectionId}
+        AND ${reporting.serverKind} = 'native'
+        AND ${reporting.server} = json_extract(brain_readable.value, '$[2]')
+        AND ${reporting.provider} = json_extract(brain_readable.value, '$[3]')
+    WHERE json_extract(brain_readable.value, '$[0]') = ${at.type}
+      AND (
+        (json_extract(brain_readable.value, '$[1]') = 0
+          AND ${at.resource} = ''
+          AND ${reporting.scope} = 'personal')
+        OR (json_extract(brain_readable.value, '$[1]') = 1
+          AND ${reporting.scope} = 'shared'
+          AND EXISTS (SELECT 1 FROM ${syncPicks} AS ${picked}
+            WHERE ${picked.connectionId} = ${at.connectionId}
+              AND ${picked.feed} = json_extract(brain_readable.value, '$[4]')
+              AND ${picked.place} = ${at.resource}))))`;
 };

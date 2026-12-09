@@ -5,8 +5,8 @@ let started: Promise<void> | undefined;
 
 /**
  * esbuild's `build`, once esbuild has started on `wasmModule` in this
- * isolate: the package builder's builds (build.ts) and its connectors'
- * (../connector.ts) share one start.
+ * isolate: the connector builder's (connector-builder.ts), started once
+ * however many connectors it builds.
  */
 export const startedEsbuild = async (
   wasmModule: WebAssembly.Module

@@ -1051,6 +1051,7 @@ describe("the inbox", () => {
       "service_off",
       "org_blocked",
       "source_failed",
+      "rate_limited",
     ] as const;
     await shown({ stopped: reasons.map(stoppedOf) });
     const offered: Record<string, string[]> = {};
@@ -1073,6 +1074,7 @@ describe("the inbox", () => {
       service_off: [],
       org_blocked: [],
       source_failed: [],
+      rate_limited: [],
     });
   });
 

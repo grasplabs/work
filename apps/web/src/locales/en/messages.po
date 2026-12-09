@@ -1888,6 +1888,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 
@@ -14203,6 +14204,10 @@ msgstr "Pin to the start"
 msgid "Pixel sand"
 msgstr "Pixel sand"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Place"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Place a legal hold"
@@ -18961,8 +18966,8 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "The service changed how it talks to Grasp, so nothing was done. Try again."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -18987,6 +18992,10 @@ msgstr "The service didn't respond, so it couldn't be read just now. Try again i
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "The service didn't respond. Try again in a few minutes."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23629,6 +23638,14 @@ msgstr "Your triggers missed events at a connection"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Your triggers start a new version of {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Your triggers stopped hearing new changes"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Your triggers stopped hearing new changes at {name}"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

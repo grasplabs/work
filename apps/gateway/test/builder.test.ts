@@ -111,13 +111,14 @@ const standIn = (build: () => Promise<Response>) => {
  * The entrypoint as a core's binding naming `organization` reaches it,
  * held to `limiter`, its builder objects answering at once, the
  * organization of each request they take listed in `reached`, deployed
- * with `version`.
+ * with `version`, each answer `answer`.
  */
 const builderFor = (
   organization: string,
   limiter: ReturnType<typeof rateLimiter>,
   reached: string[],
-  version = "the builder's version"
+  version = "the builder's version",
+  answer = (): Response => new Response("built")
 ): Builder => {
   const answering = new Proxy(env.BUILDERS, {
     get: (target, key): unknown => {
@@ -125,7 +126,7 @@ const builderFor = (
         return () => ({
           fetch: async (request: Request) => {
             reached.push(request.headers.get("x-grasp-organization") ?? "");
-            return await Promise.resolve(new Response("built"));
+            return await Promise.resolve(answer());
           },
         });
       }
@@ -169,6 +170,82 @@ const askedWith = async (
       header: answer.headers.get("x-builder-log"),
     };
   });
+};
+
+/**
+ * A build asked through the way in, its builder object's container
+ * `container`, its asker going once `reached` settles: the status
+ * it was answered with.
+ */
+const goneWhile = async (
+  name: string,
+  container: object,
+  reached: Promise<null>
+): Promise<number> => {
+  const objects = new Proxy(env.BUILDERS, {
+    get: (target, key): unknown => {
+      if (key === "get") {
+        return () => ({
+          fetch: async (request: Request) => {
+            // Its body read here and the answer's there, and its asker's
+            // going told by a promise: each made again in its own object's
+            // context, as the stub between them would.
+            const body = await request.text();
+            const gone = Promise.withResolvers<null>();
+            request.signal.addEventListener("abort", () => {
+              gone.resolve(null);
+            });
+            const answer = await runInDurableObject(
+              env.BUILDERS.get(env.BUILDERS.idFromName(name)),
+              async (instance, state) => {
+                Object.defineProperty(state, "container", {
+                  value: container,
+                });
+                const asker = new AbortController();
+                void gone.promise.then(() => {
+                  asker.abort();
+                });
+                const answered = await instance.fetch(
+                  new Request(request.url, {
+                    method: request.method,
+                    headers: request.headers,
+                    body,
+                    signal: asker.signal,
+                  })
+                );
+                return { status: answered.status, text: await answered.text() };
+              }
+            );
+            return new Response(answer.text, { status: answer.status });
+          },
+        });
+      }
+      const value: unknown = Reflect.get(target, key);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const ctx = createExecutionContext();
+  Object.defineProperty(ctx, "props", {
+    value: { organization: "acme" },
+  });
+  const builder = new Builder(ctx, {
+    BUILDERS: objects,
+    BUILD_LIMIT: rateLimiter(20),
+    BUILDER_VERSION: "the builder's version",
+    DURABLE_OBJECT_JURISDICTION: "none",
+  });
+  const asker = new AbortController();
+  const answering = builder.fetch(
+    new Request("http://builder/build", {
+      method: "POST",
+      body: "{}",
+      signal: asker.signal,
+    })
+  );
+  await reached;
+  asker.abort();
+  const { status } = await answering;
+  return status;
 };
 
 describe("the gateway's package builder", () => {
@@ -274,6 +351,56 @@ describe("the gateway's package builder", () => {
           }),
         ],
       ]);
+    });
+
+    it("passes a build's streamed answer on byte for byte, its manifest line and the files' raw bytes after it, naming its version", async () => {
+      const encoder = new TextEncoder();
+      // A manifest line, then a file's bytes past ASCII, sent in parts.
+      const parts = [
+        encoder.encode('{"files":[],"entries":{},"refused":{}}\n'),
+        encoder.encode('export const v = "é€😀";'),
+        new Uint8Array([0xe2, 0x82]),
+        new Uint8Array([0xac]),
+      ];
+      const streaming = builderFor(
+        "acme",
+        rateLimiter(20),
+        [],
+        "the builder's version",
+        () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                for (const part of parts) {
+                  controller.enqueue(part);
+                }
+                controller.close();
+              },
+            }),
+            { headers: { "content-type": "application/octet-stream" } }
+          )
+      );
+      const answer = await streaming.fetch(buildRequest());
+      const sent = new Uint8Array(
+        parts.reduce((sum, part) => sum + part.byteLength, 0)
+      );
+      let at = 0;
+      for (const part of parts) {
+        sent.set(part, at);
+        at += part.byteLength;
+      }
+
+      expect({
+        status: answer.status,
+        type: answer.headers.get("content-type"),
+        version: answer.headers.get("x-builder-version"),
+        bytes: [...new Uint8Array(await answer.arrayBuffer())],
+      }).toStrictEqual({
+        status: 200,
+        type: "application/octet-stream",
+        version: "the builder's version",
+        bytes: [...sent],
+      });
     });
 
     it("holds an organization to twenty builds and types requests a minute together, refusing the next as unavailable, and no other organization", async () => {
@@ -670,6 +797,68 @@ describe("the gateway's package builder", () => {
   });
 
   describe("its container", () => {
+    it("stops a build once its asker goes, through its way in: the container's start is waited for no longer, and a build under way in it is stopped", async () => {
+      // Its container never serves: the asker goes as it waits for it.
+      const starting = Promise.withResolvers<null>();
+      const neverServes = {
+        ...standIn(async () => await Promise.resolve(new Response("never"))),
+        getTcpPort: () => ({
+          fetch: async () => {
+            starting.resolve(null);
+            return await Promise.resolve(new Response("", { status: 503 }));
+          },
+        }),
+      };
+      // Its container serves, and the build in it answers only once its
+      // asker goes.
+      const building = Promise.withResolvers<null>();
+      const stopped = Promise.withResolvers<true>();
+      const buildsOn = {
+        ...standIn(async () => await Promise.resolve(new Response("never"))),
+        getTcpPort: () => ({
+          fetch: async (url: string | Request) => {
+            if (
+              typeof url === "string" ||
+              new URL(url.url).pathname === "/health"
+            ) {
+              return new Response("ok");
+            }
+            building.resolve(null);
+            const { signal } = url;
+            const never = Promise.withResolvers<Response>();
+            signal.addEventListener("abort", () => {
+              stopped.resolve(true);
+              never.reject(new Error("The asker went."));
+            });
+            return await never.promise;
+          },
+        }),
+      };
+
+      const whileStarting = await goneWhile(
+        "gone-starting",
+        neverServes,
+        starting.promise
+      );
+      const whileBuilding = await goneWhile(
+        "gone-building",
+        buildsOn,
+        building.promise
+      );
+
+      expect({
+        whileStarting,
+        destroyed: await neverServes.destroyed,
+        whileBuilding,
+        stopped: await stopped.promise,
+      }).toStrictEqual({
+        whileStarting: 503,
+        destroyed: true,
+        whileBuilding: 503,
+        stopped: true,
+      });
+    });
+
     it("starts a container for one build, passes its answer on and destroys it once, its log logged with the organization", async () => {
       const info = vi.spyOn(console, "info");
       const container = standIn(

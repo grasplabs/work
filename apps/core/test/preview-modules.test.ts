@@ -1,4 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { fromHex, sha256HexOfBytes, toBase64 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -6,6 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { App } from "../src/app.ts";
 import { appHost } from "../src/durable-objects.ts";
+import { packageFileKey } from "../src/packages/files.ts";
 import { frameKey, stageFrame } from "../src/page-frame.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
@@ -20,6 +22,7 @@ import {
   modulePath,
   noKit,
   openedStaged,
+  routedTo,
   sessionOf,
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame, ModuleParts } from "./page-frames.ts";
@@ -294,6 +297,7 @@ describe(
         runtime: "kit~runtime",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "b".repeat(64) },
+        packages: {},
         ...(await kitOf({
           "kit~runtime": `export const run = "${artifact}";\n`,
         })),
@@ -402,6 +406,7 @@ describe(
         runtime: "app~desk",
         modules: { "app~desk": "export default 1;\n" },
         addresses: { "app~desk": "f".repeat(64) },
+        packages: {},
         ...noKit,
         css: "",
       };
@@ -419,6 +424,218 @@ describe(
         await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       expect(frame?.modules["app~desk"]).toBe(code.modules["app~desk"]);
+    });
+
+    it("loads a package's file beside the build's modules, by stream, as the SHA-256 its manifest gives it; one changed in storage is refused, its build staged again, and served as it was", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      // As the package builder's answer leaves it (packages/builder.ts):
+      // kept by the SHA-256 of its bytes, which storage records.
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(63)}e`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: {
+          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
+        },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      const opened = async (): Promise<LoadedFrame> =>
+        await framed(
+          await openedStaged(await sessionOf(builder.session), app, artifact)
+        );
+      await stageFrame(env, artifact, code, { app });
+      const frame = await opened();
+      // Beside the page's module, as it imports it.
+      const at = new URL(`${address}.js`, frame.page.entry).href;
+      const key = moduleKeyOf(at);
+      const kept = await env.FILES.head(key);
+      // Other bytes, as storage would record them, under what core kept.
+      const other = new TextEncoder().encode("export const greeting = 1;\n");
+      await env.FILES.put(key, other, {
+        sha256: await sha256HexOfBytes(other),
+        ...(kept?.customMetadata === undefined
+          ? {}
+          : { customMetadata: kept.customMetadata }),
+      });
+      const changed = await fromFrame(at, frame.cookie);
+      await changed.body?.cancel();
+      const manifestAfter = await env.FILES.head(frameKey(artifact));
+      const stagedAgain = await stageFrame(env, artifact, code, { app });
+      const again = await opened();
+      expect({
+        served: frame.packages,
+        integrity: frame.integrity[at],
+        changed: changed.status,
+        manifestDropped: manifestAfter === null,
+        stagedAgain,
+        servedAgain: again.packages[at],
+      }).toStrictEqual({
+        served: { [at]: text },
+        integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
+        changed: 404,
+        manifestDropped: true,
+        stagedAgain: true,
+        servedAgain: text,
+      });
+    });
+
+    it("copies a package's file again as a build is staged where the one staged beside it is of another size or other bytes, never leaving it to be refused as the frame loads it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(62)}ef`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: {
+          "app~desk": `import { greeting } from "./${address}.js";\nexport default greeting;\n`,
+        },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const at = new URL(`${address}.js`, frame.page.entry).href;
+      const key = moduleKeyOf(at);
+      const kept = await env.FILES.head(key);
+      // Other bytes under what core kept, its MAC among it, before the
+      // frame loaded them; then its manifest gone, so the build is staged
+      // again.
+      const other = new TextEncoder().encode("export const greeting = 1;\n");
+      await env.FILES.put(key, other, {
+        sha256: await sha256HexOfBytes(other),
+        ...(kept?.customMetadata === undefined
+          ? {}
+          : { customMetadata: kept.customMetadata }),
+      });
+      await env.FILES.delete(frameKey(artifact));
+      await stageFrame(env, artifact, code, { app });
+      const again = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const served = await fromFrame(at, again.cookie);
+      expect({
+        status: served.status,
+        text: await served.text(),
+      }).toStrictEqual({ status: 200, text });
+    });
+
+    it("serves no package's file under what core kept for an App module, nor an App module under what it kept for a package's file", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(61)}eef`;
+      const page = `import { greeting } from "./${address}.js";\nexport default greeting;\n`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: { "app~desk": page },
+        addresses: { "app~desk": "9".repeat(64) },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      await stageFrame(env, artifact, code, { app });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      const moduleAt = frame.page.entry;
+      const packageAt = new URL(`${address}.js`, moduleAt).href;
+      const [module, file] = await Promise.all(
+        [moduleAt, packageAt].map(
+          async (at) => await env.FILES.get(moduleKeyOf(at))
+        )
+      );
+      const { sha256: _recorded, ...asModule } = file?.customMetadata ?? {};
+      // Whoever can write the bucket keeps each one's bytes and what core
+      // stored beside it, but as the other kind: the App module as a
+      // package's file, its bytes recorded by their SHA-256 as storage does,
+      // and the package's file as an App module.
+      const moduleBytes = new Uint8Array((await module?.arrayBuffer()) ?? []);
+      const moduleSha256 = await sha256HexOfBytes(moduleBytes);
+      await env.FILES.put(moduleKeyOf(moduleAt), moduleBytes, {
+        sha256: moduleSha256,
+        customMetadata: {
+          ...module?.customMetadata,
+          sha256: moduleSha256,
+        },
+      });
+      await env.FILES.put(moduleKeyOf(packageAt), (await file?.text()) ?? "", {
+        customMetadata: asModule,
+      });
+      const served = await Promise.all(
+        [moduleAt, packageAt].map(async (at) => {
+          const response = await fromFrame(at, frame.cookie);
+          await response.body?.cancel();
+          return response.status;
+        })
+      );
+      expect({
+        before: [frame.modules["app~desk"], frame.packages[packageAt]],
+        served,
+      }).toStrictEqual({ before: [page, text], served: [404, 404] });
+    });
+
+    it("refuses to stage a build where a package's file has an App module's address, and serves nothing under it", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const text = 'export const greeting = "hello";\n';
+      const bytes = new TextEncoder().encode(text);
+      const sha256 = await sha256HexOfBytes(bytes);
+      await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+      // The page's own module, at the address of the package's file.
+      const address = "c".repeat(64);
+      const artifact = `${"d".repeat(60)}eeef`;
+      const code = {
+        entry: "app~desk",
+        runtime: "app~desk",
+        modules: { "app~desk": "export default 1;\n" },
+        addresses: { "app~desk": address },
+        packages: { [address]: { sha256, size: bytes.byteLength } },
+        ...noKit,
+        css: "",
+      };
+      const staging = await stageFrame(env, artifact, code, { app })
+        .then(() => "staged")
+        .catch(() => "refused");
+      const listed = await env.FILES.list({
+        prefix: `page-modules/${artifact}/`,
+      });
+      const opened = await loadFrame(
+        await openedStaged(await sessionOf(builder.session), app, artifact)
+      );
+      expect({
+        staging,
+        manifest: await env.FILES.head(frameKey(artifact)),
+        kept: listed.objects.map(({ key }) => key),
+        opened,
+      }).toStrictEqual({
+        staging: "refused",
+        manifest: null,
+        kept: [],
+        opened: null,
+      });
     });
 
     it("opens a page's frame or a preview's for Grasp staff as for an admin, each ask on record", async () => {
@@ -463,6 +680,44 @@ describe(
       }).toStrictEqual({
         served: { status: 200, cache: "private, max-age=31536000, immutable" },
         missing: { status: 404, cache: "no-store" },
+      });
+    });
+
+    it("answers only a read of a module, its whole or its headers: any other method is refused", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const address = `${new URL(frame.page.entry).origin}${modulePath(
+        modulePartsOf(pageModuleOf(frame))
+      )}`;
+      const statusOf = async (method: string): Promise<number> => {
+        const response = await routedTo(
+          address,
+          {
+            cookie: frame.cookie,
+            "sec-fetch-site": "same-origin",
+            "sec-fetch-dest": "script",
+          },
+          {
+            method,
+            ...(method === "POST" || method === "PUT" ? { body: "x" } : {}),
+          }
+        );
+        await response.body?.cancel();
+        return response.status;
+      };
+      const statuses: Record<string, number> = {};
+      for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE"]) {
+        // oxlint-disable-next-line no-await-in-loop -- one ask after another
+        statuses[method] = await statusOf(method);
+      }
+
+      expect(statuses).toStrictEqual({
+        GET: 200,
+        HEAD: 200,
+        POST: 405,
+        PUT: 405,
+        DELETE: 405,
       });
     });
 

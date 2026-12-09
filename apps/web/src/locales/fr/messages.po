@@ -1888,6 +1888,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Une modification des données existantes de l’application n’a pas passé sa vérification : elle n’a donc pas été publiée. Demandez à Grasp dans le chat de la corriger."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquet de code utilisé par cette application s’est révélé malveillant et est maintenant bloqué. Demandez à Grasp dans le chat de le remplacer."
 
@@ -14203,6 +14204,10 @@ msgstr "Épingler au début"
 msgid "Pixel sand"
 msgstr "Sable en pixels"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Emplacement"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Placer une conservation légale"
@@ -18961,8 +18966,8 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "Le service a changé sa façon de communiquer avec Grasp, rien n’a donc été fait. Réessayez."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "Le service n'a pas pu indiquer de façon fiable à Grasp ce qui a changé, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie toutes les heures. Le reconnecter n'y changera rien. Si cela ne revient pas, contactez le support Grasp."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "Le service n'a pas pu indiquer de façon fiable à Grasp ce qui a changé, vos déclencheurs n'y lancent donc plus rien de nouveau pour l'instant. Grasp réessaie une fois par jour. Le reconnecter n'y changera rien. Si cela ne revient pas, contactez le support Grasp."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
@@ -18987,6 +18992,10 @@ msgstr "Le service n’a pas répondu, il n’a donc pas pu être lu pour le mom
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "Le service n’a pas répondu. Réessayez dans quelques minutes."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "Depuis plus d'un jour, le service demande à Grasp d'attendre à chaque lecture, rien de nouveau n'en arrive donc pour l'instant. Grasp attend aussi longtemps qu'il le demande, puis reprend la lecture de lui-même. Le reconnecter n'y changera rien."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23629,6 +23638,14 @@ msgstr "Vos déclencheurs ont manqué des événements d’une connexion"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Vos déclencheurs lancent une nouvelle version de {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Vos déclencheurs ne reçoivent plus de nouvelles modifications"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Vos déclencheurs ne reçoivent plus de nouvelles modifications de {name}"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

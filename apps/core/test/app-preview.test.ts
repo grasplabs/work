@@ -20,7 +20,7 @@ import { reopenJitter } from "../src/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
   answer,
-  approvedFor,
+  approvedQuietly,
   atClock,
   callsAt,
   chartPackage,
@@ -1535,7 +1535,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
     const before = await keptOf(app);
     // Approved, never imported: the same code, built again.
-    await approvedFor(builder, app, [await chartPackage()]);
+    const request = await approvedQuietly(builder, app, [await chartPackage()]);
+    await previewOf(app).packagesApproved(request.graphHash);
     await passed(app);
     const rebuilt = await keptOf(app);
     await atClock(Date.now() + previewAccessMs + 60_000, async () => {
@@ -1644,8 +1645,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       "src/routes/index.tsx": "export default function Desk( {",
     });
     // A package approved for the App, which the draft's error is not about.
-    await approvedFor(builder, app, [await chartPackage()]);
-    await previewOf(app).prepare();
+    const request = await approvedQuietly(builder, app, [await chartPackage()]);
+    await previewOf(app).packagesApproved(request.graphHash);
     const approved = await apps.preview.open(app);
 
     expect({
@@ -2362,7 +2363,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       await pushedBuild(builder, app, released.revision)
     );
     const frame = await loadFrame(released);
-    const builds = linesOf(logged, { event: "preview.prepare" });
+    const builds = linesOf(logged, { event: "preview.prepare", appId: app });
 
     expect({
       first: first.cold,
@@ -2483,7 +2484,10 @@ export const Route = createFileRoute("/")({ component: Desk });
     await previewOf(app).prepare();
     const restarted = await apps.preview.open(app);
     const restartAsked = failedWith(await pushedBuild(builder, app, refused));
-    const restartBuilds = linesOf(logged, { event: "preview.prepare" });
+    const restartBuilds = linesOf(logged, {
+      event: "preview.prepare",
+      appId: app,
+    });
     // That build's frame goes (a module not as core staged it): the App's
     // version stands, built as the next open asks.
     await env.FILES.delete(frameKey(good.artifact));
@@ -2645,7 +2649,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     await apps.preview.open(app);
     await previewOf(app).prepare();
     const restarted = await apps.preview.open(app);
-    const builds = linesOf(logged, { event: "preview.prepare" });
+    const builds = linesOf(logged, { event: "preview.prepare", appId: app });
     const checked = await previewOf(app).checked(revision);
 
     expect({

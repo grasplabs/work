@@ -1041,6 +1041,7 @@ const deskOfVersion1: PreviewBundle = {
     css: "",
     kit: [],
     kitOpened: 0,
+    packages: {},
     appVersion: 1,
   },
 };
