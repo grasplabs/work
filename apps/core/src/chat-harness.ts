@@ -30,6 +30,7 @@ import type {
   Cursor,
   EntryId,
   EntryRecord,
+  InboxItem,
   JsonObject,
   LiveState,
   ConversationRetryPolicy,
@@ -42,6 +43,7 @@ import type {
   SubmissionId,
   SubmissionRecord,
   TaskGraph,
+  Tx,
   Wake,
 } from "@earendil-works/pi-durable";
 import { agentErrors } from "@grasp-os/shared/agent";
@@ -527,6 +529,27 @@ const nextWakeOf = (wake: Wake, behind: boolean): Wake => {
  * (`ChatHarness.#react`).
  */
 const decidedNoteOf = (id: string): string => `decided:${id}`;
+
+/**
+ * Whether `items`, pi's queue as commit `tx` reads it, still holds the
+ * note of how its person decided a change (`decidedNoteOf`), which the
+ * run has yet to read and answer.
+ */
+const decisionQueued = async (
+  tx: Tx,
+  items: readonly InboxItem[]
+): Promise<boolean> => {
+  const notes = items.filter(({ mode }) => mode === "write");
+  const queued = await Promise.all(
+    notes.map(async ({ id }) => await tx.submission(id))
+  );
+  return queued.some(
+    (note) =>
+      note?.requestId?.startsWith(
+        `${noteRequestPrefix}${decidedNoteOf("")}`
+      ) === true
+  );
+};
 
 /**
  * Most a turn pi runs may go without pi committing anything (a word, a
@@ -2992,11 +3015,12 @@ export class ChatHarness {
    * sent. Waits while the turn is still on its way to pi. False when the
    * turn takes no more (it ended, or settles now): its Workspace asks it
    * as a turn of its own. While the run waits on its person's decision on
-   * a change its code held (held-steps.ts `heldWaits`), it is a follow-up
-   * instead, as is every question sent after one: pi places it once the
-   * run has answered, so the run answers the decision first, then each
-   * follow-up in turn, in the order sent; the chat asks connect after the
-   * change first.
+   * a change its code held (held-steps.ts `heldWaits`), or while the note
+   * of how they decided waits in pi's queue, it is a follow-up instead, as
+   * is every question sent after one: pi places it once the run has
+   * answered, so the run answers the decision first, then each follow-up
+   * in turn, in the order sent; the chat asks connect after the change
+   * first.
    */
   async queueQuestion(
     turnId: string,
@@ -3021,35 +3045,32 @@ export class ChatHarness {
     }
     const input = questionInput(question);
     // Joined at once, as the turn's stop waits for what is on its way.
-    const queued = (async () => {
-      const inbox = await this.#harness.snapshot(
-        InboxDoc,
-        this.#conversation.id,
-        context
-      );
+    // Its mode is decided in the commit that queues it, on the queue as
+    // that commit finds it, so two sent at once are each decided on the
+    // other's place in it.
+    const queued = this.#conversation.commit(async (tx) => {
+      const { items } = await tx.doc(InboxDoc, this.#conversation.id);
       const whenBusy: "followUp" | "steer" =
         this.#write.get() !== undefined ||
-        inbox?.items.some(({ mode }) => mode === "followUp") === true
+        items.some(({ mode }) => mode === "followUp") ||
+        (await decisionQueued(tx, items))
           ? "followUp"
           : "steer";
-      await this.#conversation.submit(
-        {
-          ...input,
-          // Shown as a question like any other; its answer's capture owes
-          // the one before it (`#showNew`).
-          entry: {
-            ...input.entry,
-            data: { ...input.entry.data, queued: true },
-          },
-          requestId,
-          whenBusy,
-          // Kept through Send now's stop, which then places it (`sendNow`);
-          // every other stop withdraws it (`#halt`).
-          onAbort: "keep",
+      await this.#conversation.admit(tx, {
+        ...input,
+        // Shown as a question like any other; its answer's capture owes
+        // the one before it (`#showNew`).
+        entry: {
+          ...input.entry,
+          data: { ...input.entry.data, queued: true },
         },
-        context
-      );
-    })();
+        requestId,
+        whenBusy,
+        // Kept through Send now's stop, which then places it (`sendNow`);
+        // every other stop withdraws it (`#halt`).
+        onAbort: "keep",
+      });
+    }, context);
     this.#join(queued);
     await queued;
     // Its person writes while the run waits on them: the chat asks connect
