@@ -31,9 +31,9 @@ import { SandboxUnavailableError } from "./sandboxed.ts";
 // (sandboxed.ts `storedOnHost`).
 // Nothing is kept here after: a load runs in one of the isolate's few
 // slots (`packageLoadSlots`), taken once one is free, until the
-// caller's deadline, and held until the isolate's first call (a short
-// one, `started`, before App code runs) returned, as the Loader holds its
-// copy of the texts until then (load-slots.ts).
+// caller's deadline, and held until the isolate started: whichever call
+// enters it first says so (`started`, before App code runs), as the
+// Loader holds its copy of the texts until then (load-slots.ts).
 // Its texts are held in one place (`PackageLoad`), emptied as they are
 // handed over.
 
@@ -175,7 +175,8 @@ const textOf = async (
  * them, a record only it keeps; `handOver` deletes every text from that
  * record and from itself, so nothing here holds them once they have gone.
  * Its slot is given back (`giveBack`) only once what took them has read
- * them: the Loader, by the time the isolate's first call returns. A load
+ * them: the Loader, by the time the isolate started and its first call
+ * entered, whichever call that is. A load
  * never given back (its holder's request ended) holds its slot no longer
  * than the slot lasts.
  */

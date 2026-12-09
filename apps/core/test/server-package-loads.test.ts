@@ -155,11 +155,12 @@ const appOf = (
   owner: string,
   packages: readonly ServerPackage[],
   read: PackageReader,
-  code = appModule
+  code = appModule,
+  loader: Env["LOADER"] = env.LOADER
 ) => ({
   manifest,
   run: releaseRunner(
-    { ...env, ASSETS: callRuntimeStandIn },
+    { ...env, ASSETS: callRuntimeStandIn, LOADER: loader },
     {
       modules: { [appModuleName(serverEntryPath)]: code },
       sdk: { [kitModuleName(serverRunner)]: runner },
@@ -298,6 +299,66 @@ const holdingBoth = async (
       await Promise.all(holding);
     },
   };
+};
+
+/**
+ * The Worker Loader, its first-asked isolate's calls held back until
+ * another call entered that isolate (told it started): so the Loader
+ * starts it with the first-asked call's modules, which that call read in
+ * its ticket, while the other call enters it first.
+ */
+const enteredByTheOther = (): Env["LOADER"] => {
+  const { promise: entered, resolve: enter } = Promise.withResolvers<null>();
+  let asked = 0;
+  const entry = (real: object, held: boolean): object =>
+    new Proxy(real, {
+      get: (target, property) => {
+        const value: unknown = Reflect.get(target, property, target);
+        if (property !== "run" || typeof value !== "function") {
+          return value;
+        }
+        return async (...args: unknown[]) => {
+          if (held) {
+            await entered;
+          } else {
+            const started: unknown = args[4];
+            args[4] = async () => {
+              const waits: unknown =
+                typeof started === "function"
+                  ? await Reflect.apply(started, undefined, [])
+                  : undefined;
+              enter(null);
+              return waits;
+            };
+          }
+          const answer: unknown = await Reflect.apply(value, target, args);
+          return answer;
+        };
+      },
+    });
+  return new Proxy(env.LOADER, {
+    get: (target, property) => {
+      if (property !== "get") {
+        const value: unknown = Reflect.get(target, property, target);
+        return value;
+      }
+      return (name: string, getCode: never) => {
+        const held = asked === 0;
+        asked += 1;
+        const stub = target.get(name, getCode);
+        return new Proxy(stub, {
+          get: (inner, key): unknown => {
+            if (key === "getEntrypoint") {
+              return (...names: [never, never]) =>
+                entry(inner.getEntrypoint(...names), held);
+            }
+            const value: unknown = Reflect.get(inner, key, inner);
+            return value;
+          },
+        });
+      };
+    },
+  });
 };
 
 /** That `run` ran, or the message of what it threw. */
@@ -725,6 +786,44 @@ export default { "jobs.echo": async (channel, args) => args };`
     expect({ gaveUp, second: said(await second) }).toStrictEqual({
       gaveUp: false,
       second: { n: 1 },
+    });
+  });
+
+  it("gives a start's ticket back once its isolate started, though the call that read its files entered it second: before either call's function finished", async () => {
+    const run = crypto.randomUUID();
+    const small = await packageOf("export const twice = 1;\n");
+    const read = readerOf([small]);
+    const app = appOf(
+      `app-entered-${run}`,
+      [small.file],
+      read,
+      appModule,
+      enteredByTheOther()
+    );
+    const { promise: nested, resolve: letGo } = Promise.withResolvers<null>();
+    let running = 0;
+    const { promise: bothRunning, resolve: bothRan } =
+      Promise.withResolvers<null>();
+    const reached = (): void => {
+      running += 1;
+      if (running === 2) {
+        bothRan(null);
+      }
+    };
+    // Two first calls of one cold isolate, both running on until let go.
+    const calls = [0, 1].map(
+      async () => await called(app, "jobs.callsLeaf", { nested, reached })
+    );
+    await bothRunning;
+    const heldWhileRunning = packageLoadSlots.held;
+    letGo(null);
+    const settled = await Promise.all(calls);
+    const answers = settled.map(said);
+
+    expect({ heldWhileRunning, answers, reads: read.reads() }).toStrictEqual({
+      heldWhileRunning: 0,
+      answers: [{ n: 1 }, { n: 1 }],
+      reads: 1,
     });
   });
 

@@ -319,9 +319,10 @@ const answered = async (path, args, remote) => {
 
 // Answers whatever happens in it, so a call the runtime itself ends is
 // all that ever throws to core (\`IsolateLostError\`). The isolate's
-// first call tells core it started (\`started\`), before the App's
-// function runs, so core gives back the ticket its packages were loaded
-// in, and answers whether its caller still waits; no later call does.
+// first call, whichever call that is, tells core it started
+// (\`started\`), before the App's function runs, so core gives back the
+// ticket its start's packages were loaded in, and answers whether that
+// call's caller still waits; no later call does.
 let first = true;
 export class Run extends WorkerEntrypoint {
   async run(path, args, remote, start, started) {
@@ -787,6 +788,28 @@ const hinted = (
   }
 };
 
+/**
+ * The load of each isolate start under way in this core isolate, by its
+ * name, content hash and generation (`startOf`): the ticket belongs to
+ * the start, not to the call whose wait made the Loader read it, so the
+ * first call to enter the started isolate gives it back (`started`),
+ * whichever call that is. Each is removed as it is given back, or as the
+ * call that read it ends, so there are never more than tickets held
+ * (`packageLoadsAtOnce`).
+ */
+const startingLoads = new Map<string, PackageLoad>();
+
+/** The key of `loaded`'s start under `generation` in `startingLoads`. */
+const startOf = (loaded: string, generation: number): string =>
+  `${loaded}\u0000${generation}`;
+
+/** Gives back the ticket of start `key`, if one is held still. */
+const startedAt = (key: string): void => {
+  const load = startingLoads.get(key);
+  startingLoads.delete(key);
+  load?.giveBack();
+};
+
 /** The purpose of the MAC a stand-in carries (derived-keys.ts): its key is core's alone, never an App isolate's. */
 const standInPurpose = "grasp-os function isolate stand-in";
 
@@ -922,9 +945,11 @@ const inLoader = async (
     hops: number
   ): Promise<unknown> => {
     let failed: { failure: unknown } | undefined;
-    // Its packages' texts, should this call start the isolate: their slot
-    // held until it started, as the Loader holds its copy until then.
+    // Its packages' texts, should this call's wait start the isolate:
+    // their slot held until it started, as the Loader holds its copy until
+    // then, and kept where any call entering it finds it (`startingLoads`).
     let load: PackageLoad | undefined;
+    const startKey = startOf(loaded, generation);
     const entrypoint = quietLoader(env.LOADER)
       .kept(
         name,
@@ -942,10 +967,12 @@ const inLoader = async (
             // The Loader's own copy: answered to it, the texts are its,
             // and the load lets go of its own (`handOver`), keeping its
             // slot until the isolate started (`giveBack`).
-            return {
+            const code = {
               mainModule: runModule,
               modules: { ...load.modulesWith(modules) },
             };
+            startingLoads.set(startKey, load);
+            return code;
           } catch (error) {
             failed = { failure: error };
             hinted(loaded, { next: generation + 1, failed });
@@ -966,15 +993,16 @@ const inLoader = async (
     try {
       // One call: a start's isolate tells core it started, before the
       // App's function runs, and its texts are then the Loader's, so the
-      // ticket they were loaded in is given back (`started`). Given up on
-      // while it started, the App's function doesn't run.
+      // ticket they were loaded in is given back (`started`), whichever
+      // call entered first. Given up on while it started, the App's
+      // function doesn't run for this call.
       answer = await entrypoint.run(
         path,
         args,
         isolateChannel,
         start ?? null,
         () => {
-          load?.giveBack();
+          startedAt(startKey);
           return signal?.aborted !== true;
         }
       );
@@ -984,7 +1012,12 @@ const inLoader = async (
       // host runs once more where it may.
       throw new IsolateLostError(error);
     } finally {
-      load?.giveBack();
+      if (load !== undefined) {
+        if (startingLoads.get(startKey) === load) {
+          startingLoads.delete(startKey);
+        }
+        load.giveBack();
+      }
     }
     if (!(await isStandIn(env, answer, [name, contentHash, generation]))) {
       return answer;
