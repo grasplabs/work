@@ -3082,12 +3082,12 @@ const reachableCore = (
 
 /**
  * Step 7: core answers its health check, as the version live, to the
- * router secret the router will send, and serves its frontend's files
- * rather than Cloudflare's stub for them (`probe_assets_not_ready`);
- * then the admin's signed probe as this client at that version, on the
- * operation's release and its schema (a core from before it says neither,
- * and is taken as it is), each of its private bindings answering and both
- * clocks armed, reached as the router will reach it (`reachableCore`).
+ * router secret the router will send, then the admin's signed probe as
+ * this client at that version, on the operation's release and its schema
+ * (a core from before it says neither, and is taken as it is), each of
+ * its private bindings answering and both clocks armed, reached as the
+ * router will reach it (`reachableCore`); then it serves its frontend's
+ * files rather than Cloudflare's stub for them (`probe_assets_not_ready`).
  * What it answers of how many members may use it is recorded, for
  * the order a rollout takes organizations in.
  */
@@ -3125,12 +3125,6 @@ const probe = async (
       refuses: superseded.core,
     });
   let { version, attempts } = await health();
-  if (!(await assetsReady(core, routerSecret, smoke))) {
-    throw new ProvisionOperationError(
-      "probe_assets_not_ready",
-      `Core at ${origin} still answers Cloudflare's stub for its static files`
-    );
-  }
   const asking = {
     origin,
     routerSecret,
@@ -3173,7 +3167,12 @@ const probe = async (
   // oxlint-disable no-await-in-loop -- looks in turn, waiting between
   while (fault !== null && notYet.has(fault.code) && now() + delayMs < until) {
     await scheduler.wait(delayMs);
-    const looked = await health();
+    // A health check that no longer answers by the window's end leaves
+    // the last look's fault as what the run stops with.
+    const looked = await health().catch(() => null);
+    if (looked === null) {
+      break;
+    }
     ({ version } = looked);
     attempts += looked.attempts;
     answer = await probeCore(asking);
@@ -3183,6 +3182,14 @@ const probe = async (
   if (answer === undefined || fault !== null) {
     const { code, message } = fault ?? unanswered;
     throw new ProvisionOperationError(code, message);
+  }
+  // Once the upload answered, with a window of its own: its static files
+  // can reach Cloudflare's edge a moment after its code does.
+  if (!(await assetsReady(core, routerSecret, smoke))) {
+    throw new ProvisionOperationError(
+      "probe_assets_not_ready",
+      `Core at ${origin} still answers Cloudflare's stub for its static files`
+    );
   }
   const before = await progressNow(db, loaded.operation.id);
   const connect = await freshConnectVersion(

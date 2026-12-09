@@ -866,7 +866,7 @@ describe("an organization's rollout", () => {
     await using _runs = followAdminRuns();
     try {
       const runId = await rollOut(client.clientId, to);
-      await ended(rollouts, runId);
+      await hurriedToEnd(runId);
 
       expect({
         restore: await restoreEndsOf(runId),
@@ -943,16 +943,26 @@ describe("an organization's rollout", () => {
 
   it("puts the release before back at once when the probe step never got an answer, every retry of the restore its own", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
     // Core never answers the signed probe, as one that crashes at its
     // start: every try of the probe step fails, and so does the release
-    // before's probe in the restore's first try.
+    // before's probe in the restore's first try. The restore's second
+    // try's connect upload (the deploy's, then each try's) finds it
+    // answering.
     client.core.coreProbe = "absent";
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        cloudflare.beforeAnswering(uploading(connect), async () => {
+          delete client.core.coreProbe;
+        });
+      });
+    });
+    // oxlint-enable require-await
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     await using _runs = followAdminRuns();
     try {
       const runId = await rollOut(client.clientId, to);
-      await restoreFailed(runId, 1);
-      delete client.core.coreProbe;
       await hurriedToEnd(runId);
 
       expect({
