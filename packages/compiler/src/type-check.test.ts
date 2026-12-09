@@ -557,7 +557,7 @@ export const total = (ctx: number, row: number, spare: number): number => {
 const packageTypes = (
   files: Record<string, string>,
   links: Pick<PackageTypes, "entries" | "direct" | "edges"> &
-    Partial<Pick<PackageTypes, "loose" | "tooLarge">>
+    Partial<Pick<PackageTypes, "loose">>
 ): PackageTypes => {
   const keys = new Set(
     Object.keys(files).map(
@@ -586,7 +586,6 @@ const packageTypes = (
   }
   return {
     loose: [],
-    tooLarge: [],
     ...links,
     files: texts.map(([file, bytes]) => [file, bytes.byteLength] as const),
     size: blob.byteLength,
@@ -601,10 +600,12 @@ const checkedWith = (
   files: Record<string, string>,
   packages: PackageTypes
 ): string[] =>
-  typeCheck(tsrs, kit, {
-    ...typeCheckRequest(files, given),
-    packages,
-  }).diagnostics.map(
+  typeCheck(
+    tsrs,
+    kit,
+    { ...typeCheckRequest(files, given), packages },
+    packages.blob
+  ).diagnostics.map(
     ({ file, line, column, rule, severity, message }) =>
       `${file ?? "(App)"}:${line ?? 0}:${column ?? 0} ${rule}${severity === "warning" ? ` ${message}` : ""}`
   );
@@ -756,7 +757,7 @@ export const wrong = [covered("2"), highlight(1), part(2)];
     ]);
   });
 
-  it("type an entry loosely, with a warning in each file that imports it, where its package has no types or they are too large to check", () => {
+  it("type an entry loosely, with a warning in each file that imports it, where its package has no types", () => {
     const files = {
       "src/components/uses.ts": `import { anything } from "untyped";
 
@@ -767,25 +768,12 @@ export const fine = anything(1, "a");
     };
     const loose = { entries: ["untyped"], direct: {}, edges: {} };
 
-    expect({
-      untyped: checkedWith(
-        files,
-        packageTypes({}, { ...loose, loose: ["untyped"] })
-      ),
-      tooLarge: checkedWith(
-        files,
-        packageTypes({}, { ...loose, tooLarge: ["untyped"] })
-      ),
-    }).toStrictEqual({
-      untyped: [
-        "src/components/uses.ts:1:26 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
-        "src/components/other.ts:1:47 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
-      ],
-      tooLarge: [
-        "src/components/uses.ts:1:26 package-types untyped's types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.",
-        "src/components/other.ts:1:47 package-types untyped's types are too large to check with the App's other packages, so what this file uses from it isn't type-checked.",
-      ],
-    });
+    expect(
+      checkedWith(files, packageTypes({}, { ...loose, loose: ["untyped"] }))
+    ).toStrictEqual([
+      "src/components/uses.ts:1:26 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
+      "src/components/other.ts:1:47 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
+    ]);
   });
 
   it("are all typed loosely, without a warning, in a check of the App's own declaration files, which checks every declaration file it reads, as the compiler declares each approved entry", () => {
@@ -822,10 +810,12 @@ export const charted = bar(1);
       const peaks = Array.from(
         { length: 3 },
         () =>
-          typeCheck(tsrs, kit, {
-            ...typeCheckRequest(files, given),
-            packages: linked,
-          }).memoryBytes
+          typeCheck(
+            tsrs,
+            kit,
+            { ...typeCheckRequest(files, given), packages: linked },
+            linked.blob
+          ).memoryBytes
       );
 
       expect({

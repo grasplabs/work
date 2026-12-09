@@ -1,15 +1,36 @@
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
+import {
+  tookTooLong,
+  tooLargeToBuild,
+} from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { appPackageModules } from "../src/packages/build.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
+import type { DraftState } from "../src/draft-store.ts";
+import { packageTypesKept } from "../src/packages/build.ts";
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesVouchMs,
+} from "../src/packages/files.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
+import { frameKey } from "../src/page-frame.ts";
+import { PreviewResults } from "../src/preview-results.ts";
+import { withFiles } from "./app-definitions.ts";
 import {
   answer,
   approvedFor,
+  atClock,
+  approvedQuietly,
   chartPackage,
   deskCharting,
   deskSaying,
@@ -18,11 +39,13 @@ import {
   left,
   linesOf,
   manifestStaged,
+  passed as passesSettled,
   previewsNoBuildReaches,
   releasedSince,
   resealedNotes,
   revisionOf,
   revokeUnheard,
+  until,
   withHeldHead,
   withR2,
   writeDraft,
@@ -31,8 +54,21 @@ import {
   writeStopped,
 } from "./app-preview-harness.ts";
 import { mockIdpWith } from "./idp.ts";
-import { reportToOsv, rescanDue, rescannedUntil } from "./npm.ts";
-import { loadFrame, modulePartsOf } from "./page-frames.ts";
+import {
+  named as packageNamed,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
+import {
+  builderAsked,
+  setBuilder,
+  withBuilderHeld,
+} from "./package-builder.ts";
+import type { BuilderControls } from "./package-builder.ts";
+import { fromFrame, loadFrame, modulePartsOf } from "./page-frames.ts";
+import type { Framed } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -49,6 +85,27 @@ import { signedInApi } from "./sign-in.ts";
 // it, and a build a limit stopped or a restart lost.
 
 mockIdpWith(idp);
+
+/** The builds the package builder was asked for that build entry `entry`, past `from`. */
+const buildsOf = async (entry: string, from: number): Promise<number> => {
+  const { entryBuilds } = await builderAsked({ entry });
+  return entryBuilds - from;
+};
+
+/** What a check of the draft's pages said: its findings' messages, or its error, together. */
+const saidOf = (
+  checked: Awaited<ReturnType<ReturnType<typeof previewOf>["checked"]>>
+) =>
+  "builds" in checked
+    ? [
+        ...checked.builds.pages.diagnostics.flatMap(({ message, severity }) =>
+          severity === "error" ? [message] : []
+        ),
+        ...(checked.builds.pages.error === undefined
+          ? []
+          : [checked.builds.pages.error]),
+      ].join(" ") || undefined
+    : undefined;
 
 /**
  * Holds the preview's next pass until `release`: once it read the draft,
@@ -156,6 +213,240 @@ const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
   };
 };
 
+const hour = 60 * 60 * 1000;
+
+/** The names `names`, a frame's import map or a push, serves its package files under. */
+const namesOf = (names: Record<string, string>): string[] =>
+  Object.values(names)
+    .map((name) => name.split("/").at(-1)?.replace(/\.js$/u, "") ?? "")
+    .toSorted();
+
+/** Which R2 call, of which key, a hold of `watchedR2` is for. */
+type R2Call = (
+  call: "get" | "head" | "put" | "delete",
+  key: unknown
+) => boolean;
+
+// What happens in the preview's object is told to the test by flags it
+// sets, which the test waits on with the suite's `until`: a promise made in
+// the test can't be settled from the object's context, nor one of the
+// object's awaited in the test's (workerd refuses I/O across contexts).
+
+/**
+ * R2 in every isolate of the test's runtime, as long as the test runs:
+ * the first call each of `holds` matches held until that hold's
+ * `release` (`at` answers once it is).
+ */
+const watchedR2 = <Held extends string>({
+  holds,
+}: {
+  holds: Record<Held, R2Call>;
+}) => {
+  const { FILES: files } = env;
+  const held = Object.entries<R2Call>(holds).map(([name, matches]) => ({
+    name,
+    matches,
+    reached: false,
+    released: false,
+  }));
+  const holdOf = (name: Held) => held.find((each) => each.name === name);
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (
+        property !== "get" &&
+        property !== "head" &&
+        property !== "put" &&
+        property !== "delete"
+      ) {
+        return value.bind(target);
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
+        const hold = held.find(
+          (each) => !each.reached && each.matches(property, args[0])
+        );
+        if (hold !== undefined) {
+          hold.reached = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(5);
+          }
+        }
+        const done: unknown = await Reflect.apply(value, target, args);
+        return done;
+      };
+    },
+  });
+  onTestFinished(() => {
+    for (const hold of held) {
+      hold.released = true;
+    }
+    env.FILES = files;
+  });
+  return {
+    /** Answers once the call `name` holds was made, held. */
+    at: async (name: Held): Promise<void> => {
+      await until(() => holdOf(name)?.reached === true);
+    },
+    release: (name: Held) => {
+      const hold = holdOf(name);
+      if (hold !== undefined) {
+        hold.released = true;
+      }
+    },
+  };
+};
+
+/**
+ * Builds keeping what they built (`PreviewResults`' `keep`) from now on,
+ * each call made as it was: `called(count)` answers once it was `count`
+ * times.
+ */
+const keepsCalled = () => {
+  const state = { calls: 0 };
+  // oxlint-disable-next-line typescript/unbound-method -- called with its results below
+  const { keep } = PreviewResults.prototype;
+  const spy = vi
+    .spyOn(PreviewResults.prototype, "keep")
+    .mockImplementation(function kept(
+      this: PreviewResults<unknown>,
+      ...args: Parameters<PreviewResults<unknown>["keep"]>
+    ) {
+      keep.apply(this, args);
+      state.calls += 1;
+    });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+  return {
+    called: async (count: number): Promise<void> => {
+      await until(() => state.calls >= count);
+    },
+  };
+};
+
+/** A package of two files: its entry, and the part it imports when asked. */
+const twoFilePackage = async (): Promise<string> => {
+  const name = packageNamed("parted");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js" },
+    },
+    files: {
+      "index.js":
+        'export const part = async () => (await import("./part.js")).part;',
+      "part.js": 'export const part = "the part";',
+    },
+  });
+  return name;
+};
+
+/** The notes App's desk page, importing package `parted`, whose part is a file of its own, saying `words` beside it. */
+const deskParted = (parted: string, words = ""): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+import { part } from ${JSON.stringify(parted)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{typeof part}${words}</p> });
+`;
+
+/**
+ * An App's preview whose page loads both files of a package
+ * (`twoFilePackage`), opened once, both files then gone from where the
+ * builder keeps them, as the sweep takes them: the frame's asks for them
+ * (`ask`), and the frame an open answers (`loaded`), with whether every
+ * file of it is served.
+ */
+const sweptPreview = async () => {
+  const builder = await signedInApi(idp, "builder");
+  const app = await notesApp(builder);
+  const parted = await twoFilePackage();
+  // The approval's own work in the background reaches no preview
+  // (`approvedQuietly`): the write after builds the draft against it.
+  await approvedQuietly(builder, app, [parted]);
+  await writeDraft(builder, app, {
+    "src/routes/index.tsx": deskParted(parted),
+  });
+  const frame = await loadFrame(await builder.api.apps.preview.open(app));
+  const files = Object.keys(frame?.packages ?? {});
+  await env.FILES.delete(
+    files.map((file) =>
+      packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+    )
+  );
+  return {
+    builder,
+    app,
+    parted,
+    files,
+    ask: async (file = ""): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    },
+    /** The frame an open answers once `opening` does: every file of it served, and how many. */
+    loaded: async (opening: Promise<Framed>) => {
+      const fresh = await loadFrame(await opening);
+      return {
+        served: Object.values(fresh?.packages ?? {}).every(
+          (code) => code !== "Not found"
+        ),
+        files: Object.keys(fresh?.packages ?? {}).length,
+      };
+    },
+  };
+};
+
+/** `address` as a frame's second visit loads it: under `1/`. */
+const visited = (address: string): string =>
+  address.replace(/\/(?<hash>[0-9a-f]{64}\.js)$/u, "/1/$<hash>");
+
+/**
+ * What App `app`'s preview opens on once the frame of its build
+ * `artifact` was staged long enough ago that it is trusted no more to
+ * load the builder's files of its packages, until it is staged again, and
+ * whether it was.
+ */
+const openedPastTrust = async (app: AppId, artifact: string) => {
+  const key = frameKey(artifact);
+  const aged = { restaged: false };
+  const opened = await withR2(
+    {
+      put: async (put, done) => {
+        if (put === key) {
+          aged.restaged = true;
+        }
+        return await done();
+      },
+      head: async (head, done) => {
+        const kept = await done();
+        if (head !== key || aged.restaged || !(kept instanceof Object)) {
+          return kept;
+        }
+        const uploaded = new Date(Date.now() - packageFilesVouchMs - hour);
+        return new Proxy(kept, {
+          get: (target, property): unknown =>
+            property === "uploaded" ? uploaded : Reflect.get(target, property),
+        });
+      },
+    },
+    async () => await previewOf(app).opened()
+  );
+  return {
+    state: opened.state,
+    revision: opened.result.revision,
+    shows: opened.result.refresh.appVersion,
+    frame: opened.result.artifact === artifact,
+    restaged: aged.restaged,
+  };
+};
+
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("pushes an open frame, and hands a new open, nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
     const builder = await signedInApi(idp, "builder");
@@ -256,6 +547,454 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
   });
 
+  it("keeps showing the last build that built while the package builder can't build a change of the draft's imports now, tells the agent why each time it asks, and shows the change once it builds", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    await approvedFor(builder, app, [chart, more]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const good = await apps.preview.open(app);
+    /**
+     * What the agent's explicit check of a change drawing `more`'s bars
+     * instead says, a minute after the last refusal, while the builder
+     * answers its build with `build`, and whether an open after it still
+     * shows the good build.
+     */
+    const changed = async (marker: string, build: BuilderControls["build"]) => {
+      await setBuilder({ build });
+      vi.setSystemTime(Date.now() + builderHoldMs);
+      const revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": `${deskCharting(more)}// ${marker}\n`,
+      });
+      const checked = await previewOf(app).checked(revision, true);
+      const opened = await apps.preview.open(app);
+      return {
+        said: saidOf(checked),
+        shown: opened.artifact === good.artifact ? "good" : "changed",
+      };
+    };
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const slow = await changed("slow", {
+      status: 422,
+      body: { refusal: tookTooLong, final: false },
+    });
+    const busy = await changed("busy", {
+      status: 503,
+      body: { unavailable: true },
+    });
+    const built = await changed("built", null);
+
+    expect({
+      slow: { ...slow, said: slow.said?.includes(tookTooLong) },
+      busy: {
+        ...busy,
+        said: busy.said?.includes(
+          dependencyErrors.create("dependency.unchecked").message
+        ),
+      },
+      built,
+    }).toStrictEqual({
+      slow: { said: true, shown: "good" },
+      busy: { said: true, shown: "good" },
+      built: { said: undefined, shown: "changed" },
+    });
+  });
+
+  it("asks the package builder once for a change it refuses for now, a version gone from the registry or too many requests: reloads, the write's and the turn's checks, the draft's data model and a restart ask nothing more but once, the preview keeps its last build, and an explicit check asks again once its refusal is a minute old, building it once the registry is back", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, gonePackage, limitedPackage] = [
+      await chartPackage(),
+      await chartPackage(),
+      await chartPackage(),
+    ];
+    const request = await approvedQuietly(builder, app, [
+      chart,
+      gonePackage,
+      limitedPackage,
+    ]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    /** What `count` opens showed, one after another, as a person reloads, of the last good build `good`. */
+    const reloads = async (good: string, count: number) => {
+      const shown: string[] = [];
+      for (let at = 0; at < count; at += 1) {
+        // oxlint-disable-next-line no-await-in-loop -- one open after another
+        const open = await apps.preview.open(app);
+        shown.push(
+          open.artifact === good && open.fallback === true
+            ? "good, fixing"
+            : "other"
+        );
+      }
+      return shown;
+    };
+    /**
+     * A change drawing `more`'s bars while the builder answers its build
+     * with `build`, then once it builds: how often each step asked the
+     * builder, what the opens showed, and what the checks said.
+     */
+    const refusedFor = async (
+      more: string,
+      build: BuilderControls["build"]
+    ) => {
+      const asked = async (from: number) => await buildsOf(more, from);
+      const { artifact: good } = await apps.preview.open(app);
+      await setBuilder({ build });
+      const start = await asked(0);
+      const revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": deskCharting(more),
+      });
+      const written = await asked(start);
+      const reloaded = await reloads(good, 5);
+      await apps.dataModel(app);
+      await apps.dataModel(app);
+      // The write's own check, and the turn's: no explicit ask.
+      await previewOf(app).checked(revision);
+      await previewOf(app).checked(revision);
+      const passive = (await asked(start)) - written;
+      await runInDurableObject(previewOf(app), (_instance, state) => {
+        state.abort("Restarted by the test");
+      }).catch(() => {
+        // Aborting fails the call that aborted: that is the restart.
+      });
+      // Its next pass, as a page that follows it asks for one.
+      await previewOf(app).prepare();
+      const restarted = await reloads(good, 3);
+      const afterRestart = (await asked(start)) - written - passive;
+      // Asked explicitly within a minute of the refusal: answered as held.
+      const checked = await previewOf(app).checked(revision, true);
+      const checkedAsks =
+        (await asked(start)) - written - passive - afterRestart;
+      await setBuilder({ build: null });
+      const back = await reloads(good, 2);
+      const beforeRetry = await asked(0);
+      // A minute on, the same explicit ask asks again.
+      vi.setSystemTime(Date.now() + builderHoldMs);
+      const retried = await previewOf(app).checked(revision, true);
+      const retryAsks = await asked(beforeRetry);
+      const shown = await apps.preview.open(app);
+      return {
+        written,
+        passive,
+        afterRestart,
+        checkedAsks,
+        retryAsks,
+        opened: [...reloaded, ...restarted, ...back],
+        said: saidOf(checked),
+        checked: checked.outcome,
+        retried: retried.outcome,
+        shown: shown.artifact === good ? "good" : "changed",
+      };
+    };
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const gone = await refusedFor(gonePackage, {
+      status: 422,
+      body: {
+        refusal: `${gonePackage}@1.0.0 is no longer available.`,
+        final: false,
+      },
+    });
+    const limited = await refusedFor(limitedPackage, {
+      status: 429,
+      body: "Too many requests.",
+    });
+
+    // Its pages alone import a package: one target, one build an ask.
+    const journey = {
+      written: 1,
+      passive: 0,
+      afterRestart: 1,
+      checkedAsks: 0,
+      retryAsks: 1,
+      opened: Array.from({ length: 10 }, () => "good, fixing"),
+      said: true,
+      checked: "refused",
+      retried: "passed",
+      shown: "changed",
+    };
+    expect({
+      gone: {
+        ...gone,
+        said: gone.said?.includes(
+          `${gonePackage}@1.0.0 is no longer available.`
+        ),
+      },
+      limited: {
+        ...limited,
+        said: limited.said?.includes(
+          dependencyErrors.create("dependency.unchecked").message
+        ),
+      },
+    }).toStrictEqual({ gone: journey, limited: journey });
+  });
+
+  it("asks the package builder no more often while it is down as the draft's imports of a package change, and builds the last change once it is back a minute on, unasked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart, more]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const { artifact: good } = await apps.preview.open(app);
+    await setBuilder({ build: { status: 503, body: { unavailable: true } } });
+    const start = await buildsOf(more, 0);
+    // The same package taken by name, then whole, then beside another.
+    const changes = [
+      deskCharting(more),
+      `import { createFileRoute } from "@tanstack/react-router";
+import * as charts from ${JSON.stringify(more)};
+
+export const Route = createFileRoute("/")({ component: () => <charts.Bars /> });
+`,
+      `import { createFileRoute } from "@tanstack/react-router";
+import { Bars } from ${JSON.stringify(chart)};
+import * as charts from ${JSON.stringify(more)};
+
+export const Route = createFileRoute("/")({
+  component: () => (
+    <>
+      <Bars />
+      <charts.Bars />
+    </>
+  ),
+});
+`,
+    ];
+    let revision = 0;
+    for (const change of changes) {
+      // oxlint-disable-next-line no-await-in-loop -- one change after another, as the agent writes them
+      revision = await writeDraft(builder, app, {
+        "src/routes/index.tsx": change,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await previewOf(app).checked(revision);
+    }
+    const down = await buildsOf(more, start);
+    const shownDown = await apps.preview.open(app);
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    // The turn's own check, no explicit ask.
+    const back = await previewOf(app).checked(revision);
+    const shownBack = await apps.preview.open(app);
+
+    expect({
+      down,
+      shownDown: shownDown.artifact === good ? "good" : "changed",
+      back: back.outcome,
+      asked: (await buildsOf(more, start)) - down,
+      shownBack: shownBack.artifact === good ? "good" : "changed",
+    }).toStrictEqual({
+      down: 1,
+      shownDown: "good",
+      back: "passed",
+      asked: 1,
+      shownBack: "changed",
+    });
+  });
+
+  it("finds a final refusal in the package cache alone until an explicit check or a new builder version: a check, a restart and reloads read it there, asking nothing, each of those asks again once", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const [chart, more] = [await chartPackage(), await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart, more]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const asked = async (from: number) => {
+      const { entryBuilds } = await builderAsked({ entry: more });
+      return entryBuilds - from;
+    };
+    await setBuilder({
+      build: { status: 422, body: { refusal: tooLargeToBuild, final: true } },
+    });
+    const start = await asked(0);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": `${deskCharting(more)}// too large\n`,
+    });
+    const written = await asked(start);
+    const checked = await previewOf(app).checked(revision);
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      state.abort("Restarted by the test");
+    }).catch(() => {
+      // Aborting fails the call that aborted: that is the restart.
+    });
+    // Its next pass, as a page that follows it asks for one, then reloads.
+    await previewOf(app).prepare();
+    await apps.preview.open(app);
+    await apps.preview.open(app);
+    const kept = (await asked(start)) - written;
+    // The agent's explicit check asks again, then reads the refusal kept
+    // anew, as every check after it does.
+    const explicit = await previewOf(app).checked(revision, true);
+    await previewOf(app).checked(revision, true);
+    await previewOf(app).checked(revision);
+    const checkedAgain = (await asked(start)) - written - kept;
+    await setBuilder({ version: "next" });
+    const next = await previewOf(app).checked(revision);
+    const upgraded = (await asked(start)) - written - kept - checkedAgain;
+
+    expect({
+      written,
+      kept,
+      checkedAgain,
+      upgraded,
+      said: saidOf(checked)?.includes(tooLargeToBuild),
+      outcomes: [checked.outcome, explicit.outcome, next.outcome],
+    }).toStrictEqual({
+      written: 1,
+      kept: 0,
+      checkedAgain: 2,
+      upgraded: 1,
+      said: true,
+      outcomes: ["refused", "refused", "refused"],
+    });
+  });
+
+  it("answers every check of a draft that reached no verdict, never as unbuilt: server code that throws as it is inspected, alone and beside a page whose package the builder can't build now", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const [chart] = [await chartPackage()];
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const throwing = {
+      "server/extra.ts": 'throw new Error("broken");\nexport {};\n',
+    };
+    /** Two checks of a change to `files`: their outcomes, or what they threw. */
+    const checkedTwice = async (files: Record<string, string>) => {
+      const revision = await writeDraft(builder, app, files);
+      const outcomes: string[] = [];
+      for (let at = 0; at < 2; at += 1) {
+        outcomes.push(
+          // oxlint-disable-next-line no-await-in-loop -- one check after another
+          await previewOf(app)
+            .checked(revision)
+            .then(({ outcome }) => outcome)
+            .catch((error: unknown) =>
+              error instanceof Error ? error.message : "thrown"
+            )
+        );
+      }
+      return outcomes;
+    };
+
+    const alone = await checkedTwice(throwing);
+    await setBuilder({ build: { status: 503, body: { unavailable: true } } });
+    const beside = await checkedTwice({
+      ...throwing,
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+
+    expect({ alone, beside }).toStrictEqual({
+      alone: ["refused", "refused"],
+      beside: ["refused", "refused"],
+    });
+  });
+
+  it("checks a draft again once the package builder is another version: never answering what the version before passed", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const passed = await previewOf(app).checked(revision);
+    // Released: it refuses what the version before built.
+    await setBuilder({
+      version: "released",
+      build: { status: 422, body: { refusal: tooLargeToBuild, final: true } },
+    });
+    const released = await previewOf(app).checked(revision);
+
+    expect({
+      passed: passed.outcome,
+      released: released.outcome,
+    }).toStrictEqual({ passed: "passed", released: "refused" });
+  });
+
+  it("keeps the verdict of a check whose packages' types couldn't be made, asking for them no more on reloads, checks, a change of the draft or an explicit ask within the minute, and makes them in the background a minute on, unasked", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    await setBuilder({
+      typesAnswer: { status: 503, body: { unavailable: true } },
+    });
+    const chart = await chartPackage();
+    const request = await approvedQuietly(builder, app, [chart]);
+    await previewOf(app).packagesApproved(request.graphHash);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const first = await previewOf(app).checked(revision);
+    // Whatever asked for the types meanwhile, done: the approval's and the
+    // check's own, shared, or one of this test's.
+    await previewOf(app).prepareTypes(request.graphHash);
+    const before = await builderAsked({ entry: chart });
+    for (let at = 0; at < 3; at += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one after another, as a person reloads and the agent checks
+      await apps.preview.open(app);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await previewOf(app).checked(revision);
+    }
+    const changed = await writeDraft(builder, app, {
+      "src/routes/index.tsx": `${deskCharting(chart)}// changed\n`,
+    });
+    await previewOf(app).checked(changed);
+    await previewOf(app).prepareTypes(request.graphHash);
+    const after = await builderAsked({ entry: chart });
+    // Asked explicitly within a minute: answered as held.
+    await previewOf(app).checked(changed, true);
+    const held = await builderAsked({ entry: chart });
+    // A minute on, the builder back: the background making asks by itself.
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ typesAnswer: null });
+    await previewOf(app).prepareTypes(request.graphHash);
+    const asked = await builderAsked({ entry: chart });
+
+    expect({
+      first: first.outcome,
+      types: after.entryTypes - before.entryTypes,
+      held: held.entryTypes - after.entryTypes,
+      asked: asked.entryTypes - held.entryTypes,
+      kept: await packageTypesKept(env, app, request.graphHash),
+    }).toStrictEqual({
+      first: "passed",
+      types: 0,
+      held: 0,
+      asked: 1,
+      kept: true,
+    });
+  });
+
   it("keeps nothing of a build under way as the App's approved packages change: the build after it builds again, with the packages approved now", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
@@ -272,10 +1011,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let answered: { outcome: unknown; waited: boolean } | undefined;
     try {
       first = await approvedFor(builder, app, [chart]);
-      // Its server code's packages built already, which take nothing of
-      // either: the first package build of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker", {});
-      await withSandbox({ hold: "package build" }, async (sandbox) => {
+      await withBuilderHeld(async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the packages its pages import: it read the App's approval as it
         // was. The write waits for it.
@@ -290,7 +1026,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         // same stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
         await preview.reports(0, 0);
-        sandbox.release();
+        await sandbox.release();
         await writing;
         // The ask before the change is answered by the build after it,
         // which kept what it built: an open then waits for nothing.
@@ -331,10 +1067,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     let said: unknown;
     try {
       const request = await approvedFor(builder, app, [chart]);
-      // Its server code's packages built already, which take nothing of
-      // it: the first package build of the draft's build is its pages'.
-      await appPackageModules(env, app, "worker", {});
-      await withSandbox({ hold: "package build" }, async (sandbox) => {
+      await withBuilderHeld(async (sandbox) => {
         // The write's own build of the draft, its gate, held as it builds
         // the package its pages import, approved as it read it. The write
         // waits for it, as does the check of its revision.
@@ -350,7 +1083,7 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
         // stub, answered once the object heard it.
         const told = preview.prepare({ packages: true });
         await preview.reports(0, 0);
-        sandbox.release();
+        await sandbox.release();
         await writing;
         const checked = await checking;
         const prepared = await told;
@@ -809,6 +1542,484 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
           "failed" in preview ? preview.failed : preview.refresh.revision,
         ]),
     }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
+  });
+
+  it("refuses a frame's ask for a file of its packages gone from where the builder keeps it, and builds the draft again at the open its Try again makes, the builder putting the file again: served as it was", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const before = await loadFrame(await builder.api.apps.preview.open(app));
+    const [file = ""] = Object.keys(before?.packages ?? {});
+    // Kept by the SHA-256 of its bytes, which its name starts with.
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    // Swept from where the builder keeps it, as a frame open for long
+    // could find it.
+    await env.FILES.delete(packageFileKey(sha256));
+    const asked = await fromFrame(file, before?.cookie ?? "");
+    await asked.body?.cancel();
+    const after = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      asked: asked.status,
+      putAgain: (await env.FILES.head(packageFileKey(sha256))) !== null,
+      served: Object.values(after?.packages ?? {}),
+    }).toStrictEqual({
+      asked: 404,
+      putAgain: true,
+      served: Object.values(before?.packages ?? {}),
+    });
+  });
+
+  it("serves every file at the first Try again after a frame asked for its package files gone six at once: each ask 404, none taking anything from the build after", async () => {
+    const swept = await sweptPreview();
+    // As a browser asks for a page's files: six at once.
+    const asked = await Promise.all(
+      Array.from(
+        { length: 6 },
+        async (_, at) => await swept.ask(swept.files[at % 2])
+      )
+    );
+
+    expect({
+      asked,
+      ...(await swept.loaded(swept.builder.api.apps.preview.open(swept.app))),
+    }).toStrictEqual({
+      asked: Array.from({ length: 6 }, () => 404),
+      served: true,
+      files: 2,
+    });
+  });
+
+  it("serves every file at the first Try again whose build a late ask of a file gone comes during, as the builder puts the files again: the frame that asked was let go of already", async () => {
+    const swept = await sweptPreview();
+    const first = await swept.ask(swept.files[0]);
+    const { late, again } = await withBuilderHeld(
+      async ({ reached, release }) => {
+        const opening = swept.builder.api.apps.preview.open(swept.app);
+        // The Try again's build asks the builder again, held there.
+        await reached();
+        // The same frame's ask for its other file, late.
+        const asked = await swept.ask(swept.files[1]);
+        await release();
+        return { late: asked, again: await swept.loaded(opening) };
+      }
+    );
+
+    expect({ first, late, ...again }).toStrictEqual({
+      first: 404,
+      late: 404,
+      served: true,
+      files: 2,
+    });
+  });
+
+  it("serves every file at the second Try again when a frame's ask for a file gone comes as an edit's build, which read the manifest naming it, stages a frame of its own: the first opens on that build, its asks let it go", async () => {
+    const swept = await sweptPreview();
+    const keeps = keepsCalled();
+    const r2 = watchedR2<"staging">({
+      holds: {
+        // The edit's build as it writes its frame's manifest: past its
+        // read of the manifest of its packages, as it still was.
+        staging: (call, key) =>
+          call === "put" && String(key).startsWith("page-frames/"),
+      },
+    });
+    const writing = writeDraftNow(swept.builder, swept.app, {
+      "src/routes/index.tsx": deskParted(swept.parted, " edited"),
+    });
+    await r2.at("staging");
+    const asked = await swept.ask(swept.files[0]);
+    r2.release("staging");
+    await keeps.called(1);
+    await writing;
+    const once = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+    const twice = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+
+    expect({ asked, once, twice }).toStrictEqual({
+      asked: 404,
+      once: { served: false, files: 2 },
+      twice: { served: true, files: 2 },
+    });
+  });
+
+  it("opens a preview again at its Try again, once its frame's first open found a file of its packages gone, on a build of the same revision, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const following = await followBuilds(builder, app);
+    // What the tab was told of the revision, which it keeps.
+    const told = refreshed(await following.at(revision));
+    const opened = await builder.api.apps.preview.open(app);
+    // Swept between its staging and the frame asking for it.
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const manifest: unknown = await staged?.json();
+    const { packages } = z
+      .object({
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(manifest);
+    await env.FILES.delete(
+      Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
+    );
+    const first = await loadFrame(opened);
+    // The person's Try again: its open builds the draft again, the
+    // builder putting the files again.
+    const again = await loadFrame(await builder.api.apps.preview.open(app));
+    await previewOf(app).prepare();
+    await following.release();
+
+    expect({
+      firstServed: Object.values(first?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      again: {
+        names: namesOf(again?.packageMap ?? {}),
+        served: Object.values(again?.packages ?? {}).every(
+          (code) => code !== "Not found"
+        ),
+      },
+      told: namesOf(told.packages),
+      // Every build of the revision told since: what a tab replays.
+      toldSince: following.told
+        .filter((each) => each.revision === revision)
+        .every(
+          ({ preview }) =>
+            namesOf(refreshed(preview).packages).join(",") ===
+            namesOf(told.packages).join(",")
+        ),
+    }).toStrictEqual({
+      firstServed: false,
+      again: { names: namesOf(first?.packageMap ?? {}), served: true },
+      told: namesOf(first?.packageMap ?? {}),
+      toldSince: true,
+    });
+  });
+
+  it("opens a refused draft's preview again at its Try again, once its frame found a file of its packages gone, on its last good build staged again, fixing, every file served under the names it had", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    await previewOf(app).opened();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const manifest: unknown = await staged?.json();
+    const { packages } = z
+      .object({
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(manifest);
+    await env.FILES.delete(
+      Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
+    );
+    const first = await loadFrame(opened);
+    const again = await previewOf(app).opened();
+    const loaded = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      firstServed: Object.values(first?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      state: again.state,
+      revision: again.result.revision,
+      shows: again.result.refresh.appVersion,
+      names: namesOf(loaded?.packageMap ?? {}),
+      served: Object.values(loaded?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+    }).toStrictEqual({
+      firstServed: false,
+      state: "fixing",
+      revision: good,
+      shows: undefined,
+      names: namesOf(first?.packageMap ?? {}),
+      served: true,
+    });
+  });
+
+  it("stages the last good build of a draft again once its frame is too old to load the builder's files of its packages, while a newer revision is refused: the preview shows it, fixing, never the App's version", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const before = await previewOf(app).opened();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await expect(
+      openedPastTrust(app, before.result.artifact)
+    ).resolves.toStrictEqual({
+      state: "fixing",
+      revision: good,
+      shows: undefined,
+      frame: true,
+      restaged: true,
+    });
+  });
+
+  it("keeps a good draft's build without its generated server code, which every build generates again, and stages it again once its frame is too old, while a newer revision is refused: fixing, its server calls answered", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const notes = notesFiles("released");
+    // As an agent's write saves it: its server code, and what Grasp
+    // generates of it under `server/_generated/`.
+    const drafted = withFiles(notes, {
+      "src/routes/index.tsx": deskCharting(chart),
+      "server/notes.ts": `${notes.files["server/notes.ts"] ?? ""}
+export const counted = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.length;
+  },
+});
+`,
+    }).files;
+    const good = await writeDraft(
+      builder,
+      app,
+      Object.fromEntries(
+        Object.entries(drafted).filter(
+          ([path]) =>
+            path === "src/routes/index.tsx" || path.startsWith("server/")
+        )
+      )
+    );
+    const before = await previewOf(app).opened();
+    const kept = await runInDurableObject(previewOf(app), (_, state) =>
+      state.storage.kv.get<DraftState>("built-from")
+    );
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await openedPastTrust(app, before.result.artifact);
+    const { result } = await callDraftOn(
+      env,
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      app,
+      JSON.stringify({
+        reference: { name: "notes.counted", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000, origin: "page" }
+    );
+
+    expect({
+      revision: kept?.revision,
+      generated: Object.keys(kept?.changes ?? {}).filter((path) =>
+        path.startsWith("server/_generated/")
+      ),
+      serverChanged: Object.hasOwn(kept?.changes ?? {}, "server/notes.ts"),
+      opened,
+      result,
+    }).toStrictEqual({
+      revision: good,
+      generated: [],
+      serverChanged: true,
+      opened: {
+        state: "fixing",
+        revision: good,
+        shows: undefined,
+        frame: true,
+        restaged: true,
+      },
+      result: { ok: true, value: 0 },
+    });
+  });
+
+  it("asks the package builder again for a draft's build once its answer is too old for a frame opened on it to keep loading the files it names as long as a frame is trusted, which puts them again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    // Nothing of the approval's own work left to ask the builder meanwhile.
+    const request = await approvedQuietly(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const frame = await loadFrame(await builder.api.apps.preview.open(app));
+    // Kept by the SHA-256 of the bytes its frame is served.
+    const [code = ""] = Object.values(frame?.packages ?? {});
+    const sha256 = await sha256HexOfBytes(new TextEncoder().encode(code));
+    // Every pass the write and the open started, settled before the clock moves.
+    await passesSettled(app);
+    /** The builder's asks for builds so far, and the version of the file it put. */
+    const seenNow = async () => {
+      const [{ entryBuilds: builds }, kept] = await Promise.all([
+        builderAsked({ entry: chart }),
+        env.FILES.head(packageFileKey(sha256)),
+      ]);
+      return { asked: builds, put: kept?.version };
+    };
+    const last = await seenNow();
+    const start = Date.now();
+    /** Whether a build of the draft `since` past `start` asked the builder, and put the file again. */
+    const builtAt = async (since: number) => {
+      // Its packages found clean then, as the clock's scan records it, so
+      // they still build.
+      await env.DB.prepare(
+        "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
+      )
+        .bind(start + since, request.id)
+        .run();
+      const prepared = await atClock(
+        start + since,
+        async () => await previewOf(app).prepare({ packages: true })
+      );
+      const now = await seenNow();
+      const seen = {
+        outcome: prepared?.answer?.outcome,
+        asked: now.asked - last.asked,
+        putAgain: now.put !== last.put,
+      };
+      Object.assign(last, now);
+      return seen;
+    };
+    // Too old once a frame opened on one staged with it, at the last moment
+    // that is trusted (`packageFilesVouchMs`), would have less than as long
+    // again before the sweep takes its files, `packageFilesKeepMs` after they
+    // were put: half of that.
+    const tooOld = packageFilesKeepMs - 2 * packageFilesVouchMs;
+    const young = await builtAt(tooOld - hour);
+    const old = await builtAt(tooOld + hour);
+    expect({ young, old }).toStrictEqual({
+      young: { outcome: "passed", asked: 0, putAgain: false },
+      old: { outcome: "passed", asked: 1, putAgain: true },
+    });
+  });
+
+  it("serves a preview's package file only at the name its frame's import map points its address at, whose integrity it names: the address itself, a visit's, or a query, where the browser would check nothing, is refused, nothing dropped, the draft's own module still served at a visit's", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const frame = await loadFrame(opened);
+    const [address, file] = Object.entries(frame?.packageMap ?? {})[0] ?? [
+      "",
+      "",
+    ];
+    const own = frame?.page.entry ?? "";
+    /** What core answers the frame asking for `at`. */
+    const status = async (at: string): Promise<number> => {
+      const response = await fromFrame(at, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect({
+      named: Object.hasOwn(frame?.integrity ?? {}, file),
+      file: await status(file),
+      address: await status(address),
+      visited: await status(visited(address)),
+      queried: await status(`${file}?again`),
+      emptyQuery: await status(`${file}?`),
+      ownVisited: await status(visited(own)),
+      kept: (await env.FILES.head(frameKey(opened.artifact))) !== null,
+    }).toStrictEqual({
+      named: true,
+      file: 200,
+      address: 404,
+      visited: 404,
+      queried: 404,
+      emptyQuery: 404,
+      ownVisited: 200,
+      kept: true,
+    });
+  });
+
+  it("opens a draft whose page takes a package bundle of 40 MiB: each of its files served from the App's address as the builder made it, its route importing the entry there, the App's object the same one throughout", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const { apps } = builder.api;
+    const large = await chartPackage();
+    const bytes = 40 * 1024 * 1024;
+    // Every build answered with a bundle this large: two files of half of
+    // it, and the entry's, which exports their length.
+    await setBuilder({ large: { bytes } });
+    const object = await runInDurableObject(
+      previewOf(app),
+      (instance) => instance
+    );
+    await approvedFor(builder, app, [large]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import size from ${JSON.stringify(large)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
+`,
+    });
+    const frame = await loadFrame(await apps.preview.open(app));
+    const packages = Object.entries(frame?.packages ?? {});
+    /** Whether the code served at `at` is the bytes the import map's SHA-256 for it names. */
+    const asNamed = async ([at, code]: [string, string]): Promise<boolean> => {
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(code)
+      );
+      const named = Object.entries(frame?.integrity ?? {}).find(
+        ([address]) => new URL(address, at).href === at
+      )?.[1];
+      return (
+        named ===
+        `sha256-${btoa(String.fromCodePoint(...new Uint8Array(digest)))}`
+      );
+    };
+    const entry = packages.find(([, code]) =>
+      code.includes("export const size")
+    );
+    // The address its import map points at the entry's file.
+    const entryAddress =
+      Object.entries(frame?.packageMap ?? {})
+        .find(([, at]) => at === entry?.[0])?.[0]
+        .split("/")
+        .at(-1) ?? "none";
+    const same = await runInDurableObject(
+      previewOf(app),
+      (instance) => instance === object
+    );
+
+    expect({
+      whole: packages.reduce((sum, [, code]) => sum + code.length, 0) > bytes,
+      files: packages.length,
+      asNamed: await Promise.all(packages.map(asNamed)),
+      // The page's route imports the entry beside it, by its address.
+      pageImportsEntry: Object.values(frame?.modules ?? {}).some((code) =>
+        code.includes(`./${entryAddress}`)
+      ),
+      sameObject: same,
+    }).toStrictEqual({
+      whole: true,
+      files: 3,
+      asNamed: [true, true, true],
+      pageImportsEntry: true,
+      sameObject: true,
+    });
   });
 
   it("is removed with its App without waiting long for a build under way, which keeps nothing and leaves none of its code staged once the clock tried again", async () => {

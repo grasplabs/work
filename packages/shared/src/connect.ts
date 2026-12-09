@@ -301,6 +301,15 @@ const connectorClientSchema = z.strictObject({
 });
 
 /**
+ * The client a company registered at a built-in's vendor, as an admin
+ * enters it: its ID and its secret, which such a client always has.
+ */
+export const builtInClientSchema = z.strictObject({
+  id: z.string().trim().min(1).max(512),
+  secret: z.string().trim().min(1).max(4096),
+});
+
+/**
  * An admin adding a connector by its MCP server's URL: what core
  * generates its one-line `defineConnector({ name, title, mcp })` from,
  * and how its server signs in.
@@ -639,6 +648,16 @@ export const startConnectionSchema = z.strictObject({
    * mailboxes' rights too. Absent from a core that predates it: not asked.
    */
   sharedMailbox: z.boolean().optional(),
+  /**
+   * For a built-in that signs in with a client each company registers
+   * (`registration: "client"`), the one an admin entered: on its first
+   * connection in the deployment, once a release moved its server
+   * (`CatalogEntry.companyClient` "needed"), or in place of the one it
+   * holds, when everyone signed in through that one signs in again. Kept
+   * as the connector's state, its secret sealed. Only an admin gives one;
+   * any other start takes none.
+   */
+  client: builtInClientSchema.optional(),
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
@@ -1067,7 +1086,9 @@ export const signsInAgainHere = (
  * Whether a person can sign in again to `connection`: whoever may
  * disconnect it (its owner, or an admin for a shared one), only one Grasp
  * signs in to again itself (`signsInAgainHere`), and only while its
- * catalog entry, `entry`, is offered.
+ * catalog entry, `entry`, is offered. While a built-in waits for the
+ * company's client (`companyClient` "needed"), only an admin, who enters
+ * it as they sign in: anyone else's sign-in can only be refused.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
@@ -1075,6 +1096,7 @@ export const canSignInAgain = (
     | {
         auth?: CatalogAuth | undefined;
         hosts?: readonly CatalogHost[] | undefined;
+        companyClient?: CatalogEntry["companyClient"];
         offered: boolean;
       }
     | undefined,
@@ -1082,7 +1104,8 @@ export const canSignInAgain = (
 ): boolean =>
   signsInAgainHere(connection, entry) &&
   entry?.offered === true &&
-  (connection.scope === "personal" || isAdmin(person.role));
+  (connection.scope === "personal" || isAdmin(person.role)) &&
+  (entry.companyClient !== "needed" || isAdmin(person.role));
 
 /**
  * An account at a suite a person connected as their own: the provider,
@@ -1233,6 +1256,12 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     provider: string;
     scope: ConnectionScope;
     returnTo?: string;
+    /**
+     * An admin's client for a built-in that signs in with the company's
+     * own (`CatalogEntry.companyClient`): the ID its vendor issued the
+     * company, and its secret.
+     */
+    client?: { id: string; secret: string };
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
@@ -1621,6 +1650,15 @@ export interface CatalogEntry {
    */
   companyNetwork?: string;
 
+  /**
+   * For a built-in that signs in with a client each company registers at
+   * its vendor (`registration: "client"`): "needed" while the deployment
+   * has none for the server it names now, when an admin enters it as they
+   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
+   * connect it before that; "entered" once one is kept, which an admin can
+   * enter again in its place.
+   */
+  companyClient?: "needed" | "entered";
   /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown
@@ -2987,20 +3025,32 @@ export const brainSourcesSchema = z.strictObject({
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
 
 /**
+ * The places connect says the Brain may read of one connection's sync
+ * (`BrainSourcesHeld`), with their version, which only grows: a copy
+ * follows only a version newer than its own.
+ */
+export interface BrainSyncPlaces {
+  connectionId: string;
+  feed: string;
+  version: number;
+  places: string[];
+}
+
+/**
  * What connect answers core's `syncBrainSources`, as it holds it once the
  * call's sources are started and stopped: the picks of each sync of picked
- * places core takes on each connection it names (`picks`, the version of
- * the connection's picks with them, connect's fact that core's copy
- * follows), and of the places core named as dropped, those connect still
- * reads (`held`: a stop that failed, tried again at the next call).
+ * places core takes on each shared connection it names (`picks`, the
+ * version of the connection's picks with them, connect's fact that core's
+ * copy follows); the places of each sync of listed places core takes (a
+ * mailbox's folders) on each personal connection it names, as connect's
+ * last whole listing of them found them (`listed`, with that listing's
+ * version; none before the first); and of the places core named as
+ * dropped, those connect still reads (`held`: a stop that failed, tried
+ * again at the next call).
  */
 export interface BrainSourcesHeld {
-  picks: {
-    connectionId: string;
-    feed: string;
-    version: number;
-    places: string[];
-  }[];
+  picks: BrainSyncPlaces[];
+  listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
 }
 
@@ -3840,6 +3890,16 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
+  /** Another admin entered a built-in's client at the same time: theirs stands. */
+  "connection.client_changed":
+    "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",
+  /**
+   * A built-in's vendor turned down the client the company registered
+   * (`invalid_client`, `unauthorized_client`, or scopes the app it
+   * registered doesn't have): an admin enters it again.
+   */
+  "connection.client_refused":
+    "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
   "connection.connector_exists": "This server was already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",

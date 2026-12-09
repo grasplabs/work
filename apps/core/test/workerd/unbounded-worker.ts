@@ -1,21 +1,11 @@
-import type { Acting } from "../../src/auth/identity.ts";
-import { buildPackages } from "../../src/packages/build.ts";
 import { buildPages } from "../../src/pages.ts";
 import { loadSealedIsolate } from "../../src/workflows/sealed-isolate.ts";
 
-// An independent JSON workflow's run, the App compiler and the package
-// builder on plain workerd with no sandbox and no
-// `SANDBOX_IN_PROCESS=unbounded` (scripts/workerd-unbounded-loaders.test.ts):
-// core loads none of them, as no sandbox bounds them here. Each is asked
-// for with `SANDBOX_HOST` unbound, as by a deployment that forgot it.
-
-/** An App's builder, as far as a package build reads one first. */
-const builder: Acting = {
-  userId: "builder",
-  role: "builder",
-  teams: [],
-  staff: false,
-};
+// An independent JSON workflow's run and the App compiler on plain
+// workerd with no sandbox and no `SANDBOX_IN_PROCESS=unbounded`
+// (scripts/workerd-unbounded-loaders.test.ts): core loads neither, as no
+// sandbox bounds them here. Each is asked for with `SANDBOX_HOST`
+// unbound, as by a deployment that forgot it.
 
 /** Why `load` refused, or that it didn't. */
 const refusal = async (load: () => unknown): Promise<string> => {
@@ -58,21 +48,6 @@ export default {
                   'import { createFileRoute } from "@tanstack/react-router"; export const Route = createFileRoute("/")({ component: () => null });',
               },
               "app-test"
-            )
-        )
-      );
-    }
-    if (pathname === "/build") {
-      return new Response(
-        await refusal(
-          async () =>
-            await buildPackages(
-              { ...env, SANDBOX_HOST: undefined },
-              { type: "person", userId: builder.userId },
-              { type: "app", id: "app-test" },
-              "0".repeat(64),
-              "worker",
-              () => ({})
             )
         )
       );

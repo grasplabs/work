@@ -129,10 +129,10 @@ describe("the catalog", () => {
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
       ["native", "sample-login", "Sample login app"],
-      ["native", "sample-places", "Sample places"],
       ["native", "sample-deals", "Sample deals"],
-      ["native", "sample-key", "Sample key app"],
+      ["native", "sample-places", "Sample places"],
       ["native", "sample-relay", "Sample relay"],
+      ["native", "sample-key", "Sample key app"],
       ["native", "sample-erp", "Sample ERP"],
       ["native", "sample-host", "Sample host app"],
       ["native", "sample-books", "Sample books app"],
@@ -141,10 +141,12 @@ describe("the catalog", () => {
       ["native", "sample-login-host", "Sample login app on a host of its own"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
+      ["connector", "canva", "Canva"],
       ["connector", "linear", "Linear"],
       ["connector", "notion", "Notion"],
       ["connector", "sentry", "Sentry"],
       ["connector", "sample-tracker", "Sample tracker"],
+      ["connector", "sample-chat", "Sample chat"],
       ["composio", "hubspot", "HubSpot"],
       ["composio", "linear", "Linear"],
       ["composio", "acme_erp", "Acme ERP"],
@@ -198,10 +200,10 @@ describe("the catalog", () => {
         ["Productivity"],
       ],
       ["sample-login", null, undefined, "Other"],
-      ["sample-places", null, undefined, "Other"],
       ["sample-deals", null, undefined, "Other"],
-      ["sample-key", null, undefined, "Other"],
+      ["sample-places", null, undefined, "Other"],
       ["sample-relay", null, undefined, "Other"],
+      ["sample-key", null, undefined, "Other"],
       ["sample-erp", null, undefined, "Other"],
       ["sample-host", null, undefined, "Other"],
       ["sample-books", null, undefined, "Other"],
@@ -209,11 +211,13 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-login-host", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
+      ["canva", null, [], "Design and media", ["Design"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
       ["sentry", null, [], "Developer tools", ["Error monitoring"]],
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
+      ["sample-chat", null, [], "Chat"],
       [
         "hubspot",
         "HubSpot is a CRM platform for marketing, sales and service.",
@@ -244,10 +248,10 @@ describe("the catalog", () => {
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],
-      ["sample-places", undefined],
       ["sample-deals", undefined],
-      ["sample-key", undefined],
+      ["sample-places", undefined],
       ["sample-relay", undefined],
+      ["sample-key", undefined],
       ["sample-erp", undefined],
       ["sample-host", undefined],
       ["sample-books", undefined],
@@ -357,10 +361,10 @@ describe("the catalog", () => {
       ["microsoft", "managed"],
       ["google", "managed"],
       ["sample-login", "key"],
-      ["sample-places", "key"],
       ["sample-deals", "key"],
-      ["sample-key", "key"],
+      ["sample-places", "key"],
       ["sample-relay", "key"],
+      ["sample-key", "key"],
       ["sample-erp", "key"],
       ["sample-host", "key"],
       ["sample-books", "key"],
@@ -368,10 +372,12 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", "key"],
       ["sample-login-host", "key"],
       ["sample-tenant", "managed"],
+      ["canva", "managed"],
       ["linear", "managed"],
       ["notion", "managed"],
       ["sentry", "managed"],
       ["sample-tracker", "key"],
+      ["sample-chat", "managed"],
       ["hubspot", "managed"],
       ["linear", "key"],
       ["acme_erp", "own"],
@@ -451,7 +457,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 19]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 21]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -464,7 +470,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 19,
+      entries: 21,
       readPastCap: false,
       readAll: false,
     });

@@ -471,6 +471,15 @@ export interface PreviewRefresh {
   /** How many of `kit`'s files the frame loads as it opens: what its start's log counts. */
   kitOpened: number;
   /**
+   * The files of the App's packages it loads, by address, each with the
+   * name its frame's import map points that address at, which carries the
+   * SHA-256 the map names as its integrity (core's page-frame.ts): an
+   * update loading a file the map points nowhere, or elsewhere, can't come
+   * in through Refresh, as the map is fixed once it loaded, and the
+   * browser would load that file unchecked, or not at all.
+   */
+  packages: Record<string, string>;
+  /**
    * The App's version it is of, when it shows one rather than the draft's
    * changes: a draft that changes nothing shows the App's latest, as does
    * a frame in place of a draft whose pages don't build.
@@ -1021,6 +1030,22 @@ export type ChatMessage =
     }
   | {
       id: number;
+      /**
+       * The person's question sent while the agent worked, withdrawn
+       * before it was asked as that turn was stopped, by the person or by
+       * the chat: the agent never read it. Part of that stop, never a question of a
+       * turn: shown under the stop, not answered.
+       */
+      role: "unanswered";
+      text: string;
+      /** The files it carried, in the order they were attached. */
+      files?: ChatFile[];
+      /** The key the page sent it with (`ChatQuestion.key`), as a question's. */
+      key?: string;
+      at: string;
+    }
+  | {
+      id: number;
       role: "assistant";
       /** Its answer, in Markdown. */
       text: string;
@@ -1194,12 +1219,6 @@ export interface ChatToolEvent {
 
 /** Most calls a chat keeps the events of: its latest. */
 export const chatToolEventsKept = 200;
-
-/** A stop of the agent's work (`ChatsApi.cancel`). */
-export interface ChatStopped {
-  /** The words of the questions queued meanwhile that it dropped, oldest first. */
-  dropped: string[];
-}
 
 /**
  * A question the person sent while the agent worked, waiting for it: the
@@ -1777,11 +1796,11 @@ export interface ChatsApi {
   build: (chatId: string, build: ChatBuild) => Promise<ChatBuilt>;
   /**
    * Stops the agent's work on the chat; `false` when there was none. The
-   * questions queued meanwhile (`ChatUpdate.queued`) are dropped,
-   * unanswered: their words, oldest first, in `dropped`, for the page to
-   * hand back. Not one the agent took just before the stop.
+   * questions queued meanwhile (`ChatUpdate.queued`) stay in the chat, not
+   * answered (`ChatMessage` of role `unanswered`), never asked. Not one
+   * the agent took just before the stop.
    */
-  cancel: (chatId: string) => Promise<ChatStopped | false>;
+  cancel: (chatId: string) => Promise<boolean>;
   /**
    * Grants the chat's request `id` as it was asked for, in this chat
    * alone: only for the person's own personal connection, while it is

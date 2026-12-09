@@ -482,11 +482,15 @@ const googleAskedFor = async (classes?: CompanyToolClass[]) => {
   return url.searchParams.get("scope")?.split(" ").toSorted();
 };
 
-/** Read own's rights at Google: the mailbox and the own primary calendar. */
+/**
+ * Read own's rights at Google: the mailbox, the own primary calendar, and
+ * the person's own Drive, which only `drive.readonly` reads.
+ */
 const googleReadOwn = [
   googleScope("gmail.readonly"),
   googleScope("calendar.events.readonly"),
   googleScope("calendar.calendarlist.readonly"),
+  googleScope("drive.readonly"),
 ];
 
 /** The defaults' rights at Google: Read own and Change own. */
@@ -496,6 +500,7 @@ const googleDefaults = [
   googleScope("calendar.events"),
   googleScope("calendar.calendarlist.readonly"),
   googleScope("drive.file"),
+  googleScope("drive.readonly"),
 ];
 
 /**
@@ -507,6 +512,16 @@ const googleDefaultGrant = [
   googleScope("userinfo.email"),
   googleScope("userinfo.profile"),
   ...googleDefaults.slice(googleSignIn.length),
+].join(" ");
+
+/**
+ * What a consent with Read own alone on is granted: a company that has
+ * Change own off.
+ */
+const googleReadOwnGrant = [
+  "openid",
+  googleScope("userinfo.email"),
+  ...googleReadOwn,
 ].join(" ");
 
 /**
@@ -535,22 +550,21 @@ describe("Google Workspace", () => {
     await expect(googleAskedFor()).resolves.toStrictEqual(
       rights(...googleDefaults)
     );
-    // Read own reads the mailbox and the person's own primary calendar,
-    // with the calendar list that says which is theirs.
+    // Read own reads the mailbox, the person's own primary calendar, with
+    // the calendar list that says which is theirs, and their own Drive.
     await expect(googleAskedFor(["read-own"])).resolves.toStrictEqual(
       rights(...googleSignIn, ...googleReadOwn)
     );
+    // Read company's shared drives take Drive's reading, which Read own
+    // asks already.
     await expect(
       googleAskedFor(["read-own", "read-company"])
-    ).resolves.toStrictEqual(
-      rights(...googleSignIn, ...googleReadOwn, googleScope("drive.readonly"))
-    );
-    // Writing events takes in reading them: asked once, the wider.
+    ).resolves.toStrictEqual(rights(...googleSignIn, ...googleReadOwn));
+    // Writing events takes in reading them: asked once, the wider. Read
+    // own reads Drive already, so read company asks nothing more.
     await expect(
       googleAskedFor(["read-own", "change-own", "read-company"])
-    ).resolves.toStrictEqual(
-      rights(...googleDefaults, googleScope("drive.readonly"))
-    );
+    ).resolves.toStrictEqual(rights(...googleDefaults));
     // Google has no tool that changes the company's: it asks nothing more.
     await expect(
       googleAskedFor(["read-own", "change-own", "change-company"])
@@ -577,10 +591,7 @@ describe("Google Workspace", () => {
 
     // So turning Reach others on asks again only a grant that can't send.
     const modifying = await connectGoogle(googleDefaultGrant);
-    const reading = await connectGoogle(
-      ["openid", googleScope("userinfo.email"), ...googleReadOwn].join(" "),
-      ["read-own"]
-    );
+    const reading = await connectGoogle(googleReadOwnGrant, ["read-own"]);
     await exports.default.requireClassRights({ classes: ["reach-others"] });
     expect({
       modifying: await stored(modifying.connectionId),
@@ -627,12 +638,11 @@ describe("Google Workspace", () => {
   });
 
   it("asks the connections whose grant lacks a class's rights to connect again, in place, and only those", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
-    const ben = await connectGoogle(
-      `${googleDefaultGrant} ${googleScope("drive.readonly")}`
-    );
+    // Anna connected while Change own was off.
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
+    const ben = await connectGoogle(googleDefaultGrant);
 
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
 
     expect({
       annas: await stored(anna.connectionId),
@@ -654,22 +664,22 @@ describe("Google Workspace", () => {
 
     const url = await startAs(anna.person, {
       provider: "google",
-      classes: ["read-own", "change-own", "read-company"],
+      classes: ["read-own", "change-own"],
     });
     expect(url.searchParams.get("scope")?.split(" ")).toContain(
-      googleScope("drive.readonly")
+      googleScope("gmail.modify")
     );
     const { connectionId } = await exports.default.finishConnection({
       person: anna.person,
-      classes: ["read-own", "change-own", "read-company"],
+      classes: ["read-own", "change-own"],
       sharedMailbox: false,
       state: stateOf(url),
       code: providers.authorize(url.href, {
         ...ownAccount(anna.person, "google"),
-        granted: `${googleDefaultGrant} ${googleScope("drive.readonly")}`,
+        granted: googleDefaultGrant,
       }),
     });
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
     expect({
       connectionId,
       ...(await stored(anna.connectionId)),
@@ -759,7 +769,7 @@ describe("a consent coming back", () => {
         provider: "google",
         granted: [
           ...googleDefaultGrant.split(" ").toReversed(),
-          googleScope("drive.readonly"),
+          googleScope("gmail.send"),
         ].join(" "),
       },
       // Modifying mail takes in reading it, and writing events reading
@@ -771,6 +781,7 @@ describe("a consent coming back", () => {
           googleScope("gmail.modify"),
           googleScope("calendar.events"),
           googleScope("calendar.calendarlist.readonly"),
+          googleScope("drive.readonly"),
         ].join(" "),
         classes: ["read-own"],
       },
@@ -824,17 +835,20 @@ describe("a consent coming back", () => {
 
   it("is held to the classes on as it comes back, not as it started", async () => {
     const person = someone();
-    // Started with the defaults on; Read company turned on meanwhile.
-    const url = await startAs(person, { provider: "google" });
+    // Started with Read own alone on; Change own turned on meanwhile.
+    const url = await startAs(person, {
+      provider: "google",
+      classes: ["read-own"],
+    });
     const account = {
       ...ownAccount(person, "google"),
-      granted: googleDefaultGrant,
+      granted: googleReadOwnGrant,
     };
     await expect(
       outcome(
         exports.default.finishConnection({
           person,
-          classes: ["read-own", "change-own", "read-company"],
+          classes: ["read-own", "change-own"],
           sharedMailbox: false,
           state: stateOf(url),
           code: providers.authorize(url.href, account),
@@ -848,13 +862,10 @@ describe("a consent coming back", () => {
   });
 
   it("refused in place, leaves the connection waiting to be connected again, until one holds the rights", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
-    await exports.default.requireClassRights({ classes: ["read-company"] });
-    const classes: CompanyToolClass[] = [
-      "read-own",
-      "change-own",
-      "read-company",
-    ];
+    // Anna connected while Change own was off.
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
+    await exports.default.requireClassRights({ classes: ["change-own"] });
+    const classes: CompanyToolClass[] = ["read-own", "change-own"];
     const again = async (granted: string) =>
       await outcome(
         connectAccount(
@@ -864,12 +875,10 @@ describe("a consent coming back", () => {
           { classes }
         )
       );
-    // Drive's reading left unticked.
-    const short = await again(googleDefaultGrant);
+    // Change own's rights left unticked.
+    const short = await again(googleReadOwnGrant);
     const waiting = await stored(anna.connectionId);
-    const whole = await again(
-      `${googleDefaultGrant} ${googleScope("drive.readonly")}`
-    );
+    const whole = await again(googleDefaultGrant);
     expect({
       short,
       waiting,
@@ -983,10 +992,10 @@ const comingBack = async (
 // ends the grant the person just gave by connecting again in place.
 describe("a grant asked to connect again", () => {
   it("is revoked as owed at Google, should the person not connect again", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
     const account = ownAccount(anna.person, "google");
 
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
     const owed = await owedFor(anna.connectionId);
     const live = providers.grantHolds(account);
     await owedDue(anna.connectionId);
@@ -1016,12 +1025,12 @@ describe("a grant asked to connect again", () => {
   });
 
   it("is left to the grant the person gave by connecting again in place first", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
     const account = ownAccount(anna.person, "google");
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
     const url = await startAs(anna.person, {
       provider: "google",
-      classes: ["read-own", "change-own", "read-company"],
+      classes: ["read-own", "change-own"],
     });
     await exports.default.finishConnection({
       ...classesNow,
@@ -1029,7 +1038,7 @@ describe("a grant asked to connect again", () => {
       state: stateOf(url),
       code: providers.authorize(url.href, {
         ...account,
-        granted: `${googleDefaultGrant} ${googleScope("drive.readonly")}`,
+        granted: googleDefaultGrant,
       }),
     });
     const asked = providers.revocations().length;
@@ -1058,9 +1067,9 @@ describe("a grant asked to connect again", () => {
   });
 
   it("waits while the person is signing in to connect it again, so the consent on its way keeps its grant", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
     const account = ownAccount(anna.person, "google");
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
     // On Google's consent page now: the flow is open.
     await startAs(anna.person, { provider: "google" });
     const asked = providers.revocations().length;
@@ -1082,16 +1091,16 @@ describe("a grant asked to connect again", () => {
   });
 
   it("waits while a sign-in to connect it again is coming back, so the tokens it has from the consent are never revoked before they are kept", async () => {
-    const anna = await connectGoogle(googleDefaultGrant);
+    const anna = await connectGoogle(googleReadOwnGrant, ["read-own"]);
     const account = ownAccount(anna.person, "google");
-    await exports.default.requireClassRights({ classes: ["read-company"] });
+    await exports.default.requireClassRights({ classes: ["change-own"] });
     const url = await startAs(anna.person, {
       provider: "google",
-      classes: ["read-own", "change-own", "read-company"],
+      classes: ["read-own", "change-own"],
     });
     const { finish } = await comingBack(anna.person, url, {
       ...account,
-      granted: `${googleDefaultGrant} ${googleScope("drive.readonly")}`,
+      granted: googleDefaultGrant,
     });
     const asked = providers.revocations().length;
 

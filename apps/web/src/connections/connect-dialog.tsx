@@ -42,6 +42,7 @@ import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
@@ -57,6 +58,7 @@ import { sortTools, startingChoice } from "./permissions/model.ts";
 import type { SortedTool } from "./permissions/model.ts";
 import { TrustLine, useTallyWords } from "./permissions/parts.tsx";
 import { PermissionChoice } from "./permissions/permission-choice.tsx";
+import { RedirectAddress } from "./redirect-address.tsx";
 import { SupportDetails, supportOfError } from "./support-details.tsx";
 import type { Support } from "./support-details.tsx";
 import { allowedOf, toolRules } from "./tool-choices.ts";
@@ -98,7 +100,8 @@ export const goTo = (started: { url: string } | undefined): void => {
  * connector made from a URL for anyone, a Composio toolkit, a connector
  * reached through the company network and a native app that connects
  * shared only (`sharedOnly`: a login, or a whole host) for admins
- * (connect takes only a shared connection there, which only admins make).
+ * (connect takes only a shared connection there, which only admins make),
+ * and a built-in that needs the company's client for admins, who enter it.
  */
 export const canConnect = (
   integration: Integration,
@@ -109,7 +112,8 @@ export const canConnect = (
   }
   if (
     integration.companyNetwork !== undefined ||
-    integration.sharedOnly === true
+    integration.sharedOnly === true ||
+    integration.companyClient === "needed"
   ) {
     return isAdmin(identity.role);
   }
@@ -128,7 +132,10 @@ export const waitsForAdmin = (
 /** Whether this person can sign in again to `connection`, as core decides it. */
 export const canReconnect = (
   connection: ListedConnection,
-  integration: Pick<Integration, "offered" | "auth" | "hosts">,
+  integration: Pick<
+    Integration,
+    "offered" | "auth" | "hosts" | "companyClient"
+  >,
   identity: Pick<Identity, "role">
 ): boolean => canSignInAgain(connection, integration, identity);
 
@@ -152,6 +159,8 @@ const styles = stylex.create({
   title: { display: "flex", alignItems: "center", gap: space[3] },
   body: { display: "grid", gap: space[4] },
   part: { display: "grid", gap: space[2] },
+  // A secondary action on its own line: as wide as its words.
+  aside: { justifySelf: "start" },
   // What the choice adds up to gives way to the button: one line, cut short.
   foot: {
     overflow: "hidden",
@@ -225,6 +234,71 @@ const useSignInStart = () => {
 
 /** How long a start may take before the dialog offers to try again. */
 const takingLongMs = 6000;
+
+/**
+ * Whether an admin may enter the company's client again in place of the
+ * one it has, while connecting it: when its vendor turned that one down,
+ * or it was rotated there.
+ */
+const replacesClient = (
+  integration: Pick<Integration, "companyClient">,
+  identity: Pick<Identity, "role">,
+  again: ListedConnection | undefined
+): boolean =>
+  again === undefined &&
+  integration.companyClient === "entered" &&
+  isAdmin(identity.role);
+
+/** The way to enter the company's client again, until it was chosen. */
+const EnterClientAgain = ({
+  replaceable,
+  renewing,
+  onEnter,
+}: {
+  replaceable: boolean;
+  renewing: boolean;
+  onEnter: () => void;
+}) => {
+  const { t } = useLingui();
+  return replaceable && !renewing ? (
+    <Button onClick={onEnter} size="sm" style={styles.aside} variant="outline">
+      {t`Enter the client again`}
+    </Button>
+  ) : null;
+};
+
+/**
+ * What the dialog says of the client the company registered at `app`'s
+ * vendor: why it is entered first, what entering it again does, and the
+ * words for a start connect turned down for it. A start that needed a
+ * client, or whose client another admin's beat, reads the page again, so
+ * the dialog asks for what it needs now (`companyClient`): a member is
+ * told an admin connects it, an admin to enter it.
+ */
+const useClientWords = (app: string, identity: Pick<Identity, "role">) => {
+  const { t } = useLingui();
+  const router = useRouter();
+  return {
+    first: t`${app} signs in through an app your company registers with ${app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects ${app} then signs in through it.`,
+    again: t`Enter the client ID and secret of the app your company registered with ${app}. Everyone signed in to ${app} through the client it has now then has to sign in again. Access given through the previous app stays valid at ${app} until that app or its secret is turned off there.`,
+    failed: (error: unknown): string | undefined => {
+      const code = connectionErrors.codeOf(error);
+      if (
+        code !== "connection.client_required" &&
+        code !== "connection.client_changed"
+      ) {
+        return undefined;
+      }
+      void router.invalidate();
+      if (code === "connection.client_changed") {
+        return undefined;
+      }
+      return isAdmin(identity.role)
+        ? t`${app} needs your company's client first. Enter its client ID and secret.`
+        : t`An admin connects this for everyone.`;
+    },
+  };
+};
 
 /**
  * While core starts the sign-in: a spinner and, once it takes long, a way
@@ -472,6 +546,101 @@ const KeyEntry = ({
           spellCheck={false}
           value={value}
         />
+      </Field>
+    </form>
+  );
+};
+
+/**
+ * The client a company registered at the vendor of a built-in that signs
+ * in with one (`companyClient`), as an admin types it: while it needs one,
+ * or once they chose to enter the one it has `again`. What is typed,
+ * whether the ID or the secret is still missing, and what the sign-in's
+ * start sends, each without the spaces around it a paste brings. Only an
+ * admin's: connect refuses one from anyone else.
+ */
+const useEnteredClient = (
+  integration: Pick<Integration, "companyClient">,
+  identity: Pick<Identity, "role">,
+  again: boolean
+) => {
+  const [id, setId] = useState("");
+  const [secret, setSecret] = useState("");
+  const needed =
+    isAdmin(identity.role) &&
+    (integration.companyClient === "needed" ||
+      (again && integration.companyClient === "entered"));
+  const typed = { id: id.trim(), secret: secret.trim() };
+  return {
+    needed,
+    id,
+    secret,
+    handleId: setId,
+    handleSecret: setSecret,
+    missing: needed && (typed.id === "" || typed.secret === ""),
+    sent: needed ? { client: typed } : {},
+  };
+};
+type EnteredClient = ReturnType<typeof useEnteredClient>;
+
+/**
+ * The client a company registered at the vendor of a built-in that needs
+ * one, as an admin enters it while connecting it: the redirect URL to
+ * register first, then the client's ID and secret. Nothing otherwise.
+ */
+const ClientEntry = ({
+  app,
+  disabled,
+  entered,
+  onSubmit,
+}: {
+  app: string;
+  disabled: boolean;
+  entered: EnteredClient;
+  onSubmit: () => void;
+}) => {
+  const { t } = useLingui();
+  if (!entered.needed) {
+    return null;
+  }
+  return (
+    <form
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!disabled && !entered.missing) {
+          onSubmit();
+        }
+      }}
+      {...stylex.props(styles.body)}
+    >
+      <RedirectAddress />
+      <Field>
+        <FieldLabel>{t`Client ID`}</FieldLabel>
+        <Input
+          autoComplete="off"
+          disabled={disabled}
+          onValueChange={entered.handleId}
+          required
+          spellCheck={false}
+          value={entered.id}
+        />
+        <FieldDescription>
+          {t`The client ID ${app} shows for the app you registered.`}
+        </FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel>{t`Client secret`}</FieldLabel>
+        <SecretInput
+          disabled={disabled}
+          onValueChange={entered.handleSecret}
+          required
+          spellCheck={false}
+          value={entered.secret}
+        />
+        <FieldDescription>
+          {t`Grasp keeps it sealed and never shows it again.`}
+        </FieldDescription>
       </Field>
     </form>
   );
@@ -737,12 +906,15 @@ const NativeConnect = ({
   integration,
   identity,
   again,
+  newClient,
   returnTo,
 }: {
   integration: Integration;
   identity: Identity;
   /** The connection to sign in to again, keeping its scope. */
   again: ListedConnection | undefined;
+  /** Opened to enter the company's client again (`companyClient`). */
+  newClient: boolean;
   returnTo: string;
 }) => {
   const { attempt, begin, busy, failure, support } = useSignInStart();
@@ -761,6 +933,10 @@ const NativeConnect = ({
   );
   const [key, setKey] = useState("");
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+  const replaceable = replacesClient(integration, identity, again);
+  const [renewing, setRenewing] = useState(newClient);
+  const entered = useEnteredClient(integration, identity, renewing);
+  const clientWords = useClientWords(integration.name, identity);
   const fields = login === undefined ? undefined : loginFields(login);
   const formId = useId();
   const withKey = integration.auth === "key";
@@ -774,6 +950,12 @@ const NativeConnect = ({
     refusal: hostRefusal,
   } = useHostEntry(hosts, { app, login: login !== undefined, disabled: busy });
   const source = keySource(integration);
+  // Something the start needs is still to be typed.
+  const missing = (): boolean =>
+    !hostsReady ||
+    (fields === undefined
+      ? (withKey && key === "") || entered.missing
+      : !filledIn(fields, values));
   const start = async (): Promise<void> => {
     if (login !== undefined) {
       await begin(
@@ -818,14 +1000,19 @@ const NativeConnect = ({
               provider: integration.id,
               scope,
               returnTo,
+              ...entered.sent,
             }),
-      hostRefusal
+      (error) => clientWords.failed(error) ?? hostRefusal(error)
     );
   };
   // Why it is connected as it is: through the company's network, once for
   // everyone; with a login's fields, once for everyone; with the key its
   // server takes; or by signing in.
   const description = (): string => {
+    // The company's client first: signing in again needs it too.
+    if (entered.needed) {
+      return replaceable ? clientWords.again : clientWords.first;
+    }
     if (again !== undefined) {
       return t`Its access ran out. Sign in again to keep it working.`;
     }
@@ -847,6 +1034,14 @@ const NativeConnect = ({
     return withKey
       ? t`Through ${app}'s own MCP server, which carries out what you allow. Grasp keeps the access in your deployment, and your workflows can use it once it is connected.`
       : t`Sign in at ${app} to connect it. It takes about a minute.`;
+  };
+  const titleOf = (): string => {
+    if (again !== undefined) {
+      return t`Sign in to ${app} again`;
+    }
+    return entered.needed && replaceable
+      ? t`Enter the client for ${app} again`
+      : t`Connect ${app}`;
   };
   const trust = (): string => {
     if (login !== undefined) {
@@ -870,17 +1065,15 @@ const NativeConnect = ({
           app={app}
           attempt={attempt}
           busy={busy}
-          disabled={
-            !hostsReady ||
-            (fields === undefined
-              ? withKey && key === ""
-              : !filledIn(fields, values))
-          }
+          disabled={missing()}
           form={fields === undefined && !withKey ? undefined : formId}
           onStart={() => {
             void start();
           }}
-          retries={!withKey}
+          // A key, or the company's client, is made into something of its
+          // own by the start: tried again while the first is under way, it
+          // would be turned down as a change the first one made.
+          retries={!withKey && !entered.needed}
         >
           {withKey ? t`Connect ${app}` : t`Sign in to ${app}`}
         </MainAction>
@@ -889,14 +1082,27 @@ const NativeConnect = ({
       failure={failure}
       support={support}
       integration={integration}
-      title={
-        again === undefined ? t`Connect ${app}` : t`Sign in to ${app} again`
-      }
+      title={titleOf()}
       trust={<TrustLine words={trust()} />}
     >
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
         <ScopeChoice onScope={setScope} scope={scope} />
       ) : null}
+      <EnterClientAgain
+        onEnter={() => {
+          setRenewing(true);
+        }}
+        replaceable={replaceable}
+        renewing={renewing}
+      />
+      <ClientEntry
+        app={app}
+        disabled={busy}
+        entered={entered}
+        onSubmit={() => {
+          void start();
+        }}
+      />
       {fields === undefined && withKey ? (
         <KeyEntry
           disabled={busy}
@@ -1191,6 +1397,7 @@ export const ConnectDialog = ({
   again,
   replacing = noneReplaced,
   startFrom,
+  newClient = false,
   returnTo,
   open,
   onOpenChange,
@@ -1198,6 +1405,11 @@ export const ConnectDialog = ({
   integration: Integration;
   identity: Identity;
   again?: ListedConnection;
+  /**
+   * Opened to enter the company's client of a built-in again, in place of
+   * the one it has (`companyClient` "entered"): an admin's.
+   */
+  newClient?: boolean;
   /**
    * A toolkit's key connections that stopped working, disconnected as its
    * new key is added: connect keeps one key connection of a toolkit.
@@ -1220,6 +1432,7 @@ export const ConnectDialog = ({
           again={again}
           identity={identity}
           integration={integration}
+          newClient={newClient}
           returnTo={
             returnTo ?? returnToOf(integration.key, again !== undefined)
           }

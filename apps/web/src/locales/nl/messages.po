@@ -184,6 +184,14 @@ msgstr "{app} is gekoppeld"
 msgid "{app} is connected again"
 msgstr "{app} is weer gekoppeld"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} heeft eerst de client van je bedrijf nodig. Vul de client-ID en het geheim in."
+
+#: src/connections/connect-dialog.tsx
+msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+msgstr "{app} meldt aan via een app die je bedrijf bij {app} registreert. Registreer er een met de redirect-URL hieronder en vul de client-ID en het geheim in: iedereen die {app} koppelt, meldt zich daarna via die app aan."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "{app}, {whose}'s own"
 msgstr "{app}, eigen account van {whose}"
@@ -1880,6 +1888,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Een wijziging in de bestaande gegevens van de app kwam niet door de controle, dus de app is niet gepubliceerd. Vraag Grasp in de chat om die te verbeteren."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Een codepakket dat deze app gebruikt, blijkt schadelijk en is nu geblokkeerd. Vraag Grasp in de chat om het te vervangen."
 
@@ -2474,6 +2483,10 @@ msgstr "Bestanden of foto's toevoegen"
 msgid "Add index"
 msgstr "Index toevoegen"
 
+#: src/connections/redirect-address.tsx
+msgid "Add it to the app you registered, as its redirect URL."
+msgstr "Voeg hem toe aan de app die je hebt geregistreerd, als redirect-URL."
+
 #: src/apps/field-editor.tsx
 msgid "Add option"
 msgstr "Optie toevoegen"
@@ -2911,6 +2924,7 @@ msgstr "Een admin kan een specifiek document nog steeds verwijderen."
 msgid "An admin connects this"
 msgstr "Een beheerder koppelt dit"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Een beheerder koppelt dit voor iedereen."
@@ -3100,6 +3114,10 @@ msgstr "Nog een {signIn}-account"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Een andere beheerder heeft tegelijk hun rol gewijzigd. Controleer die en probeer het opnieuw."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Een andere beheerder heeft tegelijk de client voor deze connector ingevuld, dus die van jou is niet opgeslagen. Laad de pagina opnieuw om te zien hoe het er nu voor staat."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -4877,9 +4895,17 @@ msgstr "Gewist"
 msgid "Click or drop a picture."
 msgstr "Klik of sleep een afbeelding hierheen."
 
+#: src/connections/connect-dialog.tsx
+msgid "Client ID"
+msgstr "Client-ID"
+
 #: src/connections/add-connector.tsx
 msgid "Client ID (optional)"
 msgstr "Client-ID (optioneel)"
+
+#: src/connections/connect-dialog.tsx
+msgid "Client secret"
+msgstr "Clientgeheim"
 
 #: src/connections/add-connector.tsx
 msgid "Client secret (optional)"
@@ -5535,6 +5561,10 @@ msgstr "Kopieer het bericht"
 #: src/frame/ui-words.tsx
 msgid "Copy the output"
 msgstr "Uitvoer kopiëren"
+
+#: src/connections/redirect-address.tsx
+msgid "Copy the redirect URL"
+msgstr "Redirect-URL kopiëren"
 
 #: src/shown-once.tsx
 msgid "Copy the secret"
@@ -7072,6 +7102,19 @@ msgstr "Vul een type gebeurtenis in."
 msgid "Enter the address to let in again."
 msgstr "Vul het adres in dat weer binnen mag."
 
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Client opnieuw invullen"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Client voor {app} opnieuw invullen"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Vul de client-ID en het geheim in van de app die je bedrijf bij {app} heeft geregistreerd. Iedereen die via de huidige client bij {app} is aangemeld, moet zich daarna opnieuw aanmelden. Toegang die via de vorige app is gegeven, blijft bij {app} geldig totdat die app of het geheim daar wordt uitgeschakeld."
+
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
 msgstr "Vul het e-mailadres in van minstens één persoon om uit te nodigen."
@@ -7874,6 +7917,10 @@ msgstr "Zoek wat nieuw of gewijzigd is sinds de vorige keer."
 #: src/agents/agent-templates.ts
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Zoek wat het laatst met hen is afgesproken, en wat nog openstaat."
+
+#: src/connections/descriptions.ts
+msgid "Find, create and edit designs in Canva."
+msgstr "Zoek, maak en bewerk ontwerpen in Canva."
 
 #: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
@@ -8716,6 +8763,7 @@ msgid "Grasp itself"
 msgstr "Grasp zelf"
 
 #: src/connections/add-connector.tsx
+#: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp bewaart het verzegeld en toont het nooit meer."
 
@@ -8905,6 +8953,7 @@ msgstr "De veiligheidscontrole van Grasp voor codepakketten loopt achter, dus er
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Het team van Grasp kan inloggen als beheerder om te helpen met je inrichting en support. Alles wat ze doen staat in je audittrail."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Het team van Grasp kan niet inloggen."
@@ -9663,9 +9712,9 @@ msgstr "Uitgenodigd op {date}"
 msgid "Invited a guest"
 msgstr "Nodigde een gast uit"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Uitgenodigd als gast?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Uitgenodigd als gast? Gebruik een code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10843,8 +10892,8 @@ msgid "Location"
 msgstr "Locatie"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Inloggen"
+msgid "Log in to Grasp"
+msgstr "Inloggen bij Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -12417,6 +12466,10 @@ msgstr "Niet toegestaan"
 msgid "not an email address"
 msgstr "geen e-mailadres"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Niet beantwoord"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Nog niet beantwoord"
@@ -13615,6 +13668,7 @@ msgstr "Optioneel"
 msgid "Options"
 msgstr "Opties"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "of"
@@ -14156,6 +14210,10 @@ msgstr "Aan het begin vastzetten"
 msgid "Pixel sand"
 msgstr "Pixelzand"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Plek"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Juridische bewaarplicht instellen"
@@ -14325,6 +14383,10 @@ msgstr "Vorige pagina"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prijs"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -14845,6 +14907,10 @@ msgstr "Antwoord weglakken"
 #: src/brain/gap-actions.tsx
 msgid "Redact this answer?"
 msgstr "Dit antwoord weglakken?"
+
+#: src/connections/redirect-address.tsx
+msgid "Redirect URL"
+msgstr "Redirect-URL"
 
 #: src/frame/ui-words.tsx
 msgid "Redone"
@@ -16809,10 +16875,6 @@ msgstr "Log in om je gesprek te openen"
 msgid "Sign in with {label}"
 msgstr "Inloggen met {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Inloggen met een code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Log in met het {app}-account dat Grasp moet gebruiken. Het wordt één keer verbonden, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
@@ -17965,6 +18027,10 @@ msgstr "Terminal"
 msgid "Terminal output"
 msgstr "Terminaluitvoer"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Voorwaarden"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Terms"
@@ -18494,6 +18560,10 @@ msgstr "De chat kon niet worden hernoemd. Probeer het opnieuw."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "De controles, beoordelingen en vastleggingen die de toezichthouder van je verwacht."
 
+#: src/connections/connect-dialog.tsx
+msgid "The client ID {app} shows for the app you registered."
+msgstr "De client-ID die {app} toont voor de app die je hebt geregistreerd."
+
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
 msgstr "De client-ID is hoogstens 512 tekens, en het secret hoogstens 4.096."
@@ -18906,12 +18976,16 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het elk uur opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het één keer per dag opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "De dienst kon dit niet aannemen, dus er is niets gedaan. Probeer het later opnieuw en neem contact op met Grasp-support als dit blijft gebeuren."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "De dienst heeft de app die je bedrijf ervoor heeft geregistreerd niet geaccepteerd. Een beheerder kan die app bij de dienst controleren en de client-ID en het geheim opnieuw invullen op de pagina van de connector."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."
@@ -18928,6 +19002,10 @@ msgstr "De dienst reageerde niet, dus die kon nu niet worden gelezen. Probeer he
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "De dienst reageerde niet. Probeer het over een paar minuten opnieuw."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "De dienst vraagt Grasp al meer dan een dag om bij elke keer lezen te wachten, dus er komt daar voorlopig niets nieuws vandaan. Grasp wacht zo lang als gevraagd en leest daarna vanzelf verder. Opnieuw koppelen verandert daar niets aan."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23572,6 +23650,14 @@ msgstr "Je triggers hebben gebeurtenissen gemist bij een verbinding"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Je triggers starten een nieuwe versie van {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Je triggers ontvangen geen nieuwe wijzigingen meer"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Je triggers ontvangen geen nieuwe wijzigingen van {name} meer"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

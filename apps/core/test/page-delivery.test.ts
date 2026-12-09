@@ -705,6 +705,9 @@ describe("page delivery", { timeout: 60_000 }, () => {
                     modulePartsOf(frame.addresses[name] ?? "").hash,
                   ])
                 ),
+                // An App of no packages: none of their files.
+                packages: {},
+                packageGraph: null,
                 // The kit's files by name, none of them loaded on demand.
                 kit: Object.fromEntries(
                   Object.entries(kitAddressesOf(frame)).map(

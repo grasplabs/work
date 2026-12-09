@@ -34,8 +34,13 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 //   address once, and Refresh takes only code evaluated anew;
 // - nothing the frame couldn't load as it is: a build on another
 //   release's kit (the frame's import map names every file of the kit it
-//   opened on, and is fixed), or past the versions and bytes one frame
-//   takes (`previewResetRevisions`, `previewResetBytes`, spec 18.1),
+//   opened on, and is fixed), one loading a file of the App's packages
+//   the map points nowhere, or elsewhere (newly approved packages: the
+//   browser would load it unchecked, or not at all), a new visit of a
+//   build that loads any (its package files' addresses under the visit's,
+//   which the map doesn't point anywhere either), or past the versions
+//   and bytes one frame takes (`previewResetRevisions`,
+//   `previewResetBytes`, spec 18.1),
 //   starts the frame afresh instead; so does a new visit whose modules
 //   don't evaluate (`#hand`).
 //
@@ -62,13 +67,15 @@ export type PreviewHealth = "working" | "behind" | "fixing";
 
 /**
  * Why the frame starts afresh: an update of another version of the App
- * (`version`), one on a kit file its import map doesn't name (`kit`),
+ * (`version`), one on a kit file its import map doesn't name (`kit`), one
+ * loading a file of the App's packages it names no integrity for, or
+ * another (`packages`),
  * one the frame answered it can't go on with (`frame`), or one past what
  * one frame takes (`full`, spec 18.1), which the page says.
  */
 export type PreviewReset = Extract<
   PreviewStartReason,
-  "version" | "kit" | "frame" | "full"
+  "version" | "kit" | "packages" | "frame" | "full"
 >;
 
 /** What the page does for a preview's updates. */
@@ -134,6 +141,11 @@ export class PreviewUpdates {
   readonly #host: PreviewUpdatesHost;
   /** The kit's files the frame's import map names: all a build may import. */
   readonly #kit: ReadonlySet<string>;
+  /**
+   * Where the frame's import map points each file of the App's packages,
+   * by address, with its integrity: the files a build may load checked.
+   */
+  readonly #packages: Readonly<Record<string, string>>;
   #toFrame: FrameReceiver | undefined;
   /** The newest revision the watch told. */
   #wanted: number;
@@ -180,6 +192,7 @@ export class PreviewUpdates {
     this.#applied = opened;
     this.#host = host;
     this.#kit = new Set(opened.kit);
+    this.#packages = opened.packages;
     this.#wanted = opened.revision;
     const modules = Object.keys(opened.modules);
     this.#evaluated = {
@@ -303,8 +316,19 @@ export class PreviewUpdates {
     const latest = this.#pending ?? this.#inHand ?? this.#applied;
     return refresh.revision === latest.revision
       ? refresh.entry !== latest.entry ||
-          refresh.kit.some((module) => !this.#kit.has(module))
+          refresh.kit.some((module) => !this.#kit.has(module)) ||
+          !this.#namesPackages(refresh)
       : refresh.revision > latest.revision;
+  }
+
+  /**
+   * Whether the frame's import map points every file of the App's
+   * packages `version` loads where `version` names it, with its integrity.
+   */
+  #namesPackages(version: PreviewRefresh): boolean {
+    return Object.entries(version.packages).every(
+      ([address, name]) => this.#packages[address] === name
+    );
   }
 
   /**
@@ -454,14 +478,25 @@ export class PreviewUpdates {
 
   /**
    * Why the frame can't take `version` as it is, if it can't
-   * (`PreviewReset`): a kit file its import map doesn't name, or past
-   * what one frame takes.
+   * (`PreviewReset`): a kit file its import map doesn't name, a file of
+   * the App's packages it names no integrity for, or another, or one at a
+   * new visit's address, or past what one frame takes.
    */
   #cannotTake(version: PreviewRefresh): PreviewReset | undefined {
     if (!version.kit.every((module) => this.#kit.has(module))) {
       return "kit";
     }
-    const { seen } = this.#visitFor(version);
+    if (!this.#namesPackages(version)) {
+      return "packages";
+    }
+    const into = this.#visitFor(version);
+    // A new visit loads the build's modules at addresses of its own, and
+    // the files of the App's packages they import relative to them too:
+    // addresses the import map names no integrity for, which core refuses.
+    if (into !== this.#evaluated && Object.keys(version.packages).length > 0) {
+      return "packages";
+    }
+    const { seen } = into;
     const evaluates = Object.keys(version.modules).some(
       (address) => !seen.has(address)
     );

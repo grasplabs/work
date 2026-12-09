@@ -939,6 +939,58 @@ export const syncPicks = sqliteTable(
 );
 
 /**
+ * Connect's listing, for the Brain, of the places of a personal
+ * connection's sync of places its account lists itself (`places:
+ * "listed"`: a mailbox's folders), as brain-listings.ts reads it, a read a
+ * sync: where the listing under way goes on from (`cursor`, null when none
+ * is), when it is next read (`due_at`), when its list was last whole
+ * (`listed_at`, null before the first), and the version of that list,
+ * one more each time a whole listing replaces it, which core's copy
+ * follows. Its list is `brain_listed_places`.
+ */
+export const brainListings = sqliteTable(
+  "brain_listings",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    /** The connector's sync, such as `mail`. */
+    feed: text().notNull(),
+    cursor: text(),
+    dueAt: timestamp("due_at").notNull(),
+    listedAt: timestamp("listed_at"),
+    version: integer().notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
+);
+
+/**
+ * A place of a personal connection's sync of listed places, as connect
+ * listed it for the Brain (`brain_listings`): of its last whole listing
+ * (`whole`), the only places the Brain reads that sync at
+ * (brain-places.ts); or found by the listing under way, which replaces
+ * the whole list only once it reaches its end, so a listing given up
+ * part-way changes nothing the Brain reads.
+ */
+export const brainListedPlaces = sqliteTable(
+  "brain_listed_places",
+  {
+    connectionId: text("connection_id")
+      .notNull()
+      .references(() => connections.id),
+    feed: text().notNull(),
+    /** The place's ID at the provider, as the sync listed it. */
+    place: text().notNull(),
+    whole: integer({ mode: "boolean" }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.connectionId, table.feed, table.whole, table.place],
+    }),
+  ]
+);
+
+/**
  * A revoke at its provider still owed for a connection's grant (GRA-1191,
  * GRA-1196): the provider was down, or refused, when the connection was
  * disconnected (`disconnected`), or its tokens went while the grant was
@@ -1082,7 +1134,12 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
  * for a sync's source, a page of its changes kept (src/events.ts
- * `toldKept`), or the connection signed in to again.
+ * `toldKept`), or the connection signed in to again; or, for a sync's
+ * source, when its vendor's rate limit had held it for over a day.
+ * `limited_since` is when a sync's source was first rate limited since a
+ * read of it was last kept, or the connection signed in to again
+ * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * this is what says how long the vendor has had it wait.
  * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
@@ -1119,6 +1176,7 @@ export const eventSources = sqliteTable(
     droppingSince: timestamp("dropping_since"),
     failingToldAt: timestamp("failing_told_at"),
     consumer: text({ enum: sourceConsumers }).notNull().default("workflows"),
+    limitedSince: timestamp("limited_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(

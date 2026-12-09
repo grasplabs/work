@@ -77,12 +77,21 @@ const inspect = async (
   const entry = appModuleName(serverEntryPath);
   try {
     const text = await inspected(
-      { ...env, ASSETS: callRuntimeStandIn },
+      {
+        ...env,
+        ASSETS: callRuntimeStandIn,
+        // The stand-in Apps import no packages: no file of one is read.
+        FILES: { get: async () => await Promise.resolve(null) },
+      },
       {
         modules: { [entry]: apps[app] ?? "" },
         maps: broken ? { [entry]: brokenMap } : {},
+        packages: [],
+        packageGraph: null,
+        packagesManifest: null,
       },
-      { [kitModuleName("@grasp-os/runtime/host")]: runner }
+      { [kitModuleName("@grasp-os/runtime/host")]: runner },
+      app
     );
     return { status: "inspected", text };
   } catch (error) {
@@ -148,9 +157,13 @@ const notesManifest = (() => {
 
 /** A release of Notes whose migration is `source`, as `transformBatch` reads it. */
 const releaseOf = (source: string): TransformRelease => ({
+  manifest: { resourceId: "app-notes" },
   app: notesManifest,
   modules: { [appModuleName(serverEntryPath)]: source },
   sdk: { [kitModuleName("@grasp-os/runtime/host")]: migrationRunner },
+  packages: [],
+  readPackages: async () =>
+    await Promise.reject(new Error("The stand-in imports no packages")),
 });
 
 /** How a transform ended. */

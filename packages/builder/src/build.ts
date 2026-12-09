@@ -2,13 +2,21 @@
  * One build, as its own process does it (process.ts, started by the
  * server for each request): the lock fetched and laid out in the build's
  * own folder (store.ts), then the entries the App takes bundled
- * (bundle.ts), or the lock's types collected (types.ts) and written to
- * that folder for the server to read.
+ * (bundle.ts), or the lock's types collected (types.ts).
  *
- * Its answer is one line of JSON (`buildAnswerSchema`): the build's
- * answer, or why it can't be made: a refusal (a package's, or the
- * machine's disk or memory too small: `tooLargeToBuild`), or unavailable,
- * which may pass (the registry, a broken disk).
+ * A build's answer body is written whole to `answerFile`, the one place
+ * its format is made: the build's manifest (`packageManifestSchema`) as
+ * one line of JSON, then each file's bytes back to back in the order it
+ * lists them; or the types' head (`packageTypesHeadSchema`) as one line,
+ * then their object. The server streams that file as it is; core reads
+ * it (its packages/builder.ts).
+ *
+ * The process prints one line of JSON (`buildAnswerSchema`): the
+ * answer's status, or why it can't be made: a refusal, for good (a
+ * package's, or past the builder's own limits: `tooLargeToBuild`) or for
+ * now (the registry's answer about a version, the machine's disk or
+ * memory full: `final: false`), or unavailable, which may pass (the
+ * registry, a broken disk).
  */
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -63,10 +71,10 @@ const downloadsSchema = z.strictObject({
 });
 
 /**
- * The one line a build's process prints: the answer's status and JSON
- * body (none for a types request's object, which is in `typesFile`), and
- * for the log, what came of it, why it is unavailable (a code naming no
- * package) and its downloads that came wrong.
+ * The one line a build's process prints: the answer's status, the JSON
+ * body of a refusal (a 200's body is `answerFile`), and for the log,
+ * what came of it, why it is unavailable (a code naming no package) and
+ * its downloads that came wrong.
  */
 export const buildAnswerSchema = z.strictObject({
   status: z.union([z.literal(200), z.literal(422), z.literal(503)]),
@@ -77,10 +85,13 @@ export const buildAnswerSchema = z.strictObject({
 });
 export type BuildAnswer = z.infer<typeof buildAnswerSchema>;
 
-/** Where a types request's object is written, in the build's folder. */
-export const typesFile = (dir: string): string => path.join(dir, "types");
+/** Where a 200's answer body is written, in the build's folder (above). */
+export const answerFile = (dir: string): string => path.join(dir, "answer");
 
-/** The system codes of a machine too small for the build: a full disk, memory it couldn't get. */
+/** `head` as its answer's first line. */
+const headLine = (head: unknown): string => `${JSON.stringify(head)}\n`;
+
+/** The system codes of a machine too small for the build now: a full disk, memory it couldn't get. */
 const tooLargeCodes = new Set(["ENOSPC", "EDQUOT", "ENOMEM"]);
 
 /** `task` built: its answer, or why it can't be made (above). */
@@ -94,8 +105,25 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
       const entries = Object.entries(request.imports)
         .filter(([entry]) => request.lock.entries.includes(entry))
         .toSorted(([a], [b]) => (a < b ? -1 : 1));
-      const body = await bundled(appDir, request.target, entries, limits);
-      return { status: 200, body, outcome: "built", downloads };
+      const { manifest, files, tooLarge } = await bundled(
+        appDir,
+        request.target,
+        entries,
+        limits
+      );
+      // Its files, in the order the manifest lists them, as bundle.ts
+      // makes both.
+      await writeFile(answerFile(dir), [headLine(manifest), ...files.values()]);
+      return {
+        status: 200,
+        downloads,
+        ...(tooLarge
+          ? {
+              outcome: "too large",
+              why: request.target === "worker" ? "server" : "page",
+            }
+          : { outcome: "built" }),
+      };
     }
     const { lock, types } = request;
     // The lock and its types lock as one, a types-only version that is
@@ -112,25 +140,27 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
         )
       )
     );
-    await writeFile(
-      typesFile(dir),
-      await packageTypes(store, lock, types, limits.typesBytes)
-    );
-    return { status: 200, body: undefined, outcome: "built", downloads };
+    const { head, object } = await packageTypes(store, lock, types);
+    await writeFile(answerFile(dir), [headLine(head), ...object]);
+    return { status: 200, outcome: "built", downloads };
   } catch (error) {
-    if (error instanceof StoreError && error.kind === "refused") {
+    if (error instanceof StoreError && error.kind !== "unavailable") {
       return {
         status: 422,
-        body: { refusal: error.message },
-        outcome: "refused",
+        body:
+          error.kind === "refused"
+            ? { refusal: error.message, final: true }
+            : { refusal: error.message, final: false },
+        outcome: error.message === tooLargeToBuild ? "too large" : "refused",
         downloads,
       };
     }
     const code = isSystemError(error) ? String(codeOf(error)) : undefined;
     if (code !== undefined && tooLargeCodes.has(code)) {
+      // The machine's, not the packages' verdict: for now.
       return {
         status: 422,
-        body: { refusal: tooLargeToBuild },
+        body: { refusal: tooLargeToBuild, final: false },
         outcome: "too large",
         why: code,
         downloads,

@@ -230,6 +230,29 @@ const inBlocks = [
   "```",
 ].join("\n");
 
+/**
+ * The agent asks for `dependencies` of its chat's App, for `purpose`, on a
+ * card in the chat its person opened with `opener`, and carries on once
+ * the builder approves them there.
+ */
+const asksFor = (
+  opener: string,
+  purpose: string,
+  dependencies: readonly { name: string; range: string }[]
+): ModelScript => ({
+  opener,
+  replies: [
+    (said) =>
+      calls("askpackages", "codemode", {
+        code: `// Looking it up
+const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...${JSON.stringify({ purpose, dependencies })} });
+  return request.id;`,
+      }),
+    says("I asked for the packages it needs: approve them on the card."),
+    says("They are approved, so the page uses them now."),
+  ],
+});
+
 export const modelScripts = {
   /**
    * A long answer, given while the person was away: taller than the
@@ -335,26 +358,24 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
    * reaches no registry, e2e/dependency-request.ts), and carries on once
    * the builder approves them there.
    */
-  asksPackages: {
-    opener: "Use an npm package for this App's page.",
-    replies: [
-      (said) =>
-        calls("askpackages", "codemode", {
-          code: `// Looking it up
-const request = await tools.buildResolveDependencies({ app: ${JSON.stringify(readIn(said, ownApp))}, ...{
-    purpose: "Draw and count the totals.",
-    dependencies: [
+  asksPackages: asksFor(
+    "Use an npm package for this App's page.",
+    "Draw and count the totals.",
+    [
       { name: "react-minimal-pie-chart", range: "8.4.0" },
       { name: "lodash", range: "4.18.1" },
       { name: "date-fns", range: "4.4.0" },
-    ],
-  } });
-  return request.id;`,
-        }),
-      says("I asked for the packages it needs: approve them on the card."),
-      says("They are approved, so the page uses them now."),
-    ],
-  },
+    ]
+  ),
+  /**
+   * The agent asks for mermaid, a diagram package that loads each kind of
+   * diagram from files of its own as it draws one.
+   */
+  asksMermaid: asksFor(
+    "Draw this App's flow with a diagram package.",
+    "Draw the flow as a diagram.",
+    [{ name: "mermaid", range: "11.17.2" }]
+  ),
   /**
    * An App's own chat builds it: the agent writes a tally into the chat's
    * draft of the App, then says it is done.

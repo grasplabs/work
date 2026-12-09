@@ -31,16 +31,15 @@ import {
 } from "./mime.ts";
 import type { Part } from "./mime.ts";
 
-// A person's own mailbox as the Brain's items (GRA-2311), on the declared
-// sync: every message in it, then what arrived, what went away and what
-// came back, each attachment an item of its own (`partOf` its message),
-// and each one's content read by its ID when the Brain asks for it. It
-// replaces gmail-sync.ts, the native sync of the same name, and says of
-// each item what that sync says (its ID, its version, title, when it was
-// sent, who sent it, its one reader), so the cutover neither adds the
-// Brain's mail again nor leaves old mail behind. Until that cutover
-// (GRA-2311, which deletes gmail-sync.ts) connect's tests hold both to the
-// same items and content (gmail-items.test.ts).
+// A person's own mailbox as the Brain's items, on the declared sync:
+// every message in it, then what arrived, what went away and what came
+// back, each attachment an item of its own (`partOf` its message), and
+// each one's content read by its ID when the Brain asks for it. It
+// replaced the native sync of the same name, and says of each item what
+// that sync said (its ID, its version, title, when it was sent, who sent
+// it, its one reader), so the cut-over neither added the Brain's mail
+// again nor left old mail behind; connect's tests pin those items and
+// their content (gmail-items.test.ts).
 //
 // Which mailbox: the connected account's own, as Google's `me` names
 // it, through the tool that names no mailbox (`gmail.users.me.messages.list`):
@@ -135,8 +134,8 @@ const maxAttachments = maxPageIds - 1;
 
 /**
  * The largest message or attachment whose content is read: what a tool
- * reads (`maxReadBytes`), as gmail-sync.ts read, so nothing has content
- * after the cutover that it hadn't before.
+ * reads (`maxReadBytes`), as the native sync read, so nothing has content
+ * after the cut-over that it hadn't before.
  */
 const maxItemBytes = 4 * 1024 * 1024;
 
@@ -334,7 +333,7 @@ const keptAttachments = (message: Message) =>
     .slice(0, maxAttachments);
 
 /**
- * A message as the Brain's items, as gmail-sync.ts says it: the message,
+ * A message as the Brain's items, as the native sync said it: the message,
  * then each attachment kept (`keptAttachments`), `partOf` it. Its version
  * is its ID: a message's content never changes, while Gmail's `historyId`
  * moves with every label change, read or starred, which would add every

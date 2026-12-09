@@ -2383,11 +2383,11 @@ const arrives = async (
   await runMinuteTasks();
 };
 
-/** That connect listens on `connectionId` and primed every source there: each reads from a position. */
+/** That connect listens on `connectionId` for workflows and primed every such source: each reads from a position. */
 const primed = async (connectionId: string): Promise<boolean> => {
   const row = await connectDb()
     .prepare(
-      "SELECT COUNT(*) AS sources, COUNT(cursor) AS primed FROM event_sources WHERE connection_id = ?"
+      "SELECT COUNT(*) AS sources, COUNT(cursor) AS primed FROM event_sources WHERE connection_id = ? AND consumer = 'workflows'"
     )
     .bind(connectionId)
     .first<{ sources: number; primed: number }>();

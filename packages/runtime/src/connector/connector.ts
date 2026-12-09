@@ -256,7 +256,12 @@ export {
   topNames,
   webAddressesIn,
 } from "./tool-rules.ts";
-export type { DeclaredMail, RuledTool, ToolHints } from "./tool-rules.ts";
+export type {
+  DeclaredMail,
+  RuledRoute,
+  RuledTool,
+  ToolHints,
+} from "./tool-rules.ts";
 export type { Provider, ProviderDefinition } from "./provider.ts";
 export {
   checkReadable,

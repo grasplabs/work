@@ -616,7 +616,11 @@ export const mailTools = {
     readOnly: false,
     // A draft reaches nobody until it is sent, but the tool rules find
     // that it does: its name has no word for a draft, and Graph names a
-    // recipient's address `emailAddress.address`. Until they read Graph's
+    // recipient's address `emailAddress.address`. Its route posts to a
+    // mailbox's messages (`POST /users/{mailbox}/messages`), which they
+    // read as a collection of what people said, so they find it reaching
+    // others by its path too, as they would a draft posted to a folder's
+    // messages (`/me/mailFolders/{f}/messages`). Until they read Graph's
     // drafts as drafts, it is declared as far as they find it reaching.
     reach: "others",
     scopes: ["Mail.ReadWrite", "Mail.ReadWrite.Shared"],

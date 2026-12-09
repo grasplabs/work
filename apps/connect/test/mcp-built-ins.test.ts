@@ -1,5 +1,8 @@
 import { mcpServerKey } from "@grasp-os/runtime/connector";
-import { connectErrors } from "@grasp-os/shared/connect";
+import {
+  connectErrors,
+  connectionCallbackPath,
+} from "@grasp-os/shared/connect";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -10,7 +13,7 @@ import { z } from "zod";
 import { builtIns, prepareBuiltIn } from "../src/connector-providers.ts";
 import { connections } from "../src/db/schema.ts";
 import { connectorAction, currentTools } from "../src/mcp-connectors.ts";
-import { disconnect, finishConnection } from "../src/oauth.ts";
+import { disconnect, finishConnection, startConnection } from "../src/oauth.ts";
 import { retryRevocations } from "../src/revocations.ts";
 import { allowReadTools, setToolChoices } from "../src/tool-choices.ts";
 import {
@@ -24,13 +27,17 @@ import {
   someone,
 } from "./connect.ts";
 import type { Call } from "./connect.ts";
+import { sampleChatOrigin } from "./fixtures/sample-mcp-client-connector.ts";
 import { sampleTrackerOrigin } from "./fixtures/sample-mcp-key-connector.ts";
+import { linearMcpFake } from "./linear-mcp-fake.ts";
+import type { LinearMcpFake } from "./linear-mcp-fake.ts";
 import {
   admin,
   generatedConnector,
   chatAgent,
   confirmHeld,
   connectLinear,
+  dns,
   linearItself,
   keyServer,
   mcpInternet,
@@ -168,10 +175,18 @@ describe("a built-in connector serving its vendor's MCP server", () => {
     const { entries } = await exports.default.catalog();
     expect(
       entries.filter(
-        ({ source, id }) => source === "connector" && id !== "sample-tracker"
+        ({ source, id }) => source === "connector" && !id.startsWith("sample-")
       )
     ).toStrictEqual(
       [
+        {
+          id: "canva",
+          name: "Canva",
+          group: "Design and media",
+          categories: ["Design"],
+          // Registered by each company at Canva: none yet.
+          companyClient: "needed",
+        },
         {
           id: "linear",
           name: "Linear",
@@ -1215,6 +1230,463 @@ const issuesOf = ({ output }: { output: string }) =>
       hasNextPage: z.boolean(),
     })
     .parse(JSON.parse(output));
+
+/** The vendor's server, which registers no clients itself. */
+const chatServer = (): LinearMcpFake => {
+  const server = linearMcpFake(sampleChatOrigin);
+  servers.set(server.origin, async (request) => await server.handle(request));
+  dns.set(new URL(server.origin).hostname, ["34.120.10.3"]);
+  return server;
+};
+
+/**
+ * Forgets what the file's earlier tests kept of the built-in Sample chat:
+ * its row, its connections and their tokens, so a test starts where a
+ * deployment that never connected it does.
+ */
+const forgetChat = async (): Promise<void> => {
+  const ofChat =
+    "SELECT id FROM connections WHERE server_kind = 'connector' AND server = 'sample-chat'";
+  await env.DB.batch([
+    env.DB.prepare(
+      `DELETE FROM connection_tokens WHERE connection_id IN (${ofChat})`
+    ),
+    env.DB.prepare(
+      `DELETE FROM connection_tool_choices WHERE connection_id IN (${ofChat})`
+    ),
+    env.DB.prepare(
+      `DELETE FROM connection_tools WHERE connection_id IN (${ofChat})`
+    ),
+    env.DB.prepare(`DELETE FROM connections WHERE id IN (${ofChat})`),
+    env.DB.prepare("DELETE FROM oauth_flows WHERE provider = 'sample-chat'"),
+    env.DB.prepare("DELETE FROM connectors WHERE id = 'sample-chat'"),
+  ]);
+};
+
+/** The client the company registered at the vendor for its deployment. */
+const registered = (server: LinearMcpFake) => {
+  const client = { id: "acme-grasp", secret: "acme-grasp-secret" };
+  server.registrations.push({
+    clientId: client.id,
+    clientSecret: client.secret,
+    clientName: "Acme's Grasp",
+    redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+    tokenEndpointAuthMethod: "client_secret_basic",
+    applicationType: "web",
+  });
+  return client;
+};
+
+/** What the catalog says of the company's client for Sample chat. */
+const companyClient = async (): Promise<string | undefined> => {
+  const { entries } = await exports.default.catalog();
+  return entries.find(({ id }) => id === "sample-chat")?.companyClient;
+};
+
+/** Starts `person`'s sign-in, with the client they entered, if any. */
+const startChat = async (
+  person: ReturnType<typeof someone>,
+  client?: { id: string; secret: string }
+): Promise<string> => {
+  const { url } = await exports.default.startConnection({
+    person,
+    provider: "sample-chat",
+    scope: "personal",
+    origin: clientOrigin,
+    returnTo: "/connectors",
+    ...(client === undefined ? {} : { client }),
+  });
+  return url;
+};
+
+/** Starts a sign-in with `request` as a caller that skips the types would send it. */
+const startUntyped = async (request: unknown): Promise<unknown> =>
+  await Reflect.apply(exports.default.startConnection, exports.default, [
+    request,
+  ]);
+
+/** Finishes `person`'s sign-in at `server` that `url` started. */
+const finishChat = async (
+  server: LinearMcpFake,
+  person: ReturnType<typeof someone>,
+  url: string
+): Promise<string> => {
+  const { code, state, iss } = server.consent(url);
+  const { connectionId } = await exports.default.finishConnection({
+    ...classesNow,
+    person,
+    state,
+    code,
+    iss,
+  });
+  return connectionId;
+};
+
+/** The events recorded of `action` for Sample chat, as who, of what and what. */
+const chatEvents = async (action: string) => {
+  const events = await audit.events();
+  return events
+    .filter(
+      (event) =>
+        event.action === action && event.detail.connector === "sample-chat"
+    )
+    .map(({ actor, target, detail }) => ({ actor, target, detail }));
+};
+
+/** What every move or client entered counts, where nothing was there to change. */
+const nothingCounted = {
+  needsReauth: 0,
+  tokensDropped: 0,
+  revokesGivenUp: 0,
+  heldDropped: 0,
+  choicesCleared: 0,
+};
+
+describe("a built-in serving its vendor's MCP server with a client each company registers", () => {
+  it("says what to enter until an admin connects it with the company's client, which everyone then signs in through", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    const before = {
+      shown: await companyClient(),
+      member: await outcome(startChat(anna)),
+      memberWithClient: await outcome(startChat(anna, client)),
+      admin: await outcome(startChat(ada)),
+      // Such a client always has a secret: one without is no client.
+      withoutSecret: await outcome(
+        startUntyped({
+          person: ada,
+          provider: "sample-chat",
+          scope: "personal",
+          origin: clientOrigin,
+          returnTo: "/connectors",
+          client: { id: client.id },
+        })
+      ),
+      // Nor is one of spaces alone.
+      blank: await outcome(startChat(ada, { id: "   ", secret: " \n " })),
+    };
+    const adas = await finishChat(server, ada, await startChat(ada, client));
+    const annasUrl = new URL(await startChat(anna));
+    const annas = await finishChat(server, anna, annasUrl.href);
+    const read = await callAs(chatAgent(anna), {
+      connectionId: annas,
+      action: "list_issues",
+      input: {},
+    });
+    expect({
+      before,
+      connected: [adas, annas].every((id) => id !== ""),
+      shown: await companyClient(),
+      annasClient: annasUrl.searchParams.get("client_id"),
+      // Signed in with the client the company registered, its secret
+      // sent to the token endpoint: no other was registered there.
+      registrations: server.registrations.map(({ clientId }) => clientId),
+      tokens: server.tokens.size,
+      read: read.output.includes("ENG-1"),
+      entered: await chatEvents("connector.client_entered"),
+    }).toStrictEqual({
+      before: {
+        shown: "needed",
+        member: "connection.client_required",
+        memberWithClient: "role.forbidden",
+        admin: "connection.client_required",
+        withoutSecret: "connection.invalid",
+        blank: "connection.invalid",
+      },
+      connected: true,
+      shown: "entered",
+      annasClient: client.id,
+      registrations: [client.id],
+      tokens: 2,
+      read: true,
+      entered: [
+        {
+          actor: { type: "person", userId: ada.userId },
+          target: { type: "connector", id: "sample-chat" },
+          detail: {
+            connector: "sample-chat",
+            host: "mcp.sample-chat.test",
+            clientId: client.id,
+          },
+        },
+      ],
+    });
+  });
+
+  it("lets an admin enter the client again when its vendor turns the one kept down, and everyone signed in through the one replaced signs in again", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    // A secret mistyped: the vendor's token endpoint turns the client down.
+    const mistyped = await outcome(
+      finishChat(
+        server,
+        ada,
+        await startChat(ada, { id: client.id, secret: "acme-grasp-secre" })
+      )
+    );
+    const shown = await companyClient();
+    // Pasted with the spaces around it: kept without them, as the token
+    // endpoint, which takes the secret alone, shows.
+    const adas = await finishChat(
+      server,
+      ada,
+      await startChat(ada, {
+        id: ` ${client.id} `,
+        secret: ` ${client.secret}\n`,
+      })
+    );
+    const [kept] = await rowsOf("sample-chat");
+    const annas = await finishChat(server, anna, await startChat(anna));
+    // The company rotates the secret at the vendor, and an admin enters it.
+    const rotated = "acme-grasp-rotated";
+    for (const each of server.registrations) {
+      each.clientSecret = rotated;
+    }
+    const url = await startChat(ada, { id: client.id, secret: rotated });
+    const replaced = { annas: await stateOf(annas), adas: await stateOf(adas) };
+    const annasRead = await outcome(
+      callAs(chatAgent(anna), {
+        connectionId: annas,
+        action: "list_issues",
+        input: {},
+      })
+    );
+    const again = await finishChat(server, ada, url);
+    const entered = await chatEvents("connector.client_entered");
+    expect({
+      mistyped,
+      shown,
+      kept: kept?.client_id,
+      replaced,
+      annasRead,
+      again: { same: again === adas, state: await stateOf(again) },
+      entered: entered.map(({ actor, target, detail }) => ({
+        actor: actor.type,
+        target,
+        ...detail,
+      })),
+    }).toStrictEqual({
+      mistyped: "connection.client_refused",
+      shown: "entered",
+      kept: client.id,
+      replaced: {
+        annas: { status: "needs_reauth", tokens: 0 },
+        adas: { status: "needs_reauth", tokens: 0 },
+      },
+      annasRead: "connect.connection_inactive",
+      again: { same: true, state: { status: "active", tokens: 1 } },
+      entered: [
+        {
+          connector: "sample-chat",
+          host: "mcp.sample-chat.test",
+          clientId: client.id,
+        },
+        {
+          connector: "sample-chat",
+          host: "mcp.sample-chat.test",
+          clientId: client.id,
+          ...nothingCounted,
+        },
+        {
+          connector: "sample-chat",
+          host: "mcp.sample-chat.test",
+          clientId: client.id,
+          ...nothingCounted,
+          needsReauth: 2,
+          tokensDropped: 2,
+        },
+      ].map((detail) => ({
+        actor: "person",
+        target: { type: "connector", id: "sample-chat" },
+        ...detail,
+      })),
+    });
+  });
+
+  it("asks for the client again once a release moves its server, and the admin's entry moves everyone's connections with it", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    const annas = await finishChat(server, anna, await startChat(anna));
+    const old = "https://mcp.sample-chat-old.test/mcp";
+    await env.DB.prepare(
+      "UPDATE connectors SET url = ?1, server = ?1 WHERE id = 'sample-chat'"
+    )
+      .bind(old)
+      .run();
+    const moved = {
+      shown: await companyClient(),
+      member: await outcome(startChat(anna)),
+    };
+    await startChat(ada, client);
+    expect({
+      moved,
+      annas: await stateOf(annas),
+      shown: await companyClient(),
+      moves: await chatEvents("connector.moved"),
+    }).toStrictEqual({
+      moved: { shown: "needed", member: "connection.client_required" },
+      annas: { status: "needs_reauth", tokens: 0 },
+      shown: "entered",
+      moves: [
+        {
+          actor: { type: "person", userId: ada.userId },
+          target: { type: "connector", id: "sample-chat" },
+          detail: {
+            connector: "sample-chat",
+            from: old,
+            url: `${sampleChatOrigin}/mcp`,
+            clientId: client.id,
+            ...nothingCounted,
+            needsReauth: 2,
+            tokensDropped: 2,
+          },
+        },
+      ],
+    });
+  });
+
+  it("keeps no sign-in started with a client an admin replaced before its flow was written", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const ada = someone("admin");
+    const anna = someone();
+    await finishChat(server, ada, await startChat(ada, client));
+    // Another app the company registered, entered by the admin just as
+    // Anna's start, which read the client kept, writes its flow.
+    const another = { id: "acme-grasp-2", secret: "acme-grasp-2-secret" };
+    server.registrations.push({
+      clientId: another.id,
+      clientSecret: another.secret,
+      clientName: "Acme's Grasp, again",
+      redirectUris: [`${clientOrigin}${connectionCallbackPath}`],
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "client_secret_basic",
+      applicationType: "web",
+    });
+    const racing: Env = {
+      ...env,
+      DB: racingRead(/^insert into "oauth_flows"/iu, async () => {
+        await startChat(ada, another);
+      }),
+    };
+    const started = await outcome(
+      startConnection(racing, {
+        person: anna,
+        provider: "sample-chat",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+      })
+    );
+    const flows = await env.DB.prepare(
+      "SELECT count(*) AS flows FROM oauth_flows WHERE user_id = ?"
+    )
+      .bind(anna.userId)
+      .first<number>("flows");
+    expect({ started, flows }).toStrictEqual({
+      started: "connection.flow_invalid",
+      flows: 0,
+    });
+  });
+
+  it("is the only connector whose client the catalog asks an admin for: one made from a URL keeps the one it was added with", async () => {
+    const own = linearMcpFake("https://mcp.own-tracker.test");
+    servers.set(own.origin, async (request) => await own.handle(request));
+    dns.set(new URL(own.origin).hostname, ["34.120.10.4"]);
+    const { id } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Own tracker",
+        url: own.url,
+        auth: {
+          kind: "oauth",
+          client: { id: "own-client", secret: "own-secret" },
+        },
+      })
+    );
+    const { entries } = await exports.default.catalog();
+    const added = entries.find((entry) => entry.id === id);
+    expect({
+      listed: added?.id,
+      companyClient: added?.companyClient,
+    }).toStrictEqual({ listed: id, companyClient: undefined });
+  });
+
+  it("takes no client for a built-in whose server registers Grasp itself, and of two clients entered at once keeps the first and tells the second admin", async () => {
+    await forgetChat();
+    const server = chatServer();
+    const client = registered(server);
+    const [first, second] = [someone("admin"), someone("admin")];
+    const refused = await outcome(
+      exports.default.startConnection({
+        person: first,
+        provider: "linear",
+        scope: "personal",
+        origin: clientOrigin,
+        returnTo: "/connectors",
+        client,
+      })
+    );
+    // Each start's first request to the server waits its turn: both have
+    // found no row before either writes one. Each side waits on its own
+    // timers, never on a promise the other resolves.
+    const { handle } = server;
+    const turns = { arrived: 0, open: 0 };
+    vi.spyOn(server, "handle").mockImplementation(async (request) => {
+      if (new URL(request.url).pathname === "/mcp") {
+        turns.arrived += 1;
+        const turn = turns.arrived;
+        while (turns.open < turn) {
+          // oxlint-disable-next-line no-await-in-loop -- waits its turn
+          await scheduler.wait(5);
+        }
+      }
+      return await handle(request);
+    });
+    const waitFor = async (arrived: number): Promise<void> => {
+      while (turns.arrived < arrived) {
+        // oxlint-disable-next-line no-await-in-loop -- waits its turn
+        await scheduler.wait(5);
+      }
+    };
+    const firsts = outcome(startChat(first, client));
+    await waitFor(1);
+    const seconds = outcome(
+      startChat(second, { id: "another-client", secret: "other" })
+    );
+    await waitFor(2);
+    turns.open = 1;
+    const firstStarted = await firsts;
+    turns.open = 2;
+    const secondStarted = await seconds;
+    const kept = await rowsOf("sample-chat");
+    const entered = await chatEvents("connector.client_entered");
+    expect({
+      refused,
+      started: [firstStarted, secondStarted],
+      kept: kept.map(({ client_id }) => client_id),
+      entered: entered.map(({ actor, detail }) => [actor, detail.clientId]),
+    }).toStrictEqual({
+      refused: "connection.invalid",
+      started: ["ok", "connection.client_changed"],
+      kept: [client.id],
+      entered: [[{ type: "person", userId: first.userId }, client.id]],
+    });
+  });
+});
 
 describe("Linear's list_issues, called as a chat's model calls it", () => {
   it("answers with no filter, by a team its first answer named, and its largest page", async () => {

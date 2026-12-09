@@ -13,6 +13,10 @@
   "name": "grasp-gateway",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
+  // An incoming request's `signal` fires when its caller goes (the default
+  // from 2026-11-17): a package build whose asker went is stopped
+  // (src/builder.ts).
+  "compatibility_flags": ["enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   // Which stage this Worker serves (@grasp-os/shared/names): production

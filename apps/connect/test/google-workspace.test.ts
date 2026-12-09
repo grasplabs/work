@@ -199,7 +199,10 @@ describe("the Google Workspace connector's scoping", () => {
     // the drive themselves (tested below). Drafts name no resource: they go
     // in the person's own Drive, under `drive.file` (tested below). The
     // own mailbox's list names none: Google's `me`, the connected
-    // account's own mailbox, is every path it reads (tested below).
+    // account's own mailbox, is every path it reads (tested below). The
+    // own Drive's change feed names none either: its path can't hold it
+    // to the person's own files, so its handler does
+    // (google-drive-own-items.test.ts).
     const unbound = routes
       .filter(
         ({ name, resource, path }) =>
@@ -213,6 +216,9 @@ describe("the Google Workspace connector's scoping", () => {
             (name === "calendar.calendars.primary.events.list" &&
               resource === null &&
               path === "/calendar/v3/calendars/primary/events") ||
+            (name === "drive.changes.list" &&
+              resource === null &&
+              path === "/drive/v3/changes") ||
             (resource === "userId" &&
               path.startsWith("/gmail/v1/users/{userId}/")) ||
             (resource === "calendarId" &&
@@ -237,6 +243,7 @@ describe("the Google Workspace connector's scoping", () => {
         "upload.drive.files.create",
         "gmail.users.me.messages.list",
         "calendar.calendars.primary.events.list",
+        "drive.changes.list",
       ].toSorted()
     );
     expect(manifest.hosts).toStrictEqual([
@@ -2525,6 +2532,7 @@ const readAndSendGrant = [
   googleScope("gmail.readonly"),
   googleScope("calendar.events.readonly"),
   googleScope("calendar.calendarlist.readonly"),
+  googleScope("drive.readonly"),
   googleScope("gmail.send"),
 ].join(" ");
 

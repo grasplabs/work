@@ -28,6 +28,12 @@ export interface ConnectorCatalog {
       readonly output: { items: Array<{ end?: { date?: string; dateTime?: string; timeZone?: string }; htmlLink?: string; id: string; location?: string; organizer?: { displayName?: string; email?: string }; originalStartTime?: { date?: string; dateTime?: string; timeZone?: string }; recurringEventId?: string; start?: { date?: string; dateTime?: string; timeZone?: string }; status?: string; summary?: string }>; next: string | null };
     };
   };
+  readonly "google-workspace.drive.changes@1": {
+    readonly list: {
+      readonly input: { pageSize?: number; pageToken: string };
+      readonly output: { items: Array<{ file: { driveId?: string; id: string; mimeType: string; modifiedTime?: string; name: string; ownedByMe?: boolean; parents?: Array<string>; size?: string; trashed?: boolean; webViewLink?: string }; fileId: string; removed?: boolean; time: string }>; next: string | null };
+    };
+  };
   readonly "google-workspace.drive.files@1": {
     readonly get: {
       readonly input: { as?: "text" | "base64"; driveId: string; fileId: string };

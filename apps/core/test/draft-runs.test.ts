@@ -538,6 +538,35 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
       emptied: true,
     });
   });
+
+  it("builds the draft again in place of a build an earlier release kept, whose server code no longer loads: a call once it built answers", async () => {
+    const { app, titles } = await withNote();
+    // What a release before kept: an earlier format, naming none of its
+    // packages' files, on a seal of its own format, which this release's
+    // seals never read.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const now = state.storage.kv.get<{
+        run: Record<string, unknown>;
+        packages?: unknown;
+      }>("built");
+      if (now === undefined) {
+        throw new Error("The preview kept no build.");
+      }
+      const { packages: _packages, ...before } = now;
+      state.storage.kv.put("built", {
+        ...before,
+        format: 7,
+        run: {
+          ...now.run,
+          seal: `${buildCachePrefix}draft-seal/${app}/sealed-before.json`,
+        },
+      });
+    });
+    // The call asks for the build; one once it ended runs on it.
+    await titles();
+    await previewOf(app).prepare();
+    await expect(titles()).resolves.toStrictEqual(["Typed in"]);
+  });
 });
 
 /** The schema App `app`'s preview records its test store holding. */

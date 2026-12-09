@@ -81,8 +81,10 @@ export interface TriggerWorkflowChangedNotification {
  * Grasp's support switches it on), as the company's own settings there
  * don't allow Grasp (`org_blocked`: only whoever manages it there lifts
  * that), as the source itself failed, its list of changes starting over
- * (`source_failed`), or for another cause (`failed`). No change to the
- * connection helps the middle three.
+ * (`source_failed`), or for another cause (`failed`); or as the vendor
+ * has asked connect to wait on every read of a sync for more than a day
+ * (`rate_limited`: connect goes on waiting as it asks). No change to the
+ * connection helps the middle three, nor the last.
  */
 export const eventsStopReasons = [
   "refused",
@@ -90,6 +92,7 @@ export const eventsStopReasons = [
   "service_off",
   "org_blocked",
   "source_failed",
+  "rate_limited",
 ] as const;
 export type EventsStopReason = (typeof eventsStopReasons)[number];
 
@@ -122,8 +125,9 @@ export interface EventsStoppedNotification {
  * stop for failures in a row, what the last of them was where no change
  * to the connection helps: the service not switched on for Grasp
  * (`serviceOff`), the company's own settings there not allowing Grasp
- * (`orgBlocked`), or the source itself failing (`failsSource`). Its other
- * members are the record's own.
+ * (`orgBlocked`), or the source itself failing (`failsSource`); or that
+ * the vendor has had a sync wait on every read for more than a day
+ * (`rateLimited`). Its other members are the record's own.
  */
 export const sourceEventDetailSchema = z.object({
   type: z.string(),
@@ -138,6 +142,7 @@ export const sourceEventDetailSchema = z.object({
   serviceOff: z.literal(true).optional(),
   orgBlocked: z.literal(true).optional(),
   failsSource: z.literal(true).optional(),
+  rateLimited: z.literal(true).optional(),
 });
 export type SourceEventDetail = z.infer<typeof sourceEventDetailSchema>;
 

@@ -38,7 +38,7 @@ import {
 } from "./linear-service.ts";
 import { objectIn } from "./loaded-object.ts";
 import { agentMayUse, mailConnection } from "./mail-connection.ts";
-import { routed, signedInApi, unique } from "./sign-in.ts";
+import { outcome, routed, signedInApi, unique } from "./sign-in.ts";
 import {
   failsOnce,
   member,
@@ -572,6 +572,51 @@ describe("a press that mustn't run anything", setUpTime, () => {
     });
   });
 
+  it("a second press checked only once the first ran the card leaves the card as the first ended it, and says the card was answered", async () => {
+    const turn = await heldTurn(idp);
+    const checking = Promise.withResolvers<null>();
+    const go = Promise.withResolvers<null>();
+    // The second press reads what waits only once the first has run.
+    const coreEnv = {
+      ...env,
+      CONNECT: new Proxy(env.CONNECT, {
+        get: (target, key): unknown => {
+          const value: unknown = Reflect.get(target, key);
+          return key === "pendingAction" && typeof value === "function"
+            ? async (...args: unknown[]): Promise<unknown> => {
+                checking.resolve(null);
+                await go.promise;
+                return await Reflect.apply(value, target, args);
+              }
+            : value;
+        },
+      }),
+    };
+    const second = post(pressOn(turn.person.teams, turn), { coreEnv });
+    await checking.promise;
+    await post(pressOn(turn.person.teams, turn));
+    go.resolve(null);
+    await second;
+    const edits = await editsOf(turn);
+    const card = edits.at(-1) ?? "";
+
+    expect({
+      mail: await mailOf(turn.mail),
+      lines: await linesAfterCard(turn),
+      // Working on it, then done: as the first press edited it, alone.
+      edits: edits.length,
+      card: [
+        card.includes(inJson(say("allDone", "en"))),
+        card.includes("ben@acme.test"),
+      ],
+    }).toStrictEqual({
+      mail: { calls: 1, to: ["ben@acme.test"] },
+      lines: [say("alreadyAnswered", "en")],
+      edits: 2,
+      card: [true, true],
+    });
+  });
+
   it("a press once its turn went on past the decision, the agent having read it, runs nothing more and says the card was answered", async () => {
     const turn = await heldTurn(idp);
     const press = pressOn(turn.person.teams, turn);
@@ -610,6 +655,7 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await gone.person.api.pendingActions.decline(gone.press[0]?.id ?? "");
     await carriedOn(gone.person.teams.conversation, gone.cardId, carriedOnWith);
     await post(pressOn(gone.person.teams, gone));
+    const goneCard = await lastEditOf(gone);
     expect({
       changed: await mailOf(changed.mail),
       gone: await mailOf(gone.mail),
@@ -619,11 +665,20 @@ describe("a press that mustn't run anything", setUpTime, () => {
         ...(await linesAfterCard(changed)),
         ...(await linesAfterCard(gone)),
       ],
+      // One that still waits stays as it was, to press; one declined ends
+      // as cancelled, nothing left on it to press.
+      changedEdits: await editsOf(changed),
+      goneCard: [
+        goneCard.includes(inJson(say("cancelled", "en"))),
+        goneCard.includes(confirmAction),
+      ],
     }).toStrictEqual({
       changed: { calls: 0, to: [] },
       gone: { calls: 0, to: [] },
       stillHeld: [write.id],
       said: [say("changedSince", "en"), say("changedSince", "en")],
+      changedEdits: [],
+      goneCard: [true, false],
     });
   });
 
@@ -802,13 +857,19 @@ describe("a press that mustn't run anything", setUpTime, () => {
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     // Pressed after its write's day ended, as core's clock has it.
     await pressedPastItsEnd(turn, write.endsAt);
+    const card = await lastEditOf(turn);
 
     expect({
       mail: await mailOf(turn.mail),
       said: await linesAfterCard(turn),
+      card: [
+        card.includes(inJson(say("allDone", "en"))),
+        card.includes(confirmAction),
+      ],
     }).toStrictEqual({
       mail: { calls: 1, to: ["ben@acme.test"] },
       said: [say("changedSince", "en")],
+      card: [true, false],
     });
   });
 
@@ -826,13 +887,22 @@ describe("a press that mustn't run anything", setUpTime, () => {
     );
     await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
     await post(pressOn(turn.person.teams, turn));
+    const edits = await editsOf(turn);
 
     expect({
       mail: await mailOf(turn.mail),
       said: await linesAfterCard(turn),
+      // The card itself ends as expired, nothing left on it to press.
+      edits: edits.length,
+      card: [
+        edits.at(-1)?.includes(inJson(say("expired", "en"))),
+        edits.at(-1)?.includes(confirmAction),
+      ],
     }).toStrictEqual({
       mail: { calls: 0, to: [] },
       said: [say("expired", "en")],
+      edits: 1,
+      card: [true, false],
     });
   });
 
@@ -967,6 +1037,42 @@ describe("a press that mustn't run anything", setUpTime, () => {
       expect(said).toBe(line);
     }
   );
+
+  it("leaves a card as it was when pressed after its write, of unknown outcome, was said in the Inbox to have happened, and says it changed", async () => {
+    const turn = await heldTurn(idp, ["invalid"]);
+    const [write] = await heldFor(turn.person, "chat_app");
+    if (write === undefined) {
+      throw new Error("Expected a held write");
+    }
+    // Sent from the Inbox, its server answering nothing usable; then its
+    // person says it happened.
+    const sent = await outcome(
+      turn.person.api.pendingActions.confirm(write.id, write.inputHash)
+    );
+    await carriedOn(turn.person.teams.conversation, turn.cardId, carriedOnWith);
+    const [lost] = await turn.person.api.unknownOutcomes.list();
+    if (lost === undefined) {
+      throw new Error("Expected a call of unknown outcome");
+    }
+    await turn.person.api.unknownOutcomes.resolve(
+      lost.key,
+      "happened",
+      lost.claim
+    );
+    await post(pressOn(turn.person.teams, turn));
+
+    expect({
+      sent,
+      mail: await mailOf(turn.mail),
+      said: await linesAfterCard(turn),
+      edits: await editsOf(turn),
+    }).toStrictEqual({
+      sent: "connect.outcome_unknown",
+      mail: { calls: 1, to: [] },
+      said: [say("changedSince", "en")],
+      edits: [],
+    });
+  });
 
   it("says on the card when a confirmed write's server took it and answered nothing usable: it may have gone out, so its outcome is unknown, never failed, and to check the connection it went through", async () => {
     const turn = await heldTurn(idp, ["invalid"]);

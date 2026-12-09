@@ -8,7 +8,6 @@ import {
   kitModuleName,
   workflowSdkModules,
 } from "@grasp-os/compiler";
-import type { AppCodeBuild } from "@grasp-os/compiler";
 import { declaredPermission, manifestText } from "@grasp-os/runtime/host";
 import {
   appTestTimeoutMs,
@@ -45,7 +44,7 @@ import {
   refusalOf,
 } from "./app-functions.ts";
 import { fixturePeople } from "./app-people.ts";
-import { loadRelease } from "./app-releases.ts";
+import { loadRelease, sealedTests } from "./app-releases.ts";
 import type { Release } from "./app-releases.ts";
 import { releaseIdsOf } from "./apps.ts";
 import { sweptBoth } from "./cleanup.ts";
@@ -55,8 +54,6 @@ import type { OpenStore } from "./data-stores.ts";
 import { appTestFixtures } from "./db/core/schema.ts";
 import { hostFunctionCall } from "./function-host.ts";
 import type { Invocation } from "./function-host.ts";
-import { buildAppTests } from "./pages.ts";
-import { platformPlaceWaitMs } from "./platform-sandbox.ts";
 import { QuerySubscriptions } from "./query-subscriptions.ts";
 import type {
   LiveRead,
@@ -78,11 +75,15 @@ import type {
 } from "./sandbox-session.ts";
 import { sandbox } from "./sandbox.ts";
 import {
+  refsOf,
   SandboxUnavailableError,
   sandboxWaitMs,
   sessionHost,
+  storedOnHost,
 } from "./sandboxed.ts";
 import type { SchemaIds } from "./schema-changes.ts";
+import { packageFilesOf } from "./server-packages.ts";
+import type { PackageFiles } from "./server-packages.ts";
 import { Subscription } from "./subscription.ts";
 import { openTestTransaction } from "./test-transactions.ts";
 import type { TestTransaction } from "./test-transactions.ts";
@@ -311,7 +312,14 @@ const testsMain = (
 import { runAppSuite } from ${JSON.stringify(kitModuleName("@grasp-os/runtime/testing"))};
 import suite from ${JSON.stringify(appModuleName(path))};
 export class AppTests extends WorkerEntrypoint {
-  async run(host) {
+  async run(host, started) {
+    // Started: core gives back the ticket its packages were loaded in,
+    // before the suite calls the App's own server code, which needs it.
+    try {
+      await started();
+    } catch {
+      // Its ticket ends by itself then.
+    }
     try {
       return { ok: true, value: JSON.parse(JSON.stringify(await runAppSuite(suite, host, { testTimeoutMs: ${testMs} }))) };
     } catch (error) {
@@ -371,7 +379,8 @@ export class AppTests extends WorkerEntrypoint {
 `;
 
 interface AppTestsEntrypoint extends Rpc.WorkerEntrypointBranded {
-  run: (host: FixtureHost) => Promise<unknown>;
+  /** Runs the suite, telling core first, by `started`, that its isolate started: the Loader has read its modules. */
+  run: (host: FixtureHost, started: () => void) => Promise<unknown>;
 }
 
 /** What the suite's isolate answers, as far as core reads it. */
@@ -1668,11 +1677,12 @@ export const fixtureHostFor = (
      */
     parent?: () => string | undefined;
   } = {}
-): FixtureHost =>
-  new FixtureHost({
+): FixtureHost => {
+  const isolate: IsolateKind = `tests:${crypto.randomUUID()}`;
+  return new FixtureHost({
     env,
     release,
-    isolate: `tests:${crypto.randomUUID()}`,
+    isolate,
     ids,
     cleanupMs,
     testMs,
@@ -1680,6 +1690,7 @@ export const fixtureHostFor = (
     sandbox: { refused: false },
     calls: parent === undefined ? undefined : new OneAtATime(),
   });
+};
 
 /**
  * One suite's host as a sandbox session passes it: a capability of plain
@@ -1912,10 +1923,14 @@ const runInSuiteSession = async (
     cpuMs,
     runEndsAt,
     opened,
+    packages,
   }: {
     owner: string;
     path: string;
-    modules: Record<string, string>;
+    /** The suite's modules, but for its packages' files. */
+    modules: Readonly<Record<string, string>>;
+    /** Its packages' files, stored on the sandbox host before its session opens. */
+    packages: PackageFiles;
     testMs: number;
     suiteMs: number;
     cpuMs: number;
@@ -1926,6 +1941,9 @@ const runInSuiteSession = async (
     opened: (callId: string) => void;
   }
 ): Promise<unknown> => {
+  // Its packages' files where the sandbox host keeps them, before it asks
+  // for a place: only those it lacks are sent.
+  await storedOnHost(sandboxHost, packages);
   const giveUp = new AbortController();
   // Its time runs from when the sandbox gave it a place, not while it
   // waits for one: a wait that runs out is the sandbox's (`busy`, asked
@@ -1939,6 +1957,7 @@ const runInSuiteSession = async (
         {
           mainModule,
           modules: { ...modules, [mainModule]: sessionTestsMain(path, testMs) },
+          packages: refsOf(packages.files),
           entrypoint: "AppTests",
           method: "run",
           args: [{ capability: suiteCapability(host) }],
@@ -2023,7 +2042,15 @@ const suiteFailures = async (
   files: AppFiles,
   ids: SchemaIds,
   path: string,
-  modules: Record<string, string>,
+  {
+    modules,
+    packages,
+  }: {
+    /** The suite's modules, but for its packages' files. */
+    modules: Readonly<Record<string, string>>;
+    /** Its packages' files, loaded as its isolate starts, or on-prem stored on the sandbox host. */
+    packages: PackageFiles;
+  },
   {
     testMs,
     suiteMs,
@@ -2059,22 +2086,50 @@ const suiteFailures = async (
   let answer: unknown;
   try {
     if (sandboxHost === undefined) {
-      const entry = quietLoader(env.LOADER)
-        .get(null, () => ({
-          ...testSandbox,
-          limits: { cpuMs },
-          mainModule,
-          modules: { ...modules, [mainModule]: testsMain(path, testMs) },
-          env: {},
-        }))
-        .getEntrypoint<AppTestsEntrypoint>("AppTests");
-      const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
-      answer = await within(entry.run(host), ms, overran);
+      // Its packages' texts loaded before the Loader is asked, so a busy
+      // load is told as such, let go of once they are the Loader's (its
+      // own copy), their slot held until its isolate started: its first
+      // call (`started`), before the suite, whose tests start the App's
+      // own server code, which needs the App's slot.
+      const load = await packages.load();
+      try {
+        const entry = quietLoader(env.LOADER)
+          .get(null, () => {
+            try {
+              return {
+                ...testSandbox,
+                limits: { cpuMs },
+                mainModule,
+                modules: {
+                  ...load.modulesWith({
+                    ...modules,
+                    [mainModule]: testsMain(path, testMs),
+                  }),
+                },
+                env: {},
+              };
+            } finally {
+              load.handOver();
+            }
+          })
+          .getEntrypoint<AppTestsEntrypoint>("AppTests");
+        const { ms, overran } = suiteDeadline({ suiteMs, runMs, runEndsAt });
+        answer = await within(
+          entry.run(host, () => {
+            load.giveBack();
+          }),
+          ms,
+          overran
+        );
+      } finally {
+        load.giveBack();
+      }
     } else {
       answer = await runInSuiteSession(sandboxHost, host, {
         owner: appTestOwnerOf(release.manifest.resourceId),
         path,
         modules,
+        packages,
         testMs,
         suiteMs,
         runMs,
@@ -2138,6 +2193,13 @@ const suiteFailures = async (
 };
 
 /**
+ * Why a version's tests don't run where its release was sealed without
+ * them: sealed before releases held their tests.
+ */
+const unsealedTestsMessage =
+  "This version was built before tests were saved with it, so its tests can't run. Publish the App again as a new version.";
+
+/**
  * Runs the App tests in `files` (release `release`'s version) and says
  * what fails, one line each: nothing when all pass, or there are none.
  * One suite after another, each in an isolate of its own with no name,
@@ -2177,19 +2239,14 @@ export const appTestFailures = async (
     throw error;
   }
   const limits = limitsOf(env);
-  // On the sandbox, asked for again while the App's builds hold its part
-  // of the builder's share past what one build waits (platform-sandbox.ts):
-  // a refused build ran nothing, and is never read as failing tests.
-  const buildTests = async (): Promise<AppCodeBuild> =>
-    await buildAppTests(env, { ...files }, app);
-  const build = await (sandboxHost === undefined
-    ? buildTests()
-    : askingForPlace(buildTests, {
-        leftMs: limits.runMs,
-        askMs: platformPlaceWaitMs,
-      }));
-  if (!build.ok) {
-    return build.diagnostics
+  // Its tests as the release sealed them, with its server code and of the
+  // same packages: never built again, so what they check is what it runs.
+  const sealed = await sealedTests(env, release);
+  if (sealed === undefined) {
+    return [`tests: ${unsealedTestsMessage}`];
+  }
+  if ("diagnostics" in sealed) {
+    return sealed.diagnostics
       .slice(0, maxFailures)
       .map(({ file, line, message }) =>
         `${file ?? "tests"}${line === undefined ? "" : `:${line}`}: ${message}`.slice(
@@ -2198,6 +2255,9 @@ export const appTestFailures = async (
         )
       );
   }
+  // The files of the approved packages its server code and its tests
+  // load, as the release keeps them.
+  const packages = [...release.packages, ...release.testPackages];
   const sdk = await workflowSdkModules(env.ASSETS);
   const ids = release.store === null ? {} : await releaseIdsOf(env, release);
   // The platform's modules last: no App module takes one's name. The
@@ -2205,11 +2265,15 @@ export const appTestFailures = async (
   // defined with is the one the harness reads it by (imports.ts,
   // `sdkImports`).
   const modules = {
-    ...build.modules,
+    ...sealed.modules,
     ...release.modules,
     ...release.sdk,
     ...sdk.modules,
   };
+  // In hand for each suite only as its isolate starts, in a slot of the
+  // App's, and let go of once handed over (server-packages.ts); on-prem
+  // stored on the sandbox host and named in its call (sandboxed.ts `storedOnHost`).
+  const loaded = packageFilesOf(release.readPackages, packages, app);
   const failures: string[] = [];
   // The suites' time: the build is the compiler's, bounded on its own, its
   // waits for a place by {@link placeWaitMs}.
@@ -2240,7 +2304,7 @@ export const appTestFailures = async (
           files,
           ids,
           path,
-          modules,
+          { modules, packages: loaded },
           { ...limits, runEndsAt: started + limits.runMs }
         );
       };

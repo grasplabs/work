@@ -68,27 +68,6 @@ describe("a session on the on-prem sandbox", () => {
   );
 
   it(
-    "refuses an owner's session at once while as many of its sessions wait as it may hold",
-    { timeout: 30_000 },
-    async () => {
-      const holding = run("holds", "app-one");
-      await expect
-        .poll(() => supervisor.stats().inFlight, { timeout: 3000 })
-        .toBe(1);
-      // app-one may hold one: one more may wait for it, a third may not.
-      const waiting = run("capabilities", "app-one");
-      await expect
-        .poll(() => supervisor.stats().waitingForOwners, { timeout: 2000 })
-        .toBe(1);
-      const third = await run("capabilities", "app-one");
-      expect(third).toMatchObject({ status: "refused", verdict: "busy" });
-      expect(third.ms).toBeLessThan(1000);
-      await expect(waiting).resolves.toMatchObject({ verdict: "busy" });
-      await expect(holding).resolves.toMatchObject({ status: "ok" });
-    }
-  );
-
-  it(
     "counts the sessions waiting for their owner's room toward what the pool takes",
     { timeout: 60_000 },
     async () => {

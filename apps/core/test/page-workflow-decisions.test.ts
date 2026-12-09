@@ -27,6 +27,7 @@ import {
 } from "../src/decisions/decisions.ts";
 import { inJurisdiction, workspace } from "../src/durable-objects.ts";
 import { brainVersionRead } from "../src/history-access.ts";
+import { startOfCompanyDay } from "../src/organization.ts";
 import { buildPages } from "../src/pages.ts";
 import { requireResourceRole } from "../src/permission-resources.ts";
 import { grantPermission, requestPermission } from "../src/permissions.ts";
@@ -578,6 +579,19 @@ const decisionInbox = async (looped = false) => {
   };
 };
 
+/**
+ * When runs open, a minute ago but never before the company's day began,
+ * and when that day is read: a minute after they opened. A run opened a
+ * minute before the clock is yesterday's in the day's first minute, and a
+ * test that runs past midnight reads the next day.
+ */
+const companyDay = async (): Promise<{ opened: number; readAt: Date }> => {
+  const now = Date.now();
+  const { start } = await startOfCompanyDay(env, now);
+  const opened = Math.max(now - 60_000, start);
+  return { opened, readAt: new Date(opened + 60_000) };
+};
+
 /** The shared Brain's store, as core reaches it. */
 const brainStore = () => brainOf(inJurisdiction(env, env.BRAIN_STORE));
 
@@ -1003,8 +1017,8 @@ describe(
     });
 
     it("show nothing of only the decision whose run can't be checked: the inbox and the day list the rest as they ask", async () => {
-      const { fixture, opened, reviewer, starter, runAsking } =
-        await decisionInbox();
+      const { fixture, reviewer, starter, runAsking } = await decisionInbox();
+      const { opened, readAt } = await companyDay();
       const kept = await runAsking(fixture.app, opened);
       const unchecked = await runAsking(fixture.app, opened + 1000);
       // A chat pin of its run the check can't read: it throws, refusing
@@ -1015,7 +1029,7 @@ describe(
         .bind(unchecked.runId, starter.userId)
         .run();
       const inbox = await waitingDecisions(env, reviewer);
-      const today = await workflowsToday(env, reviewer);
+      const today = await workflowsToday(env, reviewer, readAt);
       const shownOf = (of: typeof kept) => {
         const view = inbox.find(({ id }) => id === of.decisionId);
         const waits = today.lanes
@@ -1054,8 +1068,9 @@ describe(
     });
 
     it("take no answer to a decision while its run's evidence can't be checked, the Brain away, and show it as it asks once it is back", async () => {
-      const { fixture, workflowId, opened, reviewer, runAsking, ask } =
+      const { fixture, workflowId, reviewer, runAsking, ask } =
         await decisionInbox();
+      const { opened, readAt } = await companyDay();
       const permissionId = await brainGrantOf(fixture, workflowId, reviewer);
       const source = await companySource();
       const asking = await runAsking(fixture.app, opened);
@@ -1067,7 +1082,7 @@ describe(
       const shown = async () => {
         const page = await decisionFor(env, reviewer, decisionId);
         const inbox = await waitingDecisions(env, reviewer);
-        const today = await workflowsToday(env, reviewer);
+        const today = await workflowsToday(env, reviewer, readAt);
         const waits = today.lanes
           .flatMap(({ runs }) => runs)
           .find(({ id }) => id === asking.runId)?.waits;

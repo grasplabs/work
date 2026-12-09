@@ -1,9 +1,11 @@
 import { appErrors } from "@grasp-os/shared/apps";
+import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { isExpectedError } from "@grasp-os/shared/errors";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -232,12 +234,12 @@ const finalPushMs = 10_000;
 const endsSubscription = (code: string): boolean =>
   code.startsWith("auth.") ||
   code.startsWith("version.") ||
+  outOfForce(code) ||
   code === "role.forbidden" ||
   code === "app.not_found" ||
   code === "app.unreadable" ||
   code === "app.not_running" ||
-  code === "page.unreviewed" ||
-  code === "page.revoked";
+  code === "page.unreviewed";
 
 /** A result as a push carries it: `{ ok, value }` or `{ ok, error }`. */
 type Result = FunctionResult;
@@ -476,13 +478,14 @@ const maxQueuedAppTellings = 16 * 1024;
 /**
  * What the connection's look at someone's access to an App says, before
  * each push of data: open, no role in the App (for a draft's, none that
- * builds it), or the build refused (`revoked`, `unreviewed`); the roles
+ * builds it), or the build refused (`revoked`, `blocked`, `unreviewed`:
+ * page-delivery.ts `deliveryOf`); the roles
  * they read its tables with (`rolesKey`), none once they have none; and,
  * for a page's release, the call the look admitted (call-admission.ts),
  * which a read the look lets in runs as.
  */
 export interface Access {
-  readonly access: "open" | "role" | "revoked" | "unreviewed";
+  readonly access: "open" | "role" | "revoked" | "blocked" | "unreviewed";
   readonly roles: string | undefined;
   readonly admitted?: AdmittedCall;
 }
@@ -1551,6 +1554,11 @@ export class QuerySubscriptions<By extends Reader = Identity> {
     // A build refused is refused as such; anyone else (no role, or none
     // read by the time the access was) as a read refuses them: nothing of
     // the App disclosed.
+    if (roles !== undefined && access === "blocked") {
+      return {
+        refusal: refusalResult(dependencyErrors.create("dependency.revoked")),
+      };
+    }
     if (
       roles !== undefined &&
       (access === "revoked" || access === "unreviewed")

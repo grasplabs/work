@@ -17,7 +17,6 @@ import { botFrameworkKeysFake } from "../../connect/test/bot-framework-keys-fake
 import pipedriveFixtures from "../../connect/test/fixtures/pipedrive/fixtures.json" with { type: "json" };
 import sampleKeyFixtures from "../../connect/test/fixtures/sample-key/fixtures.json" with { type: "json" };
 import { graphEventsFake } from "../../connect/test/graph-events-fake.ts";
-import { npmRegistryFake } from "../../connect/test/npm-registry-fake.ts";
 import { osvFake } from "../../connect/test/osv-fake.ts";
 import { acmeTenant, clients } from "../../connect/test/provider-config.ts";
 import { aiProvidersFake, unplannedHeader } from "./ai-providers-fake.ts";
@@ -30,7 +29,11 @@ import {
   linearToolErrorUrl,
   linearVersionsUrl,
 } from "./linear-service.ts";
-import { mailServerScript } from "./mail-server.ts";
+import {
+  appServerKeyHeader,
+  appServerOrigin,
+  mailServerScript,
+} from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
@@ -662,7 +665,6 @@ const losesAnswer = (mailbox) => {
   graphLosing.set(mailbox, losing - 1);
   return true;
 };
-const npm = (${npmRegistryFake.toString()})();
 const botFramework = (${botFrameworkKeysFake.toString()})();
 let botFrameworkKeys = [];
 let botFrameworkSharedKey = null;
@@ -880,7 +882,7 @@ const handler = {
     if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
-    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify(linearOrigins.map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
+    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify([...linearOrigins, appServerOrigin].map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
       const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
       return Response.json({
         Status: 0,
@@ -930,6 +932,13 @@ const handler = {
       return composioLogo(url);
     }
     if (url.hostname === "backend.composio.dev" || url.hostname === "mail-control.test") {
+      return await mailServer(request, url);
+    }
+    if (url.origin === ${JSON.stringify(appServerOrigin)}) {
+      // A company app's server added by its URL: only with its key.
+      if ((request.headers.get(${JSON.stringify(appServerKeyHeader)}) ?? "") === "") {
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      }
       return await mailServer(request, url);
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(directoryControlUrl)}) {
@@ -1115,8 +1124,10 @@ const handler = {
       osv.failFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
       return new Response(null, { status: 204 });
     }
-    if (url.hostname === "registry.npmjs.org") {
-      return await npm.answer(request);
+    // The npm registry and the tests' controls of it, in Node, where the
+    // package builder reads it too (test/package-builder-service.ts).
+    if (url.hostname === "registry.npmjs.org" || url.hostname === "npm-control.test") {
+      return await env.NPM.fetch(request);
     }
     if (url.hostname === "cloudflare-dns.com") {
       // Any other name doesn't exist (NXDOMAIN).
@@ -1322,26 +1333,6 @@ const handler = {
     }
     if (url.href === ${JSON.stringify(botFrameworkAskedUrl)}) {
       return Response.json(botFramework.asked.map(({ path }) => path));
-    }
-    if (url.href === ${JSON.stringify(npmAskedUrl)}) {
-      return Response.json(npm.asked.map(({ path }) => path));
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdvisoriesAnswerUrl)}) {
-      const { name, status } = await request.json();
-      npm.failAdvisoriesFor(name, status === null ? undefined : () => new Response("Unavailable", { status }));
-      return new Response(null, { status: 204 });
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmAdviseUrl)}) {
-      const { name, advisory } = await request.json();
-      npm.advise(name, advisory);
-      return new Response(null, { status: 204 });
-    }
-    if (request.method === "POST" && url.href === ${JSON.stringify(npmPublishUrl)}) {
-      const published = await request.json();
-      await npm.publish(published);
-      return Response.json({
-        integrity: npm.integrityOf(published.name, published.version),
-      });
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(graphControlUrl)}) {
       const { mailbox, message } = await request.json();

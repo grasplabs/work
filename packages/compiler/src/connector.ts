@@ -4,8 +4,9 @@
  * into a connector's isolate (connect's connector-isolate.ts), whose
  * fetch handler is the connector's MCP server and nothing else. It is the
  * one build of a connector: connect's build.ts builds the release's with
- * it in Node, and core a connector it generates from a URL in the package
- * builder's isolate (packages/worker.ts), so the two never drift.
+ * it in Node, and core a connector it generates from a URL in the
+ * connector builder's isolate (connector-builder.ts), so the two never
+ * drift.
  *
  * A connector imports the SDK's connector entries (`sdkEntries`,
  * connector-imports.ts) and its
@@ -15,15 +16,57 @@
  * evaluate on every call; so a connector's module is the SDK's modules it
  * imports and its own code alone.
  */
-import type { build, Plugin } from "esbuild-wasm";
+import type { build, Message, Plugin } from "esbuild-wasm";
 
 import {
   importRefusalOf,
   importsAsItRuns,
   quoted,
 } from "./connector-imports.ts";
-import { messagesOf, refusalsOf } from "./packages/build.ts";
-import { withinPackage } from "./packages/stored.ts";
+
+/** A path within the connector's folder, normalised, or undefined if it would leave it. */
+const withinPackage = (path: string): string | undefined => {
+  if (path.startsWith("/") || path.includes("\\")) {
+    return undefined;
+  }
+  const segments: string[] = [];
+  for (const segment of path.split("/")) {
+    if (segment === "..") {
+      if (segments.pop() === undefined) {
+        return undefined;
+      }
+    } else if (segment !== "." && segment !== "") {
+      segments.push(segment);
+    }
+  }
+  return segments.includes("node_modules") ? undefined : segments.join("/");
+};
+
+/** Most refusals one answer carries, each cut to what core takes. */
+const maxRefusals = 50;
+const refusalLength = 500;
+
+const isMessage = (item: unknown): item is Message =>
+  typeof item === "object" &&
+  item !== null &&
+  "text" in item &&
+  typeof item.text === "string";
+
+/** esbuild's `messages` as refusals: each once, cut to what core takes. */
+const refusalsOf = (messages: readonly Pick<Message, "text">[]): string[] =>
+  [...new Set(messages.map(({ text }) => text.slice(0, refusalLength)))].slice(
+    0,
+    maxRefusals
+  );
+
+/** esbuild's messages, if `error` is a build failing with them. */
+const messagesOf = (error: unknown): Message[] | undefined => {
+  const errors: unknown =
+    typeof error === "object" && error !== null
+      ? Reflect.get(error, "errors")
+      : undefined;
+  return Array.isArray(errors) ? errors.filter(isMessage) : undefined;
+};
 
 /**
  * The SDK's modules (build-connectors.ts): each file of its build by its

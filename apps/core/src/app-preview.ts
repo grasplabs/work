@@ -1,5 +1,7 @@
-import { graphsOfModules } from "@grasp-os/compiler";
-import { manifestText } from "@grasp-os/runtime/host";
+import {
+  isUnderGeneratedServerFolder,
+  manifestText,
+} from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
@@ -12,6 +14,7 @@ import { appIdSchema, storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
+import type { GraspLock, PackageImports } from "@grasp-os/shared/packages";
 import { pageErrors } from "@grasp-os/shared/pages";
 import type { PageProblem, ServerLog } from "@grasp-os/shared/pages";
 import { dataErrors, migrationErrors } from "@grasp-os/shared/stores";
@@ -19,7 +22,7 @@ import { z } from "zod";
 
 import { wakeFor } from "./alarms.ts";
 import { liveOf } from "./app-drafted.ts";
-import { currentApproval, gate, GateStore, refusalOf } from "./app-gate.ts";
+import { gate, GateStore, refusalOf } from "./app-gate.ts";
 import type { GateAnswer, GateBuilds, GateFrame, GateRun } from "./app-gate.ts";
 import { generatedSamples } from "./app-picture-samples.ts";
 import type { SamplesAsked } from "./app-picture-samples.ts";
@@ -58,11 +61,26 @@ import type {
   Writer,
 } from "./draft-store.ts";
 import { changesAnything } from "./drafts.ts";
-import { CoreObject, inJurisdiction } from "./durable-objects.ts";
+import {
+  CoreObject,
+  inJurisdiction,
+  withOwnObject,
+} from "./durable-objects.ts";
 import { kitChangesSince, kitEntries } from "./kit-changes.ts";
 import { runMigrations } from "./migration-run.ts";
-import { bundlesRevoked } from "./packages/approvals.ts";
-import { packageTypesKept, preparePackageTypes } from "./packages/build.ts";
+import { latestApproval } from "./packages/approvals.ts";
+import {
+  bundleHeld,
+  checkedExplicitly,
+  currentApproval,
+  forgetManifests,
+  newPackageWork,
+  packageTypesKept,
+  preparePackageTypes,
+  preparedInBackground,
+} from "./packages/build.ts";
+import type { PackageWork } from "./packages/build.ts";
+import type { PackageTarget } from "./packages/builder.ts";
 import {
   deletePreviewBuilds,
   dropManifestListing,
@@ -70,6 +88,7 @@ import {
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
+import type { GoneFile } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
@@ -77,6 +96,7 @@ import { PreviewReports } from "./preview-reports.ts";
 import type { Reports } from "./preview-reports.ts";
 import { PreviewResults } from "./preview-results.ts";
 import type { PreviewResult } from "./preview-results.ts";
+import { bundlesRevoked } from "./release-in-force.ts";
 import type { SchemaIds } from "./schema-changes.ts";
 import { watcherHandlers } from "./socket-watchers.ts";
 
@@ -116,6 +136,33 @@ import { watcherHandlers } from "./socket-watchers.ts";
 //   (`#tellBuilt`).
 //
 // A restart loses its reports, which a page's next call makes again.
+//
+// The App's packages are built here, in its object, whoever asks: its
+// gate and seals, and every call over core's Worker (a version opened,
+// its data model, a release, a test), through this object's
+// `packageModules` (packages/build.ts `bundleInObject`), so a build
+// outlives a call that ends first; a call whose build is found in the
+// build cache never wakes it. What this object keeps of them in memory
+// (`#packageWork`, packages/build.ts `PackageWork`) is the builds and
+// types under way, by key (graph, target, what is taken, the builder's
+// version), so the same ask at once is one ask of the builder; and the
+// builder's last "not now", held a minute for the whole App, whatever it
+// asks, its builds and its types apart, and asked again once when the
+// minute ends (packages/not-now.ts). What the package builder answers is never
+// kept with the gate's verdict (app-gate.ts `concluded`): a build's files
+// and manifest are kept in the build cache under the builder's version,
+// and so is a refusal for good, answered from there. A draft refused on
+// its packages is told so in their own words (save-builds.ts), and its
+// frames keep their last working build. An open, a reload, a page that
+// follows or resumes, a restored page, a write's own check and the turn's
+// check never ask the builder to build again. An explicit ask (the
+// agent's check, `build.check`, or publishing: `checked`, asked) asks
+// again every refusal for good kept before it (`checkedExplicitly`); a
+// "not now" is answered until its minute ends. A change asks once: of
+// what the draft imports, of the App's approved packages, or a new
+// builder version, each a key whose cache holds nothing yet. A restart of
+// this object holds nothing: its next build asks once, the cache's when
+// it was final.
 
 /** How often a check waiting for the preview reads its reports again. */
 const pollMs = 100;
@@ -295,6 +342,20 @@ export interface WrittenStages {
 }
 
 export class AppPreview extends CoreObject {
+  /**
+   * The env of the object's own work: in it, this object is reached in
+   * process, never through a stub (durable-objects.ts `withOwnObject`),
+   * as its builds reach it for the App's packages (`packageModules`).
+   */
+  readonly #env = withOwnObject(this.env, this.ctx, this);
+  /**
+   * What the App's packages' builds and types left here
+   * (`packageModules`, `prepareTypes`): what didn't come, held, and the
+   * runs under way, so two that ask the same share one ask.
+   */
+  readonly #packageWork: PackageWork = newPackageWork();
+  /** Whether a recovery from a package file found gone runs (`packageFilesGone`): one at a time. */
+  #recovering = false;
   /** What the preview ran into (preview-reports.ts). */
   readonly #reports = new PreviewReports();
   /** What the draft's gate keeps (app-gate.ts). */
@@ -318,7 +379,7 @@ export class AppPreview extends CoreObject {
 
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
-    this.ctx.storage.kv,
+    this.ctx.storage,
     async () => {
       await this.#deleteLetGo();
     }
@@ -358,13 +419,13 @@ export class AppPreview extends CoreObject {
       const app = this.#app;
       this.#draft = new DraftStore(
         this.ctx,
-        this.env,
+        this.#env,
         { kind: "app", id: app },
         {
           files: async (version) =>
-            await appKind.versionFiles(this.env, app, version),
+            await appKind.versionFiles(this.#env, app, version),
           definition: async (version) =>
-            await appKind.versionDefinition(this.env, app, version),
+            await appKind.versionDefinition(this.#env, app, version),
         },
         (revision) => {
           this.ctx.waitUntil(this.#revised(revision));
@@ -443,7 +504,7 @@ export class AppPreview extends CoreObject {
     if (draft.revision > 0) {
       return draft.base;
     }
-    const live = await liveOf(this.env, this.#app);
+    const live = await liveOf(this.#env, this.#app);
     return live.version ?? live.madeWith;
   }
 
@@ -739,7 +800,7 @@ export class AppPreview extends CoreObject {
       return undefined;
     }
     const built = await draftBuildRun(
-      this.env,
+      this.#env,
       this.#app,
       await this.#shownOf(draft),
       this.#keptSeal
@@ -860,7 +921,7 @@ export class AppPreview extends CoreObject {
       const release =
         run === undefined
           ? undefined
-          : await releaseOfRun(this.env, this.#app, run);
+          : await releaseOfRun(this.#env, this.#app, run);
       if (
         run === undefined ||
         release === undefined ||
@@ -916,7 +977,7 @@ export class AppPreview extends CoreObject {
     kv.put(testStoreKey, { ...before, seed, moving: schema });
     try {
       await requireMigrationsFrom(store, release);
-      const migration = await runMigrations(this.env, store, release, ids);
+      const migration = await runMigrations(this.#env, store, release, ids);
       await store.applySchema({
         ...change,
         ...(migration === undefined ? {} : { migration }),
@@ -967,8 +1028,8 @@ export class AppPreview extends CoreObject {
     if (!stores.includes(id)) {
       kv.put(storesKey, [...stores, id]);
     }
-    await keepThrowawayStore(this.env, id);
-    return throwawayStore(this.env, id);
+    await keepThrowawayStore(this.#env, id);
+    return throwawayStore(this.#env, id);
   }
 
   /**
@@ -984,7 +1045,7 @@ export class AppPreview extends CoreObject {
     // Test data added again since: nothing is empty any more.
     const { seed } = this.#testStoreNow();
     const id = storeIdSchema.parse(await testStoreIdOf(this.#app, seed));
-    const facts = await throwawayStore(this.env, id).tableFacts();
+    const facts = await throwawayStore(this.#env, id).tableFacts();
     if (Object.values(facts).some(({ records }) => records > 0)) {
       kv.delete(emptiedKey);
       return null;
@@ -1017,7 +1078,7 @@ export class AppPreview extends CoreObject {
     const { kv } = this.ctx.storage;
     for (const storeId of storeIds) {
       // oxlint-disable-next-line no-await-in-loop -- one store at a time
-      await emptyThrowawayStore(this.env, storeIdSchema.parse(storeId));
+      await emptyThrowawayStore(this.#env, storeIdSchema.parse(storeId));
       for (const key of [storesKey, oldStoresKey]) {
         const left = (kv.get<string[]>(key) ?? []).filter(
           (kept) => kept !== storeId
@@ -1072,7 +1133,7 @@ export class AppPreview extends CoreObject {
       ...kept,
       calls: kept.calls + 1,
     });
-    return await generatedSamples(this.env, asked);
+    return await generatedSamples(this.#env, asked);
   }
 
   #pictureTries(version: number): PictureTries {
@@ -1090,7 +1151,7 @@ export class AppPreview extends CoreObject {
       const id = storeIdSchema.parse(storeId);
       try {
         // oxlint-disable-next-line no-await-in-loop -- one store at a time
-        await inJurisdiction(this.env, this.env.DATA_STORES)
+        await inJurisdiction(this.#env, this.#env.DATA_STORES)
           .getByName(id)
           .forgetPerson(id, personId);
       } catch (error) {
@@ -1121,18 +1182,18 @@ export class AppPreview extends CoreObject {
     if (!(await this.#results.discard(discardWaitMs))) {
       throw new Error("The App's preview is still building.");
     }
-    await deletePreviewBuilds(this.env, this.#app, {
+    await deletePreviewBuilds(this.#env, this.#app, {
       artifacts: this.#results.named(),
       modules: [],
     });
-    await deletePreviewModules(this.env, this.#app);
+    await deletePreviewModules(this.#env, this.#app);
     this.#gate.erase();
     await this.#inTurn(async () => {
       await this.#emptyStores(
         this.ctx.storage.kv.get<string[]>(storesKey) ?? []
       );
     });
-    await this.#seals.forget(this.env, this.#app);
+    await this.#seals.forget(this.#env, this.#app);
     this.#reports.drop();
     for (const [key] of this.ctx.storage.kv.list()) {
       if (!isDraftErasure(key)) {
@@ -1149,16 +1210,17 @@ export class AppPreview extends CoreObject {
    * (draft-runs.ts). Throws as the seal does.
    */
   async seal(draft: Omit<DraftSeal, "app">): Promise<string> {
-    return await this.#seals.seal(this.env, { ...draft, app: this.#app });
+    return await this.#seals.seal(this.#env, { ...draft, app: this.#app });
   }
 
   /**
-   * Forgets every verdict of the draft: what decides them (the App's
-   * approved packages) changed under the same revision. A build under way
-   * keeps nothing, and the draft is built again after it; the build kept
-   * stays while it is still approved (`#kept`).
+   * Forgets every verdict of the draft, and what was built of it: it is
+   * built again. What decides them (the App's approved packages) may have
+   * changed under the same revision: a build under way keeps nothing, and
+   * the draft is built again after it; the build kept stays while it is
+   * still approved (`#kept`).
    */
-  #dropBuilt(): void {
+  #dropVerdicts(): void {
     this.#results.drop();
     this.#gate.dropVerdicts();
   }
@@ -1187,13 +1249,18 @@ export class AppPreview extends CoreObject {
    * again.
    */
   async packagesApproved(graphHash: string): Promise<void> {
-    const kept = await packageTypesKept(this.env, graphHash);
+    const kept = await packageTypesKept(this.#env, this.#app, graphHash);
     await this.prepare({ packages: true });
     if (kept) {
       return;
     }
     try {
-      await preparePackageTypes(this.env, this.#app, graphHash);
+      await preparePackageTypes(
+        this.#env,
+        this.#packageWork,
+        this.#app,
+        graphHash
+      );
     } catch (error) {
       log.warn("packages.types_not_ready", {
         appId: this.#app,
@@ -1202,14 +1269,122 @@ export class AppPreview extends CoreObject {
       });
       return;
     }
-    await this.prepare({ packages: true });
+    // Their verdicts again, with the types: what the builder answered of
+    // the builds a moment ago stays, a final refusal kept, its "not now"
+    // held.
+    await this.prepare({ types: true });
   }
 
-  async prepare({ packages }: { packages?: true } = {}): Promise<
-    Prepared | undefined
-  > {
+  /**
+   * Builds what the preview shows again once a file of its packages was
+   * found gone from where core keeps the builder's (packages/files.ts):
+   * that cache swept it. The manifests that named it, as its builds read
+   * them (`manifests`), are forgotten (packages/build.ts
+   * `forgetManifests`), so its build asks the builder again, which puts
+   * the files again, and it seals again. One recovery at a time: a report
+   * while one runs joins it, forgetting and building nothing. An ask like
+   * any other: the builder's "not now" held under a minute answers again
+   * (packages/not-now.ts `unlessHeld`). Its frame keeps showing the last
+   * build meanwhile. Answers once that build is under way, which an ask of
+   * `prepare` then waits for.
+   */
+  async packageFilesGone(manifests: readonly (string | null)[]): Promise<void> {
+    if (this.#recovering) {
+      return;
+    }
+    this.#recovering = true;
+    await forgetManifests(this.#env, manifests);
+    this.ctx.waitUntil(
+      (async () => {
+        try {
+          this.#dropVerdicts();
+          await this.prepare();
+        } catch (error) {
+          log.warn("preview.not_built_again", {
+            appId: this.#app,
+            ...errorFields(error),
+          });
+        } finally {
+          this.#recovering = false;
+        }
+      })()
+    );
+  }
+
+  /**
+   * Whether the types of the App's approved packages are kept, once made
+   * here (packages/build.ts `preparedInBackground`): the making under way
+   * waited for, else one started, the builder's "not now" held under a
+   * minute answered as held, never asking it. False where it has none, or they
+   * can't be had or read now (logged).
+   */
+  async #typesMade(): Promise<boolean> {
+    try {
+      const graphHash = await latestApproval(this.#env, {
+        type: "app",
+        id: this.#app,
+      });
+      if (graphHash === undefined) {
+        return false;
+      }
+      await preparedInBackground(
+        this.#env,
+        this.#packageWork,
+        this.#app,
+        graphHash
+      );
+      return await packageTypesKept(this.#env, this.#app, graphHash);
+    } catch (error) {
+      log.warn("packages.types_unread", {
+        appId: this.#app,
+        ...errorFields(error),
+      });
+      return false;
+    }
+  }
+
+  /**
+   * The App's approved graph `graphHash` (`lock`) built for `target` down
+   * to what is taken of it (`imports`), here, whoever asks
+   * (packages/build.ts `bundleHeld`) by builder version `version`, the
+   * same build asked at once shared (`#packageWork`).
+   */
+  async packageModules(
+    version: string,
+    graphHash: string,
+    lock: GraspLock,
+    target: PackageTarget,
+    imports: PackageImports
+  ): Promise<string> {
+    return await bundleHeld(
+      this.#env,
+      this.#packageWork,
+      version,
+      graphHash,
+      lock,
+      target,
+      imports
+    );
+  }
+
+  /** Makes graph `graphHash`'s package types ready here (packages/build.ts `preparedInBackground`), whoever asks. */
+  async prepareTypes(graphHash: string): Promise<void> {
+    await preparedInBackground(
+      this.#env,
+      this.#packageWork,
+      this.#app,
+      graphHash
+    );
+  }
+
+  async prepare({
+    packages,
+    types,
+  }: { packages?: true; types?: true } = {}): Promise<Prepared | undefined> {
     if (packages === true) {
-      this.#dropBuilt();
+      this.#dropVerdicts();
+    } else if (types === true) {
+      this.#dropVerdicts();
     }
     return await this.#results.prepare(async () => {
       let prepared = await this.#buildNow();
@@ -1332,7 +1507,7 @@ export class AppPreview extends CoreObject {
       if (
         !this.#results.discarded &&
         kept?.run !== undefined &&
-        !(await holdSeal(this.env, kept.run.seal))
+        !(await holdSeal(this.#env, kept.run.seal))
       ) {
         this.#results.letGoKept();
       }
@@ -1340,7 +1515,7 @@ export class AppPreview extends CoreObject {
         ? undefined
         : this.#results.due(Date.now());
       if (due !== undefined) {
-        await deletePreviewBuilds(this.env, this.#app, due);
+        await deletePreviewBuilds(this.#env, this.#app, due);
         this.#results.deleted(due.gone);
       }
     } catch (error) {
@@ -1352,16 +1527,15 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * Lets go of the frame of the build kept when it lists the module
-   * `hash`, gone or not as core staged it (page-frame.ts
-   * `dropManifestOf`): its
-   * manifest goes, so the next open builds the draft as it is again and
-   * stages every module of it, the draft unchanged.
+   * Lets go of the frame of the build kept when it lists `gone`, one of
+   * its App modules or package files, gone or not as core staged it
+   * (page-frame.ts `dropManifestListing`): its manifest goes, so the next
+   * open builds the draft as it is again, the draft unchanged.
    */
-  async dropKeptFrame(hash: string): Promise<void> {
+  async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
     if (kept !== undefined) {
-      await dropManifestListing(this.env, frameKey(kept.artifact), hash);
+      await dropManifestListing(this.#env, frameKey(kept.artifact), gone);
     }
   }
 
@@ -1394,7 +1568,7 @@ export class AppPreview extends CoreObject {
       // The App's approved packages as the pass begins: what its verdict is
       // looked up by, and kept by, so one built against approvals since
       // changed is never used, whether or not their change reached here.
-      const approval = await currentApproval(this.env, this.#app);
+      const approval = await currentApproval(this.#env, this.#app);
       const draft = this.#stored();
       // A write landed meanwhile: the pass stands for that one now.
       if (draft.revision !== reading.revision) {
@@ -1570,13 +1744,18 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * With no build kept, keeps the App's version that `draft` is over
-   * (`base`, none for an App with no version), built as a draft that
-   * changes nothing is (`#gateNow`), whatever its gate finds: what stands
-   * for a refused change. The version as it is, files and definition,
-   * never the draft's, and no verdict of it: the gate's answer stays the
-   * draft's, whatever building the version throws (logged). Its time is
-   * on `line` (`versionMs`), its stages on a line of their own.
+   * With no build kept that a frame may open on, keeps what stands for a
+   * refused change: the last good build, staged again from the draft it
+   * was built from (preview-results.ts `keptFrom`), at its own revision,
+   * once its frame is no longer staged: trusted to load the files of its
+   * packages only so long (page-frame.ts `frameStaged`), and let go of
+   * once one of them was found gone (`dropKeptFrame`); with none, the
+   * App's version that `draft` is over (`base`, none for an App with no
+   * version), built as a draft that changes nothing is (`#gateNow`).
+   * Either whatever its gate finds, as it is, files and definition, never
+   * the draft's now, and no verdict of it: the gate's answer stays the
+   * draft's, whatever building it throws (logged). Its time is on `line`
+   * (`versionMs`), its stages on a line of their own.
    */
   async #keepVersion(
     draft: DraftState,
@@ -1584,28 +1763,29 @@ export class AppPreview extends CoreObject {
     generation: number,
     line: StageFields
   ): Promise<void> {
-    if (base === null || !changesAnything(draft)) {
-      return;
-    }
     const started = Date.now();
     try {
       if ((await this.#kept()) !== undefined) {
         return;
       }
-      const version = await this.#shownOf({
-        ...draft,
-        changes: {},
-        definition: null,
-      });
+      const lastGood = this.#results.keptFrom();
+      const shown =
+        lastGood ??
+        (base === null || !changesAnything(draft)
+          ? undefined
+          : await this.#shownOf({ ...draft, changes: {}, definition: null }));
+      if (shown === undefined) {
+        return;
+      }
       const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
-        async () => await this.#gateOf(version)
+        async () => await this.#gateOf(shown)
       );
       if (frame !== undefined) {
         this.#keepFrame(
           frame,
-          version,
-          draft.revision,
+          shown,
+          lastGood?.revision ?? draft.revision,
           generation,
           line,
           outcome
@@ -1625,7 +1805,7 @@ export class AppPreview extends CoreObject {
   /** The gate of `shown`, what the preview shows (app-gate.ts). */
   async #gateOf(shown: DraftState): Promise<GateRun> {
     return await gate(
-      this.env,
+      this.#env,
       this.#app,
       shown,
       this.#gate,
@@ -1654,12 +1834,32 @@ export class AppPreview extends CoreObject {
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
+    // What it was built from, while its frame loads the builder's files,
+    // which it is trusted to only so long (`#keepVersion`): but its
+    // `server/_generated/`, which no build reads, each generating its own.
+    const from =
+      Object.keys(frame.packages).length > 0
+        ? {
+            ...shown,
+            changes: Object.fromEntries(
+              Object.entries(shown.changes).filter(
+                ([path]) => !isUnderGeneratedServerFolder(path)
+              )
+            ),
+          }
+        : undefined;
     this.#results.keep(
       {
         revision,
         artifact: frame.artifact,
-        refresh: refreshOf(revision, frame.page, shows),
-        graphs: graphsOfModules(Object.keys(frame.page.code.addresses)),
+        refresh: refreshOf(revision, frame.page, shows, frame.packages),
+        graphs: [
+          ...new Set(
+            [frame.page.code.packageGraph, frame.serverGraph].filter(
+              (graph) => graph !== undefined
+            )
+          ),
+        ],
         ...(frame.run === undefined ? {} : { run: frame.run }),
         // The changelog as the last build that passed saw it: a refused
         // build kept in its place (the App's version, or a draft that
@@ -1670,7 +1870,8 @@ export class AppPreview extends CoreObject {
             ? kitEntries
             : (this.#results.kept()?.kitEntries ?? 0),
       },
-      generation
+      generation,
+      from
     );
     Object.assign(line, { staging: frame.staged ? "staged" : "kept" });
   }
@@ -1688,12 +1889,33 @@ export class AppPreview extends CoreObject {
    * refusal names what changed in the kit since the last good build was
    * built (`kitChanges`), when a release changed it since: what the agent
    * fixing it reads beside the findings.
+   *
+   * `asked`: an explicit ask, the agent's check (`build.check`) or
+   * publishing, never a write's own check or the turn's: a final refusal
+   * of the App's packages kept before it is asked again
+   * (packages/build.ts `checkedExplicitly`), and a verdict checked without the
+   * App's package types is checked again once they are made, as making
+   * them is waited for, within the build wait (`#typesMade`).
    */
-  async checked(revision: number): Promise<GateAnswer> {
-    const answered = await withinBuildWait(
-      this.env,
-      async () => await this.#checked(revision)
-    );
+  async checked(revision: number, asked?: true): Promise<GateAnswer> {
+    if (asked === true) {
+      checkedExplicitly(this.#packageWork);
+    }
+    const answered = await withinBuildWait(this.#env, async () => {
+      const first = await this.#checked(revision);
+      // Checked without the App's package types, which weren't made yet
+      // (just approved, say): asked explicitly, they are made first, and
+      // the draft checked again with them, where they are kept now.
+      if (
+        asked !== true ||
+        !this.#gate.typesLater(revision) ||
+        !(await this.#typesMade())
+      ) {
+        return first;
+      }
+      this.#dropVerdicts();
+      return await this.#checked(revision);
+    });
     if (answered === "late") {
       return { revision, outcome: "pending" };
     }
@@ -1756,7 +1978,7 @@ export class AppPreview extends CoreObject {
   async #checked(revision: number): Promise<GateAnswer> {
     for (let waited = false; ; waited = true) {
       // oxlint-disable-next-line no-await-in-loop -- read again after the build it waited for
-      const approval = await currentApproval(this.env, this.#app);
+      const approval = await currentApproval(this.#env, this.#app);
       const draft = this.#stored();
       const verdict = this.#gate.verdict(
         revision,
@@ -1832,28 +2054,30 @@ export class AppPreview extends CoreObject {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`, at any age), and every package graph it
-   * bundles still approved, as its frame's document checks
-   * (`bundlesRevoked`). Every way a kept build reaches a frame reads it
-   * here. One that bundles a graph no longer approved (revoked, or
-   * replaced by a newer approval) is let go of, so the draft is built
-   * again, and none of it reaches a frame meanwhile. What a call runs on
-   * (`run`, `testStore`) is the kept build as it is: a graph its server
-   * code bundles that was revoked since refuses the call in draft-runs.ts
-   * (`requireApprovedPackages`, at every call), and its pages' packages
-   * don't run in a call.
+   * still staged (`frameStaged`: at any age, but one loading the
+   * builder's files of its packages, only while they are far from the
+   * sweep; past that a refused draft stages it again, `#keepVersion`),
+   * and every package graph it bundles still approved, as its frame's
+   * document checks (`bundlesRevoked`). Every way a kept build reaches a
+   * frame reads it here. One that bundles a graph no longer approved
+   * (revoked, or replaced by a newer approval) is let go of, so the draft
+   * is built again, and none of it reaches a frame meanwhile. What a call
+   * runs on (`run`, `testStore`) is the kept build as it is: a graph its
+   * server code bundles that was revoked since refuses the call in
+   * draft-runs.ts (`requireApprovedPackages`, at every call), and its
+   * pages' packages don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();
     if (
       kept === undefined ||
-      !(await frameStaged(this.env, kept.artifact, { held: true }))
+      !(await frameStaged(this.#env, kept.artifact, { held: true }))
     ) {
       return undefined;
     }
-    if (await bundlesRevoked(this.env, kept.graphs)) {
+    if (await bundlesRevoked(this.#env, kept.graphs)) {
       this.#results.letGoKept();
-      this.#dropBuilt();
+      this.#dropVerdicts();
       return undefined;
     }
     return kept;

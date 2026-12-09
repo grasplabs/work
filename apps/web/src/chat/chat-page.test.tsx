@@ -171,7 +171,7 @@ const opened = async (
     },
     cancel: async (chatId: string) => {
       asked.push(`cancel ${chatId}`);
-      return await Promise.resolve({ dropped: ["Germany?"] });
+      return await Promise.resolve(true);
     },
     sendNow: async (chatId: string) => {
       asked.push(`sendNow ${chatId}`);
@@ -1024,17 +1024,64 @@ describe("a chat's own page", () => {
     }
   );
 
-  it("puts the questions Stop dropped back in an empty box", async () => {
-    const { asked } = await opened("chat-a", undefined, answeringWithQueued);
+  it("shows what was queued under the stop as not answered after Stop, and leaves the box as it was", async () => {
+    let update: ((next: ChatUpdate) => void) | undefined;
+    const { asked } = await opened(
+      "chat-a",
+      undefined,
+      async (_chatId, _after, onUpdate) => {
+        await Promise.resolve();
+        update = onUpdate;
+        onUpdate(answering([{ id: "7", text: "Germany?" }]));
+        return await Promise.withResolvers<never>().promise;
+      }
+    );
     await settled();
+    await typed("Also Spain?");
     act(() => {
       buttonLabelled("Stop")?.click();
     });
     await settled();
+    // Core stops the answer and keeps what was queued, not answered.
+    await act(async () => {
+      update?.({
+        ...answering([]),
+        messages: [
+          ...answering([]).messages,
+          {
+            id: 2,
+            role: "assistant",
+            text: "Paris",
+            code: [],
+            tools: [],
+            end: "cancelled",
+            at: "2026-11-01T08:00:01.000Z",
+          },
+          {
+            id: 3,
+            role: "unanswered",
+            text: "Germany?",
+            at: "2026-11-01T08:00:02.000Z",
+          },
+        ],
+        partial: null,
+        running: false,
+      });
+      await Promise.resolve();
+    });
+    await settled();
+    const kept = [...document.querySelectorAll('[data-slot="message"]')].find(
+      (row) => row.textContent.includes("Germany?")
+    );
 
-    expect({ asked, box: box()?.textContent }).toStrictEqual({
+    expect({
+      asked,
+      kept: kept?.textContent.endsWith("Not answered"),
+      box: box()?.textContent,
+    }).toStrictEqual({
       asked: ["cancel chat-a"],
-      box: "Germany?",
+      kept: true,
+      box: "Also Spain?",
     });
   });
 

@@ -202,6 +202,46 @@ export const untoldPeople = (namespace: Env["WORKSPACES"]): Env["WORKSPACES"] =>
   });
 
 /**
+ * The App hosts' namespace, noting each App whose host is told of a
+ * revocation (`told`, by the App's ID) and telling it.
+ */
+export const tellingOf = (
+  namespace: Env["APPS"]
+): { namespace: Env["APPS"]; told: Set<string> } => {
+  const told = new Set<string>();
+  return {
+    told,
+    namespace: new Proxy(namespace, {
+      get: (target, property): unknown => {
+        if (property === "getByName") {
+          return (name: string) =>
+            new Proxy(target.getByName(name), {
+              get: (stub, method): unknown => {
+                if (method === "accessRevoked") {
+                  told.add(name);
+                }
+                const value: unknown = Reflect.get(stub, method);
+                if (typeof value !== "function") {
+                  return value;
+                }
+                // As `unreachableRevocations`: called through, never bound.
+                return (...args: unknown[]): unknown =>
+                  Reflect.apply(value, stub, args);
+              },
+            });
+        }
+        const value: unknown = Reflect.get(target, property);
+        if (typeof value !== "function") {
+          return value;
+        }
+        const bound: unknown = value.bind(target);
+        return bound;
+      },
+    }),
+  };
+};
+
+/**
  * The App hosts' namespace as a connection that can't reach them to tell
  * of a revocation sees it: every `accessRevoked` fails, anything else
  * goes through.

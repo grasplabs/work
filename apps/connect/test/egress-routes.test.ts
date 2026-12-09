@@ -7,8 +7,9 @@ import { routeFor } from "../src/egress.ts";
 // `{item}` bound to the items read, beside the read's own routes, bound
 // jointly. The ways it can fail first: a route that names no `{item}`
 // refused because no row names an item, a route that names one let
-// through with no item read, and the place's value for `{item}` silently
-// replaced by an item's.
+// through with no item read, the place's value for `{item}` silently
+// replaced by an item's, and a sync's own route under its read action's
+// reaching an item not read.
 
 const host = "api.example.test";
 
@@ -86,6 +87,34 @@ describe("a content or details read's other routes", () => {
       place: undefined,
       file: undefined,
       otherFile: undefined,
+    });
+  });
+
+  it("hold a sync's own route under its read action's to the items read, as they hold the action's, where no place binds anything", () => {
+    const own = { ...file, path: "/files/{item}/permissions" };
+    const read = { ...file, path: "/files/{item}" };
+    /** The path of the route a GET of `path` goes by in a read of `rows`. */
+    const placeless = (path: string, rows: Record<string, string>[]) =>
+      routeFor(
+        {
+          routes: [read, own],
+          values: {},
+          joint: { routes: [], rows, parts: [] },
+        },
+        "GET",
+        host,
+        new URL(`https://${host}${path}`)
+      )?.path;
+    expect({
+      item: placeless("/files/i1", [{ item: "i1" }]),
+      permissions: placeless("/files/i1/permissions", [{ item: "i1" }]),
+      unread: placeless("/files/i2/permissions", [{ item: "i1" }]),
+      further: placeless("/files/i1/permissions/p1", [{ item: "i1" }]),
+    }).toStrictEqual({
+      item: "/files/{item}",
+      permissions: "/files/{item}/permissions",
+      unread: undefined,
+      further: undefined,
     });
   });
 });

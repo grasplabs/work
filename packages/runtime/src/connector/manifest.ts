@@ -486,8 +486,11 @@ export type PlacesManifest = z.infer<typeof placesManifestSchema>;
  * approves the connector relies on. Where the action has no resource,
  * they name no parameter, and nothing ties them to what the action reads:
  * they are any reads on the connector's hosts that this manifest shows
- * whoever reviews or approves the connector. A sync with a
- * place may say how its places are found (`places`), each then read as a
+ * whoever reviews or approves the connector; but one may read under a GET
+ * of the action's, that route's path and then fixed segments alone, on
+ * its host, reaching by its parameters only fixed parts of what the
+ * action reaches (`/items/{item}/permissions` under `/items/{item}`). A
+ * sync with a place may say how its places are found (`places`), each then read as a
  * source of its own.
  */
 export const eventManifestSchema = z
@@ -1224,7 +1227,10 @@ export const connectorManifestSchema = z
     // past what the action can. An action that takes its resource
     // elsewhere (Google Drive's, in the query) is held to it by its own
     // code, and the sync's routes may leave it out on the action's hosts.
-    "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts"
+    // An action without a resource binds nothing: a route reads by a
+    // parameter only under a GET of the action's, adding fixed segments,
+    // so it reaches parts of what that route reaches and nothing else.
+    "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts. Where the action has no resource, a route names one only under a GET of the action's, on its host, adding fixed segments alone"
   )
   .refine(
     ({ actions, events = {} }) =>

@@ -52,6 +52,7 @@ import {
 import { isUniqueViolation } from "./db/d1.ts";
 import { conversation } from "./durable-objects.ts";
 import { allowingPermissionSql } from "./permissions.ts";
+import { releaseRevocationSql } from "./release-in-force.ts";
 import {
   approvalServing,
   listensAsApproved,
@@ -486,7 +487,7 @@ const appGrantHoldsSql = (
     WHERE code.app_id = ${app} AND code.version = ${appVersion})
   AND NOT EXISTS (SELECT 1 FROM sdk_release_manifests AS sealed
     WHERE sealed.app_id = ${app} AND sealed.version = ${appVersion}
-      AND sealed.revoked_at IS NOT NULL)
+      AND ${releaseRevocationSql(sql.raw("sealed"))} IS NOT NULL)
   AND ${grantSql(
     allowingPermissionSql(
       { type: "app", appId: app },

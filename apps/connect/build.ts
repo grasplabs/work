@@ -579,19 +579,13 @@ const theOldKit: OldKit = {
   files: [
     ...[
       "index.ts",
-      "calendar-sync.ts",
       "drive-sync.ts",
-      "gmail-sync.ts",
       "google-sync.ts",
       "shared-drive-sync.ts",
     ].map((file) => path.join(packages, "google-workspace/src", file)),
-    ...[
-      "index.ts",
-      "calendar-sync.ts",
-      "graph-sync.ts",
-      "mail-sync.ts",
-      "onedrive-sync.ts",
-    ].map((file) => path.join(packages, "microsoft-365/src", file)),
+    ...["index.ts", "graph-sync.ts", "onedrive-sync.ts"].map((file) =>
+      path.join(packages, "microsoft-365/src", file)
+    ),
     ...[
       "sample-connector.ts",
       "sample-sync-connector.ts",
@@ -1176,15 +1170,17 @@ export const buildConnectors = async (
   }));
   for (const { entry, manifest, declared, code } of reads) {
     // A connector made from a URL or built by a client goes by its ID;
-    // one of the release, by a name of its own, with a client nobody
-    // enters for it, and with a server inside no one company's network.
+    // one of the release, by a name of its own, with a server inside no
+    // one company's network. One that signs in with a registered client
+    // (`registration: "client"`) takes the one each company's admin
+    // enters, kept as its state: its manifest has no field for a client,
+    // so none is written into it.
     if (
       isPlatformMadeName(manifest.name) ||
-      manifest.mcp?.registration === "client" ||
       manifest.mcp?.network !== undefined
     ) {
       throw new Error(
-        `${entry} is named or signs in as only a connector made from a URL or built by a client does`
+        `${entry} is named or reached as only a connector made from a URL or built by a client is`
       );
     }
     // One serving its vendor's MCP server has no tools of its own.

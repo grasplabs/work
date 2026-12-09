@@ -1,11 +1,11 @@
 import {
   loadAppCompiler,
   loadUltracite,
-  packageBuilderCode,
+  connectorBuilderCode,
   platformCodeReadMs,
   appCompilerCode,
   specReaderCode,
-  startPackageBuilder,
+  startConnectorBuilder,
   startAppCompiler,
   startSpecReader,
   loadTypeChecker,
@@ -34,8 +34,8 @@ import {
 } from "./sandboxed.ts";
 
 // The release's platform code (the App compiler, Ultracite's lint, the
-// package builder, the file extractor), which reads hostile input (an App's source; npm
-// tarballs; uploads) without running it, run where it is bounded: on
+// connector builder, the file extractor), which reads hostile input (an
+// App's source; a connector's files; uploads) without running it, run where it is bounded: on
 // Cloudflare in a Dynamic Worker of core's own, whose CPU and memory the
 // runtime bounds; on-prem in a session on the sandbox host
 // (sandbox-session.ts), whose supervisor (scripts/workerd-sandbox.ts)
@@ -44,8 +44,8 @@ import {
 // thread, so it never runs in core's own process there. Threat model, and
 // how each is closed:
 // - A type built to recurse holds TypeScript's checker for good, whatever
-//   the source's size; a package (a decompression bomb, a vast graph, a
-//   file that takes esbuild over) holds the builder or fills its memory.
+//   the source's size; a connector's files (a file that takes esbuild
+//   over) hold the builder or fill its memory.
 //   The runtime or the supervisor ends the call at its bound (its CPU
 //   time, its wall-clock time, or `builderMemoryMib` of memory: more than
 //   App code gets, as TypeScript needs it, and asked for by core alone),
@@ -53,7 +53,7 @@ import {
 //   wherever it ran) as a `PlatformBoundError`, and keeps serving
 //   meanwhile, as nothing of it ran in core's process.
 // - A stop the load caused is taken for the input's fault, and kept: a
-//   page pinned as failed until the next release, a package refused.
+//   page pinned as failed until the next release, a connector refused.
 //   Only `cpu`, `memory` and `refused` are the input's own, whatever the
 //   load (`PlatformBoundError.own`); a `deadline` (waits for the shared
 //   machine count) or a `crashed` process (the kernel's OOM killer, which
@@ -67,7 +67,7 @@ import {
 //   and only that is kept.
 // - The input is made to stop the same way on Cloudflare and on-prem but
 //   is judged differently, so one path recompiles a page on every view
-//   at 60 s of CPU, or refuses a package the other accepts. Both run
+//   at 60 s of CPU, or refuses a connector the other accepts. Both run
 //   through one runner (`platformRunner`), whose stops map to the same
 //   verdicts.
 // - One shared build multiplies under load: every request asking for it
@@ -99,7 +99,7 @@ import {
 // - One owner's build reaches another's, or an App's code. A program is
 //   kept loaded between calls only as hosted keeps it warm (`programKey`):
 //   the compiler, the type checker and Ultracite once per release, the
-//   builder and the spec reader never. Its process serves its program's
+//   connector builder and the spec reader never. Its process serves its program's
 //   calls alone, one at a time, never another program's or App code, and
 //   goes after a stop, after its most calls, past its memory once a call
 //   ended, or when idle (scripts/workerd-sandbox.ts). What it keeps
@@ -174,7 +174,7 @@ export const platformWallMs = (
  * How the runtime says it stopped a Loader isolate over its limits, and
  * nothing else: exactly "Worker exceeded CPU time limit." or "Worker
  * exceeded memory limit.", never a message that only mentions them (a
- * file a hostile tarball names, a path a compiler error quotes).
+ * file a hostile connector names, a path a compiler error quotes).
  */
 const overLimit = /^Worker exceeded (?<limit>CPU time|memory) limit\.?$/u;
 
@@ -286,7 +286,7 @@ export type PlatformProgram =
   | "compiler"
   | "type-checker"
   | "ultracite"
-  | "package-builder"
+  | "connector-builder"
   | "spec-reader";
 
 /**
@@ -294,15 +294,14 @@ export type PlatformProgram =
  * loading it included: past its CPU time (`compilerTaskCpuMs`, 60 s, for
  * each), which bounds the work. The compiler's, the type checker's and
  * Ultracite's are past the build wait too (pages.ts), so a late build
- * still lands in the cache; the builder's takes in the reads of its
- * tarballs and the writes of its artifact, the spec reader's the reads of
- * its spec.
+ * still lands in the cache; the connector builder's and the spec
+ * reader's take in loading a fresh program and the reads of their input.
  */
 const programWallMs: Record<PlatformProgram, number> = {
   compiler: 75_000,
   "type-checker": 75_000,
   ultracite: 75_000,
-  "package-builder": 90_000,
+  "connector-builder": 90_000,
   "spec-reader": 90_000,
 };
 
@@ -368,11 +367,11 @@ interface WarmProgram {
 }
 
 /** The programs loaded fresh for each run, never kept warm. */
-type FreshProgram = "package-builder" | "spec-reader";
+type FreshProgram = "connector-builder" | "spec-reader";
 
 /** Whether `program` is loaded fresh for each run (`FreshProgram`). */
 const isFresh = (program: PlatformProgram): program is FreshProgram =>
-  program === "package-builder" || program === "spec-reader";
+  program === "connector-builder" || program === "spec-reader";
 
 /** The programs that run warm in core's own Loader, by name. */
 const warmPrograms: Record<
@@ -431,13 +430,13 @@ const callsOf = (program: PlatformProgram): number =>
  * tried once more in a fresh isolate of the call's own (`loadAppCompiler`,
  * `loadTypeChecker`), whose stop is the call's alone, and only that is
  * answered: a build is never kept as failed for what another did. The
- * builder runs in a fresh isolate per runner, so nothing one App's
- * packages leave in memory is there for the next, and its stops are its
- * own already. The spec reader runs in a fresh isolate per call: a spec is
+ * connector builder runs in a fresh isolate per runner, so nothing one
+ * connector's files leave in memory is there for the next, and its stops
+ * are its own already. The spec reader runs in a fresh isolate per call: a spec is
  * hostile input, and nothing one leaves is there for the next.
  */
 const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
-  let builder: ReturnType<typeof startPackageBuilder> | undefined;
+  let builder: ReturnType<typeof startConnectorBuilder> | undefined;
   const shared = async (
     { start, load }: WarmProgram,
     method: string,
@@ -472,7 +471,7 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
           args
         );
       }
-      if (program !== "package-builder") {
+      if (program !== "connector-builder") {
         return await shared(
           warmPrograms[program],
           method,
@@ -480,15 +479,15 @@ const inCore = (env: PlatformEnv, whose: string): PlatformRunner => {
           options?.once === true
         );
       }
-      builder ??= startPackageBuilder(quietLoader(env.LOADER), env.ASSETS);
+      builder ??= startConnectorBuilder(quietLoader(env.LOADER), env.ASSETS);
       return await loaderCall(await builder, method, args);
     },
     // No wall-clock bound in core: the runtime bounds each call's CPU.
     // A warm program's call is tried again at most once (`callsOf`). The
     // compiler's, the type checker's and Ultracite's are bound by their CPU
-    // time alone, as they compute and wait on nothing; the builder's and
-    // the spec reader's as long as one may take on the sandbox host, as
-    // they wait on reads of their tarballs and spec.
+    // time alone, as they compute and wait on nothing; the connector
+    // builder's and the spec reader's as long as one may take on the
+    // sandbox host, as each loads a fresh program first.
     callMs: (program) =>
       callsOf(program) *
       (platformCodeReadMs +
@@ -506,7 +505,7 @@ const programCode: Record<
   compiler: appCompilerCode,
   "type-checker": typeCheckerCode,
   ultracite: ultraciteCode,
-  "package-builder": packageBuilderCode,
+  "connector-builder": connectorBuilderCode,
   "spec-reader": specReaderCode,
 };
 
@@ -626,7 +625,7 @@ const hashOfCode = async (code: PlatformCode): Promise<string> => {
  * | Compiler | warm, one isolate per App and release (`startAppCompiler`), several calls at once | one process per release, one call at a time |
  * | Type checker | warm, one isolate per release, every App's checks, several at once (`startTypeChecker`) | one process per release, one call at a time |
  * | Ultracite | warm, one isolate per release, several at once (`startUltracite`) | one process per release, one call at a time |
- * | Package builder | fresh per runner (`startPackageBuilder`) | fresh per call: none kept |
+ * | Connector builder | fresh per runner (`startConnectorBuilder`) | fresh per call: none kept |
  * | Spec reader | fresh per call (`startSpecReader`) | fresh per call: none kept |
  *
  * Hosted keeps a compiler per App so that one App's builds never share

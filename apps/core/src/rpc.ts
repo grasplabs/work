@@ -35,6 +35,7 @@ import {
 } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
 import type { SessionRpc } from "./session-rpc.ts";
+import { staffAccessOn } from "./staff-access.ts";
 import { followObject } from "./upstream.ts";
 
 /** What the frontend reaches over `/rpc`, signed in or not. */
@@ -132,15 +133,25 @@ const outOfSubrequests = (error: unknown, depth = 0): boolean =>
 /** The most tellings a connection's socket holds for it: a few, each a few characters. */
 const maxQueuedRechecks = 4096;
 
-const signInOptions = (env: Env): SignInOption[] => {
+/**
+ * The ways in the sign-in page offers: the configured providers, less
+ * Grasp staff's while the organization keeps them out (staff-access.ts),
+ * so staff's own page says so rather than offer a way that is refused.
+ * The sign-in itself still checks (auth.ts).
+ */
+const signInOptions = async (env: Env): Promise<SignInOption[]> => {
   const config = signInConfig(env);
-  return config
-    ? signInProviders(env, config).map(({ providerId, label }) => ({
-        providerId,
-        label,
-        staff: providerId === providerIds.staff,
-      }))
-    : [];
+  if (!config) {
+    return [];
+  }
+  const options = signInProviders(env, config).map(({ providerId, label }) => ({
+    providerId,
+    label,
+    staff: providerId === providerIds.staff,
+  }));
+  return options.some(({ staff }) => staff) && !(await staffAccessOn(env))
+    ? options.filter(({ staff }) => !staff)
+    : options;
 };
 
 /** Who a connection signed in as, and how to read whether they still are. */
@@ -573,7 +584,7 @@ const browserConnection = async (
     : undefined;
   return {
     api: new CoreRpc(
-      signInOptions(env),
+      await signInOptions(env),
       mailSends(env),
       env.ASSETS,
       opened?.session

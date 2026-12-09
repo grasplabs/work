@@ -500,6 +500,13 @@ const lines = {
     fr: "Non effectué, car une modification précédente n’a pas fonctionné.",
     es: "No se ha hecho, porque un cambio anterior no ha funcionado.",
   },
+  stepNotRun: {
+    en: "Not done.",
+    nl: "Niet gedaan.",
+    de: "Nicht ausgeführt.",
+    fr: "Non effectué.",
+    es: "No se ha hecho.",
+  },
 
   // How a press ended: one line at the foot of the card.
 

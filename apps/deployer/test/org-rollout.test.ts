@@ -735,9 +735,9 @@ describe("an organization's rollout", () => {
   it("restores at once when the probe gets a definite wrong answer, every Worker uploaded whole again", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { connect } = await scriptsOf(client.clientId);
-    // The release's core answers as another release; the restore's
-    // connect upload finds it answering as it should again.
-    client.core.coreProbe = { asRelease: "26.01.1" };
+    // The release's core finds a bucket that doesn't answer; the
+    // restore's connect upload finds it answering as it should again.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
     // oxlint-disable require-await -- the fake waits on these; nothing to wait for
     cloudflare.beforeAnswering(uploading(connect), async () => {
       cloudflare.beforeAnswering(uploading(connect), async () => {
@@ -767,12 +767,12 @@ describe("an organization's rollout", () => {
         deploy: {
           releaseId: to,
           status: "failed",
-          error: "probe_release_mismatch",
+          error: "probe_binding_unanswered",
         },
         runner: null,
         releases: on(from),
         uploads: { connect: 2, core: 2 },
-        restoredTo: [{ cause: "probe_release_mismatch" }],
+        restoredTo: [{ cause: "probe_binding_unanswered" }],
       });
     } finally {
       errors.mockRestore();
@@ -817,10 +817,10 @@ describe("an organization's rollout", () => {
     }
   });
 
-  it("tries the probe again when it was answered at another version than the health check just before it, as two versions of a deploy answer for a moment, and calls the release done", async () => {
+  it("looks again when the probe answered at another version than the health check just before it, as two versions of a deploy answer for a moment, and calls the release done", async () => {
     const { client, to } = await clientAndRelease();
     // The health check is answered first by a version the deploy made
-    // before its last; the probe by the last.
+    // before its last; the probe by the last. Both are asked again.
     client.core.healthAnswersFirst = [crypto.randomUUID()];
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     await using _runs = followAdminRuns();
@@ -835,7 +835,7 @@ describe("an organization's rollout", () => {
         restored: await auditedOf(client.clientId, "release.rollback"),
       }).toStrictEqual({
         status: "complete",
-        probe: ["failed", "succeeded"],
+        probe: ["succeeded"],
         deploy: { releaseId: to, status: "done", error: null },
         runner: null,
         restored: [],
@@ -845,13 +845,60 @@ describe("an organization's rollout", () => {
     }
   });
 
+  it("restores the release before while an isolate of the release that failed still answers first", async () => {
+    const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
+    // The release's core finds a bucket that doesn't answer. Once the
+    // restore put the release before back, an isolate of the one that
+    // failed answers its first look, health check and probe alike.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
+    const failed = crypto.randomUUID();
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        delete client.core.coreProbe;
+        client.core.healthAnswersFirst = [failed];
+        client.core.probeAnswersFirst = [{ version: failed, release: to }];
+      });
+    });
+    // oxlint-enable require-await
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await using _runs = followAdminRuns();
+    try {
+      const runId = await rollOut(client.clientId, to);
+      await hurriedToEnd(runId);
+
+      expect({
+        restore: await restoreEndsOf(runId),
+        ...(await deployOf(client.clientId)),
+        releases: await releasesOf(client.clientId),
+        failed: await auditedOf(client.clientId, "deploy.fail", [
+          "error",
+          "restored",
+        ]),
+      }).toStrictEqual({
+        restore: ["succeeded"],
+        deploy: {
+          releaseId: to,
+          status: "failed",
+          error: "probe_binding_unanswered",
+        },
+        runner: null,
+        releases: on(from),
+        failed: [{ error: "probe_binding_unanswered", restored: true }],
+      });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it("goes on with a restore an earlier try started, never rolling it back again onto the release that failed", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { connect } = await scriptsOf(client.clientId);
-    // The release's core answers as another release. The restore's first
-    // try puts the release before back, and its core doesn't answer the
+    // The release's core finds a bucket that doesn't answer. The restore's
+    // first try puts the release before back, and its core doesn't answer the
     // probe; the next try's does.
-    client.core.coreProbe = { asRelease: "26.01.1" };
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
     // oxlint-disable require-await -- the fake waits on these; nothing to wait for
     cloudflare.beforeAnswering(uploading(connect), async () => {
       cloudflare.beforeAnswering(uploading(connect), async () => {
@@ -881,13 +928,13 @@ describe("an organization's rollout", () => {
         deploy: {
           releaseId: to,
           status: "failed",
-          error: "probe_release_mismatch",
+          error: "probe_binding_unanswered",
         },
         runner: null,
         releases: on(from),
         // Started once, from the release that failed.
         rollbacks: [{ from: to }],
-        failed: [{ error: "probe_release_mismatch", restored: true }],
+        failed: [{ error: "probe_binding_unanswered", restored: true }],
       });
     } finally {
       errors.mockRestore();
@@ -896,16 +943,26 @@ describe("an organization's rollout", () => {
 
   it("puts the release before back at once when the probe step never got an answer, every retry of the restore its own", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
+    const { connect } = await scriptsOf(client.clientId);
     // Core never answers the signed probe, as one that crashes at its
     // start: every try of the probe step fails, and so does the release
-    // before's probe in the restore's first try.
+    // before's probe in the restore's first try. The restore's second
+    // try's connect upload (the deploy's, then each try's) finds it
+    // answering.
     client.core.coreProbe = "absent";
+    // oxlint-disable require-await -- the fake waits on these; nothing to wait for
+    cloudflare.beforeAnswering(uploading(connect), async () => {
+      cloudflare.beforeAnswering(uploading(connect), async () => {
+        cloudflare.beforeAnswering(uploading(connect), async () => {
+          delete client.core.coreProbe;
+        });
+      });
+    });
+    // oxlint-enable require-await
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     await using _runs = followAdminRuns();
     try {
       const runId = await rollOut(client.clientId, to);
-      await restoreFailed(runId, 1);
-      delete client.core.coreProbe;
       await hurriedToEnd(runId);
 
       expect({
@@ -935,8 +992,9 @@ describe("an organization's rollout", () => {
   it("spends none of the restore's retries on tries the admin's redeploys cut off", async () => {
     const { client, from, to } = await clientAndRelease(connectChanged);
     const { core } = await scriptsOf(client.clientId);
-    // The release's core answers as another release: the restore runs.
-    client.core.coreProbe = { asRelease: "26.01.1" };
+    // The release's core finds a bucket that doesn't answer: the restore
+    // runs.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
     // From core's upload on, the client key's first read is the probe
     // step's; each of the restore's next three tries is held at its own,
     // where the admin's redeploy cuts it off.
@@ -1010,11 +1068,11 @@ describe("an organization's rollout", () => {
         deploy: {
           releaseId: to,
           status: "failed",
-          error: "probe_release_mismatch",
+          error: "probe_binding_unanswered",
         },
         runner: null,
         releases: on(from),
-        failed: [{ error: "probe_release_mismatch", restored: true }],
+        failed: [{ error: "probe_binding_unanswered", restored: true }],
       });
     } finally {
       holding.released.resolve(true);
@@ -1026,9 +1084,9 @@ describe("an organization's rollout", () => {
   it("records a restore whose every retry failed a moment as failed once the pass settles its run, and tells staff at once", async () => {
     const { client, to } = await clientAndRelease(connectChanged);
     const { connect } = await scriptsOf(client.clientId);
-    // The release's core answers as another release; once the restore put
-    // the release before back, its core never answers the probe.
-    client.core.coreProbe = { asRelease: "26.01.1" };
+    // The release's core finds a bucket that doesn't answer; once the
+    // restore put the release before back, its core never answers the probe.
+    client.core.coreProbe = { down: ["AUDIT_ARCHIVE"] };
     // oxlint-disable require-await -- the fake waits on these; nothing to wait for
     cloudflare.beforeAnswering(uploading(connect), async () => {
       cloudflare.beforeAnswering(uploading(connect), async () => {

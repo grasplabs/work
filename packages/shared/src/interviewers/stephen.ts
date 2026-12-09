@@ -9,7 +9,7 @@ import type { InterviewLocale as Locale } from "../onboarding.ts";
 export const SPEAKS: Record<Locale, string> = {
   en: "English.",
   nl: 'Dutch, in plain words anyone follows. Say "je". Dutch with English names of systems in it is normal: keep those names as they are. But never an English phrase of your own in a Dutch sentence: "out of ten" is "van de tien", "got it" is "helder".',
-  de: 'German, in plain words. Say "du". Never an English phrase of your own in a German sentence: "out of ten" is "von zehn", "got it" is "verstanden".',
+  de: 'German, in plain words. Say "Sie". Never an English phrase of your own in a German sentence: "out of ten" is "von zehn", "got it" is "verstanden".',
   fr: 'French, in plain words. Say "vous". Never an English phrase of your own in a French sentence: "out of ten" is "sur dix", "got it" is "compris".',
   es: 'Spanish from Spain, in plain words. Say "tú". Never an English phrase of your own in a Spanish sentence: "out of ten" is "de cada diez", "got it" is "entendido".',
 };

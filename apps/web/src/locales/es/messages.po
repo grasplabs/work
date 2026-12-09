@@ -184,6 +184,14 @@ msgstr "{app} está conectado"
 msgid "{app} is connected again"
 msgstr "{app} vuelve a estar conectado"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} necesita primero el cliente de tu empresa. Introduce su ID de cliente y su secreto."
+
+#: src/connections/connect-dialog.tsx
+msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+msgstr "{app} inicia sesión a través de una aplicación que tu empresa registra en {app}. Registra una con la URL de redirección de abajo e introduce su ID de cliente y su secreto: a partir de entonces, todos los que conecten {app} inician sesión a través de ella."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "{app}, {whose}'s own"
 msgstr "{app}, cuenta propia de {whose}"
@@ -1880,6 +1888,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "Un cambio en los datos existentes de la aplicación no pasó su comprobación, así que no se publicó. Pide a Grasp en el chat que lo corrija."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "Un paquete de código que usa esta aplicación resultó ser dañino y ahora está bloqueado. Pide a Grasp en el chat que lo sustituya."
 
@@ -2474,6 +2483,10 @@ msgstr "Añadir archivos o fotos"
 msgid "Add index"
 msgstr "Añadir índice"
 
+#: src/connections/redirect-address.tsx
+msgid "Add it to the app you registered, as its redirect URL."
+msgstr "Añádela a la aplicación que registraste, como su URL de redirección."
+
 #: src/apps/field-editor.tsx
 msgid "Add option"
 msgstr "Añadir opción"
@@ -2911,6 +2924,7 @@ msgstr "Un administrador todavía puede eliminar un documento concreto."
 msgid "An admin connects this"
 msgstr "Lo conecta un administrador"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "Un administrador lo conecta para todos."
@@ -3100,6 +3114,10 @@ msgstr "Otra cuenta de {signIn}"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Otro administrador cambió su rol al mismo tiempo. Revísalo y vuelve a intentarlo."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Otro administrador introdujo el cliente de este conector al mismo tiempo, así que el tuyo no se guardó. Vuelve a cargar la página para ver cómo está ahora."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -4877,9 +4895,17 @@ msgstr "Borrado"
 msgid "Click or drop a picture."
 msgstr "Haz clic o suelta una imagen."
 
+#: src/connections/connect-dialog.tsx
+msgid "Client ID"
+msgstr "ID de cliente"
+
 #: src/connections/add-connector.tsx
 msgid "Client ID (optional)"
 msgstr "ID de cliente (opcional)"
+
+#: src/connections/connect-dialog.tsx
+msgid "Client secret"
+msgstr "Secreto de cliente"
 
 #: src/connections/add-connector.tsx
 msgid "Client secret (optional)"
@@ -5535,6 +5561,10 @@ msgstr "Copiar el mensaje"
 #: src/frame/ui-words.tsx
 msgid "Copy the output"
 msgstr "Copiar la salida"
+
+#: src/connections/redirect-address.tsx
+msgid "Copy the redirect URL"
+msgstr "Copiar la URL de redirección"
 
 #: src/shown-once.tsx
 msgid "Copy the secret"
@@ -7072,6 +7102,19 @@ msgstr "Escribe un tipo de evento."
 msgid "Enter the address to let in again."
 msgstr "Escribe la dirección que vuelve a tener acceso."
 
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Volver a introducir el cliente"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Volver a introducir el cliente de {app}"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Introduce el ID de cliente y el secreto de la aplicación que tu empresa registró en {app}. Todos los que hayan iniciado sesión en {app} con el cliente actual tendrán que volver a iniciar sesión. El acceso concedido a través de la aplicación anterior sigue siendo válido en {app} hasta que esa aplicación o su secreto se desactiven allí."
+
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
 msgstr "Escribe el correo de al menos una persona para invitarla."
@@ -7874,6 +7917,10 @@ msgstr "Busca lo que es nuevo o ha cambiado desde la última vez."
 #: src/agents/agent-templates.ts
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Busca lo último que se acordó con ellos y lo que sigue pendiente."
+
+#: src/connections/descriptions.ts
+msgid "Find, create and edit designs in Canva."
+msgstr "Busca, crea y edita diseños en Canva."
 
 #: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
@@ -8716,6 +8763,7 @@ msgid "Grasp itself"
 msgstr "El propio Grasp"
 
 #: src/connections/add-connector.tsx
+#: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp lo guarda sellado y no vuelve a mostrarlo."
 
@@ -8905,6 +8953,7 @@ msgstr "La comprobación de seguridad de Grasp para paquetes de código va con r
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "El equipo de Grasp puede iniciar sesión como administrador para ayudarte con la configuración y el soporte. Todo lo que hace queda en tu registro de auditoría."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "El equipo de Grasp no puede iniciar sesión."
@@ -9663,9 +9712,9 @@ msgstr "Invitado el {date}"
 msgid "Invited a guest"
 msgstr "Añadió un invitado"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "¿Eres invitado?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "¿Eres invitado? Usa un código"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10843,8 +10892,8 @@ msgid "Location"
 msgstr "Ubicación"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Iniciar sesión"
+msgid "Log in to Grasp"
+msgstr "Inicia sesión en Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -12417,6 +12466,10 @@ msgstr "No permitida"
 msgid "not an email address"
 msgstr "no es una dirección de correo"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Sin responder"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Aún sin respuesta"
@@ -13615,6 +13668,7 @@ msgstr "Opcional"
 msgid "Options"
 msgstr "Opciones"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "o"
@@ -14156,6 +14210,10 @@ msgstr "Fijar al principio"
 msgid "Pixel sand"
 msgstr "Arena de píxeles"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Lugar"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Aplicar una retención legal"
@@ -14325,6 +14383,10 @@ msgstr "Página anterior"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Precio"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacidad"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -14845,6 +14907,10 @@ msgstr "Censurar la respuesta"
 #: src/brain/gap-actions.tsx
 msgid "Redact this answer?"
 msgstr "¿Censurar esta respuesta?"
+
+#: src/connections/redirect-address.tsx
+msgid "Redirect URL"
+msgstr "URL de redirección"
 
 #: src/frame/ui-words.tsx
 msgid "Redone"
@@ -16809,10 +16875,6 @@ msgstr "Inicia sesión para abrir tu conversación"
 msgid "Sign in with {label}"
 msgstr "Iniciar sesión con {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Inicia sesión con un código"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Inicia sesión con la cuenta de {app} que debe usar Grasp. Se conecta una sola vez, para todos: tu organización la usa mediante los permisos que concedes."
@@ -17965,6 +18027,10 @@ msgstr "Terminal"
 msgid "Terminal output"
 msgstr "Salida del terminal"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Términos"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Terms"
@@ -18494,6 +18560,10 @@ msgstr "No se pudo cambiar el nombre del chat. Inténtalo de nuevo."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "Los controles, revisiones y registros que el regulador espera de usted."
 
+#: src/connections/connect-dialog.tsx
+msgid "The client ID {app} shows for the app you registered."
+msgstr "El ID de cliente que {app} muestra para la aplicación que registraste."
+
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
 msgstr "El ID de cliente tiene como máximo 512 caracteres, y su secreto como máximo 4096."
@@ -18906,12 +18976,16 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "El servicio ha cambiado su forma de comunicarse con Grasp, así que no se ha hecho nada. Vuelve a intentarlo."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "El servicio no pudo decirle a Grasp de forma fiable qué ha cambiado, así que tus disparadores ahí no inician nada nuevo por ahora. Grasp lo vuelve a intentar cada hora. Volver a conectar no lo soluciona. Si no vuelve, contacta con el soporte de Grasp."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "El servicio no pudo decirle a Grasp de forma fiable qué ha cambiado, así que tus disparadores ahí no inician nada nuevo por ahora. Grasp lo vuelve a intentar una vez al día. Volver a conectar no lo soluciona. Si no vuelve, contacta con el soporte de Grasp."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "El servicio no ha podido aceptar esto, así que no se ha hecho nada. Vuelve a intentarlo más tarde y contacta con el soporte de Grasp si sigue pasando."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "El servicio no aceptó la aplicación que tu empresa registró para él. Un administrador puede revisar esa aplicación en el servicio y volver a introducir su ID de cliente y su secreto en la página del conector."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."
@@ -18928,6 +19002,10 @@ msgstr "El servicio no ha respondido, así que ahora no se ha podido leer. Vuelv
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "El servicio no ha respondido. Vuelve a intentarlo dentro de unos minutos."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "Desde hace más de un día, el servicio le pide a Grasp que espere en cada lectura, así que por ahora no llega nada nuevo de ahí. Grasp espera lo que le pide y después sigue leyendo por sí solo. Volver a conectar no lo cambia."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23572,6 +23650,14 @@ msgstr "Tus disparadores se perdieron eventos de una conexión"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Tus disparadores inician una nueva versión de {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Tus disparadores ya no reciben cambios nuevos"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Tus disparadores ya no reciben cambios nuevos de {name}"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

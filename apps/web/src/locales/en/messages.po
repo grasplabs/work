@@ -184,6 +184,14 @@ msgstr "{app} is connected"
 msgid "{app} is connected again"
 msgstr "{app} is connected again"
 
+#: src/connections/connect-dialog.tsx
+msgid "{app} needs your company's client first. Enter its client ID and secret."
+msgstr "{app} needs your company's client first. Enter its client ID and secret."
+
+#: src/connections/connect-dialog.tsx
+msgid "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+msgstr "{app} signs in through an app your company registers with {app}. Register one with the redirect URL below and enter its client ID and secret: everyone who connects {app} then signs in through it."
+
 #: src/connections/revocations-by-hand.tsx
 msgid "{app}, {whose}'s own"
 msgstr "{app}, {whose}'s own"
@@ -1880,6 +1888,7 @@ msgid "A change to the App's existing data failed its check, so it wasn't publis
 msgstr "A change to the App's existing data failed its check, so it wasn't published. Ask Grasp in the chat to fix it."
 
 #: src/error-words.ts
+#: src/pages/frame-failure.tsx
 msgid "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 msgstr "A code package this App uses was found to be harmful and is now blocked. Ask Grasp in the chat to replace it."
 
@@ -2474,6 +2483,10 @@ msgstr "Add files or photos"
 msgid "Add index"
 msgstr "Add index"
 
+#: src/connections/redirect-address.tsx
+msgid "Add it to the app you registered, as its redirect URL."
+msgstr "Add it to the app you registered, as its redirect URL."
+
 #: src/apps/field-editor.tsx
 msgid "Add option"
 msgstr "Add option"
@@ -2911,6 +2924,7 @@ msgstr "An admin can still delete a specific document."
 msgid "An admin connects this"
 msgstr "An admin connects this"
 
+#: src/connections/connect-dialog.tsx
 #: src/connections/integration-facts.ts
 msgid "An admin connects this for everyone."
 msgstr "An admin connects this for everyone."
@@ -3100,6 +3114,10 @@ msgstr "Another {signIn} account"
 #: src/error-words.ts
 msgid "Another admin changed their role at the same time. Check it, and try again."
 msgstr "Another admin changed their role at the same time. Check it, and try again."
+
+#: src/error-words.ts
+msgid "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
+msgstr "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now."
 
 #: src/error-words.ts
 msgid "Another agent already has that name."
@@ -4877,9 +4895,17 @@ msgstr "Cleared"
 msgid "Click or drop a picture."
 msgstr "Click or drop a picture."
 
+#: src/connections/connect-dialog.tsx
+msgid "Client ID"
+msgstr "Client ID"
+
 #: src/connections/add-connector.tsx
 msgid "Client ID (optional)"
 msgstr "Client ID (optional)"
+
+#: src/connections/connect-dialog.tsx
+msgid "Client secret"
+msgstr "Client secret"
 
 #: src/connections/add-connector.tsx
 msgid "Client secret (optional)"
@@ -5535,6 +5561,10 @@ msgstr "Copy the message"
 #: src/frame/ui-words.tsx
 msgid "Copy the output"
 msgstr "Copy the output"
+
+#: src/connections/redirect-address.tsx
+msgid "Copy the redirect URL"
+msgstr "Copy the redirect URL"
 
 #: src/shown-once.tsx
 msgid "Copy the secret"
@@ -7072,6 +7102,19 @@ msgstr "Enter an event type."
 msgid "Enter the address to let in again."
 msgstr "Enter the address to let in again."
 
+#: src/connections/app/words.ts
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client again"
+msgstr "Enter the client again"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client for {app} again"
+msgstr "Enter the client for {app} again"
+
+#: src/connections/connect-dialog.tsx
+msgid "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+msgstr "Enter the client ID and secret of the app your company registered with {app}. Everyone signed in to {app} through the client it has now then has to sign in again. Access given through the previous app stays valid at {app} until that app or its secret is turned off there."
+
 #: src/settings/invitations.tsx
 msgid "Enter the email of at least one person to invite."
 msgstr "Enter the email of at least one person to invite."
@@ -7874,6 +7917,10 @@ msgstr "Find what is new or changed since the last time."
 #: src/agents/agent-templates.ts
 msgid "Find what was last agreed with them, and what is still open."
 msgstr "Find what was last agreed with them, and what is still open."
+
+#: src/connections/descriptions.ts
+msgid "Find, create and edit designs in Canva."
+msgstr "Find, create and edit designs in Canva."
 
 #: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
@@ -8716,6 +8763,7 @@ msgid "Grasp itself"
 msgstr "Grasp itself"
 
 #: src/connections/add-connector.tsx
+#: src/connections/connect-dialog.tsx
 msgid "Grasp keeps it sealed and never shows it again."
 msgstr "Grasp keeps it sealed and never shows it again."
 
@@ -8905,6 +8953,7 @@ msgstr "Grasp's safety check for code packages is behind, so nothing can be adde
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Grasp's team can't sign in."
@@ -9663,9 +9712,9 @@ msgstr "Invited {date}"
 msgid "Invited a guest"
 msgstr "Invited a guest"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Invited as a guest?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Invited as a guest? Use a code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10843,8 +10892,8 @@ msgid "Location"
 msgstr "Location"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Log in"
+msgid "Log in to Grasp"
+msgstr "Log in to Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -12417,6 +12466,10 @@ msgstr "Not allowed"
 msgid "not an email address"
 msgstr "not an email address"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Not answered"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Not answered yet"
@@ -13615,6 +13668,7 @@ msgstr "Optional"
 msgid "Options"
 msgstr "Options"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "or"
@@ -14156,6 +14210,10 @@ msgstr "Pin to the start"
 msgid "Pixel sand"
 msgstr "Pixel sand"
 
+#: src/inbox/items.ts
+msgid "Place"
+msgstr "Place"
+
 #: src/apps/release-controls.tsx
 msgid "Place a legal hold"
 msgstr "Place a legal hold"
@@ -14325,6 +14383,10 @@ msgstr "Previous page"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Price"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -14845,6 +14907,10 @@ msgstr "Redact the answer"
 #: src/brain/gap-actions.tsx
 msgid "Redact this answer?"
 msgstr "Redact this answer?"
+
+#: src/connections/redirect-address.tsx
+msgid "Redirect URL"
+msgstr "Redirect URL"
 
 #: src/frame/ui-words.tsx
 msgid "Redone"
@@ -16809,10 +16875,6 @@ msgstr "Sign in to open your conversation"
 msgid "Sign in with {label}"
 msgstr "Sign in with {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Sign in with a code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
@@ -17965,6 +18027,10 @@ msgstr "Terminal"
 msgid "Terminal output"
 msgstr "Terminal output"
 
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Terms"
+
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
 msgid "Terms"
@@ -18494,6 +18560,10 @@ msgstr "The chat couldn't be renamed. Try again."
 msgid "The checks, reviews and records the regulator expects from you."
 msgstr "The checks, reviews and records the regulator expects from you."
 
+#: src/connections/connect-dialog.tsx
+msgid "The client ID {app} shows for the app you registered."
+msgstr "The client ID {app} shows for the app you registered."
+
 #: src/connections/add-connector.tsx
 msgid "The client ID is at most 512 characters, and its secret at most 4,096."
 msgstr "The client ID is at most 512 characters, and its secret at most 4,096."
@@ -18906,12 +18976,16 @@ msgid "The service changed how it talks to Grasp, so nothing was done. Try again
 msgstr "The service changed how it talks to Grasp, so nothing was done. Try again."
 
 #: src/inbox/items.ts
-msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
-msgstr "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again every hour. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
+msgstr "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
 
 #: src/error-words.ts
 msgid "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
 msgstr "The service couldn't take this, so nothing was done. Try again later, and contact Grasp support if it keeps happening."
+
+#: src/error-words.ts
+msgid "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
+msgstr "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page."
 
 #: src/error-words.ts
 msgid "The service didn't accept these details. Check them and try again."
@@ -18928,6 +19002,10 @@ msgstr "The service didn't respond, so it couldn't be read just now. Try again i
 #: src/error-words.ts
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "The service didn't respond. Try again in a few minutes."
+
+#: src/inbox/items.ts
+msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
+msgstr "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
 
 #: src/error-words.ts
 msgid "The service is limiting how often Grasp can read it, so it couldn't be read just now. Try again in a few minutes."
@@ -23572,6 +23650,14 @@ msgstr "Your triggers missed events at a connection"
 #: src/inbox/items.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Your triggers start a new version of {workflowName}"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes"
+msgstr "Your triggers stopped hearing new changes"
+
+#: src/inbox/items.ts
+msgid "Your triggers stopped hearing new changes at {name}"
+msgstr "Your triggers stopped hearing new changes at {name}"
 
 #: src/inbox/items.ts
 msgid "Your triggers stopped hearing new files"

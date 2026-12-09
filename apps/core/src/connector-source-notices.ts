@@ -21,7 +21,8 @@ import { triggerListeners } from "./workflows/connector-triggers.ts";
 // for them. Connect records each as it happens (`connection.events.refused`
 // or `connection.events.failed`, marked `serviceOff` when the service isn't
 // switched on for Grasp, `orgBlocked` when the company's own settings there
-// don't allow Grasp, or `failsSource` when the source itself failed; or
+// don't allow Grasp, `failsSource` when the source itself failed, or
+// `rateLimited` when the vendor has had a sync wait over a day; or
 // each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
@@ -76,8 +77,9 @@ const dropActions = new Set([
  * `detail` says it: a failure connect marked with what it was (events.ts
  * `failedDetail`) is the service not switched on for Grasp
  * (`service_off`), the company's own settings not allowing Grasp
- * (`org_blocked`), or the source itself failing (`source_failed`); one
- * without a mark, as every failure recorded before connect marked them,
+ * (`org_blocked`), the source itself failing (`source_failed`), or the
+ * vendor having had a sync wait on every read for more than a day
+ * (`rate_limited`); one without a mark, as every failure recorded before connect marked them,
  * `failed`.
  */
 const stopReasonOf = (
@@ -95,6 +97,9 @@ const stopReasonOf = (
   }
   if (detail.orgBlocked === true) {
     return "org_blocked";
+  }
+  if (detail.rateLimited === true) {
+    return "rate_limited";
   }
   return detail.failsSource === true ? "source_failed" : "failed";
 };

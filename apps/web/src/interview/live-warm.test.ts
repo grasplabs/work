@@ -12,7 +12,8 @@ import { z } from "zod";
 
 import { agentSockets } from "./agent-socket.ts";
 import type { AgentSide } from "./agent-socket.ts";
-import type { LiveHandlers } from "./live.ts";
+import type * as LiveModule from "./live.ts";
+import type { Live, LiveHandlers } from "./live.ts";
 
 // A conversation's opening asked of core ahead (live.ts `warmLive`), as
 // they press "I'm ready" at the guide's end, and taken as the page joins it
@@ -31,6 +32,9 @@ import type { LiveHandlers } from "./live.ts";
 //   still held there, core not yet told: refused as one held elsewhere
 //   (409 `interview.voice_elsewhere`).
 // Each test loads live.ts afresh: what it holds lives as long as the page.
+// Each also leaves nothing behind, passed or failed: what it joined is
+// closed and what it asked ahead let go of after it, its timers run out on
+// its own clock, and nothing in it waits on real time.
 
 /** What opens a conversation, as the loop asks for it. */
 const request = {
@@ -144,10 +148,21 @@ const openedWith = (side: AgentSide | undefined): string | undefined => {
   return typeof told?.text === "string" ? told.text : undefined;
 };
 
-/** live.ts as a page loads it: nothing asked ahead yet. */
-const freshLive = async () => {
-  vi.resetModules();
-  return await import("./live.ts");
+/** live.ts as this test's page loaded it (`beforeEach`): nothing asked ahead yet. */
+let page: typeof LiveModule;
+
+/** The conversations this test's page joined: closed after it, however it ended. */
+let joined: Live[] = [];
+
+/** Joins as the loop does (live.ts `joinLive`), the conversation kept to close after the test. */
+const joinLive = async (
+  ...args: Parameters<typeof page.joinLive>
+): ReturnType<typeof page.joinLive> => {
+  const live = await page.joinLive(...args);
+  if (live !== null && !("refused" in live)) {
+    joined.push(live);
+  }
+  return live;
 };
 
 /** Lets what was started go on until it waits on nothing. */
@@ -156,29 +171,61 @@ const settled = async (): Promise<void> => {
 };
 
 describe("a conversation's opening asked ahead", () => {
-  // ElevenLabs's SDK, loaded before any test's clock starts.
+  // ElevenLabs's SDK and live.ts's own modules, loaded cold once.
   beforeAll(async () => {
     await import("@elevenlabs/client");
+    await import("./live.ts");
   });
 
-  beforeEach(() => {
+  // live.ts loaded afresh for each test, with all the SDK code it loads as
+  // a conversation opens, before the test's clock starts: loading takes
+  // real time (seconds on a loaded machine), and a test that timed out on
+  // it went on unseen once it loaded, asking the next test's core.
+  beforeEach(async () => {
+    vi.resetModules();
+    [page] = await Promise.all([
+      import("./live.ts"),
+      import("@elevenlabs/client"),
+      import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+      import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+    ]);
+    // Every clock live.ts reads, its 5 s watch for quiet included: none
+    // runs on real time beside the test's.
     vi.useFakeTimers({
-      toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "Date",
+        "performance",
+      ],
     });
     core();
+    heardBack.length = 0;
   });
 
+  // Also after a test that failed: else what it left (a conversation still
+  // on, an opening still held, each listening for the page to go) tells
+  // the next test's core as its page goes.
   afterEach(async () => {
+    const left = joined;
+    joined = [];
+    await Promise.all(
+      left.map(async (live) => {
+        await live.close();
+      })
+    );
+    page.forgetWarmLive();
     await vi.runOnlyPendingTimersAsync();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
   it("asks core once, though asked for twice, and the conversation joins with it without asking again", async () => {
-    const { joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
-    warmLive(request, true);
+    page.warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     const askedAhead = posted.length;
     // Its minutes moved on meanwhile: the same conversation still.
@@ -196,38 +243,30 @@ describe("a conversation's opening asked ahead", () => {
       posted: [{ action: "open", locale: "en", keepalive: false }],
       openedWith: "Opened 1.",
     });
-    if (live !== null && !("refused" in live)) {
-      await live.close();
-    }
   });
 
   it("is taken once: the next conversation asks core anew", async () => {
-    const { joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     const first = await joinLive(request, on, true);
     if (first !== null && !("refused" in first)) {
       await first.close();
     }
-    const second = await joinLive(request, on, true);
+    await joinLive(request, on, true);
     await settled();
 
     expect({
       opens: posted.filter(({ action }) => action === "open").length,
       openedWith: sides.map(openedWith),
     }).toStrictEqual({ opens: 2, openedWith: ["Opened 1.", "Opened 2."] });
-    if (second !== null && !("refused" in second)) {
-      await second.close();
-    }
   });
 
   it("is let go of, and core told, when the conversation joined is another: another language", async () => {
-    const { joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
-    const live = await joinLive({ ...request, locale: "nl" }, on, true);
+    await joinLive({ ...request, locale: "nl" }, on, true);
     await settled();
 
     expect({
@@ -241,18 +280,14 @@ describe("a conversation's opening asked ahead", () => {
       ],
       openedWith: "Opened 2.",
     });
-    if (live !== null && !("refused" in live)) {
-      await live.close();
-    }
   });
 
   it("is let go of once it is too old to take, and the conversation opens anew", async () => {
-    const { joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     await vi.advanceTimersByTimeAsync(50_000);
-    const live = await joinLive(request, on, true);
+    await joinLive(request, on, true);
     await settled();
 
     expect({
@@ -264,24 +299,20 @@ describe("a conversation's opening asked ahead", () => {
       posted: ["open", "close pass-1", "open"],
       openedWith: "Opened 2.",
     });
-    if (live !== null && !("refused" in live)) {
-      await live.close();
-    }
   });
 
   it("is let go of before another conversation opens, though core still answers for it: never two at once", async () => {
     const answering = Promise.withResolvers<null>();
     core({ "open 1": answering.promise });
-    const { joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     // Another language, while core still opens the one asked ahead.
     const joining = joinLive({ ...request, locale: "nl" }, on, true);
     await settled();
     const whileAsked = posted.map(({ action }) => action);
     answering.resolve(null);
-    const live = await joining;
+    await joining;
     await settled();
 
     expect({
@@ -295,25 +326,21 @@ describe("a conversation's opening asked ahead", () => {
       posted: ["open", "close pass-1", "open"],
       openedWith: "Opened 2.",
     });
-    if (live !== null && !("refused" in live)) {
-      await live.close();
-    }
   });
 
   it("is let go of when the loop stops, and a conversation opened right after waits until core was told", async () => {
     const telling = Promise.withResolvers<null>();
     core({ "close 1": telling.promise });
-    const { forgetWarmLive, joinLive, warmLive } = await freshLive();
     const sides = agentSockets();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     // Paused, or taken over in another tab, and started again at once.
-    forgetWarmLive();
+    page.forgetWarmLive();
     const joining = joinLive(request, on, true);
     await settled();
     const whileTold = posted.map(({ action }) => action);
     telling.resolve(null);
-    const live = await joining;
+    await joining;
     await settled();
 
     expect({
@@ -325,21 +352,17 @@ describe("a conversation's opening asked ahead", () => {
       posted: ["open", "close", "open"],
       openedWith: "Opened 2.",
     });
-    if (live !== null && !("refused" in live)) {
-      await live.close();
-    }
   });
 
   it("is let go of as the page goes, core told, and never asked ahead again on that link", async () => {
-    const { warmLive } = await freshLive();
-    warmLive(request, true);
+    page.warmLive(request, true);
     await settled();
     window.dispatchEvent(new Event("pagehide"));
     await settled();
-    warmLive({ ...request, locale: "nl" }, true);
+    page.warmLive({ ...request, locale: "nl" }, true);
     await settled();
     // Another link's is asked for as before.
-    warmLive({ ...request, secret: "t".repeat(43) }, true);
+    page.warmLive({ ...request, secret: "t".repeat(43) }, true);
     await settled();
 
     expect(posted).toStrictEqual([

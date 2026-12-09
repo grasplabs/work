@@ -4,10 +4,10 @@ import {
   isolateSettings,
   loadAppCompiler,
   loadUltracite,
-  packageBuilderCode,
-  packageBuilderSettings,
+  connectorBuilderCode,
+  connectorBuilderSettings,
   startAppCompiler,
-  startPackageBuilder,
+  startConnectorBuilder,
   typeCheckerCode,
 } from "@grasp-os/compiler";
 import type { PlatformCode, Diagnostic } from "@grasp-os/compiler";
@@ -190,6 +190,8 @@ export const first${at} = (keys: Keys${at}): string => keys.k${at}_00001;
 
     expect(stopped).toStrictEqual({
       ok: false,
+      // Its App has no packages: no manifest read.
+      packagesManifest: null,
       diagnostics: [
         {
           rule: "limits",
@@ -245,7 +247,7 @@ const loaderCode = (
 
 /**
  * Core's static assets, answering `probeModule` in place of the program at
- * `program` (`/compiler.js`, `/package-builder.js`): what a loader reads
+ * `program` (`/compiler.js`, `/connector-builder.js`): what a loader reads
  * as that program is then the probe, loaded as the program is.
  */
 const probingAssets = (program: string): Fetcher => ({
@@ -257,15 +259,6 @@ const probingAssets = (program: string): Fetcher => ({
       : await env.ASSETS.fetch(...args),
   connect: env.ASSETS.connect.bind(env.ASSETS),
 });
-
-/** A tarball's header, as core hands the builder one to read. */
-const header = {
-  key: "left-pad@1.3.0",
-  name: "left-pad",
-  version: "1.3.0",
-  integrity: "sha512-x",
-  size: 1,
-};
 
 /** What `entrypoint` answers to `method` with `args`: "worked", or why it refused. */
 const refusalOf = async (
@@ -290,7 +283,7 @@ const checked = async (compiler: unknown): Promise<string> => {
 };
 
 describe(
-  "the platform's isolates that read App code and packages",
+  "the platform's isolates that read App code and connectors",
   { timeout: 60_000 },
   () => {
     it.each([
@@ -300,11 +293,11 @@ describe(
           await loadAppCompiler(env.LOADER, probingAssets("/compiler.js")),
       ],
       [
-        "the package builder's code, as a resolve or a build loads it,",
+        "the connector builder's code, as a connector's build loads it,",
         async () =>
-          await startPackageBuilder(
+          await startConnectorBuilder(
             env.LOADER,
-            probingAssets("/package-builder.js")
+            probingAssets("/connector-builder.js")
           ),
       ],
     ])("give %s no bindings and no network", async (_case, load) => {
@@ -441,7 +434,7 @@ describe(
       expect([
         isolateSettings.globalOutbound,
         checkerSettings.globalOutbound,
-        packageBuilderSettings.globalOutbound,
+        connectorBuilderSettings.globalOutbound,
       ]).toStrictEqual([null, null, null]);
     });
 
@@ -481,11 +474,11 @@ describe(
         [{ files: {}, options: {} }],
       ],
       [
-        "the package builder's build",
-        packageBuilderCode,
-        packageBuilderSettings,
-        "build",
-        [{ entries: [], packages: {} }, {}, () => null, () => null, "worker"],
+        "the connector builder's build",
+        connectorBuilderCode,
+        connectorBuilderSettings,
+        "connector",
+        [{}, "src/index.ts"],
       ],
     ] as const)(
       "refuse %s in an isolate handed a binding",
@@ -496,34 +489,6 @@ describe(
         await expect(refusalOf(bound, method, args)).resolves.toBe("refused");
       }
     );
-
-    it("refuses to store a tarball in an isolate handed a binding before reading a byte of it", async () => {
-      let reads = 0;
-      const read = async (): Promise<Uint8Array> => {
-        reads += 1;
-        return await Promise.resolve(new Uint8Array(0));
-      };
-      const bound = env.LOADER.load(
-        loaderCode(
-          await packageBuilderCode(env.ASSETS),
-          packageBuilderSettings,
-          { DB: "a credential" }
-        )
-      ).getEntrypoint();
-      const refused = await refusalOf(bound, "store", [
-        header.key,
-        1,
-        read,
-        async () => {
-          // Nothing is written.
-        },
-      ]);
-
-      expect({ refused, reads }).toStrictEqual({
-        refused: "refused",
-        reads: 0,
-      });
-    });
 
     it("refuses to compile behind an entrypoint handed props", async () => {
       const code = loaderCode(

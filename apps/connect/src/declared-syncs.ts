@@ -498,9 +498,10 @@ export const countRelistFailure = async (
  * failure: the next page of the one under way, or one from the start once
  * due (`relistDueAt`, and not before `relist_after`). So a relist that
  * fails, however often, never holds the changes back. None while the
- * source's changes fail (its `failures`): a relist touches none of the
- * source's failures, wait or told mark (events.ts), so it never ends or
- * hides their stretch of failing.
+ * source's changes fail (its `failures`) or are rate limited (its
+ * `limited_since`): a relist touches none of the source's failures, wait
+ * or told mark (events.ts), so it never ends or hides their stretch of
+ * failing, nor of being limited.
  */
 export const syncPositionOf = async (
   env: Env,
@@ -521,7 +522,11 @@ export const syncPositionOf = async (
   ) {
     return at("listing", standing.listing);
   }
-  if (!standing.relistTurn || source.failures > 0) {
+  if (
+    !standing.relistTurn ||
+    source.failures > 0 ||
+    source.limitedSince !== null
+  ) {
     return at("changes", standing.changes);
   }
   if (standing.relist !== null) {
@@ -1103,7 +1108,8 @@ export const pageOfEvent = (eventId: string): string =>
 //   read action's resource bound to the place where a route names it
 //   (where none does, the connector's code alone holds it there, as the
 //   runtime's `ownRouteProblem` says), `{item}` in those routes to the
-//   IDs read, and a content route's `{item}` and the parts of an ID
+//   IDs read (a sync's own route under a route of its action's, where the
+//   action has no resource, among them), and a content route's `{item}` and the parts of an ID
 //   (`content.itemId`) bound together to one ID read, never one ID's part
 //   with another's, nor a part of no ID read (`contentServer`).
 // - A free parameter reaching past the item: only the one the sync

@@ -14,6 +14,7 @@ export const nativeToolClasses: Readonly<
     "calendar.calendars.events.get": "read-company",
     "calendar.calendars.events.list": "read-company",
     "calendar.calendars.primary.events.list": "read-own",
+    "drive.changes.list": "read-own",
     "drive.files.get": "read-company",
     "drive.files.list": "read-company",
     "gmail.users.drafts.create": "change-own",
@@ -144,8 +145,8 @@ export const nativeMailTools: Readonly<
  * tell Grasp what changed in it (core's brain-rpc.ts shows it as a gap).
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
-  "google": ["calendar", "drive", "gmail", "shared-drives"],
-  "microsoft": ["calendar", "drive", "mail"],
+  "google": ["drive", "shared-drives"],
+  "microsoft": ["drive"],
 };
 
 /**

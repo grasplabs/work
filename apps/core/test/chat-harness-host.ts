@@ -2,10 +2,12 @@ import type { Storage, StorageWrite, Wake } from "@earendil-works/pi-durable";
 import { openDurableObjectSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/cloudflare";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
+import { drizzle } from "drizzle-orm/durable-sqlite";
 import { vi } from "vite-plus/test";
 
 import type { AgentConversation } from "../src/agent-conversation.ts";
 import { piTablePrefix } from "../src/chat-entries.ts";
+import { ChatFileRecords } from "../src/chat-file-records.ts";
 import { ChatHarness } from "../src/chat-harness.ts";
 import type {
   ChatHost,
@@ -77,7 +79,7 @@ export const submitsUnder = (
 
 /** What the Harness asked of its test host, and the Harness itself. */
 export interface HostedHarness {
-  /** The Harness open now. */
+  /** The Harness open now, or being opened again (`reopen`). */
   harness: () => ChatHarness;
   /**
    * Opens the Harness again over the same storage, as the object does
@@ -201,8 +203,9 @@ export const withHostedHarness = async <T>(
       said: () => {
         // Nobody gathers what the turn said.
       },
-      carried: () => {
-        // The test's questions carry no files.
+      // Each question's files its own, as the chat's object binds them.
+      carried: (messageId, fileIds) => {
+        new ChatFileRecords(drizzle(state.storage)).carry(messageId, fileIds);
       },
       picture: async (): Promise<undefined> => {
         // The test's questions carry no pictures.
@@ -309,7 +312,8 @@ export const withHostedHarness = async <T>(
           )
           .one().notes;
       return await test({
-        harness: () => harness,
+        // The one being opened while it is (`reopen`), as a gate may ask.
+        harness: () => opened ?? harness,
         decidedNotes,
         reopen,
         conversation,
