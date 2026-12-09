@@ -255,7 +255,7 @@ export const connections = sqliteTable(
  * A connector's version: the one ES module core built for it (the
  * compiler's `connector` target), and the manifest connect read by loading
  * that module in an isolate of its own that reaches nothing, never one it
- * was handed. `id` names the build as `nativeRelease` names a release's:
+ * was handed. `id` names the build as `releaseNamed` names a release's:
  * `name+<hash>`, the hash the first 16 hex digits of its code's SHA-256.
  * Never changed once written: migration 0056's triggers refuse an update
  * of its code, manifest, hash, connector or number, a second row of its ID
@@ -359,8 +359,8 @@ export const connectorVersions = sqliteTable(
 export const clientConnectors = sqliteTable("client_connectors", {
   id: text().primaryKey(),
   /**
-   * The version an admin approved last, which its connections will run
-   * (GRA-1378's later issues); none until one is approved, and none again
+   * The version an admin approved last, which its connections run
+   * (src/connector-lookup.ts); none until one is approved, and none again
    * once the live one is withdrawn. Only ever an approved version of this
    * connector: migration 0056's triggers refuse a pointer to any other,
    * and a status other than approved for the version it points to.
@@ -1082,7 +1082,12 @@ export type SourceConsumer = (typeof sourceConsumers)[number];
  * `refused`: at `failedLimit` failures in a row, or for a sync's source at
  * `syncFailedLimit`), until the stretch of failing ends: a read kept, or
  * for a sync's source, a page of its changes kept (src/events.ts
- * `toldKept`), or the connection signed in to again.
+ * `toldKept`), or the connection signed in to again; or, for a sync's
+ * source, when its vendor's rate limit had held it for over a day.
+ * `limited_since` is when a sync's source was first rate limited since a
+ * read of it was last kept, or the connection signed in to again
+ * (src/events.ts `waitedOutLimit`): a rate limit counts no failure, so
+ * this is what says how long the vendor has had it wait.
  * `read_at` is when the
  * last read that reached the end of what the provider had began (one that
  * stopped with more to come leaves it), and `lost_at` when the source
@@ -1119,6 +1124,7 @@ export const eventSources = sqliteTable(
     droppingSince: timestamp("dropping_since"),
     failingToldAt: timestamp("failing_told_at"),
     consumer: text({ enum: sourceConsumers }).notNull().default("workflows"),
+    limitedSince: timestamp("limited_since"),
   },
   (table) => [
     uniqueIndex("event_sources_key_idx").on(
