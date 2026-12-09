@@ -7,6 +7,7 @@ import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import type { DraftTold } from "@grasp-os/shared/drafts";
 import { authErrors } from "@grasp-os/shared/errors";
 import { isDraftFault } from "@grasp-os/shared/functions";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { pageErrors, pageFramePing, pageLimits } from "@grasp-os/shared/pages";
 import type {
   PageBuild,
@@ -289,14 +290,13 @@ const checkDelivery = async (
   }
 };
 
-/** Whether core refused a decision for the build the frame runs. */
+/**
+ * Whether core refused a decision for the build the frame runs: its trust
+ * taken back, or its release out of force, whatever the cause.
+ */
 const refusedForBuild = (error: unknown): boolean => {
-  const code = pageErrors.codeOf(error);
-  return (
-    code === "page.unreviewed" ||
-    code === "page.revoked" ||
-    dependencyErrors.codeOf(error) === "dependency.revoked"
-  );
+  const code = refusalCode(error);
+  return code !== undefined && (code === "page.unreviewed" || outOfForce(code));
 };
 
 /**

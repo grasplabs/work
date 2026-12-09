@@ -13,12 +13,18 @@ import { inForce } from "./packages/approvals.ts";
 // delivered. A release is out of force once an admin revoked it
 // (`revoked_at`, release-retention.ts), or once one of the package graphs
 // it records (`package_graphs`, its server's and its pages') is in force
-// for nobody any more: revoked as malware (packages/rescan.ts). Both are
-// one-way. One SQL test decides it (`releaseRevocationSql`): read for one
+// for nobody any more: revoked as malware (packages/rescan.ts). An
+// admin's revocation is for good; a graph is in force again once it is
+// approved again. One SQL test decides it (`releaseRevocationSql`): read for one
 // release (`releaseStandingRead`, then `requireInForceIn`), or held in the
 // statement that acts on it (`releaseInForceSql`). A build of a draft or
 // a preview, which has no release, is decided by the same test of its
-// graphs (`bundlesRevoked`). No gate reads either fact on its own.
+// graphs (`bundlesRevoked`). No gate reads either fact on its own. Its
+// refusals are the out-of-force codes (`@grasp-os/shared/in-force`), by
+// which everything that reacts to a release going out of force knows it;
+// either cause tells the App's open pages the same way, through its
+// access revocations (release-retention.ts `revokeRelease`,
+// packages/rescan.ts `revokeGraph`).
 
 /** Why a release is out of force: revoked by an admin, or a package graph it records revoked. */
 export type Revocation = "version" | "dependency";

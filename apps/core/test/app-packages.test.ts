@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 
 import { compilerVersion, kitModuleName } from "@grasp-os/compiler";
+import { clientInternals, GraspClient } from "@grasp-os/runtime/host";
+import type { ClientTransport } from "@grasp-os/runtime/host";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { checkTypesBytes, packageErrors } from "@grasp-os/shared/packages";
+import type { AppVersionPush } from "@grasp-os/shared/pages";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
@@ -82,6 +85,7 @@ import {
   withBuilderHeld,
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
+import { eventually, pageTransport, reading } from "./page-client.ts";
 import {
   appModulesOf,
   enteredFrame,
@@ -89,6 +93,7 @@ import {
   frameWatch,
   fromFrame,
   loadFrame,
+  markedBuild,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { appWith, calledAs, failure, seal, sweptAway } from "./sealed-apps.ts";
@@ -2700,6 +2705,98 @@ export const kept = action({
       retaken: "submission.outcome_unknown: dependency.revoked",
       cleanCalled: 42,
     });
+  });
+
+  it("stop an open page that asks for nothing more once a package its version was built on is revoked as malware: its live query ends, its client fences on the refusal, and the page around it is told to ask about its build", async () => {
+    const [page, server] = [await chart(), await maths()];
+    const builder = await signedInApi(idp, "builder");
+    const fixture = await appWith(
+      withFiles(appFiles(page, server), {
+        "server/points.ts": `import { v } from "@grasp-os/sdk";
+import { query } from "@server/_generated/server";
+import { double } from ${JSON.stringify(server)};
+
+export const doubled = query({
+  args: { n: v.number() },
+  returns: v.number(),
+  handler: async (_ctx, args) => double(args.n),
+});
+`,
+      }),
+      "Charts",
+      await builder.api.whoami()
+    );
+    const request = await approved(fixture, [page, server]);
+    await seal(fixture);
+    await makeLive(env, fixture.owner, fixture.app, 1);
+    const framed = await builder.api.pages.open(fixture.app);
+    const loaded = await loadFrame(framed);
+    const frame: AppFrame = {
+      address: framed.frame.address,
+      cookie: loaded?.cookie ?? "",
+      build: loaded?.build,
+    };
+    // The frame's runtime client, counting what it sends core.
+    let sent = 0;
+    const network = pageTransport(frame);
+    const counted: ClientTransport = {
+      call: async (asked) => {
+        sent += 1;
+        return await network.call(asked);
+      },
+      watch: async (asked, onSnapshot, onLost) => {
+        sent += 1;
+        return await network.watch(asked, onSnapshot, onLost);
+      },
+    };
+    const client = new GraspClient(counted);
+    const shown = reading(client, { name: "points.doubled" }, { n: 21 });
+    // The page around the frame, following the App's version.
+    const pushes: AppVersionPush[] = [];
+    const followed = await builder.api.pages.watchVersion(
+      fixture.app,
+      (push) => {
+        pushes.push(push);
+      }
+    );
+    const looked = (from: number): boolean =>
+      pushes
+        .slice(from)
+        .some((push) => push.type === "current" && push.recheck);
+    await eventually(() => {
+      expect({ value: shown.now().value, looked: looked(0) }).toStrictEqual({
+        value: 42,
+        looked: true,
+      });
+    });
+    const [sentBefore, pushedBefore] = [sent, pushes.length];
+
+    await reportToOsv(server, "1.0.0", "MAL-2026-50007");
+    await rescannedUntil(request.id, rescanDue());
+
+    await eventually(() => {
+      expect({
+        fencedBy: clientInternals(client).fencedBy()?.code,
+        told: looked(pushedBefore),
+      }).toStrictEqual({ fencedBy: "dependency.revoked", told: true });
+    });
+    expect({
+      shows: shown.now().error?.code,
+      value: shown.now().value,
+      // What the page then asks of the build it runs.
+      delivery: await builder.api.pages.delivery(
+        fixture.app,
+        markedBuild(frame)
+      ),
+      sent: sent - sentBefore,
+    }).toStrictEqual({
+      shows: "dependency.revoked",
+      value: undefined,
+      delivery: "blocked",
+      sent: 0,
+    });
+    shown.stop();
+    await followed.release();
   });
 
   it("are no longer loaded, built or served once revoked as malware", async () => {

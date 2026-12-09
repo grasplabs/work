@@ -8,12 +8,13 @@ import { waitUntil } from "cloudflare:workers";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { revocationsOf, tellKept } from "../access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
 } from "../audit-outbox.ts";
-import { dependencyRequests } from "../db/core/schema.ts";
+import { apps, dependencyRequests } from "../db/core/schema.ts";
 import { preparePreview } from "../drafts.ts";
 import { packageNoticed } from "../notifications.ts";
 import {
@@ -81,7 +82,11 @@ const stillInForce = (row: Pick<Row, "id">) =>
 /**
  * Revokes every row in force of `row`'s graph for `malware`, by core: one
  * audit event and builders' notice each, every App sharing
- * the graph at once, in one batch.
+ * the graph at once, in one batch. Each App's releases built on the graph
+ * are out of force from then on (release-in-force.ts), and its open pages
+ * are told as for a release an admin revoked: a revocation kept in the
+ * same batch (`revocationsOf`) and told once it committed (`tellKept`), so
+ * a page that asks for nothing more stops, and its live queries end.
  */
 const revokeGraph = async (
   env: Env,
@@ -152,15 +157,30 @@ const revokeGraph = async (
       ];
     })
   );
-  const [first, ...rest] = statements.flat();
-  if (first !== undefined) {
-    await auditedBatch(env, db, [first, ...rest]);
+  const appIds = [...new Set(sharing.map(({ subjectId }) => subjectId))];
+  if (appIds.length === 0) {
+    return;
   }
+  // Read before the rows it revokes change: kept only when one is in
+  // force still as the batch runs, which the batch then revokes.
+  const told = revocationsOf(
+    db,
+    inArray(apps.id, appIds),
+    null,
+    sql`EXISTS (SELECT 1 FROM ${dependencyRequests}
+      WHERE ${inArray(
+        dependencyRequests.id,
+        sharing.map(({ id }) => id)
+      )}
+        AND ${inArray(dependencyRequests.status, [...inForce])})`
+  );
+  const [kept] = await auditedBatch(env, db, [told, ...statements.flat()]);
+  await tellKept(env, kept);
   // Each App's preview built with the graph is built anew at once
   // (app-preview.ts `prepare`). Best effort: what hands a preview's build
   // to a frame checks its graphs itself, so a lost one hands out nothing
   // that bundles the graph either.
-  for (const app of new Set(sharing.map(({ subjectId }) => subjectId))) {
+  for (const app of appIds) {
     waitUntil(preparePreview(env, app, { packages: true }));
   }
 };

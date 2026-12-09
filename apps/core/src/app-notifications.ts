@@ -7,6 +7,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import { functionErrors } from "@grasp-os/shared/functions";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { outOfForceCodes } from "@grasp-os/shared/in-force";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
@@ -488,7 +489,8 @@ const settledRefusals: ReadonlySet<string> = new Set([
   "app.not_found",
   "app.unreadable",
   "app.archived",
-  "version.revoked",
+  // The release out of force, whatever the cause.
+  ...outOfForceCodes,
   "version.not_sealed",
   "role.forbidden",
 ]);

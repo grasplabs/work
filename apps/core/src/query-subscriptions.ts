@@ -5,6 +5,7 @@ import { isExpectedError } from "@grasp-os/shared/errors";
 import type { FunctionResult } from "@grasp-os/shared/functions";
 import { storeIdSchema } from "@grasp-os/shared/ids";
 import type { AppId, StoreId } from "@grasp-os/shared/ids";
+import { outOfForce } from "@grasp-os/shared/in-force";
 import { canonicalJson, canonicalText, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
@@ -233,12 +234,12 @@ const finalPushMs = 10_000;
 const endsSubscription = (code: string): boolean =>
   code.startsWith("auth.") ||
   code.startsWith("version.") ||
+  outOfForce(code) ||
   code === "role.forbidden" ||
   code === "app.not_found" ||
   code === "app.unreadable" ||
   code === "app.not_running" ||
-  code === "page.unreviewed" ||
-  code === "page.revoked";
+  code === "page.unreviewed";
 
 /** A result as a push carries it: `{ ok, value }` or `{ ok, error }`. */
 type Result = FunctionResult;

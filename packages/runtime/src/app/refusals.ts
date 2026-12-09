@@ -1,17 +1,19 @@
+import { outOfForceCodes } from "@grasp-os/shared/in-force";
+
 import { GraspError } from "./client-error.ts";
 import type { ErrorCategory } from "./client-error.ts";
 
 /**
  * Refusals, besides sign-in's (`fences`), that mean the person or the
- * build they run no longer gets the App's data.
+ * build they run no longer gets the App's data: the release the build is
+ * of out of force among them, whatever the cause (`outOfForceCodes`).
  */
 export const fencingCodes: ReadonlySet<string> = new Set([
   "role.forbidden",
   "app.not_found",
   "app.unreadable",
   "page.unreviewed",
-  "page.revoked",
-  "version.revoked",
+  ...outOfForceCodes,
   "permission.person_inactive",
   "app.not_running",
 ]);
