@@ -13,7 +13,7 @@ import { graphHost } from "./graph.ts";
 // What every declared sync of a drive's files reads alike: its walk of the
 // drive's delta feed (`drivePage`), the token of a delta link Graph hands
 // back, and a file's content by its ID. Which drive it is, and who reads
-// its files, stay each sync's own (`DriveFeed`).
+// each of its files, stay each sync's own (`DriveFeed`).
 //
 // How a drive's feed is walked
 // (https://learn.microsoft.com/en-us/graph/api/driveitem-delta?view=graph-rest-1.0):
@@ -287,22 +287,78 @@ const checkpointPosition = (checkpoint: string): Position => {
   return checked.value;
 };
 
-/** Who may read a drive's files: as the Brain's item says it. */
+/** Who may read a drive's file: as the Brain's item says it. */
 export type DriveReaders = InferInput<typeof brainItem>["readers"];
 
 /**
+ * Who reads one file, as a feed found: its readers (null: the list
+ * couldn't be read whole, never guessed); "gone" where the file is no
+ * longer there; "late" where the page has no room left to find out.
+ */
+export type FileReaders = DriveReaders | "gone" | "late";
+
+/**
+ * What a page's drive is (`DriveFeed.open`): its ID, which an entry must
+ * name to be its own, and who reads each of the files the page passes on
+ * (`readersOf`, their IDs in the page's order), answered in that order.
+ * A feed answers "late" for a tail of them alone and never for the first:
+ * the page ends before the first file answered "late", and the next page
+ * starts at it, so every page passes at least one file on.
+ */
+export interface OpenDrive {
+  driveId: string;
+  readersOf: (ids: readonly string[]) => Promise<FileReaders[]>;
+}
+
+/**
  * A drive whose delta feed a sync walks: its delta route, filled with
- * `path`, the headers its feed's requests send, and what the drive is,
- * read before each page's feed (`open`): its ID, which an entry must name
- * to be its own, and who reads its files. `open` fails the page where the
- * drive isn't one to read.
+ * `path`, the headers its feed's requests send, and what the drive is
+ * (`open`), read on each page: before its feed where the feed
+ * `checksFirst`, else beside it. `open` fails the page where the drive
+ * isn't one to read, and nothing of the feed is passed on.
  */
 export interface DriveFeed {
   delta: string;
   path: Readonly<Record<string, string>>;
   headers: Readonly<Record<string, string>>;
-  open: () => Promise<{ driveId: string; readers: DriveReaders }>;
+  checksFirst: boolean;
+  open: () => Promise<OpenDrive>;
 }
+
+/**
+ * Two reads sent at once: their answers, or the failure of the first in
+ * this order that failed, never of whichever failed sooner, so how fast
+ * Graph answers never decides how a page fails.
+ */
+export const together = async <First, Second>(
+  first: Promise<First>,
+  second: Promise<Second>
+): Promise<[First, Second]> => {
+  const [one, two] = await Promise.allSettled([first, second]);
+  if (one.status === "rejected") {
+    throw one.reason;
+  }
+  if (two.status === "rejected") {
+    throw two.reason;
+  }
+  return [one.value, two.value];
+};
+
+/**
+ * What the feed's drive is (`open`) and the page's own reads of the feed
+ * (`read`): one after the other where the feed `checksFirst`, else at
+ * once.
+ */
+const opened = async <Answer>(
+  feed: DriveFeed,
+  read: () => Promise<Answer>
+): Promise<[OpenDrive, Answer]> => {
+  if (feed.checksFirst) {
+    const open = await feed.open();
+    return [open, await read()];
+  }
+  return await together(feed.open(), read());
+};
 
 /**
  * One Graph page of the drive's delta feed from `token` (none: from the
@@ -401,26 +457,61 @@ const itemOf = (
   partOf: null,
 });
 
-/** What a page's drive is: its ID, and who reads its files. */
-type OpenDrive = Awaited<ReturnType<DriveFeed["open"]>>;
+/** Whether an entry is a file. */
+const isFile = (entry: Entry): boolean =>
+  entry.file !== undefined && entry.file !== null;
 
 /**
  * What `entries` say, each ID once as its last entry has it ("The same
  * item may appear more than once in a delta feed … You should use the
- * last occurrence you see"): the files there are, and the IDs gone.
+ * last occurrence you see"), in the order each ID first came: the files
+ * there are, each with its readers as the feed finds them, and the IDs
+ * gone; and how many of `entries` it passes on (`passed`): all of them,
+ * or those before the first file the feed has no room for, where the page
+ * ends. An ID whose last entry is past that end says nothing here: that
+ * entry does, on the next page.
  */
-const said = ({ driveId, readers }: OpenDrive, entries: readonly Entry[]) => {
-  const last = new Map(entries.map((entry) => [entry.id, entry]));
+const said = async (
+  { driveId, readersOf }: OpenDrive,
+  entries: readonly Entry[]
+) => {
+  const lastAt = new Map(entries.map((entry, index) => [entry.id, index]));
+  const files = [...lastAt.values()]
+    .filter((index) => {
+      const entry = entries[index];
+      return entry !== undefined && !isGone(driveId, entry) && isFile(entry);
+    })
+    .toSorted((one, other) => one - other);
+  const found = await readersOf(files.map((index) => entries[index]?.id ?? ""));
+  if (found.length !== files.length) {
+    throw new Error("A feed answers the readers of every file it is asked");
+  }
+  const late = found.indexOf("late");
+  if (late === 0) {
+    throw new Error("A feed answers the readers of a page's first file");
+  }
+  const passed = late === -1 ? entries.length : (files[late] ?? 0);
+  const readersAt = new Map(
+    files.map((index, at): [number, FileReaders | undefined] => [
+      index,
+      found[at],
+    ])
+  );
   const records: InferInput<typeof brainItem>[] = [];
   const deleted: string[] = [];
-  for (const entry of last.values()) {
-    if (isGone(driveId, entry)) {
+  for (const index of lastAt.values()) {
+    const entry = entries[index];
+    const readers = readersAt.get(index);
+    if (entry === undefined || index >= passed) {
+      continue;
+    }
+    if (isGone(driveId, entry) || readers === "gone") {
       deleted.push(entry.id);
-    } else if (entry.file !== undefined && entry.file !== null) {
+    } else if (readers !== undefined && readers !== "late") {
       records.push(itemOf(entry, readers));
     }
   }
-  return { records, deleted };
+  return { records, deleted, passed };
 };
 
 /**
@@ -442,22 +533,29 @@ const startOf = (feed: Feed, after: SplitAt | null): number => {
 };
 
 /**
- * The entries of Graph's page a sync page passes on: from where it was
- * split (`after`), at most `pageSize`; and where it splits again, where
- * the page goes on past them.
+ * The entries of Graph's page a sync page may pass on: from where it was
+ * split (`after`), at most `pageSize`, and where they start.
  */
 const portionOf = (feed: Feed, after: SplitAt | null) => {
   const start = startOf(feed, after);
-  const end = start + pageSize;
-  const entries = feed.value.slice(start, end);
-  const last = entries.at(-1);
-  return {
-    entries,
-    rest:
-      end < feed.value.length && last !== undefined
-        ? { at: end, key: keyOf(last) }
-        : null,
-  };
+  return { start, entries: feed.value.slice(start, start + pageSize) };
+};
+
+/**
+ * Where a page that passed on `passed` of the entries from `start` splits
+ * Graph's page, where the page goes on past them; null where none are
+ * left.
+ */
+const restOf = (
+  feed: Feed,
+  { start, entries }: { start: number; entries: readonly Entry[] },
+  passed: number
+): SplitAt | null => {
+  const at = start + passed;
+  const last = entries[passed - 1];
+  return at < feed.value.length && last !== undefined
+    ? { at, key: keyOf(last) }
+    : null;
 };
 
 /** A page of a listing of `feed`'s drive from `position` (null: its first). */
@@ -470,24 +568,29 @@ const listed = async (
   if (position !== null && !("listing" in position)) {
     throw new Error("Not a listing's checkpoint");
   }
-  const open = await feed.open();
-  const began = position?.listing.began ?? (await latestToken(api, feed));
   const token = position?.listing.token ?? null;
-  const page = await feedPage(api, feed, token);
-  const { entries, rest } = portionOf(page, position?.listing.after ?? null);
-  // A listing says what there is: what is gone is left out.
-  const { records } = said(open, entries);
+  const [open, { began, page }] = await opened(feed, async () => {
+    // The latest token answered before the listing reads from none: a
+    // change between the two is read again in its changes, never missed.
+    const latest = position?.listing.began ?? (await latestToken(api, feed));
+    return { began: latest, page: await feedPage(api, feed, token) };
+  });
   const next = page["@odata.nextLink"];
   const end = next ?? page["@odata.deltaLink"];
   // A page with neither link is cut short: ending the listing there would
   // erase every item it didn't reach. So is a last page whose delta link
   // carries no token, though the listing's changes go on from `began`.
+  // Checked before any file's readers are read.
   if (end === undefined) {
     throw new ToolError("Graph's delta page has no link on", {
       code: "failed",
     });
   }
   const onward = tokenOf(end);
+  const portion = portionOf(page, position?.listing.after ?? null);
+  // A listing says what there is: what is gone is left out.
+  const { records, passed } = await said(open, portion.entries);
+  const rest = restOf(page, portion, passed);
   /** Where the listing goes on: in this Graph page, its next, or its changes. */
   const goOn = (checkpoint: Position) => ({
     records,
@@ -509,8 +612,10 @@ const changed = async (
   feed: DriveFeed,
   { token, after }: { token: string; after: SplitAt | null }
 ): Promise<SyncPage<typeof brainItem>> => {
-  const open = await feed.open();
-  const page = await feedPage(api, feed, token);
+  const [open, page] = await opened(
+    feed,
+    async () => await feedPage(api, feed, token)
+  );
   const next = page["@odata.nextLink"];
   const end = next ?? page["@odata.deltaLink"];
   // Checked before any of the page is passed on: a page cut short, or
@@ -521,8 +626,9 @@ const changed = async (
     });
   }
   const onward = tokenOf(end);
-  const { entries, rest } = portionOf(page, after);
-  const { records, deleted } = said(open, entries);
+  const portion = portionOf(page, after);
+  const { records, deleted, passed } = await said(open, portion.entries);
+  const rest = restOf(page, portion, passed);
   if (rest !== null) {
     return {
       records,
