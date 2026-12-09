@@ -261,6 +261,10 @@ const run = async (
   signal: AbortSignal,
   started: (child?: ChildProcess) => void
 ): Promise<Ran> => {
+  // Stopped before it started (as its folder was made): no process.
+  if (signal.aborted) {
+    return { why: "stopped", stderrBytes: 0 };
+  }
   let child: ReturnType<typeof spawned>;
   try {
     child = spawned(limits);
@@ -421,12 +425,13 @@ export const builderServer = (place: BuilderPlace) => {
       log.ms = Date.now() - started;
       log.stderrBytes = stderrBytes;
       if (answer === undefined) {
-        const [status, body, outcome] = noAnswer[why ?? "stopped"];
+        const reason = why ?? "stopped";
+        const [status, body, outcome] = noAnswer[reason];
         return json(status, body, {
           ...log,
           level: status === 503 ? "error" : "warn",
           outcome,
-          why: why ?? "",
+          why: reason,
         });
       }
       const { refetched, wrongLength } = answer.downloads;
@@ -446,6 +451,10 @@ export const builderServer = (place: BuilderPlace) => {
       };
       if (answer.status !== 200) {
         return json(answer.status, answer.body, record);
+      }
+      // Stopped as its process ended: no answer to stream.
+      if (gone.aborted) {
+        return unavailable("gone");
       }
       answerBody = await answerStream(dir, stopping.signal);
       if (answerBody === undefined) {

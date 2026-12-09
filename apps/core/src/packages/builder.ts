@@ -64,7 +64,7 @@ import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 //   reached, a container that didn't start, a registry down), or refuses
 //   a build for now (`final` other than true): never a verdict on the
 //   packages. Nothing is kept, and the App that asked asks the builder
-//   nothing more for a minute (build.ts `unlessHeld`), then again by the
+//   nothing more for a minute (not-now.ts `unlessHeld`), then again by the
 //   next need; an App keeps its last working build meanwhile. Only a
 //   refusal the builder says is final is one of the packages (build.ts
 //   keeps it).

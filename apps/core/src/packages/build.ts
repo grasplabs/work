@@ -107,9 +107,9 @@ export type PackageBuildEnv = BuilderEnv &
 // - A builder asked over and over while it can't answer: its "not now"
 //   (unavailable, or a refusal it doesn't say is final) is held a minute
 //   for the App that had it, whatever build (or, apart, types or its
-//   version) it asks for, never by graph or import names (`unlessHeld`), so
-//   no edit, reload or check of it asks again meanwhile; past the minute,
-//   its next ask, whichever, asks. Only a refusal the builder says is final
+//   version) it asks for, never by graph or import names (not-now.ts
+//   `unlessHeld`), so no edit, reload or check of it asks again
+//   meanwhile; past the minute, its next ask, whichever, asks. Only a refusal the builder says is final
 //   is kept, by graph and builder version: a new builder, or an explicit
 //   check (`checkedExplicitly`), asks again.
 // - Package bytes held whole: never. The builder's files go from its
@@ -689,7 +689,7 @@ const blobKept = async (
  * (`bundleHeld`), answered from there by every object until the builder
  * changes or the App is checked explicitly after it
  * (`checkedExplicitly`); the builder's "not now" held a minute by the
- * builder (builder.ts `unlessHeld`).
+ * builder (not-now.ts `unlessHeld`).
  */
 export const preparePackageTypes = async (
   env: PackageBuildEnv,

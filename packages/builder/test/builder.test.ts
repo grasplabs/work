@@ -2381,6 +2381,36 @@ describe("the package builder", () => {
       expect(Object.keys(answer.manifest.entries)).toStrictEqual(["subject"]);
     });
 
+    it("answers a build whose process can't be started unavailable, its turn freed for the next", async () => {
+      const handle = builder();
+      const request = {
+        lock: await lockOf(fixture),
+        target: "browser",
+        imports: fixture.imports,
+      };
+      const real = process.execPath;
+      let answers: Response[];
+      // No Node.js there: the process can't be started.
+      process.execPath = path.join(work, "no-node");
+      try {
+        answers = [
+          await ask(handle, "/build", request),
+          await ask(handle, "/build", request),
+        ];
+      } finally {
+        process.execPath = real;
+      }
+
+      await expect(
+        Promise.all(answers.map(async (answer) => await said(answer)))
+      ).resolves.toStrictEqual(
+        Array.from({ length: 2 }, () => ({
+          status: 503,
+          body: { unavailable: true },
+        }))
+      );
+    });
+
     it("answers a build whose process something else killed as too large for now, never for good: the machine's memory isn't the packages' verdict", async () => {
       const at = npmTarballPath("subject", "1.0.0");
       hanging.add(at);

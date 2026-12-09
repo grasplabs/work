@@ -68,18 +68,27 @@ describe("the builder's not now", () => {
     });
     const holds: NotNowHolds = new Map();
     const { promise: failing, resolve: fail } = Promise.withResolvers<null>();
+    const { promise: answering, resolve: answer } =
+      Promise.withResolvers<null>();
+    // Both under way, neither holding: the first fails and holds, then
+    // the second is answered, which lets go of no hold of its own.
     const first = outcomeOf(holds, "app", async () => {
       await failing;
       return await unavailable();
     });
-    const second = await outcomeOf(holds, "app", answered);
+    const second = outcomeOf(holds, "app", async () => {
+      await answering;
+      return await answered();
+    });
     fail(null);
     const failed = await first;
+    answer(null);
+    const answeredLater = await second;
     const third = await outcomeOf(holds, "app", answered);
 
-    expect({ second, failed, third }).toStrictEqual({
-      second: { outcome: "a version", asked: true },
+    expect({ failed, answeredLater, third }).toStrictEqual({
       failed: { outcome: "dependency.unchecked", asked: true },
+      answeredLater: { outcome: "a version", asked: true },
       third: { outcome: "dependency.unchecked", asked: false },
     });
   });
