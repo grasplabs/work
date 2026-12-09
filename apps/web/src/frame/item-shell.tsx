@@ -33,11 +33,16 @@ const styles = stylex.create({
     flexGrow: 1,
     minHeight: 0,
   },
-  // Where it stands gives way to its actions where the bar is narrow.
+  // Where it stands gives way to its actions where the bar is narrow; a
+  // compact one keeps its place down to a bar a phone's width (a phone, or
+  // beside the docked chat on a window of 1024px).
   state: {
     display: { default: "inline-flex", [`${BAR} (width < 48rem)`]: "none" },
     flexShrink: 0,
     alignItems: "center",
+  },
+  stateCompact: {
+    display: { default: "inline-flex", [`${BAR} (width < 30rem)`]: "none" },
   },
   // Named for a screen reader, which the trail shows as its last step.
   unseen: {
@@ -99,8 +104,8 @@ export const ItemBar = ({
   back,
   name,
   crumbs,
-  headed = false,
   state,
+  compactState = false,
   status,
   middle,
   actions,
@@ -109,10 +114,13 @@ export const ItemBar = ({
   name: string;
   /** The trail, where it goes past the item's name (a view of it): back, then the item, by default. */
   crumbs?: readonly Crumb[];
-  /** Whether the page heads itself with its name: the bar's own heading then gives way. */
-  headed?: boolean;
   /** Where it stands: Draft, Live and its label, or its version. */
   state?: ReactNode;
+  /**
+   * Whether where it stands is short and must be seen (a workflow paused):
+   * it gives way only on a phone's bar, not beside the docked chat.
+   */
+  compactState?: boolean;
   /**
    * What it is doing now, after where it stands: in the room the bar has
    * free, up against its actions, never taking the name's.
@@ -128,7 +136,7 @@ export const ItemBar = ({
 }) => (
   <>
     {/* The page's heading, which the trail shows as its last step. */}
-    {headed ? null : <h1 {...stylex.props(styles.unseen)}>{name}</h1>}
+    <h1 {...stylex.props(styles.unseen)}>{name}</h1>
     <SiteHeader
       actions={actions}
       crumbs={crumbs ?? [back, { label: name }]}
@@ -136,7 +144,14 @@ export const ItemBar = ({
       trailing={
         <>
           {state === undefined ? null : (
-            <span {...stylex.props(styles.state)}>{state}</span>
+            <span
+              {...stylex.props(
+                styles.state,
+                compactState && styles.stateCompact
+              )}
+            >
+              {state}
+            </span>
           )}
           {middle === undefined ? (
             status
@@ -161,11 +176,11 @@ export const ItemShell = ({
   bar: ReactNode;
   children: ReactNode;
 }) => (
-  // Where it is narrow, beside the docked chat, a workflow's Run and Share
-  // go to their icons first (`@max-5xl/bar`); where it stands gives way
-  // after them (`@max-3xl/bar`). Its views keep their words (Grasp UI's
-  // tabs never stand as icons alone), the page's main action too, and the
-  // item's name gives way last.
+  // Where it is narrow, a page's buttons go to their icons first (Share, a
+  // workflow's Runs); where it stands gives way after them (`ItemBar`'s
+  // `state`). Its views keep their words (the design kit's tabs never stand
+  // as icons alone), the page's main action too, and the item's name gives
+  // way last.
   <div {...stylex.props(styles.shell)}>
     {bar}
     <div {...stylex.props(styles.thing)}>{children}</div>

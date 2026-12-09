@@ -17,12 +17,19 @@ export default defineProject({
       // No dispatch namespace runs locally: the tests give the gateway a
       // stand-in for it (test/gateway.test.ts). The mail's bindings are
       // local ones (test/mail.test.ts): Email Sending keeps what it
-      // is given, and the rate limit lets one mail a minute through.
+      // is given, and the rate limit lets one mail a minute through; the
+      // builds' limit is production's (test/builder.test.ts stands in for
+      // it where it counts).
       miniflare: {
         compatibilityDate: "2026-09-15",
-        compatibilityFlags: [],
-        // workerd has no jurisdictions (src/mail-quota.ts).
-        bindings: { STAGE: "staging", DURABLE_OBJECT_JURISDICTION: "none" },
+        compatibilityFlags: ["enable_request_signal"],
+        // workerd has no jurisdictions (src/mail-quota.ts); the builder's
+        // version is its deploy's (deploy-platform).
+        bindings: {
+          STAGE: "staging",
+          DURABLE_OBJECT_JURISDICTION: "none",
+          BUILDER_VERSION: "the builder's version",
+        },
         // The package builder's bucket and objects; no container runs
         // locally, so its tests stop at the objects (test/builder.test.ts).
         r2Buckets: ["PACKAGES"],
@@ -43,6 +50,7 @@ export default defineProject({
         ],
         ratelimits: {
           MAIL_LIMIT: { namespace_id: "1", simple: { limit: 1, period: 60 } },
+          BUILD_LIMIT: { namespace_id: "2", simple: { limit: 20, period: 60 } },
         },
         email: {
           send_email: [

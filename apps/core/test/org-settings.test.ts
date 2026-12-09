@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { mockIdp } from "./idp.ts";
+import { hostedEnv, hostedOrigin } from "./sign-in-broker.ts";
 import { entraClient, googleClient, signInConfig } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -176,5 +177,34 @@ describe("the organization's settings", () => {
     });
     expect(JSON.stringify(signIn)).not.toContain(entraClient.secret);
     expect(JSON.stringify(signIn)).not.toContain(googleClient.secret);
+  });
+
+  it("say a Grasp-hosted organization offers its providers once it no longer holds Grasp's sign-in secrets, as its sign-in page does", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const coreEnv = hostedEnv("acme", {
+      ENTRA_CLIENT_SECRET: undefined,
+      GOOGLE_CLIENT_SECRET: undefined,
+    });
+    const { core } = await openRpc(admin.session, {
+      coreEnv,
+      origin: hostedOrigin("acme"),
+    });
+    try {
+      using api = core.authenticate();
+      const { providers } = await api.orgSettings.signIn();
+
+      expect(
+        providers.map(({ provider, secretSet, offered }) => ({
+          provider,
+          secretSet,
+          offered,
+        }))
+      ).toStrictEqual([
+        { provider: "microsoft", secretSet: true, offered: true },
+        { provider: "google", secretSet: true, offered: true },
+      ]);
+    } finally {
+      core[Symbol.dispose]();
+    }
   });
 });

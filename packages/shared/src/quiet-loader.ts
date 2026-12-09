@@ -940,11 +940,22 @@ const quietCode = <Code extends QuietableCode>(
   };
 };
 
-/** What a kept isolate's code is besides its modules: its settings. */
+/**
+ * What a kept isolate's code is besides its modules: its settings, with
+ * no network said outright (`globalOutbound: null`). Left out, the
+ * Loader gives the isolate its parent's network, so a kept isolate can't
+ * leave it out.
+ */
 export type KeptSettings<Code extends QuietableCode> = Omit<
   Code,
   "mainModule" | "modules"
->;
+> &
+  NoNetwork;
+
+/** No network, said outright. */
+interface NoNetwork {
+  readonly globalOutbound: null;
+}
 
 /** A kept isolate's modules, read only when the Loader starts it. */
 export type KeptModules<Code extends QuietableCode> = Pick<
@@ -999,14 +1010,19 @@ const keptDigestOf = <Code extends QuietableCode>(
 /**
  * Refuses settings a digest can't cover: a kept isolate's are plain data,
  * with no env, tails or outbound of its own (a stub has no text to digest).
+ * Its network is none, said outright: an outbound left out is the
+ * parent's network.
  */
 const refuseUnkeepable = (settings: object): void => {
   const env: unknown = Reflect.get(settings, "env");
-  const outbound: unknown = Reflect.get(settings, "globalOutbound");
+  if (Reflect.get(settings, "globalOutbound") !== null) {
+    throw new TypeError(
+      "A kept isolate has no network: its settings say `globalOutbound: null`."
+    );
+  }
   if (
     Reflect.get(settings, "tails") !== undefined ||
     Reflect.get(settings, "streamingTails") !== undefined ||
-    (outbound !== undefined && outbound !== null) ||
     (typeof env === "object" && env !== null && Object.keys(env).length > 0)
   ) {
     throw new TypeError(
@@ -1099,12 +1115,13 @@ export const quietLoader = <
     }
     // Only the settings named here reach the Loader, whatever else the
     // modules' reader hands back: the digest covers what it's handed.
+    const base: Omit<Code, "mainModule" | "modules"> = settings;
     const codeOf = async (): Promise<Code> => {
       const { mainModule, modules } = await getModules();
       // SAFETY: a Loader's code is its settings, its main module and its
       // modules, which are all here.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      return { ...settings, mainModule, modules } as Code;
+      return { ...base, mainModule, modules } as Code;
     };
     return quietStub(
       (entrypoint) =>

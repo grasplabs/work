@@ -300,7 +300,12 @@ export interface Attachment {
   part: Part;
 }
 
-/** A message's attachments, without their content. */
+/**
+ * A message's attachments, without their content: each named part with
+ * bytes, behind an attachment ID or inline (`data`, which Gmail gives a
+ * small one), or, where its body was read without its data, a size above
+ * zero, so a message read without its bodies has the same attachments.
+ */
 export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
   partsOf(payload).flatMap((part) => {
     const { partId, filename, mimeType, body, headers } = part;
@@ -308,7 +313,9 @@ export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
       partId === undefined ||
       filename === undefined ||
       filename === "" ||
-      (body?.attachmentId === undefined && body?.data === undefined)
+      (body?.attachmentId === undefined &&
+        body?.data === undefined &&
+        (body?.size ?? 0) === 0)
     ) {
       return [];
     }
@@ -318,7 +325,7 @@ export const attachmentsOf = (payload: Part | undefined): Attachment[] =>
         id: partId,
         name: filename,
         contentType: mimeType ?? null,
-        size: body.size ?? 0,
+        size: body?.size ?? 0,
         isInline: disposition.trim().toLowerCase().startsWith("inline"),
         part,
       },
@@ -363,4 +370,90 @@ export const bodyPartOf = (
     return part === undefined ? null : { contentType: type, part };
   };
   return find(prefer) ?? find(prefer === "text" ? "html" : "text");
+};
+
+const typeOf = (part: Part): string => (part.mimeType ?? "").toLowerCase();
+
+/** Whether a part, or any under it, is plain text. */
+const hasPlain = (part: Part, depth = 0): boolean =>
+  typeOf(part) === "text/plain" ||
+  (depth < maxDepth &&
+    (part.parts ?? []).some((child) => hasPlain(child, depth + 1)));
+
+/**
+ * The parts a message's body is, in order, in Gmail's parsed tree (Google
+ * parses the MIME): every text part without a file name, and of each
+ * `multipart/alternative` one alternative, its plain text when it has one
+ * (RFC 2046: the alternatives say the same thing). So a second text part
+ * after an inline picture is kept. What the Brain keeps of a message.
+ */
+export const bodyParts = (part: Part | undefined, depth = 0): Part[] => {
+  if (part === undefined || depth > maxDepth) {
+    return [];
+  }
+  const type = typeOf(part);
+  const children = part.parts ?? [];
+  if (type === "multipart/alternative") {
+    return bodyParts(
+      children.find((child) => hasPlain(child)) ?? children.at(-1),
+      depth + 1
+    );
+  }
+  if (type.startsWith("multipart/")) {
+    return children.flatMap((child) => bodyParts(child, depth + 1));
+  }
+  const named = (part.filename ?? "") !== "";
+  return !named && (type === "text/plain" || type === "text/html")
+    ? [part]
+    : [];
+};
+
+/** The headers a message's text starts with, as its people read them. */
+const headerLines = (payload: Part | undefined): string =>
+  ["From", "To", "Cc", "Date", "Subject"]
+    .flatMap((name) => {
+      const value = headerOf(payload?.headers, name);
+      return value === undefined ? [] : [`${name}: ${value}`];
+    })
+    .join("\n");
+
+/** Text as HTML shows it, as written. */
+const escapeHtml = (text: string): string =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/**
+ * A message's content, from its body parts' bytes (`bodyParts`, in
+ * order): its header lines, then every body part. All plain: text. Any
+ * HTML: an HTML file for core's extractor, the header lines and plain
+ * parts in it as preformatted text, so an HTML mail has its From, To, Cc
+ * and Date too.
+ */
+export const messageContent = (
+  payload: Part | undefined,
+  bodies: readonly { part: Part; bytes: Uint8Array }[]
+):
+  | { type: "text"; text: string }
+  | { type: "file"; contentType: "text/html"; base64: string } => {
+  const pieces = bodies.map(({ part, bytes }) => ({
+    html: typeOf(part) === "text/html",
+    text: textOf(part, bytes),
+  }));
+  const headers = headerLines(payload);
+  if (!pieces.some(({ html }) => html)) {
+    return {
+      type: "text",
+      text: [headers, ...pieces.map(({ text }) => text)].join("\n\n"),
+    };
+  }
+  const html = [
+    `<pre>${escapeHtml(headers)}</pre>`,
+    ...pieces.map(({ html: isHtml, text }) =>
+      isHtml ? text : `<pre>${escapeHtml(text)}</pre>`
+    ),
+  ].join("\n");
+  return {
+    type: "file",
+    contentType: "text/html",
+    base64: toBase64(new TextEncoder().encode(html)),
+  };
 };

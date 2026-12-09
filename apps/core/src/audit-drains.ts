@@ -1,3 +1,5 @@
+import type { AuditEvent } from "@grasp-os/shared/audit";
+import { errorName } from "@grasp-os/shared/log";
 import { waitUntil } from "cloudflare:workers";
 
 import {
@@ -6,17 +8,52 @@ import {
   drainLogged,
   drainMaxBatches,
 } from "./audit-outbox.ts";
-import type { Outbox } from "./audit-outbox.ts";
+import type { Held, Outbox } from "./audit-outbox.ts";
 import { recordCallEvents } from "./brain-events.ts";
 import { loneNotesPerDrain } from "./brain-hand-overs.ts";
-import { eraseCapturesOfDisconnects } from "./capture-erasures.ts";
+import {
+  eraseCapturesOfDisconnects,
+  stoppedConnectionOf,
+} from "./capture-erasures.ts";
+import { deleteKeptOfConnections } from "./workflows/event-waits.ts";
 
 // The drains that reach connect's outbox (audit-outbox.ts), each with
 // what must be done with connect's events before they leave it: the
 // captures of every connection a disconnect stopped erased
-// (capture-erasures.ts, GRA-1827). Apart from audit-outbox.ts, which
+// (capture-erasures.ts, GRA-1827), and the events it reported that waits
+// may take deleted (workflows/event-waits.ts). Apart from audit-outbox.ts, which
 // core's Brain module depends on through its own imports, so that module
 // never imports the Brain's.
+
+/**
+ * Deletes the kept events of every connection a disconnect among `events`
+ * stopped: the disconnects held, all of them, when it fails or has more
+ * left than one call deletes (the next drain goes on).
+ */
+const keptOfDisconnectsDeleted = async (
+  env: Env,
+  events: readonly AuditEvent[]
+): Promise<Held> => {
+  const stopped = events.flatMap((event) => {
+    const connectionId = stoppedConnectionOf(event);
+    return connectionId === undefined ? [] : [{ event, connectionId }];
+  });
+  try {
+    const done = await deleteKeptOfConnections(
+      env,
+      stopped.map(({ connectionId }) => connectionId)
+    );
+    return {
+      ids: done ? [] : stopped.map(({ event }) => event.id),
+      errors: [],
+    };
+  } catch (error) {
+    return {
+      ids: stopped.map(({ event }) => event.id),
+      errors: [errorName(error)],
+    };
+  }
+};
 
 /**
  * Connect's outbox, with what must be done before its events leave it,
@@ -26,7 +63,16 @@ import { eraseCapturesOfDisconnects } from "./capture-erasures.ts";
 const connectOf = (env: Env, besides?: Outbox["appended"]): Outbox =>
   connectOutbox(
     env,
-    async (events) => await eraseCapturesOfDisconnects(env, events),
+    async (events) => {
+      const [captures, kept] = await Promise.all([
+        eraseCapturesOfDisconnects(env, events),
+        keptOfDisconnectsDeleted(env, events),
+      ]);
+      return {
+        ids: [...new Set([...captures.ids, ...kept.ids])],
+        errors: [...new Set([...captures.errors, ...kept.errors])],
+      };
+    },
     async (events) => {
       await recordCallEvents(env, events);
       await besides?.(events);

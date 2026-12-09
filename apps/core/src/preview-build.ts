@@ -4,6 +4,8 @@ import type { AppId } from "@grasp-os/shared/ids";
 
 import { withReferencesText } from "./draft-references.ts";
 import type { PageModules } from "./draft-references.ts";
+import { forgetManifests } from "./packages/build.ts";
+import { PackageFileGoneError } from "./packages/files.ts";
 import { previewFrame, stageFrame } from "./page-frame.ts";
 import { versionPages } from "./pages.ts";
 import type { BuiltPage } from "./pages.ts";
@@ -22,7 +24,7 @@ const encoder = new TextEncoder();
  * What the open frame of a preview imports of `built`, a build of its
  * draft at `revision` (@grasp-os/runtime's preview-runtime.ts): its route
  * tree's module, by address, the App's modules it loads, the kit's files
- * its import map names, and the App's version it is of, when it shows one
+ * its import map names, its packages' files by the SHA-256 it names, and the App's version it is of, when it shows one
  * (`PreviewRefresh.appVersion`).
  */
 export const refreshOf = (
@@ -46,6 +48,14 @@ export const refreshOf = (
   kitOpened: Object.keys(code.kitCode).filter(
     (file) => !code.lazyKit.includes(file)
   ).length,
+  // Each file of the App's packages by the SHA-256 the frame's import map
+  // names as its integrity (page-frame.ts `pageFrameResponse`).
+  packages: Object.fromEntries(
+    Object.entries(code.packages).map(([address, { sha256 }]) => [
+      address,
+      sha256,
+    ])
+  ),
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -115,16 +125,57 @@ export const stagedPreview = async (
   const { scope, artifact } = await previewFrame(id, built.artifact, {
     updates,
   });
-  staging?.(
-    artifact,
-    Object.keys(built.code.modules).map(
+  staging?.(artifact, [
+    ...Object.keys(built.code.modules).map(
       (name) => built.code.addresses[name] ?? ""
-    )
-  );
-  const staged = await stageFrame(env, artifact, built.code, {
-    app: id,
-    preview: true,
-    scope,
-  });
-  return { artifact, staged };
+    ),
+    // Its packages' files, staged beside its modules in its scope.
+    ...Object.keys(built.code.packages),
+  ]);
+  try {
+    const staged = await stageFrame(env, artifact, built.code, {
+      app: id,
+      preview: true,
+      scope,
+    });
+    return { artifact, staged };
+  } catch (error) {
+    if (!(error instanceof PackageFileGoneError)) {
+      throw error;
+    }
+    // A file of its packages gone from where core keeps them: the manifest
+    // its build read it by goes too (`withPackageFilesAgain`).
+    throw new PackageFileGoneError(error.sha256, [built.packagesManifest]);
+  }
+};
+
+/**
+ * What `attempt` (a build of the preview, and its staging) answers, made
+ * once more where a file of the App's packages was gone as it was staged
+ * (`PackageFileGoneError`): the manifest that named it forgotten first
+ * (packages/build.ts `forgetManifests`), so the build asks the builder
+ * again, which puts the file again. A file gone again is thrown as it
+ * is, its manifest forgotten too: the preview couldn't be staged now,
+ * which is never the App's own doing (save-builds.ts `savedBuild`: not
+ * finished, built again at the next ask).
+ */
+export const withPackageFilesAgain = async <T>(
+  env: Env,
+  attempt: () => Promise<T>
+): Promise<T> => {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- once more at most, after the first failed
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof PackageFileGoneError)) {
+        throw error;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      await forgetManifests(env, error.manifests);
+      if (tries === 2) {
+        throw error;
+      }
+    }
+  }
 };

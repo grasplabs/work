@@ -12,7 +12,7 @@ export const sandboxCpuHeader = "x-grasp-sandbox-cpu-ms";
 /**
  * The resident memory a session may use, in MiB, where it needs more than
  * the supervisor gives App code: core's own platform code (the page
- * compiler, the package builder), never an App's. The supervisor holds it
+ * compiler, the connector builder), never an App's. The supervisor holds it
  * to its most.
  */
 export const sandboxMemoryHeader = "x-grasp-sandbox-memory-mib";
@@ -32,6 +32,13 @@ export const sandboxOwnerHeader = "x-grasp-sandbox-owner";
  * core sets it, from its own record of the call, never from App code.
  */
 export const sandboxSubOwnerHeader = "x-grasp-sandbox-sub-owner";
+
+/**
+ * Marks the supervisor's refusal of a call as one before the call started:
+ * nothing of the App's code ran for it. Any other answer but its own may
+ * come after.
+ */
+export const sandboxUnstartedHeader = "x-grasp-sandbox-unstarted";
 
 /** Marks a call's answer as the supervisor's verdict on the App's code. */
 export const sandboxVerdictHeader = "x-grasp-sandbox-verdict";

@@ -1,6 +1,6 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appKind, draftDefinition } from "../src/apps.ts";
@@ -9,6 +9,7 @@ import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
+import { builderHoldMs } from "../src/packages/build.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";
@@ -21,11 +22,12 @@ import {
   rescanDue,
   rescannedUntil,
 } from "./npm.ts";
+import { builderAsked, setBuilder } from "./package-builder.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   outcome,
   previewCall,
-  previewLease,
+  previewFrame,
   previewOf,
   previewWatch,
 } from "./previews.ts";
@@ -115,7 +117,7 @@ const titles = JSON.stringify({
 describe("a draft's seal", { timeout: 180_000 }, () => {
   it("is made as the draft changes, so a call of it seals nothing", async () => {
     const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
+    const { socket } = await previewFrame(builder, app);
     await write(
       {
         "server/notes.ts":
@@ -134,7 +136,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
     );
 
     const { called, inspections } = await withSandbox({}, async (sandbox) => ({
-      called: outcome(await previewCall(builder, app, titles, lease)),
+      called: outcome(await previewCall(builder, app, titles, socket)),
       inspections: sandbox.inspections(),
     }));
 
@@ -253,7 +255,7 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
 
   it("of a draft whose code throws as it registers is never run: its calls and live queries run the build the preview shows, sealing nothing", async () => {
     const { builder, app, revision, write } = await setUp();
-    const lease = await previewLease(builder, app);
+    const { socket } = await previewFrame(builder, app);
     await write(
       {
         "server/notes.ts": `${notesFiles("throws").files["server/notes.ts"] ?? ""}\nthrow new Error("The notes don't register.");\n`,
@@ -263,10 +265,10 @@ describe("a draft's seal", { timeout: 180_000 }, () => {
 
     const { answers, inspections } = await withSandbox({}, async (sandbox) => {
       const live = livePushes();
-      await previewWatch(builder, app, titles, live.push, lease);
+      await previewWatch(builder, app, titles, live.push, socket);
       const burst = await Promise.all(
         Array.from({ length: 5 }, async () =>
-          outcome(await previewCall(builder, app, titles, lease))
+          outcome(await previewCall(builder, app, titles, socket))
         )
       );
       await live.until((latest) => {
@@ -432,6 +434,69 @@ describe("a draft's seal of an App with packages", { timeout: 180_000 }, () => {
       inspections: 1,
       unapproved: "version.build_failed",
       revoked: "dependency.revoked",
+    });
+  });
+
+  it("is made once the package builder is back from a short outage, a minute on, with no explicit ask: the calls between ask it nothing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const server = await maths();
+    const fixture = await appWith(packagedFiles(server), "Sums");
+    await approved(fixture, [server]);
+    const { app } = fixture;
+    const draft = await previewOf(app).draft();
+    // Another builder, so its server code's packages are built again.
+    await setBuilder({
+      version: `outage-${crypto.randomUUID()}`,
+      build: { status: 503, body: { unavailable: true } },
+    });
+    const builds = async (): Promise<number> => {
+      const { entryBuilds } = await builderAsked({ entry: server });
+      return entryBuilds;
+    };
+    const start = await builds();
+    const down = [
+      await codeOf(draftRelease(env, app, draft)),
+      await codeOf(draftRelease(env, app, draft)),
+    ];
+    const askedDown = (await builds()) - start;
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    await setBuilder({ build: null });
+    const back = await draftRelease(env, app, draft);
+
+    expect({
+      down,
+      askedDown,
+      back: back?.manifestHash === undefined ? "none" : "sealed",
+      asked: (await builds()) - start - askedDown,
+    }).toStrictEqual({
+      down: ["dependency.unchecked", "dependency.unchecked"],
+      askedDown: 1,
+      back: "sealed",
+      asked: 1,
+    });
+  });
+
+  it("is made again for another package builder, the approval the same", async () => {
+    const server = await maths();
+    const fixture = await appWith(packagedFiles(server), "Sums");
+    await approved(fixture, [server]);
+    const { app } = fixture;
+    const draft = await previewOf(app).draft();
+    const keyNow = async (): Promise<string> =>
+      await draftSealKey(env, { app, ...(await sealOf(app, draft)) });
+    const before = await keyNow();
+    const same = await keyNow();
+    await setBuilder({ version: "another" });
+    const after = await keyNow();
+
+    // Its packages' files are another builder's: a seal of the one before
+    // names files this one never made.
+    expect({ same: same === before, another: after === before }).toStrictEqual({
+      same: true,
+      another: false,
     });
   });
 });

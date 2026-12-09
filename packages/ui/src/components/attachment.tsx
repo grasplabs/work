@@ -47,7 +47,6 @@ import type {
   ReactNode,
 } from "react";
 
-import { placeNear } from "../hooks/use-return-focus";
 import { useScrollEdges } from "../hooks/use-scroll-edges";
 import { Icon, fileMark } from "../lib/icons";
 import {
@@ -722,6 +721,52 @@ export const AttachmentActions = ({
       {children}
     </span>
   );
+};
+
+/** What can take focus by Tab. */
+const STOP =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Notes, while `from` is on the page, where focus can go when it leaves: read later, the place is
+ * `from` while it stays, else the nearest stop that shared a container with it (of the three after
+ * it, then the three before, nearest first), else the first stop left in that container.
+ */
+const placeNear = (from: HTMLElement): (() => HTMLElement | undefined) => {
+  const homes: Element[] = [];
+  for (
+    let parent = from.parentElement;
+    parent !== null;
+    parent = parent.parentElement
+  ) {
+    homes.push(parent);
+  }
+  const stops = [...document.querySelectorAll<HTMLElement>(STOP)].filter(
+    (each) => !from.contains(each)
+  );
+  const at = stops.findIndex(
+    (each) =>
+      from.compareDocumentPosition(each) === Node.DOCUMENT_POSITION_FOLLOWING
+  );
+  const after = at === -1 ? stops.length : at;
+  const near = [
+    ...stops.slice(after, after + 3),
+    ...stops.slice(Math.max(0, after - 3), after).toReversed(),
+  ];
+  return () => {
+    if (from.isConnected) {
+      return from;
+    }
+    const home = homes.find((each) => each.isConnected);
+    const kept = near.filter(
+      (each) => each.isConnected && each.getClientRects().length > 0
+    );
+    return (
+      kept.find((each) => home?.contains(each) === true) ??
+      home?.querySelector<HTMLElement>(STOP) ??
+      kept[0]
+    );
+  };
 };
 
 /**

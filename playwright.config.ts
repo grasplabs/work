@@ -18,6 +18,8 @@ import {
   testTokenKey,
 } from "./e2e/people.ts";
 import {
+  builderConfig,
+  builderPort,
   coreInspectorPort,
   corePort,
   connectConfig,
@@ -64,22 +66,6 @@ setDefaultCACertificates([
  * model (.github/workflows/ci.yml).
  */
 export const brainMeaningTests = /brain-meaning\.e2e\.ts$/u;
-/**
- * An App built with the npm packages its builder approved
- * (e2e/chart-packages.e2e.ts): sealing its draft bundles the packages, and
- * took 8.4 s of the stack's one workerd thread at once in CI, where any
- * other App build's step took at most 0.35 s (December 2026). The local
- * stack runs every Worker on that one thread, so for those seconds core
- * answered nothing else, not even the rest of an answer it had begun: an
- * App's page beside it, which has 10 s to load its modules
- * (`pageLimits.stageMs`), didn't start, and its test failed. So it runs in
- * a project of its own, one test at a time, with no other test beside it.
- * That hides a real fault rather than mending it: on a runtime with one
- * thread, as on-prem's plain workerd, a build with packages freezes
- * everyone else's requests for as long. It only keeps that fault from
- * failing other tests.
- */
-export const packageBuildTests = /chart-packages\.e2e\.ts$/u;
 /**
  * Grasp's go (e2e/onboarding.e2e.ts): taking it back closes the deployment,
  * which signs out everyone the other tests signed in. So it runs last, in
@@ -178,7 +164,6 @@ const parallelProjects: Project[] = [
     use: { ...devices["Desktop Chrome"] },
     testIgnore: [
       brainMeaningTests,
-      packageBuildTests,
       onboardingFlowTests,
       onboardingTests,
       interviewTests,
@@ -203,17 +188,11 @@ const parallelProjects: Project[] = [
 
 /**
  * The projects that run one after another, in this order, on the same
- * stack: an App built with packages and the Brain found by meaning, each
- * alone, then a company's own flow, Grasp's go, the interviews and the
- * journeys, each changing what every test after it sees.
+ * stack: the Brain found by meaning, alone, then a company's own flow,
+ * Grasp's go, the interviews and the journeys, each changing what every
+ * test after it sees.
  */
 const serialProjects: Project[] = [
-  {
-    name: "package-builds",
-    use: { ...devices["Desktop Chrome"] },
-    testMatch: packageBuildTests,
-    workers: 1,
-  },
   {
     name: "brain-meaning",
     use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
@@ -352,8 +331,11 @@ export default defineConfig({
     {
       command: [
         // Connect's config, which sends the AI providers' requests to the
-        // fake ones below (e2e/connect-config.ts).
+        // fake ones below (e2e/connect-config.ts), and the package
+        // builder's stand-in's, which sends core's builds to the builder
+        // below (e2e/builder-config.ts).
         "node e2e/connect-config.ts &&",
+        "node e2e/builder-config.ts &&",
         // Prebuilt, the state is a copy of the migrated empty one
         // e2e/build.ts made. The dirs come from `env` below, so no path is
         // ever shell syntax.
@@ -421,6 +403,8 @@ export default defineConfig({
         E2E_MIGRATED_STATE: migratedStateDir,
         // Core's dev script runs connect with it (e2e/connect-config.ts).
         CONNECT_WRANGLER_CONFIG: connectConfig,
+        // And the package builder's stand-in (e2e/builder-config.ts).
+        BUILDER_WRANGLER_CONFIG: builderConfig,
         // Prebuilt, core is the release's bundle as it ships, run without
         // bundling (e2e/build.ts); otherwise its source, as `vp run dev`
         // bundles it.
@@ -464,6 +448,17 @@ export default defineConfig({
     {
       command: "node e2e/model-fake.ts",
       port: modelFakePort,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    // The package builder, as a Node process (packages/builder/src/
+    // serve.ts): its builds in a fresh folder outside the checkout, its
+    // packages from npm's registry, which the stack's packages resolve
+    // against too (e2e/chart-packages.e2e.ts).
+    {
+      command: "node packages/builder/src/serve.ts",
+      env: { PORT: String(builderPort) },
+      url: `http://127.0.0.1:${builderPort}/health`,
       reuseExistingServer: false,
       timeout: 30_000,
     },

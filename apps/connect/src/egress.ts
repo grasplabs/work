@@ -227,6 +227,12 @@ const egressPropsSchema = z.strictObject({
     .strictObject({
       routes: z.array(readRouteSchema),
       rows: z.array(z.record(z.string(), z.string())).min(1),
+      /**
+       * The parameters the items' shapes split an ID into (`content
+       * .itemId`): in the call's other routes, bound to a row as `{item}`
+       * is, whether or not a row has them.
+       */
+      parts: z.array(z.string().min(1)),
       free: z.string().min(1).optional(),
     })
     .optional(),
@@ -298,13 +304,15 @@ const refuse = (
 
 /**
  * The route the request is for, on `host` as declared, if the call
- * declares it. In a content or details read (`joint`), `{item}` in the
- * call's other routes (its read action's and its sync's own) is bound
- * too, to one of the items read: a route that names it reaches only the
- * items read (none where no row has one), one that doesn't is matched by
- * `values` alone, and their other parameters take any value their action
- * allows. Nothing matches where `values` binds `{item}` itself beside
- * `joint`: the place's value and an item's would clash.
+ * declares it. In a content or details read (`joint`), the parameters of
+ * the call's other routes (its read action's and its sync's own) that an
+ * item's row binds, `{item}` and the parts its shapes split an ID into
+ * (`{message}`), are bound too, together, to one of the items read: a
+ * route that names any of them reaches only the items read (none where no
+ * row binds them all), one that names none is matched by `values` alone,
+ * and their other parameters take any value their action allows. Nothing
+ * matches where `values` binds `{item}` itself beside `joint`: the
+ * place's value and an item's would clash.
  */
 export const routeFor = (
   { routes, values, joint }: Pick<EgressProps, "routes" | "values" | "joint">,
@@ -316,22 +324,32 @@ export const routeFor = (
     return undefined;
   }
   const on = (route: Route) => route.method === method && route.host === host;
-  const items = joint?.rows.flatMap((row) => {
-    const item = Object.hasOwn(row, contentItemParameter)
-      ? row[contentItemParameter]
-      : undefined;
-    return item === undefined ? [] : [item];
-  });
-  const matches = (route: Route): boolean =>
-    items === undefined ||
-    !pathParameters(route.path).includes(contentItemParameter)
+  const rows = joint?.rows ?? [];
+  // `{item}` and the shapes' parts, bound in every content read, a row
+  // with them or not: one with none reaches nothing by them.
+  const rowBound = new Set(
+    joint === undefined ? [] : [contentItemParameter, ...joint.parts]
+  );
+  const matches = (route: Route): boolean => {
+    const named = pathParameters(route.path).filter(
+      (name) => rowBound.has(name) && !Object.hasOwn(values, name)
+    );
+    return named.length === 0
       ? pathMatches(route.path, url.pathname, values)
-      : items.some((item) =>
-          pathMatches(route.path, url.pathname, {
-            ...values,
-            [contentItemParameter]: item,
-          })
-        );
+      : rows.some((row) => {
+          const bound = named.flatMap((name) => {
+            const value = row[name];
+            return value === undefined ? [] : [[name, value] as const];
+          });
+          return (
+            bound.length === named.length &&
+            pathMatches(route.path, url.pathname, {
+              ...values,
+              ...Object.fromEntries(bound),
+            })
+          );
+        });
+  };
   return (
     routes.find((route) => on(route) && matches(route)) ??
     joint?.routes.find(

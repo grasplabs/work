@@ -276,6 +276,19 @@ const Page = ({
   );
 };
 
+/** `step` once core no longer holds the calls `decided` names. */
+const decidedIn = (
+  step: ChatHeldStep,
+  decided: readonly { id: string }[]
+): void => {
+  step.calls = step.calls.filter(
+    ({ id }) => !decided.some((each) => each.id === id)
+  );
+};
+
+/** How a held call stands in connect's record (`ChatHeldStep`). */
+type HeldState = ChatHeldStep["calls"][number]["state"];
+
 /** How the fake core answers a decision. */
 type Answer = (
   decisions: readonly ChatHeldDecision[]
@@ -283,9 +296,8 @@ type Answer = (
 
 /**
  * The chat's waiting calls against a core holding `actions` as one step,
- * each decided by `answer` (taken, by default: the call is then decided,
- * and the step goes on once all are), and `apps`, the App writes it holds.
- * `reasons`: why a call waits again, refused as it ran, as core's code.
+ * each decided by `answer` (taken, by default: the step no longer waits
+ * once each of its calls is), and `apps`, the App writes it holds.
  * `appFailure`: why core's confirmation of an App write fails once it took
  * the write, which then no longer waits. `hold` changes what connect holds
  * of the calls, `holdApps` the App writes core holds; `refuse` makes
@@ -295,8 +307,10 @@ type Answer = (
  * decline of an App write; `moreApps` how many more App writes wait than
  * core sends; `run` starts or ends the chat's turn;
  * `changed` sends what waits now, as core does once it changed and once
- * it read again what it couldn't. Each decision changes what waits: core
- * sends it before its answer. Shown, it waits out the pause its arrival
+ * it read again what it couldn't; `again` sends it as of the last change,
+ * as a read that began before a decision does. Each decision changes what
+ * waits: core sends it before its answer, unless it couldn't ask the chat
+ * after it (`unasked`), when its answer names no change. Shown, it waits out the pause its arrival
  * holds, as a person reading it does.
  */
 const shown = async (
@@ -305,18 +319,18 @@ const shown = async (
     answer,
     running = true,
     apps = [],
-    reasons = {},
     appFailure,
     appDecline,
     later: holdsLater = false,
     tabs = 1,
     moreApps = 0,
     starts = [],
+    unasked = false,
+    states = {},
   }: {
     answer?: Answer;
     running?: boolean;
     apps?: HeldAppCall[];
-    reasons?: Readonly<Record<string, string>>;
     appFailure?: string;
     appDecline?: () => Promise<void>;
     later?: boolean;
@@ -325,6 +339,9 @@ const shown = async (
     moreApps?: number;
     /** The starts of workflows the chat holds. */
     starts?: HeldStart[];
+    unasked?: boolean;
+    /** How connect's record says each call stands as the page opens: waiting by default. */
+    states?: Readonly<Record<string, HeldState>>;
   } = {}
 ) => {
   const decides: ChatHeldDecision[][] = [];
@@ -335,18 +352,31 @@ const shown = async (
   let appsMore = moreApps;
   // The starts confirmed, by ID with the args' hash, and declined.
   const started: string[] = [];
-  let held = actions;
+  // Connect holds for the person only the calls that wait.
+  let held: readonly PendingAction[] = actions.filter(
+    ({ id }) => (states[id] ?? "waiting") === "waiting"
+  );
   let ended = holdsLater;
   const refusing: { actions?: string; apps?: string } = {};
   // Each change of what waits, as core counts them (`ChatWaits.at`).
   let at = 0;
+  // Each call named as connect's record names it, which core sends with
+  // its state, whether or not it still waits (held-steps.ts `heldStateOf`).
   const step: ChatHeldStep = {
     step: "call-1",
-    calls: actions.map(({ id }) => ({
-      id,
-      state: "waiting",
-      reason: reasons[id] ?? null,
-    })),
+    calls: actions.map(
+      ({ id, action: tool, connectionId, connectionName, description }) => ({
+        id,
+        state: states[id] ?? "waiting",
+        named: {
+          action: tool,
+          connectionId,
+          connectionName,
+          ...(description === undefined ? {} : { title: description.title }),
+        },
+        ...(states[id] === "failed" ? { reason: "connect.action_failed" } : {}),
+      })
+    ),
   };
   /** What waits now, as core reads it: nothing else than the step and the App writes. */
   const waitsNow = (): ChatWaits => {
@@ -391,14 +421,13 @@ const shown = async (
       to(waits);
     }
   };
+  const decidedIds = new Set<string>();
   const taken: Answer = async (decisions) => {
     await Promise.resolve();
     for (const { id } of decisions) {
-      const call = step.calls.find((each) => each.id === id);
-      if (call !== undefined) {
-        call.state = "decided";
-      }
+      decidedIds.add(id);
     }
+    ended ||= step.calls.every(({ id }) => decidedIds.has(id));
     return decisions.map(({ id }) => ({ id, outcome: "decided" }));
   };
   const session = {
@@ -423,11 +452,13 @@ const shown = async (
       },
       decide: async (
         _chatId: string,
-        _step: string,
         decisions: ChatHeldDecision[]
       ): Promise<ChatHeldAnswer> => {
         decides.push(decisions);
         const decided = await (answer ?? taken)(decisions);
+        if (unasked) {
+          return { decided, at: null };
+        }
         send();
         return { decided, at };
       },
@@ -489,6 +520,20 @@ const shown = async (
     hold: (next: readonly PendingAction[]) => {
       held = next;
     },
+    /**
+     * Call `id` stands as `state` in connect's record: one that no longer
+     * waits is no longer among the calls connect holds for the person.
+     */
+    stand: (id: string, state: HeldState) => {
+      for (const call of step.calls) {
+        if (call.id === id) {
+          call.state = state;
+        }
+      }
+      if (state !== "waiting") {
+        held = held.filter((each) => each.id !== id);
+      }
+    },
     holdApps: (next: HeldAppCall[], more = appsMore) => {
       appsHeld = next;
       appsMore = more;
@@ -525,6 +570,15 @@ const shown = async (
     },
     changed: async () => {
       act(send);
+      await settled();
+    },
+    again: async () => {
+      act(() => {
+        const waits = waitsNow();
+        for (const to of sends) {
+          to(waits);
+        }
+      });
       await settled();
     },
     /** Core sends what waits now in the update that says the turn ended. */
@@ -1339,33 +1393,14 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ moved: "Create issue: Approved", back: "Approve" });
   });
 
-  it("put a call core refused back to waiting, with core's reason, which a read's older reason for it doesn't replace", async () => {
-    const { changed } = await shown([issue], {
-      // It waited again once already, refused as it ran.
-      reasons: { [issue.id]: "permission.denied" },
+  it("put a call connect refused back to waiting, with its reason in the page's words", async () => {
+    await shown([issue], {
       answer: async () =>
         await Promise.resolve([
-          {
-            id: issue.id,
-            outcome: "refused",
-            reason: "It waited past its day.",
-          },
+          { id: issue.id, outcome: "refused", reason: "permission.denied" },
         ]),
     });
     await press("Approve: Create issue");
-    await changed();
-
-    expect({
-      reason: pageText().includes("It waited past its day."),
-      older: pageText().includes(
-        "Grasp doesn't have access to do this, so nothing was done."
-      ),
-      approve: button("Approve: Create issue").textContent,
-    }).toStrictEqual({ reason: true, older: false, approve: "Approve" });
-  });
-
-  it("show a call core refused as it ran waiting again, with core's reason", async () => {
-    await shown([issue], { reasons: { [issue.id]: "permission.denied" } });
 
     expect({
       reason: pageText().includes(
@@ -1375,27 +1410,54 @@ describe("a step's held calls", () => {
     }).toStrictEqual({ reason: true, approve: "Approve" });
   });
 
-  it("show a call that waits again with core's reason though core sent that before its answer to the press", async () => {
+  it("show an Approve that was sent with no word of whether it took effect as of unknown outcome, saying it may or may not have been made, never as not done", async () => {
     const page = await shown([issue], {
-      // Refused as it ran, before core answered the press.
-      answer: async (decisions) => {
-        await Promise.resolve();
-        const [call] = page.step.calls;
-        if (call !== undefined) {
-          call.reason = "permission.denied";
-        }
-        return decisions.map(({ id }) => ({ id, outcome: "decided" }));
-      },
+      answer: async () =>
+        await Promise.resolve([{ id: issue.id, outcome: "unknown" as const }]),
     });
     await press("Approve: Create issue");
-    await later(pauseMs);
+    decidedIn(page.step, [issue]);
+    page.end();
+    await settled();
 
     expect({
-      reason: pageText().includes(
-        "Grasp doesn't have access to do this, so nothing was done."
+      statuses: statuses(),
+      said: pageText().includes(
+        "This change may or may not have been made. Check before you ask for it again."
       ),
-      approve: approves().map(({ usable }) => usable),
-    }).toStrictEqual({ reason: true, approve: [true] });
+      notDone: pageText().includes("Not done"),
+    }).toStrictEqual({
+      statuses: ["Create issue: Outcome unknown"],
+      said: true,
+      notDone: false,
+    });
+  });
+
+  it("keep a call pressed when core couldn't ask the chat after it, over a read from before, until what waits changes", async () => {
+    const page = await shown([issue, visit], {
+      unasked: true,
+      answer: async () =>
+        await Promise.resolve([{ id: issue.id, outcome: "decided" as const }]),
+    });
+    await press("Approve: Create issue");
+    // A read that began before the decision: it still waits there.
+    await page.again();
+    const kept = { statuses: statuses(), answers: answersOf() };
+    // What waits changes: core's word on it from then on.
+    decidedIn(page.step, [issue]);
+    await page.changed();
+    const visitAnswers = [
+      "Decline: Open a web page on example.com",
+      "Approve: Open a web page on example.com",
+    ];
+
+    expect({
+      kept,
+      changed: { statuses: statuses(), answers: answersOf() },
+    }).toStrictEqual({
+      kept: { statuses: ["Create issue: Approved"], answers: visitAnswers },
+      changed: { statuses: [], answers: visitAnswers },
+    });
   });
 
   it("take a decision made in one tab off its row there at once, and off the other tab's once core sends it", async () => {
@@ -1406,10 +1468,8 @@ describe("a step's held calls", () => {
     });
     await press("Approve: Create issue");
     const pressed = [tab(1), tab(2)];
-    const [call] = page.step.calls;
-    if (call !== undefined) {
-      call.state = "decided";
-    }
+    decidedIn(page.step, [issue]);
+    page.end();
     resolve([{ id: issue.id, outcome: "decided" }]);
     await settled();
 
@@ -1422,7 +1482,7 @@ describe("a step's held calls", () => {
         },
       ],
       sent: [
-        { answers: [], status: "Create issue: In progress" },
+        { answers: [], status: "Create issue: Approved" },
         { answers: [], status: "Create issue: Decided" },
       ],
     });
@@ -1539,7 +1599,7 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("name two calls of one sentence by their place, and keep focus on how a pressed one stands", async () => {
+  it("name two calls of one sentence by their place", async () => {
     await shown([
       issue,
       action({ id: "pending-8", inputHash: "a".repeat(64) }),
@@ -1547,15 +1607,22 @@ describe("a step's held calls", () => {
     const names = [...document.querySelectorAll("button")]
       .map((each) => each.getAttribute("aria-label") ?? "")
       .filter((label) => label.startsWith("Approve:"));
-    await press("Approve: Create issue, 2 of 2");
 
-    expect({
-      names,
-      focused: document.activeElement?.getAttribute("aria-label"),
-    }).toStrictEqual({
-      names: ["Approve: Create issue, 1 of 2", "Approve: Create issue, 2 of 2"],
-      focused: "Create issue, 2 of 2: Approved",
-    });
+    expect(names).toStrictEqual([
+      "Approve: Create issue, 1 of 2",
+      "Approve: Create issue, 2 of 2",
+    ]);
+  });
+
+  it("keep focus on how a pressed call stands while connect sends it", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    await shown([issue], { answer: async () => await promise });
+    await press("Approve: Create issue");
+    const onStatus = document.activeElement?.getAttribute("aria-label");
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+
+    expect(onStatus).toBe("Create issue: In progress");
   });
 
   it("put every call of a decision that failed back to waiting, with why", async () => {
@@ -1620,7 +1687,7 @@ describe("a step's held calls", () => {
     );
   });
 
-  it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which goes on by itself", async () => {
+  it("tell the chat to go on once an App write's confirmation went through, and not for a visit of the step, which connect answers", async () => {
     const { carriedOn } = await shown([visit], { apps: [note] });
     await press("Approve: Open a web page on example.com");
     const afterVisit = [...carriedOn];
@@ -1647,29 +1714,191 @@ describe("a step's held calls", () => {
     });
   });
 
+  it("show a call connect had decided as decided, whatever was pressed: Decline, as the Inbox sent it", async () => {
+    const page = await shown([issue], {
+      answer: async (decisions) => {
+        await Promise.resolve();
+        decidedIn(page.step, decisions);
+        page.end();
+        return decisions.map(({ id }) => ({ id, outcome: "duplicate" }));
+      },
+    });
+    await press("Decline: Create issue");
+    await page.changed();
+
+    expect(statuses()).toStrictEqual(["Create issue: Decided"]);
+  });
+
+  it.each([
+    ["sending", "In progress"],
+    ["done", "Approved"],
+    ["declined", "Declined"],
+    ["expired", "Expired"],
+    ["failed", "Not done"],
+    ["unknown", "Outcome unknown"],
+    ["resolved", "Decided"],
+  ] as const)(
+    "draw a call connect's record says is %s as that, nothing pressed here, as a page opened or reloaded then does: named as the record names it, nothing to decide",
+    async (state, words) => {
+      await shown([issue], { states: { [issue.id]: state } });
+
+      // Connect no longer lists it as waiting: what it held isn't shown,
+      // but what it was and where it acts are, from connect's record.
+      expect({
+        statuses: statuses(),
+        marks: marks(),
+        answers: answersOf(),
+      }).toStrictEqual({
+        statuses: [`Create issue: ${words}`],
+        marks: ["Linear"],
+        answers: [],
+      });
+    }
+  );
+
+  it.each([
+    ["failed", "This action didn't work."],
+    [
+      "unknown",
+      "This change may or may not have been made. Check before you ask for it again.",
+    ],
+  ] as const)(
+    "say why a call connect's record says is %s, nothing pressed here, as a page opened or reloaded then does, by its own title",
+    async (state, said) => {
+      const page = await shown([email], { states: { [email.id]: state } });
+      const before = pageText().includes(said);
+      await press("Dismiss");
+      // Read again, it stays dismissed here.
+      page.stand(email.id, state);
+      await page.changed();
+
+      expect({
+        statuses: statuses(),
+        before,
+        dismissed: pageText().includes(said),
+      }).toStrictEqual({
+        statuses: [
+          `Send an email: ${state === "failed" ? "Not done" : "Outcome unknown"}`,
+        ],
+        before: true,
+        dismissed: false,
+      });
+    }
+  );
+
+  it.each([
+    ["Send", "done", "Approved", undefined],
+    ["Decline", "declined", "Declined", undefined],
+    ["Send", "failed", "Not done", "This action didn't work."],
+    [
+      "Send",
+      "unknown",
+      "Outcome unknown",
+      "This change may or may not have been made. Check before you ask for it again.",
+    ],
+  ] as const)(
+    "say what became of a call pressed %s here as connect's record says it is %s, its reason with it, for as long as the card shows: as the same run answers, once it ended, and in the next turn after the step went on",
+    async (choice, state, words, reason) => {
+      // Core keeps the step among what waits, as connect decided it, until
+      // the person's next question (agent-conversation.ts `decidedKey`).
+      const page = await shown([email], {
+        running: false,
+        answer: async (decisions) => {
+          await Promise.resolve();
+          page.stand(email.id, state);
+          return decisions.map(({ id }) => ({ id, outcome: "decided" }));
+        },
+      });
+      await press(`${choice}: Send an email`);
+      const seen = () => ({
+        statuses: statuses(),
+        reason: reason !== undefined && pageText().includes(reason),
+      });
+      const parked = seen();
+      // The same run goes on, and ends.
+      await page.run(true);
+      const answering = seen();
+      await page.run(false);
+      const answered = seen();
+      // The person's next question: the step goes on.
+      page.end();
+      await page.run(true);
+      await page.changed();
+      const next = seen();
+
+      const shows = {
+        statuses: [`Send an email: ${words}`],
+        reason: reason !== undefined,
+      };
+      expect({ parked, answering, answered, next }).toStrictEqual({
+        parked: shows,
+        answering: shows,
+        answered: shows,
+        next: shows,
+      });
+    }
+  );
+
+  it("draw a call connect's record says waits with its answers, nothing pressed here", async () => {
+    await shown([issue], { states: { [issue.id]: "waiting" } });
+
+    expect({ statuses: statuses(), answers: answersOf() }).toStrictEqual({
+      statuses: [],
+      answers: ["Decline: Create issue", "Approve: Create issue"],
+    });
+  });
+
+  it("show the other tab a call approved in one as in progress while connect sends it, with nothing to decide", async () => {
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const page = await shown([issue], {
+      tabs: 2,
+      answer: async () => await promise,
+    });
+    await press("Approve: Create issue");
+    // Connect took it and sends it: what waits changed, read afresh.
+    page.stand(issue.id, "sending");
+    await page.changed();
+    const sending = [tab(1), tab(2)];
+    resolve([{ id: issue.id, outcome: "decided" }]);
+    await settled();
+
+    expect(sending).toStrictEqual([
+      { answers: [], status: "Create issue: In progress" },
+      { answers: [], status: "Create issue: In progress" },
+    ]);
+  });
+
+  it("show a call no longer waiting, nothing pressed here, as decided: by a stop, a message, or elsewhere", async () => {
+    const page = await shown([issue]);
+    page.end();
+    await page.changed();
+
+    expect(statuses()).toStrictEqual(["Create issue: Decided"]);
+  });
+
   it("leave focus in the box being typed in when a call comes back to waiting, is decided elsewhere, or its card changes shape", async () => {
-    const { step, changed } = await shown([issue, visit]);
+    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
+    const { step, changed } = await shown([issue, visit], {
+      answer: async () => await promise,
+    });
     await press("Approve: Create issue");
     document.querySelector("input")?.focus();
-    const [first, second] = step.calls;
-    if (first === undefined || second === undefined) {
-      throw new Error("Two calls");
-    }
-    // Refused as it ran: the call waits again, its answers back.
-    first.state = "waiting";
-    first.reason = "permission.denied";
+    // Refused: the call waits again, its answers back.
+    resolve([
+      { id: issue.id, outcome: "refused", reason: "permission.denied" },
+    ]);
     await changed();
     const refused = {
       focus: focused(),
       back: button("Approve: Create issue").textContent,
     };
     // Decided in another tab.
-    second.state = "decided";
+    decidedIn(step, [visit]);
     await changed();
     const elsewhere = focused();
     // The step goes on to one of a single call: the card changes shape.
     step.step = "call-2";
-    step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    step.calls = [{ id: visit.id, state: "waiting" }];
     await changed();
 
     expect({ refused, elsewhere, reshaped: focused() }).toStrictEqual({
@@ -1679,47 +1908,39 @@ describe("a step's held calls", () => {
     });
   });
 
-  it("take a call that waits again with core's reason as pressed at once, its reason gone and nothing left to press until core answers, then back with the reason once core refuses it again", async () => {
-    const { promise, resolve } = Promise.withResolvers<ChatHeldDecided[]>();
-    const { decides, step, changed } = await shown([issue, visit], {
-      reasons: { [issue.id]: "permission.denied" },
-      answer: async () => await promise,
+  it("take a call connect refused as pressed again at once, its reason gone and nothing left to press until core answers, then back with the reason once connect refuses it again", async () => {
+    let refusing = Promise.withResolvers<ChatHeldDecided[]>();
+    const { decides } = await shown([issue, visit], {
+      answer: async () => await refusing.promise,
     });
     const reason = "Grasp doesn't have access to do this, so nothing was done.";
+    await press("Approve: Create issue");
+    refusing.resolve([
+      { id: issue.id, outcome: "refused", reason: "permission.denied" },
+    ]);
+    await settled();
+    await later(pauseMs);
     const before = {
       reason: pageText().includes(reason),
       approve: approves().find(({ name }) => name === "Approve: Create issue")
         ?.usable,
     };
+    refusing = Promise.withResolvers<ChatHeldDecided[]>();
     await press("Approve: Create issue");
     const pressed = {
       status: document.querySelector("output")?.getAttribute("aria-label"),
       reason: pageText().includes(reason),
       answers: answersOf().filter((name) => name.endsWith("Create issue")),
     };
-    // Core says what waits changed before it answers: that read is older
-    // than the press, which stands.
-    await changed();
-    const meanwhile = answersOf().filter((name) =>
-      name.endsWith("Create issue")
-    );
-    const [first] = step.calls;
-    if (first !== undefined) {
-      first.state = "decided";
-    }
-    resolve([{ id: issue.id, outcome: "decided" }]);
+    refusing.resolve([
+      { id: issue.id, outcome: "refused", reason: "permission.denied" },
+    ]);
     await settled();
-    // Refused as it ran, again: it waits with core's reason.
-    if (first !== undefined) {
-      first.state = "waiting";
-    }
-    await changed();
     await later(pauseMs);
 
     expect({
       before,
       pressed,
-      meanwhile,
       decides: decides.length,
       after: {
         reason: pageText().includes(reason),
@@ -1733,8 +1954,7 @@ describe("a step's held calls", () => {
         reason: false,
         answers: [],
       },
-      meanwhile: [],
-      decides: 1,
+      decides: 2,
       after: { reason: true, approve: true },
     });
   });
@@ -1911,7 +2131,7 @@ describe("a step's held calls", () => {
     });
     await press("Approve: Create issue");
     page.step.step = "call-2";
-    page.step.calls = [{ id: visit.id, state: "waiting", reason: null }];
+    page.step.calls = [{ id: visit.id, state: "waiting" }];
     page.hold([visit]);
     await page.changed();
     // The new step read again, twice.
@@ -2051,7 +2271,7 @@ describe("a step's held calls", () => {
     const before = exactShown() !== undefined;
     const next = action({ id: "pending-8", inputHash: "a".repeat(64) });
     page.step.step = "call-2";
-    page.step.calls = [{ id: next.id, state: "waiting", reason: null }];
+    page.step.calls = [{ id: next.id, state: "waiting" }];
     page.hold([next]);
     await page.changed();
 

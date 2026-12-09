@@ -1,0 +1,1051 @@
+import { onedriveContent } from "@grasp-os/connector-microsoft-365/onedrive-items";
+import {
+  eventsPollMethod,
+  syncModeMetaKey,
+  syncPollResultSchemaOf,
+} from "@grasp-os/runtime/connector";
+import type { Api } from "@grasp-os/runtime/connector";
+import { syncErrors } from "@grasp-os/shared/sync";
+import type { SyncItem } from "@grasp-os/shared/sync";
+import { env, exports } from "cloudflare:workers";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import { nativeConnector } from "../src/bundled-connectors.ts";
+import { eventServer } from "../src/connectors.ts";
+import { connections, eventSources } from "../src/db/schema.ts";
+import { McpError } from "../src/mcp.ts";
+import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { fakeProviders } from "./oauth-provider.ts";
+import {
+  colleague,
+  connected,
+  deltaPath,
+  drive,
+  driveId,
+  drivePath,
+  file,
+  graphHost,
+  listedAt,
+  oneDriveGraph,
+  ownerId,
+  ownerOnly,
+  sales,
+  start,
+  storageHost,
+} from "./onedrive-graph.ts";
+import type { Entry } from "./onedrive-graph.ts";
+import { callTool, outputOf, parsedRequests, toolError } from "./tool-calls.ts";
+
+// Microsoft 365's OneDrive as the Brain's items on the declared sync
+// (onedrive-items.ts), beside the native sync it replaces
+// (onedrive-sync.ts), both read through connect against one drive mocked
+// at Graph's host (onedrive-graph.ts): the native one through connect's
+// sync read, the declared one through a poll in a fresh isolate of the
+// connector and the egress, with each file's content read by ID as core
+// reads it, and the read action it is carried by
+// (`me.drive.items.content.download`) through connect's call path. The
+// ways it can go wrong come first: a file, a title, a time or a content
+// that differs from the native sync's; a reader besides the drive's owner;
+// a file shared from another drive, or its shortcut, taken as the
+// person's own; a removal missed; a page past what a page holds, or an
+// entry skipped or passed twice where a page splits Graph's; a lost token
+// taken for a failure, or a failure for a lost token; a page cut short
+// taken as the listing's end; the token sent to the file's storage, or a
+// download followed anywhere else.
+//
+// Graph answers only a token that holds a right its reference pages list
+// for the call, so a sync that needs more than `Files.Read`, the right of
+// the class its read action is in, fails here, not in a client's tenant.
+
+const providers = fakeProviders();
+const { internet, sentToGraph } = oneDriveGraph(providers);
+
+const declaredType = "microsoft-365/drive";
+const tool = "me.drive.items.content.download";
+
+type Mode = "listing" | "changes";
+
+/**
+ * What the declared sync on `connectionId` answers a poll in `mode` from
+ * `checkpoint`, unchecked: through a fresh isolate and the egress, as
+ * connect polls a sync without a place.
+ */
+const poll = async (
+  connectionId: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const [connection] = await drizzle(env.DB)
+    .select()
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  const connector = nativeConnector("microsoft-365");
+  const declared = connector?.manifest.events?.drive;
+  const action =
+    declared === undefined
+      ? undefined
+      : connector?.manifest.actions[declared.action];
+  if (
+    connection === undefined ||
+    connector === undefined ||
+    declared === undefined ||
+    action === undefined
+  ) {
+    throw new Error(`No ${declaredType} to poll on ${connectionId}`);
+  }
+  const server = await eventServer(
+    env,
+    connection,
+    connector,
+    { action, declared },
+    null,
+    2 * 1024 * 1024,
+    10_000
+  );
+  return await server.send(eventsPollMethod, {
+    name: "drive",
+    arguments: {},
+    cursor: checkpoint,
+    _meta: { [syncModeMetaKey]: mode },
+  });
+};
+
+/** A Brain item as a page carries it, read as far as the tests compare it by. */
+const keptRecordSchema = z.looseObject({ id: z.string(), version: z.string() });
+type KeptRecord = z.infer<typeof keptRecordSchema>;
+
+/** One page of the declared sync, as connect takes it. */
+const page = async (
+  connectionId: string,
+  mode: Mode,
+  checkpoint: string | null
+) => {
+  const read = syncPollResultSchemaOf({ mode, cursor: checkpoint }).parse(
+    await poll(connectionId, mode, checkpoint)
+  );
+  return {
+    ...read,
+    records: read.records.map((record) => keptRecordSchema.parse(record)),
+  };
+};
+
+/** What a refusal's data says: its code. */
+const refusalDataSchema = z.looseObject({ code: z.string() });
+
+/** The code a poll of the declared sync was refused with. */
+const refusalOf = async (
+  connectionId: string,
+  mode: Mode,
+  checkpoint: string | null
+): Promise<string> => {
+  try {
+    await poll(connectionId, mode, checkpoint);
+  } catch (error) {
+    if (error instanceof McpError) {
+      return refusalDataSchema.parse(error.refusal?.data).code;
+    }
+    throw error;
+  }
+  return "answered";
+};
+
+/** The drive's items as a reader of the declared sync keeps them, and where it goes on. */
+interface Kept {
+  items: Map<string, KeptRecord>;
+  mode: Mode;
+  checkpoint: string | null;
+}
+
+const fresh = (): Kept => ({
+  items: new Map(),
+  mode: "listing",
+  checkpoint: null,
+});
+
+/**
+ * Reads the declared sync from where `kept` is until nothing more is due
+ * at once, keeping what the pages say as their reader does: a listing's
+ * end drops what it didn't list, changes apply their records and
+ * deletions. A listing goes on into changes. Returns the pages read.
+ */
+const readOn = async (connectionId: string, kept: Kept) => {
+  const pages: Awaited<ReturnType<typeof page>>[] = [];
+  let listed = new Map<string, KeptRecord>();
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await page(connectionId, kept.mode, kept.checkpoint);
+    pages.push(read);
+    kept.checkpoint = read.cursor;
+    if (kept.mode === "listing") {
+      for (const record of read.records) {
+        listed.set(record.id, record);
+      }
+      if (read.hasMore) {
+        continue;
+      }
+      kept.items = listed;
+      listed = new Map();
+      kept.mode = "changes";
+      return pages;
+    }
+    for (const record of read.records) {
+      kept.items.set(record.id, record);
+    }
+    for (const id of read.deleted ?? []) {
+      kept.items.delete(id);
+    }
+    if (!read.hasMore) {
+      return pages;
+    }
+  }
+};
+
+/** What the native sync says of the drive from `cursor` until nothing more is due. */
+const nativeRead = async (connectionId: string, cursor: string | null) => {
+  const items: SyncItem[] = [];
+  let at = cursor;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one page after another
+    const read = await exports.default.readSyncPage({
+      connectionId,
+      feed: "drive",
+      place: "own",
+      cursor: at,
+    });
+    items.push(...read.items);
+    at = read.cursor;
+    if (!read.more) {
+      return { items, cursor: at };
+    }
+  }
+};
+
+/**
+ * Has the declared sync's source listened for, as core's listener makes
+ * it (no place: ""), and its index hold `ids`, as a page of them core took
+ * would: only what the index holds has its content read.
+ */
+const held = async (
+  connectionId: string,
+  ids: readonly string[]
+): Promise<void> => {
+  const now = new Date();
+  await drizzle(env.DB)
+    .insert(eventSources)
+    .values({
+      id: crypto.randomUUID(),
+      connectionId,
+      type: declaredType,
+      resource: "",
+      consumer: "brain",
+      pollAt: now,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const source = await drizzle(env.DB)
+    .select({ id: eventSources.id })
+    .from(eventSources)
+    .where(
+      and(
+        eq(eventSources.connectionId, connectionId),
+        eq(eventSources.type, declaredType),
+        eq(eventSources.resource, "")
+      )
+    )
+    .get();
+  if (source === undefined) {
+    throw new Error("No source listened for");
+  }
+  const index = syncIndex(env, { connectionId, feed: declaredType, place: "" });
+  const at = await index.checkpoint("listing");
+  const staged = await index.stage({
+    source: source.id,
+    stream: "listing",
+    from: at.checkpoint,
+    after: at.after,
+    records: await Promise.all(
+      ids.map(async (each) => ({ id: each, hash: await recordHash({ each }) }))
+    ),
+    deleted: [],
+    checkpoint: "held",
+    hasMore: false,
+    leaseEnds: Date.now(),
+    readAt: Date.now(),
+    whole: true,
+  });
+  if (staged.outcome !== "staged") {
+    throw new Error(`Not staged: ${staged.outcome}`);
+  }
+  await index.commit(staged.pageId);
+};
+
+/** The content of `ids` the declared sync reads for core, by ID, the index holding them. */
+const contentOf = async (connectionId: string, ids: readonly string[]) => {
+  await held(connectionId, ids);
+  const read = await exports.default.readSyncContent({
+    connectionId,
+    type: declaredType,
+    place: "",
+    ids: [...ids],
+  });
+  return read.contents;
+};
+
+/** A record without its readers, and its readers alone. */
+const apart = ({ readers, ...rest }: Record<string, unknown>) => ({
+  rest,
+  readers,
+});
+
+/**
+ * What the native sync's items say of each file, as the declared sync's
+ * records say it: its version as the eTag it begins with (the native one
+ * adds a digest of its readers), its readers apart.
+ */
+const nativeRecords = (items: readonly SyncItem[]) =>
+  items.flatMap((item) => {
+    if (item.gone) {
+      return [];
+    }
+    const { gone: _gone, content: _content, ...record } = item;
+    return [
+      {
+        ...record,
+        version: record.version.slice(0, record.version.indexOf(" ")),
+      },
+    ];
+  });
+
+/** Each item's or record's field `field`, by its ID. */
+const byId = (
+  records: readonly Record<string, unknown>[],
+  field: string
+): Record<string, unknown> =>
+  Object.fromEntries(
+    records.map((record): [string, unknown] => [
+      String(record.id),
+      record[field],
+    ])
+  );
+
+/** Whether a request to Graph read its delta feed. */
+const isFeed = ({ path }: { path: string }): boolean =>
+  path.startsWith(`${deltaPath}?`);
+
+/** The preferences a request to Graph stated, as JSON. */
+const preferenceOf = ({
+  headers,
+}: {
+  headers: Record<string, string>;
+}): string =>
+  JSON.stringify({
+    prefer: headers.prefer,
+    deltaexcludeparent: headers.deltaexcludeparent,
+  });
+
+/** Graph's 410 for a delta token it no longer knows. */
+const resync = (): Response =>
+  Response.json({ error: { code: "resyncRequired" } }, { status: 410 });
+
+/**
+ * A feed page Graph cut short: an entry and `link` alone, for every read
+ * of the feed but the latest token's.
+ */
+const cut = (link: Record<string, string>) => (url: URL) =>
+  url.pathname === deltaPath && url.searchParams.get("token") !== "latest"
+    ? Response.json({ value: [file("other")], ...link })
+    : undefined;
+
+/** The token each feed request sent: `null` for none. */
+const deltaTokens = (): (string | null)[] =>
+  sentToGraph()
+    .filter(({ path }) => path.startsWith(`${deltaPath}?`))
+    .map(({ path }) =>
+      new URL(path, `https://${graphHost}`).searchParams.get("token")
+    );
+
+/** `count` files, numbered from `from`. */
+const files = (count: number, from = 0): Entry[] =>
+  Array.from({ length: count }, (_, index) => file(`file-${from + index}`));
+
+/** The drive's owner as the one reader. */
+const owner = () => [{ kind: "account", id: ownerId() }];
+
+describe("a person's own OneDrive as the Brain's items", () => {
+  it("says of every file what the native sync says, field by field, its readers the owner alone, through a listing, an edit, a removal, a move away, a shortcut and folders", async () => {
+    const { id: connectionId } = await connected(providers);
+    // Graph's owner ID in upper case: both syncs name it in lower case.
+    drive.owner = ownerId().toUpperCase();
+    const shared = [
+      ...ownerOnly(),
+      { id: "1", roles: ["read"], grantedToV2: { user: { id: colleague } } },
+      { id: "2", roles: ["read"], link: { scope: "organization" } },
+    ];
+    drive.feed[start] = {
+      entries: [
+        { id: "root-id", name: "root", root: {}, folder: { childCount: 6 } },
+        {
+          id: "plans",
+          name: "Plans",
+          folder: { childCount: 1 },
+          parentReference: { driveId },
+        },
+        file("plan", {
+          name: "Plan.docx",
+          file: {
+            mimeType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          },
+        }),
+        file("shared"),
+        file("video", { size: 5 * 1024 * 1024 }),
+        file("empty", { size: 0 }),
+        file("untyped", { file: {} }),
+        // Another drive's file, and a shortcut to someone else's: no
+        // file of the person's own.
+        file("elsewhere", { parentReference: { driveId: "b!other" } }),
+        file("shortcut", {
+          remoteItem: { id: "x", parentReference: { driveId: "b!other" } },
+        }),
+      ],
+      end: "unused",
+    };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = {
+      plan: ownerOnly(),
+      shared,
+      video: ownerOnly(),
+      empty: ownerOnly(),
+      untyped: ownerOnly(),
+    };
+    drive.contents = { plan: "PK-plan", shared: "shared", untyped: "bytes" };
+
+    const native = await nativeRead(connectionId, null);
+    const kept = fresh();
+    const listing = await readOn(connectionId, kept);
+    const records = listing.flatMap(({ records: each }) => each);
+    const contents = await contentOf(
+      connectionId,
+      records.map(({ id }) => id)
+    );
+    const nativeKept = nativeRecords(native.items);
+    expect({
+      records: records.map((record) => apart(record).rest),
+      contents: byId(contents, "content"),
+    }).toStrictEqual({
+      records: nativeKept.map((record) => apart(record).rest),
+      contents: byId(
+        native.items.filter((item) => !item.gone),
+        "content"
+      ),
+    });
+    expect({
+      declared: byId(records, "readers"),
+      native: byId(nativeKept, "readers"),
+    }).toStrictEqual({
+      declared: {
+        plan: owner(),
+        shared: owner(),
+        video: owner(),
+        empty: owner(),
+        untyped: owner(),
+      },
+      native: {
+        plan: owner(),
+        shared: [
+          ...owner(),
+          { kind: "account", id: colleague },
+          { kind: "link" },
+        ],
+        video: owner(),
+        empty: owner(),
+        untyped: owner(),
+      },
+    });
+
+    // The listing's catch-up, from the latest token it took when it
+    // began: nothing changed meanwhile. The native sync read its own.
+    const caughtUp = await readOn(connectionId, kept);
+
+    // Edited, removed, moved to another drive, made a shortcut, made and
+    // removed in one round, a folder removed.
+    drive.feed.t1 = {
+      entries: [
+        file("plan", {
+          eTag: '"{plan},2"',
+          lastModifiedDateTime: "2026-11-11T09:00:00Z",
+          lastModifiedBy: { user: { id: colleague } },
+        }),
+        { id: "video", deleted: { state: "deleted" } },
+        file("untyped", { parentReference: { driveId: "b!other" } }),
+        file("shared", { remoteItem: { id: "y" } }),
+        file("draft"),
+        { id: "draft", deleted: {} },
+        { id: "plans", deleted: {} },
+      ],
+      end: "t2",
+    };
+    drive.feed.t2 = { entries: [], end: "t2" };
+    drive.permissions = { plan: ownerOnly() };
+    const nativeChanges = await nativeRead(connectionId, native.cursor);
+    const changes = await readOn(connectionId, kept);
+    expect({
+      records: changes
+        .flatMap(({ records: each }) => each)
+        .map((record) => apart(record).rest),
+      deleted: changes.flatMap(({ deleted }) => deleted ?? []).toSorted(),
+    }).toStrictEqual({
+      records: nativeRecords(nativeChanges.items).map(
+        (record) => apart(record).rest
+      ),
+      deleted: nativeChanges.items
+        .filter((item) => item.gone)
+        .map(({ id }) => id)
+        .toSorted(),
+    });
+    expect({
+      caughtUp: caughtUp.map(({ records: each, deleted }) => [
+        each.length,
+        deleted?.length,
+      ]),
+      kept: [...kept.items.keys()].toSorted(),
+    }).toStrictEqual({ caughtUp: [[0, 0]], kept: ["empty", "plan"] });
+  });
+
+  it("asks Graph's feed as the native sync does, and the drive and its items with no preference", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.contents = { plan: "plan" };
+    await nativeRead(connectionId, null);
+    const native = new Set(sentToGraph().filter(isFeed).map(preferenceOf));
+    internet.sent.length = 0;
+    await readOn(connectionId, fresh());
+    await contentOf(connectionId, ["plan"]);
+    const asked = sentToGraph();
+    expect({
+      native: [...native],
+      feeds: [...new Set(asked.filter(isFeed).map(preferenceOf))],
+      others: asked
+        .filter((each) => !isFeed(each))
+        .map((each) => [each.path.split("?")[0], each.headers.prefer]),
+    }).toStrictEqual({
+      native: [
+        JSON.stringify({
+          prefer: "hierarchicalsharing",
+          deltaexcludeparent: "true",
+        }),
+      ],
+      feeds: [
+        JSON.stringify({
+          prefer: "hierarchicalsharing",
+          deltaexcludeparent: "true",
+        }),
+      ],
+      // The drive's, by the listing and by the content read.
+      others: [
+        [drivePath, undefined],
+        [drivePath, undefined],
+        [`${drivePath}/items/plan`, undefined],
+        [`${drivePath}/items/plan/content`, undefined],
+      ],
+    });
+  });
+
+  it("pages a drive Graph answers 200 entries a page of, taking no page size, at most 100 a page, splitting Graph's page and going on at its next, none skipped or passed twice", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.honoursTop = false;
+    drive.feed[start] = { entries: files(450), end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const pages = await readOn(connectionId, fresh());
+    const ids = pages.flatMap(({ records }) => records.map(({ id }) => id));
+    expect({
+      sizes: pages.map(({ records }) => records.length),
+      ids: ids.length,
+      once: new Set(ids).size,
+      tokens: deltaTokens(),
+    }).toStrictEqual({
+      sizes: [100, 100, 100, 100, 50],
+      ids: 450,
+      once: 450,
+      // The latest token, then each of Graph's pages read twice, a half
+      // each time; a page full where Graph's ends goes on at Graph's next.
+      tokens: ["latest", null, null, "~200", "~200", "~400"],
+    });
+  });
+
+  it("ends a page where Graph's page of 100 ends and reads Graph's next page from its link, each once", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: files(300), end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const pages = await readOn(connectionId, fresh());
+    expect({
+      sizes: pages.map(({ records }) => records.length),
+      once: new Set(pages.flatMap(({ records }) => records.map(({ id }) => id)))
+        .size,
+      tokens: deltaTokens(),
+    }).toStrictEqual({
+      sizes: [100, 100, 100],
+      once: 300,
+      tokens: ["latest", null, "~100", "~200"],
+    });
+  });
+
+  it("names more than 100 removals over pages of changes, at most 100 a page, each once", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.honoursTop = false;
+    drive.feed[start] = { entries: files(250), end: "unused" };
+    drive.feed[listedAt] = {
+      entries: files(250).map(({ id }) => ({ id, deleted: {} })),
+      end: "t1",
+    };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    const changes = await readOn(connectionId, kept);
+    const deleted = changes.flatMap((each) => each.deleted ?? []);
+    expect({
+      sizes: changes.map((each) => each.deleted?.length),
+      once: new Set(deleted).size,
+      left: kept.items.size,
+    }).toStrictEqual({ sizes: [100, 100, 50], once: 250, left: 0 });
+  });
+
+  it("starts a new listing once from a token Graph no longer knows, and fails, never starting over, a read that sent none it kept", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    // Graph forgot the token the changes go on from: 410 with a resync
+    // code, or 404.
+    const { feed } = drive;
+    drive.feed = Object.fromEntries(
+      Object.entries(feed).filter(([token]) => token !== listedAt)
+    );
+    const gone = await refusalOf(connectionId, "changes", kept.checkpoint);
+    drive.answer = (url) =>
+      url.pathname === deltaPath && url.searchParams.get("token") === listedAt
+        ? Response.json({ error: { code: "itemNotFound" } }, { status: 404 })
+        : undefined;
+    const missing = await refusalOf(connectionId, "changes", kept.checkpoint);
+    // The new listing reads from the start, once, and goes on.
+    drive.answer = undefined;
+    drive.feed = feed;
+    const relisted = await readOn(connectionId, fresh());
+    // Neither the latest token nor a listing's first page sent a token it
+    // kept: Graph's 410 to either fails the page as Graph answered it.
+    drive.answer = (url) =>
+      url.pathname === deltaPath && url.searchParams.get("token") === "latest"
+        ? resync()
+        : undefined;
+    const latest = await refusalOf(connectionId, "listing", null);
+    drive.answer = (url) =>
+      url.pathname === deltaPath && !url.searchParams.has("token")
+        ? resync()
+        : undefined;
+    const first = await refusalOf(connectionId, "listing", null);
+    expect({
+      gone,
+      missing,
+      relisted: relisted.map(({ records }) => records.map(({ id }) => id)),
+      latest,
+      first,
+    }).toStrictEqual({
+      gone: "restart",
+      missing: "restart",
+      relisted: [["plan"]],
+      latest: "gone",
+      first: "gone",
+    });
+  });
+
+  it("fails a page Graph cuts short, with no link on or a last link with no token, never ending the listing or passing changes on", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    drive.answer = cut({});
+    const listingCut = await refusalOf(connectionId, "listing", null);
+    const changesCut = await refusalOf(
+      connectionId,
+      "changes",
+      kept.checkpoint
+    );
+    drive.answer = cut({
+      "@odata.deltaLink": `https://${graphHost}${deltaPath}`,
+    });
+    const noToken = await refusalOf(connectionId, "listing", null);
+    expect({ listingCut, changesCut, noToken }).toStrictEqual({
+      listingCut: "failed",
+      changesCut: "failed",
+      noToken: "failed",
+    });
+  });
+
+  it("reads nothing of a drive whose owner isn't the signed-in person: another ID, none, a group or an empty ID", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.permissions = { plan: ownerOnly() };
+    const owners: Record<string, unknown> = {
+      other: { user: { id: colleague } },
+      none: undefined,
+      group: { group: { id: sales } },
+      empty: { user: { id: "" } },
+    };
+    const refusals: Record<string, string> = {};
+    for (const [name, said] of Object.entries(owners)) {
+      drive.answer = (url) =>
+        url.pathname === drivePath
+          ? Response.json({ id: driveId, driveType: "business", owner: said })
+          : undefined;
+      // oxlint-disable-next-line no-await-in-loop -- one drive's owner after another
+      refusals[name] = await refusalOf(connectionId, "listing", null);
+    }
+    expect({ refusals, feeds: sentToGraph().filter(isFeed) }).toStrictEqual({
+      refusals: {
+        other: "failed",
+        none: "failed",
+        group: "failed",
+        empty: "failed",
+      },
+      feeds: [],
+    });
+  });
+
+  it("reads the drive and its content on a connection that holds only the right to read the person's own files", async () => {
+    const { id: connectionId } = await connected(providers, ["read-own"]);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.contents = { plan: "plan" };
+    const pages = await readOn(connectionId, fresh());
+    const contents = await contentOf(connectionId, ["plan"]);
+    expect({
+      listed: pages.flatMap(({ records }) => records.map(({ id }) => id)),
+      content: byId(contents, "content"),
+    }).toStrictEqual({
+      listed: ["plan"],
+      content: {
+        plan: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("plan"),
+        },
+      },
+    });
+  });
+});
+
+describe("a person's own OneDrive's content", () => {
+  it("reads a file through Graph's redirect, never sending the token there, and none for a file past 4 MiB, of another drive, a shortcut or gone, downloading none of those", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = {
+      entries: [
+        file("plan"),
+        file("big", { size: 5 * 1024 * 1024 }),
+        file("elsewhere", { parentReference: { driveId: "b!other" } }),
+        file("shortcut", { remoteItem: { id: "x" } }),
+      ],
+      end: "unused",
+    };
+    drive.contents = {
+      plan: "PK",
+      big: "x",
+      elsewhere: "theirs",
+      shortcut: "theirs",
+    };
+    const contents = await contentOf(connectionId, [
+      "plan",
+      "big",
+      "elsewhere",
+      "shortcut",
+      "gone",
+    ]);
+    const downloads = internet.sent.filter(({ host }) => host === storageHost);
+    expect({
+      contents: byId(contents, "content"),
+      asked: sentToGraph()
+        .map(({ path }) => path)
+        .filter((path) => path.endsWith("/content")),
+      downloads: downloads.map(({ path, headers }) => ({
+        path,
+        token: headers.authorization,
+      })),
+    }).toStrictEqual({
+      contents: {
+        plan: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("PK"),
+        },
+        big: null,
+        elsewhere: null,
+        shortcut: null,
+        gone: null,
+      },
+      asked: [`${drivePath}/items/plan/content`],
+      downloads: [{ path: "/download/plan", token: undefined }],
+    });
+  });
+
+  it("leaves for a later read a file that doesn't fit what is left of a read, and reads it in one with room", async () => {
+    const { id: connectionId } = await connected(providers);
+    const large = "x".repeat(3 * 1024 * 1024);
+    // Three files of 3 MiB: each 4 MiB in base64, so two don't fit in 8.
+    drive.feed[start] = {
+      entries: ["a", "b"].map((id) => file(id, { size: large.length })),
+      end: "unused",
+    };
+    drive.contents = { a: large, b: large };
+    const both = await contentOf(connectionId, ["a", "b"]);
+    const alone = await contentOf(connectionId, ["b"]);
+    expect({
+      both: both.map(({ id }) => id),
+      alone: alone.map(({ id, content }) => [id, content?.type]),
+    }).toStrictEqual({ both: ["a"], alone: [["b", "file"]] });
+  });
+
+  it("reads no content of a drive whose owner isn't the signed-in person, downloading nothing", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    drive.owner = colleague;
+    const refused = await contentOf(connectionId, ["plan"])
+      .then(() => "answered")
+      .catch((error: unknown) => syncErrors.codeOf(error) ?? String(error));
+    expect({
+      refused,
+      read: sentToGraph()
+        .map(({ path }) => path)
+        .filter((path) => path.startsWith(`${drivePath}/items/`)),
+      downloads: internet.sent.filter(({ host }) => host === storageHost),
+    }).toStrictEqual({
+      refused: "sync.provider_failed",
+      read: [],
+      downloads: [],
+    });
+  });
+
+  // The content read's own function, with a stub API: connect's isolate
+  // sets the deadline itself, so no read through connect can be handed one
+  // already past, and Graph's fake can't make time pass without a wall
+  // clock.
+  it("sends nothing once the deadline it is handed has passed", async () => {
+    const asked: string[] = [];
+    const refuse = (route: string): never => {
+      asked.push(route);
+      throw new Error("Not reached");
+    };
+    const api: Api = {
+      get: async (route: string) => await Promise.resolve(refuse(route)),
+      head: async (route: string) => await Promise.resolve(refuse(route)),
+      post: async (route: string) => await Promise.resolve(refuse(route)),
+      put: async (route: string) => await Promise.resolve(refuse(route)),
+      patch: async (route: string) => await Promise.resolve(refuse(route)),
+    };
+    const read = await onedriveContent({ ids: ["a", "b"], deadline: 0 }, api);
+    expect({ read, asked }).toStrictEqual({ read: [], asked: [] });
+  });
+
+  // As above, a stub: the deadline passes while the item is read.
+  it("leaves a file for later when the deadline passes between its item and its download", async () => {
+    const deadline = Date.parse("2026-12-08T10:00:00Z");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(deadline - 1000);
+    const asked: string[] = [];
+    const answer = async (route: string): Promise<unknown> => {
+      asked.push(route);
+      if (route === "/me/drive") {
+        return await Promise.resolve({
+          id: driveId,
+          owner: { user: { id: colleague } },
+        });
+      }
+      if (route === "/me") {
+        return await Promise.resolve({ id: colleague });
+      }
+      vi.setSystemTime(deadline);
+      return await Promise.resolve({
+        id: "a",
+        size: 8,
+        file: { mimeType: "application/pdf" },
+        parentReference: { driveId },
+      });
+    };
+    // SAFETY: the stub answers only the drive's and the item's reads, as Graph does.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+    const get = answer as Api["get"];
+    const api: Api = { get, head: get, post: get, put: get, patch: get };
+    try {
+      const read = await onedriveContent({ ids: ["a", "b"], deadline }, api);
+      expect({ read, asked }).toStrictEqual({
+        read: [],
+        asked: ["/me/drive", "/me", "/me/drive/items/{item}"],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("the tool that reads a file of the person's own OneDrive", () => {
+  it("reads it through Graph's redirect to SharePoint, never sending the token there, on the right to read the person's own files", async () => {
+    const connection = await connected(providers, ["read-own"]);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    await expect(
+      outputOf(callTool(connection, tool, { item: "plan", as: "base64" }))
+    ).resolves.toStrictEqual({
+      id: "plan",
+      name: "plan.pdf",
+      contentType: "application/pdf",
+      size: 7,
+      encoding: "base64",
+      content: btoa("PK-plan"),
+    });
+    expect(
+      parsedRequests(internet.sent).map(({ host, path, headers }) => ({
+        host,
+        path,
+        token: headers.authorization !== undefined,
+      }))
+    ).toStrictEqual([
+      { host: graphHost, path: drivePath, token: true },
+      { host: graphHost, path: `${drivePath}/items/plan`, token: true },
+      { host: graphHost, path: `${drivePath}/items/plan/content`, token: true },
+      { host: storageHost, path: "/download/plan", token: false },
+    ]);
+  });
+
+  it("refuses an item of another drive, or a shortcut to someone else's, before asking for any download", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = {
+      entries: [
+        file("elsewhere", { parentReference: { driveId: "b!other" } }),
+        file("nowhere", { parentReference: {} }),
+        file("shortcut", { remoteItem: { id: "x" } }),
+      ],
+      end: "unused",
+    };
+    drive.contents = { elsewhere: "x", nowhere: "x", shortcut: "x" };
+    const refusals = await Promise.all(
+      ["elsewhere", "nowhere", "shortcut"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    expect({
+      refusals,
+      downloads: sentToGraph().filter(({ path }) => path.endsWith("/content")),
+    }).toMatchObject({
+      refusals: Array.from({ length: 3 }, () => ({
+        error: { code: "not_found" },
+      })),
+      downloads: [],
+    });
+  });
+
+  it("follows the download's redirect only to SharePoint over HTTPS", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = {
+      entries: [file("away"), file("plain")],
+      end: "unused",
+    };
+    // To a host that isn't SharePoint's, and to SharePoint without HTTPS.
+    const redirects: Record<string, string> = {
+      [`${drivePath}/items/away/content`]: "https://files.elsewhere.test/away",
+      [`${drivePath}/items/plain/content`]: `http://${storageHost}/download/plain`,
+    };
+    drive.answer = (url) => {
+      const to = redirects[url.pathname];
+      return to === undefined ? to : Response.redirect(to, 302);
+    };
+    const outcomes = await Promise.all(
+      ["away", "plain"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    expect({
+      outcomes,
+      followed: internet.sent.filter(({ host }) => host !== graphHost),
+    }).toMatchObject({
+      outcomes: [
+        { error: { code: "egress_failed" } },
+        { error: { code: "egress_failed" } },
+      ],
+      followed: [],
+    });
+  });
+
+  it("follows no second redirect, from SharePoint on", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    drive.answer = (url) =>
+      url.hostname === storageHost && url.pathname === "/download/plan"
+        ? Response.redirect(`https://${storageHost}/download/again`, 302)
+        : undefined;
+    const refused = await toolError(
+      callTool(connection, tool, { item: "plan" })
+    );
+    expect({
+      refused,
+      storage: internet.sent
+        .filter(({ host }) => host === storageHost)
+        .map(({ path }) => path),
+    }).toMatchObject({
+      refused: { error: { code: "egress_failed" } },
+      storage: ["/download/plan"],
+    });
+  });
+
+  it("takes no item ID that steps out of its path segment, sending nothing", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.contents = { plan: "PK-plan" };
+    const refusals = await Promise.all(
+      ["../plan", "..", "plan%2fcontent", "root:/plan:", "plan/content"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    // Refused as the tool's input, before its code runs.
+    expect({ refusals, sent: internet.sent }).toStrictEqual({
+      refusals: Array.from(
+        { length: 5 },
+        () => "Invalid input: value.invalid_segment at item"
+      ),
+      sent: [],
+    });
+  });
+
+  it("refuses a folder, and a file past 4 MiB, downloading neither", async () => {
+    const connection = await connected(providers);
+    drive.feed[start] = {
+      entries: [
+        file("plans", { file: undefined, folder: { childCount: 1 } }),
+        file("video", { size: 4 * 1024 * 1024 + 1 }),
+      ],
+      end: "unused",
+    };
+    drive.contents = { plans: "x", video: "x" };
+    const refusals = await Promise.all(
+      ["plans", "video"].map(
+        async (item) => await toolError(callTool(connection, tool, { item }))
+      )
+    );
+    expect({
+      refusals,
+      downloads: sentToGraph().filter(({ path }) => path.endsWith("/content")),
+    }).toMatchObject({
+      refusals: [
+        { error: { code: "not_a_file" } },
+        { error: { code: "too_large" } },
+      ],
+      downloads: [],
+    });
+  });
+});

@@ -1,4 +1,5 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
+import { eventListenersMax } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { sourceEventDetailSchema } from "@grasp-os/shared/notifications";
@@ -11,7 +12,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { drainAuditOutboxes } from "./audit-drains.ts";
 import { uuidFromHash } from "./audit-outbox.ts";
 import { eventsDropNoticed, eventsStopNoticed } from "./notifications.ts";
-import { listenersOf } from "./workflows/connector-events.ts";
+import { triggerListeners } from "./workflows/connector-triggers.ts";
 
 // Telling people that connect stopped hearing a source their triggers
 // listen to, a mailbox or drive whose provider refused access, or whose
@@ -20,14 +21,15 @@ import { listenersOf } from "./workflows/connector-events.ts";
 // for them. Connect records each as it happens (`connection.events.refused`
 // or `connection.events.failed`, marked `serviceOff` when the service isn't
 // switched on for Grasp, `orgBlocked` when the company's own settings there
-// don't allow Grasp, or `failsSource` when the source itself failed; or
+// don't allow Grasp, `failsSource` when the source itself failed, or
+// `rateLimited` when the vendor has had a sync wait over a day; or
 // each poll's `connection.events.read` or
 // `connection.events.dropped` with `droppingSince`, when its source began
 // leaving records out: connect's events.ts), and can't reach core; its audit
 // events reach core as the clock drains connect's outbox, and that is
 // where this tells the owners of the triggers listening there, as core
-// lists them for connect (`listenersOf`: the owners of the connector
-// triggers listening there). What could go wrong, and what stops it:
+// lists them for connect (`triggerListeners`: the owners of the connector
+// triggers listening there; a waiting run's binding tells no one). What could go wrong, and what stops it:
 //
 // - Told twice, or never: a drain cut short hands the same events over
 //   again, and each notice's ID comes from the stop's event, or from the
@@ -75,8 +77,9 @@ const dropActions = new Set([
  * `detail` says it: a failure connect marked with what it was (events.ts
  * `failedDetail`) is the service not switched on for Grasp
  * (`service_off`), the company's own settings not allowing Grasp
- * (`org_blocked`), or the source itself failing (`source_failed`); one
- * without a mark, as every failure recorded before connect marked them,
+ * (`org_blocked`), the source itself failing (`source_failed`), or the
+ * vendor having had a sync wait on every read for more than a day
+ * (`rate_limited`); one without a mark, as every failure recorded before connect marked them,
  * `failed`.
  */
 const stopReasonOf = (
@@ -94,6 +97,9 @@ const stopReasonOf = (
   }
   if (detail.orgBlocked === true) {
     return "org_blocked";
+  }
+  if (detail.rateLimited === true) {
+    return "rate_limited";
   }
   return detail.failsSource === true ? "source_failed" : "failed";
 };
@@ -120,7 +126,9 @@ const heardOf = (event: AuditEvent): Heard | undefined => {
     return undefined;
   }
   const parsed = sourceEventDetailSchema.safeParse(event.detail);
-  if (!parsed.success) {
+  // A source the Brain reads tells no trigger's owner: a trigger that
+  // names the same place listens through a source of its own, or none.
+  if (!parsed.success || parsed.data.consumer === "brain") {
     return undefined;
   }
   const { type, resource, droppingSince } = parsed.data;
@@ -162,7 +170,7 @@ export const noticeSources = async (
   if (heard.length === 0) {
     return;
   }
-  const listeners = await listenersOf(env);
+  const listeners = await triggerListeners(env, eventListenersMax);
   const notices = await Promise.all(
     heard.flatMap(({ named, ...one }) =>
       [
@@ -174,7 +182,7 @@ export const noticeSources = async (
                 listener.type === one.type &&
                 listener.resource === one.resource
             )
-            .map(({ owner }) => owner)
+            .flatMap(({ owner }) => (owner === null ? [] : [owner]))
         ),
       ].map(async (personId) => ({
         ...one,

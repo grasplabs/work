@@ -9,6 +9,7 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   chmodSync,
@@ -18,7 +19,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { IncomingMessage, request } from "node:http";
+import { createServer, IncomingMessage, request } from "node:http";
+import type { ServerResponse } from "node:http";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,6 +29,9 @@ import { afterAll, afterEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { isolateSettings } from "../apps/core/src/on-prem/sandbox-settings.ts";
+import { sandboxUnstartedHeader } from "../apps/core/src/sandbox-headers.ts";
+import { npmRegistryOrigin } from "../packages/shared/src/dependencies.ts";
+import { packageBuilderContract } from "../packages/shared/src/packages.ts";
 import { platformLimits } from "../packages/shared/src/platform-limits.ts";
 import { isolateBase } from "../packages/shared/src/runtime.ts";
 import {
@@ -183,6 +188,8 @@ const callSupervisor = async (
   return {
     status: response.statusCode,
     verdict: response.headers[verdictHeader],
+    /** Whether it says it refused the call before the call started. */
+    unstarted: response.headers[sandboxUnstartedHeader] === "1",
     answer:
       response.statusCode === 200
         ? answerSchema.parse(JSON.parse(text))
@@ -310,6 +317,43 @@ describe("the sandbox supervisor", () => {
       expect(path.dirname(supervisor.socket)).toBe(supervisor.dir);
       // No sandbox process holds a TCP socket to be reached on.
       expect(supervisor.pids().map(tcpSockets)).toStrictEqual([""]);
+    });
+  });
+
+  it("makes its package builder's folder its own, mode 0700, so no other user reaches a build core keeps", async () => {
+    await withSupervisor({}, (supervisor) => {
+      expect(
+        statSync(path.join(supervisor.dir, "builder"))
+          .mode.toString(8)
+          .slice(-3)
+      ).toBe("700");
+    });
+  });
+
+  it("refuses a package builder's folder that is a link to one, naming --builder-dir, making nothing its own through it", async () => {
+    const real = tempDir();
+    chmodSync(real, 0o755);
+    const link = path.join(tempDir(), "builder");
+    symlinkSync(real, link);
+
+    let started = "started";
+    try {
+      await withSupervisor({ builderDir: link }, () => {});
+    } catch (error) {
+      started = error instanceof Error ? error.message : "failed";
+    }
+
+    expect({
+      named: started.includes("--builder-dir"),
+      real: statSync(real).mode.toString(8).slice(-3),
+    }).toStrictEqual({ named: true, real: "755" });
+  });
+
+  it("makes a package builder's folder that was there already, open to every user, its own too", async () => {
+    const builderDir = tempDir();
+    chmodSync(builderDir, 0o755);
+    await withSupervisor({ builderDir }, () => {
+      expect(statSync(builderDir).mode.toString(8).slice(-3)).toBe("700");
     });
   });
 
@@ -551,6 +595,7 @@ describe("the sandbox supervisor", () => {
         deadlineMs: 2000,
       });
       expect(refused.status).toBe(503);
+      expect(refused.unstarted).toBeTruthy();
       expect(refused.ms).toBeLessThan(500);
       await Promise.all([busy, waiting]);
     });
@@ -569,6 +614,7 @@ describe("the sandbox supervisor", () => {
         waitMs: 500,
       });
       expect(waited.status).toBe(503);
+      expect(waited.unstarted).toBeTruthy();
       expect(waited.ms).toBeLessThan(1500);
       await busy;
     });
@@ -709,6 +755,8 @@ describe("the sandbox supervisor", () => {
       await withFakeProc(status, async ({ socket }, events) => {
         const result = await callSupervisor(socket, slowCall);
         expect(result.status).toBe(503);
+        // Its process failed as the call ran: it may have started.
+        expect(result.unstarted).toBeFalsy();
         expect(events).toContainEqual(
           expect.objectContaining({
             event: "sandbox.memory_unreadable",
@@ -807,6 +855,7 @@ describe("the sandbox supervisor", () => {
     await supervisor.stop();
     const result = await call;
     expect(result.status).toBe(503);
+    expect(result.unstarted).toBeFalsy();
     expect(supervisor.stats().crashed).toBe(0);
   });
 
@@ -959,6 +1008,40 @@ process.stdout.write("stopped\\n");
     }
   );
 
+  it("refuses to start on a builder folder it can't make, naming --builder-dir, when run on its own", async () => {
+    const readOnly = tempDir();
+    chmodSync(readOnly, 0o500);
+    try {
+      const supervisor = tracked(
+        spawn(
+          process.execPath,
+          [
+            path.join(import.meta.dirname, "workerd-sandbox.ts"),
+            "--processes",
+            "1",
+            "--builder-dir",
+            // In a folder it can't write in: it can't be made.
+            path.join(readOnly, "builder"),
+          ],
+          { stdio: ["ignore", "ignore", "pipe"] }
+        )
+      );
+      const exited = once(supervisor, "exit");
+      // Its first line: listening, or why it couldn't start.
+      const lines = createInterface({ input: supervisor.stderr });
+      const { value: first = "" } = await lines[Symbol.asyncIterator]().next();
+      supervisor.kill("SIGTERM");
+      await exited;
+
+      expect({
+        listening: first.includes("sandbox.listening"),
+        named: first.includes("--builder-dir"),
+      }).toStrictEqual({ listening: false, named: true });
+    } finally {
+      chmodSync(readOnly, 0o700);
+    }
+  });
+
   it("stops its processes on SIGTERM when run on its own", async () => {
     const supervisor = tracked(
       spawn(
@@ -967,6 +1050,8 @@ process.stdout.write("stopped\\n");
           path.join(import.meta.dirname, "workerd-sandbox.ts"),
           "--processes",
           "1",
+          "--builder-dir",
+          tempDir(),
         ],
         { stdio: ["ignore", "ignore", "pipe"] }
       )
@@ -989,18 +1074,118 @@ process.stdout.write("stopped\\n");
         break;
       }
     }
+    expect(pid).toBeGreaterThan(0);
     expect(isRunning(pid)).toBeTruthy();
     supervisor.kill("SIGTERM");
     await once(supervisor, "exit");
     expect(isRunning(pid)).toBeFalsy();
   });
+
+  it("ends its package builder's build under way on a signal it leaves to end it (SIGHUP) when run on its own, leaving nothing fetching", async () => {
+    // A registry that sends a version for ever, never so slowly that the
+    // build cuts it: only the build's end ends it.
+    const fetching = Promise.withResolvers<ServerResponse>();
+    const registry = createServer((_asked, response) => {
+      fetching.resolve(response);
+      response.writeHead(200, { "content-length": String(1024 ** 4) });
+      const drip = setInterval(() => {
+        response.write(new Uint8Array(64 * 1024));
+      }, 100);
+      response.on("close", () => {
+        clearInterval(drip);
+      });
+    });
+    registry.listen(0, "127.0.0.1");
+    await once(registry, "listening");
+    const address = registry.address();
+    const supervisor = tracked(
+      spawn(
+        process.execPath,
+        [
+          path.join(import.meta.dirname, "workerd-sandbox.ts"),
+          "--processes",
+          "1",
+          "--packages-url",
+          `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`,
+          "--builder-dir",
+          tempDir(),
+        ],
+        { stdio: ["ignore", "ignore", "pipe"] }
+      )
+    );
+    try {
+      const listening = z.object({
+        event: z.literal("sandbox.listening"),
+        builderSocket: z.string(),
+      });
+      let builderSocket = "";
+      for await (const line of createInterface({ input: supervisor.stderr })) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const heard = listening.safeParse(parsed);
+        if (heard.success) {
+          ({ builderSocket } = heard.data);
+          break;
+        }
+      }
+      const integrity = `sha512-${createHash("sha512").update("never").digest("base64")}`;
+      // Answered never: its supervisor ends first.
+      const asking = request({
+        socketPath: builderSocket,
+        path: "/build",
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      asking.on("error", () => {
+        // Its supervisor ended.
+      });
+      asking.end(
+        JSON.stringify({
+          contract: packageBuilderContract,
+          lock: {
+            lockfileVersion: 2,
+            registry: npmRegistryOrigin,
+            requested: { endless: "1.0.0" },
+            direct: { endless: "1.0.0" },
+            entries: ["endless"],
+            packages: {
+              "endless@1.0.0": {
+                name: "endless",
+                version: "1.0.0",
+                integrity,
+                license: "MIT",
+                publishedAt: "2026-01-01T00:00:00.000Z",
+                dependencies: {},
+              },
+            },
+          },
+          target: "browser",
+          imports: { endless: ["value"] },
+        })
+      );
+      const ended = once(await fetching.promise, "close");
+      supervisor.kill("SIGHUP");
+      await once(supervisor, "exit");
+      await ended;
+
+      expect(supervisor.signalCode).toBe("SIGHUP");
+    } finally {
+      registry.closeAllConnections();
+      registry.close();
+    }
+  });
 });
 
 describe("the on-prem config", () => {
-  it("binds core's SANDBOX_HOST to the sandbox supervisor's socket, so no untrusted code runs in core's process", () => {
+  it("binds core's SANDBOX_HOST to the sandbox supervisor's socket, so no untrusted code runs in core's process, and PACKAGE_BUILDER to the builder it serves beside it", () => {
     const config = smokeConfig({
       port: 8790,
       sandboxSocket: "/run/grasp-sandbox/supervisor.sock",
+      builderSocket: "/run/grasp-sandbox/builder.sock",
       routerSecret: "s",
       capabilitySigningKey: "c",
       tokenEncryptionKey: "t",
@@ -1010,11 +1195,15 @@ describe("the on-prem config", () => {
       connectStorage: "/tmp/connect-storage",
       files: "/tmp/files",
     });
-    const service = /name = "SANDBOX_HOST", service = "(?<name>[^"]+)"/u.exec(
-      config
-    )?.groups?.name;
+    const serviceOf = (binding: string): string | undefined =>
+      new RegExp(`name = "${binding}", service = "(?<name>[^"]+)"`, "u").exec(
+        config
+      )?.groups?.name;
     expect(config).toContain(
-      `(name = "${service}", external = (address = "unix:/run/grasp-sandbox/supervisor.sock", http = ()))`
+      `(name = "${serviceOf("SANDBOX_HOST")}", external = (address = "unix:/run/grasp-sandbox/supervisor.sock", http = ()))`
+    );
+    expect(config).toContain(
+      `(name = "${serviceOf("PACKAGE_BUILDER")}", external = (address = "unix:/run/grasp-sandbox/builder.sock", http = ()))`
     );
   });
 });

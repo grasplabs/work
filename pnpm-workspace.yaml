@@ -140,19 +140,19 @@ catalog:
   # dereferenced, without fetching anything) for the connector generator
   # (packages/compiler/src/openapi.ts).
   "@scalar/openapi-parser": 0.29.26
-  # Bundles an App's approved npm packages in the package builder's isolate
-  # (packages/compiler/src/packages), run on workerd.
+  # Bundles a connector in the connector builder's isolate
+  # (packages/compiler/src/connector-builder.ts), run on workerd.
   esbuild-wasm: 0.28.2
   # Unpacks an approved package's tarball (gzipped ustar, PAX and the ustar
-  # prefix included) and resolves a package's `exports` and `imports` with
-  # Node's conditions, in the package builder's isolate.
+  # prefix included) in the package builder (packages/builder).
   modern-tar: 0.8.6
-  resolve.exports: 2.0.4
+  # Resolves each import of an approved package in the package builder
+  # (packages/builder), through a view of the lock that holds only the
+  # importing package and the packages it depends on.
+  enhanced-resolve: 5.25.1
   # The import specifiers of an App's compiled modules, which the compiler
-  # points at flat names and at each page module's content-hashed address,
-  # and the exports of an approved package's modules, which the package
-  # builder follows from an entry to where each name is defined: Vite's
-  # lexer.
+  # points at flat names and at each page module's content-hashed address:
+  # Vite's lexer.
   es-module-lexer: 3.0.4
   # Where in an App's server code its module threw, read back through the
   # module's source map (core's app-inspection.ts).

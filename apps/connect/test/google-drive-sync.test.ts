@@ -208,14 +208,22 @@ const internet = fakeInternet((request, url) => {
 const sentToGoogle = () =>
   internet.sent.filter(({ host }) => host === apisHost);
 
-/** Someone's own Google account, connected with what the sync holds (`granted`). */
-const connected = async (granted = syncGrant): Promise<string> => {
+/**
+ * Someone's own Google account, connected with what the sync holds
+ * (`granted`), as a consent with `options`' classes on comes back.
+ */
+const connected = async (
+  granted = syncGrant,
+  options: Parameters<typeof connectAccount>[3] = {}
+): Promise<string> => {
   reset();
   const person = someone();
-  return await connectAccount(providers, person, {
-    ...ownAccount(person, "google"),
-    granted,
-  });
+  return await connectAccount(
+    providers,
+    person,
+    { ...ownAccount(person, "google"), granted },
+    options
+  );
 };
 
 const request = (
@@ -713,9 +721,11 @@ describe("syncing a person's own Drive", () => {
   });
 
   it("asks for reconnecting when the connection's grant can't read the Drive, or its token lacks a scope, and never when Google switched the Drive off for Grasp", async () => {
-    // Only what the classes on by default ask: no `drive.readonly`.
+    // The defaults' grant from before Read own read Drive, with no
+    // `drive.readonly`: what a consent with Change own alone on is granted.
     const lacking = await connected(
-      syncGrant.replace(" https://www.googleapis.com/auth/drive.readonly", "")
+      syncGrant.replace(" https://www.googleapis.com/auth/drive.readonly", ""),
+      { classes: ["change-own"] }
     );
     const lacks = await read(lacking, null).catch((error: unknown) => error);
 

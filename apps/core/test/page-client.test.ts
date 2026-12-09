@@ -32,14 +32,15 @@ import {
   titles,
   mockSessionIdp,
 } from "./page-client.ts";
+import { frameSocket } from "./page-frames.ts";
 import { withReferencesFrom } from "./page-references.ts";
 import { withSandbox } from "./sandbox-holds.ts";
 import { person as sealedPerson } from "./sealed-apps.ts";
-import { openRpc, outcome } from "./sign-in.ts";
+import { outcome } from "./sign-in.ts";
 
 // The session client a page's queries, mutations and actions go through
-// (spec 10.1, 10.7.1), over the page's real connection to core, as an
-// approved page's page relays them: a Notes App created, loaded, edited and
+// (spec 10.1, 10.7.1), over the frame's real connection to its App's own
+// address on core: a Notes App created, loaded, edited and
 // deleted; a lost response recovered from its receipt, never saved twice,
 // on the connection made again when the last dropped after its commit; a
 // write whose person lost the App before its commit committing nothing;
@@ -71,7 +72,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("creates, loads, edits and deletes notes, with direct values", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
 
     const id = await client.mutation(api.create, { title: "  Launch  " });
     const created = await client.query(api.get, { id });
@@ -98,7 +99,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("rejects a change of a record that is gone with data.conflict", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const id = await client.mutation(api.create, { title: "Draft" });
     await client.mutation(api.remove, { id });
     await expect(
@@ -112,7 +113,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("recovers a mutation whose answer was lost from its receipt, saving it once", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, net } = clientFor(opened);
+    const { client, net } = clientFor(opened.frame);
     net.drop(1);
     const id = await client.mutation(api.create, { title: "Once" });
     // The retry reached core and got the first commit's answer.
@@ -126,9 +127,9 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("sends a write again under its key on the connection made again when its connection drops after the commit, saving it once", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    // The page's connection, whose database tells the test as the call
+    // The frame's socket, whose database tells the test as the call
     // reads the build's delivery again: after its commit, before its
-    // answer goes back. The connection drops there.
+    // answer goes back. The socket drops there.
     const drop: { armed: boolean; socket?: WebSocket } = { armed: false };
     const { db } = countingRequests(undefined, async (statement) => {
       if (drop.armed && statement.includes('"screen_policies"')) {
@@ -137,16 +138,18 @@ describe("the session client", { timeout: 120_000 }, () => {
       }
       await Promise.resolve();
     });
-    const first = await openRpc(opened.cookie, {
-      coreEnv: { ...env, DB: db },
-    });
-    drop.socket = first.socket;
-    let connections = 1;
+    let connections = 0;
     const client = new GraspClient(
-      pageTransport(opened, first.core.authenticate().pages, async () => {
+      pageTransport(opened.frame, async () => {
         connections += 1;
-        const { core } = await openRpc(opened.cookie);
-        return { pages: core.authenticate().pages };
+        if (connections > 1) {
+          return await frameSocket(opened.frame);
+        }
+        const first = await frameSocket(opened.frame, {
+          coreEnv: { ...env, DB: db },
+        });
+        drop.socket = first.socket;
+        return first;
       })
     );
     drop.armed = true;
@@ -164,26 +167,27 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("commits nothing of a write whose person loses the App between its run and its commit, and clears what the page holds", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { member, them, lease } = await memberOf(opened);
-    // The member's page's connection, whose database tells the test as
-    // the write's gate before its commit reads: the App is unshared then.
+    const { them, frame } = await memberOf(opened);
+    // The member's frame's socket, whose database tells the test as the
+    // write's gate before its commit reads: the App is unshared then.
     const unshare = { armed: false };
     const { db } = countingRequests(async (statements) => {
+      // The gate's batch: whether the release is in force, first, then
+      // the roles.
       if (
         unshare.armed &&
-        statements[0]?.startsWith(
-          'select "revoked_at" from "sdk_release_manifests"'
-        ) === true
+        statements.length > 1 &&
+        statements[0]?.includes("THEN 'dependency'") === true
       ) {
         unshare.armed = false;
         await opened.builder.api.apps.members.remove(opened.app, them);
       }
     });
-    const { core } = await openRpc(member.session, {
-      coreEnv: { ...env, DB: db },
-    });
     const client = new GraspClient(
-      pageTransport({ app: opened.app, lease }, core.authenticate().pages)
+      pageTransport(
+        frame,
+        async () => await frameSocket(frame, { coreEnv: { ...env, DB: db } })
+      )
     );
     unshare.armed = true;
     await expect(
@@ -193,14 +197,14 @@ describe("the session client", { timeout: 120_000 }, () => {
       unshared: !unshare.armed,
       fencedBy: clientInternals(client).fencedBy()?.code,
     }).toStrictEqual({ unshared: true, fencedBy: "app.not_found" });
-    const { client: builders } = clientFor(opened);
+    const { client: builders } = clientFor(opened.frame);
     await expect(titles(builders, api)).resolves.toStrictEqual([]);
   });
 
   it("makes each explicit call a submission of its own, and joins one with the same key and input", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const [first, second] = await Promise.all([
       client.mutation(api.create, { title: "Twin" }),
       client.mutation(api.create, { title: "Twin" }),
@@ -218,7 +222,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("refuses a caller key reused for other input, and one whose receipt expired", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "monday-report" };
     const id = await client.mutation(api.create, { title: "Report" }, keyed);
     await expect(
@@ -254,7 +258,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("stops a cancelled caller waiting, while the save commits and can't be sent twice", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, net } = clientFor(opened);
+    const { client, net } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "cancelled-save" };
     const controller = new AbortController();
     // The answer is lost, so the save is still reconciling when it aborts.
@@ -295,7 +299,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("releases only the reader that aborts a query", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await client.mutation(api.create, { title: "Shared" });
     const controller = new AbortController();
     const args = { pagination: { pageSize: 10 } };
@@ -314,7 +318,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("recovers an action whose answer was lost from its receipt, running it once", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, net } = clientFor(opened);
+    const { client, net } = clientFor(opened.frame);
     // The empty input may be left out: its default applies.
     await expect(client.action(api.echo)).resolves.toBe("hello");
     // The action committed its note, then its answer was lost on the way
@@ -338,8 +342,8 @@ describe("the session client", { timeout: 120_000 }, () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
     // Two tabs, so neither client joins the other's call on its own side.
-    const one = clientFor(opened).client;
-    const two = clientFor(opened).client;
+    const one = clientFor(opened.frame).client;
+    const two = clientFor(opened.frame).client;
     const keyed = { idempotencyKey: "stamp-slowly" };
     const input = { title: "Joined", pauseMs: 1500 };
     const first = one.action(api.stamp, input, keyed);
@@ -357,9 +361,13 @@ describe("the session client", { timeout: 120_000 }, () => {
     const api = apiOf(opened.release);
     const keyed = { idempotencyKey: "everyones-key" };
     const input = { title: "Mine" };
-    const mine = await clientFor(opened).client.action(api.stamp, input, keyed);
+    const mine = await clientFor(opened.frame).client.action(
+      api.stamp,
+      input,
+      keyed
+    );
     // From the admin's own page: an invocation of theirs, run for them.
-    const { client: theirs } = clientFor(opened, opened.admin.api.pages, true);
+    const { client: theirs } = clientFor(opened.admin.frame);
     const their = await theirs.action(api.stamp, input, keyed);
     expect(their.token).not.toBe(mine.token);
     // The builder's invocation itself, reached in the admin's name.
@@ -400,7 +408,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("withholds an action's receipt from its person once their role narrowed", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "before-demotion" };
     await client.action(api.stamp, { title: "Budget" }, keyed);
     await opened.admin.api.members.setRole(opened.builderId, "user");
@@ -421,7 +429,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("keeps an action's outcome unknown when its resend after a lost answer is refused", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, net } = clientFor(opened);
+    const { client, net } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "lost-then-signed-out" };
     // Its answer is lost, and the person was removed before the resend.
     net.drop(1, async () => {
@@ -439,7 +447,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("withholds an action's answer from its person whose role narrowed while it ran", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "demoted-while-running" };
     const running = failureOf(
       client.action(api.stamp, { title: "Ran", pauseMs: 1500 }, keyed)
@@ -458,7 +466,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("withholds an action's answer from its person removed while it ran, as an outcome unknown with its key", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "removed-while-running" };
     const running = failureOf(
       client.action(api.stamp, { title: "Ran", pauseMs: 1500 }, keyed)
@@ -478,7 +486,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("keeps an action's outcome unknown, with its key, when it is sent again past its receipt", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "kept-too-long" };
     const input = { title: "Ran" };
     await client.action(api.stamp, input, keyed);
@@ -525,7 +533,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("lists an action's invocation once, for as long as its object holds anything", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "listed-once" };
     const input = { title: "Listed" };
     const first = await client.action(api.stamp, input, keyed);
@@ -589,7 +597,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("withholds an action's answer made under a release revoked while it ran, its outcome unknown with its key", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const keyed = { idempotencyKey: "made-under-v1" };
     // It saves at once, then answers only once a read is refused because
     // its release is revoked, below.
@@ -639,7 +647,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("answers an action whose receipt is larger than a page takes as uncertain, with its key", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     const failure = await failureOf(client.action(api.big));
     expect(failure).toMatchObject({
       code: "page.answer_too_large",
@@ -651,7 +659,10 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("saves from two tabs that read more at once than the person's request budget holds", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const tabs = [clientFor(opened).client, clientFor(opened).client];
+    const tabs = [
+      clientFor(opened.frame).client,
+      clientFor(opened.frame).client,
+    ];
     // Each tab reads a dozen queries at once and saves meanwhile: more
     // than the budget's burst between them, so some are refused, and the
     // saves wait for it to give requests back rather than fail.
@@ -672,7 +683,7 @@ describe("the session client", { timeout: 120_000 }, () => {
       })
     );
     expect(new Set(saved).size).toBe(2);
-    const { client } = clientFor(opened);
+    const { client } = clientFor(opened.frame);
     await expect(titles(client, api)).resolves.toStrictEqual(
       expect.arrayContaining(["From tab 1", "From tab 2"])
     );
@@ -681,7 +692,7 @@ describe("the session client", { timeout: 120_000 }, () => {
   it("refuses arguments by the function's validator in core, options the call can't take before sending anything, and a call of another kind in core", async () => {
     const opened = await openedApp();
     const api = apiOf(opened.release);
-    const { client, net } = clientFor(opened);
+    const { client, net } = clientFor(opened.frame);
     await expect(
       failureOf(client.mutation(api.create, { title: "   " }))
     ).resolves.toMatchObject({

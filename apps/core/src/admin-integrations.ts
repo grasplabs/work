@@ -13,10 +13,8 @@ import { drizzle } from "drizzle-orm/d1";
 import { connectionOwnersOf, entryKey, hiddenEntries } from "./connections.ts";
 import { permissions, users } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
-import {
-  connectionsOfPermissions,
-  connectorBindingsOf,
-} from "./workflows/connection-workflows.ts";
+import { connectorBindingsOf } from "./workflows/connection-workflows.ts";
+import { connectionsOfPermissions } from "./workflows/step-apps.ts";
 
 // What the company connected, and what its workflows and chats still need,
 // for Grasp's admin (admin-snapshot.ts): staff read it to know whom to

@@ -15,3 +15,24 @@ export const lazy = <T>(make: () => T): (() => T) => {
     return made.value;
   };
 };
+
+/**
+ * `make`'s promise, made the first time it's asked for and kept while it
+ * holds: one that rejects is let go as it does, so the next ask makes it
+ * again, rather than every ask after a failure for now answering it.
+ */
+export const lazyPromise = <T>(make: () => Promise<T>): (() => Promise<T>) => {
+  let made: Promise<T> | undefined;
+  return async () => {
+    made ??= (async () => await make())();
+    const making = made;
+    try {
+      return await making;
+    } catch (error) {
+      if (made === making) {
+        made = undefined;
+      }
+      throw error;
+    }
+  };
+};

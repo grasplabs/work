@@ -1,5 +1,8 @@
 import { importsAsItRuns } from "@grasp-os/compiler/connector-imports";
-import { connectorManifestSchema } from "@grasp-os/runtime/connector";
+import {
+  connectorManifestSchema,
+  hostTemplateOf,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import type { AuditDetailValue } from "@grasp-os/shared/audit";
 import {
@@ -15,22 +18,30 @@ import type {
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { issuesOf } from "@grasp-os/shared/errors";
+import { log } from "@grasp-os/shared/log";
 import { canBuild, isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
+import { checkEndpoint } from "./ai-endpoint-guard.ts";
 import { oneRow, recordEventIf } from "./audit.ts";
 import { auditRefusal, connectionEvent } from "./connection-audit.ts";
-import { manifestIn, releaseNamed } from "./connectors.ts";
-import { clientConnectors, connectorVersions } from "./db/schema.ts";
+import { manifestIn, releaseNamed } from "./connector-isolate.ts";
+import {
+  clientConnectors,
+  connections,
+  connectionToolChoices,
+  connectorVersions,
+} from "./db/schema.ts";
 
 // A client's connectors (GRA-1378, GRA-2455): connector code a client's
 // builders write in Grasp, which core builds and proposes here as a
 // version, numbered per connector, and which runs only once an admin
-// approves it. This keeps the versions and their approval; running the
-// live one is a later issue's.
+// approves it. This keeps the versions and their approval, and finds a
+// connector's live version for connect to run (`liveClientConnector`),
+// as it runs a release's connector (connector-lookup.ts, connectors.ts).
 //
 // Threat model, and what holds each:
 // - Approved code swapped under its approval: a version never changes
@@ -54,6 +65,17 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   built-in: its ID is `cc_` and 32 hex digits, which no other
 //   connector's name or provider takes, and its manifest, read from its
 //   code here, must be named and provided by that ID.
+// - Its key sent anywhere but where an admin approved it: it signs in
+//   with an API key alone, so its account lookup is its one sign-in
+//   endpoint; that lookup is on a host its key goes to, and those hosts
+//   are among its hosts (the manifest's schema), all in the manifest kept
+//   with the version, which is what an admin approves and the only one
+//   its egress goes by.
+// - Its account lookup vouching for whose account a key is: a lookup that
+//   names an email address is refused, as connect would take that address
+//   as proof that a personal connection is its owner's (oauth.ts
+//   `isOwnAccount`) and as the account's address where a reader list goes
+//   by one. A client's builder chooses what that lookup answers.
 // - A manifest that answers differently when read again: it is read once
 //   per version, in an isolate that reaches nothing, and what is kept is
 //   the only one an approval, the connector's tools and its egress ever
@@ -67,7 +89,65 @@ import { clientConnectors, connectorVersions } from "./db/schema.ts";
 //   refused before it is loaded.
 // - On plain workerd the Worker Loader enforces no CPU limit, so code read
 //   there could stall connect (GRA-2352): refused unless the deployment
-//   runs on Cloudflare.
+//   runs on Cloudflare, and none of it is run there either.
+//
+// Running a live version, as a release's connector runs
+// (connector-lookup.ts, connectors.ts, egress.ts):
+// - A version not approved, or withdrawn, asked to run: only the live
+//   version runs, read with its connector in one statement, and only while
+//   it is approved; with none, its connections' calls and sign-ins find
+//   no connector, and nothing falls back to an older version.
+// - Approved code swapped under its approval, past the triggers: its code
+//   is hashed again as it is read, and runs only while that hash is the
+//   one it was proposed and approved with, under its version's ID.
+// - A stored manifest a later release no longer takes: held to the
+//   manifest's schema and v1's rules again as it is read, as a release's
+//   connectors are as connect loads them; one that fails doesn't run.
+// - Code that reaches what it doesn't declare, reads another connection's
+//   credential or connect's env, or keeps state from one call for the
+//   next: run as a release's connector is, in a fresh isolate per call
+//   with an empty env and the same limits, its egress held to the routes
+//   its kept manifest declares and given only that call's connection's
+//   credential, on a connection to it alone (connectors.ts
+//   `nativeAction`, `nativeServer`).
+// - A call of unknown outcome recovered by other code: a version's ID is
+//   its build, which only the build that claimed a call recovers (call.ts).
+// - Its key sent to a system inside the company's network: a connection to
+//   a client's connector is refused the company network as it is made
+//   (oauth.ts `keyCompanyNetwork`).
+// - Code that declares a host off the internet (a cloud metadata service,
+//   a private network's name, one carrying an address), where egress
+//   would send a fixed host as declared: refused at proposal and as a
+//   version is read (`offInternet`, the AI endpoint's rules). The
+//   deployment's own or the platform's names aren't known to connect:
+//   reached as public names, never with a credential of Grasp's.
+// - Its account lookup taken as proof of a person's own account: it is
+//   connected for the organization alone (`clientProviderOf`'s
+//   `sharedOnly`), a person's own connection refused before its key is
+//   sent anywhere, and that refusal audited.
+// - A key one version's lookup took kept for another version, or for
+//   none: the connection is written only while the version whose sign-in
+//   checked it is still live, in the same statement (oauth.ts
+//   `flowStands`), and its event names that version.
+// - A tool choice outliving the version whose tool it chose: approving a
+//   version clears its connections' choices of tools it doesn't declare,
+//   in the approval's transaction (`choicesNotIn`), and a choice made with
+//   one version's tools is written only at the connector's revision they
+//   were read at (tool-choices.ts `toolsAsRead`). A withdrawal keeps the
+//   choices, so that approving again loses none (`withdrawConnectorVersion`).
+// - A list of many held actions reading a version's code, up to a MiB,
+//   once a row: what runs none of the code reads the manifest alone
+//   (`liveClientManifest`), each connector once a list (connector-lookup.ts
+//   `manifestsFor`); only a call reads and hashes the code it runs.
+// - A call weighed after it ran by a version that is no longer live: what
+//   its vendor's refusal means is read from the tool the call found
+//   (call.ts `refusedForRights`), and what a write's outcome is from what
+//   went out and what its vendor answered, not from what its code said
+//   (connectors.ts `takenAsSaid`).
+// - A call an auditor can't tie to the code that ran it: each call's
+//   audit event names the version that ran it, the claiming one for a
+//   repeat or a recovery, and why a version kept wasn't run (index.ts
+//   `versionAudited`).
 
 /**
  * Most bytes of a version's manifest as kept: with its code (at most
@@ -108,29 +188,72 @@ const issues = {
   mcp: "manifest.mcp: A connector built in Grasp can't serve its vendor's MCP server yet.",
   catalog:
     "manifest.catalog: A connector built in Grasp has no catalog entry: leave it out.",
-  addresses:
-    "manifest.addresses: A connector built in Grasp can't reach a company network yet.",
   syncs: "manifest.syncs: A connector built in Grasp can't sync yet.",
   events: "manifest.events: A connector built in Grasp can't take events yet.",
+  accountEmail:
+    "manifest.signIn.account.email: A connector built in Grasp can't read the account's email address: Grasp doesn't go by an address its lookup answers. Leave it out.",
   hashClash:
     "code: Another version's code shares this code's ID. Change the code slightly and propose it again.",
+  hostOffInternet:
+    "manifest.hosts: A connector built in Grasp reaches only hosts on the internet, never a private network's, the machine's own or a cloud metadata service's. Name its vendor's public host.",
 } as const;
 
 /**
+ * The names `manifest` may send a request to or under: each host, a
+ * template's fixed name under its value (a whole-host template is filled
+ * only from what an admin signs its connection in with), and the host a
+ * route's redirect leads under (`*.<host>`).
+ */
+const reachedNames = (manifest: ConnectorManifest): string[] => [
+  ...manifest.hosts.flatMap((declared) => {
+    const template = hostTemplateOf(declared);
+    if (template === undefined) {
+      return [declared];
+    }
+    return template.suffix === null ? [] : [template.suffix];
+  }),
+  ...Object.values(manifest.actions).flatMap(({ routes }) =>
+    routes.flatMap(({ redirects }) =>
+      (redirects ?? []).map((pattern) => pattern.slice("*.".length))
+    )
+  ),
+];
+
+/**
+ * Whether `name` is off the internet, as an organization's AI endpoint
+ * may never point (ai-endpoint-guard.ts, hosted, naming no private host):
+ * a cloud metadata service, a private network's or the machine's own
+ * name, or one carrying an address for its DNS to answer with. A
+ * release's connectors are platform code; a client's is its builders',
+ * and egress sends to a fixed host as declared.
+ */
+const offInternet = (name: string): boolean =>
+  "refused" in
+  checkEndpoint(`https://${name}/`, { onPrem: false, privateHosts: [] });
+
+/**
  * The issues of `manifest` with v1's rules for a client's connector `id`:
- * named and provided by its ID, signing in with an API key, and with no
- * MCP server, syncs, events or addresses of its own. OAuth, logins,
- * syncs and events come later (GRA-1378). None when it keeps them.
+ * named and provided by its ID, signing in with an API key whose account
+ * lookup names no email address, and with no MCP server, syncs or events
+ * of its own, reaching only hosts on the internet (`offInternet`). Its
+ * key's sign-in rules out an OAuth sign-in's reader of the
+ * account's addresses (the manifest's schema); the company network is a
+ * connection's, refused to a client's connector as it is connected
+ * (oauth.ts `keyCompanyNetwork`). OAuth, logins, syncs and events come later
+ * (GRA-1378). None when it keeps them.
  */
 const rulesBroken = (manifest: ConnectorManifest, id: string): string[] =>
   [
     (manifest.name !== id || manifest.provider !== id) && issues.notNamedById,
     manifest.signIn?.kind !== "api_key" && issues.signInNotKey,
+    manifest.signIn?.kind === "api_key" &&
+      manifest.signIn.account.email !== undefined &&
+      issues.accountEmail,
     manifest.mcp !== undefined && issues.mcp,
     manifest.catalog !== undefined && issues.catalog,
-    manifest.addresses !== undefined && issues.addresses,
     Object.keys(manifest.syncs ?? {}).length > 0 && issues.syncs,
     Object.keys(manifest.events ?? {}).length > 0 && issues.events,
+    reachedNames(manifest).some(offInternet) && issues.hostOffInternet,
   ].filter((issue) => issue !== false);
 
 /** What's wrong with `code` before it is loaded: none when nothing. */
@@ -168,6 +291,150 @@ const manifestOrIssues = (
     return { issues: [issues.manifestTooLarge] };
   }
   return { manifest: read.data };
+};
+
+/**
+ * Why a client connector's live version, as read, isn't run: its code's
+ * hash isn't its version's (`code_changed`), or its manifest no longer
+ * keeps v1's rules (`manifest_refused`).
+ */
+export type VersionRefusal = "code_changed" | "manifest_refused";
+
+/** A client connector's live version that isn't run, and why. */
+export interface RefusedVersion {
+  refused: VersionRefusal;
+  version: string;
+}
+
+/**
+ * The version a client connector's pointer names, joined only while it is
+ * an approved version of that connector: the live one, read with its
+ * connector in one statement.
+ */
+const liveJoin = and(
+  eq(connectorVersions.id, clientConnectors.liveVersion),
+  eq(connectorVersions.connector, clientConnectors.id),
+  eq(connectorVersions.status, "approved")
+);
+
+/**
+ * The kept manifest `text` of connector `id`'s live version `version`,
+ * held to the schema and v1's rules again; refused as `manifest_refused`,
+ * logged naming the version alone, when it isn't JSON or no longer keeps
+ * them.
+ */
+const keptManifestOf = (
+  id: string,
+  version: string,
+  text: string
+): { manifest: ConnectorManifest } | RefusedVersion => {
+  let kept: unknown;
+  try {
+    kept = JSON.parse(text);
+  } catch {
+    kept = undefined;
+  }
+  const read = manifestOrIssues(kept, id);
+  if ("issues" in read) {
+    log.error("client_connector.manifest_refused", { version });
+    return { refused: "manifest_refused", version };
+  }
+  return read;
+};
+
+/**
+ * Connector `id`'s live version, as connect runs it: its kept manifest
+ * and code, and its ID as its build. None while it has no live version,
+ * or where client connectors don't run (`clientConnectorsRun`). Refused
+ * when what is kept isn't what was approved (`VersionRefusal`), logged
+ * as an error naming the version alone, and audited by the call it
+ * refuses (call.ts). Only a call reads it, to run the code: everything
+ * else reads the manifest alone (`liveClientManifest`).
+ */
+export const liveClientConnector = async (
+  env: Env,
+  id: string
+): Promise<
+  | { manifest: ConnectorManifest; code: string; release: string }
+  | RefusedVersion
+  | undefined
+> => {
+  if (!clientConnectorsRun(env)) {
+    return undefined;
+  }
+  const live = await drizzle(env.DB)
+    .select({
+      version: connectorVersions.id,
+      code: connectorVersions.code,
+      // As kept, parsed below: text that isn't JSON is refused, not thrown.
+      manifest: sql<string>`${connectorVersions.manifest}`,
+      codeSha256: connectorVersions.codeSha256,
+    })
+    .from(clientConnectors)
+    .innerJoin(connectorVersions, liveJoin)
+    .where(eq(clientConnectors.id, id))
+    .get();
+  if (live === undefined) {
+    return undefined;
+  }
+  const codeSha256 = await sha256Hex(live.code);
+  if (
+    codeSha256 !== live.codeSha256 ||
+    releaseNamed(id, codeSha256) !== live.version
+  ) {
+    log.error("client_connector.code_changed", { version: live.version });
+    return { refused: "code_changed", version: live.version };
+  }
+  const read = keptManifestOf(id, live.version, live.manifest);
+  return "refused" in read
+    ? read
+    : { manifest: read.manifest, code: live.code, release: live.version };
+};
+
+/**
+ * Connector `id`'s live version as what runs none of its code reads it
+ * (a held action's description, a contract, its tools to choose, its
+ * provider): its kept manifest, its ID, and the connector's revision,
+ * which moves with every change of what is live, all in one statement.
+ * Its code, up to a MiB, is neither read nor hashed: a list of many
+ * actions reads a version as often as it shows one, and only what runs
+ * the code needs it to be the code approved (`liveClientConnector`).
+ * The manifest is the one kept with the approved version, which 0056's
+ * triggers keep from changing, and is held to the schema and v1's rules
+ * again. None, or refused, as `liveClientConnector` says.
+ */
+export const liveClientManifest = async (
+  env: Env,
+  id: string
+): Promise<
+  | { manifest: ConnectorManifest; release: string; revision: number }
+  | RefusedVersion
+  | undefined
+> => {
+  if (!clientConnectorsRun(env)) {
+    return undefined;
+  }
+  const live = await drizzle(env.DB)
+    .select({
+      version: connectorVersions.id,
+      revision: clientConnectors.revision,
+      manifest: sql<string>`${connectorVersions.manifest}`,
+    })
+    .from(clientConnectors)
+    .innerJoin(connectorVersions, liveJoin)
+    .where(eq(clientConnectors.id, id))
+    .get();
+  if (live === undefined) {
+    return undefined;
+  }
+  const read = keptManifestOf(id, live.version, live.manifest);
+  return "refused" in read
+    ? read
+    : {
+        manifest: read.manifest,
+        release: live.version,
+        revision: live.revision,
+      };
 };
 
 type VersionAction =
@@ -225,6 +492,15 @@ const liveNumberOf = (id: string): SQL =>
 /** Connector `id`'s live version, as a value: null while it has none. */
 const liveVersionOf = (id: string): SQL =>
   sql`(SELECT ${clientConnectors.liveVersion} FROM ${clientConnectors} WHERE ${clientConnectors.id} = ${id})`;
+
+/**
+ * The choices of tools on connector `id`'s connections that its version
+ * `version` doesn't declare, as SQL (tool-choices.ts): what approving it
+ * clears, so a tool a version dropped never comes back with a later
+ * version's tool of its name already chosen.
+ */
+const choicesNotIn = (id: string, version: string): SQL =>
+  sql`${connectionToolChoices.connectionId} IN (SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.server} = ${id}) AND ${connectionToolChoices.tool} NOT IN (SELECT "action"."key" FROM ${connectorVersions}, json_each(${connectorVersions.manifest}, '$.actions') AS "action" WHERE ${connectorVersions.id} = ${version})`;
 
 /** Whether connector `id` is at revision `revision`. */
 const isAtRevision = (id: string, revision: number): SQL =>
@@ -418,8 +694,10 @@ export const proposeConnectorVersion = async (
  * approved before (an older one, to go back to it) or withdrawn, while
  * its code is still the code whose full hash the admin was shown, and the
  * connector is still at the revision their page showed. The version live
- * before stays approved, superseded. Its event names who proposed it
- * beside who approved it, and what it was approved from (`madeFrom`).
+ * before stays approved, superseded. Its connections' choices of tools
+ * it doesn't declare are cleared in the same transaction (`choicesNotIn`),
+ * and counted. Its event names who proposed it beside who approved it,
+ * and what it was approved from (`madeFrom`).
  * The same approval retried after its answer was lost is done, with no
  * second event (`isRetry`).
  *
@@ -489,9 +767,10 @@ export const approveConnectorVersion = async (
       counted: {
         proposedBy: sql`${connectorVersions.createdBy}`,
         ...madeFrom(id),
+        choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesNotIn(id, version)}`,
       },
     },
-    // Both writes go by whether the approval was recorded: the first
+    // Every write goes by whether the approval was recorded: the first
     // changes what `approvable` reads.
     (approved) => [
       // The status first: a live version is an approved one (0056's
@@ -511,6 +790,9 @@ export const approveConnectorVersion = async (
           revision: sql`${clientConnectors.revision} + 1`,
         })
         .where(and(eq(clientConnectors.id, id), approved)),
+      db
+        .delete(connectionToolChoices)
+        .where(and(choicesNotIn(id, version), approved)),
     ]
   );
   if (recorded) {
@@ -543,7 +825,20 @@ export const approveConnectorVersion = async (
  * while the connector is at the revision the person's page showed.
  * Withdrawing the live version leaves the connector with none until an
  * admin approves one: nothing falls back to an older one, which may be
- * what was wrong. All in one transaction with its event, which records
+ * what was wrong.
+ *
+ * Its connections' tool choices are left as they are, on purpose: a
+ * withdrawal is undone by approving a version again, and that should not
+ * lose them. While none is live nothing runs and nothing can be chosen
+ * (tool-choices.ts `toolsAsRead`). The version approved next clears the
+ * choices of the tools it doesn't declare, as any approval does; a tool
+ * it declares under a name the withdrawn version used keeps that tool's
+ * choice, even when it is a different tool, as a tool that changes in
+ * place under its name does. Such a choice never lets more through than
+ * the tool now declares: a Read runs only while the tool only reads, and
+ * a Write is held for its person (tool-choices.ts `asChosen`).
+ *
+ * All in one transaction with its event, which records
  * what it was withdrawn from (`madeFrom`). The same withdrawal retried
  * after its answer was lost is done, with no second event (`isRetry`).
  */

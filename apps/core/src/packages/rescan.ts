@@ -5,15 +5,21 @@ import { packageKey } from "@grasp-os/shared/dependencies";
 import { errorFields, log } from "@grasp-os/shared/log";
 import { packageErrors } from "@grasp-os/shared/packages";
 import { waitUntil } from "cloudflare:workers";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 
+import { revocationsOf, tellKept } from "../access-revocations.ts";
 import {
   auditedBatch,
   outboxedEventWhere,
   storedEvent,
 } from "../audit-outbox.ts";
-import { dependencyRequests } from "../db/core/schema.ts";
+import {
+  apps,
+  dependencyRequests,
+  sdkReleaseManifests,
+} from "../db/core/schema.ts";
+import { inList } from "../db/d1.ts";
 import { preparePreview } from "../drafts.ts";
 import { packageNoticed } from "../notifications.ts";
 import {
@@ -81,7 +87,13 @@ const stillInForce = (row: Pick<Row, "id">) =>
 /**
  * Revokes every row in force of `row`'s graph for `malware`, by core: one
  * audit event and builders' notice each, every App sharing
- * the graph at once, in one batch.
+ * the graph at once, in one batch. Each App's releases built on the graph
+ * are out of force from then on (release-in-force.ts), whichever App's
+ * approval kept the graph in force, and the open pages of every App
+ * approved with it or with a release recording it are told as for a
+ * release an admin revoked: a revocation kept in the
+ * same batch (`revocationsOf`) and told once it committed (`tellKept`), so
+ * a page that asks for nothing more stops, and its live queries end.
  */
 const revokeGraph = async (
   env: Env,
@@ -152,15 +164,39 @@ const revokeGraph = async (
       ];
     })
   );
-  const [first, ...rest] = statements.flat();
-  if (first !== undefined) {
-    await auditedBatch(env, db, [first, ...rest]);
+  const appIds = [...new Set(sharing.map(({ subjectId }) => subjectId))];
+  if (appIds.length === 0) {
+    return;
   }
+  // Every App that runs or builds on the graph: those approved with it,
+  // and those with a release recording it, which may be in force again
+  // through another App's approval of the graph alone. Bound as one
+  // parameter each however many there are (`inList`). Read before the
+  // rows it revokes change: kept only when one is in force still as the
+  // batch runs, which the batch then revokes.
+  const told = revocationsOf(
+    db,
+    or(
+      inList(apps.id, appIds),
+      sql`EXISTS (SELECT 1 FROM ${sdkReleaseManifests} AS recorded,
+        json_each(recorded.package_graphs) AS graph
+        WHERE recorded.app_id = ${apps.id} AND graph.value = ${row.graphHash})`
+    ),
+    null,
+    sql`EXISTS (SELECT 1 FROM ${dependencyRequests}
+      WHERE ${inList(
+        dependencyRequests.id,
+        sharing.map(({ id }) => id)
+      )}
+        AND ${inArray(dependencyRequests.status, [...inForce])})`
+  );
+  const [kept] = await auditedBatch(env, db, [told, ...statements.flat()]);
+  await tellKept(env, kept);
   // Each App's preview built with the graph is built anew at once
   // (app-preview.ts `prepare`). Best effort: what hands a preview's build
   // to a frame checks its graphs itself, so a lost one hands out nothing
   // that bundles the graph either.
-  for (const app of new Set(sharing.map(({ subjectId }) => subjectId))) {
+  for (const app of appIds) {
     waitUntil(preparePreview(env, app, { packages: true }));
   }
 };

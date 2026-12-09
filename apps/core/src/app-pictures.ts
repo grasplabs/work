@@ -57,7 +57,8 @@ import { routeMember } from "./staff-audit.ts";
 //   data, the Brain or a connection. Hostile words in those shape at most
 //   the sample text on that App's own card. Each answer is kept only when
 //   it passes its query's declared shape.
-// - The page: it runs in the sandboxed frame with no lease; its writes,
+// - The page: it runs in the sandboxed frame with no build its calls run
+//   on; its writes,
 //   streams, files, links and acts are refused, and a page error means no
 //   picture.
 // - Cost: only editors trigger it, three captures per version

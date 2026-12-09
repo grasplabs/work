@@ -500,6 +500,14 @@ export const UiWords = ({ children }: { children: ReactNode }) => {
       saved: t`Saved`,
       saving: t`Saving`,
     },
+    item: {
+      states: {
+        complete: t({
+          message: "done",
+          context: "a row's status, after its name",
+        }),
+      },
+    },
     inlineCitation: {
       trigger: (host, more) => (more > 0 ? t`${host} +${more}` : host),
       unknown: t({ message: "Source", context: "where a citation comes from" }),

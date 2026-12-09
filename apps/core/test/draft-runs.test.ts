@@ -16,13 +16,14 @@ import { inJurisdiction } from "../src/durable-objects.ts";
 import { appOf, testApp, withFiles } from "./app-definitions.ts";
 import type { AppSpec, TestApp } from "./app-definitions.ts";
 import { mockIdp } from "./idp.ts";
+import { enteredFrame, frameCall } from "./page-frames.ts";
 import { nothingToUndo } from "./page-revocation.ts";
 import { livePushes, notesFiles, previewDraftsOf } from "./preview-drafts.ts";
 import {
   failedWith,
   outcome,
   previewCall,
-  previewLease,
+  previewFrame,
   previewOf,
   previewStores,
   previewWatch,
@@ -35,8 +36,8 @@ import { appWith } from "./sealed-apps.ts";
 import { outcome as refusalOf, signedInApi } from "./sign-in.ts";
 // An App's preview of its one shared draft (draft-runs.ts), from the
 // page's side: the draft run through the normal runner on the path every
-// page calls on, under the lease its preview opened with, as whoever
-// calls, on one throwaway store of test data its builders share, with no
+// page calls on, at the draft's own address with the build its preview
+// opened, as whoever calls, on one throwaway store of test data its builders share, with no
 // resources, and what it fails with kept for the next check of the draft.
 
 const idp = mockIdp();
@@ -118,16 +119,10 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
     });
     // The App's own page reads the App's store, which the draft never
     // wrote to.
-    const { lease } = await builder.api.pages.open(app);
     const real = outcome(
-      await previewCall(
-        builder,
-        app,
-        await requestFor(
-          { ...at, revision: { appVersion: 1 } },
-          "notes.titles"
-        ),
-        lease
+      await frameCall(
+        await enteredFrame(await builder.api.pages.open(app)),
+        await requestFor({ ...at, revision: { appVersion: 1 } }, "notes.titles")
       )
     );
     expect({ created: typeof created, real }).toStrictEqual({
@@ -201,10 +196,9 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
       ...JSON.parse(await requestFor(at, "notes.forgiving")),
       idempotencyKey: crypto.randomUUID(),
     });
-    const lease = await previewLease(builder, app);
     const [first, again] = [
-      await previewCall(builder, app, keyed, lease),
-      await previewCall(builder, app, keyed, lease),
+      await previewCall(builder, app, keyed),
+      await previewCall(builder, app, keyed),
     ];
     expect({ first: outcome(first), again: outcome(again) }).toStrictEqual({
       first: null,
@@ -215,7 +209,7 @@ describe("a draft's preview", { timeout: 180_000 }, () => {
   it("keeps the last build that passed while its server code doesn't build, its pages told why, its calls on that build's server code", async () => {
     const { builder, app, revision, write } = await setUp();
     // Opened once its server code built: its references are kept.
-    await previewLease(builder, app);
+    await previewFrame(builder, app);
     const drafted = notesFiles("drafted");
     const broken = await write(
       {
@@ -543,6 +537,35 @@ describe("a draft preview's throwaway store", { timeout: 180_000 }, () => {
       kept: "data.fixture_discarded",
       emptied: true,
     });
+  });
+
+  it("builds the draft again in place of a build an earlier release kept, whose server code no longer loads: a call once it built answers", async () => {
+    const { app, titles } = await withNote();
+    // What a release before kept: an earlier format, naming none of its
+    // packages' files, on a seal of its own format, which this release's
+    // seals never read.
+    await runInDurableObject(previewOf(app), (_instance, state) => {
+      const now = state.storage.kv.get<{
+        run: Record<string, unknown>;
+        packages?: unknown;
+      }>("built");
+      if (now === undefined) {
+        throw new Error("The preview kept no build.");
+      }
+      const { packages: _packages, ...before } = now;
+      state.storage.kv.put("built", {
+        ...before,
+        format: 7,
+        run: {
+          ...now.run,
+          seal: `${buildCachePrefix}draft-seal/${app}/sealed-before.json`,
+        },
+      });
+    });
+    // The call asks for the build; one once it ended runs on it.
+    await titles();
+    await previewOf(app).prepare();
+    await expect(titles()).resolves.toStrictEqual(["Typed in"]);
   });
 });
 

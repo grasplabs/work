@@ -660,6 +660,31 @@ describe("the sign-in broker", () => {
     }
   );
 
+  it("redeems a code with the next generation's client secret, which a rotated core holds before the map takes it, and with none further on", async () => {
+    // The map is at generation 1: the deployer gives core generation 2
+    // before it raises the map, and this router reads the map late.
+    const next = await codeFor("acme", person);
+    const nextResponse = await redeem("acme", next.code, {
+      verifier: next.verifier,
+      secret: await clientSecretOf("acme", 2),
+    });
+    const further = await codeFor("acme", person);
+    const furtherResponse = await redeem("acme", further.code, {
+      verifier: further.verifier,
+      secret: await clientSecretOf("acme", 3),
+    });
+
+    const { payload } = await verified(nextResponse, "acme", google);
+
+    expect({
+      next: payload.email,
+      further: await refusalOf(furtherResponse),
+    }).toStrictEqual({
+      next: person.email,
+      further: { status: 401, error: "invalid_client" },
+    });
+  });
+
   it("refuses a code past its minute, a code changed, a flow's cookie sent as a code, and a client the map doesn't have", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { code, verifier } = await codeFor("acme", person);

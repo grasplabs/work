@@ -12,7 +12,8 @@
  * the pipeline out of its path, and a sync of Brain items whose content
  * connect holds to the items asked for; and a sync that reads on from its
  * change feed's token and starts over when the app answers that the token
- * is gone.
+ * is gone; and a pipeline's files, read through the app's feed of them,
+ * by IDs as long as Microsoft Graph's.
  */
 import {
   auth,
@@ -30,6 +31,35 @@ import type { Api, Infer } from "@grasp-os/sdk/connector";
 import { sampleDealsHeader, sampleDealsHost } from "./app.ts";
 
 const status = v.enum(["open", "won", "lost"]);
+
+/** A pipeline's notes as the app lists them, and those deleted since. */
+const NotesAnswer = v.object({
+  data: v.array(v.object({ id: v.string(), attachments: v.array(v.string()) })),
+  deleted: v.array(v.string()),
+});
+
+/** A note as the Brain's items: the note, then each attachment, `partOf` it. */
+const noteItems = ({
+  id,
+  attachments,
+}: Infer<typeof NotesAnswer>["data"][number]) => {
+  const item = {
+    kind: "file" as const,
+    version: "1",
+    changedAt: "2026-12-01T09:00:00Z",
+    readers: null,
+    changedBy: null,
+  };
+  return [
+    { ...item, id, title: `Note ${id}`, partOf: null },
+    ...attachments.map((attachment) => ({
+      ...item,
+      id: `${id}/${attachment}`,
+      title: attachment,
+      partOf: id,
+    })),
+  ];
+};
 
 const Deal = v.object({
   id: v.number().integer(),
@@ -277,11 +307,41 @@ const probed = async (
   return { records, checkpoint: "probed", hasMore: false };
 };
 
+/**
+ * A pipeline's file, as the app answers it and its sync reads it, by the
+ * long IDs the app gives them, as Microsoft Graph's run.
+ */
+const FileRecord = v.object({
+  id: v.string(),
+  title: v.string(),
+  version: v.string(),
+});
+
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
 /** A note's part, as the app answers it: the ID it is downloaded by now. */
 const NotePart = v.object({ download: v.string() });
+
+/** The text of note `note`'s part `part` (`<note>:<part>`). */
+const partText = async (api: Api, note: string, part: string) => {
+  if (part === "stamped" || part === "overstamped") {
+    return await api.get("/stamps/{part}/notes", {
+      path: { part: part === "stamped" ? part : "secret" },
+      returns: NoteText,
+    });
+  }
+  // Gmail's way: the part's attachment ID changes on every read, so it is
+  // looked up through its note, then downloaded by it.
+  const { download } = await api.get("/notes/{note}/parts/{part}", {
+    path: { note, part },
+    returns: NotePart,
+  });
+  return await api.get("/notes/{note}/downloads/{download}", {
+    path: { note: part === "elsewhere" ? "n9" : note, download },
+    returns: NoteText,
+  });
+};
 
 /**
  * The text of the note or attachment `id` in pipeline `place`, read as the
@@ -301,16 +361,7 @@ const noteText = async (
   }
   const [inNote = "", part] = id.split(":");
   if (part !== undefined) {
-    // Gmail's way: the part's attachment ID changes on every read, so it
-    // is looked up through its note, then downloaded by it.
-    const { download } = await api.get("/notes/{note}/parts/{part}", {
-      path: { note: inNote, part },
-      returns: NotePart,
-    });
-    return await api.get("/notes/{note}/downloads/{download}", {
-      path: { note: part === "elsewhere" ? "n9" : inNote, download },
-      returns: NoteText,
-    });
+    return await partText(api, inNote, part);
   }
   const [note = "", attachment] = id.split("/");
   if (attachment !== undefined) {
@@ -320,6 +371,12 @@ const noteText = async (
         note,
         attachment: attachment === "crossed" ? (next ?? "") : attachment,
       },
+      returns: NoteText,
+    });
+  }
+  if (id === "detailed" || id === "overdetailed") {
+    return await api.get("/notes/{note}/details", {
+      path: { note: id === "detailed" ? id : "secret" },
       returns: NoteText,
     });
   }
@@ -384,11 +441,14 @@ export default defineConnector({
       readOnly: true,
       reach: "company",
       resource: "pipeline",
-      // Its notes' summaries too: a content read of the pipeline's notes
-      // may send them, `{item}` bound to the notes it reads.
+      // Its notes' summaries and details too: a content read of the
+      // pipeline's notes may send them, `{item}` and `{note}` bound to the
+      // notes it reads.
       routes: [
         "GET /pipelines/{pipeline}/deals",
         "GET /pipelines/{pipeline}/notes/{item}/summary",
+        "GET /notes/{note}/details",
+        "GET /stamps/{part}/notes",
       ],
       args: { pipeline: v.string().segment(), ...listArgs },
       returns: page(Deal),
@@ -528,8 +588,44 @@ export default defineConnector({
           ? { records: [], checkpoint: "first", hasMore: false }
           : await feedAfter(api, place, checkpoint),
     }),
+    // A pipeline's files, read through the app's feed of them, by its long
+    // IDs: how long a record's ID may be (test/declared-sync-ids.test.ts).
+    "pipeline.files": sync({
+      description: "A pipeline's files",
+      action: "pipelines.deals.list",
+      place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/files"],
+      record: FileRecord,
+      // In a listing every file there is; in changes those changed since
+      // the checkpoint and the IDs deleted since; with where the app then
+      // stands.
+      read: async ({ checkpoint, mode, args: { place } }, api) => {
+        const { items, deleted, at } = await api.get(
+          "/pipelines/{pipeline}/files",
+          {
+            path: { pipeline: place },
+            query: {
+              since: mode === "changes" ? (checkpoint ?? undefined) : undefined,
+            },
+            returns: v.object({
+              items: v.array(FileRecord),
+              deleted: v.array(v.string()),
+              at: v.string(),
+            }),
+          }
+        );
+        return {
+          records: items,
+          ...(mode === "changes" ? { deleted } : {}),
+          checkpoint: at,
+          hasMore: false,
+        };
+      },
+    }),
     // A pipeline's notes, as the Brain's items, and their attachments,
-    // `<note>/<attachment>`: content read by item in the pipeline, as a
+    // `<note>/<attachment>`, each `partOf` its note: listed as the app
+    // lists them now, with the notes it says were deleted since in
+    // changes (test/declared-syncs.test.ts); content read by item in the pipeline, as a
     // file the app redirects to its storage for, or as an attachment by
     // its note's and its own ID. Some reach past what they were asked for,
     // which connect's egress holds (test/declared-syncs.test.ts): `sneak`
@@ -540,18 +636,50 @@ export default defineConnector({
     // free parameter), `elsewhere` under a note nobody asked for;
     // `odd;one`, an ID no shape splits, reads an attachment of note n1;
     // and `summed` its summary through the read action's own route,
-    // `oversummed` the summary of `secret` there.
-    "pipeline.notes": sync({
+    // `oversummed` the summary of `secret` there; `detailed` its details
+    // through another route of it, `overdetailed` those of `secret`;
+    // `<note>:stamped` its part's stamp through a third, which names the
+    // part as the `:` shape does, `<note>:overstamped` that of `secret`. Read
+    // at the pipelines an admin picks, as the Brain reads a shared
+    // connection.
+    "pipeline-notes": sync({
       description: "A pipeline's notes",
       action: "pipelines.deals.list",
       place: v.string().segment(),
+      routes: ["GET /pipelines/{pipeline}/notes"],
+      choices: {
+        routes: ["GET /pipelines"],
+        list: async (_, api) => {
+          const { pipelines } = await api.get("/pipelines", {
+            returns: v.object({
+              pipelines: v.array(
+                v.object({ id: v.string(), name: v.string() })
+              ),
+            }),
+          });
+          return {
+            choices: pipelines.map(({ id, name }) => ({
+              place: id,
+              title: name,
+              within: null,
+            })),
+            cursor: null,
+          };
+        },
+      },
       record: brainItem,
-      read: async () =>
-        await Promise.resolve({
-          records: [],
+      read: async ({ mode, args: { place } }, api) => {
+        const { data, deleted } = await api.get("/pipelines/{pipeline}/notes", {
+          path: { pipeline: place },
+          returns: NotesAnswer,
+        });
+        return {
+          records: data.flatMap(noteItems),
+          ...(mode === "changes" ? { deleted } : {}),
           checkpoint: "read",
           hasMore: false,
-        }),
+        };
+      },
       content: {
         routes: [
           "GET /pipelines/{pipeline}/notes/{item}",

@@ -106,12 +106,30 @@ const wellKnownSorted = <Sent extends { path: string }>(
  */
 const underMe = [
   ["me.drive.root.content.upload", "/v1.0/me/drive/root:/{folder}/{name}"],
+  ["me.drive.items.content.download", "/v1.0/me/drive/items/{item}"],
   ["me.todo.", "/v1.0/me/todo/lists"],
   ["me.onenote.", "/v1.0/me/onenote/"],
   ["me.calendarView.", "/v1.0/me/calendarView"],
   ["me.chats.", "/v1.0/me/chats"],
   ["me.onlineMeetings.", "/v1.0/me/onlineMeetings"],
   ["me.onlineMeetings.", "/v1.0/me/events/"],
+] as const;
+
+/** Routes one tool sends outside its resource, each exactly as it is. */
+const exactRoutes = [
+  // Planner names a new task's plan in its body: the tool puts its bound
+  // plan there, after reading that plan.
+  ["planner.tasks.create", "POST", "/v1.0/planner/tasks"],
+  // A file of the person's own OneDrive is read only once the drive's ID
+  // says the item is in it.
+  ["me.drive.items.content.download", "GET", "/v1.0/me/drive"],
+  // The declared mail sync's read: one folder of the person's own mailbox,
+  // its folder bound (mail-items.ts).
+  [
+    "me.mailFolders.messages.list",
+    "GET",
+    "/v1.0/me/mailFolders/{folder}/messages",
+  ],
 ] as const;
 
 describe("the Microsoft 365 connector's scoping", () => {
@@ -131,11 +149,12 @@ describe("the Microsoft 365 connector's scoping", () => {
                 (resource === "plan" &&
                   (path === "/v1.0/planner/plans/{plan}" ||
                     path.startsWith("/v1.0/planner/plans/{plan}/"))) ||
-                // Planner names a new task's plan in its body: the tool puts
-                // its bound plan there, after reading that plan.
-                (name === "planner.tasks.create" &&
-                  method === "POST" &&
-                  path === "/v1.0/planner/tasks") ||
+                exactRoutes.some(
+                  ([tool, exactMethod, exactPath]) =>
+                    name === tool &&
+                    method === exactMethod &&
+                    path === exactPath
+                ) ||
                 (resource === "workbook" &&
                   path.startsWith(
                     "/v1.0/drives/{drive}/items/{workbook}/workbook/tables/{table}/"
@@ -154,7 +173,9 @@ describe("the Microsoft 365 connector's scoping", () => {
     // Only the tools that work in the person's own mailbox, OneDrive or To
     // Do go to /me: the person's own calendar view, chats (whose messages
     // also ask whose the token is) and meetings, me.drive.root.content.upload
-    // to write its draft, and the To Do tools for the person's own lists.
+    // to write its draft, me.drive.items.content.download to read a file of
+    // their own OneDrive, the To Do tools for the person's own lists, and
+    // me.mailFolders.messages.list for one folder of their own mailbox.
     // users.messages.update asks whose the token is, as it categorises only
     // in the person's own mailbox.
     const askWho = Object.entries(manifest.actions)
@@ -166,7 +187,9 @@ describe("the Microsoft 365 connector's scoping", () => {
       "me.calendarView.list own",
       "me.chats.list conversations",
       "me.chats.messages.list conversations",
+      "me.drive.items.content.download own",
       "me.drive.root.content.upload own",
+      "me.mailFolders.messages.list own",
       "me.onenote.pages.get own",
       "me.onenote.sections.list own",
       "me.onenote.sections.pages.create own",
@@ -191,7 +214,12 @@ describe("the Microsoft 365 connector's scoping", () => {
         "me.calendarView.list",
         "me.chats.list",
         "me.chats.messages.list",
+        // Its scoping, the person's own drive alone, is tested with the
+        // sync it carries (onedrive-declared-sync.test.ts).
+        "me.drive.items.content.download",
         "me.drive.root.content.upload",
+        // Scoped to its folder in outlook-mail-declared-sync.test.ts.
+        "me.mailFolders.messages.list",
         "me.onenote.pages.get",
         "me.onenote.sections.list",
         "me.onenote.sections.pages.create",

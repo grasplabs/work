@@ -1,7 +1,7 @@
 // The gateway (src/index.ts): how a placed client's core reaches its own
 // connect (GRA-1217), sends its mail, with each organization's quota, and
-// builds its packages (the package builder and its package store, staging
-// alone for now), holding no secret of the client's. Deployed with
+// builds its packages (the package builder and its package store),
+// holding no secret of the client's. Deployed with
 // deploy-platform (staging's on every push to main, production's only by
 // hand) to Grasp's account, next to the router, in the account the
 // clients' dispatch namespace is in. It has no address of its own: only the
@@ -13,6 +13,10 @@
   "name": "grasp-gateway",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-15",
+  // An incoming request's `signal` fires when its caller goes (the default
+  // from 2026-11-17): a package build whose asker went is stopped
+  // (src/builder.ts).
+  "compatibility_flags": ["enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   // Which stage this Worker serves (@grasp-os/shared/names): production
@@ -54,21 +58,68 @@
   // minute later without counting it as a try. Counted per Cloudflare
   // location, beside the router's and the admin's limits; namespace ids
   // unique in Grasp's account.
+  //
+  // Twenty builds a minute of one organization's packages (src/builder.ts),
+  // counted the same way: a build starts a container, and core asks for
+  // one only when an App's imports change, so this is room for many Apps
+  // changing at once while a loop, by abuse or a bug, is refused (429)
+  // rather than billed.
   "ratelimits": [
     {
       "name": "MAIL_LIMIT",
       "namespace_id": "1010",
       "simple": { "limit": 200, "period": 60 },
     },
+    {
+      "name": "BUILD_LIMIT",
+      "namespace_id": "1011",
+      "simple": { "limit": 20, "period": 60 },
+    },
   ],
   // Each organization's mail quota (src/mail-quota.ts): its count today,
   // its daily limit and whether staff stopped it, one object each, in the
-  // EU. Staging repeats the binding, as wrangler inherits no
-  // `durable_objects`.
+  // EU; and an object for each package build (src/builder-instance.ts),
+  // which starts a container of the builder's image (packages/builder)
+  // for it and destroys it with the answer. Staging repeats the bindings,
+  // the containers, the limits and the bucket, as wrangler inherits none
+  // of them; it inherits the migrations.
   "durable_objects": {
-    "bindings": [{ "name": "MAIL_QUOTA", "class_name": "MailQuota" }],
+    "bindings": [
+      { "name": "MAIL_QUOTA", "class_name": "MailQuota" },
+      { "name": "BUILDERS", "class_name": "BuilderInstance" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MailQuota"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
+    { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },
+  ],
+  // The deploy builds the builder's image from the context `node
+  // packages/builder/image.ts` writes and pushes it to the account's
+  // registry, pinned by digest. The container application is named after
+  // the builder (@grasp-os/shared/names, `packageBuilderContainerName`).
+  "containers": [
+    {
+      "name": "grasp-package-builder",
+      "class_name": "BuilderInstance",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "builder": {
+          "dockerfile": "../../packages/builder/Dockerfile",
+          "build_context": "../../packages/builder/image",
+        },
+      },
+    },
+  ],
+  // npm tarballs the builds fetch (src/package-store.ts), kept in the
+  // stage's bucket, in the EU, which deploy-platform creates before this
+  // binds it.
+  "r2_buckets": [
+    {
+      "binding": "PACKAGES",
+      "bucket_name": "grasp-packages",
+      "jurisdiction": "eu",
+    },
+  ],
   // Staging (`--stage staging`): grasp-gateway-staging, reaching
   // only staging's clients' namespace.
   "env": {
@@ -102,22 +153,11 @@
           "namespace_id": "2010",
           "simple": { "limit": 200, "period": 60 },
         },
-      ],
-      // The package builder (src/builder.ts), on staging alone until
-      // core builds through it there; production's is declared with that
-      // cutover, so no production deploy before it creates any of it. An
-      // object for each build, which starts a container of the builder's
-      // image (packages/builder) for it and destroys it with the answer;
-      // the deploy builds the image from the context `node
-      // packages/builder/image.ts` writes and pushes it to the account's
-      // registry, pinned by digest; npm tarballs kept in the stage's
-      // bucket, in the EU. The container application is named after the
-      // builder (@grasp-os/shared/names, `packageBuilderContainerName`).
-      // Its migration follows the top level's, which staging would
-      // otherwise inherit.
-      "migrations": [
-        { "tag": "v1", "new_sqlite_classes": ["MailQuota"] },
-        { "tag": "v2", "new_sqlite_classes": ["BuilderInstance"] },
+        {
+          "name": "BUILD_LIMIT",
+          "namespace_id": "2011",
+          "simple": { "limit": 20, "period": 60 },
+        },
       ],
       "containers": [
         {

@@ -8,6 +8,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { RpcSession, RpcTarget } from "capnweb";
+import type { RpcStub } from "capnweb";
 import {
   afterEach,
   beforeEach,
@@ -29,8 +30,12 @@ import { Route as WaitingRoute } from "./routes/waiting.tsx";
 // way, so what the page waits for is the library's own round trips. How
 // it could go wrong, each tried below: round trips one after another
 // before the page's first read; who is signed in asked more than once; the
-// page held until the AI providers' listing answers; the providers read
-// for someone who never sees their banner; the onboarding's hold lost, or
+// frame's own reads (the AI providers' listing, the organization's name,
+// the chats' first page, the chat's models) sent after the page's rather
+// than beside it, or the page shown before they answered, so they pop in
+// after it; the providers read for someone who never sees their banner;
+// the chats followed for the frame let go of before it shows, however
+// late, or tried again for a frame that never shows; the onboarding's hold lost, or
 // passed because asking again failed; a first answer of the onboarding
 // that never came waited on again on every page; the onboarding asked on
 // a page that doesn't need it (each call of Grasp's staff is in the
@@ -38,6 +43,8 @@ import { Route as WaitingRoute } from "./routes/waiting.tsx";
 
 /** How long a message takes from the page to core, or back. */
 const oneWayMs = 20;
+
+const minute = 60_000;
 
 const person = (role: Identity["role"]): Identity => ({
   userId: "user-ann",
@@ -57,10 +64,17 @@ interface Core {
   behind: () => boolean | Promise<boolean>;
   /** How long core takes over the AI providers' listing. */
   providersMs: number;
+  /** Whether core refuses to follow the person's chats, at once, as on a fault of its own. */
+  chatsFail?: boolean;
+  /** Whether core lets go of the chats it follows as soon as it starts, before their first page. */
+  chatsDropped?: boolean;
 }
 
 /** What core was asked, and when (ms after the tab opened). */
 type Asked = { call: string; at: number }[];
+
+/** Each tab's connection, ended as its test ends, which lets go of what it followed. */
+const connections: CoreConnection[] = [];
 
 /** One end of a socket in memory, each message there `oneWayMs` after it left. */
 const socketEnd = () => {
@@ -155,6 +169,65 @@ class CoreSide extends RpcTarget {
     return this.#in("apps");
   }
 
+  get organization(): CoreSide {
+    return this.#in("organization");
+  }
+
+  get chats(): CoreSide {
+    return this.#in("chats");
+  }
+
+  get(): unknown {
+    this.#note(`${this.#namespace}.get`);
+    return {
+      name: "Acme",
+      timeZone: "UTC",
+      dataRegion: "eu",
+      signInDomains: [],
+      inbox: null,
+      logo: null,
+    };
+  }
+
+  /**
+   * The person's list of chats: its first page pushed at once, and the
+   * page's callback kept, as core keeps it while it follows.
+   */
+  watchList(onUpdate: RpcStub<(update: unknown) => unknown>): CoreSide {
+    this.#note(`${this.#namespace}.watchList`);
+    if (this.#core.chatsFail === true) {
+      throw new Error("Core couldn't follow the chats just now.");
+    }
+    if (this.#core.chatsDropped === true) {
+      // The page's callback not kept: let go of as the call returns.
+      return this.#in("chatsHold");
+    }
+    const kept = onUpdate.dup();
+    void kept({
+      kind: "first",
+      chats: [],
+      archived: 0,
+      searchComplete: true,
+    });
+    return this.#in("chatsHold");
+  }
+
+  /** The models a question may name: none, as before an AI provider. */
+  offered(): unknown {
+    this.#note(`${this.#namespace}.offered`);
+    return { models: [], efforts: {} };
+  }
+
+  /** The hold on the list, let go of as the page stops following it. */
+  release(): void {
+    this.#note(`${this.#namespace}.release`);
+  }
+
+  endedBy(): null {
+    this.#note(`${this.#namespace}.endedBy`);
+    return null;
+  }
+
   async behind(): Promise<boolean> {
     this.#note("onboarding.behind");
     return await this.#core.behind();
@@ -188,6 +261,11 @@ class CoreSide extends RpcTarget {
   guestSignIn(): boolean {
     this.#note("guestSignIn");
     return false;
+  }
+
+  frontendBuild(): string {
+    this.#note("frontendBuild");
+    return "index-B3xk9aQ1.js";
   }
 }
 
@@ -225,6 +303,7 @@ const openTab = async (
     clock: { now: () => Date.now(), visible: () => true },
     asksOnboarding: () => onShell,
   });
+  connections.push(connection);
   const root = createRootRouteWithContext<{ core: CoreConnection }>()();
   const { beforeLoad: check, loader: shellLoader } = ShellRoute.options;
   const { loader: pageLoader } = AppsRoute.options;
@@ -282,9 +361,6 @@ const openTab = async (
   })();
   await vi.advanceTimersByTimeAsync(core.providersMs + settleMs);
   await loading;
-  const shellData: unknown = router.state.matches.find(
-    ({ routeId }) => routeId === "/_shell"
-  )?.loaderData;
   return {
     asked,
     /** When the page's own read reached core, in round trips after the tab opened. */
@@ -294,7 +370,6 @@ const openTab = async (
       (2 * oneWayMs),
     shownAt,
     at: router.state.location.pathname,
-    shellData,
     whoami: asked.filter(({ call }) => call === "whoami").length,
     router,
     connection,
@@ -334,10 +409,13 @@ describe("a tab opened on a page of the shell", () => {
   });
 
   afterEach(() => {
+    for (const connection of connections.splice(0)) {
+      connection.end("signed-out");
+    }
     vi.useRealTimers();
   });
 
-  it("sends the page's read one round trip after it opens, asking who is signed in and the onboarding in that one", async () => {
+  it("sends the page's read one round trip after it opens, asking who is signed in, the onboarding and the build core serves in that one", async () => {
     const opened = await openTab({
       role: "user",
       behind: () => true,
@@ -355,12 +433,12 @@ describe("a tab opened on a page of the shell", () => {
     }).toStrictEqual({
       pageReadAfter: 1,
       whoami: 1,
-      first: ["authenticate", "onboarding.behind", "whoami"],
+      first: ["authenticate", "frontendBuild", "onboarding.behind", "whoami"],
       at: "/apps",
     });
   });
 
-  it("shows an admin's page without waiting for the AI providers' listing, which is read beside the page's own, and a member's reads none", async () => {
+  it("reads the frame's own beside the page's, in the same round trip, and shows an admin's page once the AI providers' listing is in too, and a member's reads no listing", async () => {
     const providersMs = 500;
     const admin = await openTab({
       role: "admin",
@@ -373,32 +451,71 @@ describe("a tab opened on a page of the shell", () => {
       providersMs,
     });
 
-    const providersAsked = admin.asked.find(
-      ({ call }) => call === "aiProviders.list"
-    )?.at;
+    const sentWith = (tab: typeof admin, call: string): number | undefined =>
+      tab.asked.find((asked) => asked.call === call)?.at;
+    const pageAt = sentWith(admin, "apps.overview");
     expect({
-      // Shown as the page's read came back, one round trip after it left.
+      beside: [
+        "aiProviders.list",
+        "organization.get",
+        "chats.watchList",
+        "chats.offered",
+      ].map((call) => sentWith(admin, call) === pageAt),
+      // Shown as the listing came back, one way after core answered it.
       shownAt: admin.shownAt,
-      providersBesidePage:
-        providersAsked ===
-        admin.asked.find(({ call }) => call === "apps.overview")?.at,
-      providersStillOut:
-        admin.shownAt !== undefined &&
-        providersAsked !== undefined &&
-        admin.shownAt < providersAsked + providersMs,
-      handed:
-        typeof admin.shellData === "object" &&
-        admin.shellData !== null &&
-        "providers" in admin.shellData &&
-        admin.shellData.providers instanceof Promise,
       member: member.asked.some(({ call }) => call === "aiProviders.list"),
-    }).toMatchObject({
-      shownAt: 4 * oneWayMs,
-      providersBesidePage: true,
-      providersStillOut: true,
-      handed: true,
+      memberShownAt: member.shownAt,
+    }).toStrictEqual({
+      beside: [true, true, true, true],
+      shownAt: (pageAt ?? Number.NaN) + providersMs + oneWayMs,
       member: false,
+      // The page, the name, the chats and the models each one round trip.
+      memberShownAt: 4 * oneWayMs,
     });
+  });
+
+  it("keeps following the chats it followed for the frame until the frame shows, however late, asking core once", async () => {
+    const tab = await openTab({
+      role: "user",
+      behind: () => true,
+      providersMs: 0,
+    });
+
+    // Longer than anything the frame may wait for before it shows.
+    await vi.advanceTimersByTimeAsync(minute);
+
+    expect(
+      tab.asked
+        .map(({ call }) => call)
+        .filter((call) => call.startsWith("chats"))
+    ).toStrictEqual(["chats.watchList", "chats.offered"]);
+  });
+
+  it("shows the page as soon as core refused to follow the chats, not after a read's whole time, and asks no more for a frame that never shows", async () => {
+    const tab = await openTab(
+      { role: "user", behind: () => true, providersMs: 0, chatsFail: true },
+      { settleMs: minute }
+    );
+
+    expect({
+      // The page, the name, the chats' refusal and the models each one round trip.
+      shownAt: tab.shownAt,
+      followed: tab.asked.filter(({ call }) => call === "chats.watchList")
+        .length,
+    }).toStrictEqual({ shownAt: 4 * oneWayMs, followed: 1 });
+  });
+
+  it("shows the page as soon as core let go of the chats before their first page, not after a read's whole time, and asks no more for a frame that never shows", async () => {
+    const tab = await openTab(
+      { role: "user", behind: () => true, providersMs: 0, chatsDropped: true },
+      { settleMs: minute }
+    );
+
+    expect({
+      shownAt: tab.shownAt,
+      followed: tab.asked.filter(({ call }) => call === "chats.watchList")
+        .length,
+    }).toStrictEqual({ shownAt: 4 * oneWayMs, followed: 1 });
   });
 
   it("holds an admin at the setup and a member at the wait while the onboarding isn't behind the company, and nobody when core can't say", async () => {
@@ -528,6 +645,7 @@ describe("a tab opened on a page of the shell", () => {
         },
         outsideAsked: [
           "authenticate",
+          "frontendBuild",
           "guestSignIn",
           "ping",
           "signInOptions",
@@ -539,7 +657,13 @@ describe("a tab opened on a page of the shell", () => {
           guestSignIn: false,
           identity: undefined,
         },
-        nobodyAsked: ["authenticate", "guestSignIn", "ping", "signInOptions"],
+        nobodyAsked: [
+          "authenticate",
+          "frontendBuild",
+          "guestSignIn",
+          "ping",
+          "signInOptions",
+        ],
         unheard: [],
       });
     } finally {

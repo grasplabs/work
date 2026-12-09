@@ -10,7 +10,11 @@ import {
   runInSession,
   sandboxVerdictOf,
 } from "../../src/sandbox-session.ts";
-import { SandboxUnavailableError } from "../../src/sandboxed.ts";
+import {
+  refsOf,
+  SandboxUnavailableError,
+  storedOnHost,
+} from "../../src/sandboxed.ts";
 import { AttemptHost } from "../../src/workflows/attempt-host.ts";
 import type { AttemptCalls } from "../../src/workflows/attempt-host.ts";
 import { isCpuLimitKill } from "../../src/workflows/host.ts";
@@ -125,6 +129,8 @@ interface Case {
    * takes a second to answer core's cancel.
    */
   overdue?: boolean;
+  /** The package files its module imports, by name: their texts. */
+  packages?: Record<string, string>;
 }
 
 const cases: Record<string, Case> = {
@@ -210,6 +216,38 @@ const cases: Record<string, Case> = {
   },
   // Longer than a session waits for its owner's room (3 s).
   holds: { body: "return await probe.slow(6000);", wallMs: 20_000 },
+  // Its module imports a package file, stored on the supervisor by core.
+  packaged: {
+    body: 'return (await import("words.js")).word;',
+    packages: { "words.js": 'export const word = "by reference";' },
+  },
+  packagedTwice: {
+    body: 'return (await import("words.js")).word;',
+    packages: { "words.js": 'export const word = "kept";' },
+  },
+};
+
+const encoder = new TextEncoder();
+
+/** `texts`, files by name, as a release names its package files and reads them. */
+const packageFilesOf = async (texts: Record<string, string>) => {
+  const bytes = new Map<string, Uint8Array>();
+  const files = await Promise.all(
+    Object.entries(texts).map(async ([name, text]) => {
+      const encoded = encoder.encode(text);
+      const sha256 = [
+        ...new Uint8Array(await crypto.subtle.digest("SHA-256", encoded)),
+      ]
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+      bytes.set(sha256, encoded);
+      return { name, sha256, bytes: encoded.byteLength };
+    })
+  );
+  return {
+    files,
+    read: async (sha256: string) => await Promise.resolve(bytes.get(sha256)),
+  };
 };
 
 /**
@@ -281,6 +319,19 @@ const crowdedPool = () => {
   return pool;
 };
 
+/** `texts`, the case's package files, stored on the supervisor as core stores them: what its call names. */
+const storedPackages = async (
+  host: Fetcher,
+  texts: Record<string, string> | undefined
+): Promise<{ packages?: ReturnType<typeof refsOf> }> => {
+  if (texts === undefined) {
+    return {};
+  }
+  const packaged = await packageFilesOf(texts);
+  await storedOnHost(host, packaged);
+  return { packages: refsOf(packaged.files) };
+};
+
 const run = async (
   env: StandInEnv,
   name: string,
@@ -310,6 +361,7 @@ const run = async (
     }, chosen.abortAfterMs);
   }
   try {
+    const packages = await storedPackages(env.SANDBOX_HOST, chosen.packages);
     const value = await runInSession(
       chosen.overdue === true
         ? overdueHost(env.SANDBOX_HOST)
@@ -317,6 +369,7 @@ const run = async (
       {
         mainModule: "m.js",
         modules: { "m.js": moduleOf(chosen.body) },
+        ...packages,
         entrypoint: "E",
         method: "go",
         args: [

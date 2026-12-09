@@ -55,7 +55,7 @@ const textOf = (content: unknown): string => {
 /**
  * What `body` asked: its instructions' opening, which says which call
  * made it, and what it carried where each code step's output goes, the
- * result of each `executeCode` call it holds as the model was sent it, or
+ * result of each `codemode` call it holds as the model was sent it, or
  * `null` for a call it sent no result of.
  */
 const requestShape = (body: unknown) => {
@@ -69,7 +69,7 @@ const requestShape = (body: unknown) => {
   return {
     opening: textOf(parsed.data.system).slice(0, openingChars),
     codeResults: blocks
-      .filter(({ type, name }) => type === "tool_use" && name === "executeCode")
+      .filter(({ type, name }) => type === "tool_use" && name === "codemode")
       .map(({ id }) => {
         const result = blocks.find(
           ({ type, tool_use_id: call }) => type === "tool_result" && call === id
@@ -171,7 +171,7 @@ export const codeStepTrace = async (
         ),
         runs: records.map(({ status }) => status),
         steps: messages.flatMap((message) =>
-          message.role === "toolResult" && message.toolName === "executeCode"
+          message.role === "toolResult" && message.toolName === "codemode"
             ? [{ isError: message.isError, details: message.details ?? null }]
             : []
         ),

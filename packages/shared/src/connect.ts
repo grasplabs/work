@@ -25,7 +25,7 @@ import { codeSubjectSchema, permissionActionSchema } from "./permissions.ts";
 import type { CodeSubject, HeldContext, WorkContext } from "./permissions.ts";
 import { isAdmin, roleSchema } from "./roles.ts";
 import type { StephenReachApi } from "./stephen-reach.ts";
-import { eventTypeSchema } from "./workflows.ts";
+import { eventTypeSchema, recordsChangedSchema } from "./workflows.ts";
 
 export { catalogGroups } from "./connect-names.ts";
 export type { CatalogGroup } from "./connect-names.ts";
@@ -220,13 +220,18 @@ export type CompanyToolClass = z.infer<typeof companyToolClassSchema>;
  */
 export const urlConnectorIdSchema = z.string().regex(/^mcp_[0-9a-f]{32}$/u);
 
+/** A client connector's ID as a pattern's part: `clientConnectorIdSchema`, and a contract's connector. */
+const clientConnectorIdPattern = "cc_[0-9a-f]{32}";
+
 /**
  * A connector a client builds in Grasp (GRA-1378): `cc_` and 32 random
  * hex digits, which core makes for its draft. Its manifest's name and
  * provider are this ID, so it never takes a suite's, a built-in's or a
  * URL-made connector's name: none of those has this form.
  */
-export const clientConnectorIdSchema = z.string().regex(/^cc_[0-9a-f]{32}$/u);
+export const clientConnectorIdSchema = z
+  .string()
+  .regex(new RegExp(`^${clientConnectorIdPattern}$`, "u"));
 
 /**
  * A connector served through its vendor's MCP server: one made from a
@@ -293,6 +298,15 @@ export const connectorKeyHeaderSchema = z
 const connectorClientSchema = z.strictObject({
   id: z.string().min(1).max(512),
   secret: z.string().min(1).max(4096).optional(),
+});
+
+/**
+ * The client a company registered at a built-in's vendor, as an admin
+ * enters it: its ID and its secret, which such a client always has.
+ */
+export const builtInClientSchema = z.strictObject({
+  id: z.string().trim().min(1).max(512),
+  secret: z.string().trim().min(1).max(4096),
 });
 
 /**
@@ -634,6 +648,16 @@ export const startConnectionSchema = z.strictObject({
    * mailboxes' rights too. Absent from a core that predates it: not asked.
    */
   sharedMailbox: z.boolean().optional(),
+  /**
+   * For a built-in that signs in with a client each company registers
+   * (`registration: "client"`), the one an admin entered: on its first
+   * connection in the deployment, once a release moved its server
+   * (`CatalogEntry.companyClient` "needed"), or in place of the one it
+   * holds, when everyone signed in through that one signs in again. Kept
+   * as the connector's state, its secret sealed. Only an admin gives one;
+   * any other start takes none.
+   */
+  client: builtInClientSchema.optional(),
 });
 export type StartConnection = z.input<typeof startConnectionSchema>;
 
@@ -776,10 +800,16 @@ export const connectWithKeySchema = z
   .strictObject({
     person: connectionPersonSchema,
     /**
-     * An app's provider, or an HR platform's read-only admin connection,
-     * which no connector's calls use.
+     * An app's provider, a client's connector by its ID (its own
+     * provider), or an HR platform's read-only admin connection, which no
+     * connector's calls use.
      */
-    provider: z.union([appProviderSchema, hrProviderSchema, connectorIdSchema]),
+    provider: z.union([
+      appProviderSchema,
+      clientConnectorIdSchema,
+      hrProviderSchema,
+      connectorIdSchema,
+    ]),
     scope: connectionScopeSchema,
     /** Printable ASCII only: it goes into a request header as it is. */
     key: z
@@ -811,7 +841,11 @@ export const connectWithKeySchema = z
      * another host takes signing in again. Connect checks each against its
      * template.
      */
-    hosts: z.record(z.string().max(253), z.string().max(253)).optional(),
+    // A host as long as the URL it may be typed as: one that is no host,
+    // or too long for one, is refused as such (`connection.host_invalid`).
+    hosts: z
+      .record(z.string().max(253), z.string().max(connectorUrlMaxLength))
+      .optional(),
   })
   .refine(
     ({ key, fields }) => (key === undefined) !== (fields === undefined),
@@ -1023,32 +1057,55 @@ export interface ListedConnection extends ConnectionSummary {
 
 /**
  * Whether Grasp signs in to `connection` again itself: a native suite's
- * (`suite`), a native app's whose catalog entry signs in with a login
- * (`entry.login`), or a connector's made from a URL. Any other is
- * connected anew, or not here at all.
+ * (`suite`), a native app's whose catalog entry signs in with what an
+ * admin or person types (`entry.auth` `key`: a key, or a login), or a
+ * connector's made from a URL. Any other is connected anew, or not here
+ * at all.
+ *
+ * Not yet one at an address of the company's own (`entry.hosts`): nothing
+ * shows the address a connection uses, so signing in again would start
+ * from empty address fields, and a mistyped one would make a second
+ * connection while this one kept waiting. It is disconnected and
+ * connected anew until connection lists show each connection's host.
  */
 export const signsInAgainHere = (
   connection: Pick<ListedConnection, "source" | "suite">,
-  entry: Pick<CatalogEntry, "login"> | undefined
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+      }
+    | undefined
 ): boolean =>
   (connection.source === "native" &&
-    (connection.suite === true || entry?.login !== undefined)) ||
+    (connection.suite === true ||
+      (entry?.auth === "key" && entry.hosts === undefined))) ||
   connection.source === "connector";
 
 /**
  * Whether a person can sign in again to `connection`: whoever may
  * disconnect it (its owner, or an admin for a shared one), only one Grasp
  * signs in to again itself (`signsInAgainHere`), and only while its
- * catalog entry, `entry`, is offered.
+ * catalog entry, `entry`, is offered. While a built-in waits for the
+ * company's client (`companyClient` "needed"), only an admin, who enters
+ * it as they sign in: anyone else's sign-in can only be refused.
  */
 export const canSignInAgain = (
   connection: Pick<ListedConnection, "source" | "scope" | "suite">,
-  entry: (Pick<CatalogEntry, "login"> & { offered: boolean }) | undefined,
+  entry:
+    | {
+        auth?: CatalogAuth | undefined;
+        hosts?: readonly CatalogHost[] | undefined;
+        companyClient?: CatalogEntry["companyClient"];
+        offered: boolean;
+      }
+    | undefined,
   person: { role: string }
 ): boolean =>
   signsInAgainHere(connection, entry) &&
   entry?.offered === true &&
-  (connection.scope === "personal" || isAdmin(person.role));
+  (connection.scope === "personal" || isAdmin(person.role)) &&
+  (entry.companyClient !== "needed" || isAdmin(person.role));
 
 /**
  * An account at a suite a person connected as their own: the provider,
@@ -1199,19 +1256,38 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
     provider: string;
     scope: ConnectionScope;
     returnTo?: string;
+    /**
+     * An admin's client for a built-in that signs in with the company's
+     * own (`CatalogEntry.companyClient`): the ID its vendor issued the
+     * company, and its secret.
+     */
+    client?: { id: string; secret: string };
   }) => Promise<{ url: string }>;
   /**
    * Connects what signs in with what the person typed, one of them: a
-   * connector whose server takes a key in a header, with the `key`; or a
-   * native app that signs in with a login (`CatalogEntry.login`), with
-   * each of its `fields` by name. Core passes them on to connect and keeps,
+   * connector whose server takes a key in a header, or a native app that
+   * signs in with an API key, with the `key`; or a native app that signs
+   * in with a login (`CatalogEntry.login`), with each of its `fields` by
+   * name; a native app's `hosts` with either. Core passes them on to
+   * connect and keeps,
    * logs and audits nothing of them. The answer is where to send the
    * browser next, the app's page by default, with the connection.
    */
   connectWithKey: (
     request: {
+      /**
+       * Where the catalog lists it: a native app (a key or a login's
+       * fields) or a connector (a key).
+       */
+      source: "native" | "connector";
       provider: string;
       scope: ConnectionScope;
+      /**
+       * A native app's host for each of its host templates
+       * (`CatalogEntry.hosts`), by template: connect checks each against
+       * its template and seals it with the key or fields.
+       */
+      hosts?: Readonly<Record<string, string>>;
       returnTo?: string;
     } & (
       | { key: string; fields?: never }
@@ -1575,6 +1651,15 @@ export interface CatalogEntry {
   companyNetwork?: string;
 
   /**
+   * For a built-in that signs in with a client each company registers at
+   * its vendor (`registration: "client"`): "needed" while the deployment
+   * has none for the server it names now, when an admin enters it as they
+   * connect it (`ConnectionsApi.start`'s `client`) and nobody else can
+   * connect it before that; "entered" once one is kept, which an admin can
+   * enter again in its place.
+   */
+  companyClient?: "needed" | "entered";
+  /**
    * For a native one, or a connector whose server signs in with OAuth,
    * the host its sign-in page is on (its authorization endpoint's), shown
    * where people connect it: any public host can draw a sign-in page.
@@ -1588,6 +1673,29 @@ export interface CatalogEntry {
    * `ConnectionsApi.connectWithKey`'s `fields`.
    */
   login?: CatalogLogin;
+  /**
+   * For a native app whose connector declares host templates, each of
+   * them, given a host as it is connected (`ConnectionsApi.connectWithKey`'s
+   * `hosts`): many business systems live at a company's own address.
+   */
+  hosts?: CatalogHost[];
+  /**
+   * Set where only an admin connects it, as a shared connection: a native
+   * app that signs in with a login, or whose host is a whole one
+   * (`CatalogHost.under` null), which could name any server.
+   */
+  sharedOnly?: true;
+}
+
+/**
+ * One of an app's host templates (runtime/connector's `hostTemplateOf`):
+ * `template` as `hosts` names it, and the fixed name the host goes under
+ * (`{company}.example.com` → `example.com`), or null for a whole host
+ * (`{host}`), which only an admin gives.
+ */
+export interface CatalogHost {
+  template: string;
+  under: string | null;
 }
 
 /** A login's fields, by name, and the one that names the account. */
@@ -1814,6 +1922,30 @@ export const toolReaches = [
 ] as const;
 export const toolReachSchema = z.enum(toolReaches);
 export type ToolReach = z.infer<typeof toolReachSchema>;
+
+/** The longest address a connector's spec may be read from. */
+export const specUrlMaxLength = 2048;
+
+/** The longest name of a spec's security scheme. */
+export const specSchemeMaxLength = 256;
+
+/** Printable ASCII without spaces: a spec scheme's name. */
+export const specSchemePattern = /^[!-~]+$/u;
+
+/**
+ * Where a connector's OpenAPI spec was read from: an absolute HTTPS URL,
+ * which a relative server in it is read against and its generated tools
+ * record (connect's build holds them to it).
+ */
+export const specUrlSchema = z
+  .url({ protocol: /^https$/u })
+  .max(specUrlMaxLength);
+
+/** The name of the security scheme a connector's spec was read for, as its generated tools record it. */
+export const specSchemeSchema = z
+  .string()
+  .max(specSchemeMaxLength)
+  .regex(specSchemePattern);
 
 /**
  * The classes a company turns on or off, rather than tool by tool. `never`
@@ -2463,6 +2595,17 @@ export const heldRequestSchema = z.strictObject({
 export type HeldRequest = z.input<typeof heldRequestSchema>;
 
 /**
+ * One held action core declines for the person it waits for, as nothing
+ * of core's waits on it any more: by their ID alone, as one who left is
+ * no member to name.
+ */
+export const unwaitedRequestSchema = z.strictObject({
+  userId: identifierSchema,
+  id: z.uuid(),
+});
+export type UnwaitedRequest = z.input<typeof unwaitedRequestSchema>;
+
+/**
  * Which call a held action of a chat was, for the chat's agent, which has
  * only the ID the call was answered with: core names the agent, its person
  * and the chat from the chat's own scope.
@@ -2480,14 +2623,32 @@ export type HeldCallRequest = z.input<typeof heldCallRequestSchema>;
 /**
  * The call a held action was, as far as authorising it again takes: the
  * connection, the one resource its capability named (`null` for the whole
- * connection), the action, and the key connect made for it. Never its
- * input.
+ * connection), the action, and the key connect made for it; and how it
+ * stands (`HeldOutcome`'s state), which needs no capability, as it says
+ * nothing the call read. Never its input. Its card is drawn from it once
+ * it no longer waits, so it says what was decided however it is read
+ * again: the connection's name (`PendingAction.connectionName`), its
+ * tool's own title (`ActionDescription.title`, the same for every call
+ * of it), and, for one that ended so, why it failed (an error's code).
  */
 export interface HeldCall {
   connectionId: string;
+  /** The connection's name for people; null once connect no longer has it. */
+  connectionName: string | null;
   resource: string | null;
   action: string;
+  /** Its tool's own title, where its tool describes itself. */
+  title?: string;
   idempotencyKey: string;
+  state: HeldOutcome["state"];
+  /** For one that `failed`: why, as an error's code. */
+  reason?: string;
+  /**
+   * For one that waits, when its day ends, in ms since the epoch: a chat
+   * app's (`CapabilityClaims.heldUntil`), which can't be confirmed after.
+   * None for one that waits until it is decided.
+   */
+  endsAt?: number;
 }
 
 /**
@@ -2500,19 +2661,25 @@ export const heldOutcomeRequestSchema = connectCallSchema
 export type HeldOutcomeRequest = z.input<typeof heldOutcomeRequestSchema>;
 
 /**
- * What became of a held action: it still waits for its person (or is being
- * carried out now); they declined it, or it was dropped; it ran and
- * answered (`done`); it was sent and nobody can tell whether it took
- * effect (`unknown`: it may have been carried out, and is never sent
- * again blindly under its key); its person said what became of such a
- * call (`resolved`: `connect.resolved_done`, it took effect and is never
- * sent again; `connect.resolved_not_done`, it didn't, and may be sent once
- * more); or it didn't end well (`failed`: `reason` is the error's code,
- * and `output` what the tool said, for a tool's own error).
+ * What became of a held action, from connect's one record of it, which a
+ * confirmation moves from waiting to being sent in one write: it still
+ * waits for its person (`waiting`); they confirmed it, and it is being
+ * sent now (`sending`); they declined it (`declined`); its day ended first
+ * (`expired`); it ran and answered (`done`); it was sent and nobody can
+ * tell whether it took effect (`unknown`: it may have been carried out,
+ * and is never sent again blindly under its key); its person said what
+ * became of such a call (`resolved`: `connect.resolved_done`, it took
+ * effect and is never sent again; `connect.resolved_not_done`, it didn't,
+ * and may be sent once more); or it didn't end well (`failed`: `reason` is
+ * the error's code, or why it was dropped unsent, and `output` what the
+ * tool said, for a tool's own error). One connect has no record of at all
+ * is answered `connect.pending_not_found`.
  */
 export type HeldOutcome =
   | { state: "waiting" }
+  | { state: "sending" }
   | { state: "declined" }
+  | { state: "expired" }
   | { state: "done"; result: ConnectResult }
   | { state: "unknown"; reason: "connect.outcome_unknown" }
   | {
@@ -2784,10 +2951,15 @@ export const eventListenersMax = 5000;
  * workflow's connector trigger, live and enabled, holding an active
  * permission on the connection that allows `action`, the read action the
  * trigger keeps for its event, as the connection reported it when the
- * trigger was created (`ConnectionEvent.action`). The permission is on
- * the whole connection (`resource` null) or on one resource of it (a
- * mailbox, a drive). `owner` is the person the trigger's runs act for. On
- * a personal connection connect listens only for its owner's triggers;
+ * trigger was created (`ConnectionEvent.action`); or a workflow's event
+ * binding, its approval naming the workflow's own such permission, the
+ * action as the connection reported it when the binding was approved
+ * (core's workflows/event-waits.ts). The permission is on the whole
+ * connection (`resource` null) or on one resource of it (a mailbox, a
+ * drive). `owner` is the person the trigger's runs act for, or, for a
+ * binding, the personal connection's owner, whose runs alone it wakes;
+ * null for a binding on a shared connection, which is no one person's.
+ * On a personal connection connect listens only for its owner's;
  * core checks each event again as it delivers it.
  *
  * Connect listens only where `action` is the read action of the type as
@@ -2798,7 +2970,7 @@ export const eventListenerSchema = z.strictObject({
   type: eventTypeSchema,
   connection: connectionIdSchema,
   resource: identifierSchema.nullable(),
-  owner: identifierSchema,
+  owner: identifierSchema.nullable(),
   action: permissionActionSchema,
 });
 export type EventListener = z.infer<typeof eventListenerSchema>;
@@ -2807,18 +2979,154 @@ export const eventListenersSchema = z
   .array(eventListenerSchema)
   .max(eventListenersMax);
 
-/** Most connector events connect hands core at once. */
+/** Most connections core names for the Brain at once (`syncBrainSources`). */
+export const brainConnectionsMax = eventListenersMax;
+
+/** Most syncs core names for the Brain at once (`syncBrainSources`). */
+export const brainSyncsMax = 100;
+
+/** Most places core names as dropped at once (`syncBrainSources`). */
+export const brainDroppedMax = eventListenersMax;
+
+/**
+ * A place of a sync of a connection the Brain reads, as core keeps it: the
+ * sync by its name (`feed`, as its picks are kept), not its type.
+ */
+export const brainPlaceSchema = z.strictObject({
+  connectionId: connectionIdSchema,
+  feed: z.string().min(1).max(64),
+  place: z.string().max(256),
+});
+
+/** A place of a sync of the Brain's (`brainPlaceSchema`). */
+export type BrainPlace = z.infer<typeof brainPlaceSchema>;
+
+/**
+ * What the Brain reads, as core names it, all of it each time
+ * (`syncBrainSources`): the connections it reads into the Brain, by its
+ * own rules (an audience, no erasure under way, not closed by a
+ * disconnect), and the release syncs of Brain items it takes, each by its
+ * type (`<connector>/<sync>`), the syncs it can apply. Connect reads only
+ * those syncs on those connections, each only where its own rules let it
+ * (its events.ts): a sync core no longer names stops as one the release no
+ * longer declares as the Brain's does. And the places core dropped and
+ * hasn't erased yet (`dropped`): connect reads none of them at this call,
+ * picked again or not, and stops its source there, its index erased, so
+ * core erases a place only once connect reads it no more, and a place
+ * picked again is read from nothing.
+ */
+export const brainSourcesSchema = z.strictObject({
+  connections: z.array(connectionIdSchema).max(brainConnectionsMax),
+  syncs: z.array(eventTypeSchema).max(brainSyncsMax),
+  dropped: z.array(brainPlaceSchema).max(brainDroppedMax),
+});
+
+/** What core names for the Brain (`brainSourcesSchema`). */
+export type BrainSources = z.infer<typeof brainSourcesSchema>;
+
+/**
+ * What connect answers core's `syncBrainSources`, as it holds it once the
+ * call's sources are started and stopped: the picks of each sync of picked
+ * places core takes on each connection it names (`picks`, the version of
+ * the connection's picks with them, connect's fact that core's copy
+ * follows), and of the places core named as dropped, those connect still
+ * reads (`held`: a stop that failed, tried again at the next call).
+ */
+export interface BrainSourcesHeld {
+  picks: {
+    connectionId: string;
+    feed: string;
+    version: number;
+    places: string[];
+  }[];
+  held: { connectionId: string; feed: string; place: string }[];
+}
+
+/**
+ * Which stream of its source a page of the Brain's was read from, as its
+ * parts say (`brainPagePartSchema`): a listing from the start
+ * (`listing`), the daily relist included, which reads the source in full
+ * again; the changes since the last page (`changes`); or what a finished
+ * listing or relist didn't see, deleted (`deletions`). Connect deletes
+ * what a listing didn't see itself, as `deletions` pages, so no listing's
+ * end asks core to take out what it didn't name.
+ */
+export const brainPageStreams = ["listing", "changes", "deletions"] as const;
+
+/**
+ * The payload of an event of a page of the Brain's sources
+ * (`takeBrainPages`): a part of the page (`records.changed`), with the
+ * stream it was read from (`stream`), whether that stream has more
+ * pages after this one (`more`), whether it ends a listing that saw
+ * every record of its place, and some (`complete`: connect's index deletes
+ * what it didn't see; never an empty listing, as an outage answers one,
+ * nor a relist that left out a record it couldn't name), and the source
+ * that read it (`source`, connect's ID of it): a source started again at
+ * a place, its index erased, is another, whose first listing names all
+ * the place holds. A listing's end is always told: its last page, `more`
+ * false, has at least one part, with no records where nothing it saw
+ * changed.
+ */
+export const brainPagePartSchema = recordsChangedSchema.extend({
+  stream: z.enum(brainPageStreams),
+  more: z.boolean(),
+  complete: z.boolean(),
+  source: z.uuid(),
+});
+
+/** A part of a page of the Brain's sources, as its event carries it. */
+export type BrainPagePart = z.infer<typeof brainPagePartSchema>;
+
+/**
+ * What core tells connect each minute (`ConnectApi.syncEventSources`):
+ * who listens for events where, and the classes on for anyone, as a
+ * call's capability carries them (capability.ts `classesOn`). A poll the
+ * vendor refuses is weighed by them as a refused call is: connect marks
+ * its connection for connecting again only where the grant lacks a right
+ * of a class that is on, which connecting again would give.
+ */
+export const syncEventSourcesSchema = z.strictObject({
+  listeners: eventListenersSchema,
+  classesOn: z.array(companyToolClassSchema).max(companyToolClasses.length),
+});
+export type SyncEventSources = z.input<typeof syncEventSourcesSchema>;
+
+/**
+ * Most connector events of each queue connect hands core at once: those
+ * whose triggers haven't started, and those whose triggers started and
+ * whose routing to waiting runs core put off (`triggered`).
+ */
 export const connectorEventsTakeMax = 100;
 
-/** A connector event waiting in connect's outbox: the event as JSON. */
+/**
+ * How long after connect first read it a connector event is routed to
+ * waiting runs: a day. Core routes one no more after that, and acks one it
+ * put off as expired; connect drops one put off that core can't take
+ * meanwhile (its connection not active) itself.
+ */
+export const connectorEventDayMs = 24 * 60 * 60 * 1000;
+
+/** A connector event waiting in connect's outbox. */
 export interface OutboxedConnectorEvent {
   id: string;
+  /** The event as JSON. */
   event: string;
+  /** When connect first read it, in milliseconds since the epoch. */
+  createdAt: number;
+  /**
+   * Its triggers started, and core put off its routing to waiting runs
+   * (`ConnectorEventsAck.triggered`): core routes it, and starts nothing.
+   */
+  triggered: boolean;
 }
 
 /**
  * What core settles of the events it took: those it delivered (`done`,
- * removed), those whose delivery failed (`failed`, tried again later), and
+ * removed), those whose delivery failed (`failed`, tried again later,
+ * each an attempt), those whose triggers started and whose routing core
+ * put off (`triggered`: kept, no attempt counted, taken again from the
+ * second queue), those whose routing it put off too long to route now
+ * (`expired`: removed, recorded in the audit log with how many), and
  * those that will never be taken (`rejected`: not an event core takes,
  * removed and recorded in the audit log).
  */
@@ -2826,12 +3134,19 @@ export const connectorEventsAckSchema = z
   .strictObject({
     done: z.array(z.uuid()),
     failed: z.array(z.uuid()),
-    rejected: z.array(z.uuid()).default([]),
+    triggered: z.array(z.uuid()),
+    expired: z.array(z.uuid()),
+    rejected: z.array(z.uuid()),
   })
   .refine(
-    ({ done, failed, rejected }) =>
-      done.length + failed.length + rejected.length <= connectorEventsTakeMax,
-    { message: `At most ${connectorEventsTakeMax} events` }
+    ({ done, failed, triggered, expired, rejected }) =>
+      done.length +
+        failed.length +
+        triggered.length +
+        expired.length +
+        rejected.length <=
+      2 * connectorEventsTakeMax,
+    { message: `At most ${2 * connectorEventsTakeMax} events` }
   );
 export type ConnectorEventsAck = z.input<typeof connectorEventsAckSchema>;
 
@@ -3301,14 +3616,14 @@ export interface ConnectApi
   /** Drops a held action its person declined. */
   declineAction: (request: DeclineAction) => Promise<void>;
   /**
-   * Declines a held action of `person`'s that nothing of core's waits on
-   * any more (a stopped step, a hold core couldn't keep, a press on a
-   * chat's card for a call no step holds), recorded as `declineAction`
-   * records it: whether this declined it. One already gone was decided,
+   * Declines a held action of the person `userId` names that nothing of
+   * core's waits on any more (its turn ended, a hold core couldn't keep, a
+   * press on a chat's card for a call no step holds), recorded as core's
+   * own decline: whether this declined it. One already gone was decided,
    * and recorded, meanwhile: this records nothing of it. Another person's
-   * is refused, and recorded, as `declineAction` refuses it.
+   * is refused, and recorded as refused.
    */
-  declineUnwaited: (request: HeldRequest) => Promise<boolean>;
+  declineUnwaited: (request: UnwaitedRequest) => Promise<boolean>;
   /**
    * Declines every held action of one chat waiting for the person, each
    * recorded as `declineAction` records it, however many there are (a
@@ -3377,9 +3692,11 @@ export interface ConnectApi
    * what changed at the sources that are due, into the event outbox. Core
    * sends every listener each time, so a workflow removed, a version made
    * current without the trigger, or a permission revoked stops its
-   * listening at the next call.
+   * listening at the next call. A declared event's or sync's poll the
+   * vendor refuses marks its connection for connecting again by the rule
+   * of a refused call, weighed by `classesOn`.
    */
-  syncEventSources: (listeners: readonly EventListener[]) => Promise<void>;
+  syncEventSources: (request: SyncEventSources) => Promise<void>;
   /**
    * The events connection `connectionId` reports, by type: for a native
    * connection, connect's own types for its provider and those its
@@ -3389,13 +3706,56 @@ export interface ConnectApi
    */
   connectionEvents: (connectionId: string) => Promise<ConnectionEvent[]>;
   /**
-   * The oldest connector events due for delivery, at most
-   * `connectorEventsTakeMax`. Taking removes nothing: core settles them
-   * with `ackConnectorEvents`.
+   * Whether connect would listen for event `type` on `part` of connection
+   * `connectionId` (null: all of it): the connection reports the type,
+   * and the type's events may come from that part, by connect's own rule
+   * of what each type reads (a mailbox, a drive; for a sync, a place an
+   * admin picked where its places are picked). Core asks it as a
+   * trigger or an approval names a part, so neither is accepted where
+   * connect would never listen.
+   */
+  listensOn: (
+    connectionId: string,
+    type: string,
+    part: string | null
+  ) => Promise<boolean>;
+  /**
+   * The connector events due for delivery to workflows, never one of the
+   * Brain's pages (`takeBrainPages`): the oldest whose triggers haven't
+   * started, at most `connectorEventsTakeMax`, then as many at most whose
+   * routing core put off (`triggered`), each connection's oldest first.
+   * Taking removes nothing: core settles them with
+   * `ackConnectorEvents`.
    */
   takeConnectorEvents: () => Promise<OutboxedConnectorEvent[]>;
   /** Settles taken events; IDs already settled are ignored. */
   ackConnectorEvents: (ack: ConnectorEventsAck) => Promise<void>;
+  /**
+   * Reads the release syncs of Brain items core takes (`syncs`) on
+   * `connections` for the Brain, and only there: starts a source of each
+   * where connect's rules let it (a sync of the whole connection, or a
+   * place an admin picked on a shared one), stops every other source of
+   * the Brain's, then reads the pages due into the Brain's own lane of the
+   * outbox, with reads, requests and time of its own. Core names every
+   * connection and sync each time, so one it no longer names stops at this
+   * call, its pages waiting in the outbox with it, as each place core names
+   * as dropped does. Never a workflow's source, nor its events. Answers
+   * the picks core's copy follows, and the dropped places it still reads.
+   */
+  syncBrainSources: (sources: BrainSources) => Promise<BrainSourcesHeld>;
+  /**
+   * The oldest events of the Brain's sources' pages that are due, at most
+   * `connectorEventsTakeMax`, never a workflow's. Taking removes nothing:
+   * core settles them with `ackBrainPages`, and the ack of a page's last
+   * event commits the page.
+   */
+  takeBrainPages: () => Promise<OutboxedConnectorEvent[]>;
+  /**
+   * Settles taken events of the Brain's; IDs settled already, or a
+   * workflow's, are ignored. The Brain puts no event off, so an ack naming
+   * any `triggered` or `expired` is refused.
+   */
+  ackBrainPages: (ack: ConnectorEventsAck) => Promise<void>;
 }
 
 /** Why connecting or disconnecting an account didn't work. */
@@ -3476,6 +3836,14 @@ export const connectionErrors = defineErrorFamily({
     "This service can't be connected yet: Grasp still has to set it up. Contact Grasp support.",
   "connection.key_rejected":
     "The service didn't accept these details. Check them and try again.",
+  /**
+   * A host given for one of an app's host templates
+   * (`connectWithKeySchema.hosts`) that isn't one it stands for: not a
+   * name (an IP address, a port, a path, userinfo, http), a special-use
+   * name, or not under the template's fixed name.
+   */
+  "connection.host_invalid":
+    "Grasp can't use that address. Enter only the server's name, such as erp.example.com, without https://, a port or a path. An IP address can't be used.",
   /** Core's clock asks again until no revoke of theirs is owed. */
   "connection.erase_pending":
     "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done.",
@@ -3510,6 +3878,16 @@ export const connectionErrors = defineErrorFamily({
     "Grasp can't connect to this server safely: its sign-in doesn't meet the security standard Grasp needs. Only the server's vendor can change that.",
   "connection.client_required":
     "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp.",
+  /** Another admin entered a built-in's client at the same time: theirs stands. */
+  "connection.client_changed":
+    "Another admin entered the client for this connector at the same time, so yours wasn't saved. Reload the page to see how it is now.",
+  /**
+   * A built-in's vendor turned down the client the company registered
+   * (`invalid_client`, `unauthorized_client`, or scopes the app it
+   * registered doesn't have): an admin enters it again.
+   */
+  "connection.client_refused":
+    "The service didn't accept the app your company registered for it. An admin can check that app at the service and enter its client ID and secret again on the connector's page.",
   "connection.connector_exists": "This server was already added.",
   "connection.company_network_unavailable":
     "Grasp can't reach your company's network yet, so this can't be connected. Contact Grasp support.",
@@ -3561,14 +3939,21 @@ export type AppDropRequest = z.input<typeof appDropRequestSchema>;
 
 /**
  * A generated contract's ID: `<connector>.<family>@<major>`, or
- * `composio.<toolkit>@1`. A family is a tool's name but its last part, so
- * it is written as tool names are, and may have parts of its own
+ * `composio.<toolkit>@1`. The connector is a release's by its name, or a
+ * client's by its ID (`clientConnectorIdSchema`), never any other name with
+ * an underscore. A family is a tool's name but its last part, so it is
+ * written as tool names are, and may have parts of its own
  * (`deals.followers` of `deals.followers.list`).
  */
 export const connectorContractIdSchema = z
   .string()
   .max(256)
-  .regex(/^[a-z][a-z0-9-]{0,62}(?:\.[A-Za-z][\w-]*)+@[1-9]\d{0,5}$/u);
+  .regex(
+    new RegExp(
+      `^(?:[a-z][a-z0-9-]{0,62}|${clientConnectorIdPattern})(?:\\.[A-Za-z][\\w-]*)+@[1-9]\\d{0,5}$`,
+      "u"
+    )
+  );
 
 /** Which contract to read, and the connection that must serve it. */
 export const connectorContractRequestSchema = z.strictObject({

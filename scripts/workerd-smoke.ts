@@ -471,6 +471,7 @@ try {
     smokeConfig({
       port: PORT,
       sandboxSocket: sandbox.socket,
+      builderSocket: sandbox.builderSocket,
       routerSecret: ROUTER_SECRET,
       // Fresh for the run, as an install makes its own: 32 random bytes.
       capabilitySigningKey: randomBytes(32).toString("base64"),

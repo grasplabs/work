@@ -40,7 +40,9 @@ import {
   usableConnection,
 } from "./connections.ts";
 import type { Connection } from "./connections.ts";
-import { nativeAction, nativeRelease, nativeServer } from "./connectors.ts";
+import { manifestsFor } from "./connector-lookup.ts";
+import { nativeAction, nativeServer } from "./connectors.ts";
+import type { BuildRan } from "./connectors.ts";
 import {
   effectKeyOf,
   hashCall,
@@ -61,7 +63,13 @@ import type {
   McpTool,
   McpToolResult,
 } from "./mcp.ts";
-import { heldFilesOf, hold, waitingUnder } from "./pending.ts";
+import {
+  declinedAs,
+  heldFilesOf,
+  hold,
+  keyMadeFor,
+  waitingUnder,
+} from "./pending.ts";
 import type { HeldAction } from "./pending.ts";
 import {
   checkResourceScope,
@@ -74,6 +82,7 @@ import {
   withProvenance,
 } from "./policy.ts";
 import { markIfGrantLacks, pauseFor, requireUnpaused } from "./tokens.ts";
+import type { RefusedCall } from "./tokens.ts";
 import {
   asChosen,
   onlyReads,
@@ -135,21 +144,18 @@ const notPerformed = async (
  * class is on (`classesOn`, as core signed it), which marks it for its
  * person to reconnect, in place (tokens.ts `markIfGrantLacks`). Any other
  * refusal is the provider's to tell, with its reason: the connection stays
- * connected, its tokens kept.
+ * connected, its tokens kept. The tool is weighed as the call found it
+ * (`Refusable.rights`), never looked up again: a client connector's live
+ * version may have changed, or gone, since the call went out.
  */
 const refusedForRights = async (
-  { env, connection, tool, classesOn }: Refusable,
+  { env, connection, rights, classesOn }: Refusable,
   result: McpToolResult
 ): Promise<boolean> => {
-  if (!isAccessDenied(connection.serverKind, result)) {
+  if (rights === undefined || !isAccessDenied(connection.serverKind, result)) {
     return false;
   }
-  const { declared } = await nativeAction(env, connection, tool.name);
-  return await markIfGrantLacks(env, connection.id, {
-    toolClass: toolClassOf(declared),
-    readOnly: declared.readOnly,
-    classesOn,
-  });
+  return await markIfGrantLacks(env, connection.id, { ...rights, classesOn });
 };
 
 /** Most characters of a tool's error text connect logs. */
@@ -214,7 +220,7 @@ export interface CallDone extends StoredAnswer {
   /** Stores a side effect's answer, in one batch with its audit events. */
   commit?: BatchItem<"sqlite">;
   /** Spends the key if that batch fails: the effect happened, unrecorded. */
-  spend?: () => Promise<void>;
+  spend?: () => Promise<unknown>;
   /** Held for the person to confirm, not carried out. */
   pending?: PendingReference;
   /** How a call of unknown outcome was recovered, if it was. */
@@ -239,7 +245,7 @@ const heldAnswer: StoredAnswer = {
  * whether it claimed its key to go out (`claimed`): from then on, an error
  * leaves its outcome unknown.
  */
-export interface CallProgress extends Repeat {
+export interface CallProgress extends Repeat, BuildRan {
   sideEffect?: boolean;
   claimed?: boolean;
   /** Set once a call of unknown outcome was taken up again to recover it. */
@@ -257,6 +263,22 @@ const maxInputBytes = 64 * 1024;
 
 const isInput = (input: Json): input is Input =>
   typeof input === "object" && input !== null && !Array.isArray(input);
+
+/**
+ * A call's input as its tool takes it: an object of arguments, as MCP
+ * tools take, of at most `maxInputBytes`.
+ */
+const inputOf = (input: Json): Input => {
+  if (!isInput(input)) {
+    throw connectErrors.create("connect.invalid");
+  }
+  if (
+    new TextEncoder().encode(JSON.stringify(input)).byteLength > maxInputBytes
+  ) {
+    throw connectErrors.create("connect.input_too_large");
+  }
+  return input;
+};
 
 /** The tool's answer, as connect stores and returns it. */
 const answerOf = ({
@@ -299,14 +321,17 @@ const actionFor = async (
   env: Env,
   connection: Connection,
   claims: CapabilityClaims,
-  action: string
+  action: string,
+  ran: BuildRan
 ): Promise<{
   tool: McpTool;
   recovery: RecoveryMode;
-  /** The native connector build that serves it (`nativeRelease`). */
+  /** The native connector build that serves it (`Connector.release`). */
   release: string | null;
   /** It attaches files (GRA-887): only a native connector's write does. */
   takesFiles: boolean;
+  /** A native connector's tool's own class, as declared: `Refusable.rights`. */
+  rights?: Refusable["rights"];
   open: () => Promise<CallServer>;
   openLookup: () => Promise<CallServer>;
 }> => {
@@ -321,7 +346,7 @@ const actionFor = async (
   const chosenNow = async () =>
     await requireChosen(env.DB, claims, connection, action);
   if (connection.serverKind === "native") {
-    const native = await nativeAction(env, connection, action);
+    const native = await nativeAction(env, connection, action, ran);
     // An admin's block on the suite is the last word, whoever calls.
     await requireSuiteUnblocked(env.DB, connection, action);
     const chosen = await chosenNow();
@@ -333,7 +358,11 @@ const actionFor = async (
       ),
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
-      release: await nativeRelease(native.connector),
+      rights: {
+        toolClass: toolClassOf(native.declared),
+        readOnly: native.declared.readOnly,
+      },
+      release: native.connector.release,
       open: async () => await nativeServer(env, connection, native, claims),
       openLookup: async () =>
         await nativeServer(
@@ -464,10 +493,14 @@ export const connectionFor = async (
 };
 
 /**
- * How the held call `claims` name ended, for a caller whose capability for
- * that call is verified: authorised now as the call itself would be, on a
- * connection it may use now, and for the resource the call was for.
- * Throws `connect.pending_not_found` when no such call was held or stored. `pendingActionId` is the held action, while it
+ * How the held call `claims` name stands (`HeldOutcome`), for a caller
+ * whose capability for that call is verified: authorised now as the call
+ * itself would be, on a connection it may use now, and for the resource
+ * the call was for. Read from connect's one record of it: the held action
+ * while it waits, else its key's row, which its confirmation claimed in
+ * the same write that took it (pending.ts `takeToSend`), so it is never
+ * between the two. Throws `connect.pending_not_found` when no such call
+ * was held or stored. `pendingActionId` is the held action, while it
  * waits.
  */
 export const heldOutcome = async (
@@ -504,12 +537,13 @@ export const heldOutcome = async (
     answer = replay(row, row.inputHash, Date.now());
   } catch (error) {
     const reason = connectErrors.codeOf(error);
+    // Declined by its person, ended with its day, or dropped unsent.
     if (reason === "connect.declined") {
-      return { outcome: { state: "declined" } };
+      return { outcome: declinedAs(row.output) };
     }
-    // Confirmed, and being carried out now.
+    // Confirmed, and being sent now.
     if (reason === "connect.call_in_progress") {
-      return { outcome: { state: "waiting" } };
+      return { outcome: { state: "sending" } };
     }
     if (reason === undefined) {
       throw error;
@@ -585,8 +619,13 @@ const unknownRow = async (
 const earlierCall = async (
   store: Store | undefined,
   connection: Connection,
-  progress: CallProgress
+  progress: CallProgress,
+  /** The call holds its claim already: no earlier call to answer it. */
+  claimed = false
 ): Promise<{ stored?: StoredAnswer; recovering?: Row }> => {
+  if (claimed) {
+    return {};
+  }
   try {
     return { stored: await store?.replay(progress) };
   } catch (error) {
@@ -674,6 +713,11 @@ interface Refusable {
   connection: Connection;
   tool: McpTool;
   input: Input;
+  /**
+   * A native connector's tool's own class and whether it only reads, as
+   * the call found it (`actionFor`); none for any other server's.
+   */
+  rights: Pick<RefusedCall, "toolClass" | "readOnly"> | undefined;
   /** The classes on for anyone: `CapabilityClaims.classesOn`. */
   classesOn: CapabilityClaims["classesOn"];
 }
@@ -797,6 +841,15 @@ const withFiles = (
   };
 };
 
+/** The error `made` makes, or the one it throws making it. */
+const errorOf = async (made: Promise<Error>): Promise<unknown> => {
+  try {
+    return await made;
+  } catch (error) {
+    return error;
+  }
+};
+
 /**
  * Sends a side effect whose key this call claimed, once, and reads how it
  * ended: its answer, stored with its audit events; the key spent when the
@@ -828,7 +881,7 @@ const sendClaimed = async (
       refusal === "connect.class_changed" ||
       refusal === "connect.server_changed"
     ) {
-      await (recovering ? store.spend() : store.release());
+      await (recovering ? store.spend() : store.release(refusal));
       throw error;
     }
     // ...or the session the call needed (an older revision's handshake, a
@@ -836,8 +889,11 @@ const sendClaimed = async (
     // called (mcp.ts `unsent`). Never on a Composio call: its session
     // started as its tool was looked up, before the key was claimed.
     if (error instanceof McpError && error.unsent) {
-      await (recovering ? store.spend() : store.release());
-      throw await unsentAnswer(env, connection, error);
+      const unsent = await errorOf(unsentAnswer(env, connection, error));
+      await (recovering
+        ? store.spend()
+        : store.release(connectErrors.codeOf(unsent)));
+      throw unsent;
     }
     // However the request failed, it may have reached the tool, and the
     // tool may have acted (mcp.ts `McpError`): the key is spent. Only a
@@ -870,8 +926,11 @@ const sendClaimed = async (
   // happened, and freeing the key would start the horizon of its first
   // claim (and its connector build) afresh.
   if (didNothing(connection.serverKind, done)) {
-    await (recovering ? store.spend() : store.release());
-    throw await notPerformed(env, connection, done);
+    const refused = await errorOf(notPerformed(env, connection, done));
+    await (recovering
+      ? store.spend()
+      : store.release(connectErrors.codeOf(refused)));
+    throw refused;
   }
   // ...or the provider refused it access, and the connection's grant lacks
   // a right of the tool's class: it is marked for its person to reconnect,
@@ -880,7 +939,9 @@ const sendClaimed = async (
   // `uncertainFailure`), so the key is freed, as for a call that did
   // nothing: the same call goes through once they have reconnected.
   if (await refusedForRights(sent, done)) {
-    await (recovering ? store.spend() : store.release());
+    await (recovering
+      ? store.spend()
+      : store.release("connect.connection_inactive"));
     throw connectErrors.create("connect.connection_inactive");
   }
   const answer = answerOf(done);
@@ -1069,7 +1130,7 @@ export const requireHeldFiles = async (
   call: Pick<ConnectCall, "action" | "input">,
   supplied: AttachmentBytes | undefined
 ): Promise<void> => {
-  const entries = await heldFilesOf(env, call, connection);
+  const entries = await heldFilesOf(manifestsFor(env), call, connection);
   if (entries === undefined) {
     if (supplied !== undefined) {
       throw connectErrors.create("connect.invalid");
@@ -1084,55 +1145,88 @@ export const requireHeldFiles = async (
   }
 };
 
+/** The idempotency store of a call of `scope`, if it has a key. */
+const storeOf = (
+  env: Env,
+  scope: ReturnType<typeof scopeOf>,
+  inputHash: string
+): Store | undefined =>
+  scope === undefined ? undefined : idempotencyStore(env.DB, scope, inputHash);
+
 /**
- * Carries out one call whose capability is verified: `claims` say exactly
- * this connection, resource, action and idempotency key, for this subject
- * and person. A side effect a person is there for (a read that visits a
- * web address too, `visitsOf`) is held for the person instead
- * (`pending`), unless it is the held action `held` they just confirmed.
- * Throws a `connect.*` error when it refuses the call or the call fails;
- * `progress` says how far it got.
+ * Tells `progress` what `ran` says of the build a call found: all of it
+ * for a first call. A call taken up to recover `recovering` is the one
+ * the build that claimed it made, so its event names that build (as the
+ * earlier call's row told `progress`), whichever is live now, and why a
+ * version isn't run only of that build.
  */
-export const carryOut = async (
+const tellBuild = (
+  progress: CallProgress,
+  ran: BuildRan,
+  recovering: Row | undefined
+): void => {
+  if (
+    recovering === undefined ||
+    recovering.connectorVersion === null ||
+    recovering.connectorVersion === ran.connectorVersion
+  ) {
+    Object.assign(progress, ran);
+  }
+};
+
+/**
+ * `carryOut`, under the claim `taken` holds when given: then the call
+ * answers no earlier call, claims nothing again, and always goes out
+ * under it.
+ */
+const carryOutCall = async (
   env: Env,
   claims: CapabilityClaims,
   call: Omit<ConnectCall, "capability">,
   progress: CallProgress,
-  held?: HeldAction
+  held?: HeldAction,
+  taken?: Store
 ): Promise<CallDone> => {
   const { authority, resource, idempotencyKey } = claims;
   const connection = await connectionFor(env, claims, call.connectionId, held);
   progress.provider = connection.provider;
-  const { input } = call;
-  // MCP tools take an object of arguments.
-  if (!isInput(input)) {
-    throw connectErrors.create("connect.invalid");
-  }
-  if (
-    new TextEncoder().encode(JSON.stringify(input)).byteLength > maxInputBytes
-  ) {
-    throw connectErrors.create("connect.input_too_large");
-  }
+  const input = inputOf(call.input);
   // A repeat of a side effect gets its stored result before anything goes
   // out, not even a look at the server's tools.
   const inputHash = await hashCall(resource, input);
   const scope = scopeOf(claims, call);
-  const store =
-    scope === undefined
-      ? undefined
-      : idempotencyStore(env.DB, scope, inputHash);
+  const store = taken ?? storeOf(env, scope, inputHash);
   // Only a side effect has a stored row: one found makes this a repeat
   // (`progress.replayed`), answered or refused as the earlier call ended.
   // One of unknown outcome may yet be recovered (`recovering`), once its
-  // action says how; the same input only, as `replay` checked first.
-  const { stored, recovering } = await earlierCall(store, connection, progress);
+  // action says how; the same input only, as `replay` checked first. A
+  // claim taken over is this call's own.
+  const { stored, recovering } = await earlierCall(
+    store,
+    connection,
+    progress,
+    taken !== undefined
+  );
   if (stored !== undefined) {
     progress.sideEffect = true;
     return { ...stored, sideEffect: true, replayed: true };
   }
+  // A call of unknown outcome taken up to recover is no repeat on its way
+  // there: a refusal before `requireRecoverable` (its action gone from the
+  // version live now, its tool turned off) is this call's own.
+  if (recovering !== undefined) {
+    progress.replayed = undefined;
+  }
 
-  const { tool, recovery, release, takesFiles, open, openLookup } =
-    await actionFor(env, connection, claims, call.action);
+  const ran: BuildRan = {};
+  let found: Awaited<ReturnType<typeof actionFor>>;
+  try {
+    found = await actionFor(env, connection, claims, call.action, ran);
+  } finally {
+    tellBuild(progress, ran, recovering);
+  }
+  const { tool, recovery, release, takesFiles, rights, open, openLookup } =
+    found;
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);
@@ -1146,6 +1240,9 @@ export const carryOut = async (
   requirePointedResource(claims, connection, call.action, input);
   const files = await requireFiles(takesFiles, input, call.attachments);
   if (recovering !== undefined) {
+    // Refused here, it is answered as the repeat it is: the earlier call's
+    // outcome, still unknown. A recovery clears it again (`recover`).
+    progress.replayed = true;
     // Recovered only as the call itself would run now: every check above
     // has passed again (the capability core signed for this caller now,
     // the connection, the scope), never by a call a person must confirm,
@@ -1173,10 +1270,17 @@ export const carryOut = async (
     return { ...heldAnswer, sideEffect, replayed: false, pending };
   }
 
-  if (!sideEffect) {
+  if (!sideEffect && taken === undefined) {
     return {
       ...(await readOnce(
-        { env, connection, tool, input, classesOn: claims.classesOn },
+        {
+          env,
+          connection,
+          tool,
+          input,
+          rights,
+          classesOn: claims.classesOn,
+        },
         open
       )),
       sideEffect,
@@ -1197,6 +1301,7 @@ export const carryOut = async (
     connection,
     tool,
     input,
+    rights,
     classesOn: claims.classesOn,
     meta,
     files,
@@ -1212,7 +1317,11 @@ export const carryOut = async (
   }
   // Every refusal is behind: only now may a token be read.
   const server = await open();
-  const earlier = await store.claim(progress, release, keptOf(claims, input));
+  // A claim taken over is this call's already.
+  const earlier =
+    taken === undefined
+      ? await store.claim(progress, release, keptOf(claims, input))
+      : undefined;
   if (earlier !== undefined) {
     return { ...earlier, sideEffect, replayed: true };
   }
@@ -1221,4 +1330,62 @@ export const carryOut = async (
   // but for connect's own refusal before sending (`sendClaimed`).
   progress.claimed = true;
   return { ...(await sendClaimed(sent, server)), sideEffect };
+};
+
+/**
+ * Ends as of unknown outcome the claim the confirmation that took `held`
+ * made at `taken` (`takeToSend`), should the call it sent still hold it as
+ * being sent: something unexpected failed after the take. Whether it did:
+ * a call that ended any other way left its own end.
+ */
+export const endTakenUnknown = async (
+  env: Env,
+  claims: CapabilityClaims,
+  call: Omit<ConnectCall, "capability">,
+  held: HeldAction,
+  taken: Date
+): Promise<boolean> => {
+  const scope = scopeOf(claims, call);
+  if (scope === undefined) {
+    return false;
+  }
+  const store = idempotencyStore(env.DB, scope, held.inputHash);
+  store.adopt(taken, keyMadeFor(held));
+  return await store.spend();
+};
+
+/**
+ * Carries out one call whose capability is verified: `claims` say exactly
+ * this connection, resource, action and idempotency key, for this subject
+ * and person. A side effect a person is there for (a read that visits a
+ * web address too, `visitsOf`) is held for the person instead
+ * (`pending`), unless it is the held action `held` they just confirmed.
+ * Throws a `connect.*` error when it refuses the call or the call fails;
+ * `progress` says how far it got.
+ */
+export const carryOut = async (
+  env: Env,
+  claims: CapabilityClaims,
+  call: Omit<ConnectCall, "capability">,
+  progress: CallProgress,
+  held?: HeldAction,
+  /** When the confirmation that took `held` claimed its key (`takeToSend`). */
+  taken?: Date
+): Promise<CallDone> => {
+  const scope = scopeOf(claims, call);
+  if (held === undefined || taken === undefined || scope === undefined) {
+    return await carryOutCall(env, claims, call, progress, held);
+  }
+  // The claim its confirmation made: this call sends under it, and one
+  // refused before it went out ends it with why (`adopt`).
+  const store = idempotencyStore(env.DB, scope, held.inputHash);
+  store.adopt(taken, keyMadeFor(held));
+  try {
+    return await carryOutCall(env, claims, call, progress, held, store);
+  } catch (error) {
+    if (progress.claimed !== true) {
+      await store.release(connectErrors.codeOf(error) ?? "internal");
+    }
+    throw error;
+  }
 };

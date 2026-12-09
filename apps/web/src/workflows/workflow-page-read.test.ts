@@ -9,11 +9,13 @@ import { coreStandIn } from "../test-core.ts";
 
 // A workflow's page, its route's loader read through the tab's real
 // connection: every read leaves at once, those of its builders and admins
-// too, and the drawing of its live version beside them. Core refuses a
-// draft and kept state to someone who only uses the workflow; the page
-// reads that as none, never as the person's role changed under it, so the
-// connection doesn't ask core who they are again, and the page shows no
-// failure. They keep the live version's drawing, for its Steps.
+// too, and the drawing of its live version beside them, with the catalog
+// that names each step's app. Core refuses a draft (its definition, and
+// the draft its builders share) and kept state to
+// someone who only uses the workflow; the page reads that as none, never
+// as the person's role changed under it, so the connection doesn't ask
+// core who they are again, and the page shows no failure. They keep the
+// live version's drawing, for its Steps.
 
 const workflow = "wf-invoices";
 
@@ -32,8 +34,16 @@ const refused = async (): Promise<never> => {
   throw roleErrors.create("role.forbidden");
 };
 
-/** How many reads the page sends, besides who is signed in. */
-const pageReads = 13;
+/**
+ * Lets every promise already on its way take its next steps: a bounded
+ * number of turns, as a read that leaves at once has left by then.
+ */
+const settled = async (): Promise<void> => {
+  for (let turn = 0; turn < 20; turn += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- one turn after another
+    await Promise.resolve();
+  }
+};
 
 /** The live version as core draws it for someone who uses it. */
 const live = {
@@ -47,6 +57,7 @@ const live = {
         label: "Approve the invoice",
         detail: "approval",
         guarded: false,
+        app: null,
         next: { kind: "continue" },
         scopes: [],
       },
@@ -56,19 +67,18 @@ const live = {
 
 /**
  * Core answering the page's reads for someone who uses `workflow`, each
- * once `open` resolves; what it was asked, in order; and `allAsked`, which
- * resolves once the page's reads have all come in.
+ * once `open` resolves, what waits on them as `waiting` answers; and what
+ * it was asked, in order.
  */
-const coreFor = (open: Promise<boolean>) => {
+const coreFor = (
+  open: Promise<boolean>,
+  waiting: () => Promise<unknown[]> = async () => await Promise.resolve([])
+) => {
   const asked: string[] = [];
-  const allAsked = Promise.withResolvers<boolean>();
   const answer =
     <T>(name: string, value: () => Promise<T>) =>
     async (): Promise<T> => {
       asked.push(name);
-      if (asked.filter((each) => each !== "whoami").length === pageReads) {
-        allAsked.resolve(true);
-      }
       await open;
       return await value();
     };
@@ -93,17 +103,24 @@ const coreFor = (open: Promise<boolean>) => {
         list: answer("triggers.list", async () => await Promise.resolve([])),
       },
     },
+    // Its draft as its builders share it.
+    drafts: {
+      get: answer("drafts.get", refused),
+    },
     versions: {
       list: answer("versions.list", async () => await Promise.resolve([])),
     },
     decisions: {
-      waiting: answer(
-        "decisions.waiting",
-        async () => await Promise.resolve([])
-      ),
+      waiting: answer("decisions.waiting", waiting),
     },
     members: {
       list: answer("members.list", async () => await Promise.resolve([])),
+    },
+    connections: {
+      catalog: answer(
+        "connections.catalog",
+        async () => await Promise.resolve({ entries: [] })
+      ),
     },
     workflows: {
       overview: answer(
@@ -123,7 +140,7 @@ const coreFor = (open: Promise<boolean>) => {
       // The page never comes back to the tab here.
     },
   });
-  return { core, asked, allAsked: allAsked.promise };
+  return { core, asked };
 };
 
 /**
@@ -150,7 +167,7 @@ const pageRead = async (
 describe("a workflow's page", () => {
   it("reads everything in one round for someone who only uses it, refused its draft and kept state without a failure or a second ask of who they are", async () => {
     const { promise: open, resolve } = Promise.withResolvers<boolean>();
-    const { core, asked, allAsked } = coreFor(open);
+    const { core, asked } = coreFor(open);
     let roleRefusals = 0;
     core.onRoleRefused(() => {
       roleRefusals += 1;
@@ -159,8 +176,8 @@ describe("a workflow's page", () => {
     await core.person();
     const signedIn = asked.length;
     const reading = pageRead(core, member);
-    // Every read the page makes has come in, and core has answered none.
-    await allAsked;
+    // What the page asked before core answered anything: its first round.
+    await settled();
     const beforeAnswers = asked.slice(signedIn).toSorted();
     resolve(true);
     const page: unknown = await reading;
@@ -168,6 +185,11 @@ describe("a workflow's page", () => {
       typeof page === "object" && page !== null && key in page
         ? Reflect.get(page, key)
         : "not read";
+    // Read beside the page, not waited for by it: settled here all the same.
+    const [people, catalog] = await Promise.all([
+      field("people"),
+      field("catalog"),
+    ]);
 
     expect({
       beforeAnswers,
@@ -175,15 +197,20 @@ describe("a workflow's page", () => {
       roleRefusals,
       whoami: asked.filter((name) => name === "whoami").length,
       draft: field("draft"),
+      shared: field("shared"),
       published: field("published"),
       state: field("state"),
+      people,
+      catalog,
       failure: hasNotLoaded(page),
     }).toStrictEqual({
       beforeAnswers: [
         "activity",
         "askable",
+        "connections.catalog",
         "decisions.waiting",
         "draft",
+        "drafts.get",
         "get",
         "members.list",
         "params",
@@ -198,9 +225,37 @@ describe("a workflow's page", () => {
       roleRefusals: 0,
       whoami: 1,
       draft: undefined,
+      shared: undefined,
       published: { state: "ready", data: live },
       state: undefined,
+      people: {
+        state: "ready",
+        data: { people: new Map(), workflows: new Map() },
+      },
+      catalog: { state: "ready", data: new Map() },
       failure: false,
+    });
+  });
+
+  it("keeps a read of what waits on the reader that failed as a failure, not as nothing waiting", async () => {
+    const { core } = coreFor(Promise.resolve(true), async () => {
+      await Promise.resolve();
+      throw roleErrors.create("role.forbidden");
+    });
+    await core.person();
+    const page: unknown = await pageRead(core, member);
+    const decisions: unknown =
+      typeof page === "object" && page !== null
+        ? Reflect.get(page, "decisions")
+        : undefined;
+    const state: unknown =
+      typeof decisions === "object" && decisions !== null
+        ? Reflect.get(decisions, "state")
+        : decisions;
+
+    expect({ decisions: state, failure: hasNotLoaded(page) }).toStrictEqual({
+      decisions: "refused",
+      failure: true,
     });
   });
 });

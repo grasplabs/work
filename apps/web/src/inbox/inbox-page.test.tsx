@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
+import type { DecisionView } from "@grasp-os/shared/decisions";
 import {
   appIdSchema,
   connectionIdSchema,
   permissionIdSchema,
+  runIdSchema,
   triggerIdSchema,
+  workflowIdSchema,
   workflowResourceIdSchema,
 } from "@grasp-os/shared/ids";
 import type {
@@ -203,6 +205,9 @@ const shown = async ({
   answers = taken,
   gapClosed = false,
   people = new Map<string, string>(),
+  decisions = [],
+  recorded = Promise.resolve(),
+  reread,
 }: {
   asked?: GapAskedNotification[];
   stopped?: EventsStoppedNotification[];
@@ -215,10 +220,17 @@ const shown = async ({
   gapClosed?: boolean;
   /** The people the directory knows, by ID. */
   people?: ReadonlyMap<string, string>;
+  /** Decisions that wait on the person, each approved once confirmed. */
+  decisions?: DecisionView[];
+  /** What an answer to a decision waits for before core records it. */
+  recorded?: Promise<unknown>;
+  /** What every read after the first waits for before it is back. */
+  reread?: Promise<unknown>;
 }) => {
   windowOf(width);
   let open = asked;
   let waits = requests;
+  let undecided = decisions;
   const answered: string[] = [];
   // Every answer to a Brain question that reached core, taken or not.
   const tried: string[] = [];
@@ -247,14 +259,40 @@ const shown = async ({
       return await answering.decline(id);
     },
   };
+  const decided = {
+    review: async (id: string, response: { approved: boolean }) =>
+      await Promise.resolve({
+        state: "review",
+        decision: undecided.find((each) => each.id === id),
+        response,
+      }),
+    confirm: async () =>
+      await Promise.resolve({ confirmation: "confirmation-1" }),
+    answer: async (id: string) => {
+      await recorded;
+      const decision = undecided.find((each) => each.id === id);
+      undecided = undecided.filter((each) => each.id !== id);
+      answered.push(`approve ${id}`);
+      return {
+        ...decision,
+        status: "approved",
+        decided: {
+          by: { userId: "user-1", name: "Ada" },
+          at: "2026-11-17T12:00:00.000Z",
+        },
+      };
+    },
+  };
   const core = {
     withSession: async <T,>(
       action: (session: {
         brain: typeof brain;
         permissions: typeof permissions;
+        decisions: typeof decided;
       }) => Promise<T>
-    ): Promise<T> => await action({ brain, permissions }),
+    ): Promise<T> => await action({ brain, permissions, decisions: decided }),
   };
+  let reads = 0;
   const rootRoute = createRootRoute({ component: Outlet });
   const inbox = createRoute({
     getParentRoute: () => rootRoute,
@@ -263,17 +301,26 @@ const shown = async ({
     loader: async (): Promise<{
       asked: GapAskedNotification[];
       requests: Permission[];
+      decisions: DecisionView[];
     }> => {
       await Promise.resolve();
-      return { asked: open, requests: waits };
+      reads += 1;
+      if (reads > 1) {
+        await reread;
+      }
+      return { asked: open, requests: waits, decisions: undecided };
     },
   });
   const Inbox = () => {
     const {
       asked: notifications,
       requests: pending,
-    }: { asked: GapAskedNotification[]; requests: Permission[] } =
-      inbox.useLoaderData();
+      decisions: waitingOn,
+    }: {
+      asked: GapAskedNotification[];
+      requests: Permission[];
+      decisions: DecisionView[];
+    } = inbox.useLoaderData();
     const { item } = inbox.useSearch();
     const waiting = {
       held: { state: "ready", data: [] },
@@ -301,7 +348,7 @@ const shown = async ({
           directory: { people, teams: new Map(), apps: new Map() },
         },
       },
-      decisions: { state: "ready", data: [] },
+      decisions: { state: "ready", data: waitingOn },
       heldStarts: { state: "ready", data: [] },
       bindings: { state: "ready", data: [] },
     } satisfies Waiting;
@@ -359,6 +406,15 @@ const settle = async () => {
   });
 };
 
+/** Moves the test's clock on `ms`, letting what it set off settle. */
+const passed = async (ms: number): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(ms);
+    await Promise.resolve();
+  });
+  await settle();
+};
+
 const key = async (name: string) => {
   await act(async () => {
     document.body.dispatchEvent(
@@ -377,10 +433,13 @@ const buttonOf = (words: string): HTMLButtonElement | undefined =>
 
 /** Presses the button whose words are `words`, focused first as a press does. */
 const press = async (words: string) => {
+  const button = buttonOf(words);
+  if (button === undefined) {
+    throw new TypeError(`No ${words} button`);
+  }
   await act(async () => {
-    const button = buttonOf(words);
-    button?.focus();
-    button?.click();
+    button.focus();
+    button.click();
     await Promise.resolve();
   });
   await settle();
@@ -395,6 +454,10 @@ const pressable = (button: HTMLButtonElement | undefined): boolean =>
 
 /** The words of what has focus. */
 const focused = (): string => document.activeElement?.textContent ?? "";
+
+/** Whether focus is on an item's heading. */
+const onHeading = (): boolean =>
+  (document.activeElement?.closest("[data-item-heading]") ?? null) !== null;
 
 /** Presses the row of item `id`, as its link leads to it. */
 const pressRow = async (id: string) => {
@@ -523,6 +586,21 @@ const twoRequests = (): Permission[] => [
   requestOf("2", "Payroll"),
 ];
 
+/** A decision a run of Invoices waits on the person for, asking `description`. */
+const decisionOf = (id: string, description: string): DecisionView => ({
+  id,
+  workflowResource: {
+    id: workflowResourceIdSchema.parse("wr-1"),
+    name: "Invoices",
+  },
+  workflow: workflowIdSchema.parse("invoices"),
+  run: runIdSchema.parse(`run-${id}`),
+  description,
+  status: "open",
+  expiresAt: "2026-11-20T09:00:00.000Z",
+  revision: `revision-${id}`,
+});
+
 /** Core's reason for an answer to a request answered already. */
 const stale = "Someone already answered this request.";
 
@@ -579,6 +657,7 @@ describe("the inbox", () => {
     document.body.replaceChildren();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it("says once why nothing loaded, however many reads failed for that reason, with Try again", async () => {
@@ -726,6 +805,8 @@ describe("the inbox", () => {
   });
 
   it("grants a request, and the one after it opens with its answers held back a moment, so a second press can't answer it", async () => {
+    // The pause, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({ requests: twoRequests() });
     await press("Grant it");
     const arrived = {
@@ -737,9 +818,7 @@ describe("the inbox", () => {
       pause: panelText().includes("You can answer this in a moment"),
     };
     // Longer than the pause the arriving item's answers hold for.
-    await act(async () => {
-      await sleep(1100);
-    });
+    await passed(1100);
 
     expect({
       answered: page.answered,
@@ -761,7 +840,141 @@ describe("the inbox", () => {
     });
   });
 
+  it.each([
+    ["at once", "the heading of the next decision", false, "decision"],
+    ["at once", "the heading of the next request", false, "request"],
+    ["at once", "the title that says nothing waits", false, "nothing"],
+    [
+      "after the dialog has settled",
+      "the heading of the next decision",
+      true,
+      "decision",
+    ],
+    [
+      "after the dialog has settled",
+      "the heading of the next request",
+      true,
+      "request",
+    ],
+    [
+      "after the dialog has settled",
+      "the title that says nothing waits",
+      true,
+      "nothing",
+    ],
+  ] as const)(
+    "approves a decision once confirmed, the answer back %s, and focus goes on to %s",
+    async (_when, _next, slow, after) => {
+      // The confirmation's delay, and the kit's look at focus a moment
+      // after the dialog closes, on the test's own clock.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { promise: recorded, resolve } = Promise.withResolvers<boolean>();
+      if (!slow) {
+        resolve(true);
+      }
+      const page = await shown({
+        decisions: [
+          decisionOf("decision-1", "Pay Globex?"),
+          ...(after === "decision"
+            ? [decisionOf("decision-2", "Pay Initech?")]
+            : []),
+        ],
+        requests: after === "request" ? [requestOf("1", "Ledger")] : [],
+        recorded,
+      });
+      await press("Approve");
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+        await Promise.resolve();
+      });
+      await settle();
+      // The kit's look comes when its timer does, which in a browser can
+      // fall between the answered card leaving the page and what React
+      // does after: here it runs the moment the card's heading is gone.
+      const answeredHeading = document.querySelector(
+        "aside [data-item-heading]"
+      );
+      const watch = new MutationObserver(() => {
+        if (answeredHeading?.isConnected === false) {
+          watch.disconnect();
+          vi.advanceTimersByTime(0);
+        }
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+      await press("Confirm");
+      // At once: recorded, read again and swapped before any timer runs.
+      await settle();
+      await settle();
+      const onItsWay = focused();
+      // The kit's look, a moment after the dialog closed.
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        resolve(true);
+        await Promise.resolve();
+      });
+      await settle();
+      await settle();
+      await act(async () => {
+        vi.advanceTimersByTime(0);
+        await Promise.resolve();
+      });
+      watch.disconnect();
+      const landing = {
+        decision: "Pay Initech?",
+        request: "Grant app-1: read on Connection invoices?",
+        nothing: "Nothing waits for you",
+      }[after];
+
+      expect({
+        answered: page.answered,
+        onItsWay,
+        focus: focused(),
+      }).toStrictEqual({
+        answered: ["approve decision-1"],
+        onItsWay: slow ? "Pay Globex?" : landing,
+        focus: landing,
+      });
+    }
+  );
+
+  it("lets focus be once a row is chosen while an answer is read back, and does not take it to the row's item", async () => {
+    const { promise: reread, resolve } = Promise.withResolvers<boolean>();
+    await shown({ asked: three(), at: "/inbox?item=asked:1", reread });
+    await answerBrainQuestion();
+    const answeredFirst = beside();
+    // A link a press does not focus, as some browsers leave it.
+    await pressRow("asked:3");
+    const chosen = { open: beside(), onHeading: onHeading() };
+    await act(async () => {
+      resolve(true);
+      await Promise.resolve();
+    });
+    await settle();
+    await settle();
+
+    expect({
+      answeredFirst,
+      chosen,
+      readBack: { open: beside(), onHeading: onHeading() },
+    }).toStrictEqual({
+      answeredFirst: { question: "Who approves a refund?", place: "1 of 3" },
+      chosen: {
+        open: { question: "Who signs a quote?", place: "3 of 3" },
+        onHeading: false,
+      },
+      readBack: {
+        open: { question: "Who signs a quote?", place: "2 of 2" },
+        onHeading: false,
+      },
+    });
+  });
+
   it("asks a trigger's start as a workflow approval by the workflow's name, Allow its yes, the one after it held back a moment, and declines one still asked", async () => {
+    // The pause, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({
       requests: [
         startRequestOf("1", "Invoice intake"),
@@ -787,9 +1000,7 @@ describe("the inbox", () => {
         ),
       pause: panelText().includes("You can answer this in a moment"),
     };
-    await act(async () => {
-      await sleep(1100);
-    });
+    await passed(1100);
     await press("Decline");
 
     expect({ before, arrived, answered: page.answered }).toStrictEqual({
@@ -840,6 +1051,7 @@ describe("the inbox", () => {
       "service_off",
       "org_blocked",
       "source_failed",
+      "rate_limited",
     ] as const;
     await shown({ stopped: reasons.map(stoppedOf) });
     const offered: Record<string, string[]> = {};
@@ -862,6 +1074,7 @@ describe("the inbox", () => {
       service_off: [],
       org_blocked: [],
       source_failed: [],
+      rate_limited: [],
     });
   });
 
@@ -1008,6 +1221,8 @@ describe("the inbox", () => {
   });
 
   it("keeps a request whose grant core refused while it still waits, and opens the one after it once a second grant is through", async () => {
+    // How long the button says it failed, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const page = await shown({
       requests: twoRequests(),
       answers: refusedOnce,
@@ -1019,9 +1234,7 @@ describe("the inbox", () => {
       answers: answersOn(),
     };
     // Past the time the button says it failed.
-    await act(async () => {
-      await sleep(1700);
-    });
+    await passed(1700);
     await press("Grant it");
 
     expect({

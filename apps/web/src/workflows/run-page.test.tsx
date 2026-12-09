@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+import type { DecisionView } from "@grasp-os/shared/decisions";
+import {
+  runIdSchema,
+  workflowIdSchema,
+  workflowResourceIdSchema,
+} from "@grasp-os/shared/ids";
 import type { RunFileListing } from "@grasp-os/shared/run-files";
 import type { MemberRole } from "@grasp-os/shared/subject-members";
 import type { WorkflowResourceRun } from "@grasp-os/shared/workflow-resources";
@@ -16,7 +22,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RunPage } from "./run-page.tsx";
 
@@ -50,8 +56,22 @@ const running: WorkflowResourceRun = {
   endedAt: null,
 };
 
-/** Run `running` opened for a reader with `role`, core listing `files`: what core was asked to stop. */
-const opened = async (role: MemberRole, files: RunFileListing[] | null) => {
+/**
+ * Run `running` opened for a reader with `role`, core listing `files`,
+ * waiting on `decision` that core's `decisions` answer: what core was
+ * asked to stop.
+ */
+const opened = async (
+  role: MemberRole,
+  files: RunFileListing[] | null,
+  {
+    decision,
+    decisions = {},
+  }: {
+    decision?: DecisionView;
+    decisions?: Readonly<Record<string, unknown>>;
+  } = {}
+) => {
   let current = running;
   const stopped: { workflow: string; run: string }[] = [];
   const workflowResources = {
@@ -73,8 +93,9 @@ const opened = async (role: MemberRole, files: RunFileListing[] | null) => {
     withSession: async <T,>(
       action: (session: {
         workflowResources: typeof workflowResources;
+        decisions: typeof decisions;
       }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
+    ): Promise<T> => await action({ workflowResources, decisions }),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   const page = createRoute({
@@ -83,7 +104,7 @@ const opened = async (role: MemberRole, files: RunFileListing[] | null) => {
     component: () => (
       <RunPage
         admin={false}
-        decision={undefined}
+        decision={decision}
         name="Invoice intake"
         names={{ people: new Map(), me: "ada" }}
         opened={running}
@@ -134,12 +155,40 @@ const button = (text: string): HTMLButtonElement | undefined =>
     (each) => shownWords(each) === text
   );
 
-/** Presses the button whose text is `text`, and lets what it does settle. */
+/** Presses the button whose text is `text`, focused first as a press does, and lets what it does settle. */
 const press = async (text: string): Promise<void> => {
+  const pressed = button(text);
+  if (pressed === undefined) {
+    throw new TypeError(`No ${text} button`);
+  }
   await act(async () => {
-    button(text)?.click();
+    pressed.focus();
+    pressed.click();
     await settled();
   });
+};
+
+/** Lets the confirmation's delay pass on the faked clock, so Confirm can be pressed. */
+const pastDelay = async (): Promise<void> => {
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
+    await settled();
+  });
+};
+
+/** The answer the run waits for. */
+const waitingOn: DecisionView = {
+  id: "decision-1",
+  workflowResource: {
+    id: workflowResourceIdSchema.parse("wr-1"),
+    name: "invoices",
+  },
+  workflow: workflowIdSchema.parse("workflow-1"),
+  run: runIdSchema.parse("run-1"),
+  description: "Pay Globex the 50,000 it asked for?",
+  status: "open",
+  expiresAt: "2026-11-20T09:00:00.000Z",
+  revision: "revision-asked",
 };
 
 describe("a run's page", () => {
@@ -149,6 +198,7 @@ describe("a run's page", () => {
     });
     root = undefined;
     document.body.replaceChildren();
+    vi.useRealTimers();
   });
 
   it("lets a builder stop a run that hasn't ended, after asking, and stops exactly that run", async () => {
@@ -209,5 +259,53 @@ describe("a run's page", () => {
       ],
       noneListed: false,
     });
+  });
+
+  it("keeps focus on the heading of the answer it waits for while a confirmed approval is on its way, and once it is recorded", async () => {
+    // The confirmation's delay, on the test's own clock.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { promise: through, resolve } = Promise.withResolvers<boolean>();
+    await opened("builder", null, {
+      decision: waitingOn,
+      decisions: {
+        review: async (_id: string, answer: { approved: boolean }) =>
+          await Promise.resolve({
+            state: "review",
+            decision: waitingOn,
+            response: answer,
+          }),
+        confirm: async () => {
+          await through;
+          return { confirmation: "confirmation-1" };
+        },
+        answer: async () =>
+          await Promise.resolve({
+            ...waitingOn,
+            status: "approved",
+            decided: {
+              by: { userId: "user-1", name: "Max" },
+              at: "2026-11-20T08:30:00.000Z",
+            },
+          }),
+      },
+    });
+    const heading = (): boolean =>
+      document.activeElement?.matches("[data-item-heading]") === true &&
+      document.activeElement.textContent.includes(waitingOn.description);
+
+    await press("Approve");
+    await pastDelay();
+    await press("Confirm");
+    const onItsWay = heading();
+    await act(async () => {
+      resolve(true);
+      await settled();
+    });
+
+    expect({
+      onItsWay,
+      recorded: heading(),
+      outcome: document.body.textContent.includes("Approved by Max"),
+    }).toStrictEqual({ onItsWay: true, recorded: true, outcome: true });
   });
 });

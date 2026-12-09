@@ -74,6 +74,7 @@ describe("the runtime profile each deployment says", () => {
     const config = smokeConfig({
       port: 8790,
       sandboxSocket: "/run/grasp-sandbox/supervisor.sock",
+      builderSocket: "/run/grasp-sandbox/builder.sock",
       routerSecret: "s",
       capabilitySigningKey: "c",
       tokenEncryptionKey: "t",

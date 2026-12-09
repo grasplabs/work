@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import type { PageBridge } from "@grasp-os/runtime/page";
 import type { AppReview } from "@grasp-os/shared/app-review";
 import type { App, ViewedApp } from "@grasp-os/shared/apps";
 import type {
@@ -16,6 +17,7 @@ import type {
   LiveVersion,
 } from "@grasp-os/shared/drafts";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import { pageLimits } from "@grasp-os/shared/page-limits";
 import { portTransport } from "@grasp-os/shared/page-port";
 import {
   pageErrors,
@@ -70,10 +72,11 @@ import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
 import { CoreConnection } from "../core-connection.ts";
 import type { SessionEnded, Waiting } from "../core-connection.ts";
-import type { FrameTarget } from "../pages/page-bridge.ts";
+import { runsEntry } from "../newer-build.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
 import { OpenedApp } from "./app-page.tsx";
+import { buildsApp } from "./app-role.ts";
 import { AppWorkspace } from "./app-workspace.tsx";
 import type { ReadOnlyShown, WorkspaceEnv } from "./app-workspace.tsx";
 import { markMade } from "./made-tip.ts";
@@ -550,6 +553,7 @@ const opened = async (
             ? (views.find((each) => each === search.get("view")) ?? "preview")
             : "preview"
         }
+        workspace={buildsApp(loaded) ? AppWorkspace : undefined}
       />
     );
   };
@@ -820,6 +824,9 @@ const says = (text: string): boolean =>
     (part) => !part.hasAttribute("aria-live") && part.textContent.includes(text)
   );
 
+/** The build of Grasp's page core serves: none the tests' own page runs. */
+const liveBuild = "index-Dk4m2Xq7.js";
+
 /**
  * Core, over the page's own connection (a WebSocket) and a real Cap'n Web
  * session, as far as a preview's load reaches it: who is signed in, and
@@ -836,24 +843,18 @@ class PreviewingCore extends RpcTarget {
   readonly #refusal: string | undefined;
   readonly #bundle: PreviewBundle | undefined;
   readonly #held: Promise<unknown> | undefined;
-  readonly #pages: boolean;
   readonly #neverBuilt = Promise.withResolvers<never>().promise;
 
-  /**
-   * With `held`, the first open answers only once it settles; with
-   * `pages`, the live App's pages open as its preview does.
-   */
+  /** With `held`, the first open answers only once it settles. */
   constructor(
     refusal?: string,
     bundle?: PreviewBundle,
-    held?: Promise<unknown>,
-    pages = false
+    held?: Promise<unknown>
   ) {
     super();
     this.#refusal = refusal;
     this.#bundle = bundle;
     this.#held = held;
-    this.#pages = pages;
   }
 
   authenticate(): this {
@@ -874,19 +875,6 @@ class PreviewingCore extends RpcTarget {
     return this;
   }
 
-  /** The live App's pages, with `pages` (constructor): none otherwise. */
-  get pages(): this {
-    if (!this.#pages) {
-      throw new Error("No pages here.");
-    }
-    return this;
-  }
-
-  /** Core pushes no other version of the App here. */
-  async watchVersion(): Promise<never> {
-    return await this.#neverBuilt;
-  }
-
   async open(...args: unknown[]): Promise<PreviewBundle> {
     this.asked.push(args);
     this.#reached.resolve(true);
@@ -903,6 +891,13 @@ class PreviewingCore extends RpcTarget {
     return await Promise.withResolvers<never>().promise;
   }
 
+  readonly #serves = liveBuild;
+
+  /** Which build of Grasp's page core serves (newer-build.ts). */
+  frontendBuild(): string {
+    return this.#serves;
+  }
+
   /** Keeps why a frame of the preview started (`apps.preview.started`). */
   async started(_app: string, start: { why: unknown }): Promise<void> {
     this.startedFor.push(start.why);
@@ -912,26 +907,6 @@ class PreviewingCore extends RpcTarget {
   /** The build of a newer revision, for an open frame: on its way, and never here. */
   async update(): Promise<never> {
     return await this.#neverBuilt;
-  }
-
-  /** The calls of the preview's page, as its frame sent them (`pages.frame`, with `pages`). */
-  readonly calls: string[] = [];
-
-  /** A frame's own way to its App: core itself here. */
-  frame(): this {
-    return this;
-  }
-
-  /** A call of the preview's page: answered with nothing. */
-  async call(request: string): Promise<unknown> {
-    this.calls.push(request);
-    return await Promise.resolve({ result: { ok: true, value: null } });
-  }
-
-  /** The frame let go of its way to its App. */
-  async close(): Promise<void> {
-    this.calls.push("closed");
-    await Promise.resolve();
   }
 }
 
@@ -1066,6 +1041,7 @@ const deskOfVersion1: PreviewBundle = {
     css: "",
     kit: [],
     kitOpened: 0,
+    packages: {},
     appVersion: 1,
   },
 };
@@ -1916,6 +1892,87 @@ describe(AppWorkspace, () => {
     });
   });
 
+  it("loads Grasp's page anew where a preview's frame never answered as it started and a newer build of the page is live, showing why until then", async () => {
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {
+        // The browser would load the page anew; the test stays where it is.
+      });
+    // A built page of Grasp's, older than the one core serves.
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    // The start's own time, moved on by the test.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const core = new PreviewingCore(undefined, deskOfVersion1);
+      socketsTo(core);
+      await opened(
+        fakeApps().apps,
+        builder,
+        "chat-previewing",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        async () => await Promise.resolve(draftOf("invoice-desk"))
+      );
+      await act(async () => {
+        await core.reached;
+      });
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector("iframe")?.getAttribute("src")
+        ).toBeTruthy();
+      });
+      // The frame's document never says it listens.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(pageLimits.stageMs);
+      });
+
+      expect({
+        reloads: reload.mock.calls.length,
+        shown: says("The preview didn't start"),
+      }).toStrictEqual({ reloads: 1, shown: true });
+    } finally {
+      vi.useRealTimers();
+      // The tests' own page again: off the development server.
+      runsEntry("http://localhost:3000/src/main.tsx");
+      reload.mockRestore();
+    }
+  });
+
+  it("never loads Grasp's page anew for a preview whose own build failed, though a newer build of the page is live", async () => {
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {
+        // The browser would load the page anew; the test stays where it is.
+      });
+    runsEntry("https://grasp.example/assets/index-B3xk9aQ1.js");
+    try {
+      const core = new PreviewingCore("page.build_failed");
+      socketsTo(core);
+      await opened(
+        fakeApps().apps,
+        builder,
+        "chat-broken",
+        async () => await Promise.resolve(watching()),
+        undefined,
+        async () => await Promise.resolve(draftOf("invoice-desk"))
+      );
+      await act(async () => {
+        await core.reached;
+      });
+      await vi.waitFor(async () => {
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(says("The preview didn't start")).toBeTruthy();
+      });
+
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      runsEntry("http://localhost:3000/src/main.tsx");
+      reload.mockRestore();
+    }
+  });
+
   it("restores an archived App, with no chat or Share until then", async () => {
     const { calls, apps } = fakeApps({ archived: true });
     await opened(apps);
@@ -2117,10 +2174,7 @@ describe(AppWorkspace, () => {
   });
 
   it("says above the App, in a band of its own, never over it, that a change of the data model emptied the test data, naming its tables", async () => {
-    const core = new PreviewingCore(undefined, {
-      ...deskOfVersion1,
-      lease: "lease-1",
-    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     await opened(
       fakeApps({ emptied: { id: "emptied-1", tables: ["invoices"] } }).apps,
@@ -2205,10 +2259,7 @@ describe(AppWorkspace, () => {
   });
 
   it("takes the notice that the test data was emptied away once Grasp's turn that refilled it ends", async () => {
-    const core = new PreviewingCore(undefined, {
-      ...deskOfVersion1,
-      lease: "lease-1",
-    });
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({
       emptied: { id: "emptied-1", tables: ["invoices"] },
@@ -2252,12 +2303,7 @@ describe(AppWorkspace, () => {
   });
 
   it("takes the notice that the test data was emptied away once a call of the preview's page that refilled it is answered", async () => {
-    const core = new PreviewingCore(
-      undefined,
-      { ...deskOfVersion1, lease: "lease-1" },
-      undefined,
-      true
-    );
+    const core = new PreviewingCore(undefined, deskOfVersion1);
     socketsTo(core);
     const fake = fakeApps({
       emptied: { id: "emptied-1", tables: ["invoices"] },
@@ -2275,23 +2321,19 @@ describe(AppWorkspace, () => {
     const before = says("Test data emptied");
     // The person adds a record in the preview: core forgets the notice.
     fake.refilled();
-    const page = new RpcSession<FrameTarget>(
+    const page = new RpcSession<PageBridge>(
       portTransport(bridge)
     ).getRemoteMain();
     await act(async () => {
-      await page.callFunction(
-        JSON.stringify({
-          reference: { name: "invoices.add", kind: "mutation" },
-        })
-      );
+      // The frame's runtime tells the page each call answered.
+      await page.called(null);
     });
     await settled();
 
     expect({
       before,
-      called: core.calls.length,
       after: says("Test data emptied"),
-    }).toStrictEqual({ before: true, called: 1, after: false });
+    }).toStrictEqual({ before: true, after: false });
   });
 
   it("draws the App at each width the preview offers, the whole of it, nothing over it", async () => {

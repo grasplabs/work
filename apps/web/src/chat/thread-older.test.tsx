@@ -74,7 +74,7 @@ const Thread = () => {
   );
   return (
     <ChatThread
-      held={new Set()}
+      held={new Map()}
       chatId="chat"
       loaded
       messages={messages}

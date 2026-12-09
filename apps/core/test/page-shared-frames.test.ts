@@ -15,29 +15,35 @@ import { commitApp, pastAccessRecheck } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { apiOf, notesFiles } from "./notes-client-app.ts";
+import {
+  enteredFrame,
+  frameCall,
+  frameSocket,
+  markedBuild,
+} from "./page-frames.ts";
+import type { AppFrame } from "./page-frames.ts";
 import { person as actingPerson } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 
-// A tab's App frames on the one connection they share (spec 11.2), each
-// through its own way to its App (`pages.frame`), as the page's page
-// host runs them. Threat model, each tried below through core's real
-// connection:
+// A tab's App frames, each at its App's address over a socket of its own
+// (spec 11.2), as the frames' runtimes open them, and the page asking how
+// each one's build stands and relaying its decisions. Threat model, each
+// tried below through core's real routes:
 //
-// - Frame A decided on frame B's build: two frames of one App on one
-//   connection, each on its own version's build; the older version's
-//   release revoked stops that frame only, and a frame with no lease of
-//   core's never borrows another frame's.
+// - Frame A decided on frame B's build: two frames of one App, each on
+//   its own version's build; the older version's release revoked stops
+//   that frame only, and a frame with no mark of core's never borrows
+//   another frame's.
 // - One frame's revocation reaching another's pushes: each frame follows
 //   the App's notes (`watchQuery`); after one frame's release is revoked,
 //   only the other frame is pushed the App's changes.
-// - A closed frame following on: two frames follow the same live query
-//   (one read shared between them); closing one lets go of its callback
-//   at once, and the other is still pushed every change.
+// - A closed frame following on: two frames of the same build follow the
+//   same live query; closing one's socket lets go of its callback at
+//   once, and the other is still pushed every change.
 //
-// The frames' calls of the App's functions carry each frame's own lease
-// (app-function-route.ts), so they can't borrow another frame's build on
-// the connection: what is shared, and tried here, is what a frame asks
-// through it.
+// Each frame's calls carry its own document's mark (app-hosts.ts), so
+// they can't borrow another frame's build: what is shared, and tried
+// here, is the App and the person behind both.
 
 const idp = mockIdp();
 
@@ -162,18 +168,14 @@ const requestOf = (
     args: input,
   });
 
-/** A session client whose calls go over a frame of its own on the person's connection, as the page relays them. */
-const callingClient = (
-  { app, lease }: { app: string; lease: string },
-  person: Person
-): GraspClient => {
+/** A session client whose calls go over `frame`'s own sockets. */
+const callingClient = (frame: AppFrame): GraspClient => {
   const transport: ClientTransport = {
     watch: async () => {
       await Promise.resolve();
       throw new Error("This client only calls.");
     },
-    call: async (request) =>
-      await person.api.pages.frame(app, lease).call(request),
+    call: async (request) => await frameCall(frame, request),
   };
   return new GraspClient(transport);
 };
@@ -181,14 +183,18 @@ const callingClient = (
 /** How long a push may take to arrive, and how often to look. */
 const pushWait = { timeout: 20_000, interval: 50 };
 
-describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
-  it("decides each frame on its own build, whatever another frame of the App on the connection runs", async () => {
+/** `person`'s page of `app` opened, and its frame entered at the App's address. */
+const openFrame = async (person: Person, app: string): Promise<AppFrame> =>
+  await enteredFrame(await person.api.pages.open(app));
+
+describe("frames of one App in a tab", { timeout: 120_000 }, () => {
+  it("decides each frame on its own build, whatever another frame of the App runs", async () => {
     const builder = await personApi("builder");
     const { app, version, api } = await twoPageApp(builder);
     const request = requestOf(api.list, { pagination: { pageSize: 10 } });
     const { pages } = builder.api;
-    const notes = await pages.open(app);
-    const notesFrame = await pages.frame(app, notes.lease);
+    const notes = await openFrame(builder, app);
+    const { api: notesFrame } = await frameSocket(notes);
     const beforeFollower = follower();
     const before = await outcome(
       notesFrame.watchQuery(request, beforeFollower.callback)
@@ -196,15 +202,17 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     await vi.waitFor(() => {
       expect(beforeFollower.titles).toStrictEqual([[]]);
     }, pushWait);
-    // The next version current, and a frame of it: made last, the one a
-    // connection-wide build would have followed.
+    // The next version current, and a frame of it: made last, the one an
+    // App-wide build would have followed.
     const second = await nextVersion(builder, app);
     const otherRequest = requestOf(second.api.list, {
       pagination: { pageSize: 10 },
     });
-    const other = await pages.open(app);
-    const otherFrame = await pages.frame(app, other.lease);
-    const unleased = await pages.frame(app, `${notes.artifact}.forged`);
+    const other = await openFrame(builder, app);
+    const { api: otherFrame } = await frameSocket(other);
+    const { api: unmarked } = await frameSocket(notes, {
+      build: `${markedBuild(notes).artifact}.forged`,
+    });
 
     await revoked(app, version);
     // The revocation ends the live query it already had, once the App's
@@ -223,18 +231,17 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
           notesFrame.watchQuery(request, follower().callback)
         ),
         notesDecision: await outcome(
-          notesFrame.reviewDecision("run-1", "review", { approved: true })
+          pages.reviewDecision(app, markedBuild(notes), "run-1", "review", {
+            approved: true,
+          })
         ),
-        notesDelivery: await notesFrame.delivery(),
+        notesDelivery: await pages.delivery(app, markedBuild(notes)),
         other: await outcome(
           otherFrame.watchQuery(otherRequest, follower().callback)
         ),
-        otherDelivery: await otherFrame.delivery(),
-        unleased: await outcome(
-          unleased.watchQuery(otherRequest, follower().callback)
-        ),
-        unleasedDecision: await outcome(
-          unleased.reviewDecision("run-1", "review", { approved: true })
+        otherDelivery: await pages.delivery(app, markedBuild(other)),
+        unmarked: await outcome(
+          unmarked.watchQuery(otherRequest, follower().callback)
         ),
       };
     });
@@ -254,13 +261,11 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
         notesDelivery: "revoked",
         other: "ok",
         otherDelivery: "open",
-        unleased: "page.unreviewed",
-        unleasedDecision: "page.unreviewed",
+        unmarked: "page.unreviewed",
       },
       // Each refused by the gate, as its own frame's build.
       refused: [
         "reviewDecision/admission: revoked",
-        "reviewDecision/admission: unreviewed",
         "watchQuery/admission: revoked",
         "watchQuery/admission: unreviewed",
       ],
@@ -271,15 +276,14 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     const builder = await personApi("builder");
     const { app, version, api } = await twoPageApp(builder);
     const request = requestOf(api.list, { pagination: { pageSize: 10 } });
-    const { pages } = builder.api;
-    const notes = await pages.open(app);
-    const notesFrame = await pages.frame(app, notes.lease);
+    const notes = await openFrame(builder, app);
+    const { api: notesFrame } = await frameSocket(notes);
     const second = await nextVersion(builder, app);
     const otherRequest = requestOf(second.api.list, {
       pagination: { pageSize: 10 },
     });
-    const other = await pages.open(app);
-    const otherFrame = await pages.frame(app, other.lease);
+    const other = await openFrame(builder, app);
+    const { api: otherFrame } = await frameSocket(other);
     const toNotes = follower();
     const toOther = follower();
     await notesFrame.watchQuery(request, toNotes.callback);
@@ -289,7 +293,7 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     await vi.waitFor(() => {
       expect([toNotes.titles, toOther.titles]).toStrictEqual([[[]], [[]]]);
     }, pushWait);
-    const client = callingClient({ app, lease: other.lease }, builder);
+    const client = callingClient(other);
     await client.mutation(second.api.create, { title: "Before" });
     // Both frames are pushed the App's change while neither is revoked.
     await vi.waitFor(() => {
@@ -327,65 +331,55 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     });
   });
 
-  it("lets go of what a closed frame followed, and refuses it, while the other frame of the same build goes on", async () => {
+  it("lets go of what a closed frame followed, while another frame of the same build goes on", async () => {
     const builder = await personApi("builder");
     const { app, api } = await twoPageApp(builder);
     const request = requestOf(api.list, { pagination: { pageSize: 10 } });
-    const { pages } = builder.api;
-    const notes = await pages.open(app);
-    const closing = await pages.frame(app, notes.lease);
+    const notes = await openFrame(builder, app);
+    const closing = await frameSocket(notes);
     // The same build in another frame: closing one is not closing both.
-    const staying = await pages.frame(app, notes.lease);
+    const { api: staying } = await frameSocket(await openFrame(builder, app));
     const toClosing = follower();
     const toStaying = follower();
-    await closing.watchQuery(request, toClosing.callback);
+    await closing.api.watchQuery(request, toClosing.callback);
     await staying.watchQuery(request, toStaying.callback);
     await vi.waitFor(() => {
       expect([toClosing.titles, toStaying.titles]).toStrictEqual([[[]], [[]]]);
     }, pushWait);
 
-    await closing.close();
-    await callingClient({ app, lease: notes.lease }, builder).mutation(
-      api.create,
-      { title: "After the close" }
-    );
+    // The frame goes, and its socket with it.
+    closing.socket.close(1000, "Gone");
+    await vi.waitFor(() => {
+      expect(toClosing.state.released).toBeTruthy();
+    }, pushWait);
+    await callingClient(notes).mutation(api.create, {
+      title: "After the close",
+    });
 
     await vi.waitFor(() => {
       expect(toStaying.titles.at(-1)).toStrictEqual(["After the close"]);
     }, pushWait);
     expect({
       toClosing: toClosing.titles,
-      closingReleased: toClosing.state.released,
       stayingReleased: toStaying.state.released,
-      closedFollow: await outcome(
-        closing.watchQuery(request, follower().callback)
-      ),
-      closedDecision: await outcome(
-        closing.reviewDecision("run-1", "review", { approved: true })
-      ),
-    }).toStrictEqual({
-      toClosing: [[]],
-      closingReleased: true,
-      stayingReleased: false,
-      closedFollow: "page.invalid",
-      closedDecision: "page.invalid",
-    });
+    }).toStrictEqual({ toClosing: [[]], stayingReleased: false });
   });
 
   it("follows nothing for a frame that closed while core admitted its live query", async () => {
     const builder = await personApi("builder");
     const { app, api } = await twoPageApp(builder);
     const request = requestOf(api.list, { pagination: { pageSize: 10 } });
-    const { pages } = builder.api;
-    const notes = await pages.open(app);
-    const frame = await pages.frame(app, notes.lease);
+    const notes = await openFrame(builder, app);
+    const closing = await frameSocket(notes);
     const toClosed = follower();
 
     // Sent one after the other: the close arrives while core still
     // admits the live query, which it lets go of as it is made.
-    const following = outcome(frame.watchQuery(request, toClosed.callback));
-    await frame.close();
-    const answered = await following;
+    const following = outcome(
+      closing.api.watchQuery(request, toClosed.callback)
+    );
+    closing.socket.close(1000, "Gone");
+    await following;
 
     await vi.waitFor(() => {
       expect(toClosed.state.released).toBeTruthy();
@@ -393,19 +387,15 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     // A change after it: nothing follows it for the closed frame, while
     // an open frame's live query is pushed it.
     const toOpen = follower();
-    const open = await pages.frame(app, notes.lease);
+    const { api: open } = await frameSocket(notes);
     await open.watchQuery(request, toOpen.callback);
-    await callingClient({ app, lease: notes.lease }, builder).mutation(
-      api.create,
-      { title: "After the close" }
-    );
+    await callingClient(notes).mutation(api.create, {
+      title: "After the close",
+    });
     await vi.waitFor(() => {
       expect(toOpen.titles.at(-1)).toStrictEqual(["After the close"]);
     }, pushWait);
-    expect({
-      answered,
-      pushedAfter: toClosed.titles.flat().includes("After the close"),
-    }).toStrictEqual({ answered: "ok", pushedAfter: false });
+    expect(toClosed.titles.flat().includes("After the close")).toBeFalsy();
   });
 
   it("answers a frame's delivery only to someone who still has a role in the App", async () => {
@@ -414,62 +404,16 @@ describe("frames sharing a tab's connection", { timeout: 120_000 }, () => {
     const { app } = await twoPageApp(builder);
     const them = { type: "person", id: member.userId } as const;
     await builder.api.apps.members.add(app, { ...them, role: "user" });
-    const notes = await member.api.pages.open(app);
-    const frame = await member.api.pages.frame(app, notes.lease);
-    const before = await frame.delivery();
+    const build = markedBuild(await openFrame(member, app));
+    const before = await member.api.pages.delivery(app, build);
 
     await builder.api.apps.members.remove(app, them);
 
     expect({
       before,
       after: await pastAccessRecheck(
-        async () => await outcome(frame.delivery())
+        async () => await outcome(member.api.pages.delivery(app, build))
       ),
     }).toStrictEqual({ before: "open", after: "app.not_found" });
   });
 });
-
-describe(
-  "live queries of frames sharing a connection",
-  { timeout: 120_000 },
-  () => {
-    it("lets go of a closed frame's live query at once, and keeps pushing the other frame's", async () => {
-      const builder = await personApi("builder");
-      const { app, version } = await currentApp(builder, notesFiles);
-      const api = apiOf(await loadRelease(env, app, version));
-      const { pages } = builder.api;
-      const first = await pages.open(app);
-      const second = await pages.open(app);
-      const closing = await pages.frame(app, first.lease);
-      const staying = await pages.frame(app, second.lease);
-      const request = requestOf(api.list, { pagination: { pageSize: 10 } });
-      const toClosing = follower();
-      const toStaying = follower();
-      await closing.watchQuery(request, toClosing.callback);
-      await staying.watchQuery(request, toStaying.callback);
-      await vi.waitFor(() => {
-        expect([toClosing.titles, toStaying.titles]).toStrictEqual([
-          [[]],
-          [[]],
-        ]);
-      }, pushWait);
-
-      await closing.close();
-      await vi.waitFor(() => {
-        expect(toClosing.state.released).toBeTruthy();
-      }, pushWait);
-      await callingClient({ app, lease: second.lease }, builder).mutation(
-        api.create,
-        { title: "After the close" }
-      );
-
-      await vi.waitFor(() => {
-        expect(toStaying.titles.at(-1)).toStrictEqual(["After the close"]);
-      }, pushWait);
-      expect({
-        closing: toClosing.titles,
-        stayingReleased: toStaying.state.released,
-      }).toStrictEqual({ closing: [[]], stayingReleased: false });
-    });
-  }
-);

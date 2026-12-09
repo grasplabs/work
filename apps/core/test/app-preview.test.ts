@@ -20,7 +20,7 @@ import { reopenJitter } from "../src/upstream.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import {
   answer,
-  approvedFor,
+  approvedQuietly,
   atClock,
   callsAt,
   chartPackage,
@@ -58,7 +58,7 @@ import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { referenceTo } from "./notes-client-app.ts";
 import { pageTransport, reading } from "./page-client.ts";
-import { loadFrame, servedAll } from "./page-frames.ts";
+import { enteredFrame, loadFrame, servedAll } from "./page-frames.ts";
 import { deskFiles, notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -1535,7 +1535,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
     });
     const before = await keptOf(app);
     // Approved, never imported: the same code, built again.
-    await approvedFor(builder, app, [await chartPackage()]);
+    const request = await approvedQuietly(builder, app, [await chartPackage()]);
+    await previewOf(app).packagesApproved(request.graphHash);
     await passed(app);
     const rebuilt = await keptOf(app);
     await atClock(Date.now() + previewAccessMs + 60_000, async () => {
@@ -1644,8 +1645,8 @@ describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
       "src/routes/index.tsx": "export default function Desk( {",
     });
     // A package approved for the App, which the draft's error is not about.
-    await approvedFor(builder, app, [await chartPackage()]);
-    await previewOf(app).prepare();
+    const request = await approvedQuietly(builder, app, [await chartPackage()]);
+    await previewOf(app).packagesApproved(request.graphHash);
     const approved = await apps.preview.open(app);
 
     expect({
@@ -2096,16 +2097,13 @@ export const Route = createFileRoute("/")({ component: Desk });
   it("keeps a live query of an open frame working once nothing is kept: never failed while still being prepared, it reads again by itself and shows the build once kept", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
-    const { lease } = await builder.api.apps.preview.open(app);
-    if (lease === undefined) {
-      throw new Error("The preview opened with no lease.");
-    }
+    const frame = await enteredFrame(await builder.api.apps.preview.open(app));
     const released = await loadRelease(env, app, 1);
     // What core answered the page's client so far: each push, each let-go,
     // each read, as it settles; and each failure pushed as the query's.
     let settled = 0;
     const failed: unknown[] = [];
-    const transport = pageTransport({ app, lease }, builder.api.pages);
+    const transport = pageTransport(frame);
     const client = new GraspClient({
       watch: async (request, onSnapshot, onLost) =>
         await transport.watch(
@@ -2188,10 +2186,7 @@ export const Route = createFileRoute("/")({ component: Desk });
   it("builds again at the next call once nothing is kept and the last build ended unchecked, and a live query of an open frame shows it once kept", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
-    const { lease } = await builder.api.apps.preview.open(app);
-    if (lease === undefined) {
-      throw new Error("The preview opened with no lease.");
-    }
+    const frame = await enteredFrame(await builder.api.apps.preview.open(app));
     // Nothing kept, as after a deploy, and the build of the draft's next
     // change stopped at the compiler's limit: unchecked, not the draft's
     // own failure, and nobody building it again.
@@ -2215,9 +2210,7 @@ export const Route = createFileRoute("/")({ component: Desk });
         }))
       ).resolves.toStrictEqual({ kept: true });
     }, previewLanding);
-    const client = new GraspClient(
-      pageTransport({ app, lease }, builder.api.pages)
-    );
+    const client = new GraspClient(pageTransport(frame));
     const titles = reading(
       client,
       referenceTo<Record<string, never>, string[], "query">(
@@ -2370,7 +2363,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       await pushedBuild(builder, app, released.revision)
     );
     const frame = await loadFrame(released);
-    const builds = linesOf(logged, { event: "preview.prepare" });
+    const builds = linesOf(logged, { event: "preview.prepare", appId: app });
 
     expect({
       first: first.cold,
@@ -2491,7 +2484,10 @@ export const Route = createFileRoute("/")({ component: Desk });
     await previewOf(app).prepare();
     const restarted = await apps.preview.open(app);
     const restartAsked = failedWith(await pushedBuild(builder, app, refused));
-    const restartBuilds = linesOf(logged, { event: "preview.prepare" });
+    const restartBuilds = linesOf(logged, {
+      event: "preview.prepare",
+      appId: app,
+    });
     // That build's frame goes (a module not as core staged it): the App's
     // version stands, built as the next open asks.
     await env.FILES.delete(frameKey(good.artifact));
@@ -2653,7 +2649,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     await apps.preview.open(app);
     await previewOf(app).prepare();
     const restarted = await apps.preview.open(app);
-    const builds = linesOf(logged, { event: "preview.prepare" });
+    const builds = linesOf(logged, { event: "preview.prepare", appId: app });
     const checked = await previewOf(app).checked(revision);
 
     expect({

@@ -66,6 +66,9 @@ export interface DraftProblem {
  * `revision`: whether it passes, and the errors it found (warnings never
  * fail it), at most 50.
  */
+/** The most problems a draft's check lists (`DraftCheck`). */
+export const draftCheckMaxProblems = 50;
+
 export interface DraftCheck {
   revision: number;
   passed: boolean;
@@ -262,8 +265,10 @@ export interface DraftsApi {
   /**
    * Checks the draft as publishing checks it: an App's builds, types,
    * lint and what its preview ran into; a workflow's definition, as the
-   * profile and the catalog take it. Not a client connector's yet
-   * (`draft.invalid`).
+   * profile and the catalog take it; a client connector's code, every
+   * file but its spec, type-checked against the connector SDK and built
+   * from `connector.ts`. A connector's check says nothing yet of whether
+   * connect would run it.
    */
   check: (subject: Subject) => Promise<DraftCheck>;
   /**

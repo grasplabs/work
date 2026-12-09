@@ -10,7 +10,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // builder, as chats' objects
 // do their work when something changes and sleep in between. An open is
 // then a lookup: the build kept, confirmed staged with one `head`, and
-// the viewer's own frame code and lease (app-preview-rpc.ts). A release
+// the viewer's own frame code (app-preview-rpc.ts). A release
 // builds nothing again (core deploys many times a day): a build of another
 // compiler or kit opens as it is, and the draft's next change builds with
 // this one; only a build nobody kept (none yet, or one whose frame went) is
@@ -36,7 +36,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 6;
+export const previewResultFormat = 8;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -44,7 +44,7 @@ const resultKey = "built";
 /** Where the object keeps the builds it let go of (`LetGo`). */
 const letGoKey = "let-go";
 
-/** A build let go of: its frame's artifact, its App modules' addresses, and from when they may go. */
+/** A build let go of: its frame's artifact, its App modules' and package files' addresses, and from when they may go. */
 interface LetGo {
   readonly artifact: string;
   readonly modules: readonly string[];
@@ -53,9 +53,15 @@ interface LetGo {
   readonly until: number;
 }
 
-/** The App module addresses of `kept`. */
-const modulesOf = (kept: Pick<PreviewResult, "refresh">): string[] =>
-  Object.keys(kept.refresh.modules);
+/**
+ * The addresses `kept` staged in its scope, to let go of: its App
+ * modules', and its packages' files'. One kept in another format is only
+ * ever let go of, never handed out (`kept`), and staged none of the
+ * latter.
+ */
+const modulesOf = (
+  kept: Pick<StoredResult, "refresh" | "packages">
+): string[] => [...Object.keys(kept.refresh.modules), ...(kept.packages ?? [])];
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
@@ -65,8 +71,10 @@ export interface PreviewResult {
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
   readonly artifact: string;
   readonly refresh: PreviewRefresh;
-  /** The approved package graphs its modules bundle (`graphsOfModules`). */
+  /** The approved package graphs its server code and pages import (their builds' `packageGraph`). */
   readonly graphs: readonly string[];
+  /** The addresses of its packages' files, staged beside its modules (page-frame.ts `stagePackageFiles`). */
+  readonly packages: readonly string[];
   /**
    * What its pages' calls run on (draft-runs.ts `draftRunOf`); none for an
    * App with no server code to seal.
@@ -82,9 +90,15 @@ export interface PreviewResult {
 }
 
 /** A build kept, in whichever format. */
-type StoredResult = Omit<PreviewResult, "format"> & {
+type StoredResult = Omit<PreviewResult, "format" | "packages"> & {
   readonly format: number;
+  /** None in a build kept in an earlier format, which staged no package files: only ever let go of. */
+  readonly packages?: readonly string[];
 };
+
+/** Whether `kept` is of this format: only then is it handed out. */
+const ofThisFormat = (kept: StoredResult): kept is PreviewResult =>
+  kept.format === previewResultFormat;
 
 /** Why the draft at one revision didn't build, and whether that is its own doing. */
 interface Failed {
@@ -129,9 +143,7 @@ export class PreviewResults<Said> {
   /** The last build that built, if one is kept, by whichever release. */
   kept(): PreviewResult | undefined {
     const kept = this.#stored();
-    return kept?.format === previewResultFormat
-      ? { ...kept, format: previewResultFormat }
-      : undefined;
+    return kept !== undefined && ofThisFormat(kept) ? kept : undefined;
   }
 
   /**

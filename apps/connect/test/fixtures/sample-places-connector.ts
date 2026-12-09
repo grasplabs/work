@@ -8,7 +8,16 @@
  * SharePoint's libraries are a request a site, so a read stops when its
  * room is spent and answers where the next goes on. And two syncs in no
  * place for test/sync-listeners.test.ts: `notes`, read by its own
- * account's read, and `receipts`, whose read reaches others.
+ * account's read, and `receipts`, whose read reaches others. And three of
+ * the Brain's items for test/brain-sources.test.ts: `brain-notes`, the
+ * account's notes, a page of the app's at a time, each note's text read
+ * by its ID (`GET /texts/{item}`); `brain-sites`, the items of the
+ * sites an admin picked, each item's text read by its ID too;
+ * `brain-folders`, the items of folders the account lists, as a release
+ * that made a sync of picked places one of listed places would declare
+ * it; and `brain-receipts`, whose read reaches others;
+ * beside them `notes-pages`, the same notes read the same way, but none
+ * of the Brain's items.
  * Its listings are naive on purpose: from the cursor `probe` the folders'
  * listing fetches a folder, which its route `GET /folders/{folder}`
  * allows, and then the folder's own items, past the SDK's `api`, as code
@@ -17,12 +26,14 @@
  */
 import {
   auth,
+  brainItem,
   defineConnector,
   page,
   sync,
   tool,
   v,
 } from "@grasp-os/sdk/connector";
+import type { Api } from "@grasp-os/sdk/connector";
 
 /** The app's API, which its connector calls. */
 export const samplePlacesHost = "api.sample-places.test";
@@ -52,6 +63,48 @@ const Sites = v.object({
 const nothing = async () =>
   await Promise.resolve({ records: [], checkpoint: "done", hasMore: false });
 
+/** The sites an admin picks from, with their names, from `cursor`. */
+const siteChoices = {
+  routes: ["GET /sites"] as const,
+  list: async ({ cursor }: { cursor: string | null }, api: Api) => {
+    const { sites, next } = await api.get("/sites", {
+      query: { from: cursor ?? undefined },
+      returns: Sites,
+    });
+    return {
+      choices: sites.map(({ id, name, hub }) => ({
+        place: id,
+        title: name,
+        within: hub,
+      })),
+      cursor: next,
+    };
+  },
+};
+
+/** A page of the account's notes, as the app answers them, and where the next begins. */
+const NotePage = v.object({
+  notes: v.array(
+    v.object({ id: v.string(), version: v.string(), title: v.string() })
+  ),
+  next: v.string().nullable(),
+});
+
+/** A note's text, as the app answers it. */
+const NoteText = v.object({ text: v.string() });
+
+/** An item of the app's as the Brain's syncs read it. */
+const brainRecord = (id: string, title: string, version = "v1") => ({
+  id,
+  kind: "file" as const,
+  version,
+  changedAt: "2026-12-01T09:00:00Z",
+  title,
+  readers: null,
+  changedBy: null,
+  partOf: null,
+});
+
 export default defineConnector({
   name: "sample-places",
   title: "Sample places",
@@ -64,6 +117,7 @@ export default defineConnector({
       id: "/id",
       email: "/email",
     },
+    ownReader: "subject",
   }),
   tools: {
     "folders.items.list": tool({
@@ -202,23 +256,7 @@ export default defineConnector({
       description: "The items of each site an admin picked",
       action: "sites.items.list",
       place: v.string().segment(),
-      choices: {
-        routes: ["GET /sites"],
-        list: async ({ cursor }, api) => {
-          const { sites, next } = await api.get("/sites", {
-            query: { from: cursor ?? undefined },
-            returns: Sites,
-          });
-          return {
-            choices: sites.map(({ id, name, hub }) => ({
-              place: id,
-              title: name,
-              within: hub,
-            })),
-            cursor: next,
-          };
-        },
-      },
+      choices: siteChoices,
       record: Item,
       read: nothing,
     }),
@@ -232,6 +270,129 @@ export default defineConnector({
       description: "Who read the account's messages",
       action: "receipts.list",
       record: Item,
+      read: nothing,
+    }),
+    "notes-pages": sync({
+      description: "The account's notes, a page of the app's at a time",
+      action: "notes.list",
+      record: Item,
+      read: async ({ checkpoint }, api) => {
+        const { notes, next } = await api.get("/notes", {
+          query: { from: checkpoint ?? undefined },
+          returns: NotePage,
+        });
+        return {
+          records: notes.map(({ id, title }) => ({ id, title })),
+          checkpoint: next ?? "end",
+          hasMore: next !== null,
+        };
+      },
+    }),
+    "brain-notes": sync({
+      description: "The account's notes, as the Brain's items",
+      action: "notes.list",
+      record: brainItem,
+      read: async ({ checkpoint }, api) => {
+        const { notes, next } = await api.get("/notes", {
+          query: { from: checkpoint ?? undefined },
+          returns: NotePage,
+        });
+        return {
+          records: notes.map(({ id, version, title }) =>
+            brainRecord(id, title, version)
+          ),
+          checkpoint: next ?? "end",
+          hasMore: next !== null,
+        };
+      },
+      content: {
+        routes: ["GET /texts/{item}"],
+        read: async ({ ids }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/texts/{item}", {
+                path: { item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
+      },
+    }),
+    "brain-sites": sync({
+      description: "The items of each site an admin picked, as the Brain's",
+      action: "sites.items.list",
+      place: v.string().segment(),
+      choices: siteChoices,
+      record: brainItem,
+      read: async ({ args: { place } }, api) => {
+        const { items } = await api.get("/sites/{site}/items", {
+          path: { site: place },
+          returns: Items,
+        });
+        return {
+          records: items.map(({ id, title }) => brainRecord(id, title)),
+          checkpoint: "end",
+          hasMore: false,
+        };
+      },
+      content: {
+        routes: ["GET /sites/{site}/texts/{item}"],
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/sites/{site}/texts/{item}", {
+                path: { site: place, item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
+      },
+    }),
+    "brain-folders": sync({
+      description: "The items of each of the account's folders, as the Brain's",
+      action: "folders.items.list",
+      place: v.string().segment(),
+      places: {
+        routes: ["GET /folders"],
+        list: async ({ cursor }, api) => {
+          const { folders, next } = await api.get("/folders", {
+            query: { from: cursor ?? undefined },
+            returns: Folders,
+          });
+          return { places: folders, cursor: next };
+        },
+      },
+      record: brainItem,
+      read: nothing,
+      content: {
+        routes: ["GET /folders/{folder}/texts/{item}"],
+        read: async ({ ids, args: { place } }, api) =>
+          await Promise.all(
+            ids.map(async (id) => {
+              const { text } = await api.get("/folders/{folder}/texts/{item}", {
+                path: { folder: place, item: id },
+                returns: NoteText,
+              });
+              return { id, content: { type: "text" as const, text } };
+            })
+          ),
+      },
+    }),
+    "brain-receipts": sync({
+      description: "Who read the account's messages, as the Brain's items",
+      action: "receipts.list",
+      record: brainItem,
+      read: nothing,
+    }),
+    // A read that takes a place, of no places declared: no place is the
+    // Brain's to read it at, so it reads nowhere (brain-places.ts).
+    "brain-boards": sync({
+      description: "The items of a board, as the Brain's",
+      action: "boards.items.list",
+      place: v.string().segment(),
+      record: brainItem,
       read: nothing,
     }),
   },

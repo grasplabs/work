@@ -483,29 +483,42 @@ const buildServed = async (source: string): Promise<void> => {
   );
 };
 
+/** Whether `result` was refused for `reason`: true, or how it settled. */
+const refusedWith = (result: PromiseSettledResult<void>, reason: string) =>
+  result.status === "rejected" && result.reason instanceof Error
+    ? result.reason.message.includes(reason)
+    : result.status;
+
 describe(
   "connect's build, of a release connector serving an MCP server",
   { timeout: 60_000 },
   () => {
     afterAll(removeFolders);
 
-    it("refuses one named, signing in or reached as only a connector made from a URL or built by a client is", async () => {
+    it("takes a registered client each company enters, and refuses one named or reached as only a connector made from a URL or built by a client is", async () => {
       const url = '"https://mcp.tracker.test/mcp"';
       const urlOnly =
-        "is named or signs in as only a connector made from a URL or built by a client does";
-      const [dcr, idNamed, client, inside, clientNamed] =
+        "is named or reached as only a connector made from a URL or built by a client is";
+      const [dcr, client, secretWritten, idNamed, inside, clientNamed] =
         await Promise.allSettled([
           buildServed(
             served("tracker", `{ url: ${url}, registration: "dcr" }`)
+          ),
+          buildServed(
+            served("tracker", `{ url: ${url}, registration: "client" }`)
+          ),
+          // A client's secret has no place in a release's source.
+          buildServed(
+            served(
+              "tracker",
+              `{ url: ${url}, registration: "client", clientId: "grasp", clientSecret: "s3cret" }`
+            )
           ),
           buildServed(
             served(
               `mcp_${"a".repeat(32)}`,
               `{ url: ${url}, registration: "dcr" }`
             )
-          ),
-          buildServed(
-            served("tracker", `{ url: ${url}, registration: "client" }`)
           ),
           buildServed(
             served(
@@ -530,20 +543,22 @@ export default defineConnector({
 });
 `),
         ]);
-      const refusedWith = (result: PromiseSettledResult<void>) =>
-        result.status === "rejected" && result.reason instanceof Error
-          ? result.reason.message.includes(urlOnly)
-          : result.status;
       expect({
         dcr: dcr.status,
-        idNamed: refusedWith(idNamed),
-        client: refusedWith(client),
-        inside: refusedWith(inside),
-        clientNamed: refusedWith(clientNamed),
+        client: client.status,
+        // The manifest has nowhere to keep one.
+        secretWritten: refusedWith(
+          secretWritten,
+          'Unrecognized keys: "clientId", "clientSecret"'
+        ),
+        idNamed: refusedWith(idNamed, urlOnly),
+        inside: refusedWith(inside, urlOnly),
+        clientNamed: refusedWith(clientNamed, urlOnly),
       }).toStrictEqual({
         dcr: "fulfilled",
+        client: "fulfilled",
+        secretWritten: true,
         idNamed: true,
-        client: true,
         inside: true,
         clientNamed: true,
       });
@@ -705,7 +720,7 @@ describe(
         ),
         syncRuntime: mayImport(
           "google-workspace",
-          "gmail-sync.ts",
+          "drive-sync.ts",
           "@grasp-os/runtime/connector"
         ),
       }).toStrictEqual({

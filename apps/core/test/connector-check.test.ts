@@ -548,11 +548,15 @@ describe("a connector's spec, read in the sandbox", () => {
     );
 
     expect(Object.fromEntries(refusals)).toStrictEqual({
-      yaml: "openapi The spec can't be read as JSON or YAML",
-      yamlNested: "openapi The spec can't be read as JSON or YAML",
+      yaml: "openapi The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again. It stops making sense at line 3, column 12.",
+      // No position where the reader ran out of stack: it is the engine's.
+      yamlNested:
+        "openapi The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again.",
       deep: "openapi The spec nests too deeply to read. Use a smaller spec, or one with only the operations the connector needs.",
-      aliases: "openapi The spec can't be read as JSON or YAML",
-      empty: "openapi The spec can't be read as JSON or YAML",
+      aliases:
+        "openapi The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again.",
+      empty:
+        "openapi The spec can't be read as JSON or YAML. Check that it is the whole spec, as it was published, and try again.",
       notOpenApi: "openapi The spec's OpenAPI version isn't one read here.",
     });
   });

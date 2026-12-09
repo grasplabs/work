@@ -41,6 +41,9 @@ const versionsRoute = "/drives/{drive}/items/{item}/versions";
 const versionRoute = "/drives/{drive}/items/{item}/versions/{version}";
 const versionContentRoute =
   "/drives/{drive}/items/{item}/versions/{version}/content";
+const ownDriveRoute = "/me/drive";
+const ownItemRoute = "/me/drive/items/{item}";
+const ownContentRoute = "/me/drive/items/{item}/content";
 
 const driveItemFields = {
   id: v.string(),
@@ -110,6 +113,57 @@ const fileIn = async (
   });
   if (!isIn(inDrive, found)) {
     throw new ToolError("This drive has no such item", { code: "not_found" });
+  }
+  if (
+    (found.folder !== undefined && found.folder !== null) ||
+    found.file === undefined ||
+    found.file === null
+  ) {
+    throw new ToolError("This isn't a file", { code: "not_a_file" });
+  }
+  return found;
+};
+
+/** The person's own OneDrive, as its ID. */
+const OwnDrive = v.object({ id: v.string().min(1) });
+
+/**
+ * A file of the person's own OneDrive as Graph describes it, and whether
+ * it is a shortcut to someone else's item (`remoteItem`).
+ */
+const ownItemFields = {
+  ...driveItemFields,
+  remoteItem: v.object({}).nullable().optional(),
+};
+const OwnItem = v.object(ownItemFields);
+const ownSelect = Object.keys(ownItemFields).join(",");
+
+/**
+ * A file of the person's own OneDrive, checked before its content is asked
+ * for: in that drive, as Graph names its ID (an item of another drive, or
+ * of none, is refused), no shortcut to an item of someone else's, and a
+ * file, not a folder. Drive IDs are matched whatever their case, as
+ * Graph's own pages write one ID in more than one.
+ */
+const ownFile = async (api: Api, item: string): Promise<Item> => {
+  const own = await api.get(ownDriveRoute, {
+    query: { $select: "id" },
+    returns: OwnDrive,
+  });
+  const found = await api.get(ownItemRoute, {
+    path: { item },
+    query: { $select: ownSelect },
+    returns: OwnItem,
+  });
+  const inDrive = found.parentReference?.driveId;
+  if (
+    typeof inDrive !== "string" ||
+    inDrive.toLowerCase() !== own.id.toLowerCase() ||
+    (found.remoteItem !== undefined && found.remoteItem !== null)
+  ) {
+    throw new ToolError("Your OneDrive has no such file of your own", {
+      code: "not_found",
+    });
   }
   if (
     (found.folder !== undefined && found.folder !== null) ||
@@ -313,6 +367,34 @@ export const fileTools = {
       checkSize(file.size);
       const bytes = await api.get(contentRoute, {
         path: { drive: args.drive, item: args.item },
+        as: "bytes",
+      });
+      return contentOf(file, bytes, args.as ?? "text");
+    },
+  }),
+  "me.drive.items.content.download": tool({
+    description: `Reads a file of the person's own OneDrive by its ID, never one shared with them from another drive. ${contentDescription}`,
+    readOnly: true,
+    // Only the person's own drive, which `Files.Read` covers: what the
+    // Brain's sync of their OneDrive reads (onedrive-items.ts).
+    reach: "own",
+    scopes: ["Files.Read"],
+    answersFile: true,
+    routes: [
+      `GET ${ownContentRoute}`,
+      `GET ${ownItemRoute}`,
+      `GET ${ownDriveRoute}`,
+    ],
+    // As drives.items.content.download's: a redirect to the file's
+    // storage, which the egress follows without the token.
+    redirects: { [`GET ${ownContentRoute}`]: downloadHosts },
+    args: { item: graphId, as: readAs.optional() },
+    returns: FileContent,
+    handler: async (args, api) => {
+      const file = await ownFile(api, args.item);
+      checkSize(file.size);
+      const bytes = await api.get(ownContentRoute, {
+        path: { item: args.item },
         as: "bytes",
       });
       return contentOf(file, bytes, args.as ?? "text");

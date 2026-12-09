@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { mockSessionIdp } from "./page-client.ts";
+import { frameCall } from "./page-frames.ts";
 import {
   apiOf,
   clientFor,
@@ -13,8 +14,8 @@ import {
 } from "./page-stream.ts";
 
 // Foreground streaming actions (spec 10.7.6), through core's real routes
-// and the invocation's own Durable Object, as a page's page
-// relays them: progress then the validated result; a lost connection
+// and the invocation's own Durable Object, as a frame asks its App's own
+// address for them: progress then the validated result; a lost connection
 // attached to the same invocation, never run again; a cancelled stream
 // that keeps what it committed and commits nothing more; a stream no one
 // follows cancelled; another person, a reused key and a revoked build
@@ -139,12 +140,12 @@ describe("a streaming action", { timeout: 120_000 }, () => {
       args: { topic: "a", pauseMs: 0 },
       idempotencyKey: "mine",
     });
-    const attached = await post(opened.app, opened.other, "/attach", request);
+    const attached = await post(opened.other, "/attach", request);
     expect(attached.ok).toBeTruthy();
     await expect(attached.text()).resolves.toContain(
       '"code":"submission.expired"'
     );
-    const cancelled = await post(opened.app, opened.other, "/cancel", request);
+    const cancelled = await post(opened.other, "/cancel", request);
     await expect(cancelled.json()).resolves.toStrictEqual({
       requested: false,
     });
@@ -244,15 +245,15 @@ describe("a streaming action", { timeout: 120_000 }, () => {
       failureOf(client.stream(api.echo, {}, { onProgress: ignoreProgress }))
     ).resolves.toMatchObject({ code: "function.mode_mismatch" });
     const reference = { name: api.draft.name, kind: "action" };
-    const single = opened.builder.pages
-      .frame(opened.app, opened.builder.lease)
-      .call(JSON.stringify({ reference, args: { topic: "x" } }));
+    const single = frameCall(
+      opened.builder,
+      JSON.stringify({ reference, args: { topic: "x" } })
+    );
     await expect(single).resolves.toMatchObject({
       result: { ok: false, error: { code: "function.mode_mismatch" } },
     });
     const echo = { ...reference, name: api.echo.name };
     const streamed = await post(
-      opened.app,
       opened.builder,
       "/stream",
       JSON.stringify({ reference: echo, args: {}, idempotencyKey: "k" })
@@ -268,7 +269,6 @@ describe("a streaming action", { timeout: 120_000 }, () => {
     const key = crypto.randomUUID();
     const reference = { name: api.counts.name, kind: "action" };
     const windowed = await post(
-      opened.app,
       opened.builder,
       "/stream",
       JSON.stringify({
@@ -280,7 +280,6 @@ describe("a streaming action", { timeout: 120_000 }, () => {
     );
     // Nothing started under the key: attaching to it finds no invocation.
     const attached = await post(
-      opened.app,
       opened.builder,
       "/attach",
       JSON.stringify({ reference, args: {}, idempotencyKey: key })

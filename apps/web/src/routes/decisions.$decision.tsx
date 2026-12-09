@@ -17,6 +17,7 @@ import type { CoreConnection } from "../core-connection.ts";
 import { CoreTimeoutError } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { AppFrame } from "../frame/app-frame.tsx";
+import { frameReadsIn } from "../frame/frame-entered.ts";
 import { GraspMark } from "../frame/grasp-mark.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound } from "../frame/page-states.tsx";
@@ -85,6 +86,8 @@ const loadDecision = async (
   if (identity === undefined) {
     return { state: "signed-out", signInOptions };
   }
+  // Beside the decision, what the frame shows from its first paint.
+  const framed = frameReadsIn(core, identity);
   try {
     // A connection that answered the status check can still hang here.
     const found = await readWithin(
@@ -106,6 +109,8 @@ const loadDecision = async (
       return { state: "not-yours", identity };
     }
     return { state: "refused", identity, message: failureText(error) };
+  } finally {
+    await framed;
   }
 };
 

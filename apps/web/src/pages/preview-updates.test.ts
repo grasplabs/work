@@ -28,12 +28,14 @@ const refreshAt = (
     part = "part",
     bytes = 10,
     kit = ["react.js"],
+    packages = {},
     appVersion,
   }: {
     desk?: string;
     part?: string;
     bytes?: number;
     kit?: string[];
+    packages?: Record<string, string>;
     appVersion?: number;
   } = {}
 ): PreviewRefresh => ({
@@ -43,6 +45,7 @@ const refreshAt = (
   css: "",
   kit,
   kitOpened: kit.length,
+  packages,
   ...(appVersion === undefined ? {} : { appVersion }),
 });
 
@@ -617,6 +620,71 @@ describe("a preview taking the builds core pushes of its draft's writes in the f
       { handed: [], why: ["full"] },
       { handed: [2], why: ["frame"] },
     ]);
+  });
+
+  it("starts the frame afresh for a build loading a file of the App's packages its import map names no integrity for, or another, never loading it unchecked", async () => {
+    const charts = { chart: "a".repeat(64) };
+    const opened = refreshAt(1, { packages: charts });
+    // Packages approved since it opened: a file its map doesn't name.
+    const approved = following(undefined, { opened });
+    approved.updates.follow(approved.toFrame);
+    approved.pushed(
+      refreshAt(2, { packages: { ...charts, dates: "b".repeat(64) } })
+    );
+    // The same address, other bytes than its map names.
+    const changed = following(undefined, { opened });
+    changed.updates.follow(changed.toFrame);
+    changed.pushed(refreshAt(2, { packages: { chart: "c".repeat(64) } }));
+    // The files it opened with, or fewer: taken through Refresh.
+    const same = following(undefined, { opened });
+    same.updates.follow(same.toFrame);
+    same.pushed(refreshAt(2, { packages: charts }));
+    same.pushed(refreshAt(3));
+    await vi.waitFor(() => {
+      expect(
+        [approved, changed, same].map(({ seen }) => [
+          seen.resets,
+          seen.handed.length,
+        ])
+      ).toStrictEqual([
+        [1, 0],
+        [1, 0],
+        [0, 2],
+      ]);
+    });
+    expect(
+      [approved, changed, same].map(({ seen }) => ({
+        handed: revisionsOf(seen.handed),
+        why: seen.why,
+      }))
+    ).toStrictEqual([
+      { handed: [], why: ["packages"] },
+      { handed: [], why: ["packages"] },
+      { handed: [2, 3], why: [] },
+    ]);
+  });
+
+  it("starts the frame afresh, rather than a new visit, for a write going back to code it ran that loads a file of the App's packages: no file of them ever loads at an address its import map doesn't name", async () => {
+    const charts = { chart: "a".repeat(64) };
+    const opened = refreshAt(1, { desk: "desk-1", packages: charts });
+    const { updates, seen, toFrame, pushed } = following(undefined, {
+      opened,
+    });
+    updates.follow(toFrame);
+    pushed(refreshAt(2, { desk: "desk-b", packages: charts }));
+    await vi.waitFor(() => {
+      expect(seen.moved.at(-1)).toBe(2);
+    });
+    // Back to what it opened with: a new visit, under which its package
+    // files would load at the visit's addresses.
+    pushed(refreshAt(3, { desk: "desk-1", packages: charts }));
+    await vi.waitFor(() => {
+      expect(seen.resets).toBe(1);
+    });
+    expect({ handed: seen.handed, why: seen.why }).toStrictEqual({
+      handed: [{ revision: 2, visit: 0, evaluated: ["desk-b"] }],
+      why: ["packages"],
+    });
   });
 
   it("counts what every version a frame took evaluated toward its reset, those that failed to render and the version swapped back for each, not only those it took", async () => {

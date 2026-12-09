@@ -37,7 +37,7 @@ import {
   ChevronRightIcon,
   Icon,
 } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import { focusRingText, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -46,6 +46,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useChatToggles } from "../chat/global-chat.tsx";
+import { useFocusLanding } from "../focus-landing.ts";
 import { formatDayMonth } from "../format.ts";
 import { PagePanel } from "../frame/page-panel.tsx";
 import { useWide } from "../frame/wide.ts";
@@ -108,16 +109,19 @@ const typing = (target: EventTarget | null): boolean =>
 
 /**
  * What waits, with the item that is open marked as the current one; each
- * row a router link to its place.
+ * row a router link to its place. `onChoose` hears a row chosen, before
+ * the link leads there.
  */
 const ItemList = ({
   list,
   selected,
   onOpen,
+  onChoose,
 }: {
   list: readonly InboxItem[];
   selected: InboxItem | undefined;
   onOpen: (id: string, focus: boolean) => void;
+  onChoose: () => void;
 }) => {
   const { t, i18n } = useLingui();
   const step = useEffectEvent((event: globalThis.KeyboardEvent) => {
@@ -155,6 +159,7 @@ const ItemList = ({
           >
             <Link
               from="/inbox"
+              onClick={onChoose}
               replace
               search={(before) => ({ ...before, item: item.id })}
               to="/inbox"
@@ -196,13 +201,17 @@ const ItemList = ({
 /**
  * Nothing in the list: nothing waits, with the report's row under it; or
  * nothing loaded, said as a failure with Try again, never as an empty inbox.
+ * `title` holds its title, where focus can land once the last item is
+ * answered.
  */
 const NoItems = ({
   failed,
   foot,
+  title,
 }: {
   failed: readonly string[];
   foot: ReactNode;
+  title?: RefObject<HTMLDivElement | null>;
 }) => {
   const { t } = useLingui();
   const router = useRouter();
@@ -212,7 +221,9 @@ const NoItems = ({
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="done" />
-            <EmptyTitle level={2}>{t`Nothing waits for you`}</EmptyTitle>
+            <div ref={title} tabIndex={-1} {...stylex.props(focusRingText)}>
+              <EmptyTitle level={2}>{t`Nothing waits for you`}</EmptyTitle>
+            </div>
           </EmptyHeader>
         </Empty>
         {foot === undefined ? null : (
@@ -225,7 +236,9 @@ const NoItems = ({
     <Empty size="lg" variant="destructive">
       <EmptyHeader>
         <EmptyMedia />
-        <EmptyTitle level={2}>{t`The inbox didn't load`}</EmptyTitle>
+        <div ref={title} tabIndex={-1} {...stylex.props(focusRingText)}>
+          <EmptyTitle level={2}>{t`The inbox didn't load`}</EmptyTitle>
+        </div>
         <EmptyDescription>{failed.join(" ")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -318,17 +331,6 @@ const WalkHead = ({
 
 /** An item's heading: an approval's title (approval-request.tsx), or a card's (item-detail.tsx). */
 const itemHeading = "[data-item-heading]";
-
-/** Whether focus fell to the page: its element went, or was turned off. */
-const focusFell = (): boolean => {
-  const active = document.activeElement;
-  return (
-    active === null ||
-    active === document.body ||
-    !active.isConnected ||
-    active.matches(":disabled")
-  );
-};
 
 /** What is known about the item, in the panel under it: each fact, its label at the row's end. */
 const Facts = ({ item }: { item: InboxItem }) => {
@@ -514,6 +516,7 @@ const ListColumn = ({
   failed,
   selected,
   onOpen,
+  onChoose,
   foot,
   tail,
 }: {
@@ -521,6 +524,7 @@ const ListColumn = ({
   failed: readonly string[];
   selected: InboxItem | undefined;
   onOpen: (id: string, focus: boolean) => void;
+  onChoose: () => void;
   foot: ReactNode;
   tail: ReactNode;
 }) => {
@@ -542,7 +546,12 @@ const ListColumn = ({
           </Alert>
         ))}
         {foot}
-        <ItemList list={list} onOpen={onOpen} selected={selected} />
+        <ItemList
+          list={list}
+          onChoose={onChoose}
+          onOpen={onOpen}
+          selected={selected}
+        />
         {tail}
       </div>
     </PageColumn>
@@ -593,16 +602,16 @@ const ToDo = ({
   const [answered, setAnswered] = useState<string>();
   // Once an answer is through or refused, focus that fell to the page (the
   // button pressed went with its item, or was turned off) goes to the
-  // heading of the item in view: the one after it, or the one kept.
+  // heading of the item in view: the one after it, or the one kept; with
+  // nothing left, to the title that says so.
   const panel = useRef<HTMLDivElement>(null);
-  const [landed, setLanded] = useState(0);
-  useEffect(() => {
-    if (landed > 0 && focusFell()) {
-      panel.current
-        ?.querySelector<HTMLElement>(itemHeading)
-        ?.focus({ preventScroll: true });
-    }
-  }, [landed]);
+  const emptyTitle = useRef<HTMLDivElement>(null);
+  // An answer read back, with the item it was given on: focus lands only
+  // while that item is still the one in view.
+  const [landed, setLanded] = useState<{ item: string; count: number }>();
+  const headingInView = () =>
+    panel.current?.querySelector<HTMLElement>(itemHeading) ??
+    emptyTitle.current;
   const ids = items.map(({ id }) => id);
   const list = orderOf(ids, skipped).flatMap(
     (id) => items.find((item) => item.id === id) ?? []
@@ -616,10 +625,34 @@ const ToDo = ({
   const { item: shownItem, place, gone } = shownOf(list, selected, kept);
   // A row was chosen: on a phone its sheet opens.
   const reading = chosen !== undefined && shownItem !== undefined;
+  // The answered item gone, the one after it in its place (or nothing
+  // left): focus goes to its heading in that very commit
+  // (focus-landing.ts). Moving on with J and K, or a row, forgets the
+  // answer (`forget`), so it lands nowhere.
+  useFocusLanding(
+    answered !== undefined && shownItem?.id !== answered
+      ? `after ${answered}`
+      : undefined,
+    headingInView
+  );
+  // An answer read back while its item is still in view (a refusal: the
+  // item kept, its pressed button turned off). A row chosen meanwhile
+  // leaves focus where the person put it.
+  useFocusLanding(
+    landed !== undefined && landed.item === shownItem?.id
+      ? `${landed.item} ${landed.count}`
+      : undefined,
+    headingInView
+  );
 
-  const open = (id: string, focus: boolean) => {
+  // The person moves on: what an answer left behind goes with it.
+  const forget = () => {
     setRefused(undefined);
     setAnswered(undefined);
+    setLanded(undefined);
+  };
+  const open = (id: string, focus: boolean) => {
+    forget();
     void navigate({
       from: "/inbox",
       to: "/inbox",
@@ -661,8 +694,7 @@ const ToDo = ({
     }
   };
   const back = () => {
-    setRefused(undefined);
-    setAnswered(undefined);
+    forget();
     void navigate({
       from: "/inbox",
       to: "/inbox",
@@ -707,7 +739,7 @@ const ToDo = ({
       <div {...stylex.props(inboxStyles.page)}>
         <PageColumn>
           <div {...stylex.props(inboxStyles.list, inboxStyles.listEmpty)}>
-            <NoItems failed={failed} foot={foot ?? tail} />
+            <NoItems failed={failed} foot={foot ?? tail} title={emptyTitle} />
           </div>
         </PageColumn>
       </div>
@@ -720,6 +752,7 @@ const ToDo = ({
         failed={failed}
         foot={foot}
         list={list}
+        onChoose={forget}
         onOpen={open}
         selected={wide || reading ? shownItem : undefined}
         tail={tail}
@@ -740,7 +773,10 @@ const ToDo = ({
           }
           item={shownItem}
           onLanded={() => {
-            setLanded((count) => count + 1);
+            setLanded((before) => ({
+              item: shownItem.id,
+              count: (before?.count ?? 0) + 1,
+            }));
           }}
           onRefused={() => {
             setRefused({ item: shownItem, chosen });

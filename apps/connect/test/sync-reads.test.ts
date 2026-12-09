@@ -26,11 +26,14 @@ import {
 import { syncIndex } from "../src/sync-index.ts";
 import {
   auditEvents,
+  classesNow,
   connectAccount,
   connectWith,
   ownAccount,
   someone,
+  steeredIndexes,
 } from "./connect.ts";
+import type { IndexMethod } from "./connect.ts";
 import { gmailInvoice } from "./fixtures/google-events.ts";
 import { googleEventsFake } from "./google-events-fake.ts";
 import { fakeInternet } from "./internet.ts";
@@ -328,7 +331,10 @@ const sync = async (
   listeners: EventListener[],
   connect: Pick<typeof exports.default, "syncEventSources"> = exports.default
 ): Promise<void> => {
-  await connect.syncEventSources(listeners);
+  await connect.syncEventSources({
+    listeners,
+    classesOn: classesNow.classes,
+  });
 };
 
 /** A minute (or `ms`) passes. */
@@ -342,6 +348,9 @@ interface Connect {
   ackConnectorEvents: (ack: {
     done: string[];
     failed: string[];
+    triggered: string[];
+    expired: string[];
+    rejected: string[];
   }) => Promise<void>;
 }
 
@@ -364,6 +373,9 @@ const delivered = async (connect: Connect = exports.default) => {
     await connect.ackConnectorEvents({
       done: taken.map(({ id }) => id),
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
   }
   return asCoreReads(taken);
@@ -571,50 +583,6 @@ const truncations = async () => {
     .map(({ detail }) => detail);
 };
 
-/** A method of an index, as a steered one calls on to it. */
-type IndexMethod = (...args: unknown[]) => Promise<unknown>;
-
-/**
- * Connect, each sync index it reaches steered: a method `steer` names
- * runs as it says, given the index's own.
- */
-const steeredIndexes = (
-  steer: Partial<
-    Record<string, (own: IndexMethod, args: unknown[]) => Promise<unknown>>
-  >,
-  vars: Partial<Env> = {}
-) =>
-  connectWith({
-    ...vars,
-    SYNC_INDEX: new Proxy(env.SYNC_INDEX, {
-      get: (namespace, property): unknown =>
-        property === "getByName"
-          ? (name: string) =>
-              new Proxy(namespace.getByName(name), {
-                get: (stub, method): unknown => {
-                  const own: unknown = Reflect.get(stub, method, stub);
-                  if (typeof own !== "function") {
-                    return own;
-                  }
-                  const call: IndexMethod = async (...args) => {
-                    const answer: unknown = await Reflect.apply(
-                      own,
-                      stub,
-                      args
-                    );
-                    return answer;
-                  };
-                  const steered =
-                    typeof method === "string" ? steer[method] : undefined;
-                  return steered === undefined
-                    ? call
-                    : async (...args: unknown[]) => await steered(call, args);
-                },
-              })
-          : Reflect.get(namespace, property, namespace),
-    }),
-  });
-
 /**
  * Connect stopping in each of core's acks once it removed the events
  * acked, before the index's commit: the page is read again.
@@ -797,6 +765,9 @@ const endedWhileTaken = async (end: End) => {
   await exports.default.ackConnectorEvents({
     done: taken.map(({ id }) => id),
     failed: [],
+    triggered: [],
+    expired: [],
+    rejected: [],
   });
   return {
     ...(await leftOf(connection.id)),
@@ -1029,6 +1000,49 @@ const dueStep = async (id: string, listener: EventListener) => {
     failures: source.failures,
     told: source.failing_told_at,
   };
+};
+
+/** An hour. */
+const anHour = 60 * 60_000;
+
+/**
+ * `reads` reads of connection `id`'s source that Pipedrive rate limits
+ * for an hour, the first now, each later one once the source is due: how
+ * each left it (failures, wait), and the hours since the first at which
+ * one told its owner.
+ */
+const limitedReads = async (
+  id: string,
+  listener: EventListener,
+  reads: number
+) => {
+  const began = Date.now();
+  const waits = new Set<string>();
+  const toldAt: number[] = [];
+  for (let read = 0; read < reads; read += 1) {
+    if (read > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- once the last was read
+      vi.setSystemTime(await pollAtOf(id));
+    }
+    // oxlint-disable-next-line no-await-in-loop -- the tells before it
+    const toldBefore = await failedAudited();
+    instead = () =>
+      Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    // oxlint-disable-next-line no-await-in-loop -- one limit a sync
+    await sync([listener]);
+    // oxlint-disable-next-line no-await-in-loop -- the source as it waits
+    const waiting = await theSource(id);
+    waits.add(JSON.stringify([waiting.failures, waiting.poll_at - Date.now()]));
+    // oxlint-disable-next-line no-await-in-loop -- the tells after it
+    const toldAfter = await failedAudited();
+    if (toldAfter.length > toldBefore.length) {
+      toldAt.push((Date.now() - began) / anHour);
+    }
+  }
+  return { waits, toldAt };
 };
 
 /**
@@ -1299,13 +1313,25 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const taken = await exports.default.takeConnectorEvents();
     const [first = "", ...rest] = taken.map((event) => event.id);
-    await exports.default.ackConnectorEvents({ done: [first], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const partly = await indexOf(id).checkpoint("changes");
     const read = dealRequests().length;
     later();
     await sync([listener]);
     const meanwhile = dealRequests().length - read;
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const whole = await indexOf(id).checkpoint("changes");
     put(7, { status: "won" });
     later();
@@ -1326,6 +1352,139 @@ describe("a sync connect reads where a listener names it", () => {
     });
   });
 
+  it("commits a page once core started its triggers and put off its routing, then drops a put-off event alone, never reading its page again", async () => {
+    const { id, listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const [first = "", ...rest] = taken.map((event) => event.id);
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: rest,
+      expired: [],
+      rejected: [],
+    });
+    const committed = await indexOf(id).checkpoint("changes");
+    const putOff = await exports.default.takeConnectorEvents();
+    // A day on, core drops them: they go, and their page stays committed.
+    await exports.default.ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: [],
+      expired: rest,
+      rejected: [],
+    });
+    put(7, { status: "won" });
+    later();
+    await sync([listener]);
+    const events = await audit.events();
+    expect({
+      parts: rest.length > 0,
+      committed: committed.checkpoint !== null,
+      putOff: putOff
+        .map((event) => ({ id: event.id, triggered: event.triggered }))
+        .toSorted((one, other) => one.id.localeCompare(other.id)),
+      next: told(await delivered()),
+      dropped: events
+        .filter(({ action }) => action === "connection.events.dropped")
+        .map(({ detail }) => detail),
+    }).toStrictEqual({
+      parts: true,
+      committed: true,
+      putOff: rest
+        .map((event) => ({ id: event, triggered: true }))
+        .toSorted((one, other) => one.id.localeCompare(other.id)),
+      next: [{ records: ["7"], deleted: [] }],
+      dropped: [{ reason: "expired", count: rest.length }],
+    });
+  });
+
+  it("reads a source's next page while events of its last that core put off are still in the outbox", async () => {
+    const { listener } = await connected();
+    for (let dealId = 1; dealId <= 100; dealId += 1) {
+      put(dealId, { title: fullTitle(dealId, "x") });
+    }
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    const [first = "", ...rest] = taken.map((event) => event.id);
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: rest,
+      expired: [],
+      rejected: [],
+    });
+    put(7, { status: "won" });
+    later();
+    const read = dealRequests().length;
+    await sync([listener]);
+    const next = await exports.default.takeConnectorEvents();
+    expect({
+      parts: rest.length > 0,
+      requests: dealRequests().length - read,
+      fresh: told(asCoreReads(next.filter(({ triggered }) => !triggered))),
+      putOff: next.filter(({ triggered }) => triggered).length,
+    }).toStrictEqual({
+      parts: true,
+      requests: 1,
+      fresh: [{ records: ["7"], deleted: [] }],
+      putOff: rest.length,
+    });
+  });
+
+  it("reads a page again whose events core put off before connect committed it, as the same events, and commits it once core takes them", async () => {
+    const { id, listener } = await connected();
+    putEach(1, 100);
+    await sync([listener]);
+    const taken = await exports.default.takeConnectorEvents();
+    // Connect stops in core's ack once the events are put off, before the
+    // index's commit.
+    await stoppedBeforeCommit().ackConnectorEvents({
+      done: [],
+      failed: [],
+      triggered: taken.map((event) => event.id),
+      expired: [],
+      rejected: [],
+    });
+    const stopped = await indexOf(id).checkpoint("changes");
+    // Its put-off events hold nothing back: the page is read again, and
+    // core takes it again, its put-off events beside it, its ack
+    // committing it.
+    later();
+    await sync([listener]);
+    const retaken = await exports.default.takeConnectorEvents();
+    await exports.default.ackConnectorEvents({
+      done: retaken.map((event) => event.id),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    const committed = await indexOf(id).checkpoint("changes");
+    put(7, { status: "won" });
+    later();
+    await sync([listener]);
+    expect({
+      stopped: stopped.checkpoint,
+      // The same events, whose triggers core starts once, by their IDs.
+      again: asCoreReads(retaken.filter((event) => !event.triggered))
+        .map((event) => event.id)
+        .toSorted(),
+      committed: committed.checkpoint !== null,
+      next: told(await delivered()),
+    }).toStrictEqual({
+      stopped: null,
+      again: asCoreReads(taken)
+        .map((event) => event.id)
+        .toSorted(),
+      committed: true,
+      next: [{ records: ["7"], deleted: [] }],
+    });
+  });
+
   it("moves nothing on a failed delivery, and commits the page once core took it", async () => {
     const { id, listener } = await connected();
     putEach(1, 150);
@@ -1334,6 +1493,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [],
       failed: taken.map((event) => event.id),
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const failed = await indexOf(id).checkpoint("listing");
     const read = dealRequests().length;
@@ -1376,6 +1538,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [],
       failed: taken.map((event) => event.id),
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     const changes = await indexOf(id).checkpoint("changes");
     later();
@@ -1405,14 +1570,28 @@ describe("a sync connect reads where a listener names it", () => {
     await sync([listener]);
     const taken = await exports.default.takeConnectorEvents();
     const [first = "", second = "", ...rest] = taken.map((event) => event.id);
-    await exports.default.ackConnectorEvents({ done: [first], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await exports.default.ackConnectorEvents({
       done: [],
       failed: [],
       rejected: [second],
+      triggered: [],
+      expired: [],
     });
     // The rest of the page, which core was delivering meanwhile.
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     later();
     await sync([listener]);
@@ -1639,17 +1818,31 @@ describe("a sync connect reads where a listener names it", () => {
     // the events it settles, before it looks up their sources.
     const settling = connectWith({
       DB: heldDb(/"event_sources"/u, reached, held),
-    }).ackConnectorEvents({ done: [second], failed: [] });
+    }).ackConnectorEvents({
+      done: [second],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reached.passed;
     // Another rejects the first meanwhile.
     await exports.default.ackConnectorEvents({
       done: [],
       failed: [],
       rejected: [first],
+      triggered: [],
+      expired: [],
     });
     held.open();
     await settling;
-    await exports.default.ackConnectorEvents({ done: rest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     later();
     await sync([listener]);
@@ -1685,13 +1878,25 @@ describe("a sync connect reads where a listener names it", () => {
     const heldOne = gate();
     const one = steeredIndexes(counting, {
       DB: heldDb("batch", reachedOne, heldOne),
-    }).ackConnectorEvents({ done: [first], failed: [] });
+    }).ackConnectorEvents({
+      done: [first],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reachedOne.passed;
     const reachedOther = gate();
     const heldOther = gate();
     const other = steeredIndexes(counting, {
       DB: heldDb("batch", reachedOther, heldOther),
-    }).ackConnectorEvents({ done: rest, failed: [] });
+    }).ackConnectorEvents({
+      done: rest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reachedOther.passed;
     heldOne.open();
     await one;
@@ -1723,6 +1928,9 @@ describe("a sync connect reads where a listener names it", () => {
     await exports.default.ackConnectorEvents({
       done: [first, ...rest],
       failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
     });
     // One run of core's pump rejects the second part, held at the index's
     // discard, having read the outbox.
@@ -1734,11 +1942,23 @@ describe("a sync connect reads where a listener names it", () => {
         await held.passed;
         return await own(...args);
       },
-    }).ackConnectorEvents({ done: [], failed: [], rejected: [second] });
+    }).ackConnectorEvents({
+      done: [],
+      failed: [],
+      rejected: [second],
+      triggered: [],
+      expired: [],
+    });
     await discarding.passed;
     // Another settles it as done meanwhile, which commits the page, and
     // the sync keeps the next.
-    await exports.default.ackConnectorEvents({ done: [second], failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: [second],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     later();
     await sync([listener]);
     const next = await exports.default.takeConnectorEvents();
@@ -1749,7 +1969,13 @@ describe("a sync connect reads where a listener names it", () => {
     const settlingHeld = gate();
     const settling = connectWith({
       DB: heldDb("batch", reached, settlingHeld),
-    }).ackConnectorEvents({ done: [nextFirst], failed: [] });
+    }).ackConnectorEvents({
+      done: [nextFirst],
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     await reached.passed;
     held.open();
     await rejecting;
@@ -1757,7 +1983,13 @@ describe("a sync connect reads where a listener names it", () => {
     await settling;
     const early = await indexOf(id).checkpoint("changes");
     const waiting = await exports.default.takeConnectorEvents();
-    await exports.default.ackConnectorEvents({ done: nextRest, failed: [] });
+    await exports.default.ackConnectorEvents({
+      done: nextRest,
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
     const changes = await indexOf(id).checkpoint("changes");
     const events = await audit.events();
     expect({
@@ -1797,6 +2029,8 @@ describe("a sync connect reads where a listener names it", () => {
       done: of(one.id),
       failed: [],
       rejected: of(other.id),
+      triggered: [],
+      expired: [],
     });
     const [committed, kept] = await Promise.all([
       indexOf(one.id).checkpoint("changes"),
@@ -3401,33 +3635,138 @@ describe("a sync connect reads where a listener names it", () => {
     ]);
   });
 
-  it("counts no failure while Pipedrive's rate limit holds, however long, waiting as it asks", async () => {
+  it("counts no failure while Pipedrive's rate limit holds, waiting as it asks, and tells its owner once when it has held for more than a day, until a read is kept", async () => {
     const { id, listener } = await connected();
     putEach(1, 3);
-    const waits = [];
-    for (let read = 0; read < syncFailedLimit + 2; read += 1) {
-      instead = () =>
-        Response.json(
-          { error: "Too many requests" },
-          { status: 429, headers: { "retry-after": "300" } }
-        );
-      // oxlint-disable-next-line no-await-in-loop -- one limit a sync
-      await sync([listener]);
-      // oxlint-disable-next-line no-await-in-loop -- the source as it waits
-      const waiting = await theSource(id);
-      waits.push([waiting.failures, waiting.poll_at - Date.now()]);
-      later(waiting.poll_at - Date.now());
-    }
+    // Every hour for 30 hours: a day exactly tells nothing yet.
+    const first = await limitedReads(id, listener, 30);
+    // Pipedrive answers: the listing is kept, then a page of its changes.
+    vi.setSystemTime(await pollAtOf(id));
     await sync([listener]);
+    const after = told(await delivered());
+    later();
+    await sync([listener]);
+    const kept = await theSource(id);
+    // Limited again once it is due: a fresh stretch, told again a day on.
+    vi.setSystemTime(await pollAtOf(id));
+    const second = await limitedReads(id, listener, 30);
+    const once = {
+      waits: new Set([JSON.stringify([0, anHour])]),
+      toldAt: [25],
+    };
+    const tell = [
+      "connection.events.failed",
+      { type, failures: 0, status: 429, rateLimited: true },
+    ];
     expect({
-      waits: new Set(waits.map((wait) => JSON.stringify(wait))),
+      first,
+      after,
+      kept: [kept.failures, kept.failing_told_at],
+      second,
       told: await failedAudited(),
-      after: told(await delivered()),
     }).toStrictEqual({
-      waits: new Set([JSON.stringify([0, 300_000])]),
-      told: [],
+      first: once,
       after: [{ records: ids(1, 3), deleted: [] }],
+      kept: [0, null],
+      second: once,
+      told: [tell, tell],
     });
+  });
+
+  it("starts a rate limit's day over when the key is replaced, telling nothing, and still waits as Pipedrive asked", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    // Limited every hour for 20 hours, then the key replaced.
+    const before = await limitedReads(id, listener, 21);
+    const { poll_at: due } = await theSource(id);
+    later();
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    // Limited on, every hour, to 30 hours since the first: a day since
+    // the first, but not since the key was replaced.
+    vi.setSystemTime(due);
+    const after = await limitedReads(id, listener, 10);
+    expect({
+      before: before.toldAt,
+      signedIn: signedIn.poll_at,
+      after: after.toldAt,
+      told: await failedAudited(),
+    }).toStrictEqual({
+      before: [],
+      signedIn: due,
+      after: [],
+      told: [],
+    });
+  });
+
+  it("tells of a rate limit that goes on a day after a key replaced while the read that would have told was out, and not before", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    // Limited every hour for 24 hours: a day exactly tells nothing.
+    const before = await limitedReads(id, listener, 25);
+    // The read 25 hours on: while Pipedrive answers it, the key is
+    // replaced, and then it is rate limited.
+    vi.setSystemTime(await pollAtOf(id));
+    instead = async () => {
+      sameAccount = true;
+      await exports.default.connectWithKey({
+        person,
+        provider: "pipedrive",
+        scope: "shared",
+        key: "a-pipedrive-key-again",
+      });
+      return Response.json(
+        { error: "Too many requests" },
+        { status: 429, headers: { "retry-after": "3600" } }
+      );
+    };
+    await sync([listener]);
+    const signedInAt = Date.now();
+    const signedIn = await theSource(id);
+    // Limited on, every hour, for 30 hours more.
+    vi.setSystemTime(await pollAtOf(id));
+    const after = await limitedReads(id, listener, 30);
+    const tells = await failedAudited();
+    expect({
+      before: before.toldAt,
+      signedIn: [signedIn.failing_told_at, signedIn.poll_at - signedInAt],
+      after: after.toldAt,
+      told: tells.length,
+    }).toStrictEqual({
+      before: [],
+      // Told nothing, and marked told of nothing: the read's day began
+      // with the key.
+      signedIn: [null, anHour],
+      // A day and an hour after the key was replaced.
+      after: [24],
+      told: 1,
+    });
+  });
+
+  it("keeps the wait Pipedrive asked for when the key is replaced after a rate limit of a day was told, forgetting it was told", async () => {
+    const { id, person, listener } = await connected();
+    putEach(1, 3);
+    const limited = await limitedReads(id, listener, 26);
+    const { poll_at: due } = await theSource(id);
+    later();
+    sameAccount = true;
+    await exports.default.connectWithKey({
+      person,
+      provider: "pipedrive",
+      scope: "shared",
+      key: "a-pipedrive-key-again",
+    });
+    const signedIn = await theSource(id);
+    expect({
+      told: limited.toldAt,
+      signedIn: [signedIn.poll_at, signedIn.failing_told_at],
+    }).toStrictEqual({ told: [25], signedIn: [due, null] });
   });
 
   it("counts no failure while the connection waits to be signed in to again, however long", async () => {
@@ -4470,6 +4809,8 @@ describe("a sync connect reads where a listener names it", () => {
       await exports.default.ackConnectorEvents({
         done: [],
         failed: [],
+        triggered: [],
+        expired: [],
         rejected: taken.map((event) => event.id),
       });
       later();
@@ -4781,7 +5122,7 @@ describe("a sync connect reads where a listener names it", () => {
     ]);
   });
 
-  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting it against the relist alone, its changes read next", async () => {
+  it("[failures] waits as long as Pipedrive asks when it rate limits a relist's page, counting no failure, its changes read next while the limit lasts", async () => {
     const { id, listener } = await listedThenDue(150);
     const { quiet: quietPolls } = await theSource(id);
     // The relist's page rate limited, what its listing asks before it not.

@@ -66,6 +66,30 @@ export const channelThreadOf = async (
 };
 
 /**
+ * The ref of `thread`'s conversation, as its row says now; `undefined`
+ * when none was made there, or it was forgotten. Never makes one.
+ */
+export const channelThreadFound = async (
+  env: Env,
+  { userId, platform, threadId }: Omit<ChannelThread, "direct">
+): Promise<ChatRef | undefined> => {
+  const row = await drizzle(env.DB)
+    .select({ chatId: channelThreads.chatId })
+    .from(channelThreads)
+    .where(
+      and(
+        eq(channelThreads.userId, userId),
+        eq(channelThreads.platform, platform),
+        eq(channelThreads.threadId, threadId)
+      )
+    )
+    .get();
+  return row === undefined
+    ? undefined
+    : { workspaceId: channelWorkspaceId(userId), chatId: row.chatId };
+};
+
+/**
  * What conversation `ref` is, as its row says now; `undefined` for a ref
  * no row holds: forgotten, erased, or never made.
  */

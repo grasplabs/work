@@ -81,6 +81,26 @@ const ANY_KEY_IN = ":has(:focus-visible:not([data-focus-pointer]))";
 const ANY_IN = ":has(:is(input, textarea):focus-visible)";
 
 /**
+ * Whether what has focus as the script starts holds it from the keyboard: the browser's own
+ * `:focus-visible`, which a selector engine without it (a test's DOM) answers false to.
+ */
+const keyboardFocusAtStart = (root: Document): boolean => {
+  const focused = root.activeElement;
+  if (
+    !(focused instanceof HTMLElement) ||
+    focused === root.body ||
+    focused.hasAttribute("autofocus")
+  ) {
+    return false;
+  }
+  try {
+    return focused.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Marks an element a pointer press focuses with data-focus-pointer, and takes it off when it loses
  * focus, so a field focused by a press keeps its soft halo and one the keyboard reached shows the
  * ring. Once per document; in the browser only.
@@ -93,7 +113,14 @@ const watchPointerFocus = (root: Document) => {
   root.documentElement.dataset[flag] = "";
   // Until a key is pressed, focus moved by code (a page's first stop after a navigation, focus
   // given back) counts as a press: the ring is the keyboard's, and nothing has come from it yet.
-  let pointer = true;
+  // A key pressed before the script ran is not heard here: what it focused then shows the
+  // browser's own keyboard focus (`:focus-visible`), so focus moved on from it (to the control
+  // that takes its place as the page wakes) stays the keyboard's. Not an element the page focused
+  // itself as it loaded (`autofocus`), which browsers draw as keyboard focus with no key pressed.
+  // A known limit: a text field clicked before the script ran also shows keyboard focus, so
+  // focus moved by code from it to another field keeps the keyboard's look; telling the two apart
+  // would need a script before the page's own.
+  let pointer = !keyboardFocusAtStart(root);
   // A press on what already has focus moves no focus, so focusin never hears it: the element is
   // marked here, so a ring the keyboard drew earlier goes with the press. A key brings it back.
   root.addEventListener(
