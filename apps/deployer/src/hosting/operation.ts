@@ -4,8 +4,8 @@
  * through its steps in order:
  *
  * 1. `validated`: the release is imported, the move to it is allowed by
- *    what the client's scripts were observed at and the databases its
- *    release migrated (`canMove`), the
+ *    what the client's scripts were observed at and the release its
+ *    databases may be at (`canMove`), the
  *    destination can run every binding it uses, the client's secrets and
  *    core config can be made, and its resources are allocated in its
  *    inventory.
@@ -255,11 +255,13 @@ export const stepReached = (step: string | null): string => {
 };
 
 /**
- * Whether an operation recorded at `step` took a Worker of the client to
- * its release: connect, or core too, probed or not.
+ * Whether an operation recorded at `step` reached its migrate step
+ * (@grasp-os/shared/release-apply `restoresFrom`), which starts once
+ * `snapshot` is recorded: its databases may be its release's, and a
+ * failure from there puts the release before back.
  */
-export const hasGoneLive = (step: string | null): boolean =>
-  stepIndexOf(step) >= stepIndexOf("connect");
+export const restoreDue = (step: string | null): boolean =>
+  stepIndexOf(step) >= stepIndexOf("snapshot");
 
 /** What a lost attempt is recorded as: its code and the step it reached. */
 export const attemptLostCode = (step: string): string =>
@@ -418,6 +420,13 @@ const progressSchema = z.object({
    * past, rather than what a release that never uploaded declared.
    */
   migrated: z.record(z.string(), z.string().nullable()).default({}),
+  /**
+   * The release whose migrations the client's databases may have: set to
+   * the operation's release before its migrate step sends any (`migrate`),
+   * the worst case, as `migrated` is for scripts, and kept across changes.
+   * Unset, the operation's release counts, which may have reached them.
+   */
+  databasesAt: z.string().optional(),
   /**
    * Each database's last restore point, by its name in the release: the
    * D1 Time Travel bookmark taken before the change `change` migrated it
@@ -632,13 +641,14 @@ const requireConfigShape = (
  * Throws unless the client of `operation` may go to `target` (a rollback
  * when `rollback`): both imported, and the move allowed (`canMove`):
  * `target` with every Durable Object migration a script ran, every
- * database migration the client's databases have, and reading every chat
- * the client stores. What a script ran is what it was observed at
+ * migration the client's databases may have, and reading every chat the
+ * client stores. What a script ran is what it was observed at
  * (`migrated`); a Worker never observed counts at the last migration of
  * the release the operation has, which may have reached it. The
- * databases and the chats count as the operation's release left them,
- * whether or not it got that far: every release the operation went to
- * passed this, so none has a database or chats ahead of it. Checked for
+ * databases are at the release recorded before they were last migrated
+ * (`databasesAt`), and the chats count as the operation's release stores
+ * them, whether or not its core went live: every release the operation
+ * went to passed this, so none stores chats in a newer way. Checked for
  * every target before anything is uploaded: the upload refuses one per
  * script too, but only once connect may have gone.
  */
@@ -650,9 +660,12 @@ const assertCanGo = async (
   rollback: boolean
 ): Promise<void> => {
   const running = operation.releaseId;
-  const [from, to] = await Promise.all([
+  const progress = progressSchema.parse(JSON.parse(operation.progress ?? "{}"));
+  const migratedBy = progress.databasesAt ?? running;
+  const [from, to, databasesAt] = await Promise.all([
     importedManifest(db, store, running),
     importedManifest(db, store, target),
+    importedManifest(db, store, migratedBy),
   ]);
   if (to === null) {
     throw new ProvisionOperationError(
@@ -665,15 +678,13 @@ const assertCanGo = async (
   // anything is uploaded.
   requireConfigShape(to, target);
   // Without what runs, what the target would go back past is unknown.
-  if (from === null) {
+  if (from === null || databasesAt === null) {
     throw new ProvisionOperationError(
       "release_not_imported",
-      `Release ${running}, which runs, isn't imported`
+      `Release ${from === null ? running : migratedBy}, which runs, isn't imported`
     );
   }
-  const observedTags = progressSchema.parse(
-    JSON.parse(operation.progress ?? "{}")
-  ).migrated;
+  const observedTags = progress.migrated;
   // Every Worker observed, the running release's or not, and the running
   // release's others at its last migration.
   const ran = {
@@ -685,7 +696,7 @@ const assertCanGo = async (
     ),
     ...observedTags,
   };
-  const refusal = canMove(from, to, { migrated: ran });
+  const refusal = canMove(from, to, { migrated: ran, databasesAt });
   if (refusal?.reason === "behind_migration") {
     throw new ProvisionOperationError(
       rollback ? "rollback_past_migration" : "release_behind_migration",
@@ -695,7 +706,7 @@ const assertCanGo = async (
   if (refusal?.reason === "behind_database") {
     throw new ProvisionOperationError(
       rollback ? "rollback_past_database" : "release_behind_database",
-      `${target} lacks a migration ${running} lists for ${refusal.database}`
+      `${target} lacks a migration ${migratedBy} lists for ${refusal.database}`
     );
   }
   if (refusal?.reason === "behind_chat_storage") {
@@ -2221,7 +2232,11 @@ const syncClientModelFiles = async (
   );
 };
 
-/** Step 4: the release's D1 migrations, on the client's own databases. */
+/**
+ * Step 4: the release's D1 migrations, on the client's own databases, its
+ * release recorded as theirs first (`databasesAt`): a migration whose
+ * answer is lost, or one of several that fails, may have run.
+ */
 const migrate = async (
   context: ProvisionContext,
   loaded: Loaded,
@@ -2229,6 +2244,11 @@ const migrate = async (
 ): Promise<void> => {
   const databases = await observedDatabases(context, loaded, inventory);
   await assertHolds(context.db, loaded.held);
+  const progress = await progressNow(context.db, loaded.operation.id);
+  if (progress.databasesAt !== loaded.operation.releaseId) {
+    progress.databasesAt = loaded.operation.releaseId;
+    await recordProgress(context.db, loaded, progress);
+  }
   // Checked before each migration too: an attempt that timed out, and goes
   // on beside its retry (src/runners.ts, `takeAttempt`), applies nothing.
   const applied = await migrateDatabases(

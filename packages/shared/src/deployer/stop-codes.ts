@@ -154,7 +154,7 @@ export const provisionOperationErrorCodes = [
   "probe_clock_unarmed",
   /** Core answered the probe as another release than the one deployed, or none. */
   "probe_release_mismatch",
-  /** A database core binds is behind the release's last migration for it. */
+  /** A database core binds isn't at the release's last migration for it: behind it, or ahead. */
   "probe_schema_mismatch",
   /** Core's frontend still answers Cloudflare's stub for static files not deployed yet. */
   "probe_assets_not_ready",
@@ -225,7 +225,7 @@ export const provisionOperationErrorCodes = [
    */
   "admin_older_than_release",
   /**
-   * A release that failed once it started installing, and whose restore
+   * A release that failed once it started migrating, and whose restore
    * to the release before was refused (`canMove`): past a Durable Object
    * migration, a database it changed, or chats the release before can't
    * read. The client is left as the failed deploy left it
@@ -233,7 +233,7 @@ export const provisionOperationErrorCodes = [
    */
   "restore_refused",
   /**
-   * A release that failed once it started installing, and whose restore
+   * A release that failed once it started migrating, and whose restore
    * to the release before failed too, its probe or before: the client may
    * serve nothing (apps/deployer/src/rollout/org-rollout.ts).
    */

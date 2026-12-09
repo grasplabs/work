@@ -77,7 +77,7 @@ export const operationWords: Readonly<
   probe_release_mismatch:
     "The signed health check was answered by a different release than the one just deployed, or reported no release.",
   probe_schema_mismatch:
-    "One of its databases isn't on the release's latest version: not every database change was applied.",
+    "One of its databases doesn't match the release: a database change is missing, or there's one the release doesn't know.",
   probe_assets_not_ready:
     "Its web pages weren't served yet: Cloudflare still answered with its placeholder for files that aren't deployed.",
   snapshot_unavailable:
@@ -111,9 +111,9 @@ export const operationWords: Readonly<
   admin_older_than_release:
     "This release needs a newer admin. It goes out once the admin is updated.",
   restore_refused:
-    "The release failed once it started installing, and going back to the previous release was refused, as nothing confirms that one can read what this one stored. It was left as the failed deploy left it. Release a fix to it.",
+    "The release failed once it started changing the client, and going back to the previous release was refused, as nothing confirms that one can read what this one stored. It was left as the failed deploy left it. Release a fix to it.",
   restore_failed:
-    "The release failed once it started installing, and putting the release before back failed too: it may serve nothing. Look at both releases' failures in its history now.",
+    "The release failed once it started changing the client, and putting the previous release back failed too: it may serve nothing. Look at both releases' failures in its history now.",
   attempt_lost:
     "A try stopped without recording why: Cloudflare ended the run, most often past its memory or CPU limit. The admin Worker's logs in Cloudflare from then show the outcome.",
 };

@@ -15,7 +15,7 @@ import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
 import { ranNothing } from "../deploy/errors.ts";
 import { waitsForAdmin } from "../failure-kind.ts";
 import {
-  hasGoneLive,
+  restoreDue,
   lostAttemptOf,
   provisionOf,
   uploadsSeen,
@@ -262,10 +262,10 @@ export const recordEnd = async (
  * without recording how, and returns its code: `restore_failed`, which
  * tells staff at once, when its restore was under way (it aimed the
  * operation back at the release before) or should have been (the run
- * failed, not `terminated` by staff, with a Worker of its operation's
- * live on the release and the operation not done), so the organization
- * may run a release that failed its probe, be split between it and the
- * one before, or be part way back, whatever stopped the restore: its reads
+ * failed, not `terminated` by staff, once its operation reached its
+ * migrate step and isn't done), so the organization may run a release that
+ * failed its probe, be split between it and the one before, be on
+ * databases it changed, or be part way back, whatever stopped the restore: its reads
  * failing on every try, its tries timing out, its retries spent.
  * Otherwise `run_ended`.
  */
@@ -279,7 +279,7 @@ export const recordRunEnded = async (
     operation?.runId === ending.runId &&
     operation.status !== "done" &&
     (operation.releaseId !== ending.releaseId ||
-      (!terminated && hasGoneLive(operation.step)))
+      (!terminated && restoreDue(operation.step)))
   ) {
     await recordEnd(db, ending, "restore_failed", { cause: "run_ended" });
     return "restore_failed";

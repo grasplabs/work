@@ -440,6 +440,43 @@ describe("provisioning a placed client", () => {
     });
   });
 
+  it("refuses a release to, or a rollback onto, an older release than one that changed its database, starting nothing", async () => {
+    const first = await importRelease();
+    const { clientId } = await liveClient(first);
+    const later = await importRelease({
+      notes: "feat(core): a table more",
+      migrations: {
+        "0000_init.sql": "CREATE TABLE a (id TEXT);",
+        "0001_more.sql": "CREATE TABLE b (id TEXT);",
+      },
+    });
+    await startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+      releaseId: later.releaseId,
+    });
+    await runClientProvision(context, await attempt(clientId));
+
+    const older = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        releaseId: first.releaseId,
+      })
+    );
+    const back = await codeOf(
+      startClientRelease(db, env.RELEASES, staff, await attempt(clientId), {
+        rollback: true,
+      })
+    );
+
+    expect({
+      older,
+      back,
+      operation: await operationOf(clientId),
+    }).toMatchObject({
+      older: "release_behind_database",
+      back: "rollback_past_database",
+      operation: { releaseId: later.releaseId, status: "done" },
+    });
+  });
+
   it("rolls back a release that stopped before any script ran its new Durable Object migration", async () => {
     const first = await importRelease();
     const { clientId } = await liveClient(first);

@@ -341,7 +341,7 @@ const assertPreviousGoing = async (
  * the channel's release changed (`channel_behind_database`) or can't read
  * the chats it stores (`channel_behind_chat_storage`, `canMove`: its
  * clients' deploys would each refuse it), for a release the admin
- * doesn't have or no longer has the bundle of, for a promotion while the
+ * doesn't have or no longer has the bundle of, the channel's own too, for a promotion while the
  * release's rollout on the channel before is halted
  * (`previous_channel_halted`), and when the channel isn't on the release
  * the page showed, or changed as it was set (`channel_changed`): two staff
@@ -378,10 +378,20 @@ export const promoteRelease = async (
       importedManifest(db, env.RELEASES, current),
       importedManifest(db, env.RELEASES, releaseId),
     ]);
+    // Without the channel's release, what the release would go back past
+    // is unknown: every client's deploy would refuse it.
+    if (from === null) {
+      throw new RolloutError(
+        "release_not_imported",
+        `${current}, the channel's release, isn't imported`
+      );
+    }
     // No client's scripts are observed here: each client's deploy holds
     // the release to the Durable Object migrations its own scripts ran.
     const behind =
-      from === null || to === null ? null : canMove(from, to, { migrated: {} });
+      to === null
+        ? null
+        : canMove(from, to, { migrated: {}, databasesAt: from });
     if (behind?.reason === "behind_database") {
       throw new RolloutError(
         "channel_behind_database",

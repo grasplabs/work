@@ -1,3 +1,4 @@
+import { compareReleaseIds } from "./release-id.ts";
 import type { ReleaseManifest } from "./release.ts";
 
 // How one deployment goes from one release to another, wherever it runs:
@@ -23,15 +24,16 @@ export type ReleaseStep = (typeof releaseSteps)[number];
 
 /**
  * The step from which a failure puts the release before back, and probes
- * it: once `install` started, the deployment may run part or all of the
- * new release (one Worker live, another not), so any failure in it or
- * after it restores, unless the release before can't take the deployment
- * back (`canMove`). A failure before it leaves the release before
- * running: nothing is restored, and its migrations are never undone (a
- * release that changes a database is put right by one that rolls
- * forward).
+ * it: once `migrate` started, the deployment's databases may be the new
+ * release's, and once `install` did, it may run part or all of it (one
+ * Worker live, another not), so any failure in it or after it restores,
+ * unless the release before can't take the deployment back (`canMove`):
+ * never past a database the new release changed, as migrations are never
+ * undone (a release that changes a database is put right by one that
+ * rolls forward). A failure before it leaves the release before running,
+ * as it was: nothing is restored.
  */
-export const restoresFrom: ReleaseStep = "install";
+export const restoresFrom: ReleaseStep = "migrate";
 
 /**
  * The package that stores core's chats: pi-durable keeps a chat's records
@@ -93,19 +95,24 @@ const migrationsOf = (
   );
 
 /**
- * A database release `to` uses that holds a migration of `from`'s which
- * `to` doesn't list, once `from` migrated it: nothing confirms `to` reads
- * it. Undefined when `to` lists every one. A database `to` doesn't use
- * holds nothing back.
+ * A database release `at` migrates that has a migration release `to`
+ * doesn't list: nothing confirms `to` reads it, or migrates it as `at`
+ * did. One `to` doesn't use counts only when `to` is older than `at`,
+ * which never knew it: a later release may stop using a database, and
+ * leaves it be. Undefined when none does.
  */
 const changedDatabaseOf = (
-  from: ReleaseManifest,
+  at: ReleaseManifest,
   to: ReleaseManifest
 ): string | undefined => {
-  const ran = migrationsOf(from);
-  return [...migrationsOf(to)].find(([name, lists]) =>
-    [...(ran.get(name) ?? [])].some((migration) => !lists.has(migration))
-  )?.[0];
+  const lists = migrationsOf(to);
+  const older = compareReleaseIds(to.releaseId, at.releaseId) < 0;
+  return [...migrationsOf(at)].find(([name, ran]) => {
+    const listed = lists.get(name);
+    return listed === undefined
+      ? older && ran.size > 0
+      : [...ran].some((migration) => !listed.has(migration));
+  })?.[0];
 };
 
 /** What is known of a deployment beyond the release it runs. */
@@ -116,12 +123,17 @@ export interface ObservedDeployment {
    * out is not known to have run any.
    */
   migrated: Readonly<Record<string, string | null>>;
+  /**
+   * The release whose migrations its databases may have: the last whose
+   * migrations were started on them, or a later one.
+   */
+  databasesAt: ReleaseManifest;
 }
 
 /**
  * Why a move is refused: `behind_migration`, `to` lacks a Durable Object
  * migration `worker`'s script ran, and a script never goes back past one;
- * `behind_database`, `to` lacks a migration `from` lists for `database`;
+ * `behind_database`, `to` lacks a migration `database` may have;
  * `behind_chat_storage`, `to` can't read the chats `from` stores.
  */
 export type MoveRefusal =
@@ -133,10 +145,9 @@ export type MoveRefusal =
  * Whether a deployment on release `from`, as `observed`, may go to
  * release `to`, newer or older: null when it may, else why not. Every
  * Durable Object migration a script ran must be in `to`; every migration
- * `from` lists for a database `to` uses must be in `to` too, as the
- * deployment's databases count as `from` migrated them (pre-launch, a
- * release that changes a database is never gone back from: a fix rolls
- * forward); and `to` must read the chats `from` stores.
+ * its databases may have must be in `to` too (pre-launch, a release that
+ * changes a database is never gone back from: a fix rolls forward); and
+ * `to` must read the chats `from` stores.
  */
 export const canMove = (
   from: ReleaseManifest,
@@ -155,7 +166,7 @@ export const canMove = (
   if (behind !== undefined) {
     return { reason: "behind_migration", worker: behind };
   }
-  const database = changedDatabaseOf(from, to);
+  const database = changedDatabaseOf(observed.databasesAt, to);
   if (database !== undefined) {
     return { reason: "behind_database", database };
   }

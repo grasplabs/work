@@ -23,9 +23,9 @@
  * database. An attempt the admin's own redeploy cuts off spends none:
  * the engine runs it again.
  *
- * Once `install` started, any failure, and staff terminating the run with
+ * Once `migrate` started, any failure, and staff terminating the run with
  * rollback, restores the release before (`restore`, the rollback of
- * `install`): reconciled first when it failed after its probe passed, so
+ * `migrate`): reconciled first when it failed after its probe passed, so
  * a release that's live and passes it again is called done. Its
  * migrations are never undone, so a release that changed a database is
  * never restored from: the client is left as it is, for a fix to roll
@@ -547,8 +547,8 @@ const putBack = async ({
 };
 
 /**
- * The rollback of `install`: puts the client back on `from`, the release
- * it ran whole before, once the run failed after its install started, or
+ * The rollback of `migrate`: puts the client back on `from`, the release
+ * it ran whole before, once the run failed after its migrate started, or
  * staff terminated it with rollback. Only for a release to another one:
  * a run of the release it runs again, or its first, has nothing to go
  * back to, and the rollback of `start` records its failure.
@@ -684,7 +684,7 @@ const restore = async (
 
 /**
  * The rollback of `start`, which runs last: records the deploy's end
- * when nothing after it did (a failure before `install`, a run of the
+ * when nothing after it did (a failure before `migrate`, a run of the
  * release it runs again, a first release, a restore that couldn't act).
  * Done after all when this run finished the operation on its release (a
  * step's answer lost after it); otherwise failed, with why.

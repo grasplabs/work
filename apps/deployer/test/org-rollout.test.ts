@@ -694,8 +694,23 @@ describe("an organization's rollout", () => {
     }
   });
 
-  /** Where a deploy that migrated a database fails, and what runs once it did. */
+  /** Where a deploy that changes a database fails, once it started migrating, and what runs then. */
   const afterMigration = [
+    {
+      at: "its migration, refused",
+      fail: () => {
+        cloudflare.failNext(
+          (call) =>
+            call.path.endsWith("/query") &&
+            JSON.stringify(call.body).includes("CREATE TABLE b"),
+          400
+        );
+      },
+      cause: "d1_migration_failed",
+      // Nothing went out: the release before, on what the migration did.
+      runs: (from: string) => on(from),
+      uploads: { connect: 0, core: 0 },
+    },
     {
       at: "core's upload, refused",
       fail: (client: PlacedClient, core: string) => {
@@ -705,6 +720,7 @@ describe("an organization's rollout", () => {
       // Core never went out: it runs the release before's code on the new
       // schema, beside connect on the release.
       runs: (from: string, to: string) => ({ connect: to, core: from }),
+      uploads: { connect: 0, core: 1 },
     },
     {
       at: "the probe, answered wrongly",
@@ -713,12 +729,13 @@ describe("an organization's rollout", () => {
       },
       cause: "probe_identity_mismatch",
       runs: (_from: string, to: string) => on(to),
+      uploads: { connect: 0, core: 1 },
     },
   ];
 
   it.each(afterMigration)(
-    "leaves an organization whose deploy failed at $at after it migrated a database, tells staff at once, and takes the next release as usual",
-    async ({ fail, cause, runs }) => {
+    "leaves an organization whose deploy changing a database failed at $at as it is, tells staff at once, and takes the next release as usual",
+    async ({ fail, cause, runs, uploads }) => {
       const { client, from, to } = await clientAndRelease(withMigration);
       const { core } = await scriptsOf(client.clientId);
       fail(client, core);
@@ -769,8 +786,8 @@ describe("an organization's rollout", () => {
             },
             runner: null,
             releases: runs(from, to),
-            // The release's own upload of core, and no restore's.
-            uploads: { connect: 0, core: 1 },
+            // The release's own uploads, and no restore's.
+            uploads,
             restored: [],
             audited: [{ error: "restore_refused", cause }],
             alert: { failing: true, kind: "restore_refused" },
@@ -2170,6 +2187,6 @@ describe("the steps an install on its own premises shares", () => {
     expect({
       first: operationPhases.slice(0, releaseSteps.length),
       restoresFrom,
-    }).toStrictEqual({ first: [...releaseSteps], restoresFrom: "install" });
+    }).toStrictEqual({ first: [...releaseSteps], restoresFrom: "migrate" });
   });
 });
