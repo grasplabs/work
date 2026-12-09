@@ -69,7 +69,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
   fields,
 });
 
-/** A definition that passes, ending in `status`, with `steps` (none by default). */
+/** A definition that passes, ending in `status`, with `steps` (one that does nothing by default). */
 const definitionOf = ({
   status = "done",
   steps = [idleStep],

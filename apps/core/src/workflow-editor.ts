@@ -182,7 +182,7 @@ const shown = async (
       throw permitted;
     }
     problems = boundedProblems(
-      await definitionProblems(env, by, source, id, permitted)
+      await definitionProblems(env, by, source, id, { read: permitted })
     );
   } catch (error) {
     const slow = workflowResourceErrors.codeOf(error) === "workflow.build_slow";

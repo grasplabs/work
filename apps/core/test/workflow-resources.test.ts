@@ -262,6 +262,24 @@ describe("publishing a version", () => {
     );
   });
 
+  it("refuses a definition with only its start, naming its other problems first where it has any", async () => {
+    const ada = await person("builder");
+    const workflow = await workflowOf(ada);
+    const startOnly = { $schema: workflowSchemaUrl, steps: [] };
+
+    expect({
+      startOnly: await problemCodes(
+        publish(ada, workflow.id, JSON.stringify(startOnly))
+      ),
+      invalidToo: await problemCodes(
+        publish(ada, workflow.id, JSON.stringify({ ...startOnly, extra: 1 }))
+      ),
+    }).toStrictEqual({
+      startOnly: ["workflow.no_steps /steps"],
+      invalidToo: ["workflow.unknown_property /extra"],
+    });
+  });
+
   it("resolves every permission of the most a definition holds, all kinds together, and refuses one more", async () => {
     const admin = await catalogAdmin();
     const model = await modelContract();
