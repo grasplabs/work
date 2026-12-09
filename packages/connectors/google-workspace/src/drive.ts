@@ -29,9 +29,21 @@ import { apisHost, googleScope, nextOf } from "./google.ts";
 // own; they are exported as text (`/export`), in one request, too.
 //
 // A person's My Drive isn't a shared drive and has no drive ID to hold a
-// call to, or to check a file against: it is left out. An organization's
-// files live in shared drives, so these tools reach `company`. Scoping is
-// per drive, not per folder.
+// call to, or to check a file against: these tools leave it out. An
+// organization's files live in shared drives, so they reach `company`.
+// Scoping is per drive, not per folder.
+//
+// The one tool of the person's own Drive, `drive.changes.list`, reads its
+// change feed, which carries the Brain's sync of the files they own
+// (own-drive-items.ts). Its path can't hold it to their own files either:
+// Drive's change feed without a `driveId` is the signed-in account's own,
+// but it names every file the account can open, its own, those shared
+// with it and, asked, shared drives' (Drive has no `/me/drive` path, and
+// `/drive/v3/files/{id}` reaches any file the account may read). So its
+// handler does (`isOwnFile`): it passes on a change only where Drive gives
+// its file and says the account owns it (`ownedByMe`), in My Drive (no
+// `driveId`). A change Drive gives without its file (deleted for good, or
+// out of the account's reach) is left out: Drive doesn't say whose it was.
 
 const files = `${apisHost}/drive/v3/files`;
 
@@ -54,8 +66,11 @@ export const fileRoute = `GET ${file}` as const;
 /** A shared drive's ID, as Drive's `driveId` names it. */
 export const driveIdArg = v.string().min(1).max(256);
 
-/** A file as Drive gives it, narrowed to `fileFields`. */
-const driveFile = v.object({
+/** Drive's change feed of the signed-in account's own corpus. */
+const changes = `${apisHost}/drive/v3/changes`;
+
+/** A file's fields as Drive gives them, narrowed to `fileFields`. */
+const driveFileFields = {
   id: v.string(),
   name: v.string(),
   mimeType: v.string(),
@@ -66,7 +81,10 @@ const driveFile = v.object({
   parents: v.array(v.string()).optional(),
   driveId: v.string().optional(),
   trashed: v.boolean().optional(),
-});
+};
+
+/** A file as Drive gives it, narrowed to `fileFields`. */
+const driveFile = v.object(driveFileFields);
 type DriveFile = Infer<typeof driveFile>;
 
 const fileFields =
@@ -96,6 +114,47 @@ export const fileIn = async (
   }
   return found;
 };
+
+/** A file's fields as `driveFile`, and whether the account owns it. */
+const ownFileFields = {
+  ...driveFileFields,
+  ownedByMe: v.boolean().optional(),
+};
+
+/** A change of the person's own Drive, as the tool passes it on: with its file. */
+const ownChange = v.object({
+  fileId: v.string(),
+  removed: v.boolean().optional(),
+  time: v.string(),
+  file: v.object(ownFileFields),
+});
+
+/**
+ * Whether a file is one of the signed-in account's own in My Drive, as
+ * Drive says: owned by it, and in no shared drive.
+ */
+const isOwnFile = ({
+  ownedByMe,
+  driveId,
+}: {
+  ownedByMe?: boolean | null | undefined;
+  driveId?: string | null | undefined;
+}): boolean => ownedByMe === true && (driveId ?? null) === null;
+
+/** A page of Drive's change feed, as far as the tool reads it. */
+const changePage = v.object({
+  changes: v
+    .array(
+      v.object({
+        fileId: v.string().optional(),
+        removed: v.boolean().optional(),
+        time: v.string(),
+        file: v.object(ownFileFields).optional(),
+      })
+    )
+    .optional(),
+  nextPageToken: v.string().optional(),
+});
 
 const filePage = v.object({
   files: v.array(driveFile).optional(),
@@ -212,6 +271,43 @@ export const driveTools: Readonly<Record<string, ConnectorTool>> = {
         contentType: exportType ?? found.mimeType,
         size: String(bytes.byteLength),
         ...contentAs(bytes, as),
+      };
+    },
+  }),
+  "drive.changes.list": tool({
+    description:
+      "Lists what changed in the files the person owns in their own My Drive since pageToken, a position in Drive's change feed, oldest first: each change's file as it is now (trashed: true once it is in the bin). Changes of files shared with them, of shared drives, and those Drive gives without their file are left out.",
+    args: {
+      pageToken: v.string().min(1).max(4096),
+      pageSize: v.number().integer().min(1).max(100).optional(),
+    },
+    returns: page(ownChange),
+    readOnly: true,
+    // The person's own files alone, held there by the handler, not by its
+    // path (above).
+    reach: "own",
+    scopes: [googleScope("drive.readonly")],
+    routes: [`GET ${changes}`],
+    handler: async ({ pageToken, pageSize }, api) => {
+      const answered = await api.get(changes, {
+        query: {
+          pageToken,
+          pageSize: pageSize ?? 50,
+          fields: `nextPageToken,changes(fileId,removed,time,file(${fileFields},ownedByMe))`,
+        },
+        returns: changePage,
+      });
+      return {
+        items: (answered.changes ?? []).flatMap(
+          ({ fileId, removed, time, file: changed }) =>
+            changed === undefined ||
+            fileId === undefined ||
+            changed.id !== fileId ||
+            !isOwnFile(changed)
+              ? []
+              : [{ fileId, removed, time, file: changed }]
+        ),
+        next: nextOf(answered.nextPageToken),
       };
     },
   }),

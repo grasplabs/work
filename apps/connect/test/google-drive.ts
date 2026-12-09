@@ -2,9 +2,11 @@ import { scopeRefusal } from "./google-scopes.ts";
 import { fakeInternet } from "./internet.ts";
 import type { fakeProviders } from "./oauth-provider.ts";
 
-// Google Drive as a shared drive answers it, mocked at its host for the
-// Google Workspace connector's syncs of the picked shared drives
-// (shared-drive-sync.ts, drive-items.ts). It follows the reference pages:
+// Google Drive as a shared drive and a person's own My Drive answer it,
+// mocked at its host for the Google Workspace connector's syncs of the
+// picked shared drives (shared-drive-sync.ts, drive-items.ts) and of the
+// person's own Drive (own-drive-items.ts), with Google's OpenID userinfo,
+// which says whose the token is. It follows the reference pages:
 // each method answers only the query options its page lists, a shared
 // drive's files only with `supportsAllDrives`, and a listing of one drive
 // only with `corpora=drive`, its `driveId` and `includeItemsFromAllDrives`;
@@ -13,6 +15,7 @@ import type { fakeProviders } from "./oauth-provider.ts";
 // after `reset`.
 
 export const apisHost = "www.googleapis.com";
+export const userinfoHost = "openidconnect.googleapis.com";
 export const pdf = "application/pdf";
 
 /** Google's standard parameters, which every method takes. */
@@ -148,6 +151,11 @@ export interface Google {
   incomplete: boolean;
   /** How many files a page of the listing holds when no page size is asked. */
   listingPage: number;
+  /**
+   * What Google's userinfo answers, where a test says: else the token's
+   * account, its address verified unless the account says otherwise.
+   */
+  userinfo?: Record<string, unknown>;
 }
 
 export const google: Google = {
@@ -234,6 +242,7 @@ export const reset = (): void => {
   google.startFails = undefined;
   google.incomplete = false;
   google.listingPage = 100;
+  google.userinfo = undefined;
 };
 
 /** Whether a call asked for shared drives' items, as Drive requires to give them. */
@@ -418,6 +427,21 @@ export const googleDrive = (providers: ReturnType<typeof fakeProviders>) => {
     const refused = scopeRefusal(providers, request, url);
     if (refused !== undefined) {
       return refused;
+    }
+    if (url.hostname === userinfoHost && url.pathname === "/v1/userinfo") {
+      const token =
+        request.headers.get("authorization")?.replace(/^Bearer /u, "") ?? "";
+      const account = providers.state.holders.get(token);
+      if (account === undefined) {
+        return failure(401, "authError");
+      }
+      return Response.json(
+        google.userinfo ?? {
+          sub: account.subject,
+          email: account.email,
+          email_verified: account.emailVerified ?? true,
+        }
+      );
     }
     if (url.hostname !== apisHost) {
       return notFound();
