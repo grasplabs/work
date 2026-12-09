@@ -618,27 +618,12 @@ export const useAsk = (
       arrived
     );
   };
-  // A stop drops what was queued behind the answer (core's `cancel` says
-  // which): it comes back into the box, the oldest first and before what
-  // is typed there, as Codex hands queued messages back on an interrupt,
-  // to send again or let go. Only while the box is still that chat's.
+  // What was queued behind the answer stays in the chat, not answered:
+  // the box is left as it is.
   const stop = async (id: string): Promise<void> => {
-    const ended = await run(async (session) => await session.chats.cancel(id));
-    if (
-      ended === undefined ||
-      ended === false ||
-      ended.dropped.length === 0 ||
-      boxOf.current !== id
-    ) {
-      return;
-    }
-    const { dropped } = ended;
-    changeDraft((now) => ({
-      ...now,
-      text: [...dropped, now.text]
-        .filter((each) => each.trim() !== "")
-        .join("\n\n"),
-    }));
+    await run(async (session) => {
+      await session.chats.cancel(id);
+    });
   };
   /** Has the agent take the questions queued behind its answer at once. */
   const sendNow = async (id: string): Promise<void> => {

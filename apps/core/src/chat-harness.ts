@@ -1644,13 +1644,6 @@ export class ChatHarness {
   /** Why the turn under way was stopped, if it was. */
   #stopped: TurnStop | undefined;
   /**
-   * The end of the questions queued into a turn last asked for
-   * (`#endQueue`), which the next waits for: one at a time.
-   */
-  #ending: Promise<unknown> = Promise.resolve();
-  /** The turn its person's Stop stops now (`abort`), which hands back its questions. */
-  #halting: string | undefined;
-  /**
    * The runs the turn's guard last found withheld (`#guard`): what a turn
    * it stopped for them withholds once it ended. A check that failed
    * leaves it as it was, so nothing is withheld for good for an outage.
@@ -2084,14 +2077,22 @@ export class ChatHarness {
   ): Promise<void> {
     // The newest said: past the questions the stop kept after it.
     let said = newest;
-    if (newest?.kind === unansweredKind) {
+    let cursor: Cursor | undefined;
+    while (said?.kind === unansweredKind) {
+      // oxlint-disable-next-line no-await-in-loop -- page after page, back
       const page = await this.#conversation.entries(
         { order: "descending" },
         100,
-        undefined,
+        cursor,
         context
       );
-      said = page.items.find(({ kind }) => kind !== unansweredKind);
+      said =
+        page.items.find(({ kind }) => kind !== unansweredKind) ??
+        page.items.at(-1);
+      cursor = page.next;
+      if (cursor === undefined) {
+        break;
+      }
     }
     if (said?.kind === "pi.assistant") {
       return;
@@ -2989,11 +2990,11 @@ export class ChatHarness {
       // withholds nothing for good until it is (`#withholdNow`).
       if (await this.#withholds(withheld)) {
         this.#stopped = "history_revoked";
-        await this.#cut();
+        await this.#halt();
       }
     } catch (error) {
       this.#stopped = stopOf(error);
-      await this.#cut();
+      await this.#halt();
     }
   }
 
@@ -3127,7 +3128,7 @@ export class ChatHarness {
         requestId,
         whenBusy,
         // Kept through Send now's stop, which then places it (`sendNow`);
-        // every other stop withdraws it (`#halt`, `#cut`).
+        // every other stop withdraws it (`#halt`).
         onAbort: "keep",
       });
     }, context);
@@ -3178,24 +3179,18 @@ export class ChatHarness {
 
   /**
    * Places the questions pi holds queued while nothing runs, with a
-   * continue: those Send now kept through its stop. A turn its person
-   * stopped drops them instead, should a restart have cut that stop off
-   * before it did (their Stop under way hands them back itself); one the
-   * chat stopped itself keeps them in the chat, not answered (`#endQueue`).
+   * continue: those Send now kept through its stop. A turn stopped, by
+   * its person or by the chat, keeps them in the chat, not answered,
+   * instead (`#keepUnanswered`), should a restart have cut that stop off
+   * before it did.
    */
   async #placeHeld(turnId: string): Promise<void> {
     if (this.#running || this.#inbox.length === 0) {
       return;
     }
     const stopped = await this.#harness.snapshot(StoppedDoc, context);
-    if (stopped?.turnId === turnId) {
-      if (this.#halting !== turnId) {
-        await this.#endQueue("drop", false);
-      }
-      return;
-    }
-    if (this.#stopped !== undefined) {
-      await this.#endQueue("keep", false);
+    if (stopped?.turnId === turnId || this.#stopped !== undefined) {
+      await this.#keepUnanswered();
       return;
     }
     try {
@@ -3209,54 +3204,14 @@ export class ChatHarness {
   }
 
   /**
-   * Stops the chat's run as its person stops it, and drops the questions
-   * queued into it: pi keeps them through a stop (`onAbort: "keep"`), for
-   * Send now alone. The words of those it dropped, oldest first, which
-   * their Stop hands back (`abort`).
+   * Stops the chat's run, as its person stops a turn or the chat does, and
+   * keeps the questions queued into it in the chat, not answered
+   * (`#keepUnanswered`): pi keeps them through a stop (`onAbort: "keep"`),
+   * for Send now alone.
    */
-  async #halt(): Promise<string[]> {
-    return await this.#endQueue("drop", true);
-  }
-
-  /**
-   * Stops the chat's run as the chat stops a turn itself (`#stop`, a turn
-   * set up again that can't go on), and keeps the questions queued into it
-   * in the chat, not answered: its person has no Stop's answer to take
-   * them back from.
-   */
-  async #cut(): Promise<void> {
-    await this.#endQueue("keep", true);
-  }
-
-  /**
-   * Ends every question pi holds queued, its run stopped first when
-   * `stops`: dropped (`#withdraw`), or kept in the chat as not answered
-   * (`#keepUnanswered`). One end at a time, each after the one asked for
-   * before it: the first takes every question its way, and one after it
-   * finds none, so none ends in two places, or in none. The words of those
-   * it dropped, oldest first. Its callers wait for the questions on their
-   * way (`#joining`) first: Send now's own (`sendNow`) is among them.
-   */
-  async #endQueue(how: "drop" | "keep", stops: boolean): Promise<string[]> {
-    const ending = (async () => {
-      await this.#ending;
-      if (stops) {
-        await this.#conversation.abort(context);
-      }
-      if (how === "drop") {
-        return await this.#withdraw();
-      }
-      await this.#keepUnanswered();
-      return [];
-    })();
-    this.#ending = (async () => {
-      try {
-        await ending;
-      } catch {
-        // Its caller hears how it failed; the next end goes on.
-      }
-    })();
-    return await ending;
+  async #halt(): Promise<void> {
+    await this.#conversation.abort(context);
+    await this.#keepUnanswered();
   }
 
   /**
@@ -3265,6 +3220,9 @@ export class ChatHarness {
    * the model; then withdraws it. Its entry is kept first, under a
    * request ID of its own that pi takes once, so none is lost to a
    * restart between the two, and a stop asked again keeps none twice.
+   * The same for every stop, so two at once keep each question once,
+   * whichever comes first: pi takes each request ID once, and withdraws
+   * each question once.
    */
   async #keepUnanswered(): Promise<void> {
     for (const question of this.#inbox) {
@@ -3298,20 +3256,15 @@ export class ChatHarness {
 
   /**
    * Withdraws every question pi holds queued: settled unanswered, never
-   * asked. The words of those it withdrew, oldest first: not one pi placed
-   * meanwhile.
+   * asked, and kept nowhere, as the chat is being erased.
    */
-  async #withdraw(): Promise<string[]> {
-    const dropped: string[] = [];
+  async #withdraw(): Promise<void> {
     for (const question of this.#inbox) {
       // oxlint-disable-next-line no-await-in-loop -- one after another
       const queued = await this.#harness.submission(question.id, context);
       // oxlint-disable-next-line no-await-in-loop -- see above
-      if ((await queued?.abort(context)) === "aborted") {
-        dropped.push(queuedOf(question).text);
-      }
+      await queued?.abort(context);
     }
-    return dropped;
   }
 
   /** Makes `work` one the turn waits for before it settles (`#joining`). */
@@ -3762,12 +3715,15 @@ export class ChatHarness {
    * sent again, never stops the question after it: a run parked on its
    * person's decision too, the task that waits aborted with it
    * (held-steps.ts `heldWaits`). Its end declines the write it held
-   * (`#settle`). The words of the questions queued into it that the stop
-   * dropped, oldest first.
+   * (`#settle`). The questions queued into it stay in the chat, not
+   * answered (`#halt`). Without `turnId`, as the chat is erased: they are
+   * withdrawn, kept nowhere.
    */
-  async abort(turnId?: string): Promise<string[]> {
+  async abort(turnId?: string): Promise<void> {
     if (turnId === undefined) {
-      return await this.#halt();
+      await this.#conversation.abort(context);
+      await this.#withdraw();
+      return;
     }
     await this.#conversation.commit(async (tx) => {
       // Only the chat's turn, under way or the last its record holds: a
@@ -3783,17 +3739,14 @@ export class ChatHarness {
       stopped.turnId = turnId;
     }, context);
     // After the commit: the turn the chat holds now. It takes no more
-    // questions, and those on their way are in pi before the stop drops
+    // questions, and those on their way are in pi before the stop keeps
     // them with what it holds queued.
     if (this.#active !== turnId) {
-      return [];
+      return;
     }
-    // Their Stop hands back what it drops: nothing else drops it meanwhile
-    // (`#placeHeld`).
-    this.#halting = turnId;
     this.#close(turnId);
     await Promise.allSettled(this.#joining);
-    return await this.#halt();
+    await this.#halt();
   }
 
   async close(): Promise<void> {
@@ -3850,7 +3803,7 @@ export class ChatHarness {
       (async () => {
         await Promise.allSettled(this.#joining);
         if (this.#active === turnId) {
-          await this.#cut();
+          await this.#halt();
         }
       })()
     );

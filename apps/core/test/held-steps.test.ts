@@ -1049,7 +1049,7 @@ describe("a step that held calls", setUpTime, () => {
       waiting: await inboxHeld(person),
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: [] },
+      stopped: true,
       asked: 0,
       sent: { calls: 0, sent: [] },
       waiting: [],
@@ -1238,7 +1238,7 @@ describe("a step that held calls", setUpTime, () => {
     });
   });
 
-  it("takes its person's Stop at once while connect sends what the Inbox confirmed, handing back what they wrote meanwhile, and their next question reads what was sent", async () => {
+  it("takes its person's Stop at once while connect sends what the Inbox confirmed, what they wrote meanwhile never asked, and their next question reads what was sent", async () => {
     const { person, mail, chat, asked, held, confirming } =
       await sendingConfirmed();
     // Only then does the person write, queued into the run that waits, and
@@ -1271,7 +1271,7 @@ describe("a step that held calls", setUpTime, () => {
       asked: asking.length,
     }).toStrictEqual({
       outcome: "waiting",
-      stopped: { dropped: ["Actually, wait."] },
+      stopped: true,
       confirmed: "ok",
       written: "It went out.",
       readFirst: true,

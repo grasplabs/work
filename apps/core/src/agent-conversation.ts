@@ -3382,10 +3382,12 @@ export class AgentConversation {
 
   /**
    * Stops the turn under way, if there is one, or turn `turnId` as it
-   * starts: the words of the questions queued into it that it dropped.
+   * starts (`ChatHarness.abort`).
    */
-  async abort(turnId?: string): Promise<string[]> {
-    return await this.work(async (harness) => await harness.abort(turnId));
+  async abort(turnId?: string): Promise<void> {
+    await this.work(async (harness) => {
+      await harness.abort(turnId);
+    });
   }
 
   /**
