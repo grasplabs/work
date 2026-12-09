@@ -70,6 +70,11 @@ export interface ShownMessage {
   thinkingMs?: number;
   /** A question queued into its turn. */
   queued?: true;
+  /**
+   * The person's question a stop of the chat's withdrew before it was
+   * asked: shown as theirs, not answered, and no question of a turn.
+   */
+  unanswered?: true;
 }
 
 /**
@@ -291,9 +296,21 @@ interface Folded {
   results: Map<string, number[]>;
 }
 
+/**
+ * Whether `shown` asked the agent something: a question of the person's,
+ * not one a stop withdrew before it was asked (`ShownMessage.unanswered`).
+ */
+const asks = (shown: ShownMessage): boolean =>
+  shown.message.role === "user" && shown.unanswered !== true;
+
 /** `folded` with message `id`, `shown`, folded into it. */
 const fold = (folded: Folded, { id, shown }: Shown): void => {
   const { message } = shown;
+  // Never read by the agent: nothing a write could be traced to.
+  if (shown.unanswered === true) {
+    folded.through = id;
+    return;
+  }
   if (message.role === "assistant") {
     folded.asked = message.content.some(
       (part) => part.type === "toolCall" && part.name === "askQuestions"
@@ -477,7 +494,7 @@ export class ChatTranscript {
   async #turnOf(id: number): Promise<number> {
     let question = id;
     await this.#each("descending", { before: id + 1 }, (each) => {
-      if (each.shown.message.role !== "user") {
+      if (!asks(each.shown)) {
         return true;
       }
       question = each.id;
@@ -609,13 +626,16 @@ export class ChatTranscript {
   }> {
     let opening: Shown | undefined;
     await this.#each("descending", { before: after + 1 }, (each) => {
-      if (each.shown.message.role !== "user") {
+      if (!asks(each.shown)) {
         return true;
       }
       opening = each;
       return false;
     });
-    const rows = await this.between(after, upTo + 1);
+    // A question a stop withdrew: never asked, so nothing answers it, and
+    // its person sees it where they sent it.
+    const between = await this.between(after, upTo + 1);
+    const rows = between.filter(({ shown }) => shown.unanswered !== true);
     const groups: {
       question: Shown | undefined;
       text: string;
@@ -818,7 +838,7 @@ export class ChatTranscript {
       "descending",
       before === undefined ? {} : { before },
       ({ shown }) => {
-        if (shown.message.role !== "user") {
+        if (!asks(shown)) {
           return true;
         }
         asked = shown.message;
@@ -1016,7 +1036,8 @@ export class ChatTranscript {
         note?.thinkingMs ?? null,
         asking,
         each.built,
-        each.key
+        each.key,
+        each.unanswered
       );
       if (message === undefined) {
         return [];

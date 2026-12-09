@@ -296,6 +296,8 @@ export const partialOf = (message: AssistantMessage): ChatPartial => ({
  * model calls anyway was never offered, so it shows as the failed call it
  * is, never as questions. The person's Build it shows what it built
  * (`built`). A question carries the key the page sent it with (`key`).
+ * One a stop withdrew before it was asked shows as not answered
+ * (`unanswered`).
  */
 export const chatMessageOf = (
   id: number,
@@ -304,7 +306,8 @@ export const chatMessageOf = (
   thinkingMs: number | null = null,
   asking = false,
   built?: ShownBuilt,
-  key?: string
+  key?: string,
+  unanswered?: true
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "user") {
@@ -314,6 +317,7 @@ export const chatMessageOf = (
       text: textOf(message.content),
       ...(built === undefined ? {} : { built }),
       ...(key === undefined ? {} : { key }),
+      ...(unanswered === undefined ? {} : { unanswered }),
       at,
     };
   }

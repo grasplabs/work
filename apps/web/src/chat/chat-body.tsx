@@ -329,7 +329,10 @@ export const ChatConversation = ({
     // Before anything is asked the chat is empty: the box at its foot is enough.
     return <div {...stylex.props(styles.grow)} />;
   }
-  const lastQuestion = view.messages.findLast(({ role }) => role === "user");
+  // The last asked: never one a stop withdrew unanswered.
+  const lastQuestion = view.messages.findLast(
+    (message) => message.role === "user" && message.unanswered !== true
+  );
   // A turn cut off says why in the thread, with Continue, where core said
   // (core says an unplanned failure in no words: the thread says it was
   // cut off).

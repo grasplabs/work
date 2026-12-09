@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
+  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatQueued,
@@ -86,7 +87,9 @@ const thread = async (
   /** The steps waiting for the person's OK, as the page passes them. */
   held?: ReadonlyMap<string, HeldStatus>,
   /** What waits for the person, as the page passes it. */
-  forYou?: ReactNode
+  forYou?: ReactNode,
+  /** What the thread shows after it, such as the line a stop says. */
+  after?: ReactNode
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -143,7 +146,9 @@ const thread = async (
         held={held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
-      />
+      >
+        {after}
+      </ChatThread>
     ),
   });
   const router = createRouter({
@@ -1629,6 +1634,90 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       writing: { status: "streaming", words: true },
       kept: { status: "done", again: true, failed: 0 },
+    });
+  });
+
+  it("draws the questions a stop withdrew unanswered as the person's own under the line that says it stopped, each saying it wasn't answered, with its files, Ask again staying under the answer to the last question asked", async () => {
+    const files: ChatFile[] = [
+      {
+        id: "f1",
+        name: "invoice.pdf",
+        type: "pdf",
+        bytes: 2048,
+        createdAt: "2026-10-27T09:00:06.000Z",
+      },
+    ];
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Four.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "user",
+          text: "And 3 + 3?",
+          files,
+          unanswered: true,
+          at: "2026-10-27T09:00:06.000Z",
+        },
+        {
+          id: 4,
+          role: "user",
+          text: "And 4 + 4?",
+          unanswered: true,
+          at: "2026-10-27T09:00:07.000Z",
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      <p data-testid="stop">Grasp stopped.</p>
+    );
+    const stop = document.querySelector('[data-testid="stop"]');
+    const rows = [...document.querySelectorAll('[data-slot="message"]')];
+    const unasked = rows.slice(-2);
+    // Every element, in the order the page draws them.
+    const drawn = [...document.querySelectorAll("*")];
+
+    expect({
+      // Each the person's words, then that it wasn't answered.
+      last: unasked.map((row) => [
+        ["And 3 + 3?", "And 4 + 4?"].find((text) =>
+          row.textContent.includes(text)
+        ),
+        row.textContent.endsWith("Not answered"),
+      ]),
+      // Under the line that says it stopped.
+      below: unasked.map(
+        (row) => drawn.indexOf(row) > drawn.indexOf(stop ?? row)
+      ),
+      file: unasked[0]?.textContent.includes("invoice.pdf"),
+      again: answer()?.querySelector('button[aria-label="Ask again"]') !== null,
+    }).toStrictEqual({
+      last: [
+        ["And 3 + 3?", true],
+        ["And 4 + 4?", true],
+      ],
+      below: [true, true],
+      file: true,
+      again: true,
     });
   });
 

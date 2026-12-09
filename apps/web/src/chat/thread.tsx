@@ -1010,8 +1010,11 @@ const lastAnswerOf = (
   );
   const answersLast =
     lastAnswer !== undefined &&
-    messages.findLastIndex(({ role }) => role === "user") <
-      messages.indexOf(lastAnswer);
+    // A question a stop withdrew unanswered was never asked: the answer
+    // before it still answers the last one asked.
+    messages.findLastIndex(
+      (message) => message.role === "user" && message.unanswered !== true
+    ) < messages.indexOf(lastAnswer);
   return {
     lastAnswer,
     answersLast,
@@ -1067,14 +1070,21 @@ const AnsweredOnceDecided = () => (
  * What the person asked, in their bubble: their answers to the agent's
  * questions (`asked`, the reply before it) as each question and its
  * answer; anything else as they wrote it. One asked after the step whose
- * change waits (`waits`) says it is answered once they decide.
+ * change waits (`waits`) says it is answered once they decide. One sent
+ * while Grasp worked that a stop of Grasp's own withdrew before it was
+ * asked (`unanswered`) says it wasn't answered.
  */
 const Question = ({
   message,
   asked,
   waits = false,
 }: {
-  message: { text: string; files?: readonly CardFile[]; at: string };
+  message: {
+    text: string;
+    files?: readonly CardFile[];
+    at: string;
+    unanswered?: true;
+  };
   asked: Answer["asked"];
   waits?: boolean;
 }) => {
@@ -1108,6 +1118,11 @@ const Question = ({
         </Bubble>
         <SentAt at={message.at} />
         {waits ? <AnsweredOnceDecided /> : null}
+        {message.unanswered === true ? (
+          <Text color="muted" size="sm">
+            <Trans>Not answered</Trans>
+          </Text>
+        ) : null}
       </MessageContent>
     </Message>
   );
@@ -1720,7 +1735,9 @@ const afterRow = (children: ReactNode): Row | undefined =>
  * after it, never under the answer before while core's copy of the
  * question is on its way; then what is queued behind the answer, and the
  * question on its way among them when it was sent while Grasp answered;
- * then what the thread shows after (`after`).
+ * then what the thread shows after (`after`). With nothing on its way,
+ * the questions a stop withdrew unanswered as the thread ends come last,
+ * under what it shows after: the line that says the turn stopped.
  */
 const withLast = (
   rows: Row[],
@@ -1731,7 +1748,17 @@ const withLast = (
 ): Row[] => {
   const ending = after === undefined ? [] : [after];
   if (pending === undefined) {
-    return [...rows, ...queuedRows, ...ending];
+    // The questions a stop withdrew unanswered as the thread ends, under
+    // the line that says the turn stopped (`after`).
+    const at = rows.findLastIndex(
+      (row) => !(row.kind === "question" && row.message.unanswered === true)
+    );
+    return [
+      ...rows.slice(0, at + 1),
+      ...queuedRows,
+      ...ending,
+      ...rows.slice(at + 1),
+    ];
   }
   if (pending.queues) {
     // On its way, it may yet be a question of its own, which declines
