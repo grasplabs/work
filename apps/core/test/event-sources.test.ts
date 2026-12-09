@@ -123,10 +123,13 @@ const listening = async () => {
   };
 };
 
-/** Where connect listens on `connection`: the event types. */
+/** Where connect listens on `connection` for workflows: the event types. */
 const sources = async (connection: string): Promise<string[]> => {
   const { results } = await connectDb()
-    .prepare("SELECT type FROM event_sources WHERE connection_id = ?")
+    // The Brain reads the person's own calendar on it too.
+    .prepare(
+      "SELECT type FROM event_sources WHERE connection_id = ? AND consumer = 'workflows'"
+    )
     .bind(connection)
     .all();
   return z
@@ -174,8 +177,11 @@ describe("connector events", () => {
       runs: runs.map(({ status, result }) => ({ status, output: result })),
       reads: events
         .filter(
-          ({ action, target }) =>
-            action.startsWith("connection.events.") && target?.id === connection
+          ({ action, target, detail }) =>
+            action.startsWith("connection.events.") &&
+            target?.id === connection &&
+            // A workflow's source, not the Brain's of the same connection.
+            detail?.consumer !== "brain"
         )
         .map(({ action, provenance }) => [action, provenance]),
     }).toStrictEqual({
