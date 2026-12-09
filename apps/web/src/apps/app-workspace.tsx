@@ -59,8 +59,7 @@ import { hasChanges, useDraft } from "../drafts/use-draft.ts";
 import type { DraftHeard } from "../drafts/use-draft.ts";
 import { ItemBar, ItemShell } from "../frame/item-shell.tsx";
 import { LoadingLines } from "../frame/page-states.tsx";
-import { SettingUp, SettingUpBar } from "../frame/setting-up.tsx";
-import type { SetUp } from "../frame/setting-up.tsx";
+import { SettingUpBar } from "../frame/setting-up.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { pageHref } from "../pages/app-address.ts";
@@ -380,7 +379,7 @@ const WorkspaceBar = ({
   running?: boolean;
   /** Whether it is shared and has changes only its builders see. */
   pending?: boolean;
-  /** Whether Grasp sets up a new App still (`SetUp`): its name alone, and Share off. */
+  /** Whether Grasp sets up a new App still (`useSettingUp`): its name alone, and Share off. */
   settingUp?: boolean;
   /** Told once it was shared or published from here. */
   onShared?: () => void;
@@ -729,24 +728,19 @@ const MadeTip = ({ app }: { app: string }) => {
 
 /**
  * What covers the preview's frame: a new App's first build while Grasp
- * sets it up (or that it isn't ready), or, failed to start mid-turn, that
- * Grasp is still at it; none otherwise, the frame showing its own state.
+ * sets it up, or, failed to start mid-turn, that Grasp is still at it;
+ * none otherwise, the frame showing its own state.
  */
 const coverOf = ({
-  setUp,
+  settingUp,
   running,
   failed,
-  name,
 }: {
-  setUp: SetUp;
+  settingUp: boolean;
   running: boolean;
   failed: boolean;
-  name: string;
 }): ReactNode => {
-  if (setUp === "failed") {
-    return <SettingUp failed name={name} />;
-  }
-  if (setUp === "setting-up") {
+  if (settingUp) {
     return <FirstBuild />;
   }
   return running && failed ? <StillWorking /> : null;
@@ -773,8 +767,8 @@ const PreviewArea = ({
   told,
   shown,
   running,
-  setUp,
-  onFrame,
+  settingUp,
+  onRunning,
   onChanged,
   onMoved,
   onStatus,
@@ -798,10 +792,10 @@ const PreviewArea = ({
   told: DraftHeard | undefined;
   shown: ReadOnlyShown | undefined;
   running: boolean;
-  /** Where a new App's first version stands: the preview shows once ready. */
-  setUp: SetUp;
-  /** Told each time its pages run, or failed to, at the draft's revision. */
-  onFrame: (state: "running" | "failed", at: number) => void;
+  /** Whether Grasp sets up a new App still: the preview shows once it doesn't. */
+  settingUp: boolean;
+  /** Told each time its pages run. */
+  onRunning: () => void;
   /** Told once the draft changed here. */
   onChanged: () => void;
   /** Told where the App's router went, for the bar to say. */
@@ -833,7 +827,7 @@ const PreviewArea = ({
   if (draft === undefined) {
     return <DraftPreviewLoading width={width} />;
   }
-  const ready = setUp === "ready";
+  const ready = !settingUp;
   // No page to preview: the App asks what it should do instead.
   if (
     ready &&
@@ -876,9 +870,7 @@ const PreviewArea = ({
       {/* Running unseen while Grasp sets it up, so it is there to fade
         in once its first version runs; and broken mid-turn, never the
         error while Grasp still works on it. */}
-      <FrameCover
-        cover={coverOf({ setUp, running, failed: startFailed, name })}
-      >
+      <FrameCover cover={coverOf({ settingUp, running, failed: startFailed })}>
         <DraftPreview
           app={app.id}
           at={at}
@@ -894,7 +886,6 @@ const PreviewArea = ({
           onEnded={(end) => {
             if (end.status === "failed") {
               setStartFailed(true);
-              onFrame("failed", revision);
             }
             if (
               end.status === "failed" &&
@@ -911,7 +902,7 @@ const PreviewArea = ({
           }}
           onRunning={() => {
             setStartFailed(false);
-            onFrame("running", revision);
+            onRunning();
           }}
           onStatus={onStatus}
           shown={shown}
@@ -1120,59 +1111,36 @@ const showsTeams = (
   shown: ReadOnlyShown | undefined
 ): boolean => shown === undefined && env === "live";
 
-/** The preview's frame, as it last said, at the draft's revision. */
-interface FrameAt {
-  app: string;
-  state: "running" | "failed";
-  at: number;
-}
-
 /**
- * Where a new App's first version stands, from what the page sees now, so
- * a reload lands where it was: while Grasp builds a new App (no version
- * yet) for the first time, it is being set up; once Grasp is done, what it
- * made shows, or, its preview failed at the draft's revision, a calm
- * "isn't ready yet" with Try again. Running once, it stays ready: a later
- * change that breaks it shows as any change does. Never waiting on what
- * may not come: nothing but Grasp's own turn holds the setting-up screen,
- * and only once Grasp's turn after its Build it ended (`built`) does it
- * say it isn't ready: a builder's own first steps (a table in Data) are
- * theirs to go on with.
+ * Whether a new App is being set up, from what the page sees now, so a
+ * reload lands where it was: while Grasp builds it (no version yet), until
+ * its preview runs once. Else its page as it is, the start that asks what
+ * it should do when nothing came of it: the chat says what happened.
+ * Running once, it stays so: a later change that breaks it shows as any
+ * change does.
  */
-const useSetUp = ({
+const useSettingUp = ({
   app,
   shown,
   busy,
-  built,
-  revision,
 }: {
   app: App;
   shown: ReadOnlyShown | undefined;
   busy: boolean;
-  /** Whether Grasp answered after the Build it that made the App. */
-  built: boolean;
-  revision: number;
-}): {
-  setUp: SetUp;
-  onFrame: (state: "running" | "failed", at: number) => void;
-} => {
-  const [frame, setFrame] = useState<FrameAt>();
-  const [readyApp, setReadyApp] = useState<string>();
-  const ours = frame?.app === app.id ? frame : undefined;
-  const ready = readyApp === app.id;
-  if (ours?.state === "running" && !ready) {
-    setReadyApp(app.id);
-  }
-  const onFrame = (state: "running" | "failed", at: number): void => {
-    setFrame({ app: app.id, state, at });
+}): { settingUp: boolean; onRunning: () => void } => {
+  // The App whose preview was seen running on this page.
+  const [ranApp, setRanApp] = useState<string>();
+  const onRunning = (): void => {
+    setRanApp(app.id);
   };
-  const fresh = app.currentVersion === null && shown === undefined && !ready;
-  if (fresh && busy) {
-    return { setUp: "setting-up", onFrame };
-  }
-  const failed =
-    fresh && built && ours?.state === "failed" && ours.at === revision;
-  return { setUp: failed ? "failed" : "ready", onFrame };
+  return {
+    settingUp:
+      busy &&
+      app.currentVersion === null &&
+      shown === undefined &&
+      ranApp !== app.id,
+    onRunning,
+  };
 };
 
 /**
@@ -1330,14 +1298,13 @@ const Building = ({
   identity: Identity;
 }) => {
   const testData = useAskForTestData();
-  const { running, busy, built, worked } = useChatAbout(
+  const { running, busy, worked } = useChatAbout(
     { kind: "app", id: app.id },
-    app.name,
-    app.currentVersion === null
+    app.name
   );
   // Its preview's frame stays in the page whatever view shows: it takes
   // each build.
-  const { draft, revision, told, reread } = useDraft(
+  const { draft, told, reread } = useDraft(
     { kind: "app", id: app.id },
     worked,
     { builds: true }
@@ -1352,14 +1319,7 @@ const Building = ({
   const [shares, setShares] = useState(0);
   const membersRead = useMembersRead({ kind: "app", id: app.id }, shares);
   const members = membersRead?.state === "ready" ? membersRead.data : undefined;
-  const { setUp, onFrame } = useSetUp({
-    app,
-    shown,
-    busy,
-    built,
-    revision: revision ?? 0,
-  });
-  const settingUp = setUp !== "ready";
+  const { settingUp, onRunning } = useSettingUp({ app, shown, busy });
   const theirs = showsTeams(env, shown);
   const showing: WorkspaceEnv = theirs ? "live" : "draft";
   const { changesLine, previewed } = useChangesLine({
@@ -1462,11 +1422,11 @@ const Building = ({
               key={`${shownKey(shown)}/${resets}/${reloads}`}
               width={width}
               onChanged={reread}
-              onFrame={onFrame}
+              onRunning={onRunning}
               onMoved={onMoved}
               onStatus={setStatus}
               running={running}
-              setUp={setUp}
+              settingUp={settingUp}
               shown={shown}
             />
           )

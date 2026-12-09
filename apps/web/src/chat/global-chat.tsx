@@ -24,7 +24,6 @@ import {
 } from "./active-chat.ts";
 import type { ChatSlot } from "./active-chat.ts";
 import { pendingAsk } from "./asked-questions.tsx";
-import { useAnsweredAfterBuild } from "./build-answered.ts";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
@@ -357,15 +356,12 @@ export const useChatToggles = (): boolean => {
  * doesn't build (no subject). Answers that chat, once its slot holds it,
  * and nothing of the chat it showed before: its ID,
  * whether its agent works on it (`running`), or checks it too (`busy`),
- * whether Grasp answered after the Build it that made it (`built`), how
- * often its agent wrote drafts (`worked`), which reads the page again,
+ * how often its agent wrote drafts (`worked`), which reads the page again,
  * and what the person calls it, its chat's title, which the plan named.
  */
 export const useChatAbout = (
   subject: ChatSubject | undefined,
-  name: string,
-  /** Whether the subject has no version yet: only then does `built` read the chat back. */
-  fresh = false
+  name: string
 ) => {
   const chat = useGlobalChat();
   const slot = subject === undefined ? undefined : slotOf(subject);
@@ -382,17 +378,10 @@ export const useChatAbout = (
   }, [slot, name]);
   const ours = slot !== undefined && chat.slot === slot;
   const running = ours && chat.view.running;
-  const answered = useAnsweredAfterBuild(
-    ours ? chat.chatId : undefined,
-    chat.view,
-    subject,
-    fresh
-  );
   return {
     chatId: ours ? chat.chatId : undefined,
     running,
     busy: running || (ours && chat.view.checking),
-    built: ours && answered,
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
   };
