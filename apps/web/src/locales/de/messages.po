@@ -1144,10 +1144,6 @@ msgstr "{name} ist zu groß."
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} ist noch nicht auf der Anmeldeseite."
 
-#: src/frame/setting-up.tsx
-msgid "{name} isn't ready yet"
-msgstr "{name} ist noch nicht bereit"
-
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} leitet das Team"
@@ -8624,10 +8620,6 @@ msgstr "Grasp konnte Ihren Zugriff gerade nicht prüfen, deshalb wurde die Antwo
 #: src/interview/api.ts
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp konnte das gerade nicht tun. Versuchen Sie es gleich noch einmal."
-
-#: src/frame/setting-up.tsx
-msgid "Grasp couldn't finish setting it up this time."
-msgstr "Grasp konnte die Einrichtung diesmal nicht abschließen."
 
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
@@ -20854,7 +20846,6 @@ msgstr "Versuchen"
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/frame/setting-up.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-card.tsx
 #: src/inbox/inbox-page.tsx
@@ -20868,10 +20859,6 @@ msgstr "Versuchen"
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Erneut versuchen"
-
-#: src/frame/setting-up.tsx
-msgid "Try again to set up {name}."
-msgstr "Versuchen Sie noch einmal, {name} einzurichten."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"

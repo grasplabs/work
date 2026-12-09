@@ -1232,12 +1232,6 @@ export interface ChatQueued {
   text: string;
 }
 
-/** What a Build it made: an App or a workflow, by ID. */
-export interface ChatMade {
-  kind: "app" | "workflow";
-  id: string;
-}
-
 /**
  * The most messages a page of a chat's history holds (`ChatsApi.watch`'s
  * first update, `ChatsApi.history`), give or take the rest of a turn: a
