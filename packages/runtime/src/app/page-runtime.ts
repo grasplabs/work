@@ -1,6 +1,7 @@
 import {
   pageFrameMounted,
   pageFrameNoCookie,
+  pageFrameNotLoaded,
 } from "@grasp-os/shared/page-limits";
 /**
  * What runs an App's pages inside its sandboxed frame, as one single
@@ -35,7 +36,6 @@ import { createRoot } from "react-dom/client";
 import { clientInternals, GraspClient } from "./client-core.ts";
 import { GraspError } from "./client-error.ts";
 import { frameLink, frameTransport } from "./frame-link.ts";
-import { moduleUnloaded } from "./module-load.ts";
 import { bridge, connectBridge } from "./page-bridge.ts";
 import type { PageBridge } from "./page-bridge.ts";
 import {
@@ -46,6 +46,7 @@ import {
   reportProblems,
   reportTo,
 } from "./page-problems.ts";
+import { notLoaded } from "./preview-updates.ts";
 import { GraspProvider } from "./react/provider.ts";
 
 /**
@@ -243,7 +244,17 @@ export const runPage = async (
       }
     })();
   });
-  reportProblems(entry);
+  // A module of the frame the browser couldn't load, as it starts or
+  // later (`notLoaded`): no problem of the App's, which the page starts
+  // the frame afresh on (`pageFrameNotLoaded`).
+  const directory = new URL("./", entry).href;
+  const unloaded = (): void => {
+    parent.postMessage(
+      { type: pageFrameNotLoaded, load: start.load },
+      start.host
+    );
+  };
+  reportProblems(entry, unloaded);
   // Connected while the pages' modules load, so their first call waits on
   // neither: one that fails here is made again by that call. A card
   // picture's frame calls nothing of its App's.
@@ -323,12 +334,20 @@ export const runPage = async (
     const { mounted } = hooks;
     createRoot(root, {
       onUncaughtError: (error) => {
+        if (notLoaded(error, directory)) {
+          unloaded();
+          return;
+        }
         hooks.renderFailed?.();
         report({ kind: "error", ...describe(error) });
       },
       // What a boundary caught: of a structured SDK error only its code
       // and request ID, never the domain message it may carry.
       onCaughtError: (error) => {
+        if (notLoaded(error, directory)) {
+          unloaded();
+          return;
+        }
         hooks.renderFailed?.();
         report({
           kind: "error",
@@ -365,9 +384,15 @@ export const runPage = async (
     );
   } catch (error) {
     // A browser that keeps no cookie of the App's address is no error of
-    // the App's: its builders' error log hears nothing of it. Nor is a
-    // module the browser couldn't load (`moduleUnloaded`).
-    if (!(await saidNoCookie(entry, start)) && !moduleUnloaded(error)) {
+    // the App's (its import fails as one not loaded does, so it is asked
+    // first), nor is a module it couldn't load: its builders' error log
+    // hears nothing of either.
+    if (await saidNoCookie(entry, start)) {
+      return;
+    }
+    if (notLoaded(error, directory)) {
+      unloaded();
+    } else {
       report({ kind: "error", ...describe(error) });
     }
   }

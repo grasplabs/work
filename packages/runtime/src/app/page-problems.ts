@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 import { GraspError } from "./client-error.ts";
 import { calledByApp } from "./console-origin.ts";
+import { notLoaded } from "./preview-updates.ts";
 
 // What goes wrong in the pages: reported to the App for its error log (a
 // draft's preview's, for the next check of the draft), and shown in place
@@ -80,17 +81,27 @@ export const reportProblem = (
 /**
  * Reports the pages' uncaught errors and `console.error` calls:
  * `entry` is the address of the route tree's module, beside which
- * every App module of the frame is (core's page-frame.ts).
+ * every App module of the frame is (core's page-frame.ts). A module of
+ * the frame the browser couldn't load (`notLoaded`), as one the pages
+ * import as they go, is no problem of the App's: it goes to `unloaded`
+ * instead.
  */
-export const reportProblems = (entry: string): void => {
+export const reportProblems = (entry: string, unloaded: () => void): void => {
+  const appDirectory = new URL("./", entry).href;
+  const problem = (kind: "error" | "rejection", value: unknown): void => {
+    if (notLoaded(value, appDirectory)) {
+      unloaded();
+    } else {
+      report({ kind, ...describe(value) });
+    }
+  };
   addEventListener("error", (event) => {
-    report({ kind: "error", ...describe(event.error ?? event.message) });
+    problem("error", event.error ?? event.message);
   });
   addEventListener("unhandledrejection", (event) => {
-    report({ kind: "rejection", ...describe(event.reason) });
+    problem("rejection", event.reason);
   });
   const logError = console.error.bind(console);
-  const appDirectory = new URL("./", entry).href;
   console.error = (...args: unknown[]) => {
     logError(...args);
     const [first] = args;

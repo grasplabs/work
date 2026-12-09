@@ -46,7 +46,6 @@ import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
 import { stagedPreview } from "./preview-build.ts";
-import type { Staging } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
 
 // The one gate every change of an App's draft passes before its preview
@@ -715,13 +714,19 @@ const concluded = (builds: GateBuilds, registered: boolean): boolean =>
   );
 
 /**
+ * What the App's object is told of a build of its pages before it is
+ * staged: its frame's artifact and its App modules' addresses
+ * (preview-build.ts `stagedPreview`).
+ */
+export type Staging = (artifact: string, modules: readonly string[]) => void;
+
+/**
  * The gate of `draft`, App `app`'s draft at one revision (or the version
  * it shows while it changes nothing): its pages, its server code and its
  * lint at once, each stage timed on the line of the build under way
- * (build-stages.ts). Its seals are `sealer`'s; its frame is staged as
- * `staging` says (preview-build.ts `Staging`). Throws only what isn't a
- * build's own (the draft unread); a build that couldn't run is in its
- * verdict.
+ * (build-stages.ts). Its seals are `sealer`'s; its frame is told to
+ * `staging` before it is staged. Throws only what isn't a build's own (the
+ * draft unread); a build that couldn't run is in its verdict.
  */
 export const gate = async (
   env: Env,

@@ -8,6 +8,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import {
   dependencyRequests,
   sdkArtifactRefs,
+  sdkArtifacts,
   sdkReleaseManifests,
 } from "./db/core/schema.ts";
 import { inForce } from "./packages/approvals.ts";
@@ -126,19 +127,25 @@ export const releaseInForceSql = (app: string, version: number | SQL): SQL =>
 
 /**
  * Where file `sha256` of a published build of App `app` stands now, which
- * the build loads as of package graph `graph`: `revoked` once that graph
- * is in force for nobody (`bundlesRevoked`), `unheld` unless a release of
- * the App in force (`releaseRevocationSql`) holds it among its artifacts
- * (`sdk_artifact_refs`), else `served`. One statement. A release's
- * artifacts stay for good, revoked or not, so this, not their presence,
- * ends what a revoked release served.
+ * the build loads as of package graph `graph` from the release's artifact
+ * at `generation`: `revoked` once that graph is in force for nobody
+ * (`bundlesRevoked`); `unheld` unless a release of the App in force
+ * (`releaseRevocationSql`) holds it among its artifacts
+ * (`sdk_artifact_refs`); `moved` when one does, but the artifact is at
+ * another generation now (`sdk_artifacts`: its releases' artifacts went,
+ * and a later release sealed it again); else `served`. One statement. A
+ * release's artifacts stay for good, revoked or not, so this, not their
+ * presence, ends what a revoked release served.
  */
 export const releasedFileStanding = async (
   env: Pick<Env, "DB">,
   app: string,
-  sha256: string,
-  graph: string
-): Promise<"revoked" | "unheld" | "served"> => {
+  {
+    sha256,
+    graph,
+    generation,
+  }: { sha256: string; graph: string; generation: string }
+): Promise<"revoked" | "unheld" | "moved" | "served"> => {
   const [row] = await drizzle(env.DB)
     .select({
       revoked: sql<number>`${graphRevokedSql(sql`${graph}`)}`,
@@ -147,12 +154,17 @@ export const releasedFileStanding = async (
           ON sealed.seal_id = held.seal AND sealed.app_id = ${app}
         WHERE held.sha256 = ${sha256}
           AND ${releaseRevocationSql(sql.raw("sealed"))} IS NULL)`,
+      current: sql<number>`EXISTS (SELECT 1 FROM ${sdkArtifacts} AS stored
+        WHERE stored.sha256 = ${sha256} AND stored.generation = ${generation})`,
     })
     .from(sql`(SELECT 1)`);
   if (row?.revoked !== 0) {
     return "revoked";
   }
-  return row.held === 1 ? "served" : "unheld";
+  if (row.held !== 1) {
+    return "unheld";
+  }
+  return row.current === 1 ? "served" : "moved";
 };
 
 /**

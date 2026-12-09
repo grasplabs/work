@@ -1,4 +1,3 @@
-import type { PreviewRefresh } from "@grasp-os/shared/chat";
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
@@ -201,9 +200,6 @@ const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
 };
 
 const hour = 60 * 60 * 1000;
-
-/** How long a push the test waits for may take to land: a build of the draft. */
-const pushWaits = { timeout: 60_000, interval: 20 };
 
 /** The names `names`, a frame's import map or a push, serves its package files under. */
 const namesOf = (names: Record<string, string>): string[] =>
@@ -1342,7 +1338,7 @@ export const Route = createFileRoute("/")({
     });
   });
 
-  it("pushes a frame whose first open found a file of its packages gone another build of the same revision, every file of them named anew, which a fresh start loads in full, the builder having put the file again", async () => {
+  it("opens a preview afresh, once its frame's first open found a file of its packages gone, on the build that 404 began, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const chart = await chartPackage();
@@ -1351,6 +1347,8 @@ export const Route = createFileRoute("/")({
       "src/routes/index.tsx": deskCharting(chart),
     });
     const following = await followBuilds(builder, app);
+    // What the tab was told of the revision, which it keeps.
+    const told = refreshed(await following.at(revision));
     const opened = await builder.api.apps.preview.open(app);
     // Swept between its staging and the frame asking for it.
     const staged = await env.FILES.get(frameKey(opened.artifact));
@@ -1364,45 +1362,84 @@ export const Route = createFileRoute("/")({
       Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
     );
     const first = await loadFrame(opened);
-    const openedNames = namesOf(first?.packageMap ?? {});
-    // What core pushes the frame, its import of the file having failed.
-    let renamed: PreviewRefresh | undefined;
-    try {
-      renamed = await vi.waitFor(() => {
-        const found = following.told
-          .map(({ preview }) => preview)
-          .find(
-            (built) =>
-              "refresh" in built &&
-              namesOf(built.refresh.packages).join(",") !==
-                openedNames.join(",")
-          );
-        expect(found, "A build naming the files anew pushed").toBeDefined();
-        return found === undefined ? undefined : refreshed(found);
-      }, pushWaits);
-    } finally {
-      await following.release();
-    }
+    // The frame's fresh start, at once (the web's page-host.ts): its open
+    // waits for the build the 404 began.
     const again = await loadFrame(await builder.api.apps.preview.open(app));
+    await previewOf(app).prepare();
+    await following.release();
 
     expect({
       firstServed: Object.values(first?.packages ?? {}).every(
         (code) => code !== "Not found"
       ),
-      pushed: {
-        revision: renamed?.revision,
-        files: namesOf(renamed?.packages ?? {}).length,
-      },
       again: {
         names: namesOf(again?.packageMap ?? {}),
         served: Object.values(again?.packages ?? {}).every(
           (code) => code !== "Not found"
         ),
       },
+      told: namesOf(told.packages),
+      // Every build of the revision told since: what a tab replays.
+      toldSince: following.told
+        .filter((each) => each.revision === revision)
+        .every(
+          ({ preview }) =>
+            namesOf(refreshed(preview).packages).join(",") ===
+            namesOf(told.packages).join(",")
+        ),
     }).toStrictEqual({
       firstServed: false,
-      pushed: { revision, files: openedNames.length },
-      again: { names: namesOf(renamed?.packages ?? {}), served: true },
+      again: { names: namesOf(first?.packageMap ?? {}), served: true },
+      told: namesOf(first?.packageMap ?? {}),
+      toldSince: true,
+    });
+  });
+
+  it("opens a refused draft's preview afresh, once its frame found a file of its packages gone, on its last good build staged again, fixing, every file served under the names it had", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    await previewOf(app).opened();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const manifest: unknown = await staged?.json();
+    const { packages } = z
+      .object({
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(manifest);
+    await env.FILES.delete(
+      Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
+    );
+    const first = await loadFrame(opened);
+    const again = await previewOf(app).opened();
+    const loaded = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      firstServed: Object.values(first?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      state: again.state,
+      revision: again.result.revision,
+      shows: again.result.refresh.appVersion,
+      names: namesOf(loaded?.packageMap ?? {}),
+      served: Object.values(loaded?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+    }).toStrictEqual({
+      firstServed: false,
+      state: "fixing",
+      revision: good,
+      shows: undefined,
+      names: namesOf(first?.packageMap ?? {}),
+      served: true,
     });
   });
 

@@ -302,6 +302,18 @@ const hello = async (by: Identity, app: string) => {
  * beside its entry, each loaded as the page asks for it: its builder, its
  * ID and its pages' artifact.
  */
+/** The App's files with a page loading the first of package `parts`' parts, on a button saying `label`. */
+const partsPage = (parts: string, label: string): TestSource =>
+  withFiles(files, {
+    "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { parts } from ${JSON.stringify(parts)};
+
+const Desk = () => <button onClick={() => void parts[0]?.()}>${label}</button>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+  });
+
 const releasedWithParts = async (count: number) => {
   const builder = await signedInApi(idp, "builder");
   const { id: app } = await builder.api.apps.create({ name: "Sealed pages" });
@@ -340,21 +352,9 @@ const releasedWithParts = async (count: number) => {
     approved: true,
     graphHash: request.graphHash,
   });
-  await release(
-    builder,
-    app,
-    withFiles(files, {
-      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-import { parts } from ${JSON.stringify(parts)};
-
-const Desk = () => <button onClick={() => void parts[0]?.()}>Parts</button>;
-
-export const Route = createFileRoute("/")({ component: Desk });
-`,
-    })
-  );
+  await release(builder, app, partsPage(parts, "Parts"));
   const { artifact } = await sealedPagesOf(app);
-  return { builder, app, artifact };
+  return { builder, app, artifact, parts };
 };
 
 const manifestKey = async ({
@@ -625,38 +625,76 @@ export const Route = createFileRoute("/")({ component: Desk });
     });
   });
 
-  it("refuses every open of a published version once its frame found a file of its packages gone from its release, as of a damaged version, at once: never staged again to fail in the person's frame", async () => {
-    const { builder, app, artifact } = await releasedWithParts(1);
+  it("answers a published frame's ask for a file of its packages at a generation its release's artifact no longer has with a 404, reading nothing, and stages the version anew at the one it has: a fresh start loads it all", async () => {
+    const { builder, app } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));
     const [file = ""] = Object.keys(frame?.packages ?? {});
     // Kept by the SHA-256 of its bytes, which its name starts with.
     const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
-    await env.FILES.delete(await artifactKey(sha256));
+    // Its artifact made again under another generation, as one whose
+    // releases all went, then sealed again by a later one, is.
+    const before = await artifactKey(sha256);
+    const stored = await env.FILES.get(before);
+    const bytes = await stored?.arrayBuffer();
+    await env.DB.prepare(
+      "UPDATE sdk_artifacts SET generation = lower(hex(randomblob(16))) WHERE sha256 = ?"
+    )
+      .bind(sha256)
+      .run();
+    const moved = await artifactKey(sha256);
+    await env.FILES.put(moved, bytes ?? "", { sha256 });
+    await env.FILES.delete(before);
     const asked = await fromFrame(file, frame?.cookie ?? "");
     await asked.body?.cancel();
-    const key = await manifestKey({ app, artifact });
-    const marked = await env.FILES.head(key);
-    const opens = [
-      await failure(async () => await builder.api.pages.open(app)),
-      await failure(async () => await builder.api.pages.open(app)),
-    ];
-
-    const after = await env.FILES.head(key);
+    const again = await loadFrame(await builder.api.pages.open(app));
+    const [named = ""] = Object.keys(again?.packages ?? {});
 
     expect({
       asked: asked.status,
-      opens,
-      // Neither open staged it again.
-      kept: after?.version === marked?.version,
+      generation: named.split("/").at(-1)?.split(".")[2],
+      served: Object.values(again?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
     }).toStrictEqual({
       asked: 404,
-      opens: ["version.artifact_corrupt", "version.artifact_corrupt"],
-      kept: true,
+      generation: moved.split("/").at(-1),
+      served: true,
     });
   });
 
-  it("serves a published page's package files only while a release of the App in force holds them: none once an admin revoked its release, whose artifacts stay", async () => {
-    const { builder, app } = await releasedWithParts(1);
+  it("answers a published frame's ask for a file of its packages its release holds but storage lost with a 404, changing nothing, so the version opens as before and serves it again once storage has it again", async () => {
+    const { builder, app, artifact } = await releasedWithParts(1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [file = ""] = Object.keys(frame?.packages ?? {});
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    const key = await artifactKey(sha256);
+    const stored = await env.FILES.get(key);
+    const bytes = await stored?.arrayBuffer();
+    await env.FILES.delete(key);
+    const manifest = await manifestKey({ app, artifact });
+    const staged = await env.FILES.head(manifest);
+    /** What the frame's ask for the file is answered now. */
+    const status = async (): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    const lost = await status();
+    const opened = await failure(async () => await builder.api.pages.open(app));
+    const after = await env.FILES.head(manifest);
+    const kept = after?.version === staged?.version;
+    await env.FILES.put(key, bytes ?? "", { sha256 });
+
+    expect({ lost, opened, kept, back: await status() }).toStrictEqual({
+      lost: 404,
+      opened: "ok",
+      kept: true,
+      back: 200,
+    });
+  });
+
+  it("serves a published page's package files only while a release of the App in force holds them, another release than its own among them: none once an admin revoked both, whose artifacts stay", async () => {
+    const { builder, app, parts } = await releasedWithParts(1);
     const frame = await loadFrame(await builder.api.pages.open(app));
     const named = Object.keys(frame?.packages ?? {});
     /** What the frame's ask for each of its package files is answered now. */
@@ -669,21 +707,32 @@ export const Route = createFileRoute("/")({ component: Desk });
         })
       );
     const before = await statuses();
-    const { currentVersion } = await builder.api.apps.get(app);
-    await revokeRelease(
-      env,
-      await actingPerson("admin"),
-      { app: appIdSchema.parse(app), version: currentVersion ?? 0 },
-      "Leaks data"
-    );
+    const { currentVersion: first } = await builder.api.apps.get(app);
+    // A later release, other pages loading the same files.
+    const later = await release(builder, app, partsPage(parts, "More parts"));
+    const admin = await actingPerson("admin");
+    /** Revokes `version` of the App, as an admin does. */
+    const revoke = async (version: number): Promise<void> => {
+      await revokeRelease(
+        env,
+        admin,
+        { app: appIdSchema.parse(app), version },
+        "Leaks data"
+      );
+    };
+    await revoke(first ?? 0);
+    const byLater = await statuses();
+    await revoke(later);
     const [sha256 = ""] = named[0]?.split("/").at(-1)?.split(".") ?? [];
 
     expect({
       before,
+      byLater,
       after: await statuses(),
       kept: (await env.FILES.head(await artifactKey(sha256))) !== null,
     }).toStrictEqual({
       before: named.map(() => 200),
+      byLater: named.map(() => 200),
       after: named.map(() => 404),
       kept: true,
     });

@@ -37,7 +37,7 @@ import { FrameCover, FrameLoading } from "./frame-cover.tsx";
 import { FrameFailure } from "./frame-failure.tsx";
 import { frameQuestions } from "./frame-questions.ts";
 import type { Asked } from "./frame-questions.ts";
-import { afterStartOn } from "./frame-restart.ts";
+import { afterStart } from "./frame-restart.ts";
 import { LeaveConfirmDialog } from "./leave-confirm-dialog.tsx";
 import { frameLocation, locationHold, pageAt } from "./location-hold.ts";
 import type { LocationHold } from "./location-hold.ts";
@@ -700,9 +700,7 @@ const FramedPage = ({
   /** What a page around it does that would drop the frame (`FrameGuard`). */
   ref?: Ref<FrameGuard> | undefined;
 }) => {
-  // The draft's newest revision, and the newest build of the preview core
-  // pushed, alike the one the frame's start began with (`afterStartOn`).
-  const { revision, built }: Partial<DraftHeard> = told ?? {};
+  const revision = told?.revision;
   const [state, setState] = useState<PageState>({ status: "loading" });
   // That the preview started afresh by itself, having taken what one
   // frame takes: said until the page does anything else.
@@ -800,11 +798,6 @@ const FramedPage = ({
   useEffect(() => {
     revisionNow.current = revision;
   }, [revision]);
-  const builtAtStart = useRef(built);
-  const builtNow = useRef(built);
-  useEffect(() => {
-    builtNow.current = built;
-  }, [built]);
 
   const showUpdate = (next: Update) => {
     updateNow.current = next;
@@ -816,7 +809,6 @@ const FramedPage = ({
   const reload = (why: PreviewStartReason) => {
     showUpdate("none");
     startedAt.current = revisionNow.current;
-    builtAtStart.current = builtNow.current;
     setState({ status: "loading" });
     setAttempt((last) => ({ count: last.count + 1, why }));
     reloadTo.current?.();
@@ -825,23 +817,17 @@ const FramedPage = ({
   // page wasn't there, it didn't start in time) takes no updates: only a
   // running frame follows the draft's revisions. So a newer revision
   // starts it afresh (`afterStart`), as a draft that fixes it should
-  // show, and so does another build core pushed of it (one built again
-  // once a file of its packages was found gone); one that runs takes it
-  // in place.
+  // show; one that runs takes it in place.
   useEffect(() => {
-    const next = afterStartOn(state, revision, startedAt.current, {
-      built,
-      atStart: builtAtStart.current,
-    });
+    const next = afterStart(state, revision, startedAt.current);
     startedAt.current = next.startedAt;
-    builtAtStart.current = next.atStart;
     if (next.afresh) {
       // As `reload`, from here: nothing was offered to a failed start.
       setState({ status: "loading" });
       setAttempt((last) => ({ count: last.count + 1, why: "failed" }));
       reloadTo.current?.();
     }
-  }, [state, revision, built]);
+  }, [state, revision]);
   // Another version went live: a page with nothing unsaved switches
   // at once; one holding edits asks once first (spec 11.5).
   const changeState = (next: PageState) => {

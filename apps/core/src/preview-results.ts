@@ -201,7 +201,7 @@ export class PreviewResults<Said> {
    * build loads files of the App's packages: its frame is trusted only so
    * long (page-frame.ts `frameStaged`), past which it is built and staged
    * again from it, as it was, whatever the draft is now
-   * (app-preview.ts `#keepLastGood`).
+   * (app-preview.ts `#keepVersion`).
    */
   keptFrom(): DraftState | undefined {
     return this.kept() === undefined

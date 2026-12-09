@@ -3,13 +3,18 @@ import type { PageBridge } from "@grasp-os/runtime/page";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { portTransport } from "@grasp-os/shared/page-port";
 import type { PageBundle } from "@grasp-os/shared/pages";
-import { pageFrameMounted, pageFrameReady } from "@grasp-os/shared/pages";
+import {
+  pageFrameMounted,
+  pageFrameNotLoaded,
+  pageFrameReady,
+} from "@grasp-os/shared/pages";
 import { RpcSession } from "capnweb";
 import type { RpcStub } from "capnweb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { CoreConnection } from "../core-connection.ts";
+import { wait } from "../core.ts";
 import { coreStandIn } from "../test-core.ts";
 import { runPage, runPreview } from "./page-host.ts";
 import type { PageState } from "./page-host.ts";
@@ -55,14 +60,24 @@ const onOpened = (): void => {
 
 const stops: (() => void)[] = [];
 
-/** Ada's tab on a stand-in core, with what core was asked, in order. */
-const tabOn = () => {
+/**
+ * Ada's tab on a stand-in core, with what core was asked, in order, and
+ * how each preview's start went, as the page reported it. Each open waits
+ * for `opened`, told how many came before it.
+ */
+const tabOn = (
+  opened: (before: number) => Promise<void> = async () => {
+    await Promise.resolve();
+  }
+) => {
   const asked: string[] = [];
+  const starts: { why: string; outcome: string }[] = [];
   const session = {
     whoami: async () => await Promise.resolve({ userId: "ada" }),
     apps: {
       preview: {
         open: async () => {
+          await opened(asked.length);
           asked.push("apps.preview.open");
           return await Promise.resolve({
             app: bundle.app,
@@ -72,13 +87,18 @@ const tabOn = () => {
             revision: 1,
           });
         },
-        started: async () => {
+        started: async (
+          _app: string,
+          { why, outcome }: { why: string; outcome: string }
+        ) => {
+          starts.push({ why, outcome });
           await Promise.resolve();
         },
       },
     },
     pages: {
       open: async () => {
+        await opened(asked.length);
         asked.push("pages.open");
         return await Promise.resolve(bundle);
       },
@@ -103,7 +123,7 @@ const tabOn = () => {
     },
     clock: { now: () => Date.now(), visible: () => true },
   });
-  return { core, asked };
+  return { core, asked, starts };
 };
 
 /**
@@ -117,7 +137,11 @@ const opening = (core: CoreConnection, preview = false) => {
   document.body.append(frame);
   const handed =
     vi.fn<(message: unknown, origin?: string, ports?: MessagePort[]) => void>();
-  const frameWindow = { postMessage: handed };
+  // A failed start sends it nowhere: emptied (page-host.ts `fail`).
+  const frameWindow = {
+    postMessage: handed,
+    location: { replace: vi.fn<(to: string) => void>() },
+  };
   Object.defineProperty(frame, "contentWindow", { value: frameWindow });
   const states: PageState[] = [];
   const onState = (state: PageState): void => {
@@ -156,20 +180,44 @@ const opening = (core: CoreConnection, preview = false) => {
       })
     );
   };
+  /** The load the page started the frame's document for, once one other than `not`. */
+  const loaded = async (not?: string): Promise<string> =>
+    await vi.waitFor(() => {
+      const load = new URL(
+        frame.getAttribute("src") ?? "about:blank",
+        document.baseURI
+      ).searchParams.get("load");
+      expect(load).not.toBeNull();
+      expect(load).not.toBe(not);
+      return load ?? "";
+    });
+  /**
+   * The frame's document saying it listens, for the load it is of: the
+   * start the page then hands it, with its ports.
+   */
+  const listens = async () => {
+    const load = await loaded();
+    tell({ type: pageFrameReady, load, supported: true });
+    const [start, , ports] = await vi.waitFor(() => {
+      const found = handed.mock.calls.find(
+        ([message]) =>
+          z
+            .object({ key: z.string(), load: z.literal(load) })
+            .safeParse(message).success
+      );
+      expect(found).toBeDefined();
+      return found ?? [];
+    });
+    const { artifact, generation } = z
+      .object({ artifact: z.string(), generation: z.string() })
+      .parse(start);
+    return { load, artifact, generation, ports };
+  };
   const boot = async (): Promise<{
     bridge: RpcStub<PageBridge>;
     ports: number;
   }> => {
-    const load =
-      new URL(frame.src, document.baseURI).searchParams.get("load") ?? "";
-    tell({ type: pageFrameReady, load, supported: true });
-    await vi.waitFor(() => {
-      expect(handed.mock.calls.length).toBeGreaterThan(0);
-    });
-    const [start, , ports] = handed.mock.calls[0] ?? [];
-    const { artifact, generation } = z
-      .object({ artifact: z.string(), generation: z.string() })
-      .parse(start);
+    const { load, artifact, generation, ports } = await listens();
     tell({ type: pageFrameMounted, load, artifact, generation });
     const [bridge] = ports ?? [];
     if (bridge === undefined) {
@@ -180,7 +228,7 @@ const opening = (core: CoreConnection, preview = false) => {
       ports: ports?.length ?? 0,
     };
   };
-  return { frame, states, boot };
+  return { frame, states, listens, boot, tell, loaded };
 };
 
 describe("an App's page opening", () => {
@@ -214,6 +262,95 @@ describe("an App's page opening", () => {
     }).toStrictEqual({
       app: { asked: ["pages.open"], ports: 1, at: "/" },
       preview: { asked: ["apps.preview.open"], ports: 1, at: "/" },
+    });
+  });
+});
+
+describe("a frame that couldn't load a module of its page", () => {
+  afterEach(() => {
+    for (const stop of stops.splice(0)) {
+      stop();
+    }
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  it("starts a preview's frame afresh once, quietly, when a module of its page didn't load as it started, and runs the build that fresh start's open waits for, longer than a start's stage may take", async () => {
+    vi.useFakeTimers();
+    // Core builds the draft again as the frame's file was found gone: the
+    // fresh start's open waits for that build.
+    const rebuildMs = 30_000;
+    const tab = tabOn(async (before) => {
+      if (before > 0) {
+        await wait(rebuildMs);
+      }
+    });
+    const draft = opening(tab.core, true);
+    const { load } = await draft.listens();
+    draft.tell({ type: pageFrameNotLoaded, load });
+    await vi.advanceTimersByTimeAsync(rebuildMs);
+    await draft.loaded(load);
+    await draft.boot();
+    await vi.waitFor(() => {
+      expect(tab.starts).toHaveLength(2);
+    });
+
+    expect({
+      asked: tab.asked,
+      states: draft.states,
+      starts: tab.starts,
+    }).toStrictEqual({
+      asked: ["apps.preview.open", "apps.preview.open"],
+      states: [{ status: "loading" }, { status: "running" }],
+      starts: [
+        { why: "opened", outcome: "unloaded" },
+        { why: "unloaded", outcome: "running" },
+      ],
+    });
+  });
+
+  it("starts a running page's frame afresh once when a module its page imports later didn't load, and runs again", async () => {
+    const tab = tabOn();
+    const app = opening(tab.core);
+    const first = await app.loaded();
+    await app.boot();
+    await vi.waitFor(() => {
+      expect(app.states).toStrictEqual([{ status: "running" }]);
+    });
+    app.tell({ type: pageFrameNotLoaded, load: first });
+    await app.loaded(first);
+    await app.boot();
+    await vi.waitFor(() => {
+      expect(app.states).toHaveLength(3);
+    });
+
+    expect({ asked: tab.asked, states: app.states }).toStrictEqual({
+      asked: ["pages.open", "pages.open"],
+      states: [
+        { status: "running" },
+        { status: "loading" },
+        { status: "running" },
+      ],
+    });
+  });
+
+  it("starts a frame afresh no more than once a start, however often its page says it, and fails the fresh start that says it again as a start that failed", async () => {
+    const tab = tabOn();
+    const app = opening(tab.core);
+    const { load } = await app.listens();
+    app.tell({ type: pageFrameNotLoaded, load });
+    app.tell({ type: pageFrameNotLoaded, load });
+    const again = await app.loaded(load);
+    await app.listens();
+    app.tell({ type: pageFrameNotLoaded, load: again });
+    app.tell({ type: pageFrameNotLoaded, load: again });
+    await vi.waitFor(() => {
+      expect(app.states.at(-1)?.status).toBe("failed");
+    });
+
+    expect({ asked: tab.asked, states: app.states }).toStrictEqual({
+      asked: ["pages.open", "pages.open"],
+      states: [{ status: "loading" }, { status: "failed", reason: "unknown" }],
     });
   });
 });

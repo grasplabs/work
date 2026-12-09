@@ -32,19 +32,17 @@ import { platformLimits } from "@grasp-os/shared/platform-limits";
 //   swapped back after one failed to render), a new visit, under which
 //   the frame evaluates every module afresh: a browser evaluates one
 //   address once, and Refresh takes only code evaluated anew;
-// - a build naming any file of the App's packages elsewhere than the
-//   frame's import map (core named them anew once one was found gone, or
-//   other packages were approved) starts the frame afresh at once, even
-//   before it mounted: a browser keeps a failed import for the document's
-//   life;
 // - nothing the frame couldn't load as it is: a build on another
 //   release's kit (the frame's import map names every file of the kit it
-//   opened on, and is fixed), a new visit of a build that loads any file
-//   of the App's packages (their addresses under the visit's, which the
-//   map points nowhere), or past the versions and bytes one frame takes
-//   (`previewResetRevisions`, `previewResetBytes`, spec 18.1), starts the
-//   frame afresh instead; so does a new visit whose modules don't
-//   evaluate (`#hand`).
+//   opened on, and is fixed), one loading a file of the App's packages
+//   the map points nowhere, or elsewhere (newly approved packages: the
+//   browser would load it unchecked, or not at all), a new visit of a
+//   build that loads any (its package files' addresses under the visit's,
+//   which the map doesn't point anywhere either), or past the versions
+//   and bytes one frame takes (`previewResetRevisions`,
+//   `previewResetBytes`, spec 18.1),
+//   starts the frame afresh instead; so does a new visit whose modules
+//   don't evaluate (`#hand`).
 //
 // A page that follows the draft again (a reconnect, or a push it missed)
 // is told the latest at once (core's draft-followers.ts), so it converges
@@ -278,15 +276,6 @@ export class PreviewUpdates {
       this.#reset("version");
       return;
     }
-    // One naming a file of the App's packages elsewhere than the frame's
-    // import map, even of the revision it shows: core named them anew
-    // after one was found gone (core's app-preview.ts `packageFilesGone`),
-    // which a frame whose import of it failed keeps for its life, started
-    // or still starting. It starts afresh on it at once, mounted or not.
-    if (!this.#namesPackages(refresh)) {
-      this.#reset("packages");
-      return;
-    }
     if (!this.#takes(refresh)) {
       if (revision >= this.#wanted && this.#pending === undefined) {
         this.#say(this.#settled());
@@ -327,7 +316,8 @@ export class PreviewUpdates {
     const latest = this.#pending ?? this.#inHand ?? this.#applied;
     return refresh.revision === latest.revision
       ? refresh.entry !== latest.entry ||
-          refresh.kit.some((module) => !this.#kit.has(module))
+          refresh.kit.some((module) => !this.#kit.has(module)) ||
+          !this.#namesPackages(refresh)
       : refresh.revision > latest.revision;
   }
 
@@ -489,13 +479,15 @@ export class PreviewUpdates {
   /**
    * Why the frame can't take `version` as it is, if it can't
    * (`PreviewReset`): a kit file its import map doesn't name, a file of
-   * the App's packages at a new visit's address, or past what one frame
-   * takes. One naming a file of them elsewhere than the map never comes
-   * this far (`built`).
+   * the App's packages it names no integrity for, or another, or one at a
+   * new visit's address, or past what one frame takes.
    */
   #cannotTake(version: PreviewRefresh): PreviewReset | undefined {
     if (!version.kit.every((module) => this.#kit.has(module))) {
       return "kit";
+    }
+    if (!this.#namesPackages(version)) {
+      return "packages";
     }
     const into = this.#visitFor(version);
     // A new visit loads the build's modules at addresses of its own, and

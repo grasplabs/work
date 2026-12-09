@@ -105,53 +105,42 @@ export const previewBuild = async (
   );
 
 /**
- * What the App's object tells a build of its preview as it stages it: the
- * round of its recovery from a package file found gone
- * (app-preview.ts `packageFilesGone`), which its frame and its package
- * files' names carry (page-frame.ts `recoveryPlace`), and whom to tell its
- * frame's artifact and its App modules' addresses first, so the object
- * names whatever of it gets staged.
- */
-export interface Staging {
-  round: number;
-  note: (artifact: string, modules: readonly string[]) => void;
-}
-
-/**
  * `built`, a build of App `id`'s preview, staged where its frame loads it
  * (`previewFrame`, `stageFrame`): its frame's artifact, whether it was
  * staged now, as none before had, and the name each of its package files
  * is served under (`packageFileNames`), named once for both. Only the
  * draft as it is now takes updates (`updates`), and only its frame's
  * policy allows them: one opened read-only stays as it was, staged apart
- * from the draft's writes. One that takes them is staged as `staging`
- * says (`Staging`).
+ * from the draft's writes. One that takes them is told to `staging`
+ * first, with its App modules' addresses, so the App's object names
+ * whatever of it gets staged.
  */
 export const stagedPreview = async (
   env: Env,
   id: AppId,
   built: BuiltPage,
-  { updates, staging }: { updates: boolean; staging?: Staging }
+  {
+    updates,
+    staging,
+  }: {
+    updates: boolean;
+    staging?: (artifact: string, modules: readonly string[]) => void;
+  }
 ): Promise<{
   artifact: string;
   staged: boolean;
   packages: Record<string, string>;
 }> => {
-  const round = staging?.round ?? 0;
   const { scope, artifact } = await previewFrame(id, built.artifact, {
     updates,
-    round,
   });
-  staging?.note(
+  staging?.(
     artifact,
     Object.keys(built.code.modules).map(
       (name) => built.code.addresses[name] ?? ""
     )
   );
-  const named = await previewPackageFiles(env, built.code, id, {
-    scope,
-    round,
-  });
+  const named = await previewPackageFiles(env, built.code, id, scope);
   const staged = await stageFrame(env, artifact, built.code, {
     app: id,
     preview: true,

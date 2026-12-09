@@ -11,20 +11,14 @@ const failed: PageState = { status: "failed", reason: "not-found" };
 const running: PageState = { status: "running" };
 const loading: PageState = { status: "loading" };
 
-/**
- * Whether each step started the frame afresh, from `startedAt`; a step's
- * third, whether core pushed another build since the start began.
- */
+/** Whether each step started the frame afresh, from `startedAt`. */
 const restarts = (
   startedAt: number | undefined,
-  steps: readonly (
-    | [PageState, number | undefined]
-    | [PageState, number | undefined, boolean]
-  )[]
+  steps: readonly [PageState, number | undefined][]
 ): boolean[] => {
   let held = startedAt;
-  return steps.map(([state, now, rebuilt]) => {
-    const next = afterStart(state, now, held, rebuilt);
+  return steps.map(([state, now]) => {
+    const next = afterStart(state, now, held);
     held = next.startedAt;
     return next.afresh;
   });
@@ -70,19 +64,6 @@ describe("a preview's frame starting afresh by itself", () => {
         [failed, 6],
       ])
     ).toStrictEqual([false, false, false, true]);
-  });
-
-  it("starts a failed start afresh on another build core pushed of the revision it began at, as once a file of its packages was found gone, and only then", () => {
-    const timedOut: PageState = { status: "failed", reason: "timed-out" };
-    expect(
-      restarts(1, [
-        [loading, 1],
-        [timedOut, 1],
-        [timedOut, 1, true],
-        [loading, 1],
-        [timedOut, 1],
-      ])
-    ).toStrictEqual([false, false, true, false, false]);
   });
 
   it("never starts a frame with no revision afresh: an App's own page", () => {

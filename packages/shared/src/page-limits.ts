@@ -397,6 +397,17 @@ export const pageFrameNoCookie = "grasp:page-no-cookie";
 export const pageFrameNotEntered = "grasp:page-not-entered";
 
 /**
+ * What a frame's runtime tells the page, `{ type, load }`, when the
+ * browser couldn't load a module of its page, as it started or later
+ * (@grasp-os/runtime's page-runtime.ts): core lost the file or refused it,
+ * or the network failed, before any of its code ran. No problem of the
+ * App's: core heard of a file gone as it was asked for it, and builds it
+ * again (core's page-frame.ts). The page starts the frame afresh, once
+ * (the web's page-host.ts).
+ */
+export const pageFrameNotLoaded = "grasp:page-not-loaded";
+
+/**
  * What an App's address's page that forgets tells the page, once it
  * forgot what the address kept, or held nothing to forget (core's
  * app-hosts.ts).

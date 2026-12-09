@@ -84,6 +84,7 @@ export {
   pageFrameMounted,
   pageFrameNoCookie,
   pageFrameNotEntered,
+  pageFrameNotLoaded,
   pageFrameForgotten,
   pageFramePing,
   pageFramePong,
@@ -280,8 +281,9 @@ const startMs = z.int().min(0).max(startMsMax).optional();
  * loading a file of the App's packages its import map names no integrity
  * for (`packages`), past what one frame takes (`full`), or the frame answered that it
  * can't go on (`frame`); the person started it again (`retried`) or
- * reset its test data (`reset`); or the start before failed and a newer
- * write came (`failed`).
+ * reset its test data (`reset`); the start before failed and a newer
+ * write came (`failed`); or the frame before couldn't load a module of
+ * its page, and started afresh by itself (`unloaded`).
  */
 export const previewStartReasons = [
   "opened",
@@ -293,6 +295,7 @@ export const previewStartReasons = [
   "retried",
   "reset",
   "failed",
+  "unloaded",
 ] as const;
 export type PreviewStartReason = (typeof previewStartReasons)[number];
 
