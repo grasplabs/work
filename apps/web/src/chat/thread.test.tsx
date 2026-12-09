@@ -1694,6 +1694,51 @@ describe(ChatThread, () => {
     }).toStrictEqual({ notAnswered: [true, false], underIt: true });
   });
 
+  it("draws a question queued once Grasp goes on after a stop under the questions that stop withdrew, the answer going on above them", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Working on it",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "unanswered",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:00:06.000Z",
+        },
+      ],
+      // Continued: Grasp goes on in the answer the stop cut off.
+      { text: "Four", reasoning: "", code: [], tools: [] },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [{ id: "8", text: "And 4 + 4?" }]
+    );
+    const rows = [...document.querySelectorAll('[data-slot="message"]')];
+    const at = (text: string) =>
+      rows.findIndex((row) => row.textContent.includes(text));
+
+    expect({
+      answerAbove: at("Four") < at("And 3 + 3?"),
+      withdrawnAbove: at("And 3 + 3?") < at("And 4 + 4?"),
+      queuedLast: at("And 4 + 4?") === rows.length - 1,
+    }).toStrictEqual({
+      answerAbove: true,
+      withdrawnAbove: true,
+      queuedLast: true,
+    });
+  });
+
   it("keeps the questions a stop withdrew together under the line that says it stopped, over midnight too", async () => {
     // The stop's questions kept either side of midnight, where the reader is.
     const lateAt = new Date(2026, 9, 27, 23, 59, 59, 999).toISOString();

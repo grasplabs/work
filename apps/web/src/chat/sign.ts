@@ -81,7 +81,7 @@ export const readingFileOf = ({
   const fileId = read.target.id;
   for (const message of messages) {
     const file =
-      message.role === "user"
+      message.role === "user" || message.role === "unanswered"
         ? message.files?.find(({ id }) => id === fileId)
         : undefined;
     if (file !== undefined) {

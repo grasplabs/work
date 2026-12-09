@@ -324,7 +324,13 @@ export const chatMessageOf = (
 ): ChatMessage | undefined => {
   const at = createdAt.toISOString();
   if (message.role === "unanswered") {
-    return { id, role: "unanswered", text: message.content, at };
+    return {
+      id,
+      role: "unanswered",
+      text: message.content,
+      ...(key === undefined ? {} : { key }),
+      at,
+    };
   }
   if (message.role === "user") {
     return {

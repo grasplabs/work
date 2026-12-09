@@ -753,9 +753,7 @@ const withNewLine = (rows: readonly Row[], before: number | undefined) => {
   const at = rows.findIndex(
     (row) =>
       (row.kind === "answer" && row.replies.some(({ id }) => id === before)) ||
-      (row.kind === "question" && row.message.id === before) ||
-      (row.kind === "unanswered" &&
-        row.messages.some(({ id }) => id === before))
+      (row.kind === "question" && row.message.id === before)
   );
   return at === -1
     ? [...rows]
@@ -1786,9 +1784,10 @@ const afterRow = (children: ReactNode): Row | undefined =>
  * after it, never under the answer before while core's copy of the
  * question is on its way; then what is queued behind the answer, and the
  * question on its way among them when it was sent while Grasp answered;
- * then what the thread shows after (`after`). With nothing on its way,
- * the questions a stop withdrew as the thread ends come last, under what
- * it shows after: the line that says why the turn stopped.
+ * then what the thread shows after (`after`). With nothing on its way
+ * nor queued, the questions a stop withdrew as the thread ends come last,
+ * under what it shows after: the line that says why the turn stopped.
+ * Anything queued since (a turn gone on) comes after them.
  */
 const withLast = (
   rows: Row[],
@@ -1799,7 +1798,10 @@ const withLast = (
 ): Row[] => {
   const ending = after === undefined ? [] : [after];
   if (pending === undefined) {
-    const withdrawn = rows.at(-1)?.kind === "unanswered" ? rows.slice(-1) : [];
+    const withdrawn =
+      queuedRows.length === 0 && rows.at(-1)?.kind === "unanswered"
+        ? rows.slice(-1)
+        : [];
     return [
       ...rows.slice(0, rows.length - withdrawn.length),
       ...queuedRows,

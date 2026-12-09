@@ -788,7 +788,7 @@ export class ChatTranscript {
     return found;
   }
 
-  /** Message `id` as pi shapes it; `undefined` for none. */
+  /** Message `id`: pi's, or a question a stop withdrew; `undefined` for none. */
   async message(id: number): Promise<ShownBody | undefined> {
     const shown = await this.#one(id);
     return shown?.message;

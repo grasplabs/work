@@ -1033,6 +1033,8 @@ export type ChatMessage =
       text: string;
       /** The files it carried, in the order they were attached. */
       files?: ChatFile[];
+      /** The key the page sent it with (`ChatQuestion.key`), as a question's. */
+      key?: string;
       at: string;
     }
   | {

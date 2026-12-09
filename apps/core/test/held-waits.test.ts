@@ -1973,72 +1973,82 @@ describe("a run parked on its person, on the chat's Harness", setUpTime, () => {
 
   it.each([
     [
-      "before the chat's stop keeps any: Stop hands both back, and none is kept",
-      "before",
+      "the chat's stop first: it keeps both as not answered, and the person's Stop, coming as it kept the first, hands back none",
+      "chat",
+      [],
+      ["Can Cleo have a copy?", "And thanks!"],
+    ],
+    [
+      "the person's Stop first: it hands both back, and the chat's stop, coming as Stop dropped the first, keeps none",
+      "person",
       ["Can Cleo have a copy?", "And thanks!"],
       [],
     ],
-    [
-      "once the chat's stop kept the first, before it withdrew it: Stop hands back the second alone, and the first stays kept, never both",
-      "between",
-      ["And thanks!"],
-      ["Can Cleo have a copy?"],
-    ],
   ] as const)(
-    "lets its person's Stop win over the chat's own stop of a turn set up again that can't be checked, two messages queued while it waits, their Stop coming %s",
-    async (_, when, handedBack, kept) => {
+    "ends each of two messages queued while its run waits in exactly one place when its person's Stop and the chat's own stop (its person no longer a member, as a check of the change finds) meet on the live turn, the first to run taking both: %s",
+    async (_, first, handedBack, kept) => {
       const questions = ["Can Cleo have a copy?", "And thanks!"];
       const { person, mail, chat } = await setUp([], sendStep);
-      let turnId = "";
-      let harness: HostedHarness["harness"] | undefined;
+      let hosted: HostedHarness | undefined;
       let stop: Promise<string[]> | undefined;
-      // The person's Stop, as the chat stops the turn.
+      // The person's Stop.
       const stopNow = () => {
-        stop ??= harness?.().abort(turnId);
+        const harness = hosted?.harness();
+        stop ??= harness?.abort(harness.activeTurn());
       };
-      let guard: () => Promise<void> = readable;
+      // The check's guard, which finds the person no longer a member once
+      // it may: the chat stops the turn.
+      const guardRead = Promise.withResolvers<null>();
       const gates: HostGates = {
-        turnGuard: async () => {
-          await guard();
-        },
-        // Once the chat's stop kept the first, before it withdraws it.
         stored: (batches) => {
-          if (when === "between" && submitsUnder(batches, "unanswered:")) {
+          if (first === "chat" && submitsUnder(batches, "unanswered:")) {
             stopNow();
+          }
+          if (first === "person" && withdrawsQueued(batches)) {
+            guardRead.resolve(null);
           }
         },
       };
-      const result = await hostedOn(chat, gates, async (hosted) => {
-        ({ harness } = hosted);
-        const asked = await hosted.request("Send Ben the mail.");
-        ({ turnId } = asked);
+      const result = await hostedOn(chat, gates, async (on) => {
+        hosted = on;
+        const asked = await on.request("Send Ben the mail.");
         void (async () => {
           try {
-            await hosted.harness().run(asked);
+            await on.harness().run(asked);
           } catch {
             // Ends with the Harness, as the run waits on.
           }
         })();
-        await hosted.parkedNow();
+        await on.parkedNow();
         for (const text of questions) {
           // oxlint-disable-next-line no-await-in-loop -- in the order sent
-          await hosted.harness().queueQuestion(asked.turnId, {
+          await on.harness().queueQuestion(asked.turnId, {
             id: crypto.randomUUID(),
             text,
             files: [],
           });
         }
-        // Opened again, its turn can't be checked: the chat stops it, and
-        // its person's Stop comes as it does.
-        guard = async () => {
-          if (when === "before") {
-            stopNow();
-          }
-          await unchecked();
-        };
-        await hosted.reopen();
-        await hosted.settled();
-        return { handedBack: await stop, queued: hosted.queued() };
+        if (first === "chat") {
+          guardRead.resolve(null);
+        }
+        const checked = on.harness().heldChecked(waitsOn(on) ?? "", {
+          personId: chat.personId,
+          runOpen: false,
+          guard: async () => {
+            await guardRead.promise;
+            return {
+              withheld: [],
+              sources: [],
+              stop: "person_inactive" as const,
+            };
+          },
+        });
+        if (first === "person") {
+          stopNow();
+        }
+        await checked;
+        await on.settled();
+        return { handedBack: await stop, queued: on.queued() };
       });
       const shown = await askedShown(person, chat.chat.id, 1 + kept.length);
 
