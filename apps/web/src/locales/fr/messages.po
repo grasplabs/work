@@ -4093,10 +4093,6 @@ msgstr "Bruxelles"
 msgid "Budget for AI set"
 msgstr "Budget pour l’IA fixé"
 
-#: src/connections/descriptions.ts
-msgid "Build and manage sites, pages and CMS content in Webflow."
-msgstr "Créez et gérez des sites, des pages et du contenu CMS dans Webflow."
-
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Construire"
@@ -7925,16 +7921,8 @@ msgid "Find, create and update deals, contacts and activities in Pipedrive."
 msgstr "Recherchez, créez et mettez à jour des affaires, des contacts et des activités dans Pipedrive."
 
 #: src/connections/descriptions.ts
-msgid "Find, create and update invoices, contacts and hours in Moneybird."
-msgstr "Recherchez, créez et mettez à jour des factures, des contacts et des heures dans Moneybird."
-
-#: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
 msgstr "Recherchez, créez et mettez à jour des tickets et des projets dans Linear."
-
-#: src/connections/descriptions.ts
-msgid "Find, create and update records, lists and tasks in Attio."
-msgstr "Recherchez, créez et mettez à jour des fiches, des listes et des tâches dans Attio."
 
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
@@ -14737,10 +14725,6 @@ msgstr "A lu ce qui pourrait être amélioré"
 msgid "Read what this interview is for and agree to take part first."
 msgstr "Lisez d’abord à quoi sert cet entretien et acceptez d’y participer."
 
-#: src/connections/descriptions.ts
-msgid "Read, create and edit boards in Miro."
-msgstr "Consultez, créez et modifiez des tableaux dans Miro."
-
 #. Grasp reads a file the person attached; {file} is its name.
 #: src/chat/thread.tsx
 msgid "Reading {file}"
@@ -16057,10 +16041,6 @@ msgstr "Rechercher dans {name}"
 #: src/connections/permissions/action-list.tsx
 msgid "Search actions"
 msgstr "Rechercher des actions"
-
-#: src/connections/descriptions.ts
-msgid "Search and read your meeting notes and transcripts in Granola."
-msgstr "Recherchez et lisez vos notes de réunion et transcriptions dans Granola."
 
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx

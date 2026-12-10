@@ -179,7 +179,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
       )
     ).toStrictEqual(
       [
-        { id: "attio", name: "Attio", group: "CRM", categories: ["CRM"] },
         {
           id: "canva",
           name: "Canva",
@@ -189,28 +188,10 @@ describe("a built-in connector serving its vendor's MCP server", () => {
           companyClient: "needed",
         },
         {
-          id: "granola",
-          name: "Granola",
-          group: "Files and documents",
-          categories: ["Meeting notes"],
-        },
-        {
           id: "linear",
           name: "Linear",
           group: "Projects and tasks",
           categories: ["Issue tracking"],
-        },
-        {
-          id: "miro",
-          name: "Miro",
-          group: "Design and media",
-          categories: ["Whiteboard"],
-        },
-        {
-          id: "moneybird",
-          name: "Moneybird",
-          group: "Finance and accounting",
-          categories: ["Accounting"],
         },
         {
           id: "notion",
@@ -229,12 +210,6 @@ describe("a built-in connector serving its vendor's MCP server", () => {
           name: "Sentry",
           group: "Developer tools",
           categories: ["Error monitoring"],
-        },
-        {
-          id: "webflow",
-          name: "Webflow",
-          group: "Design and media",
-          categories: ["Website builder"],
         },
       ].map((shown) => ({
         source: "connector",

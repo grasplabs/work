@@ -4093,10 +4093,6 @@ msgstr "Brüssel"
 msgid "Budget for AI set"
 msgstr "Budget für KI festgelegt"
 
-#: src/connections/descriptions.ts
-msgid "Build and manage sites, pages and CMS content in Webflow."
-msgstr "Erstellen und verwalten Sie Websites, Seiten und CMS-Inhalte in Webflow."
-
 #: src/chat/build-progress.tsx
 msgid "Build it"
 msgstr "Bauen"
@@ -7925,16 +7921,8 @@ msgid "Find, create and update deals, contacts and activities in Pipedrive."
 msgstr "Finden, erstellen und aktualisieren Sie Deals, Kontakte und Aktivitäten in Pipedrive."
 
 #: src/connections/descriptions.ts
-msgid "Find, create and update invoices, contacts and hours in Moneybird."
-msgstr "Finden, erstellen und aktualisieren Sie Rechnungen, Kontakte und Stunden in Moneybird."
-
-#: src/connections/descriptions.ts
 msgid "Find, create and update issues and projects in Linear."
 msgstr "Finden, erstellen und aktualisieren Sie Issues und Projekte in Linear."
-
-#: src/connections/descriptions.ts
-msgid "Find, create and update records, lists and tasks in Attio."
-msgstr "Finden, erstellen und aktualisieren Sie Datensätze, Listen und Aufgaben in Attio."
 
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
@@ -14737,10 +14725,6 @@ msgstr "Gelesen, was sich verbessern ließe"
 msgid "Read what this interview is for and agree to take part first."
 msgstr "Lesen Sie zuerst, wofür dieses Interview ist, und stimmen Sie der Teilnahme zu."
 
-#: src/connections/descriptions.ts
-msgid "Read, create and edit boards in Miro."
-msgstr "Lesen, erstellen und bearbeiten Sie Boards in Miro."
-
 #. Grasp reads a file the person attached; {file} is its name.
 #: src/chat/thread.tsx
 msgid "Reading {file}"
@@ -16057,10 +16041,6 @@ msgstr "{name} durchsuchen"
 #: src/connections/permissions/action-list.tsx
 msgid "Search actions"
 msgstr "Aktionen suchen"
-
-#: src/connections/descriptions.ts
-msgid "Search and read your meeting notes and transcripts in Granola."
-msgstr "Durchsuchen und lesen Sie Ihre Besprechungsnotizen und Transkripte in Granola."
 
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx

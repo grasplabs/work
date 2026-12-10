@@ -141,16 +141,11 @@ describe("the catalog", () => {
       ["native", "sample-login-host", "Sample login app on a host of its own"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
-      ["connector", "attio", "Attio"],
       ["connector", "canva", "Canva"],
-      ["connector", "granola", "Granola"],
       ["connector", "linear", "Linear"],
-      ["connector", "miro", "Miro"],
-      ["connector", "moneybird", "Moneybird"],
       ["connector", "notion", "Notion"],
       ["connector", "pipedrive", "Pipedrive"],
       ["connector", "sentry", "Sentry"],
-      ["connector", "webflow", "Webflow"],
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["composio", "hubspot", "HubSpot"],
@@ -217,16 +212,11 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-login-host", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
-      ["attio", null, [], "CRM", ["CRM"]],
       ["canva", null, [], "Design and media", ["Design"]],
-      ["granola", null, [], "Files and documents", ["Meeting notes"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
-      ["miro", null, [], "Design and media", ["Whiteboard"]],
-      ["moneybird", null, [], "Finance and accounting", ["Accounting"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
       ["pipedrive", null, [], "CRM", ["CRM"]],
       ["sentry", null, [], "Developer tools", ["Error monitoring"]],
-      ["webflow", null, [], "Design and media", ["Website builder"]],
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
       ["sample-chat", null, [], "Chat"],
@@ -384,16 +374,11 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", "key"],
       ["sample-login-host", "key"],
       ["sample-tenant", "managed"],
-      ["attio", "managed"],
       ["canva", "managed"],
-      ["granola", "managed"],
       ["linear", "managed"],
-      ["miro", "managed"],
-      ["moneybird", "managed"],
       ["notion", "managed"],
       ["pipedrive", "managed"],
       ["sentry", "managed"],
-      ["webflow", "managed"],
       ["sample-tracker", "key"],
       ["sample-chat", "managed"],
       ["hubspot", "managed"],
@@ -475,7 +460,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 27]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 22]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -488,7 +473,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 27,
+      entries: 22,
       readPastCap: false,
       readAll: false,
     });
