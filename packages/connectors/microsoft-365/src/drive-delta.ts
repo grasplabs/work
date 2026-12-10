@@ -41,7 +41,10 @@ import { graphHost } from "./graph.ts";
 // download, which Graph answers with a redirect to the file's storage that
 // connect's egress follows once without the token. Connect's egress binds
 // `{item}` to the IDs asked for; an item Graph says is now in another
-// drive, or in none, has no content here, never another drive's bytes.
+// drive, or in none, has no content here, never another drive's bytes. A
+// drive whose files' versions name their readers (`DriveSharing`) reads
+// the item and its readers again after the bytes, and answers the version
+// it read them at, or that the file changed while they came (`moved`).
 
 /**
  * Every request one call of the connector may send (connect's
@@ -71,8 +74,9 @@ const unknownType = "application/octet-stream";
 
 const facet = v.object({}).nullable().optional();
 
-/** A file as its content is read: its size and type, what it is and where. */
+/** A file as its content is read: its size and type, what it is and where, its eTag. */
 const Item = v.object({
+  eTag: v.string().nullable().optional(),
   size: v.number().min(0).nullable().optional(),
   file: v
     .object({ mimeType: v.string().nullable().optional() })
@@ -86,20 +90,34 @@ const Item = v.object({
     .optional(),
 });
 
-const itemFields = "size,file,remoteItem,deleted,parentReference";
+const itemFields = "eTag,size,file,remoteItem,deleted,parentReference";
 
 /** An ID a path can carry as `{item}`: the egress's own rule for a segment. */
 export const itemId = v.string().segment();
 
 /**
+ * How a drive whose files' versions name their readers (a person's own
+ * OneDrive) reads a file's readers again with its content: who reads the
+ * file `id` now ("gone" where Graph no longer has it; never "late"), and
+ * the version a file of `eTag` and `readers` is, as its records name it.
+ */
+export interface DriveSharing {
+  readersOf: (id: string) => Promise<DriveReaders | "gone">;
+  versionOf: (eTag: string, readers: DriveReaders) => Promise<string>;
+}
+
+/**
  * A drive whose files' content a sync reads: its ID, which an item must
  * name to be its own; the routes of an item and of its download, each
- * filled with `path` and the item's ID as `{item}`.
+ * filled with `path` and the item's ID as `{item}`; and, where its files'
+ * versions name their readers, how to read those again (`sharing`): its
+ * content is then answered with the version it was read at.
  */
 export interface DriveFiles {
   driveId: string;
   routes: { item: string; content: string };
   path: Readonly<Record<string, string>>;
+  sharing?: DriveSharing;
 }
 
 /** Starts a new listing: the checkpoint isn't one to go on from. */
@@ -303,11 +321,13 @@ export type FileReaders = DriveReaders | "gone" | "late";
  * (`readersOf`, their IDs in the page's order), answered in that order.
  * A feed answers "late" for a tail of them alone and never for the first:
  * the page ends before the first file answered "late", and the next page
- * starts at it, so every page passes at least one file on.
+ * starts at it, so every page passes at least one file on. A file's
+ * version is its eTag, or what `versionOf` makes of its eTag and readers.
  */
 export interface OpenDrive {
   driveId: string;
   readersOf: (ids: readonly string[]) => Promise<FileReaders[]>;
+  versionOf?: DriveSharing["versionOf"];
 }
 
 /**
@@ -441,15 +461,30 @@ const isGone = (driveId: string, entry: Entry): boolean =>
   (entry.parentReference?.driveId ?? driveId).toLowerCase() !==
     driveId.toLowerCase();
 
-/** A file as the Brain's item, read by `readers`. */
-const itemOf = (
+/**
+ * A file's version, from its eTag: the eTag, or what the drive makes of
+ * it and `readers` (`OpenDrive.versionOf`). An eTag missing is none, which
+ * leaves the item out of the page alone.
+ */
+const versionOf = async (
+  { versionOf: made }: OpenDrive,
   entry: Entry,
   readers: DriveReaders
+): Promise<string> => {
+  const eTag = entry.eTag ?? "";
+  return eTag === "" || made === undefined ? eTag : await made(eTag, readers);
+};
+
+/** A file as the Brain's item, read by `readers`, at `version`. */
+const itemOf = (
+  entry: Entry,
+  readers: DriveReaders,
+  version: string
 ): InferInput<typeof brainItem> => ({
   id: entry.id,
   kind: "file",
   // Missing, either leaves the item out of the page alone.
-  version: entry.eTag ?? "",
+  version,
   changedAt: entry.lastModifiedDateTime ?? "",
   title: entry.name ?? "",
   readers,
@@ -471,10 +506,8 @@ const isFile = (entry: Entry): boolean =>
  * ends. An ID whose last entry is past that end says nothing here: that
  * entry does, on the next page.
  */
-const said = async (
-  { driveId, readersOf }: OpenDrive,
-  entries: readonly Entry[]
-) => {
+const said = async (open: OpenDrive, entries: readonly Entry[]) => {
+  const { driveId, readersOf } = open;
   const lastAt = new Map(entries.map((entry, index) => [entry.id, index]));
   const files = [...lastAt.values()]
     .filter((index) => {
@@ -497,7 +530,7 @@ const said = async (
       found[at],
     ])
   );
-  const records: InferInput<typeof brainItem>[] = [];
+  const kept: [Entry, DriveReaders][] = [];
   const deleted: string[] = [];
   for (const index of lastAt.values()) {
     const entry = entries[index];
@@ -508,9 +541,14 @@ const said = async (
     if (isGone(driveId, entry) || readers === "gone") {
       deleted.push(entry.id);
     } else if (readers !== undefined && readers !== "late") {
-      records.push(itemOf(entry, readers));
+      kept.push([entry, readers]);
     }
   }
+  const records = await Promise.all(
+    kept.map(async ([entry, readers]) =>
+      itemOf(entry, readers, await versionOf(open, entry, readers))
+    )
+  );
   return { records, deleted, passed };
 };
 
@@ -674,13 +712,11 @@ const base64Length = (size: number): number => Math.ceil(size / 3) * 4;
 type FoundItem = Infer<typeof Item>;
 
 /**
- * Whether `item` is a file of the drive `driveId` with content to read: a
- * file, no shortcut, not deleted, in this drive (one moved to another
- * drive under the same ID, or named in no drive, could be another's
- * bytes), neither empty nor past `maxFileBytes`.
+ * Whether `item` is a file of the drive `driveId`: a file, no shortcut,
+ * not deleted, in this drive (one moved to another drive under the same
+ * ID, or named in no drive, could be another's bytes).
  */
-const isReadableIn = (driveId: string, item: FoundItem): boolean => {
-  const size = item.size ?? 0;
+const isFileIn = (driveId: string, item: FoundItem): boolean => {
   const inDrive = item.parentReference?.driveId;
   return (
     item.file !== undefined &&
@@ -688,10 +724,14 @@ const isReadableIn = (driveId: string, item: FoundItem): boolean => {
     (item.remoteItem === undefined || item.remoteItem === null) &&
     (item.deleted === undefined || item.deleted === null) &&
     typeof inDrive === "string" &&
-    inDrive.toLowerCase() === driveId.toLowerCase() &&
-    size > 0 &&
-    size <= maxFileBytes
+    inDrive.toLowerCase() === driveId.toLowerCase()
   );
+};
+
+/** Whether a file has content to read: neither empty nor past `maxFileBytes`. */
+const hasContent = (item: FoundItem): boolean => {
+  const size = item.size ?? 0;
+  return size > 0 && size <= maxFileBytes;
 };
 
 /**
@@ -724,76 +764,172 @@ const downloadOf = async (
 };
 
 /**
- * The content of the file `id` of `drive`, or null where none is
- * readable (an ID no path can carry, not a file, a shortcut, deleted, in
- * another drive or in none, empty, past `maxFileBytes` as Graph says or
- * as connect's egress finds, one Graph no longer has, or one whose
- * download it refuses); "later" where it would take the read past `room`
- * bytes or past `deadline`; and the requests it took. A refusal of the
- * item itself fails the read: the SDK can't tell a 401 (the token
- * revoked, Conditional Access) from a 403, and the item's metadata is the
- * delta's, which the account reads; a file blocked for download alone is
- * refused at its download.
+ * The file `id` of `drive` as Graph has it now, or null where it no
+ * longer has it. A refusal fails the read: the SDK can't tell a 401 (the
+ * token revoked, Conditional Access) from a 403, and the item's metadata
+ * is the delta's, which the account reads; a file blocked for download
+ * alone is refused at its download.
  */
-const contentOf = async (
+const itemNow = async (
   api: Api,
   drive: DriveFiles,
-  id: string,
-  { room, deadline }: { room: number; deadline: number }
-): Promise<{
-  content: BrainContent["content"] | "later";
-  requests: number;
-}> => {
-  const named = itemId["~standard"].validate(id);
-  if (named instanceof Promise || named.issues !== undefined) {
-    return { content: null, requests: 0 };
-  }
-  let item: FoundItem;
+  id: string
+): Promise<FoundItem | null> => {
   try {
-    item = await api.get(drive.routes.item, {
+    return await api.get(drive.routes.item, {
       path: { ...drive.path, item: id },
       query: { $select: itemFields },
       returns: Item,
     });
   } catch (error) {
     if (codeOf(error) === "not_found") {
-      return { content: null, requests: 1 };
+      return null;
     }
     throw error;
   }
-  if (!isReadableIn(drive.driveId, item)) {
-    return { content: null, requests: 1 };
+};
+
+/** One file's answer to a content read, or "later", and the requests it took. */
+interface FileRead {
+  read: Omit<BrainContent, "id"> | "later";
+  requests: number;
+}
+
+/**
+ * The file `id` of `drive` as it is now, its eTag and its readers read
+ * together, two requests, and the version they make (`DriveSharing`):
+ * undefined where Graph no longer has it, it is no file of the drive, or
+ * it names no eTag.
+ */
+const versionNow = async (
+  api: Api,
+  drive: DriveFiles,
+  sharing: DriveSharing,
+  id: string
+): Promise<{ eTag: string; version: string } | undefined> => {
+  const [item, readers] = await together(
+    itemNow(api, drive, id),
+    sharing.readersOf(id)
+  );
+  const eTag = item?.eTag ?? "";
+  if (
+    item === null ||
+    readers === "gone" ||
+    !isFileIn(drive.driveId, item) ||
+    eTag === ""
+  ) {
+    return undefined;
+  }
+  return { eTag, version: await sharing.versionOf(eTag, readers) };
+};
+
+/**
+ * What a drive whose versions name their readers answers for the file
+ * `id`, `before` as Graph had it before its `content` (none, where it has
+ * none to read) came: the version it is at once it came, its eTag and
+ * readers read again (`versionNow`), so its content is never kept for
+ * readers it wasn't read for. Where its eTag moved meanwhile, none,
+ * `moved`, with the version it changed to. Where it is gone, or names no
+ * version, none and no version: none readable.
+ */
+const versioned = async (
+  api: Api,
+  drive: DriveFiles,
+  sharing: DriveSharing,
+  {
+    id,
+    before,
+    content,
+  }: { id: string; before: FoundItem; content: BrainContent["content"] }
+): Promise<Omit<BrainContent, "id">> => {
+  const now = await versionNow(api, drive, sharing, id);
+  if (now === undefined) {
+    return { content: null };
+  }
+  if (now.eTag !== (before.eTag ?? "")) {
+    return { content: null, version: now.version, moved: true };
+  }
+  return { content, version: now.version };
+};
+
+/**
+ * The content of the file `id` of `drive`, or null where none is
+ * readable (an ID no path can carry, not a file, a shortcut, deleted, in
+ * another drive or in none, empty, past `maxFileBytes` as Graph says or
+ * as connect's egress finds, one Graph no longer has, or one whose
+ * download it refuses); "later" where it would take the read past `room`
+ * bytes or past `deadline`; and the requests it took. Of a drive whose
+ * versions name their readers, with the version it was read at
+ * (`versioned`): two requests more for content, one more for a file of
+ * the drive with none to read.
+ */
+const contentOf = async (
+  api: Api,
+  drive: DriveFiles,
+  id: string,
+  { room, deadline }: { room: number; deadline: number }
+): Promise<FileRead> => {
+  const named = itemId["~standard"].validate(id);
+  if (named instanceof Promise || named.issues !== undefined) {
+    return { read: { content: null }, requests: 0 };
+  }
+  const item = await itemNow(api, drive, id);
+  if (item === null || !isFileIn(drive.driveId, item)) {
+    return { read: { content: null }, requests: 1 };
+  }
+  const { sharing } = drive;
+  if (!hasContent(item)) {
+    if (sharing === undefined) {
+      return { read: { content: null }, requests: 1 };
+    }
+    // None to read, at the version it is at now.
+    return {
+      read: await versioned(api, drive, sharing, {
+        id,
+        before: item,
+        content: null,
+      }),
+      requests: 3,
+    };
   }
   if (
     base64Length(item.size ?? 0) + contentOverheadBytes > room ||
     Date.now() >= deadline
   ) {
-    return { content: "later", requests: 1 };
+    return { read: "later", requests: 1 };
   }
   const bytes = await downloadOf(api, drive, id);
-  if (bytes === null || bytes.byteLength > maxFileBytes) {
-    return { content: null, requests: 2 };
-  }
   // Larger than Graph said: left for a read with room for it.
-  if (base64Length(bytes.byteLength) + contentOverheadBytes > room) {
-    return { content: "later", requests: 2 };
+  if (
+    bytes !== null &&
+    bytes.byteLength <= maxFileBytes &&
+    base64Length(bytes.byteLength) + contentOverheadBytes > room
+  ) {
+    return { read: "later", requests: 2 };
+  }
+  const content: BrainContent["content"] =
+    bytes === null || bytes.byteLength > maxFileBytes
+      ? null
+      : {
+          type: "file",
+          contentType: item.file?.mimeType ?? unknownType,
+          base64: toBase64(bytes),
+        };
+  if (sharing === undefined) {
+    return { read: { content }, requests: 2 };
   }
   return {
-    content: {
-      type: "file",
-      contentType: item.file?.mimeType ?? unknownType,
-      base64: toBase64(bytes),
-    },
-    requests: 2,
+    read: await versioned(api, drive, sharing, { id, before: item, content }),
+    requests: 4,
   };
 };
 
 /**
  * The content of `ids` in `drive`, one file at a time, in order, while
  * time, the `requests` the call has left and room last: a file takes up
- * to two requests. The IDs left out are the Brain's to ask for again. A
- * drive named by no ID has no files: asking for its content is a mistake
- * of the caller's.
+ * to two requests, or four of a drive whose versions name their readers.
+ * The IDs left out are the Brain's to ask for again. A drive named by no
+ * ID has no files: asking for its content is a mistake of the caller's.
  */
 export const driveContent = async (
   api: Api,
@@ -807,23 +943,24 @@ export const driveContent = async (
   if (drive.driveId === "") {
     throw new Error("A drive's content is read by the drive's ID");
   }
+  const perFile = drive.sharing === undefined ? 2 : 4;
   const read: BrainContent[] = [];
   let left = requests;
   let room = maxReadBytes;
   for (const id of ids) {
-    if (Date.now() >= deadline || !(left >= 2)) {
+    if (Date.now() >= deadline || left < perFile) {
       break;
     }
     // oxlint-disable-next-line no-await-in-loop -- one file after another, within the read's room
     const each = await contentOf(api, drive, id, { room, deadline });
-    if (each.content === "later") {
+    if (each.read === "later") {
       break;
     }
-    read.push({ id, content: each.content });
+    read.push({ id, ...each.read });
     left -= each.requests;
     room -=
-      each.content?.type === "file"
-        ? each.content.base64.length + contentOverheadBytes
+      each.read.content?.type === "file"
+        ? each.read.content.base64.length + contentOverheadBytes
         : contentOverheadBytes;
   }
   return read;

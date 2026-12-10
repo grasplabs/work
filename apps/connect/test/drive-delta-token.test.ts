@@ -2,7 +2,7 @@ import { tokenOf } from "@grasp-os/connector-microsoft-365/drive-delta";
 import { describe, expect, it } from "vite-plus/test";
 
 // The delta token of a link Graph hands back (drive-delta.ts `tokenOf`),
-// read as the native sync reads it (onedrive-sync.ts), never more: a link
+// in each form the native sync this replaced read, never more: a link
 // read wrong either fails every page of a drive or reads a token Graph
 // never gave. Each form the delta page's examples write, the native
 // sync's own forms, and the malformed ones that must fail.

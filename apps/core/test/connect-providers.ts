@@ -34,6 +34,7 @@ import {
   appServerOrigin,
   mailServerScript,
 } from "./mail-server.ts";
+import { oneDriveControlUrl, oneDriveSyncFake } from "./onedrive-sync-fake.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
@@ -646,6 +647,7 @@ const stephenGoogle = (${stephenGoogleFake.toString()})();
 const driveSync = (${driveSyncFake.toString()})();
 const sampleSync = (${sampleSyncFake.toString()})();
 const sharePointLibraries = (${sharePointLibrariesFake.toString()})();
+const oneDriveSync = (${oneDriveSyncFake.toString()})();
 const sampleDeals = (${sampleDealsFake.toString()})();
 const sampleLogin = (${sampleLoginFake.toString()})();
 const sampleHost = (${sampleHostFake.toString()})();
@@ -959,6 +961,13 @@ const handler = {
     if (request.method === "POST" && url.href === ${JSON.stringify(documentsControlUrl)}) {
       Object.assign(documents, await request.json());
       return new Response(null, { status: 204 });
+    }
+    if (url.origin + url.pathname === ${JSON.stringify(oneDriveControlUrl)}) {
+      return await oneDriveSync.control(request);
+    }
+    const fromOneDrive = oneDriveSync.answer(request, url);
+    if (fromOneDrive !== undefined) {
+      return fromOneDrive;
     }
     if (url.origin + url.pathname === ${JSON.stringify(sharePointControlUrl)}) {
       return await sharePointLibraries.control(request);

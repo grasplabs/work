@@ -3412,8 +3412,8 @@ const completeSyncErasures = async (
 //   Only their own drive's files go by who may open each (`readers`), as
 //   a native sync's do: one shared with others to the shared store for
 //   exactly those its connector names, one only its owner may open, whose
-//   readers it couldn't read whole, or whose owner connect confirmed no
-//   address for, to their own store. A file whose sharing changed at the
+//   readers it couldn't read whole, or whose owner's account connect
+//   didn't confirm, to their own store. A file whose sharing changed at the
 //   same version isn't held where it was (`applyPageItems`): it is read
 //   again and crosses, and what leaves the shared store, or is read by
 //   fewer there, does so before any content is read.
@@ -3894,10 +3894,10 @@ const behindWaitMs = 30 * 60_000;
 /**
  * Applies one read of content, `contents`, of the records `asked`: each
  * answered, at the version the page names, with its content; at another,
- * with none, what the Brain holds of it left as it is (`withheld`). One
- * read behind the version named isn't applied (`behind`), unless the page
- * has waited for it long enough (`waited`): then it is withheld too, and
- * given up (`givenUp`).
+ * with none, what the Brain holds of it left as it is (`withheld`), and
+ * named (`elsewhere`). One read behind the version named isn't applied
+ * (`behind`), unless the page has waited for it long enough (`waited`):
+ * then it is withheld too, and given up (`givenUp`).
  */
 const applyRead = async (
   applying: Applying,
@@ -3908,11 +3908,12 @@ const applyRead = async (
     ordered,
     waited,
   }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
-): Promise<{ behind: string[]; givenUp: string[] }> => {
+): Promise<{ behind: string[]; givenUp: string[]; elsewhere: string[] }> => {
   const items: Extract<SyncItem, { gone: false }>[] = [];
   const withheld = new Set<string>();
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
     const at =
@@ -3921,6 +3922,9 @@ const applyRead = async (
         : whereRead(record, read, applying.routes, ordered);
     if (at === "behind") {
       (waited ? givenUp : behind).push(record.id);
+    }
+    if (at === "elsewhere") {
+      elsewhere.push(record.id);
     }
     if (read === undefined || (at === "behind" && !waited)) {
       continue;
@@ -3931,7 +3935,7 @@ const applyRead = async (
     items.push(recordItem(record, at === "at" ? read.content : null));
   }
   await apply(applying, { items, more: true, narrowed, withheld });
-  return { behind, givenUp };
+  return { behind, givenUp, elsewhere };
 };
 
 /**
@@ -3982,7 +3986,12 @@ const withholdRecords = async (
  * the page waits, and connect hands it again a minute or more later
  * (its wait after a failed take), when only what is left is read; once
  * the page has waited `behindWaitMs`, it goes on without those items,
- * whose records connect commits with no hash (`withholdRecords`).
+ * whose records connect commits with no hash (`withholdRecords`). Of a
+ * sync whose versions aren't ordered, content read at another version
+ * may be behind it as well as past it, which can't be told apart: those
+ * records are committed with no hash too, so that a file the vendor
+ * answered behind its page comes again with the next page naming it, the
+ * daily relist's at the latest, rather than at its next change.
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
@@ -4043,6 +4052,7 @@ const applyPageItems = async (
   const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -4063,6 +4073,7 @@ const applyPageItems = async (
     });
     behind.push(...read.behind);
     givenUp.push(...read.givenUp);
+    elsewhere.push(...read.elsewhere);
     left = left.filter(({ id }) => !contents.has(id));
   }
   if (givenUp.length > 0) {
@@ -4070,9 +4081,22 @@ const applyPageItems = async (
       connectionId: page.connectionId,
       items: givenUp.length,
     });
-    if (!(await withholdRecords(applying, page, givenUp))) {
-      return false;
-    }
+  }
+  // Of ordered versions, one read elsewhere is past the page's: the page
+  // naming it brings it.
+  const unsure = ordered ? [] : elsewhere;
+  if (unsure.length > 0) {
+    log.warn("brain.sync.content_elsewhere", {
+      connectionId: page.connectionId,
+      items: unsure.length,
+    });
+  }
+  const withholding = [...givenUp, ...unsure];
+  if (
+    withholding.length > 0 &&
+    !(await withholdRecords(applying, page, withholding))
+  ) {
+    return false;
   }
   if (behind.length > 0) {
     log.warn("brain.sync.content_behind", {
@@ -4307,6 +4331,10 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
     routes: "readers",
     versions: "ordered",
   },
+  // A file's eTag and a digest of its readers (onedrive-items.ts
+  // `versionOf`): Graph documents no order of eTags, so versions aren't
+  // ordered, and content read at another one is withheld and handed again.
+  "microsoft-365/drive": { kind: "file", listed: false, routes: "readers" },
   "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };
 

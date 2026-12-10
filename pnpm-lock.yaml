@@ -1468,15 +1468,9 @@ importers:
 
   packages/connectors/microsoft-365:
     dependencies:
-      '@grasp-os/runtime':
-        specifier: workspace:*
-        version: link:../../runtime
       '@grasp-os/sdk':
         specifier: workspace:*
         version: link:../../sdk
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 'catalog:'

@@ -11,6 +11,8 @@ import { askedAnd, consentCode } from "./connect-providers.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
+import { oneDriveControlUrl } from "./onedrive-sync-fake.ts";
+import type { OneDriveWorld } from "./onedrive-sync-fake.ts";
 import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
 import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
 import type { SharePointWorld } from "./sharepoint-libraries-fake.ts";
@@ -486,6 +488,90 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
   }
   ours.add(connection.id);
   return { connectionId: connection.id, subject, email };
+};
+
+/** Sets what the Microsoft account `subject`'s OneDrive holds. */
+export const oneDriveHolds = async (
+  subject: string,
+  drive: OneDriveWorld
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  await providers.fetch(oneDriveControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ subject, drive }),
+  });
+};
+
+/** A OneDrive nobody changes: nothing to list, nothing changing. */
+export const emptyOneDrive = (): OneDriveWorld => ({
+  feed: { "": { entries: [], end: "1" }, "1": { entries: [], end: "1" } },
+  latest: "1",
+  permissions: {},
+  contents: {},
+});
+
+/**
+ * `person`'s own Microsoft 365 account connected, the one they sign in
+ * with, read by the Microsoft 365 connector itself, with the right to
+ * read their own files; its OneDrive as `drive` says (test/onedrive-sync-fake.ts).
+ * Its connection, one of the test's own, and the account's subject: its
+ * Entra object ID, which its files' readers name it by.
+ */
+export const connectOneDrive = async (
+  person: Person,
+  drive = emptyOneDrive()
+) => {
+  const subject = String(person.person.oid);
+  await oneDriveHolds(subject, drive);
+  const { url } = await person.api.connections.start({
+    provider: "microsoft",
+    scope: "personal",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      acmeTenant,
+      subject,
+      askedAnd(
+        authorization,
+        "openid profile email offline_access User.Read Files.Read"
+      )
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const listed = await person.api.connections.list();
+  const connection = listed.find(
+    ({ accountName }) => accountName === `${subject}@acme.test`
+  );
+  if (connection === undefined) {
+    throw new Error(`Expected ${subject}'s connection`);
+  }
+  ours.add(connection.id);
+  return { connectionId: connection.id, subject };
+};
+
+/** How many times a file's bytes were downloaded from `subject`'s OneDrive so far. */
+export const oneDriveContentReads = async (
+  subject: string
+): Promise<number> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  const answer = await providers.fetch(
+    `${oneDriveControlUrl}?${new URLSearchParams({ subject }).toString()}`
+  );
+  const { contentReads } = z
+    .object({ contentReads: z.number() })
+    .parse(await answer.json());
+  return contentReads;
 };
 
 /** How many times a file's content was read from `subject`'s Drive so far. */

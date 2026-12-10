@@ -686,11 +686,10 @@ describe(
           "./google-sync.ts"
         ),
         googleEntry: mayImport("google-workspace", "gmail.ts", "./index.ts"),
-        graphSyncs: mayImport("microsoft-365", "mail.ts", "./graph-sync.ts"),
         upAndBack: mayImport(
-          "microsoft-365",
-          "mail.ts",
-          "../src/onedrive-sync.ts"
+          "google-workspace",
+          "gmail.ts",
+          "../src/shared-drive-sync.ts"
         ),
         runtime: mayImport(
           "microsoft-365",
@@ -716,11 +715,15 @@ describe(
           "@grasp-os/runtime/connector/formats"
         ),
         readerZod: mayImport("microsoft-365", "text.ts", "zod"),
-        readerSyncs: mayImport("microsoft-365", "word.ts", "./graph-sync.ts"),
+        readerSyncs: mayImport(
+          "google-workspace",
+          "drive.ts",
+          "./drive-sync.ts"
+        ),
         syncsEachOther: mayImport(
-          "microsoft-365",
-          "onedrive-sync.ts",
-          "./graph-sync.ts"
+          "google-workspace",
+          "shared-drive-sync.ts",
+          "./google-sync.ts"
         ),
         syncRuntime: mayImport(
           "google-workspace",
@@ -733,7 +736,6 @@ describe(
         own: true,
         googleSyncs: oldKitOnly,
         googleEntry: oldKitOnly,
-        graphSyncs: oldKitOnly,
         upAndBack: oldKitOnly,
         runtime: sdkOnly,
         socket: sdkOnly,
