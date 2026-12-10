@@ -7,6 +7,7 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { Link } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { focusRingText } from "@grasp-os/ui/lib/styles";
 import { plural } from "@lingui/core/macro";
@@ -14,15 +15,19 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import type { RefObject } from "react";
 
+import { formatList } from "../format.ts";
 import { useMinute } from "../use-minute.ts";
 import { arrival } from "./collapsible-section.tsx";
 import { CompletionCheckmark } from "./completion-checkmark.tsx";
+import { listStyles } from "./home-list-styles.ts";
 import { homeStyles } from "./home-styles.ts";
 
-// Home's greeting ("Good morning, Sanne") and, under it, in Grasp's voice,
-// how many things wait on the person now; where the cards stand when none
-// does, a quiet card that says the day is clear (`HomeEmpty`), so the page
-// keeps its shape.
+// Home's greeting ("Good morning Sanne") and, under it, two lines in
+// Grasp's voice: what it read for the person (their brief's own line, else
+// the apps it checks), and how many things are ready for their review,
+// with "Look again" in the same sentence, which asks for the brief anew.
+// Where the cards stand when nothing waits, a quiet card says the day is
+// clear (`HomeEmpty`), so the page keeps its shape.
 
 /** The part of the day it is, at `hour`, for the greeting. */
 const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
@@ -56,40 +61,76 @@ const useGreeting = (name: string | undefined) => {
   };
 };
 
-/** What waits now, in Grasp's voice, as two sentences. */
-const useSummary = (open: number): [string, string] => {
+/** What Grasp read and where things stand, in its voice, as two sentences. */
+const useStatus = ({
+  summary,
+  checked,
+  open,
+}: {
+  summary: string | null;
+  checked: readonly string[];
+  open: number;
+}): [string, string] => {
   const { t } = useLingui();
-  if (open === 0) {
-    return [
-      t`There are no open tasks at the moment.`,
-      t`Come back later, or I'll let you know as soon as something needs you.`,
-    ];
+  const apps = formatList(checked.slice(0, 3));
+  let read = summary ?? t`I checked ${apps}.`;
+  if (summary === null && checked.length === 0) {
+    read = t`Connect your apps, and I'll check them for you.`;
   }
+  if (open === 0) {
+    return [read, t`Everything is done for today.`];
+  }
+  // One to ten in words, as Grasp says them; more in figures.
   return [
+    read,
     plural(open, {
-      one: "One thing is waiting for you.",
-      other: "# things are waiting for you.",
+      one: "One thing is ready for your review.",
+      2: "Two things are ready for your review.",
+      3: "Three things are ready for your review.",
+      4: "Four things are ready for your review.",
+      5: "Five things are ready for your review.",
+      6: "Six things are ready for your review.",
+      7: "Seven things are ready for your review.",
+      8: "Eight things are ready for your review.",
+      9: "Nine things are ready for your review.",
+      10: "Ten things are ready for your review.",
+      other: "# things are ready for your review.",
     }),
-    t`The most urgent comes first.`,
   ];
 };
 
 /**
- * Home's title, the greeting (Damsko's serif at 32px), and how many
- * things wait on the person now, `open`: the sidebar's Home row counts the
- * same. `arriving` lets them rise into place on the visit's first showing.
+ * Home's title, the greeting (Damsko's serif at 32px), and under it what
+ * Grasp read and how many things wait now, `open` (the sidebar's Home row
+ * counts the same), with Look again. `arriving` lets each rise into place
+ * on the visit's first showing.
  */
-export const HomeGreeting = ({
+export const HomeIntro = ({
   name,
+  summary,
+  checked,
   open,
   arriving,
+  looking,
+  onLookAgain,
+  note,
 }: {
   name: string | undefined;
+  /** The brief's own line on the day, once written. */
+  summary: string | null;
+  /** The names of the apps the brief reads. */
+  checked: readonly string[];
   open: number;
   arriving: boolean;
+  /** While Grasp looks again. */
+  looking: boolean;
+  onLookAgain: () => void;
+  /** Why it can't look again now. */
+  note: string | undefined;
 }) => {
+  const { t } = useLingui();
   const { first, words } = useGreeting(name);
-  const [now, next] = useSummary(open);
+  const [read, waiting] = useStatus({ summary, checked, open });
   return (
     <div {...stylex.props(homeStyles.intro)}>
       <div {...stylex.props(arriving && arrival.rise(0))}>
@@ -97,14 +138,40 @@ export const HomeGreeting = ({
           {words} <span {...stylex.props(homeStyles.name)}>{first}</span>
         </Heading>
       </div>
-      <p {...stylex.props(homeStyles.said, arriving && arrival.rise(1))}>
-        <Text as="span" color="muted" size="lg">
-          {now}
-        </Text>
-        <Text as="span" color="muted" size="lg">
-          {next}
-        </Text>
+      <p {...stylex.props(homeStyles.said)}>
+        <span {...stylex.props(arriving && arrival.rise(1))}>
+          <Text as="span" color="muted" size="lg">
+            {read}
+          </Text>
+        </span>
+        <span {...stylex.props(arriving && arrival.rise(1.6))}>
+          <Text as="span" color="muted" size="lg">
+            {waiting}{" "}
+            <Link asChild>
+              <button
+                aria-disabled={looking}
+                onClick={onLookAgain}
+                type="button"
+                {...stylex.props(listStyles.again)}
+              >
+                {looking
+                  ? t`Checking…`
+                  : t({
+                      message: "Look again",
+                      context: "Grasp checks the connected apps again",
+                    })}
+              </button>
+            </Link>
+          </Text>
+        </span>
       </p>
+      {note === undefined ? null : (
+        <output>
+          <Text as="span" color="muted" size="sm">
+            {note}
+          </Text>
+        </output>
+      )}
     </div>
   );
 };

@@ -1,3 +1,7 @@
+import type {
+  ListedConnection,
+  OfferedCatalog,
+} from "@grasp-os/shared/connect";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type {
   HomeItemStateEntry,
@@ -27,14 +31,18 @@ import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
 import { tabOn } from "../test-core.ts";
 import { untilShown } from "../test-dom.ts";
+import { fakeBrief } from "./home-brief-fake.ts";
+import { useHomeBrief } from "./home-brief-read.ts";
 import { at, person } from "./home-fixtures.ts";
 import { countOpenHomeItems } from "./home-items.ts";
 
 // Home at its address in tests, under a frame that counts what waits as
-// the sidebar's Home row does (`useWaitingFeed`), over the tab's
-// connection to a fake core at its RPC session: core's feed of what waits,
-// which keeps what each verdict settles, and what the person snoozes,
-// dismisses and reopens, as core does. Nothing of Home's own is faked.
+// the sidebar's Home row does (`useWaitingFeed`, `useHomeBrief`), over the
+// tab's connection to a fake core at its RPC session: core's feed of what
+// waits, which keeps what each verdict settles, and what the person
+// snoozes, dismisses and reopens; their Home brief, which a refresh writes
+// after a read or two, and their preferences and ratings; and the
+// connections they use. Nothing of Home's own is faked.
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
@@ -61,10 +69,11 @@ export const closeHome = () => {
 /** The frame's count of what waits, as the sidebar's Home row shows it. */
 const Frame = ({ who }: { who: Identity }) => {
   const feed = useWaitingFeed(who);
+  const brief = useHomeBrief();
   return (
     <>
       {feed === undefined ? null : (
-        <span data-sidebar-count="">{countOpenHomeItems(feed)}</span>
+        <span data-sidebar-count="">{countOpenHomeItems(feed, brief)}</span>
       )}
       <Outlet />
     </>
@@ -81,8 +90,14 @@ export const openHome = async ({
   refuse,
   item,
   setAside = {},
+  brief = {},
+  connections = { listed: [], catalog: { composio: "off", entries: [] } },
 }: {
   items: WaitingItem[];
+  /** The person's Home brief. */
+  brief?: Parameters<typeof fakeBrief>[0];
+  /** The connections they use, and the catalog that names them. */
+  connections?: { listed: ListedConnection[]; catalog: OfferedCatalog };
   /** What the person set aside already, by item ID. */
   setAside?: Record<string, HomeItemStateEntry>;
   who?: Identity;
@@ -119,8 +134,14 @@ export const openHome = async ({
     states.set(id, state);
     return await Promise.resolve(state);
   };
+  const briefed = fakeBrief(brief);
   const core = tabOn({
     whoami: async () => await Promise.resolve(who),
+    home: briefed.home,
+    connections: {
+      list: async () => await Promise.resolve(connections.listed),
+      catalog: async () => await Promise.resolve(connections.catalog),
+    },
     waiting: {
       list: async () => await Promise.resolve(feed()),
       settle: async (verdict: WaitingVerdict) => {
@@ -225,7 +246,7 @@ export const openHome = async ({
     await router.load();
   });
   await untilShown("[data-sidebar-count]");
-  return { asked };
+  return { asked, briefAsked: briefed.asked };
 };
 
 /** The button in `within` whose name is `name`: its label, else its words. */
@@ -249,16 +270,30 @@ export const press = async (button: HTMLElement | undefined) => {
   });
 };
 
-/** What Home's greeting says waits, and the sidebar's count. */
+/** One to ten, as Home's greeting says them. */
+const words = [
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+];
+
+/** What Home's greeting says is ready for review, and the sidebar's count. */
 export const counts = () => {
   const text = document.body.textContent;
-  const many = /(?<count>\d+) things are waiting for you\./u.exec(text);
+  const said = /(?<count>\w+) things? (?:is|are) ready for your review\./u.exec(
+    text
+  )?.groups?.count;
   let home: number | undefined;
-  if (many?.groups?.count !== undefined) {
-    home = Number(many.groups.count);
-  } else if (text.includes("One thing is waiting for you.")) {
-    home = 1;
-  } else if (text.includes("There are no open tasks at the moment.")) {
+  if (said !== undefined) {
+    home = words.includes(said) ? words.indexOf(said) + 1 : Number(said);
+  } else if (text.includes("Everything is done for today.")) {
     home = 0;
   }
   const sidebar = document.querySelector("[data-sidebar-count]")?.textContent;

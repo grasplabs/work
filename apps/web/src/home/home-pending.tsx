@@ -2,7 +2,6 @@ import { Card } from "@grasp-os/ui/components/card";
 import {
   Item,
   ItemContent,
-  ItemDescription,
   ItemGroup,
   ItemMedia,
   ItemTitle,
@@ -12,13 +11,12 @@ import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { SiteHeader } from "../frame/site-header.tsx";
 import { homeStyles } from "./home-styles.ts";
 
 // Home before what waits is read, in the room the read page takes
-// (home-styles.ts), so nothing moves once it comes: the greeting's lines
-// and the list's rows waiting as Items do before their data, and two
-// cards' worth of quiet lines beside them.
+// (home-styles.ts), calm and with no bar of its own, so nothing moves once
+// it comes: the greeting's lines and the list's rows waiting as Items do
+// before their data, and two cards' worth of quiet lines beside them.
 
 /** How many rows wait: about the list's first fold. */
 const rows = 4;
@@ -41,7 +39,6 @@ export const HomePending = () => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(homeStyles.screen)}>
-      <SiteHeader crumbs={[{ label: t`Home` }]} />
       <div {...stylex.props(homeStyles.pane)}>
         <div {...stylex.props(homeStyles.frame)}>
           <div {...stylex.props(homeStyles.page)}>
@@ -49,6 +46,7 @@ export const HomePending = () => {
               <div aria-hidden="true" {...stylex.props(homeStyles.intro)}>
                 <Skeleton size="lg" style={styles.greeting} />
                 <Skeleton />
+                <Skeleton style={styles.last} />
               </div>
               <ItemGroup aria-label={t`What waits on you`}>
                 {Array.from({ length: rows }, (_, index) => (
@@ -56,7 +54,6 @@ export const HomePending = () => {
                     <ItemMedia />
                     <ItemContent>
                       <ItemTitle />
-                      <ItemDescription />
                     </ItemContent>
                   </Item>
                 ))}

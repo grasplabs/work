@@ -102,12 +102,18 @@ export const HeldWriteBody = ({
       <Details>
         <HeldWriteDetails action={action} shown={shown} />
       </Details>
-      {shown.unseen && !unreadable ? (
-        <Text color="muted" id={unseenId} size="sm">
-          {t`Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.`}
-        </Text>
-      ) : null}
-      <HomeAnswers answers={answers} busy={act.busy} />
+      <HomeAnswers
+        act={act}
+        answers={answers}
+        held={
+          shown.unseen && !unreadable
+            ? {
+                id: unseenId,
+                text: t`Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm.`,
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

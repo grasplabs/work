@@ -79,6 +79,15 @@ export const chats = sqliteTable(
      * there is room (`#catchUpSearch`). Null while all of it is.
      */
     unindexedAfter: integer("unindexed_after"),
+    /**
+     * What the chat is for: one of the person's own (`chat`), or the one
+     * core asks their Home brief in (`home_brief`, home-brief-writer.ts),
+     * which no list, search, address or Brain capture of theirs shows
+     * (`shownInGrasp` in workspace.ts). Set as it is made, for good.
+     */
+    purpose: text("purpose", { enum: ["chat", "home_brief"] })
+      .notNull()
+      .default("chat"),
   },
   // A person's list in its order, most recently active first, then by ID
   // (`listOrder`): a page of it reads its own rows alone.

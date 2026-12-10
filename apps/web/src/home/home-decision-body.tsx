@@ -140,12 +140,14 @@ export const HomeDecisionBody = ({
   return (
     <div {...stylex.props(cardStyles.parts)}>
       <ItemFacts subject={subject} />
-      {item.target === undefined ? null : (
-        <HomeAnswers
-          answers={[{ label, primary: true, to: item.target }]}
-          busy={act.busy}
-        />
-      )}
+      <HomeAnswers
+        act={act}
+        answers={
+          item.target === undefined
+            ? []
+            : [{ label, primary: true, to: item.target }]
+        }
+      />
     </div>
   );
 };

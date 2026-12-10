@@ -417,6 +417,10 @@ msgstr "{count, plural, one {# interview in week {week}} other {# interviews in 
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# item} other {# items}}"
 
+#: src/home/home-list-foot.tsx
+msgid "{count, plural, one {# later} other {# later}}"
+msgstr "{count, plural, one {# later} other {# later}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
 msgstr "{count, plural, one {# more line} other {# more lines}}"
@@ -1277,8 +1281,8 @@ msgid "{open, plural, one {# open question} other {# open questions}}"
 msgstr "{open, plural, one {# open question} other {# open questions}}"
 
 #: src/home/home-greeting.tsx
-msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
-msgstr "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
+msgid "{open, plural, one {One thing is ready for your review.} =2 {Two things are ready for your review.} =3 {Three things are ready for your review.} =4 {Four things are ready for your review.} =5 {Five things are ready for your review.} =6 {Six things are ready for your review.} =7 {Seven things are ready for your review.} =8 {Eight things are ready for your review.} =9 {Nine things are ready for your review.} =10 {Ten things are ready for your review.} other {# things are ready for your review.}}"
+msgstr "{open, plural, one {One thing is ready for your review.} =2 {Two things are ready for your review.} =3 {Three things are ready for your review.} =4 {Four things are ready for your review.} =5 {Five things are ready for your review.} =6 {Six things are ready for your review.} =7 {Seven things are ready for your review.} =8 {Eight things are ready for your review.} =9 {Nine things are ready for your review.} =10 {Ten things are ready for your review.} other {# things are ready for your review.}}"
 
 #: src/brain/brain-section.tsx
 msgid "{open} still open"
@@ -1658,6 +1662,10 @@ msgstr "{title} on {connection}"
 #: src/frame/ui-words.tsx
 msgid "{title}: Show the sections"
 msgstr "{title}: Show the sections"
+
+#: src/home/home-brief-body.tsx
+msgid "{tool}: {title}"
+msgstr "{tool}: {title}"
 
 #: src/connections/app/words.ts
 msgid "{toolCount, plural, one {# tool} other {# tools}}"
@@ -2428,6 +2436,14 @@ msgstr "Add a source for each system that sends Grasp events."
 #: src/agents/agent-wakes.tsx
 msgid "Add a time"
 msgstr "Add a time"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Add a topic, like prep for my meetings, then press Enter"
+msgstr "Add a topic, like prep for my meetings, then press Enter"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Add a topic, like recruiting reminders, then press Enter"
+msgstr "Add a topic, like recruiting reminders, then press Enter"
 
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
@@ -3666,6 +3682,10 @@ msgstr "Ask for the app you need, and an admin can add it."
 msgid "Ask Grasp"
 msgstr "Ask Grasp"
 
+#: src/home/home-card-tools.tsx
+msgid "Ask in chat"
+msgstr "Ask in chat"
+
 #: src/brain/work-knowledge.tsx
 msgid "Ask more people"
 msgstr "Ask more people"
@@ -3894,12 +3914,13 @@ msgstr "Back"
 msgid "Back 10 seconds"
 msgstr "Back 10 seconds"
 
+#: src/home/home-card-head.tsx
 #: src/home/home-list-foot.tsx
 msgid "Back at {back}"
 msgstr "Back at {back}"
 
 #: src/home/home-card.tsx
-#: src/home/home-page.tsx
+#: src/home/home-departed.ts
 msgid "Back on Home: {title}"
 msgstr "Back on Home: {title}"
 
@@ -4006,12 +4027,6 @@ msgstr "Blocker"
 #: src/brain/brain.ts
 msgid "Blockers"
 msgstr "Blockers"
-
-#: src/home/home-card-parts.tsx
-#: src/home/home-list.tsx
-msgctxt "inbox: something waits on this item"
-msgid "Blocks work"
-msgstr "Blocks work"
 
 #: src/brain/brain-atlas.ts
 msgid "Board"
@@ -4236,6 +4251,7 @@ msgstr "Can't be shown right now."
 #: src/connections/request-app-dialog.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-preferences-dialog.tsx
 #: src/inbox/decision-confirmation.tsx
 #: src/interview/transcript.tsx
 #: src/link-confirmation.tsx
@@ -4268,10 +4284,6 @@ msgstr "Cancel dictation"
 #: src/apps/app-access-requests.tsx
 msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Capital letters, digits and underscores, starting with a letter, such as CRM."
-
-#: src/home/home-page.tsx
-msgid "Cards"
-msgstr "Cards"
 
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
@@ -4683,6 +4695,10 @@ msgstr "Checking the App…"
 msgid "Checking whether Grasp can be reached"
 msgstr "Checking whether Grasp can be reached"
 
+#: src/home/home-greeting.tsx
+msgid "Checking…"
+msgstr "Checking…"
+
 #: src/drafts/draft-history.tsx
 msgid "Checkpoints"
 msgstr "Checkpoints"
@@ -4997,10 +5013,6 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Columns"
 
-#: src/home/home-greeting.tsx
-msgid "Come back later, or I'll let you know as soon as something needs you."
-msgstr "Come back later, or I'll let you know as soon as something needs you."
-
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -5206,6 +5218,14 @@ msgstr "Connect it with a key from {app}. It is connected once, for everyone: yo
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
 msgstr "Connect the apps your work runs on"
+
+#: src/home/home-preferences-parts.tsx
+msgid "Connect your apps on Integrations, and Grasp reads them for you."
+msgstr "Connect your apps on Integrations, and Grasp reads them for you."
+
+#: src/home/home-greeting.tsx
+msgid "Connect your apps, and I'll check them for you."
+msgstr "Connect your apps, and I'll check them for you."
 
 #: src/onboarding/company-step.tsx
 msgid "Connect your work account, or upload a staff list."
@@ -6465,15 +6485,6 @@ msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Dismiss"
 
-#: src/home/home-notice-body.tsx
-msgctxt "sets a notice on Home aside"
-msgid "Dismiss"
-msgstr "Dismiss"
-
-#: src/home/home-notice-body.tsx
-msgid "Dismiss: {title}"
-msgstr "Dismiss: {title}"
-
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
 msgstr "Dismissed a knowledge signal"
@@ -6481,10 +6492,6 @@ msgstr "Dismissed a knowledge signal"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "Dismissed an opportunity"
-
-#: src/home/home-card.tsx
-msgid "Dismissed: {title}"
-msgstr "Dismissed: {title}"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -6556,6 +6563,10 @@ msgstr "Don’t allow it while this record links to it"
 msgid "Don’t let it hold you up, you can set it up later in Settings."
 msgstr "Don’t let it hold you up, you can set it up later in Settings."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Don't show me"
+msgstr "Don't show me"
+
 #: src/frame/ui-words.tsx
 msgctxt "a row's status, after its name"
 msgid "done"
@@ -6569,7 +6580,6 @@ msgstr "done"
 #: src/apps/blueprints.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
-#: src/home/home-list.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
@@ -7513,6 +7523,10 @@ msgstr "Everything Grasp learned about {company}, each fact traceable to the con
 msgid "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 msgstr "Everything I do—reading your documents, running the interviews, and putting together the plan—runs on AI."
 
+#: src/home/home-greeting.tsx
+msgid "Everything is done for today."
+msgstr "Everything is done for today."
+
 #: src/connections/connection-audience.tsx
 msgid "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
 msgstr "Everything the Brain kept from it is erased for good, and nobody may use it from now on. This can't be undone. To open it again, choose who may use it once the erasure is done."
@@ -7953,6 +7967,11 @@ msgstr "Fixing a problem…"
 #: src/frame/panels/head.tsx
 msgid "Float over the page"
 msgstr "Float over the page"
+
+#: src/home/home-card-head.tsx
+msgctxt "folds a card to its head"
+msgid "Fold"
+msgstr "Fold"
 
 #: src/settings/erasures.tsx
 msgid "Follow"
@@ -8468,6 +8487,10 @@ msgstr "Grasp can add a few records so you can try the App."
 msgid "Grasp can be reached"
 msgstr "Grasp can be reached"
 
+#: src/home/home-thumbs.tsx
+msgid "Grasp can leave cards like this one from {tool} off Home."
+msgstr "Grasp can leave cards like this one from {tool} off Home."
+
 #: src/error-words.ts
 msgid "Grasp can no longer read your company directory. An admin needs to connect it again."
 msgstr "Grasp can no longer read your company directory. An admin needs to connect it again."
@@ -8678,6 +8701,10 @@ msgstr "Grasp emails everyone their own link. Here is what still needs you."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Grasp follows these right away."
+msgstr "Grasp follows these right away."
+
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is building"
@@ -8752,9 +8779,21 @@ msgstr "Grasp keeps what you say to Stephen in a chat app, so he can follow the 
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp knows nothing about this work in its own words yet."
 
+#: src/home/home-tune.tsx
+msgid "Grasp leaves out “{rule}” from now on."
+msgstr "Grasp leaves out “{rule}” from now on."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Grasp leaves these out."
+msgstr "Grasp leaves these out."
+
 #: src/home/home-outcome-body.tsx
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Grasp looks for these first."
+msgstr "Grasp looks for these first."
 
 #: src/error-words.ts
 msgid "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
@@ -8788,6 +8827,10 @@ msgstr "Grasp reaches it through your company network at {address}. It is connec
 #: src/connections/integrations-band.tsx
 msgid "Grasp reaches only what you connect."
 msgstr "Grasp reaches only what you connect."
+
+#: src/home/home-preferences-parts.tsx
+msgid "Grasp reads these when they involve you."
+msgstr "Grasp reads these when they involve you."
 
 #: src/settings/directory-reads.tsx
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
@@ -9014,6 +9057,10 @@ msgstr "Header name"
 msgid "Help desk"
 msgstr "Help desk"
 
+#: src/home/home-card-tools.tsx
+msgid "Help me with this from Home: {title}. What is it about, and what should I do next?"
+msgstr "Help me with this from Home: {title}. What is it about, and what should I do next?"
+
 #. A time zone, by its city
 #: src/settings/time-zone-field.tsx
 msgid "Helsinki"
@@ -9141,8 +9188,6 @@ msgid "Hold to delete the key"
 msgstr "Hold to delete the key"
 
 #: src/frame/app-sidebar.tsx
-#: src/home/home-page.tsx
-#: src/home/home-pending.tsx
 #: src/routes/_shell.inbox.tsx
 msgid "Home"
 msgstr "Home"
@@ -9151,6 +9196,14 @@ msgstr "Home"
 msgctxt "an App's first page"
 msgid "Home"
 msgstr "Home"
+
+#: src/error-words.ts
+msgid "Home can't keep those preferences. Check your topics and try again."
+msgstr "Home can't keep those preferences. Check your topics and try again."
+
+#: src/home/home-preferences-dialog.tsx
+msgid "Home preferences"
+msgstr "Home preferences"
 
 #: src/brain/opportunities-page.tsx
 msgid "Hours a week"
@@ -9287,6 +9340,10 @@ msgstr "HR"
 #: src/onboarding/send-plan-form.tsx
 msgid "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
 msgstr "I can’t plan that day. Type one like {example}, from {earliest} to {latest}."
+
+#: src/home/home-greeting.tsx
+msgid "I checked {apps}."
+msgstr "I checked {apps}."
 
 #: src/onboarding/company-step.tsx
 #: src/onboarding/people-add.tsx
@@ -9473,13 +9530,13 @@ msgstr "In {team} from the directory."
 msgid "In {teams} documents"
 msgstr "In {teams} documents"
 
-#: src/home/home-later-menu.tsx
-msgid "In 1 hour"
-msgstr "In 1 hour"
-
 #: src/agents/new-agent-start.tsx
 msgid "In a chat"
 msgstr "In a chat"
+
+#: src/home/home-card-tools.tsx
+msgid "In an hour"
+msgstr "In an hour"
 
 #: src/inbox/request-details.tsx
 msgid "In one chat only, for {requester}"
@@ -10424,17 +10481,6 @@ msgstr "Last week"
 msgid "Lasting facts"
 msgstr "Lasting facts"
 
-#: src/home/home-later-menu.tsx
-msgctxt "puts a card on Home off until later"
-msgid "Later"
-msgstr "Later"
-
-#: src/home/home-list-foot.tsx
-msgctxt "how many cards on Home are put off until later"
-msgid "Later ({count})"
-msgstr "Later ({count})"
-
-#: src/home/home-later-menu.tsx
 #: src/interview/start.tsx
 msgid "Later today"
 msgstr "Later today"
@@ -10498,6 +10544,10 @@ msgstr "Leave out"
 msgid "Leave out private calendar items."
 msgstr "Leave out private calendar items."
 
+#: src/home/home-thumbs.tsx
+msgid "Leave out similar from {tool}"
+msgstr "Leave out similar from {tool}"
+
 #: src/pages/leave-confirm-dialog.tsx
 msgid "Leave this page?"
 msgstr "Leave this page?"
@@ -10509,6 +10559,10 @@ msgstr "Leaves this list"
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
 msgstr "Legal hold: {hold}"
+
+#: src/home/home-thumbs.tsx
+msgid "Less like this?"
+msgstr "Less like this?"
 
 #: src/settings/erasures.tsx
 msgid "Let {name}’s old address in again?"
@@ -10891,6 +10945,11 @@ msgstr "London"
 msgid "Look"
 msgstr "Look"
 
+#: src/home/home-greeting.tsx
+msgctxt "Grasp checks the connected apps again"
+msgid "Look again"
+msgstr "Look again"
+
 #: src/agents/agent-wakes.tsx
 msgid "Look for overdue invoices and say which."
 msgstr "Look for overdue invoices and say which."
@@ -11134,6 +11193,10 @@ msgstr "Manages people, teams and permissions, and can do everything a Builder c
 msgid "Mark as sent"
 msgstr "Mark as sent"
 
+#: src/home/home-card-tools.tsx
+msgid "Mark done"
+msgstr "Mark done"
+
 #: src/settings/interview-links.tsx
 msgid "Mark selected as sent"
 msgstr "Mark selected as sent"
@@ -11141,6 +11204,15 @@ msgstr "Mark selected as sent"
 #: src/export/export-menu.tsx
 msgid "Markdown (.md)"
 msgstr "Markdown (.md)"
+
+#: src/home/home-card-head.tsx
+msgctxt "a card's result"
+msgid "Marked done"
+msgstr "Marked done"
+
+#: src/home/home-card.tsx
+msgid "Marked done: {title}"
+msgstr "Marked done: {title}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -11818,7 +11890,7 @@ msgstr "Next step"
 msgid "Next times"
 msgstr "Next times"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 msgid "Next week"
 msgstr "Next week"
 
@@ -11856,10 +11928,6 @@ msgstr "No {many} yet."
 #: src/frame/ui-words.tsx
 msgid "No {unit}"
 msgstr "No {unit}"
-
-#: src/home/home-source-badge.tsx
-msgid "No account named"
-msgstr "No account named"
 
 #: src/connections/permissions/action-list.tsx
 msgid "No action matches."
@@ -12735,6 +12803,11 @@ msgstr "Not used in the last 30 days"
 msgid "Not used yet"
 msgstr "Not used yet"
 
+#: src/home/home-thumbs.tsx
+msgctxt "rates a card"
+msgid "Not useful"
+msgstr "Not useful"
+
 #: src/frame/ui-words.tsx
 msgid "not valid"
 msgstr "not valid"
@@ -13251,6 +13324,10 @@ msgstr "one of its options"
 msgid "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 msgstr "One of these code packages is known to be harmful, so Grasp blocks it. Ask Grasp in the chat to build this without it."
 
+#: src/error-words.ts
+msgid "One of those apps isn't one you can use anymore. Turn it off and save again."
+msgstr "One of those apps isn't one you can use anymore. Turn it off and save again."
+
 #: src/agents/agent-brief.ts
 msgid "One short message: what you found first, then what you suggest."
 msgstr "One short message: what you found first, then what you suggest."
@@ -13453,6 +13530,16 @@ msgctxt "open a link to another site"
 msgid "Open"
 msgstr "Open"
 
+#: src/home/home-card-head.tsx
+msgctxt "opens a small card whole"
+msgid "Open"
+msgstr "Open"
+
+#: src/home/home-hover-card.tsx
+msgctxt "opens a source in its app"
+msgid "Open"
+msgstr "Open"
+
 #: src/frame/ui-words.tsx
 msgid "Open {name}"
 msgstr "Open {name}"
@@ -13487,6 +13574,11 @@ msgstr "Open Files and apps"
 msgid "Open full page"
 msgstr "Open full page"
 
+#: src/home/home-brief-body.tsx
+#: src/home/home-thumbs.tsx
+msgid "Open in {tool}"
+msgstr "Open in {tool}"
+
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "Open in a new tab"
@@ -13510,6 +13602,11 @@ msgstr "Open leads and deals in the CRM."
 #: src/chat/answer-words.tsx
 msgid "Open link"
 msgstr "Open link"
+
+#: src/home/home-thumbs.tsx
+#: src/home/home-tune.tsx
+msgid "Open preferences"
+msgstr "Open preferences"
 
 #: src/chat/brain-questions.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -14103,6 +14200,10 @@ msgstr "Phone"
 msgid "Pick a table"
 msgstr "Pick a table"
 
+#: src/error-words.ts
+msgid "Pick a time between one minute and thirty days from now."
+msgstr "Pick a time between one minute and thirty days from now."
+
 #: src/agents/setup/schedule-step.tsx
 msgid "Pick at least one day."
 msgstr "Pick at least one day."
@@ -14454,6 +14555,10 @@ msgstr "Put {name} down at position {position} of {total}."
 #: src/settings/instruction-file.tsx
 msgid "Put my changes aside"
 msgstr "Put my changes aside"
+
+#: src/home/home-card.tsx
+msgid "Put off until later: {title}"
+msgstr "Put off until later: {title}"
 
 #: src/apps/app-settings.tsx
 msgid "Putting it away"
@@ -14916,6 +15021,10 @@ msgstr "Reload"
 msgid "Remind me"
 msgstr "Remind me"
 
+#: src/home/home-card-tools.tsx
+msgid "Remind me later"
+msgstr "Remind me later"
+
 #: src/settings/interview-teams.tsx
 msgid "Reminded today"
 msgstr "Reminded today"
@@ -14972,6 +15081,10 @@ msgstr "Remove {name} from the fallbacks"
 #: src/routes/_shell.settings.members.tsx
 msgid "Remove {name}?"
 msgstr "Remove {name}?"
+
+#: src/home/home-rule-pills.tsx
+msgid "Remove {rule}"
+msgstr "Remove {rule}"
 
 #: src/apps/field-editor.tsx
 msgid "Remove {value}"
@@ -15385,10 +15498,6 @@ msgstr "Retire {name}?"
 #: src/chat/answer-steps.tsx
 msgid "Retried"
 msgstr "Retried"
-
-#: src/home/home-card-parts.tsx
-msgid "Retry"
-msgstr "Retry"
 
 #: src/workflows/workflow-flow.tsx
 msgid "Returns"
@@ -15832,6 +15941,11 @@ msgstr "Sand"
 #: src/settings/interview-links.tsx
 #: src/settings/org-card.tsx
 #: src/workflows/resource-params.tsx
+msgid "Save"
+msgstr "Save"
+
+#: src/home/home-preferences-dialog.tsx
+msgctxt "applies Home's preferences"
 msgid "Save"
 msgstr "Save"
 
@@ -16681,6 +16795,10 @@ msgstr "Show key"
 msgid "Show less"
 msgstr "Show less"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "Show me"
+msgstr "Show me"
+
 #: src/brain/learned-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
@@ -17008,10 +17126,6 @@ msgstr "Smooth"
 msgid "Snooze time must be between one minute and thirty days from now."
 msgstr "Snooze time must be between one minute and thirty days from now."
 
-#: src/home/home-card.tsx
-msgid "Snoozed until {when}: {title}"
-msgstr "Snoozed until {when}: {title}"
-
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
 msgstr ""
@@ -17251,11 +17365,21 @@ msgstr "Source"
 msgid "Sources"
 msgstr "Sources"
 
+#: src/home/home-preferences-parts.tsx
+msgctxt "the apps Home reads"
+msgid "Sources"
+msgstr "Sources"
+
 #: src/brain/brain-pending.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
 #: src/routes/_shell.brain.tsx
 msgctxt "the Brain's sources page"
+msgid "Sources"
+msgstr "Sources"
+
+#: src/home/home-brief-body.tsx
+msgctxt "where a card's facts came from"
 msgid "Sources"
 msgstr "Sources"
 
@@ -17971,6 +18095,10 @@ msgstr "Technical details"
 msgid "Tell me again"
 msgstr "Tell me again"
 
+#: src/home/home-card-tools.tsx
+msgid "Tell me more about this from {tool}: {title}. {summary}"
+msgstr "Tell me more about this from {tool}: {title}. {summary}"
+
 #: src/frame/ui-words.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -18108,6 +18236,10 @@ msgstr "That address wasn’t kept out."
 msgid "That AI provider isn't connected."
 msgstr "That AI provider isn't connected."
 
+#: src/error-words.ts
+msgid "That card isn't on Home anymore. Look again for what's new."
+msgstr "That card isn't on Home anymore. Look again for what's new."
+
 #: src/guest-sign-in.tsx
 msgid "That code didn't work. Check it, or ask for a new one."
 msgstr "That code didn't work. Check it, or ask for a new one."
@@ -18155,6 +18287,10 @@ msgstr "That isn't their name as it stands now. Check who you're erasing, and ty
 #: src/settings/add-connection/words.ts
 msgid "That key didn't work."
 msgstr "That key didn't work."
+
+#: src/error-words.ts
+msgid "That rating couldn't be kept. Try again."
+msgstr "That rating couldn't be kept. Try again."
 
 #: src/error-words.ts
 msgid "That server takes only clients registered with it. Enter the client ID its vendor issued for Grasp."
@@ -18785,10 +18921,6 @@ msgstr "The model you chose for small tasks isn't available anymore, so Automati
 msgid "The monthly budget for AI is not set yet."
 msgstr "The monthly budget for AI is not set yet."
 
-#: src/home/home-greeting.tsx
-msgid "The most urgent comes first."
-msgstr "The most urgent comes first."
-
 #: src/connections/add-connector.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
@@ -19113,10 +19245,6 @@ msgstr "There are more people in {signIn} than I can take: up to {peopleMost} pe
 msgid "There are no changes to publish."
 msgstr "There are no changes to publish."
 
-#: src/home/home-greeting.tsx
-msgid "There are no open tasks at the moment."
-msgstr "There are no open tasks at the moment."
-
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
 msgstr "There are no workflows to link yet."
@@ -19241,6 +19369,10 @@ msgstr "They're invited already."
 msgid "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 msgstr "They're removed, but some of their personal connections aren't disconnected yet. Grasp keeps trying by itself."
 
+#: src/home/home-thumbs.tsx
+msgid "Things like “{title}” from {tool}"
+msgstr "Things like “{title}” from {tool}"
+
 #: src/agents/setup/review-step.tsx
 #: src/agents/setup/thinking-step.tsx
 #: src/chat/thread.tsx
@@ -19328,6 +19460,10 @@ msgstr "This address can't be added. Use a public web address that starts with h
 #: src/error-words.ts
 msgid "This address can't be used. Use a public address that starts with https://."
 msgstr "This address can't be used. Use a public address that starts with https://."
+
+#: src/home/home-card-tools.tsx
+msgid "This afternoon"
+msgstr "This afternoon"
 
 #: src/error-words.ts
 msgid "This agent isn't shared with your company."
@@ -20614,6 +20750,10 @@ msgstr "Today {time}"
 msgid "Today's calendar."
 msgstr "Today's calendar."
 
+#: src/home/home-page.tsx
+msgid "Today's cards"
+msgstr "Today's cards"
+
 #: src/settings/interviews.tsx
 msgid "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
 msgstr "Today’s email limit is reached. Grasp sends up to {limit} emails a day for your organization. The rest go out over the coming days."
@@ -20634,7 +20774,7 @@ msgstr "Told by the team that does it"
 msgid "Tomorrow {time}"
 msgstr "Tomorrow {time}"
 
-#: src/home/home-later-menu.tsx
+#: src/home/home-card-tools.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Tomorrow morning"
@@ -20838,6 +20978,11 @@ msgstr "Trying again"
 msgid "Trying again…"
 msgstr "Trying again…"
 
+#: src/home/home-tune.tsx
+msgctxt "opens Home's preferences"
+msgid "Tune Home"
+msgstr "Tune Home"
+
 #: src/agents/agent-templates.ts
 msgid "Turn a full inbox into a short list of what needs a person today."
 msgstr "Turn a full inbox into a short list of what needs a person today."
@@ -20931,7 +21076,7 @@ msgstr "Unarchive"
 msgid "Undo"
 msgstr "Undo"
 
-#: src/home/home-card.tsx
+#: src/home/home-card-head.tsx
 msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Undo"
@@ -20953,6 +21098,11 @@ msgstr "Undo"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "take an answer back before it counts"
+msgid "Undo"
+msgstr "Undo"
+
+#: src/home/home-tune.tsx
+msgctxt "takes back a rule just added"
 msgid "Undo"
 msgstr "Undo"
 
@@ -21197,6 +21347,11 @@ msgstr "Used in this order when the default's provider is down"
 #: src/activity/audit-words.ts
 msgid "Used something only its person can read, so what it writes for others waits for them"
 msgstr "Used something only its person can read, so what it writes for others waits for them"
+
+#: src/home/home-thumbs.tsx
+msgctxt "rates a card"
+msgid "Useful"
+msgstr "Useful"
 
 #: src/labels.ts
 msgid "User"
@@ -22943,6 +23098,10 @@ msgctxt "a day line in a chat"
 msgid "Yesterday"
 msgstr "Yesterday"
 
+#: src/home/home-card-head.tsx
+msgid "yesterday {clock}"
+msgstr "yesterday {clock}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "Yesterday {time}"
 msgstr "Yesterday {time}"
@@ -23109,6 +23268,10 @@ msgstr "You don't have permission to do this."
 #: src/error-words.ts
 msgid "You have access to other parts of this service, not this one, so nothing was read."
 msgstr "You have access to other parts of this service, not this one, so nothing was read."
+
+#: src/error-words.ts
+msgid "You have as many topics as Home can take. Remove one first."
+msgstr "You have as many topics as Home can take. Remove one first."
 
 #: src/workflows/workflow-triggers.tsx
 msgid "You have no connected account that can start a workflow yet. Connect one under Connectors, then come back here."
@@ -23294,6 +23457,10 @@ msgstr "Your API key is connected."
 msgid "Your API key is working. The AI is ready."
 msgstr "Your API key is working. The AI is ready."
 
+#: src/error-words.ts
+msgid "Your brief was just updated. You can look again in a few minutes."
+msgstr "Your brief was just updated. You can look again in a few minutes."
+
 #: src/interview/composer.tsx
 msgid "Your browser blocked the microphone."
 msgstr "Your browser blocked the microphone."
@@ -23453,6 +23620,10 @@ msgstr "Your export is ready. Download each of its files:"
 #: src/brain/own-export.tsx
 msgid "Your export's files"
 msgstr "Your export's files"
+
+#: src/home/home-tune.tsx
+msgid "Your Home preferences are saved."
+msgstr "Your Home preferences are saved."
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "Your instructions"

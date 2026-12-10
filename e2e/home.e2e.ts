@@ -10,9 +10,9 @@ import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
 
 // Home for a person who isn't an admin: a write held for their yes waits
-// on its card at /inbox, counted beside Home in the sidebar. Put off until
-// later, it leaves the count and waits under Later; brought back, it is
-// counted again; declined, it is settled for good and the count drops.
+// on its card at /inbox, counted beside Home in the sidebar. Put off
+// through Remind me later, it leaves the count and waits under the list's
+// later pill; brought back, it is counted again; declined, it is settled for good and the count drops.
 // The write is held as connect holds one, on the person's own connection,
 // seeded in connect's database: the local stack reaches no vendor to make
 // one, and declining sends nothing.
@@ -85,14 +85,14 @@ test("a person finds a write held for them on Home, puts it off, brings it back 
   const before = await homeCount(page);
 
   // Put off for an hour: it leaves the count, and Undo is offered.
-  await card.getByRole("button", { name: "Later" }).click();
-  await page.getByRole("menuitem", { name: "In 1 hour" }).click();
+  await card.getByRole("button", { name: "Remind me later" }).click();
+  await page.getByRole("menuitem", { name: "In an hour" }).click();
   await expect(card.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect.poll(async () => await homeCount(page)).toBe(before - 1);
 
-  // Read afresh, it waits under Later, and comes back from there.
+  // Read afresh, it waits under the later pill, and comes back from there.
   await page.reload();
-  await page.getByRole("button", { name: /^Later \(\d+\)$/u }).click();
+  await page.getByRole("button", { name: /^\d+ later$/u }).click();
   await page
     .getByRole("list", { name: "For later" })
     .getByRole("button", { name: /^Bring back: /u })

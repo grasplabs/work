@@ -148,6 +148,7 @@
     "./identifier": "./src/identifier.ts",
     "./in-force": "./src/in-force.ts",
     "./held-starts": "./src/held-starts.ts",
+    "./home-brief": "./src/home-brief.ts",
     "./identity-providers": "./src/identity-providers.ts",
     "./ids": "./src/ids.ts",
     "./inbound-mail": "./src/inbound-mail.ts",
