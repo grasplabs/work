@@ -287,8 +287,10 @@ describe("the inventory", () => {
     );
   });
 
-  it("says how many gaps are still open, and nothing under Added for a document without statements", () => {
-    expect(words(noteIn(ws, "company"), "Still open")).toMatch(/^\d+ gaps?$/u);
+  it("says how many questions are still open, and nothing under Added for a document without statements", () => {
+    expect(words(noteIn(ws, "company"), "Still open")).toMatch(
+      /^\d+ questions?$/u
+    );
     // A document without statements says nothing under "Added"; its text speaks for itself.
     expect(
       noteIn(ws, "src-ai-policy").points.map((point) => point.label)
@@ -343,9 +345,11 @@ describe("the inventory", () => {
     );
   });
 
-  it("links tools to the workflows they come up in, and says whether they are AI", () => {
+  it("links tools to the pieces of work they come up in, and says whether they are AI", () => {
     const excel = noteIn(ws, "tool-excel");
-    expect(words(excel, "Workflows")).toContain("Weekly management report");
+    expect(words(excel, "Pieces of work")).toContain(
+      "Weekly management report"
+    );
     expect(excel.links).toContain("cand-report");
     expect(words(noteIn(ws, "cand-report"), "Tools")).toBe(
       "Excel, Word, Exact Online, CRM"
@@ -384,7 +388,9 @@ describe("the inventory", () => {
         },
       ],
     };
-    expect(words(noteIn(mailed, "tool-mail"), "Workflows")).toBe("Mail triage");
+    expect(words(noteIn(mailed, "tool-mail"), "Pieces of work")).toBe(
+      "Mail triage"
+    );
   });
 
   it("says whether a tool is AI, as the team said it", () => {

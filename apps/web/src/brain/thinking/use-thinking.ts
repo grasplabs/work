@@ -149,13 +149,13 @@ const beatWords = (said: BeatSay, i18n: I18n): string => {
     case "readingAll": {
       const { count } = said;
       return i18n._(
-        msg`${plural(count, { one: "Reading # workflow", other: "Reading # workflows" })}`
+        msg`${plural(count, { one: "Reading # piece of work", other: "Reading # pieces of work" })}`
       );
     }
     case "weighingAll": {
       const { count } = said;
       return i18n._(
-        msg`${plural(count, { one: "Adding up the hours of # workflow", other: "Adding up the hours of # workflows" })}`
+        msg`${plural(count, { one: "Adding up the hours of # piece of work", other: "Adding up the hours of # pieces of work" })}`
       );
     }
     case "weighing": {

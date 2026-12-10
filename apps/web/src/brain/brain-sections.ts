@@ -1,13 +1,3 @@
-import {
-  AppWindowIcon,
-  CircleHelpIcon,
-  FileDocIcon,
-  RocketIcon,
-  UsersIcon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
-
 import type { Folder, Group, Note } from "./brain.ts";
 
 // The parts of the brain, as the prototype has them
@@ -20,45 +10,33 @@ export interface BrainSection {
   /** Its folder's id in `Note.path`, joined with "/". */
   key: string;
   group: Group;
-  icon: IconData;
 }
 
 export const brainSections: BrainSection[] = [
   {
-    slug: "vision",
-    key: "1 Vision",
-    group: "vision",
-    icon: RocketIcon,
-  },
-  {
     slug: "teams",
     key: "2 Inventory/Teams",
     group: "teams",
-    icon: UsersIcon,
   },
   {
     slug: "workflows",
     key: "2 Inventory/Candidates",
     group: "candidates",
-    icon: WorkflowIcon,
   },
   {
     slug: "tools",
     key: "2 Inventory/Tools",
     group: "tools",
-    icon: AppWindowIcon,
   },
   {
     slug: "gaps",
     key: "2 Inventory/Gaps",
     group: "gaps",
-    icon: CircleHelpIcon,
   },
   {
     slug: "sources",
     key: "Sources",
     group: "sources",
-    icon: FileDocIcon,
   },
 ];
 
@@ -126,9 +104,6 @@ export const noteGroups = (folder: Folder): NoteGroup[] => {
   );
 };
 
-/** How many notes a part's page shows, which is the count the home and the navigation give it too. */
+/** How many notes a part's list shows as rows, which is the count the home gives it too: a group's own page heads its rows and is not one. */
 export const shownCount = (folder: Folder): number =>
-  noteGroups(folder).reduce(
-    (sum, group) => sum + group.notes.length + (group.page ? 1 : 0),
-    0
-  );
+  noteGroups(folder).reduce((sum, group) => sum + group.notes.length, 0);

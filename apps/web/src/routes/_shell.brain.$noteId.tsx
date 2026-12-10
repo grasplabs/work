@@ -819,6 +819,7 @@ const BrainPageNote = (parts: NoteParts) => {
   const company = note.kind === "company";
   const companyText = useCompanyText(brain);
   const { identity } = useRouteContext({ from: "/_shell" });
+  const { GoalsEditor } = Route.useLoaderData();
   const core = useCore();
   const router = useRouter();
   // The company's admins ask a question's owner from its row, as on Activity; core decides who may.
@@ -857,6 +858,10 @@ const BrainPageNote = (parts: NoteParts) => {
       />
       {company ? null : (
         <div {...stylex.props(styles.rest)}>
+          {/* The Vision page is where the board's goals are listed and, by admins, reworded. */}
+          {note.kind === "vision" && GoalsEditor !== undefined ? (
+            <GoalsEditor goals={workspace.goals} />
+          ) : null}
           <SourceBody {...parts} />
           {events > 0 || note.open.length > 0 ? (
             <Fold count={events} title={t`Timeline`}>
@@ -1094,5 +1099,14 @@ export const Route = createFileRoute("/_shell/brain/$noteId")({
     search.knowledge === true || search.knowledge === "true"
       ? { knowledge: true }
       : {},
+  // Only an admin on the Vision page rewords the board's goals, so the editor's code comes with that
+  // page alone, loaded before it shows, so nothing moves in after.
+  loader: async ({ params, context }) => {
+    if (params.noteId !== "vision" || !isAdmin(context.identity.role)) {
+      return { GoalsEditor: undefined };
+    }
+    const { GoalsEditor } = await import("../brain/goals-editor.tsx");
+    return { GoalsEditor };
+  },
   component: NotePage,
 });

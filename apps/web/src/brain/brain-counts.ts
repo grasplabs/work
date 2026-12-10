@@ -43,6 +43,12 @@ export interface OpenQuestion {
   place: Place;
   /** The note it is counted under in that place: the team whose work it is about, else what it is about. */
   holder?: string;
+  /**
+   * The note whose own row on a list counts it: the first it is about that has a region, else the
+   * first it is about, such as a piece of work no team is named for yet. Where it is counted stays
+   * `place` and `holder`.
+   */
+  placedBy?: string;
 }
 
 /**
@@ -51,7 +57,7 @@ export interface OpenQuestion {
  * tool's own page lists only those (`openQuestionsOf` in note-page.tsx). A source is only where
  * something was said, never a subject.
  */
-const subjectsOf = (
+export const subjectsOf = (
   ws: Workspace,
   notes: ReadonlyMap<string, Note>,
   about: string[]
@@ -88,6 +94,7 @@ const boardQuestion = (id: string): OpenQuestion => ({
   subjects: ["vision"],
   place: "frontal",
   holder: "vision",
+  placedBy: "vision",
 });
 
 /**
@@ -130,12 +137,14 @@ export const openQuestionsOf = (
       }
       const holder =
         placed === undefined ? undefined : (teamOf.get(placed) ?? placed);
+      const placedBy = placed ?? subjects[0];
       return {
         id: gap.id,
         noteId: gap.id,
         subjects,
         place,
         ...(holder === undefined ? {} : { holder }),
+        ...(placedBy === undefined ? {} : { placedBy }),
       };
     });
   return [...open, ...boardQuestionsOf(ws, notes)];
@@ -198,6 +207,10 @@ export const countRows = (atlas: Atlas): CountRow[] => [
 export const openUnder = (atlas: Atlas, noteId: string): number =>
   atlas.open.filter((item) => item.holder === noteId).length;
 
-/** How many of the questions counted under Tools name `toolId`: what its card on the list of tools says. */
+/** How many of the questions counted under Tools name `toolId`: what its row on the list of tools says. */
 export const openAboutTool = (atlas: Atlas, toolId: string): number =>
   atlas.tools.open.filter((item) => item.subjects.includes(toolId)).length;
+
+/** How many questions are still open about a note itself, counted by it where it stands: what a piece of work's row on its list says. A team's row says `openUnder`, its work's included. */
+export const openOn = (atlas: Atlas, noteId: string): number =>
+  atlas.open.filter((item) => item.placedBy === noteId).length;

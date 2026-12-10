@@ -20,7 +20,7 @@ import type { Crumb } from "../frame/site-header.tsx";
 import { brainSections } from "./brain-sections.ts";
 import { brainStyles } from "./brain-styles.ts";
 import { groupLabel } from "./brain.ts";
-import { PageSkeletonCards, PageSkeletonList } from "./page-skeletons.tsx";
+import { PageSkeletonList } from "./page-skeletons.tsx";
 
 // The Brain while its records are read on the way in (the layout's
 // loader, which every page of it waits for), from the reference's frame
@@ -188,8 +188,16 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
           />
         ) : null}
         {page === "section" ? (
-          // A part's notes as blocks, as the part's page has them.
-          <PageSkeletonCards />
+          // A list's filter and search under the title, then its rows.
+          <PageSkeletonList
+            descriptionLines={0}
+            rows={8}
+            toolbar={
+              <div aria-hidden="true" {...stylex.props(styles.search)}>
+                <Icon icon={SearchIcon} />
+              </div>
+            }
+          />
         ) : null}
       </Container>
     </div>
