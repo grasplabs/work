@@ -2,6 +2,7 @@
 import { appPicturePath } from "@grasp-os/shared/apps";
 import type { App, AppOverview, AppReach } from "@grasp-os/shared/apps";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { Opportunity } from "@grasp-os/shared/opportunities";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -30,6 +31,8 @@ import { AppsOverview } from "./apps-overview.tsx";
 // it, leads to its settings and lets its builders archive and restore it;
 // the Apps in three tabs by how core says the person reaches each, their
 // own, shared with them by name and the company's, read in one call; a search over their names; Build new app for who builds.
+// With none, who builds starts from the largest routine the Brain found,
+// or from ideas, each opening Make something with it.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -85,7 +88,36 @@ const viewerOf = (
   userId: "user-1",
 });
 
-const isListed = (data: unknown): data is AppOverview[] => Array.isArray(data);
+interface Listed {
+  apps: AppOverview[];
+  findings: Opportunity[];
+}
+
+const isListed = (data: unknown): data is Listed =>
+  typeof data === "object" && data !== null && "apps" in data;
+
+/** A routine the Brain found to make an App of. */
+const finding = (
+  routine: string,
+  change: Partial<Opportunity> = {}
+): Opportunity => ({
+  routine,
+  evidence: `evidence-${routine}`,
+  name: routine,
+  team: "team-1",
+  steps: [],
+  casesPerWeek: null,
+  hoursPerWeek: null,
+  basis: "described",
+  seen: null,
+  differs: null,
+  form: "app",
+  covers: null,
+  setup: [],
+  personApproves: [],
+  dismissed: false,
+  ...change,
+});
 
 /** Lets every pending promise and render settle, the page's reload too. */
 const settled = async (): Promise<void> => {
@@ -104,10 +136,12 @@ const settled = async (): Promise<void> => {
  */
 const shown = async (
   listed: AppOverview[],
-  role: Identity["role"] = "builder"
+  role: Identity["role"] = "builder",
+  routines: Opportunity[] = []
 ): Promise<string[]> => {
   const calls: string[] = [];
   let apps = listed;
+  let findings = routines;
   const put = (id: string, archived: boolean): App => {
     apps = apps.map((each) =>
       each.app.id === id ? { ...each, app: { ...each.app, archived } } : each
@@ -119,6 +153,13 @@ const shown = async (
     return found.app;
   };
   const session = {
+    opportunities: {
+      dismiss: async ({ routine }: { routine: string }): Promise<void> => {
+        calls.push(`dismiss ${routine}`);
+        findings = findings.filter((each) => each.routine !== routine);
+        await Promise.resolve();
+      },
+    },
     apps: {
       archive: async (id: string): Promise<App> => {
         calls.push(`archive ${id}`);
@@ -136,14 +177,18 @@ const shown = async (
     ): Promise<T> => await action(session),
   };
   const rootRoute = createRootRoute({
-    loader: async () => await Promise.resolve(apps),
+    loader: async () => await Promise.resolve({ apps, findings }),
   });
   const Page = () => {
     const loaded: unknown = useRouterState<AnyRouter>({
       select: ({ matches }) => matches.at(0)?.loaderData,
     });
     return isListed(loaded) ? (
-      <AppsOverview listed={loaded} viewer={viewerOf(role)} />
+      <AppsOverview
+        findings={loaded.findings}
+        listed={loaded.apps}
+        viewer={viewerOf(role)}
+      />
     ) : null;
   };
   rootRoute.update({ component: Page });
@@ -312,6 +357,35 @@ const search = async (value: string): Promise<void> => {
     box.dispatchEvent(new Event("input", { bubbles: true }));
     await Promise.resolve();
   });
+};
+
+/** Where each link that says `label` leads. */
+const links = (label: string): (string | null)[] =>
+  [...document.querySelectorAll("a")]
+    .filter((link) => link.textContent === label)
+    .map((link) => link.getAttribute("href"));
+
+/** Where each idea to start from leads. */
+const ideas = (): (string | null)[] =>
+  [...document.querySelectorAll('[aria-label="Starting ideas"] a')].map(
+    (link) => link.getAttribute("href")
+  );
+
+/** Puts the routine shown aside. */
+const notNow = async (): Promise<void> => {
+  const button = [...document.querySelectorAll("button")].find(
+    (each) =>
+      each.textContent === "Not now" ||
+      each.getAttribute("aria-label") === "Not now"
+  );
+  if (button === undefined) {
+    throw new Error("No Not now");
+  }
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+  await settled();
 };
 
 const makeLink = (): string | null | undefined =>
@@ -567,12 +641,13 @@ describe(AppsOverview, () => {
     const loaded: unknown = await loader(
       // SAFETY: a stand-in for the parts of the route's context the loader uses.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-      { context: { core } } as never
+      { context: { core, identity: { role: "admin" } } } as never
     );
 
+    // With Apps listed, the Brain's routines aren't read, not even for an admin.
     expect({ calls, loaded }).toStrictEqual({
       calls: [{ call: "apps.overview", round: 1 }],
-      loaded: { state: "ready", data: listed },
+      loaded: { state: "ready", data: { listed, findings: [] } },
     });
   });
 
@@ -598,14 +673,12 @@ describe(AppsOverview, () => {
     });
   });
 
-  it("offers Build new app to who builds alone, also before there is any App, and tells only who builds what to do", async () => {
+  it("offers Build new app to who builds alone, also before there is any App, with ideas that each open Make something with it", async () => {
     await shown([], "builder");
     const builder = {
-      makeLink: makeLink(),
-      said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
+      makeLinks: links("Build new app"),
+      heading: document.querySelector("h2")?.textContent,
+      ideas: ideas(),
     };
     act(() => {
       root?.unmount();
@@ -614,16 +687,81 @@ describe(AppsOverview, () => {
     await shown([], "user");
 
     const user = {
-      makeLink: makeLink(),
+      makeLinks: links("Build new app"),
       said: document.body.textContent.includes("No Apps yet"),
-      told: document.body.textContent.includes(
-        "Say what you want to build, and Grasp builds it."
-      ),
+      ideas: ideas(),
     };
 
     expect({ builder, user }).toStrictEqual({
-      builder: { makeLink: "/?make=app", said: true, told: true },
-      user: { makeLink: undefined, said: true, told: false },
+      builder: {
+        makeLinks: ["/?make=app"],
+        heading: "Build your first App",
+        ideas: [
+          "/?make=app&idea=invoice-approvals",
+          "/?make=app&idea=quote-tracker",
+          "/?make=app&idea=new-hires",
+        ],
+      },
+      user: { makeLinks: [], said: true, ideas: [] },
+    });
+  });
+
+  it("leads an empty page with the largest routine the Brain found, its hours and figures, to draft as an App", async () => {
+    await shown([], "admin", [
+      finding("answering client requests", {
+        hoursPerWeek: 20.8,
+        casesPerWeek: 50,
+        setup: ["Exact"],
+      }),
+      finding("filing receipts", { hoursPerWeek: 2 }),
+    ]);
+
+    expect({
+      heading: document.querySelector("h2")?.textContent,
+      sentence: document.querySelector("section h2 + p")?.textContent,
+      figures: [...document.querySelectorAll("section dl > div")].map(
+        (figure) => figure.textContent
+      ),
+      draft: links("Draft an App"),
+      // Build new app stays quietly beside Draft an App, not in the page header.
+      makeLinks: links("Build new app"),
+      headerAction: document.querySelector(
+        "header a, [data-slot='page-header'] a"
+      ),
+      ideas: ideas(),
+    }).toStrictEqual({
+      heading: "Answering client requests",
+      sentence: "Takes your team about 21 hours a week — draft an App for it.",
+      figures: ["cases a week50", "hours a week by hand21"],
+      draft: ["/?make=app&opportunity=answering+client+requests"],
+      makeLinks: ["/?make=app"],
+      headerAction: null,
+      ideas: [
+        "/?make=app&idea=invoice-approvals",
+        "/?make=app&idea=quote-tracker",
+        "/?make=app&idea=new-hires",
+      ],
+    });
+  });
+
+  it("puts a routine aside on Not now, and leads with the next, then the ideas alone", async () => {
+    const calls = await shown([], "admin", [
+      finding("answering client requests", { hoursPerWeek: 20 }),
+      finding("filing receipts"),
+    ]);
+
+    await notNow();
+    const next = document.querySelector("h2")?.textContent;
+    await notNow();
+
+    expect({
+      calls,
+      next,
+      last: document.querySelector("h2")?.textContent,
+    }).toStrictEqual({
+      calls: ["dismiss answering client requests", "dismiss filing receipts"],
+      next: "Filing receipts",
+      last: "Build your first App",
     });
   });
 });

@@ -163,6 +163,7 @@ const shown = async ({
   );
   const answers: Record<string, () => unknown> = {
     "apps.overview": () => [],
+    "opportunities.list": () => [],
     "waiting.list": () => feed,
     "notifications.markRead": () => null,
     "unknownOutcomes.listAll": () => [],
@@ -377,13 +378,13 @@ describe("going from page to page", () => {
     expect(asked).toStrictEqual([]);
     pointAt("Apps");
     await vi.waitFor(() => {
-      expect(asked).toStrictEqual(["apps.overview"]);
+      expect(asked).toStrictEqual(["apps.overview", "opportunities.list"]);
     });
     await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
+      expect(document.body.textContent).toContain("Build your first App");
     });
-    expect(asked).toStrictEqual(["apps.overview"]);
+    expect(asked).toStrictEqual(["apps.overview", "opportunities.list"]);
   });
 
   it("reads a page again on the click when its read didn't load as its link was pointed at", async () => {
@@ -395,9 +396,13 @@ describe("going from page to page", () => {
     await settled();
     await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
+      expect(document.body.textContent).toContain("Build your first App");
     });
-    expect(asked).toStrictEqual(["apps.overview", "apps.overview"]);
+    expect(asked).toStrictEqual([
+      "apps.overview",
+      "apps.overview",
+      "opportunities.list",
+    ]);
   });
 
   it("shows a page whose unawaited read loaded as its link was pointed at without reading again", async () => {
@@ -480,7 +485,7 @@ describe("going from page to page", () => {
       expect(asked).toContain("apps.overview");
     });
     await settled();
-    expect(asked).toStrictEqual(["apps.overview"]);
+    expect(asked).toStrictEqual(["apps.overview", "opportunities.list"]);
     // Opened, the Inbox reads what waits, and marks what it shows read.
     await open("Inbox");
     await vi.waitFor(() => {
@@ -513,9 +518,9 @@ describe("going from page to page", () => {
     // Opened, the page is read as it is for anyone.
     await open("Apps");
     await vi.waitFor(() => {
-      expect(document.body.textContent).toContain("No Apps yet");
+      expect(document.body.textContent).toContain("Build your first App");
     });
-    expect(asked).toStrictEqual(["apps.overview"]);
+    expect(asked).toStrictEqual(["apps.overview", "opportunities.list"]);
   });
 });
 

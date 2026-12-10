@@ -128,6 +128,7 @@ const shown = async (
   ideas?: MakeIdeas,
   {
     from,
+    idea,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
     efforts = {},
@@ -137,6 +138,8 @@ const shown = async (
     otherBuildLive = false,
   }: {
     from?: Opportunity;
+    /** The idea whose sentence the box starts with. */
+    idea?: string;
     /** What core says the models are, once it does. */
     models?: Promise<string[]>;
     /** What it says when the page asks again (Try again). */
@@ -277,6 +280,7 @@ const shown = async (
     path: "/",
     component: () => (
       <ChatStart
+        idea={idea}
         ideas={read}
         make={make}
         opportunity={
@@ -521,6 +525,29 @@ describe("Chat's page from Make something", () => {
       ],
       box: "Keep track of the month-end close: who does what, and remind people when they're late.",
       asked: [],
+    });
+  });
+
+  it("starts the box with an idea's sentence to change and send, asking nothing, and with the draft the person left of it", async () => {
+    const { asked } = await shown({ kind: "app" }, undefined, {
+      idea: "quote-tracker",
+    });
+    const fresh = box().textContent;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    localStorage.setItem(
+      "grasp.chat.draft.user-1.new.idea.workflow.p2p",
+      JSON.stringify({ text: "Invoices over €5,000 instead", mentions: [] })
+    );
+    await shown({ kind: "workflow" }, undefined, { idea: "p2p" });
+
+    expect({ fresh, asked, kept: box().textContent }).toStrictEqual({
+      fresh:
+        "Build an App that lists every open quote with its client, value, owner and next step, so none goes quiet.",
+      asked: [],
+      kept: "Invoices over €5,000 instead",
     });
   });
 

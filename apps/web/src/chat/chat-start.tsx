@@ -21,7 +21,7 @@ import { useEffect, useRef } from "react";
 import { briefOf, useStartFrom } from "../brain/opportunity-drafts.ts";
 import type { Session } from "../core.ts";
 import type { Loaded } from "../load-from-core.tsx";
-import { examplesFor } from "../make/examples.ts";
+import { examplesFor, starterIdeaOf } from "../make/examples.ts";
 import type { MakeExample } from "../make/examples.ts";
 import { BlueprintIdeas, WorkflowIdeas } from "../make/make-ideas.tsx";
 import { useLook } from "./backdrop-look.ts";
@@ -48,7 +48,9 @@ import { useAsk } from "./use-ask.ts";
 // starts the chat with what to make (`ChatMake`), which the chat keeps.
 // From an opportunity an admin drafts (`opportunity`, GRA-1751), the box
 // starts with its brief (brain/opportunity-drafts.ts) for them to change
-// and send: nothing is asked until they do. Asking starts a new chat in
+// and send: nothing is asked until they do. From an idea to start from
+// (`idea`, make/examples.ts), the box starts with its sentence the same
+// way, never sent for them. Asking starts a new chat in
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
 
@@ -199,15 +201,23 @@ export const ideasOf = async (
  */
 const startDraft = ({
   opportunityId,
+  idea,
   make,
 }: {
   opportunityId: string | undefined;
+  idea: string | undefined;
   make: ChatMake | undefined;
 }): { draft?: string } => {
   if (opportunityId !== undefined) {
     return { draft: `opportunity.${opportunityId}` };
   }
-  return make === undefined ? {} : { draft: `make.${make.kind}` };
+  if (make === undefined) {
+    return {};
+  }
+  return {
+    draft:
+      idea === undefined ? `make.${make.kind}` : `idea.${make.kind}.${idea}`,
+  };
 };
 
 /**
@@ -220,6 +230,7 @@ export const ChatStart = ({
   ideas,
   opportunity,
   opportunityId,
+  idea,
 }: {
   make: ChatMake | undefined;
   ideas: Loaded<MakeIdeas> | undefined;
@@ -227,6 +238,8 @@ export const ChatStart = ({
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /** That opportunity's ID, whose draft the box keeps. */
   opportunityId?: string | undefined;
+  /** The idea whose sentence the box starts with (make/examples.ts), whose draft the box keeps. */
+  idea?: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const { offered, modelsUnavailable, retry } = useGlobalChat();
@@ -252,7 +265,7 @@ export const ChatStart = ({
         goToChat(chatId);
       },
       ...(make === undefined ? {} : { make }),
-      ...startDraft({ opportunityId, make }),
+      ...startDraft({ opportunityId, idea, make }),
     }
   );
   // The chat's page, which a question here opens, is loaded ahead: its
@@ -278,6 +291,22 @@ export const ChatStart = ({
       onText(briefOf(read, kind, i18n));
     }
   });
+  // The idea's sentence fills the box once, unless the person left a
+  // draft of it to come back to.
+  const ideaText =
+    kind === undefined || idea === undefined
+      ? undefined
+      : starterIdeaOf(kind, idea)?.idea;
+  const filled = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (ideaText === undefined || filled.current === idea) {
+      return;
+    }
+    filled.current = idea;
+    if (typed === "") {
+      onText(i18n._(ideaText));
+    }
+  }, [idea, ideaText, typed, onText, i18n]);
   return (
     <>
       {/* The frame's control, outside the backdrop, as #2503's frame draws

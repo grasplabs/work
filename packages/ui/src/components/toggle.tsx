@@ -143,8 +143,12 @@ const styles = stylex.create({
     borderColor: "currentColor",
     boxShadow: `inset 0 0 0 1px ${colors.input}, ${shadow.inputShadow}`,
   },
-  // An icon alone: square.
-  square: { paddingInline: 0 },
+  // An icon alone: round circle, matching icon Buttons.
+  square: {
+    paddingInline: 0,
+    borderRadius: radius.full,
+    cornerShape: "round",
+  },
   // Can be pressed: the words turn ink and a faint fill shows under a pointer.
   live: {
     color: {

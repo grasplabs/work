@@ -1,10 +1,9 @@
 import type { AppOverview, AppReach } from "@grasp-os/shared/apps";
+import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { canBuild } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
-import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -29,7 +28,6 @@ import {
   ArchiveIcon,
   Icon,
   Maximize2Icon,
-  PlusIcon,
   SearchIcon,
   SettingsIcon,
   UndoIcon,
@@ -41,6 +39,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { MakeLink, MakeStart } from "../make/make-start.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid } from "./app-card/app-card.tsx";
@@ -58,7 +57,9 @@ import type { Transition } from "./app-status.tsx";
 // App (/apps/$app), and its "…" opens it, opens it full page, leads to its
 // settings and, for its builders, archives or restores it. A search over
 // their names, and Build new app for who builds, which starts a chat to
-// make one (the normal chat page, `/?make=app`).
+// make one (the normal chat page, `/?make=app`). With no App yet, who
+// builds starts from what the Brain found for an admin, or from a few
+// ideas (make/make-start.tsx); anyone else is told where Apps will show.
 
 const styles = stylex.create({
   // The tabs, with the search at the row's end.
@@ -79,6 +80,7 @@ const styles = stylex.create({
   page: {
     display: "flex",
     flexDirection: "column",
+    flexGrow: 1,
     gap: space[6],
     width: "100%",
     boxSizing: "border-box",
@@ -204,16 +206,6 @@ const newestFirst = (apps: readonly AppOverview[]): AppOverview[] =>
 /** The tabs, in order: the first with Apps in it is shown first. */
 const REACHES: readonly AppReach[] = ["mine", "shared", "company"];
 
-/** Build new app: a chat to make one, on the normal chat page. */
-const BuildNewApp = () => (
-  <Button asChild variant="default">
-    <Link search={{ make: "app" }} to="/">
-      <Icon icon={PlusIcon} />
-      <Trans>Build new app</Trans>
-    </Link>
-  </Button>
-);
-
 /** One tab's Apps, or why it has none. */
 const AppsTab = ({
   apps,
@@ -261,13 +253,16 @@ const AppsTab = ({
 
 /**
  * The Apps page's body: `listed`, as core lists them for `viewer`; Build
- * new app for who builds.
+ * new app for who builds. With none listed, who builds starts from
+ * `findings`, the Brain's routines to make an App of, or from ideas.
  */
 export const AppsOverview = ({
   listed,
+  findings,
   viewer,
 }: {
   listed: readonly AppOverview[];
+  findings: readonly Opportunity[];
   viewer: Viewer;
 }) => {
   const { t } = useLingui();
@@ -291,29 +286,27 @@ export const AppsOverview = ({
     shared: t`Shared apps`,
     company: t`Company apps`,
   };
-  const build = <BuildNewApp />;
+  // One main action a page: when empty, the centred start card holds it
+  // and the page header stays free of a competing button.
+  const action = builds && apps.length > 0 ? <MakeLink kind="app" /> : null;
   return (
     <div {...stylex.props(styles.page)}>
-      <PageHeader
-        // One Build new app a page: with no Apps yet, the empty state's.
-        actions={builds && apps.length > 0 ? build : undefined}
-        title={<Trans>Apps</Trans>}
-      />
-      {apps.length === 0 ? (
+      <PageHeader actions={action} title={<Trans>Apps</Trans>} />
+      {apps.length === 0 && builds ? (
+        <MakeStart findings={findings} kind="app" />
+      ) : null}
+      {apps.length === 0 && !builds ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
-            {/* Only who builds is told what to do. */}
-            {builds ? (
-              <EmptyDescription>
-                <Trans>Say what you want to build, and Grasp builds it.</Trans>
-              </EmptyDescription>
-            ) : null}
+            <EmptyDescription>
+              <Trans>Apps shared with you or your company show here.</Trans>
+            </EmptyDescription>
           </EmptyHeader>
-          {builds ? <EmptyContent>{build}</EmptyContent> : null}
         </Empty>
-      ) : (
+      ) : null}
+      {apps.length === 0 ? null : (
         <Tabs
           onValueChange={(value) => {
             const chosen = REACHES.find((reach) => reach === value);

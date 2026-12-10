@@ -103,7 +103,7 @@ const shown = async ({ admin = false }: { admin?: boolean } = {}) => {
   const index = createRoute({
     getParentRoute: () => rootRoute,
     path: "/",
-    component: () => <WorkflowRows admin={admin} builds rows={rows} />,
+    component: () => <WorkflowRows admin={admin} rows={rows} />,
   });
   const page = createRoute({
     getParentRoute: () => rootRoute,

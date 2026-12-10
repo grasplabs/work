@@ -1159,7 +1159,7 @@ export const AppShellHeader = ({
           {panel !== undefined && (
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon-xs"
               aria-label={words.appShell.togglePanel}
               aria-expanded={panel.open}
               onClick={() => {

@@ -8,6 +8,7 @@ import { chatPresence } from "../chat/chat-presence.ts";
 import { ChatStart, ideasOf } from "../chat/chat-start.tsx";
 import { PageLoading } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
+import { starterIdeaOf } from "../make/examples.ts";
 
 // Chat's own page (chat/chat-start.tsx), and Make something's way in
 // (`?make=app` or `?make=workflow`): the ideas to start
@@ -15,16 +16,20 @@ import { loadFromCore } from "../load-from-core.tsx";
 // page's fade (navigation.ts) and never moves after. The first question
 // starts the chat with what to make, which the chat keeps. From an
 // opportunity an admin drafts (`&opportunity=`, Brain › Opportunities),
-// the box starts with its brief in place of the ideas. Each chat has its
+// the box starts with its brief in place of the ideas. From an idea to
+// start from (`&idea=`, the empty Apps and Workflows pages:
+// make/make-start.tsx), the box starts with its sentence, for the person
+// to change and send; an opportunity's brief comes first. Each chat has its
 // own page (`/chats/$chatId`,
 // chat/chat-link.ts); the person's other chats are in the sidebar and one
 // ⌘K window away (chat/chat-switcher.tsx).
 
 const Chat = () => {
-  const { make, opportunity: opportunityId } = Route.useSearch();
+  const { make, opportunity: opportunityId, idea } = Route.useSearch();
   const { ideas, opportunity } = Route.useLoaderData();
   return (
     <ChatStart
+      idea={idea}
       opportunity={opportunity}
       opportunityId={opportunityId}
       ideas={ideas}
@@ -38,6 +43,8 @@ interface ChatSearch {
   make?: ChatPlanKind;
   /** The opportunity whose brief the box starts with (Brain › Opportunities' Draft it). */
   opportunity?: string;
+  /** The idea whose sentence the box starts with (examples.ts), one for what is made. */
+  idea?: string;
 }
 
 /** What to make, as the address names it: an App or a workflow, or nothing. */
@@ -52,11 +59,19 @@ export const Route = createFileRoute("/_shell/")({
   staticData: { chat: chatPresence.hidden },
   validateSearch: (search: Record<string, unknown>): ChatSearch => {
     const make = makeOf(search.make);
+    const opportunity =
+      make !== undefined && typeof search.opportunity === "string"
+        ? search.opportunity
+        : undefined;
+    // An idea only for what is made, and never over an opportunity's brief.
+    const idea =
+      make === undefined || opportunity !== undefined
+        ? undefined
+        : starterIdeaOf(make, search.idea)?.key;
     return {
       ...(make === undefined ? {} : { make }),
-      ...(make !== undefined && typeof search.opportunity === "string"
-        ? { opportunity: search.opportunity }
-        : {}),
+      ...(opportunity === undefined ? {} : { opportunity }),
+      ...(idea === undefined ? {} : { idea }),
     };
   },
   loaderDeps: ({ search: { make, opportunity } }) => ({ make, opportunity }),
