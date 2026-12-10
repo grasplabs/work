@@ -1,7 +1,12 @@
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { builderHoldMs, unlessHeld } from "../src/packages/not-now.ts";
+import {
+  builderHoldMs,
+  builderLimitHoldMs,
+  limitedNow,
+  unlessHeld,
+} from "../src/packages/not-now.ts";
 import type { NotNowHolds } from "../src/packages/not-now.ts";
 
 // The builder's "not now", held by App as an isolate holds reads of its
@@ -10,6 +15,12 @@ import type { NotNowHolds } from "../src/packages/not-now.ts";
 const unavailable = async (): Promise<never> => {
   await Promise.resolve();
   throw dependencyErrors.create("dependency.unchecked");
+};
+
+/** The builder's limit per organization reached: a 429 (packages/builder.ts). */
+const limited = async (): Promise<never> => {
+  await Promise.resolve();
+  throw limitedNow(dependencyErrors.create("dependency.unchecked"));
 };
 
 const answered = async (): Promise<string> => {
@@ -58,6 +69,43 @@ describe("the builder's not now", () => {
       kept: 1,
       back: { outcome: "a version", asked: true },
       after: 0,
+    });
+  });
+
+  it("holds an App past the builder's limit for seconds, and one the builder is down for a minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const holds: NotNowHolds = new Map();
+    const start = Date.now();
+    const first = {
+      limited: await outcomeOf(holds, "limited", limited),
+      down: await outcomeOf(holds, "down", unavailable),
+    };
+    vi.setSystemTime(start + builderLimitHoldMs - 1);
+    const justBefore = {
+      limited: await outcomeOf(holds, "limited", answered),
+      down: await outcomeOf(holds, "down", answered),
+    };
+    vi.setSystemTime(start + builderLimitHoldMs);
+    const seconds = {
+      limited: await outcomeOf(holds, "limited", answered),
+      down: await outcomeOf(holds, "down", answered),
+    };
+    vi.setSystemTime(start + builderHoldMs);
+    const minute = await outcomeOf(holds, "down", answered);
+
+    const held = { outcome: "dependency.unchecked", asked: false };
+    const asked = { outcome: "a version", asked: true };
+    expect({ first, justBefore, seconds, minute }).toStrictEqual({
+      first: {
+        limited: { outcome: "dependency.unchecked", asked: true },
+        down: { outcome: "dependency.unchecked", asked: true },
+      },
+      justBefore: { limited: held, down: held },
+      seconds: { limited: asked, down: held },
+      minute: asked,
     });
   });
 

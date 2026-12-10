@@ -712,15 +712,17 @@ const codeGraphOf = (lock: GraspLock): GraphState => {
 
 /**
  * Version `version` of package `name` as the registry has it, read
- * through `reader`: none where it has none any more, for good.
+ * through `reader`, the names after it in `wave` read ahead: none where
+ * it has none any more, for good.
  */
 const releaseOf = async (
   reader: MetadataReader,
   name: string,
-  version: string
+  version: string,
+  wave: readonly string[]
 ): Promise<ParedRelease | undefined> => {
   try {
-    const { usable } = await reader.read(name);
+    const { usable } = await reader.read(name, wave);
     return usable.find((release) => release.version === version);
   } catch (error) {
     const why = packageErrors.codeOf(error);
@@ -796,9 +798,12 @@ export const resolveTypes = async (
   );
   try {
     const code = codeGraphOf(lock);
+    // One wave, as a walk's level is: the next ones read while one is
+    // taken (`metadataConcurrency`), each charged in this order.
+    const wave = Object.keys(lock.direct);
     for (const [name, version] of Object.entries(lock.direct)) {
-      // oxlint-disable-next-line no-await-in-loop -- one package's metadata after another, as the walk reads them
-      const release = await releaseOf(reader, name, version);
+      // oxlint-disable-next-line no-await-in-loop -- in order, the ones after it read ahead
+      const release = await releaseOf(reader, name, version, wave);
       if (release !== undefined) {
         code.releases.set(`${name}@${version}`, release);
       }
