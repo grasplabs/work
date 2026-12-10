@@ -175,16 +175,11 @@ export const platformLimits = {
   appFileChunkSendMs: 1 * minute,
 
   // Dependencies.
-  /** Resolved packages in one dependency graph. */
-  dependencyPackages: 500,
-  /** Depth of one dependency graph. */
-  dependencyDepth: 32,
-  /** One package's archive, compressed. */
-  dependencyArchiveBytes: 16 * mib,
-  /** One package's archive, extracted. */
-  dependencyExtractedBytes: 64 * mib,
-  /** A whole dependency graph, extracted. */
-  dependencyGraphBytes: 128 * mib,
+  /**
+   * Resolved packages in one dependency graph: their versions fit one
+   * batch of OSV.dev's malware query (1,000 at most).
+   */
+  dependencyPackages: 1000,
 
   // Produced artifacts.
   /** Everything one resource's builds produce. */

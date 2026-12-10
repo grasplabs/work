@@ -1730,7 +1730,7 @@ describe("property-based invariants and backtracking oracle", () => {
 });
 
 describe("caps, determinism at budget edge, kit peer rule, and conflict refusal", () => {
-  it("enforces the 500-read cap before fetching the 501st package", async () => {
+  it("enforces the read cap before fetching the package past it", async () => {
     const catalog = new Map<string, NpmMetadata>();
     const requested: Record<string, string> = {};
     for (let i = 0; i < dependencyMaxPackages + 5; i += 1) {
@@ -2085,12 +2085,12 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
 
 describe("the types of a package that names none", () => {
   it("are walked within bounds of their own: a code graph that spends nearly all of its reads and its quota still gets them", async () => {
-    // A hub of 497 packages: 498 code packages and reads, two short of
-    // the bounds. Its types bring six more: past the code's, within
-    // their own.
+    // A hub of all but three of the bounds' packages: two short of the
+    // bounds in code packages and reads. Its types bring six more: past
+    // the code's, within their own.
     const leaves = Array.from(
-      { length: 497 },
-      (_, at) => `leaf${String(at).padStart(3, "0")}`
+      { length: dependencyMaxPackages - 3 },
+      (_, at) => `leaf${String(at).padStart(4, "0")}`
     );
     const typesLeaves = Array.from({ length: 5 }, (_, at) => `tleaf${at}`);
     const catalog = new Map<string, NpmMetadata>([
@@ -2130,10 +2130,47 @@ describe("the types of a package that names none", () => {
       direct: types.direct,
       valid: packageTypesLockSchema.safeParse(types).success,
     }).toStrictEqual({
-      code: 498,
+      code: dependencyMaxPackages - 2,
       types: 6,
       direct: { "@types/hub": "1.0.0" },
       valid: true,
+    });
+  });
+
+  it("reads the metadata of the packages the App asks for a few at once, in their order, never all at once", async () => {
+    const names = ["p0", "p1", "p2", "p3", "p4"];
+    const catalog = new Map(
+      names.map((name) => [name, metaOf(name, [release("1.0.0")])] as const)
+    );
+    const { lock } = await resolveGraph(
+      registryOf(catalog).connect,
+      Object.fromEntries(names.map((name) => [name, "^1.0.0"])),
+      names
+    );
+    const reads: string[] = [];
+    let reading = 0;
+    let most = 0;
+    const connect: MetadataSource = {
+      npmMetadata: async (name: string): Promise<NpmMetadata> => {
+        reads.push(name);
+        reading += 1;
+        most = Math.max(most, reading);
+        // Answered a few turns later: reads started meanwhile overlap.
+        for (let turn = 0; turn < 4; turn += 1) {
+          // oxlint-disable-next-line no-await-in-loop -- one turn after another
+          await Promise.resolve();
+        }
+        reading -= 1;
+        return catalog.get(name) ?? metaOf(name, []);
+      },
+    };
+
+    const types = await resolveTypes(connect, lock);
+
+    expect({ types, reads, most }).toStrictEqual({
+      types: { direct: {}, packages: {} },
+      reads: names,
+      most: 2,
     });
   });
 

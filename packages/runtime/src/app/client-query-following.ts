@@ -93,13 +93,13 @@ export class QueryFollower {
       handle = await this.#transport.watch(
         entry.request,
         (push) => {
-          if (isCurrent(entry, live)) {
+          if (isCurrent(entry, live) && live.retry === undefined) {
             this.#pushed(entry, live, push);
           }
         },
-        () => {
-          if (isCurrent(entry, live)) {
-            this.#lost(entry, live);
+        (again) => {
+          if (isCurrent(entry, live) && live.retry === undefined) {
+            this.#lost(entry, live, { again });
           }
         }
       );
@@ -110,26 +110,28 @@ export class QueryFollower {
       const settled = readRejection(error);
       if (settled.kind === "failed") {
         if (fences(settled.error.code)) {
+          stop(live);
           this.#fence.fence(settled.error);
           return;
         }
         if (!nothingRanCodes.has(settled.error.code)) {
-          live.stopped = true;
+          stop(live);
           entry.live = undefined;
           show(entry, { value: undefined, error: settled.error });
           return;
         }
       }
+      if (settled.kind !== "failed" && live.retry !== undefined) {
+        return;
+      }
       // A refusal for the request budget says how long to wait: never
       // less than that, whatever the backoff would allow.
-      this.#lost(
-        entry,
-        live,
-        settled.kind === "failed" ? waitAfter(settled, 1) : 0
-      );
+      this.#lost(entry, live, {
+        atLeastMs: settled.kind === "failed" ? waitAfter(settled, 1) : 0,
+      });
       return;
     }
-    if (isCurrent(entry, live)) {
+    if (isCurrent(entry, live) && live.retry === undefined) {
       live.release = handle.release;
     } else {
       handle.release();
@@ -170,19 +172,31 @@ export class QueryFollower {
 
   /**
    * Core, or the connection to it, let go of `live`: keeps the last
-   * snapshot and follows again after a jittered delay.
+   * snapshot and follows again after a jittered delay, longer for each
+   * loss in a row; at once, counting no loss, when the transport closed
+   * the connection itself to follow everything again on the next
+   * (`again`): a preview takes each write of its draft so, and a few
+   * quick writes would otherwise leave its live queries seconds behind
+   * its code.
    */
-  #lost(entry: QueryEntry, live: Live, atLeastMs = 0): void {
+  #lost(
+    entry: QueryEntry,
+    live: Live,
+    { atLeastMs = 0, again = false }: { atLeastMs?: number; again?: boolean }
+  ): void {
+    clearTimeout(live.retry);
     live.release = undefined;
-    const failures =
-      Date.now() - live.since >= steadyMs ? 0 : live.failures + 1;
+    let { failures } = live;
+    if (!again) {
+      failures = Date.now() - live.since >= steadyMs ? 0 : failures + 1;
+    }
     live.retry = setTimeout(
       () => {
         if (isCurrent(entry, live) && entry.listeners.size > 0) {
           this.follow(entry, failures);
         }
       },
-      Math.max(atLeastMs, followDelay(Math.max(0, failures - 1)))
+      again ? 0 : Math.max(atLeastMs, followDelay(Math.max(0, failures - 1)))
     );
   }
 }

@@ -5,7 +5,9 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
-    "./server": "./src/server.ts"
+    "./protocol": "./src/protocol.ts",
+    "./server": "./src/server.ts",
+    "./settings": "./src/settings.ts"
   },
   "scripts": {
     "image": "node image.ts"

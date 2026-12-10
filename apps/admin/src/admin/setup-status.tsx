@@ -238,8 +238,27 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   return active ? [...needs, ...chatNeedsOf(setup)] : needs;
 };
 
+/** What a stop's code means, in a sentence (`stopWordsOf`). */
+type StopWords = (code: string) => string;
+
+/**
+ * What a stop's code means, as its steps' notice says it (`progress`)
+ * when they stopped with that code: the notice keeps the stop's own words,
+ * which name the database, bucket or service that didn't answer
+ * (stop-words.ts `operationErrorWords`), and the code alone can't. The
+ * code's own words otherwise, its steps unread too.
+ */
+const stopWordsOf =
+  (progress: ProvisioningProgress | null | undefined): StopWords =>
+  (code) =>
+    progress?.code === code &&
+    progress.notice !== null &&
+    progress.notice !== ""
+      ? progress.notice
+      : operationErrorWords(code);
+
 /** A need in a sentence. */
-const needWords = (need: PlatformNeed): ReactNode => {
+const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   if (need.kind === "attention") {
     const { attention, view } = need;
     const code = attention.code ?? view.stopped?.error ?? null;
@@ -250,7 +269,7 @@ const needWords = (need: PlatformNeed): ReactNode => {
           <>
             {" "}
             <ErrorCode code={code} />
-            {` ${operationErrorWords(code)}`}
+            {` ${stopWords(code)}`}
           </>
         )}
       </>
@@ -264,7 +283,7 @@ const needWords = (need: PlatformNeed): ReactNode => {
       <>
         {`Stopped after its ${view.stopped.step} step; Grasp is retrying it by itself: `}
         <ErrorCode code={view.stopped.error} />
-        {` ${operationErrorWords(view.stopped.error)}`}
+        {` ${stopWords(view.stopped.error)}`}
       </>
     );
   }
@@ -280,7 +299,7 @@ const needWords = (need: PlatformNeed): ReactNode => {
       <>
         {`${what}: `}
         <ErrorCode code={deploy.error} />
-        {` ${operationErrorWords(deploy.error)} Retry it once what stopped it is fixed.`}
+        {` ${stopWords(deploy.error)} Retry it once what stopped it is fixed.`}
       </>
     );
   }
@@ -698,13 +717,16 @@ const AiPart = ({ status }: { status: Promise<AiStatusReport | null> }) => (
 /**
  * What needs someone at Grasp, each a row with what to do about it: a look
  * at its Stephen added last, as its core answers, so no row shown moves.
+ * A stop says what it means as its steps do (`stopWords`).
  */
 const NeedsPart = ({
   clientId,
   needs,
+  stopWords,
 }: {
   clientId: string;
   needs: PlatformNeed[];
+  stopWords: StopWords;
 }) =>
   needs.length === 0 ? null : (
     <Group id="needs" title="What needs a look">
@@ -712,7 +734,7 @@ const NeedsPart = ({
         {needs.map((need) => (
           <Item key={need.kind}>
             <ItemContent>
-              <ItemTitle>{needWords(need)}</ItemTitle>
+              <ItemTitle>{needWords(need, stopWords)}</ItemTitle>
             </ItemContent>
             <ItemActions>
               <NeedAction clientId={clientId} need={need} />
@@ -1119,7 +1141,11 @@ export const Status = ({
         </Group>
         {active ? <AiPart status={aiStatus} /> : null}
       </div>
-      <NeedsPart clientId={clientId} needs={shownNeeds} />
+      <NeedsPart
+        clientId={clientId}
+        needs={shownNeeds}
+        stopWords={stopWordsOf(lines)}
+      />
       {going ? (
         <ProvisioningProgressView progress={lines}>
           <StoppedAction clientId={clientId} needs={needs} setup={setup} />

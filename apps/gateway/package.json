@@ -9,6 +9,7 @@
     "typegen": "wrangler types --include-runtime=false"
   },
   "dependencies": {
+    "@grasp-os/builder": "workspace:*",
     "@grasp-os/mail": "workspace:*",
     "@grasp-os/shared": "workspace:*",
     "zod": "catalog:"

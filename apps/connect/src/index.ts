@@ -182,12 +182,7 @@ import {
   keepToolList,
   offeredConnectorTools,
 } from "./mcp-connectors.ts";
-import {
-  npmAdvisories,
-  npmMalwareReports,
-  npmMetadata,
-  npmTarball,
-} from "./npm.ts";
+import { npmAdvisories, npmMalwareReports, npmMetadata } from "./npm.ts";
 import {
   abandonFlow,
   flowReturn,
@@ -655,19 +650,14 @@ export default class Connect
     return await changeToolkitTools(this.env, request);
   }
 
-  // The npm registry (src/npm.ts): a package's metadata, and one
-  // version's tarball by its integrity hash, for core to resolve and
-  // unpack. Public data; nothing here is a client's.
+  // The npm registry (src/npm.ts): a package's metadata, its advisories
+  // and malware reports, for core to resolve and review. Public data;
+  // nothing here is a client's.
 
   // RPC exposes prototype methods only, so these can't be static.
   // oxlint-disable-next-line class-methods-use-this
   async npmMetadata(name: unknown): Promise<NpmMetadata> {
     return await npmMetadata(name);
-  }
-
-  // oxlint-disable-next-line class-methods-use-this
-  async npmTarball(request: unknown): Promise<Uint8Array> {
-    return await npmTarball(request);
   }
 
   // oxlint-disable-next-line class-methods-use-this

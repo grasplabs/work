@@ -416,7 +416,6 @@ export const npmRegistryFake = () => {
     asked,
     publish,
     integrityOf,
-    tarballPath,
     /** Adds `advisory`, as npm sends one, to what `name` has. */
     advise: (name: string, advisory: unknown): void => {
       advisories.set(name, [...(advisories.get(name) ?? []), advisory]);

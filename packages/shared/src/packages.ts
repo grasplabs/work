@@ -23,13 +23,13 @@ import { canonicalJson } from "./json.ts";
 /** What connect reads of the registry, at most, per answer. */
 export const registryLimits = {
   /**
-   * A package's metadata (its "packument"), as sent: React's is about
-   * 7 MB, TypeScript's 16. Measured on the bytes read, never on what a
-   * Content-Length says.
+   * A package's metadata (its "packument"), as sent: TypeScript's is
+   * about 16 MB, Next.js's 32. Read as it arrives, all but what is passed
+   * on let go of, so this bounds how long a read takes, not what it
+   * holds. Measured on the bytes read, never on what a Content-Length
+   * says.
    */
-  metadataBytes: 24 * 1024 * 1024,
-  /** One version's tarball, as sent. */
-  archiveBytes: 16 * 1024 * 1024,
+  metadataBytes: 128 * 1024 * 1024,
   /** Redirects followed, each within the registry's own origin. */
   redirects: 3,
   /** Versions of one package connect passes on, newest kept. */
@@ -112,14 +112,6 @@ export const npmMetadataSchema = z.strictObject({
 });
 export type NpmMetadata = z.infer<typeof npmMetadataSchema>;
 
-/** One version's tarball, as core asks connect for it: by its integrity. */
-export const npmTarballRequestSchema = z.strictObject({
-  name: packageNameSchema,
-  version: exactVersionSchema,
-  integrity: integritySchema,
-});
-export type NpmTarballRequest = z.infer<typeof npmTarballRequestSchema>;
-
 /**
  * What to look up advisories for (GRA-699): each package of a graph by
  * name, with its exact versions; at most a graph's packages in all.
@@ -199,11 +191,6 @@ export interface PackageRegistryApi {
   /** A package's metadata, or `package.not_found`. */
   npmMetadata: (name: string) => Promise<NpmMetadata>;
   /**
-   * One version's tarball, whose SHA-512 is `integrity`: its bytes, or
-   * `package.integrity_mismatch` when the registry sent others.
-   */
-  npmTarball: (request: NpmTarballRequest) => Promise<Uint8Array>;
-  /**
    * The advisories the registry knows for the packages `request` names
    * (GRA-699), or `package.registry_unavailable`: never an empty answer
    * for one it couldn't read. `package.advisories_unchecked` for a request
@@ -236,8 +223,6 @@ export const packageErrors = defineErrorFamily({
     "Grasp couldn't check these code packages for harmful code just now. Try again in a minute.",
   "package.advisories_unchecked":
     "Advisories can't be checked for constructor: the npm registry refuses to answer for a package of that name.",
-  "package.integrity_mismatch":
-    "The registry sent other bytes than the package's integrity hash names.",
   "package.unsupported_source":
     "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
   "package.unresolvable":
@@ -334,7 +319,7 @@ export const checkTypesBytes = 8 * 1024 * 1024;
  * `checkTypesBytes`, is typed loosely alone (`tooLarge`). About 6,000 declaration files at
  * their usual path's length, where a check of 8 MiB of them holds a few
  * thousand; the head's other parts (its entries, and how its at most
- * 1,000 packages link) take about 350 KiB at most, so the head stays
+ * 2,000 packages link) take about 700 KiB at most, so the head stays
  * under what core reads of it (`packageManifestBytes`). An icon set's
  * types (21,500 files) pass it alone.
  */

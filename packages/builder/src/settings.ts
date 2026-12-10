@@ -52,7 +52,12 @@ export interface BuilderLimits {
    */
   progressBytes: number;
   progressMs: number;
-  /** Packages fetched and unpacked at once. */
+  /**
+   * Packages fetched and unpacked at once: most of a cold build's wait is
+   * on round trips to the package store, each tarball small, so many at
+   * once keep the one vCPU unpacking. What they download together is held
+   * to `downloadBytes` all the same.
+   */
   fetchesAtOnce: number;
   /**
    * What one build may download, its verified tarballs together, and at
@@ -107,7 +112,7 @@ export const builderLimits: BuilderLimits = {
   buildHeapMb: 1024,
   progressBytes: 64 * 1024,
   progressMs: 10_000,
-  fetchesAtOnce: 8,
+  fetchesAtOnce: 24,
   // On the container's 4,000 MB (3,815 MiB) disk at most 512 MiB of
   // tarballs, 1,536 MiB unpacked and 200,000 entries' blocks (781 MiB):
   // 2,829 MiB, about 1 GiB left for the image and the build's output.

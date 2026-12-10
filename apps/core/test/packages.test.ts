@@ -44,7 +44,7 @@ import {
   PackageFileGoneError,
   packageFileKey,
 } from "../src/packages/files.ts";
-import { builderHoldMs } from "../src/packages/not-now.ts";
+import { builderHoldMs, builderLimitHoldMs } from "../src/packages/not-now.ts";
 import {
   chatPackageRequests,
   decideDependency,
@@ -1601,6 +1601,59 @@ describe("the package builder", () => {
       down: "dependency.unchecked",
       first: "ok",
       second: "dependency.unchecked",
+    });
+  });
+
+  it("asks the builder again seconds after it refused an App for its organization's limit (429), and a minute after it was down (503)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    // Packages of their own: a build one makes is never the other's.
+    const limited = await approvedPackage(await published());
+    const down = await approvedPackage(await published());
+    const said: string[] = [];
+    const build = async ({ app, request }: Built): Promise<void> => {
+      said.push(await builds(app, request.lock.entries));
+    };
+    await setBuilder({
+      version: `limited-${unique()}`,
+      build: { status: 429, body: { unavailable: true } },
+    });
+    const refused = await buildsDuring(async () => {
+      await build(limited);
+      await build(limited);
+    });
+    await setBuilder({ build: { status: 503, body: { unavailable: true } } });
+    const outage = await buildsDuring(async () => {
+      await build(down);
+      await build(down);
+    });
+    vi.setSystemTime(Date.now() + builderLimitHoldMs);
+    await setBuilder({ build: null });
+    const seconds = await buildsDuring(async () => {
+      await build(limited);
+      await build(down);
+    });
+    vi.setSystemTime(Date.now() + builderHoldMs);
+    const minute = await buildsDuring(async () => {
+      await build(down);
+    });
+
+    expect({ said, refused, outage, seconds, minute }).toStrictEqual({
+      said: [
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "dependency.unchecked",
+        "ok",
+        "dependency.unchecked",
+        "ok",
+      ],
+      refused: 1,
+      outage: 1,
+      seconds: 1,
+      minute: 1,
     });
   });
 

@@ -10,7 +10,8 @@
  * - `GET /health`: 200 once it serves.
  *
  * A 200's body is the answer file its build's process wrote (build.ts
- * `answerFile`, which says its format), streamed as it is.
+ * `answerFile`, which says its format), streamed as it is, its length in
+ * `answerLengthHeader`.
  *
  * Refusals and unavailable are small JSON bodies.
  *
@@ -50,15 +51,9 @@ import { Readable } from "node:stream";
 import type { Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
-import { z } from "zod";
-
-import {
-  answerFile,
-  buildAnswerSchema,
-  buildRequestSchema,
-  typesRequestSchema,
-} from "./build.ts";
+import { answerFile, buildAnswerSchema } from "./build.ts";
 import type { BuildAnswer, BuildTask } from "./build.ts";
+import { answerLengthHeader, logHeader, requestOf } from "./protocol.ts";
 import { tookTooLong, tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
 
@@ -69,13 +64,6 @@ export interface BuilderPlace {
   packagesUrl: string;
   limits: BuilderLimits;
 }
-
-/**
- * The header a request's answer carries its log record in, as JSON: the
- * gateway logs it as its own (apps/gateway/src/builder-instance.ts) and
- * takes it off the answer.
- */
-export const logHeader = "x-builder-log";
 
 /** A build's process: process.ts beside this module, or process.js in the image's bundle. */
 const processFile = fileURLToPath(
@@ -106,13 +94,13 @@ const answerFlags =
 /**
  * The answer file in build folder `dir` (build.ts `answerFile`), as a
  * stream read only as its reader takes it, failed once `stopping`
- * aborts: none where it isn't a regular file of the folder, never a
- * link out of it nor a pipe that would hold the line.
+ * aborts, and its size: none where it isn't a regular file of the
+ * folder, never a link out of it nor a pipe that would hold the line.
  */
 const answerStream = async (
   dir: string,
   stopping: AbortSignal
-): Promise<ReadStream | undefined> => {
+): Promise<{ stream: ReadStream; size: number } | undefined> => {
   let file: FileHandle;
   try {
     file = await open(answerFile(dir), answerFlags);
@@ -122,7 +110,10 @@ const answerStream = async (
   try {
     const stat = await file.stat();
     if (stat.isFile()) {
-      return file.createReadStream({ signal: stopping });
+      return {
+        stream: file.createReadStream({ signal: stopping }),
+        size: stat.size,
+      };
     }
   } catch {
     // Not one to read: none.
@@ -456,14 +447,15 @@ export const builderServer = (place: BuilderPlace) => {
       if (gone.aborted) {
         return unavailable("gone");
       }
-      answerBody = await answerStream(dir, stopping.signal);
-      if (answerBody === undefined) {
+      const file = await answerStream(dir, stopping.signal);
+      if (file === undefined) {
         return json(
           503,
           { unavailable: true },
           { ...record, level: "error", outcome: "unavailable", why: "answer" }
         );
       }
+      answerBody = file.stream;
       // SAFETY: Node's web stream is the global one, which its types
       // declare apart.
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
@@ -472,7 +464,11 @@ export const builderServer = (place: BuilderPlace) => {
         strategy: { highWaterMark: 0 },
       }) as ReadableStream<Uint8Array>;
       const response = new Response(web, {
-        headers: [["content-type", "application/octet-stream"], logged(record)],
+        headers: [
+          ["content-type", "application/octet-stream"],
+          [answerLengthHeader, String(file.size)],
+          logged(record),
+        ],
       });
       answerBody.once("close", () => {
         void release();
@@ -507,26 +503,10 @@ export const builderServer = (place: BuilderPlace) => {
         { status: 400 }
       );
     }
-    if (pathname === "/build") {
-      const parsed = buildRequestSchema.safeParse(body);
-      return parsed.success
-        ? await answered({ kind: "build", ...parsed.data }, request.signal)
-        : Response.json(
-            {
-              error: `The request isn't a build: ${z.prettifyError(parsed.error)}`,
-            },
-            { status: 400 }
-          );
-    }
-    const parsed = typesRequestSchema.safeParse(body);
-    return parsed.success
-      ? await answered({ kind: "types", ...parsed.data }, request.signal)
-      : Response.json(
-          {
-            error: `The request isn't a types request: ${z.prettifyError(parsed.error)}`,
-          },
-          { status: 400 }
-        );
+    const read = requestOf(pathname, body);
+    return "request" in read
+      ? await answered(read.request, request.signal)
+      : Response.json({ error: read.error }, { status: 400 });
   };
   return Object.assign(handle, {
     /** Stops the build under way and every one waiting, once each folder is gone. */
