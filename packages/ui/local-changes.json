@@ -48,5 +48,15 @@
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/styles/themes.css",
+    "reason": "Keep input focus crisp and subtle across every field: input-border-focus steps just slightly darker than the hover hairline instead of a dark highlight, and input-focus drops the outer 3px halo.",
+    "since": "2026-12-10"
+  },
+  {
+    "path": "src/styles/tokens.css",
+    "reason": "Keep input focus crisp and subtle across every field: input-border-focus steps just slightly darker than the hover hairline instead of a dark highlight, and input-focus drops the outer 3px halo.",
+    "since": "2026-12-10"
   }
 ]

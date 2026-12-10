@@ -1110,8 +1110,8 @@ const styles = stylex.create({
     backgroundColor: { default: colors.card, ":disabled": colors.muted },
     boxShadow: {
       default: shadow.md,
-      // Writing in it: a faint edge and a halo hardly there, so the card stays calm.
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.promptInputBorderFocus} 50%, transparent), 0 0 0 2px color-mix(in oklab, ${colors.inputFocusHalo} 25%, transparent), ${shadow.md}`,
+      // Writing in it: just a crisp hairline a tiny step darker, with no outer halo.
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, ${shadow.md}`,
     },
     color: colors.foreground,
     cursor: { default: "text", ":disabled": "not-allowed" },
@@ -1150,10 +1150,10 @@ const styles = stylex.create({
     // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall.
     padding: space["2"],
     // Flat and calm: a hairline edge and a contact shadow hardly there, never a lift. Writing in
-    // it, the edge itself turns crisp, one pixel, with no halo round it.
+    // it, the edge itself steps just slightly darker, crisp one pixel, with no dark highlight or halo.
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 2px ${colors.shadowColorSoft}`,
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.ring} 70%, transparent), 0 1px 2px ${colors.shadowColorSoft}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 2px ${colors.shadowColorSoft}`,
     },
     transitionProperty: "box-shadow, background-color, border-radius",
     transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
@@ -1487,9 +1487,10 @@ const styles = stylex.create({
     paddingBlockEnd: `calc(${space["2"]} + ${radius.xl})`,
   },
   // The tray: one line under the notice, which scrolls sideways and never wraps.
+  // A grid track gives a size-container child (AttachmentGroup) the strip's full width.
   bannerTray: {
-    display: "flex",
-    flexWrap: "nowrap",
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
     minWidth: 0,
     // An AttachmentGroup keeps 4px round its cards for their rings: the strip's own inset holds it.
     marginInline: `calc(-1 * ${space["1"]})`,

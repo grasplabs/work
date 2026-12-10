@@ -101,10 +101,10 @@
   --damsko-input: var(--damsko-bevel-muted-border);
   --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.16), oklch(0.96 0.02 150 / 0.22));
   --damsko-input-border-invalid: var(--damsko-destructive);
-  --damsko-input-border-focus: light-dark(oklch(0.62 0.03 165), oklch(0.6 0.025 158));
+  --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.22), oklch(0.96 0.02 150 / 0.26));
   --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
-  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo);
+  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.24), oklch(0.96 0.02 150 / 0.26));
   --damsko-input-focus-read: inset 0 0 0 1px var(--damsko-input-border-focus);
   --damsko-input-focus-invalid: inset 0 0 0 1px var(--damsko-input-border-invalid), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo-invalid);
@@ -390,10 +390,10 @@
   --damsko-input: var(--damsko-bevel-muted-border);
   --damsko-input-border-hover: light-dark(oklch(0.173 0.056 178 / 0.16), oklch(0.96 0.04 178 / 0.22));
   --damsko-input-border-invalid: var(--damsko-destructive);
-  --damsko-input-border-focus: light-dark(oklch(0.62 0.06 178), oklch(0.6 0.05 178));
+  --damsko-input-border-focus: light-dark(oklch(0.173 0.056 178 / 0.22), oklch(0.96 0.04 178 / 0.26));
   --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
-  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo);
+  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.056 178 / 0.24), oklch(0.96 0.04 178 / 0.26));
   --damsko-input-focus-read: inset 0 0 0 1px var(--damsko-input-border-focus);
   --damsko-input-focus-invalid: inset 0 0 0 1px var(--damsko-input-border-invalid), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo-invalid);
@@ -679,10 +679,10 @@
   --damsko-input: var(--damsko-bevel-muted-border);
   --damsko-input-border-hover: light-dark(oklch(0.173 0.006 75 / 0.16), oklch(0.96 0.004 75 / 0.22));
   --damsko-input-border-invalid: var(--damsko-destructive);
-  --damsko-input-border-focus: light-dark(oklch(0.62 0.007 75), oklch(0.6 0.006 75));
+  --damsko-input-border-focus: light-dark(oklch(0.173 0.006 75 / 0.22), oklch(0.96 0.004 75 / 0.26));
   --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   --damsko-input-focus-halo-invalid: light-dark(oklch(0.52 0.175 28 / 0.1), oklch(0.7 0.16 28 / 0.22));
-  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo);
+  --damsko-input-focus: inset 0 0 0 1px var(--damsko-input-border-focus), var(--damsko-input-shadow);
   --damsko-prompt-input-border-focus: light-dark(oklch(0.173 0.006 75 / 0.24), oklch(0.96 0.004 75 / 0.26));
   --damsko-input-focus-read: inset 0 0 0 1px var(--damsko-input-border-focus);
   --damsko-input-focus-invalid: inset 0 0 0 1px var(--damsko-input-border-invalid), var(--damsko-input-shadow), 0 0 0 3px var(--damsko-input-focus-halo-invalid);
