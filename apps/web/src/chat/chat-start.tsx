@@ -61,9 +61,10 @@ import { useAsk } from "./use-ask.ts";
 // page with the answer coming in, as on every other page.
 // Plain Chat's start, with nothing to make and no brief, is Grasp's home,
 // in the page's own scheme, on a wide green wash: Grasp's mark drawn in
-// sand (sand-mark/), a light running slowly along its lines, and under it
-// the greeting by the time of day and the person's name; then the box, in
-// the middle of the page, and a row of ways to begin under that (Home).
+// still sand (sand-mark/), and under it the greeting by the time of day
+// and the person's name; then the box, one line until what is typed needs
+// more, in the middle of the page, and a row of ways to begin under that
+// (Home).
 
 const NARROW = media.maxSm;
 
@@ -116,6 +117,9 @@ const styles = stylex.create({
   },
   // The box, and under it why nothing can be asked yet, across the column.
   ask: { display: "grid", gap: space["2"], width: "100%", minWidth: 0 },
+  // On Home, one line, narrower than the column: a focused bar under the
+  // greeting rather than a band across the page.
+  homeAsk: { maxWidth: "38rem" },
   box: { maxWidth: "100%" },
   // Making something: how to say it, then the ideas, under the box.
   below: {
@@ -422,9 +426,14 @@ export const ChatStart = ({
       <SidebarTrigger />
     </span>
   ) : null;
+  const home = make === undefined && opportunityId === undefined;
   const box = (
-    <div {...stylex.props(styles.ask)}>
+    <div {...stylex.props(styles.ask, home && styles.homeAsk)}>
       <Composer
+        // On Home one row (the add menu, the text, the model, the
+        // microphone and Send) that opens into the card once the words
+        // need more than its line.
+        compact={home}
         placeholder={t`Ask anything, or describe a process`}
         style={styles.box}
         {...(unavailable === undefined ? {} : { unavailable })}
@@ -433,7 +442,7 @@ export const ChatStart = ({
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
   );
-  if (make === undefined && opportunityId === undefined) {
+  if (home) {
     return (
       <>
         {trigger}

@@ -1,8 +1,7 @@
 // Grasp's mark in sand over Chat's start (chat-start.tsx): one canvas, its drawer (draw.ts)
-// loaded the first time it comes into view, drawing while it is in view and the tab is seen,
-// holding its last picture otherwise, and one still picture with reduced motion, as the
-// backdrop's field does (backdrop/field.tsx).
-import { colors } from "@grasp-os/ui/lib/tokens.stylex";
+// loaded the first time it comes into view, drawing while it is in view and the tab is seen and
+// the sand isn't yet still, holding its last picture otherwise, and one still picture with
+// reduced motion, as the backdrop's field does (backdrop/field.tsx).
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
@@ -11,16 +10,14 @@ import { nothingDrawn } from "../backdrop/drawing.ts";
 import type { Drawing } from "../backdrop/drawing.ts";
 
 const styles = stylex.create({
-  // The grains in the sand backdrop's own colour (pine on a light ground, sea on a dark one), the
-  // light in deep mint on a light ground and Grasp's lime on a dark one (draw.ts reads both off
-  // the canvas). The sand thins out by itself towards the canvas's edges, so it needs no mask.
+  // The grains in the sand backdrop's own colour (pine on a light ground, sea on a dark one), which
+  // draw.ts reads off the canvas. The sand thins out by itself towards the canvas's edges, so it
+  // needs no mask.
   canvas: {
     display: "block",
     width: "100%",
     height: "100%",
     color: backdrop.grain,
-    outlineStyle: "none",
-    outlineColor: `light-dark(${colors.mintDeep}, ${colors.brandLime})`,
   },
 });
 
