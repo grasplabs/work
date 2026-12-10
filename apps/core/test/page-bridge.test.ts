@@ -313,6 +313,39 @@ describe("pages", { timeout: 60_000 }, () => {
     });
   });
 
+  it("loads stylesheets, fonts, images, sounds and videos only inline, from data: (and blob:, but stylesheets and fonts) and from its build's own directory, where its packages' are served: never from another site", async () => {
+    const builder = await personApi("builder");
+    const app = await sampleApp(builder);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    if (frame === null) {
+      throw new Error("An opened page has a frame");
+    }
+    const { origin } = new URL(frame.page.entry);
+    const own = `${origin}/_app/${modulePartsOf(frame.page.entry).scope}/`;
+    const loads = ["style-src", "font-src", "img-src", "media-src"].map(
+      (directive) => frame.policy.get(directive)
+    );
+    expect({
+      loads,
+      elsewhere: loads.some(
+        (sources) =>
+          sources?.some(
+            (source) =>
+              source !== own &&
+              (source.includes(":/") || source === "https:" || source === "*")
+          ) === true
+      ),
+    }).toStrictEqual({
+      loads: [
+        ["data:", "'unsafe-inline'", own],
+        ["data:", own],
+        ["data:", "blob:", own],
+        ["data:", "blob:", own],
+      ],
+      elsewhere: false,
+    });
+  });
+
   it("runs in its frame the modules of the build core opened and no other script", async () => {
     const builder = await personApi("builder");
     const app = await sampleApp(builder);

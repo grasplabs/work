@@ -6,6 +6,7 @@ import {
   kitModuleName,
   kitPeers,
   kitTyped,
+  packageAssetAddress,
   packageBuilderContract,
   packageManifestBytes,
   packageManifestSchema,
@@ -454,7 +455,7 @@ const askBuilder = async <T>(
   env: BuilderFilesEnv,
   request: BuildRequest,
   version: string,
-  read: (line: string) => T | undefined,
+  read: (line: string) => T | undefined | Promise<T | undefined>,
   filesOf: (manifest: T) => readonly AnswerFile[]
 ): Promise<Answered<T>> => {
   const path = "target" in request ? "/build" : "/types";
@@ -492,7 +493,7 @@ const askBuilder = async <T>(
   const reader = new AnswerReader(response.body);
   try {
     const line = await reader.line(packageManifestBytes);
-    const manifest = line === undefined ? undefined : read(line);
+    const manifest = line === undefined ? undefined : await read(line);
     if (line === undefined || manifest === undefined) {
       throw unavailable("other shape", { path, status });
     }
@@ -521,16 +522,19 @@ const mostOf = (target: "browser" | "worker"): number =>
  * `line`, a build's manifest for `request`, read: what was asked and
  * approved, and no more. Every entry asked for and approved (in
  * `request.lock.entries`) among its entries or refused, never both, and
- * nothing else in either; each entry's file among its files, and every
- * file each imports too; the kit's modules only where a page's file
- * imports them (none in an App's server); and its files together no more
- * than its target takes (`serverPackageBytes`, `pagePackageBytes`).
+ * nothing else in either; each entry's file one of its modules, and every
+ * file each loads among its files too; the kit's modules only where a
+ * page's module imports them (none in an App's server); a file that is no
+ * module (a stylesheet, or a file one points at) only in a page's build,
+ * at the address of its bytes' SHA-256 and its type
+ * (`packageAssetAddress`), loading no module; and its files together
+ * no more than its target takes (`serverPackageBytes`, `pagePackageBytes`).
  * `undefined` for anything else, which is no answer core keeps.
  */
-const manifestOf = (
+const manifestOf = async (
   line: string,
   request: Extract<BuildRequest, { target: unknown }>
-): PackageManifest | undefined => {
+): Promise<PackageManifest | undefined> => {
   let parsed: z.ZodSafeParseResult<PackageManifest>;
   try {
     parsed = packageManifestSchema.safeParse(JSON.parse(line));
@@ -548,10 +552,20 @@ const manifestOf = (
   );
   const built = Object.keys(manifest.entries);
   const refused = Object.keys(manifest.refused);
-  const addresses = new Set(manifest.files.map(({ address }) => address));
+  const types = new Map(
+    manifest.files.map(({ address, type }) => [address, type])
+  );
   const kit = request.target === "browser" ? kitNames : new Set<string>();
+  const addressed = await Promise.all(
+    manifest.files.map(
+      async ({ address, sha256, type }) =>
+        type === "js" || address === (await packageAssetAddress(sha256, type))
+    )
+  );
+  const assetsAddressed = addressed.every(Boolean);
   const whole =
-    addresses.size === manifest.files.length &&
+    assetsAddressed &&
+    types.size === manifest.files.length &&
     [...built, ...refused].every((entry) => approvedAsked.has(entry)) &&
     built.every((entry) => !Object.hasOwn(manifest.refused, entry)) &&
     [...approvedAsked].every(
@@ -559,11 +573,17 @@ const manifestOf = (
         Object.hasOwn(manifest.entries, entry) ||
         Object.hasOwn(manifest.refused, entry)
     ) &&
-    Object.values(manifest.entries).every(({ file }) => addresses.has(file)) &&
+    Object.values(manifest.entries).every(
+      ({ file }) => types.get(file) === "js"
+    ) &&
     manifest.files.every(
-      ({ imports, kit: kitImports }) =>
-        imports.every((address) => addresses.has(address)) &&
-        kitImports.every((name) => kit.has(name))
+      ({ type, imports, kit: kitImports }) =>
+        imports.every((imported) => types.has(imported)) &&
+        kitImports.every((name) => kit.has(name)) &&
+        (type === "js" ||
+          (request.target === "browser" &&
+            kitImports.length === 0 &&
+            imports.every((imported) => types.get(imported) !== "js")))
     ) &&
     manifest.files.reduce((sum, { size }) => sum + size, 0) <=
       mostOf(request.target);
@@ -587,7 +607,7 @@ export const builtByBuilder = async (
     env,
     request,
     version,
-    (line) => manifestOf(line, request),
+    async (line) => await manifestOf(line, request),
     ({ files }) =>
       files.map(({ sha256, size }) => ({
         key: packageFileKey(sha256),

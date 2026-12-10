@@ -260,6 +260,7 @@ const largeBuild = (
       address: at === 2 ? mainSha : sha256Of(pieces),
       sha256: sha256Of(pieces),
       size: pieces.reduce((sum, piece) => sum + piece.length, 0),
+      type: "js",
       imports: at === 2 ? [first, second] : [],
       kit: [],
     })),

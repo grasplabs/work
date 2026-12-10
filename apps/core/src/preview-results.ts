@@ -37,7 +37,7 @@ import { previewAccessMs } from "./page-frame.ts";
 // it either.
 
 /** Raised with each change of what a kept build holds: one of another format is none. */
-export const previewResultFormat = 9;
+export const previewResultFormat = 10;
 
 /** Where the object keeps the last build that built. */
 const resultKey = "built";
@@ -55,9 +55,10 @@ const keptFromKey = "built-from";
 /** Where the object keeps the builds it let go of (`LetGo`). */
 const letGoKey = "let-go";
 
-/** A build let go of: its frame's artifact, the addresses it staged in its scope, and from when they may go. */
+/** A build let go of: its frame's artifact, what it staged in its scope, and from when they may go. */
 interface LetGo {
   readonly artifact: string;
+  /** Its App modules, by address, and its package files' marks, by name (page-frame.ts `packageAssetNames`). */
   readonly modules: readonly string[];
   /** The key of its sealed server code, for a build kept before (`BuildRun.seal`). */
   readonly seal?: string;
@@ -65,12 +66,13 @@ interface LetGo {
 }
 
 /**
- * The addresses `kept` staged in its scope, to let go of: its App
- * modules'. One kept in another format is only ever let go of, never
- * handed out (`kept`).
+ * What `kept` staged in its scope, to let go of: its App modules'
+ * addresses and its package files' marks (`assets`). One kept in another
+ * format is only ever let go of, never handed out (`kept`).
  */
-const modulesOf = (kept: Pick<StoredResult, "refresh">): string[] =>
-  Object.keys(kept.refresh.modules);
+const modulesOf = (
+  kept: Pick<StoredResult, "refresh" | "assets">
+): string[] => [...Object.keys(kept.refresh.modules), ...(kept.assets ?? [])];
 
 /** A build of the App's preview of its draft, as the object keeps it. */
 export interface PreviewResult {
@@ -80,6 +82,8 @@ export interface PreviewResult {
   /** Its frame's artifact, staged (page-frame.ts `previewFrame`). */
   readonly artifact: string;
   readonly refresh: PreviewRefresh;
+  /** The marks of its package files that are no module, staged in its scope, by name (page-frame.ts `packageAssetNames`). */
+  readonly assets: readonly string[];
   /** The approved package graphs its server code and pages import (their builds' `packageGraph`). */
   readonly graphs: readonly string[];
   /**
@@ -96,9 +100,10 @@ export interface PreviewResult {
   readonly kitEntries: number;
 }
 
-/** A build kept, in whichever format. */
-type StoredResult = Omit<PreviewResult, "format"> & {
+/** A build kept, in whichever format: one before the 10th names no `assets`. */
+type StoredResult = Omit<PreviewResult, "format" | "assets"> & {
   readonly format: number;
+  readonly assets?: readonly string[];
 };
 
 /** Whether `kept` is of this format: only then is it handed out. */

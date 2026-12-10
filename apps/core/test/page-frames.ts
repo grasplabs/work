@@ -405,15 +405,22 @@ const stagedAppModules = async (
     .object({
       app: z.record(z.string(), z.string()).default({}),
       packages: z
-        .record(z.string(), z.object({ sha256: z.string() }))
+        .record(
+          z.string(),
+          z.object({ sha256: z.string(), type: z.string().optional() })
+        )
         .default({}),
       packageGraph: z.string().optional(),
     })
     .parse(manifest ?? {});
   return {
     app,
+    // Its modules alone, which the App's modules import: a stylesheet and
+    // what one points at are served at their SHA-256 (`pageCss`).
     packages: Object.fromEntries(
-      Object.entries(packages).map(([address, { sha256 }]) => [address, sha256])
+      Object.entries(packages).flatMap(([address, { sha256, type }]) =>
+        type === undefined ? [[address, sha256]] : []
+      )
     ),
     packageGraph: packageGraph ?? null,
   };

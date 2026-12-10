@@ -66,6 +66,7 @@ export const jsonOf = (text: string): unknown => {
 interface View {
   readonly fileSystem: InstanceType<typeof CachedInputFileSystem>;
   readonly read: (file: string) => string | undefined;
+  readonly bytes: (file: string) => Uint8Array | undefined;
   readonly readJson: (file: string) => unknown;
 }
 
@@ -134,9 +135,19 @@ const viewOf = (roots: readonly string[]): View => {
     }
     return text;
   };
+  const bytes = (file: string): Uint8Array | undefined => {
+    let content: Uint8Array | undefined;
+    try {
+      content = new Uint8Array(fs.readFileSync(viewed(file)));
+    } catch {
+      // As `read`.
+    }
+    return content;
+  };
   return {
     fileSystem: new CachedInputFileSystem(base, 60_000),
     read,
+    bytes,
     readJson: (file) => {
       const text = read(file);
       return text === undefined ? undefined : jsonOf(text);
@@ -154,6 +165,8 @@ export interface ViewedResolver {
   ) => Resolution;
   /** The text of `file`, if it is inside the view on the disk too. */
   readonly read: (file: string) => string | undefined;
+  /** The bytes of `file`, as `read`. */
+  readonly bytes: (file: string) => Uint8Array | undefined;
   /** The JSON of `file`, a byte order mark before it read past, if it is inside the view and JSON. */
   readonly readJson: (file: string) => unknown;
 }
@@ -167,7 +180,7 @@ export const viewedResolver = (
   target: BuildTarget,
   roots: readonly string[]
 ): ViewedResolver => {
-  const { fileSystem, read, readJson } = viewOf(roots);
+  const { fileSystem, read, bytes, readJson } = viewOf(roots);
   const resolverOf = (
     kind: ImportKind
   ): ReturnType<typeof ResolverFactory.createResolver> =>
@@ -225,5 +238,5 @@ export const viewedResolver = (
     }
     return answered.resolution;
   };
-  return { resolve, read, readJson };
+  return { resolve, read, bytes, readJson };
 };

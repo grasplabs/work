@@ -10,7 +10,7 @@
  * made under its version, so one code path serves every topology.
  */
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -114,6 +114,21 @@ export const sourcesOf = (
 export const ownSources = () => sourcesOf(import.meta.dirname);
 
 /**
+ * Package `name`'s package.json as this program finds it installed: in
+ * the folders Node looks in for it, as one whose exports name no
+ * package.json (Lightning CSS) can't be resolved by that.
+ */
+const installedManifest = (name: string): string => {
+  const found = (required.resolve.paths(name) ?? [])
+    .map((folder) => path.join(folder, name, "package.json"))
+    .find((file) => existsSync(file));
+  if (found === undefined) {
+    throw new Error(`${name} isn't installed.`);
+  }
+  return readFileSync(found, "utf-8");
+};
+
+/**
  * The hash of `sources` (each by its name and text, its line ends as
  * `\n` whatever the checkout made them), of `packages`' installed
  * versions and of Node's.
@@ -131,7 +146,7 @@ const versionOf = (
   for (const name of packages) {
     const { version } = z
       .object({ version: z.string() })
-      .parse(required(`${name}/package.json`));
+      .parse(JSON.parse(installedManifest(name)));
     hash.update(`${name}@${version}\0`);
   }
   return hash.digest("hex");
@@ -143,7 +158,7 @@ const versionOf = (
  * may, and is the same every time it starts.
  */
 export const ownVersion = (): string =>
-  versionOf(ownSources(), ["rolldown", "modern-tar"]);
+  versionOf(ownSources(), ["rolldown", "modern-tar", "lightningcss"]);
 
 /**
  * `handle`, answering `GET /version` with `version` itself, and naming it

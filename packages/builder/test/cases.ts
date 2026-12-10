@@ -11,7 +11,7 @@ import { entryLoads } from "@grasp-os/shared/packages";
 export interface FixturePackage {
   name: string;
   version: string;
-  files: Record<string, string>;
+  files: Record<string, string | Uint8Array>;
   dependencies?: Record<string, string>;
 }
 

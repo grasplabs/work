@@ -125,8 +125,14 @@ export const isDocsPath = (pathname: string): boolean =>
  *   WebAssembly module calls only what it is handed, and its network is
  *   the page's.
  * - Styles inline and from `data:` URLs, images and fonts from `data:`:
- *   how a page's CSS and assets come. Images from `blob:` too: a file's
- *   preview (spec 10.7.5), which the page hands the frame as a `Blob`.
+ *   how a page's CSS and assets come. Images, sounds and videos from
+ *   `blob:` too: a file's preview (spec 10.7.5), which the page hands the
+ *   frame as a `Blob`. Stylesheets, fonts, images, sounds and videos also
+ *   from `files`, the directory of the build's App modules, where its
+ *   packages' stylesheets, and the files they and its modules point at,
+ *   are served, each only as its type (page-frame.ts
+ *   `packageAssetResponse`): from no other address, so a package's
+ *   `url(https://…)`, or its `@import` of another site, loads nothing.
  *   Nothing to connect to but its own address (`'self'`: fetch,
  *   WebSocket, beacons, EventSource), no frames, no form targets and no
  *   `<base>`. `Connection-Allowlist` (app-hosts.ts) holds it to its own
@@ -167,22 +173,27 @@ export const isDocsPath = (pathname: string): boolean =>
 export const pageFramePolicy = ({
   inline = [],
   directories = [],
+  files,
   ancestor,
 }: {
   inline?: readonly string[];
   directories?: readonly string[];
+  files?: string;
   ancestor?: string;
 } = {}): string => {
   const runs = inline.length + directories.length > 0;
+  const from = (sources: string): string =>
+    files === undefined ? sources : `${sources} ${files}`;
   return policy({
     sandbox: pageSandbox,
     "default-src": "'none'",
     "script-src": runs
       ? [...inline, ...directories, "'wasm-unsafe-eval'"].join(" ")
       : "'none'",
-    "style-src": "data: 'unsafe-inline'",
-    "img-src": "data: blob:",
-    "font-src": "data:",
+    "style-src": from("data: 'unsafe-inline'"),
+    "img-src": from("data: blob:"),
+    "font-src": from("data:"),
+    "media-src": from("data: blob:"),
     "connect-src": "'self'",
     "worker-src": runs ? ["blob:", ...directories].join(" ") : "'none'",
     "frame-src": "'none'",
@@ -250,6 +261,14 @@ export interface ServedAt {
  */
 export const inertAppPolicy =
   "sandbox; default-src 'none'; frame-ancestors 'none'";
+
+/**
+ * What an SVG of an App's packages is held to, served at its address
+ * (page-frame.ts): `inertAppPolicy`, but for the inline styles an SVG
+ * draws with, which run no script and fetch nothing.
+ */
+export const inertSvgPolicy =
+  "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 /**
  * What a save link's attachment at an App's address is held to

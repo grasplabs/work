@@ -4,13 +4,38 @@ import { toCanvas } from "html-to-image";
 // frame's policy loads nothing from elsewhere, so the canvas is never
 // tainted; fonts are handed over as the page declares them.
 
+/**
+ * The rules of `sheet` and of every stylesheet it imports, each once
+ * (`seen`): a package's stylesheets come through `@import`. One whose
+ * rules can't be read has none.
+ */
+const rulesOf = (sheet: CSSStyleSheet, seen: Set<CSSStyleSheet>): CSSRule[] => {
+  if (seen.has(sheet)) {
+    return [];
+  }
+  seen.add(sheet);
+  let rules: CSSRule[];
+  try {
+    rules = [...sheet.cssRules];
+  } catch {
+    return [];
+  }
+  return rules.flatMap((rule) =>
+    rule instanceof CSSImportRule && rule.styleSheet !== null
+      ? rulesOf(rule.styleSheet, seen)
+      : [rule]
+  );
+};
+
 /** The page's `@font-face` rules, which a copy drawn as an image doesn't see. */
-const fontFaces = (): string =>
-  [...document.styleSheets]
-    .flatMap((sheet) => [...sheet.cssRules])
+const fontFaces = (): string => {
+  const seen = new Set<CSSStyleSheet>();
+  return [...document.styleSheets]
+    .flatMap((sheet) => rulesOf(sheet, seen))
     .filter((rule) => rule instanceof CSSFontFaceRule)
     .map((rule) => rule.cssText)
     .join("\n");
+};
 
 /** A picture as the frame hands it on: its type and its bytes. */
 export interface PagePicture {

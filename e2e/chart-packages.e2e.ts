@@ -9,14 +9,17 @@ import { apiOf, peopleIn, release } from "./people.ts";
 // card by the App's builder, imported in a page and drawn in the App's
 // frame, its module served from the build's own directory under the
 // frame's policy. Beside it lodash, a CommonJS package whose names exist
-// only once it runs, imported by name and by default, and date-fns, an
-// ES module the page takes one function of. Once revoked, the page's
-// frame is no longer served.
+// only once it runs, imported by name and by default, date-fns, an
+// ES module the page takes one function of, and @fontsource/inter, a
+// stylesheet alone, whose fonts load from the build's own directory once
+// the frame was let in. Once revoked, the page's frame is no longer
+// served.
 
 /** How long the App may take to build and draw. */
 const drawn = { timeout: 60_000 };
 
-const chartPage = `import { createFileRoute } from "@tanstack/react-router";
+const chartPage = `import "@fontsource/inter";
+import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
 import _, { groupBy } from "lodash";
 import { PieChart } from "react-minimal-pie-chart";
@@ -76,6 +79,21 @@ test("a builder approves the packages the agent asked for, a page draws and coun
     await expect(frame.locator("svg path")).toHaveCount(1);
     await expect(frame.getByText("2 statuses, 9 in all")).toBeVisible();
     await expect(frame.getByText("As of 30 November 2026")).toBeVisible();
+    // The package's stylesheet, imported once the frame was let in: its
+    // fonts are the document's.
+    await expect
+      .poll(
+        async () =>
+          await frame
+            .locator("main")
+            .evaluate(() =>
+              [...document.fonts].some(
+                (face) => face.family.replaceAll('"', "") === "Inter"
+              )
+            ),
+        drawn
+      )
+      .toBe(true);
 
     // Revoked, as the clock's rescan revokes one reported as malware.
     await execute(

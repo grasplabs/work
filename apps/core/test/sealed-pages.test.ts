@@ -6,6 +6,8 @@ import {
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { packageAssetAddress } from "@grasp-os/shared/packages";
+import type { PackageAssetType } from "@grasp-os/shared/packages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -486,6 +488,28 @@ const holdsKitCode = async (app: AppId): Promise<boolean> => {
   );
 };
 
+/** Approves package `name` for `builder`'s App `app`, as an admin decides it. */
+const approvedFor = async (
+  builder: { userId: string },
+  app: string,
+  name: string,
+  purpose: string
+): Promise<void> => {
+  const by = await memberOf(env, builder.userId);
+  if (by === undefined) {
+    throw new Error("No such member.");
+  }
+  const request = await resolveDependencies(env, by, {
+    app,
+    purpose,
+    dependencies: [{ name, range: "^1.0.0" }],
+  });
+  await decideDependency(env, by, request.id, {
+    approved: true,
+    graphHash: request.graphHash,
+  });
+};
+
 describe("pages sealed with their release", { timeout: 120_000 }, () => {
   it("opens a published page from its sealed bytes, without a build", async () => {
     const { builder, app, id } = await published();
@@ -531,19 +555,7 @@ describe("pages sealed with their release", { timeout: 120_000 }, () => {
         "later.js": 'export const loaded = "loaded only when asked for";',
       },
     });
-    const by = await memberOf(env, builder.userId);
-    if (by === undefined) {
-      throw new Error("No such member.");
-    }
-    const request = await resolveDependencies(env, by, {
-      app,
-      purpose: "Load the rest later.",
-      dependencies: [{ name: later, range: "^1.0.0" }],
-    });
-    await decideDependency(env, by, request.id, {
-      approved: true,
-      graphHash: request.graphHash,
-    });
+    await approvedFor(builder, app, later, "Load the rest later.");
     await release(
       builder,
       app,
@@ -574,6 +586,87 @@ export const Route = createFileRoute("/")({ component: Desk });
         ([name, code]) => name !== chunk && code.includes("import(")
       ),
     }).toStrictEqual({ loaded: 200, listed: 2, served: true, imported: true });
+  });
+
+  it("seals a package's stylesheet and the image it points at with its release, as its modules are, and serves both from the release's own to its published frame, the stylesheet imported before the page's CSS", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({
+      name: "Sealed styles",
+    });
+    const styled = packageNamed("styled");
+    const svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+    await publish({
+      name: styled,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+      },
+      files: {
+        "index.js": 'import "./style.css";\nexport const styled = "styled";',
+        "style.css": ".styled{background:url(./dot.svg)}",
+        "dot.svg": svg,
+      },
+    });
+    await approvedFor(builder, app, styled, "Style the desk.");
+    await release(
+      builder,
+      app,
+      withFiles(files, {
+        "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { styled } from ${JSON.stringify(styled)};
+
+const Desk = () => <p>{styled}</p>;
+
+export const Route = createFileRoute("/")({ component: Desk });
+`,
+      })
+    );
+    const svgSha = await sha256Hex(svg);
+    const sealed = await loadRelease(env, appIdSchema.parse(app), 1);
+    const sealedAt = async (type: PackageAssetType): Promise<string[]> =>
+      await Promise.all(
+        sealed.manifest.artifacts
+          .filter(({ path }) => path.startsWith("page-packages/"))
+          .filter(({ path }) => path.endsWith(`.${type}`))
+          .map(async ({ path, sha256 }) =>
+            path.endsWith(`/${await packageAssetAddress(sha256, type)}.${type}`)
+              ? type
+              : path
+          )
+      );
+    await packageFilesSwept();
+
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [, stylesheet = ""] =
+      /^@import url\("(?<at>[^"]+)"\);\n/u.exec(frame?.page.css ?? "") ?? [];
+    const fetched = async (address: string) => {
+      const response = await fromFrame(
+        new URL(address, frame?.page.entry).href,
+        frame?.cookie ?? ""
+      );
+      return {
+        status: response.status,
+        type: response.headers.get("content-type"),
+        text: await response.text(),
+      };
+    };
+    expect({
+      sealed: [...(await sealedAt("css")), ...(await sealedAt("svg"))],
+      stylesheet: await fetched(stylesheet),
+      image: await fetched(
+        new URL(`${svgSha}.svg`, new URL(stylesheet, frame?.page.entry)).href
+      ),
+    }).toStrictEqual({
+      sealed: ["css", "svg"],
+      stylesheet: {
+        status: 200,
+        type: "text/css; charset=utf-8",
+        text: `.styled{background:url("./${svgSha}.svg")}`,
+      },
+      image: { status: 200, type: "image/svg+xml", text: svg },
+    });
   });
 
   it("stages a published page that loads many files of an approved package with one read of where its artifacts are kept, however many files, copying none of them: each is loaded from its release's own", async () => {

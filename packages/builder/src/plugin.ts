@@ -34,7 +34,7 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 const missingPrefix = "\0grasp-missing:";
 
 /** The id of the module standing in for a file a browser field maps to nothing. */
-const emptyPrefix = "\0grasp-empty:";
+export const emptyPrefix = "\0grasp-empty:";
 
 /** Whether `specifier` names a package rather than a path or a package's own import map. */
 const isBare = (specifier: string): boolean =>
@@ -114,7 +114,7 @@ export interface ResolvedFile {
   readonly manifest: () => unknown;
 }
 
-/** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`; and the file each module it resolved is. */
+/** The plugin for a build in the lock laid out at `lockDir` (store.ts), for `target`; the file each module it resolved is; and a file read as a module of the layout reads it. */
 export const graspPlugin = (
   laidOut: string,
   target: BuildTarget,
@@ -122,6 +122,16 @@ export const graspPlugin = (
 ): {
   plugin: Plugin;
   resolvedFile: (id: string) => ResolvedFile | undefined;
+  /**
+   * The files the module `from` (a file of the layout) may reach, read
+   * through the view it resolves its imports in: what a stylesheet or a
+   * module points at relative to itself, which no import resolves. None
+   * outside it.
+   */
+  filesSeenBy: (from: string) => {
+    text: (file: string) => string | undefined;
+    bytes: (file: string) => Uint8Array | undefined;
+  };
 } => {
   // As Rolldown names modules: by their real paths.
   const lockDir = realpathSync(laidOut);
@@ -323,5 +333,12 @@ export const graspPlugin = (
       return code;
     },
   };
-  return { plugin, resolvedFile: (id) => resolvedFiles.get(id) };
+  return {
+    plugin,
+    resolvedFile: (id) => resolvedFiles.get(id),
+    filesSeenBy: (from) => {
+      const view = resolverFor(versionOf(from));
+      return { text: view.read, bytes: view.bytes };
+    },
+  };
 };

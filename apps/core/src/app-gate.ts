@@ -553,6 +553,8 @@ export interface GateFrame {
   staged: boolean;
   /** The name each of its package files is served under, by address (preview-build.ts `stagedPreview`). */
   packages: Record<string, string>;
+  /** Its CSS, its packages' stylesheets imported first, as its frame puts it in place (preview-build.ts `stagedPreview`). */
+  css: string;
   /**
    * What its pages' calls run on: the server code they were built
    * against; none for an App with no server code.
@@ -653,13 +655,13 @@ const gatePages = async (
       built.ok && !standIn
         ? timedStage("stageMs", async () => {
             const page = await framedPages(env, built, "preview");
-            const { artifact, staged, packages } = await stagedPreview(
+            const { artifact, staged, packages, css } = await stagedPreview(
               env,
               app,
               page,
               { updates: true, staging }
             );
-            frame = { page, artifact, staged, packages };
+            frame = { page, artifact, staged, packages, css };
           })
         : undefined;
     const [checked] = await allInOrder([compiled.check(), framing]);

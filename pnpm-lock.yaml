@@ -1294,6 +1294,9 @@ importers:
       enhanced-resolve:
         specifier: 'catalog:'
         version: 5.25.1
+      lightningcss:
+        specifier: 'catalog:'
+        version: 1.33.0
       modern-tar:
         specifier: 'catalog:'
         version: 0.8.6

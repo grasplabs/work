@@ -18,6 +18,7 @@
 import { pageFunctionsDeclaration } from "@grasp-os/runtime/host";
 import { addressModules } from "@grasp-os/shared/module-addresses";
 import { packageFileOf } from "@grasp-os/shared/packages";
+import type { LoadedPackageFile } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { parse as parseImports } from "es-module-lexer/js";
 import { compile } from "tailwindcss";
@@ -151,7 +152,7 @@ export interface PageClosure {
    * their SHA-256 and size: never their code, which core stages from
    * its package files and a frame checks by that SHA-256.
    */
-  packages: Record<string, { sha256: string; size: number }>;
+  packages: Record<string, LoadedPackageFile>;
   /** The approved graph `packages` are of: what a revocation of it stops. */
   packageGraph?: string;
 }
@@ -1144,7 +1145,7 @@ export type AppCodeBuild =
        * address, with their SHA-256 and size: never their code, which
        * core reads from its package files as an isolate starts.
        */
-      packages: Record<string, { sha256: string; size: number }>;
+      packages: Record<string, LoadedPackageFile>;
       /** The approved graph `packages` are of: what a revocation of it stops. */
       packageGraph?: string;
       /**
@@ -1284,7 +1285,7 @@ const withPackageFiles = (
   bundled: BundledPackages | undefined
 ): {
   modules: Record<string, string>;
-  packages: Record<string, { sha256: string; size: number }>;
+  packages: Record<string, LoadedPackageFile>;
   packageGraph?: string;
 } => {
   const names = Object.fromEntries(

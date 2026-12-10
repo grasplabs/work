@@ -1,8 +1,9 @@
 /**
  * The build context of the builder's image (Dockerfile), in `image/`: the
  * builder bundled (src/main.ts and the process each build runs in,
- * src/process.ts) with every dependency but Rolldown, and Rolldown with its
- * Linux x64 binding, copied from the pinned install, as the gateway's
+ * src/process.ts) with every dependency but Rolldown and Lightning CSS,
+ * and those two with their Linux x64 bindings, copied from the pinned
+ * install, as the gateway's
  * deploy builds the image from it (apps/gateway/wrangler.jsonc,
  * `containers`). Run on Linux x64 (glibc), the container's platform, after
  * `vp install`: `node image.ts`. Every file's time is set to 0, so the same
@@ -11,6 +12,7 @@
  */
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -27,6 +29,7 @@ import { build } from "rolldown";
 const here = import.meta.dirname;
 const out = path.join(here, "image");
 const binding = "@rolldown/binding-linux-x64-gnu";
+const cssBinding = "lightningcss-linux-x64-gnu";
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -37,8 +40,9 @@ await build({
     process: path.join(here, "src/process.ts"),
   },
   platform: "node",
-  // Rolldown itself runs from node_modules, its native binding beside it.
-  external: [/^rolldown(?:\/|$)/u, /^node:/u],
+  // Rolldown and Lightning CSS run from node_modules, each with its
+  // native binding beside it.
+  external: [/^rolldown(?:\/|$)/u, /^lightningcss(?:\/|$)/u, /^node:/u],
   output: {
     dir: out,
     format: "esm",
@@ -51,21 +55,38 @@ writeFileSync(
   `${JSON.stringify({ type: "module" })}\n`
 );
 
-/** Package `name`'s folder, as `from` finds it. */
-const folderOf = (from: string, name: string): string =>
-  path.dirname(
-    realpathSync(
-      createRequire(path.join(from, "package.json")).resolve(
-        `${name}/package.json`
-      )
-    )
-  );
+/**
+ * Package `name`'s folder, as `from` finds it: in the folders Node looks
+ * in for it, as one whose exports name no package.json (Lightning CSS)
+ * can't be resolved by that.
+ */
+const folderOf = (from: string, name: string): string => {
+  const found = (
+    createRequire(path.join(from, "package.json")).resolve.paths(name) ?? []
+  )
+    .map((folder) => path.join(folder, name))
+    .find((folder) => existsSync(path.join(folder, "package.json")));
+  if (found === undefined) {
+    throw new Error(`${name} isn't installed`);
+  }
+  return realpathSync(found);
+};
 
 const rolldown = folderOf(here, "rolldown");
-const copied = new Map<string, string>([["rolldown", rolldown]]);
-for (const name of ["@rolldown/pluginutils", "@oxc-project/types", binding]) {
+const lightningcss = folderOf(here, "lightningcss");
+const copied = new Map<string, string>([
+  ["rolldown", rolldown],
+  ["lightningcss", lightningcss],
+]);
+for (const [from, name] of [
+  [rolldown, "@rolldown/pluginutils"],
+  [rolldown, "@oxc-project/types"],
+  [rolldown, binding],
+  [lightningcss, "detect-libc"],
+  [lightningcss, cssBinding],
+] as const) {
   try {
-    copied.set(name, folderOf(rolldown, name));
+    copied.set(name, folderOf(from, name));
   } catch {
     throw new Error(
       `${name} isn't installed: build the image on Linux x64 (glibc)`
