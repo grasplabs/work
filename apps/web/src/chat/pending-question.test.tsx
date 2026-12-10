@@ -81,6 +81,23 @@ describe("the question on its way", () => {
     });
   });
 
+  it("sent while Grasp works and withdrawn by a stop before its send came back, goes once core keeps it as not answered under its key", () => {
+    const queuing = { ...pending, queues: true, state: "sent" as const };
+    const before = [asked(1, "Send Ben the invoice.")];
+    const kept: ChatMessage = {
+      id: 2,
+      role: "unanswered",
+      text: "Yes",
+      key: "key-1",
+      at,
+    };
+
+    expect({
+      onItsWay: shownPending(queuing, before),
+      kept: shownPending(queuing, [...before, kept]),
+    }).toStrictEqual({ onItsWay: queuing, kept: undefined });
+  });
+
   it("sent in the words of a question queued already, is drawn until core queues it too", () => {
     const again = { ...pending, queues: true, alreadyQueued: 1 };
     const older = { id: "7", text: "Yes" };

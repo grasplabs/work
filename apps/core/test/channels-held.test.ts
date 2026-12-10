@@ -810,6 +810,70 @@ describe("a Teams turn that holds writes", setUpTime, () => {
     });
   });
 
+  it("posts nothing at all, as on main, when the chat stops a turn while it is set up again (its person no longer a member) with a message queued while its change waited: the message is never asked, and kept in the conversation as not answered", async () => {
+    const queued = `Copy Cleo in too. ${unique()}`;
+    const { person, mail } = await mailing((send) => [
+      saying("It waits for you.", send(ben)),
+      says("Never asked."),
+    ]);
+    const { conversation } = person.teams;
+    await post(
+      messageFrom(person.teams, { text: "Mail ben@acme.test the invoice." })
+    );
+    await lastCard(conversation);
+    await handOver(messageFrom(person.teams, { text: queued }));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(await conversationObject(person), (instance) =>
+            conversationIn(instance).shown.queued.map(({ text }) => text)
+          )
+        ).resolves.toStrictEqual([queued]);
+      },
+      { timeout: 20_000, interval: 20 }
+    );
+    const before = await reached(conversation);
+    await env.DB.prepare("DELETE FROM members WHERE user_id = ?")
+      .bind(person.userId)
+      .run();
+    // Evicted, as an idle object is: opened again, the turn that waits is
+    // set up again, and stops for them.
+    await restart(await conversationObject(person));
+    await vi.waitFor(
+      async () => {
+        await expect(
+          runInDurableObject(
+            await conversationObject(person),
+            async (instance) => await conversationIn(instance).settled()
+          )
+        ).resolves.toBe("settled");
+      },
+      { timeout: 20_000, interval: 50 }
+    );
+    const kept = await runInDurableObject(
+      await conversationObject(person),
+      async (instance) => {
+        const shown = await conversationIn(instance).transcript.between();
+        return shown.flatMap(({ shown: { message } }) =>
+          message.role === "unanswered" ? [message.content] : []
+        );
+      }
+    );
+    const after = await reached(conversation);
+
+    expect({
+      posted: after.sent.length - before.sent.length,
+      kept,
+      asked: person.provider.requests.length,
+      sent: await mail.did(),
+    }).toStrictEqual({
+      posted: 0,
+      kept: [queued],
+      asked: 1,
+      sent: { calls: 0, sent: [] },
+    });
+  });
+
   it("answers a message its person sends after an admin disconnected the connection its change waited on, which dropped it: the run that waits asks connect as the message comes, hears why, and answers it after the decision's answer", async () => {
     const decided = `Not sent. ${unique()}`;
     const answered = `Not sent: the connection went. ${unique()}`;

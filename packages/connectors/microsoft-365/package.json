@@ -7,10 +7,10 @@
   "exports": {
     ".": "./src/index.ts",
     "./drive-delta": "./src/drive-delta.ts",
+    "./drive-sharing": "./src/drive-sharing.ts",
     "./graph": "./src/graph.ts",
     "./library-items": "./src/library-items.ts",
-    "./onedrive-items": "./src/onedrive-items.ts",
-    "./mail-sync": "./src/mail-sync.ts"
+    "./onedrive-items": "./src/onedrive-items.ts"
   },
   "dependencies": {
     "@grasp-os/runtime": "workspace:*",

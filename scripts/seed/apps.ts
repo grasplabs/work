@@ -463,7 +463,17 @@ const weeklyReport: WorkflowSeed = {
       sections,
       due: "10:00",
     },
-    steps: [],
+    steps: [
+      raiseWhen(
+        "blankWeek",
+        'args.week !== undefined && args.week.trim() === ""',
+        {
+          code: "report.blank_week",
+          message:
+            "The week given is blank, so there is no board pack to plan.",
+        }
+      ),
+    ],
   },
   declared: {
     args: "v.object({ week: v.string().optional() })",

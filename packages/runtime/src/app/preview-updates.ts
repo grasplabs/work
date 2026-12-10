@@ -72,16 +72,34 @@ export class ModuleNotLoadedError extends Error {
 }
 
 /**
+ * How an engine says an import didn't load, in a sentence that names the
+ * address imported: Chromium's "Failed to fetch dynamically imported
+ * module: …", Firefox's "error loading dynamically imported module: …",
+ * and WebKit's "'…' is not a valid JavaScript MIME type for module
+ * script '…'." for an answer that isn't a script.
+ */
+const importFailed =
+  /dynamically imported module: |is not a valid JavaScript MIME type for module script /u;
+
+/** WebKit's fixed sentences for an import that failed or was cancelled. */
+const importFailedBare = new Set([
+  "Importing a module script failed.",
+  "Importing a module script is canceled.",
+]);
+
+/**
  * Whether `error`, from importing a module of `directory`, says the module
  * graph didn't load rather than that its code threw: the TypeError each
- * engine's loader rejects with, which Chromium and Firefox write with the
- * address imported, and WebKit as one fixed sentence. Code of the page
- * that throws rejects with what it threw.
+ * engine's loader rejects with, written with the address imported
+ * (`importFailed`) or, by WebKit, as a fixed sentence (`importFailedBare`).
+ * Code of the page that throws rejects with what it threw, a TypeError
+ * naming one of its addresses too ("URL constructor: … is not a valid
+ * URL.").
  */
 export const notLoaded = (error: unknown, directory: string): boolean =>
   error instanceof TypeError &&
-  (error.message.includes(directory) ||
-    error.message === "Importing a module script failed.");
+  ((importFailed.test(error.message) && error.message.includes(directory)) ||
+    importFailedBare.has(error.message));
 
 /** Whether `value` is a version as the page sends one. */
 const isLoad = (value: unknown): value is PreviewLoad => {

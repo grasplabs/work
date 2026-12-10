@@ -29,7 +29,7 @@ import { runObject, whileEngineRefuses } from "./runs.ts";
 import { putArtifact } from "./sealed-apps.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 /**
  * The harness of runs of JSON workflows, shared by the
@@ -93,7 +93,7 @@ export const waitingDefinition = definitionOf([
  * A run whose output's expression fails: it reads a letter its input's
  * `who` hasn't.
  */
-export const failingDefinition = definitionOf([], {
+export const failingDefinition = definitionOf([idleStep], {
   value: { status: { $expr: 'args.who.split("")[9999].toUpperCase()' } },
 });
 

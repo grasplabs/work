@@ -229,8 +229,16 @@ export interface LoadedFrame {
   modules: Record<string, string>;
   /** Each module's address, by name. */
   addresses: Record<string, string>;
-  /** The files of the App's packages it loads, by address, with the code each address serves. */
+  /**
+   * The files of the App's packages it loads, by the address its import
+   * map points each at, with the code each address serves.
+   */
   packages: Record<string, string>;
+  /**
+   * Its import map's package entries: each package file's address, as the
+   * App's modules import it beside their own, with where the map points it.
+   */
+  packageMap: Record<string, string>;
   /** The approved graph its packages are of, if any. */
   packageGraph: string | null;
   /** The import map's Subresource Integrity, by address. */
@@ -396,11 +404,19 @@ const stagedAppModules = async (
   const { app, packages, packageGraph } = z
     .object({
       app: z.record(z.string(), z.string()).default({}),
-      packages: z.record(z.string(), z.string()).default({}),
+      packages: z
+        .record(z.string(), z.object({ sha256: z.string() }))
+        .default({}),
       packageGraph: z.string().optional(),
     })
     .parse(manifest ?? {});
-  return { app, packages, packageGraph: packageGraph ?? null };
+  return {
+    app,
+    packages: Object.fromEntries(
+      Object.entries(packages).map(([address, { sha256 }]) => [address, sha256])
+    ),
+    packageGraph: packageGraph ?? null,
+  };
 };
 
 /** The path core serves a module at, from its parts. */
@@ -717,8 +733,16 @@ export const loadFrame = async (
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
   const staged = await stagedAppModules(framed.artifact, page.entry);
+  // Where the import map points each package file's address, as the
+  // browser resolves it: those addresses are absolute, the kit's names bare.
+  const packageMap = Object.fromEntries(
+    Object.entries(imports).filter(([name]) => URL.canParse(name))
+  );
+  const resolved = (address: string): string => packageMap[address] ?? address;
   const addresses = {
-    ...imports,
+    ...Object.fromEntries(
+      Object.entries(imports).filter(([name]) => !URL.canParse(name))
+    ),
     ...Object.fromEntries(
       Object.entries(staged.app).map(([name, address]) => [
         name,
@@ -727,11 +751,12 @@ export const loadFrame = async (
       ])
     ),
   };
-  // Its packages' files, beside its modules, as they import them.
+  // Its packages' files, as its modules import them beside their own
+  // addresses, where the import map points each.
   const packages = Object.fromEntries(
     await Promise.all(
       Object.keys(staged.packages).map(async (address) => {
-        const at = new URL(`${address}.js`, page.entry).href;
+        const at = resolved(new URL(`${address}.js`, page.entry).href);
         const module = await fromFrame(at, cookie);
         return [at, await module.text()] as const;
       })
@@ -776,6 +801,7 @@ export const loadFrame = async (
     modules,
     addresses,
     packages,
+    packageMap,
     packageGraph: staged.packageGraph,
     integrity,
     // The document's links, and the build's own the bootstrap adds once

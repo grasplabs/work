@@ -8,6 +8,27 @@
       "when": 1796348677761,
       "tag": "0000_deployer",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796827589773,
+      "tag": "0001_release_refused",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796855700992,
+      "tag": "0002_operation_error_detail",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796856596366,
+      "tag": "0003_databases_at",
+      "breakpoints": true
     }
   ]
 }

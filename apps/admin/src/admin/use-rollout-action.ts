@@ -9,6 +9,8 @@ const refusals: Readonly<Record<RolloutErrorCode, string>> = {
     "A release goes Edge, then Beta, then Stable, and a channel goes back only to a release it had.",
   channel_behind_chat_storage:
     "The channel's release changed how chats are stored, and that release can't read them: release a fix instead.",
+  channel_behind_database:
+    "The channel's release changed a database, and nothing confirms that release can read it: release a fix instead.",
   channel_changed:
     "Someone moved the channel just now: look at it again before you move it.",
   previous_channel_halted:

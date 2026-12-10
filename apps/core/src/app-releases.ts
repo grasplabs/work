@@ -1064,8 +1064,8 @@ export const sealedPages = async (
       artifact: string;
       read: () => Promise<SealedCode>;
       kitFile: (file: string) => Promise<ArrayBuffer | Uint8Array>;
-      /** Where it keeps the file of an approved package its pages load, of `sha256`: its artifact's key (page-frame.ts `stageSealedFrame`). */
-      packageFile: (sha256: string) => Promise<string>;
+      /** Where it keeps the file of an approved package its pages load, of `sha256`: its artifact's generation (page-frame.ts `stageSealedFrame`). */
+      packageGeneration: (sha256: string) => Promise<string>;
     }
   | undefined
 > => {
@@ -1084,7 +1084,7 @@ export const sealedPages = async (
     return undefined;
   }
   // One read of the artifacts' generations, for the pages, each kit file
-  // and each package file a cold frame stages.
+  // and each package file a cold frame names.
   const generations = lazyPromise(
     async () => await artifactGenerations(env, manifest)
   );
@@ -1122,7 +1122,7 @@ export const sealedPages = async (
     }
     return await artifactBytes(await stored(), named);
   };
-  const packageFile = async (sha256: string): Promise<string> => {
+  const packageGeneration = async (sha256: string): Promise<string> => {
     const named = manifest.artifacts.find(
       (each) =>
         each.sha256 === sha256 &&
@@ -1136,9 +1136,9 @@ export const sealedPages = async (
         path: named?.path ?? `page-packages/${sha256}`,
       });
     }
-    return artifactKey(sha256, generation);
+    return generation;
   };
-  return { artifact, read, kitFile, packageFile };
+  return { artifact, read, kitFile, packageGeneration };
 };
 
 /** A draft release as its sealed entry keeps it (draft-seals.ts). */

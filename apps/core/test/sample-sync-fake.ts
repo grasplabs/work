@@ -20,8 +20,8 @@ export const sampleSyncControlUrl = "https://sample-sync-control.test/feed";
  * as "restart"; an item asked by ID that isn't there comes as gone.
  *
  * A test POSTs `{ subject, pages?, places?, placePages?, folders?,
- * sites?, siteFeeds?, failing? }` to the
- * control URL: what it names replaces that part of the account's world;
+ * sites?, siteFeeds?, failing?, placesThrottle?, filesThrottle?,
+ * filesRefused? }` to the control URL: what it names replaces that part of the account's world;
  * `sites` lists the sites to pick (`{ id, name }`), `siteFeeds` maps each
  * site to its feed's pages by position (a site in `failing` answers 500);
  * `placePages` pages the folder list by position (`{ folders, next }`,
@@ -33,10 +33,13 @@ export const sampleSyncControlUrl = "https://sample-sync-control.test/feed";
  * answers only some of the IDs asked, `itemsMax`; a folder in `failing` answers 500, and so
  * does the `files` feed while `failing` names `files`. `placesThrottle`
  * answers the folder list with a 429 asking to wait that many seconds,
- * or naming no wait (`unnamed`), until it is set to null. Every
- * items request is kept, by folder: GET the control URL with `subject`
- * and `folder` for them; with `subject` and `lists`, how many times the
- * folder list was asked for.
+ * or naming no wait (`unnamed`), until it is set to null; `filesThrottle`
+ * answers the `files` feed so. `filesRefused` answers the `files` feed
+ * with its `status`, its `reason` in `x-reason` and its `text` as the
+ * body, until it is set to null. Every items request is kept, by folder:
+ * GET the control URL with `subject` and `folder` for them; with
+ * `subject` and `lists`, how many times the folder list was asked for;
+ * with `subject` and `changes`, how many times the `files` feed was.
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect
@@ -46,6 +49,7 @@ export const sampleSyncFake = () => {
   const worlds = new Map<string, Record<string, unknown>>();
   const fetched = new Map<string, string[][]>();
   const lists = new Map<string, number>();
+  const changes = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   const folderPattern =
     /^\/v1\/me\/folders\/(?<folder>[^/]+)\/(?<what>changes|names|items)$/u;
@@ -99,6 +103,16 @@ export const sampleSyncFake = () => {
       more: false,
     });
   };
+  /** A 429 asking to wait `throttle` seconds, or naming no wait (`unnamed`), if set so. */
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
+  const throttledBy = (throttle: unknown): Response | undefined =>
+    typeof throttle === "number" || throttle === "unnamed"
+      ? new Response(null, {
+          status: 429,
+          headers:
+            throttle === "unnamed" ? {} : { "retry-after": String(throttle) },
+        })
+      : undefined;
   /** The folder list's answer, each one counted for `subject`. */
   const folderListAnswer = (
     world: Record<string, unknown>,
@@ -106,13 +120,9 @@ export const sampleSyncFake = () => {
     url: URL
   ): Response => {
     lists.set(subject, (lists.get(subject) ?? 0) + 1);
-    const throttle = field(world, "placesThrottle");
-    if (typeof throttle === "number" || throttle === "unnamed") {
-      return new Response(null, {
-        status: 429,
-        headers:
-          throttle === "unnamed" ? {} : { "retry-after": String(throttle) },
-      });
+    const throttled = throttledBy(field(world, "placesThrottle"));
+    if (throttled !== undefined) {
+      return throttled;
     }
     const placePages = field(world, "placePages");
     if (placePages !== undefined) {
@@ -122,6 +132,35 @@ export const sampleSyncFake = () => {
     return Array.isArray(places)
       ? Response.json({ folders: places })
       : new Response(null, { status: 500 });
+  };
+  /** The `files` feed's answer, each one counted for `subject`. */
+  const filesAnswer = (
+    world: Record<string, unknown>,
+    subject: string,
+    url: URL
+  ): Response => {
+    changes.set(subject, (changes.get(subject) ?? 0) + 1);
+    const refused = field(world, "filesRefused");
+    const status = field(refused, "status");
+    if (typeof status === "number") {
+      const text = field(refused, "text");
+      const reason = field(refused, "reason");
+      return new Response(typeof text === "string" ? text : null, {
+        status,
+        headers: typeof reason === "string" ? { "x-reason": reason } : {},
+      });
+    }
+    const throttled = throttledBy(field(world, "filesThrottle"));
+    if (throttled !== undefined) {
+      return throttled;
+    }
+    const failing = field(world, "failing");
+    if (Array.isArray(failing) && failing.includes("files")) {
+      return new Response(null, { status: 500 });
+    }
+    return pageOr410(
+      field(field(world, "pages"), url.searchParams.get("from") ?? "")
+    );
   };
   /** The `sites` sync's answer: the sites to pick, or a site's feed's page. */
   const siteAnswer = (
@@ -158,6 +197,11 @@ export const sampleSyncFake = () => {
             lists.get(url.searchParams.get("subject") ?? "") ?? 0
           );
         }
+        if (url.searchParams.has("changes")) {
+          return Response.json(
+            changes.get(url.searchParams.get("subject") ?? "") ?? 0
+          );
+        }
         const key = `${url.searchParams.get("subject") ?? ""} ${url.searchParams.get("folder") ?? ""}`;
         return Response.json(fetched.get(key) ?? []);
       }
@@ -176,6 +220,8 @@ export const sampleSyncFake = () => {
         "siteFeeds",
         "failing",
         "placesThrottle",
+        "filesThrottle",
+        "filesRefused",
       ]) {
         const value = field(posted, part);
         if (value !== undefined) {
@@ -197,13 +243,7 @@ export const sampleSyncFake = () => {
         return undefined;
       }
       if (url.pathname === "/v1/me/changes") {
-        const failing = field(world, "failing");
-        if (Array.isArray(failing) && failing.includes("files")) {
-          return new Response(null, { status: 500 });
-        }
-        return pageOr410(
-          field(field(world, "pages"), url.searchParams.get("from") ?? "")
-        );
+        return filesAnswer(world, subject, url);
       }
       if (url.pathname === "/v1/me/folders") {
         return folderListAnswer(world, subject, url);

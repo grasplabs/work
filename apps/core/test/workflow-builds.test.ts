@@ -17,7 +17,7 @@ import {
 import { lostAnswerDb, racingDb } from "./apps.ts";
 import { artifactKey } from "./sealed-apps.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Compiling JSON workflows into SDK TypeScript and sealed JavaScript
 // (workflow-builds.ts, @grasp-os/workflow-schema's generate.ts), from the
@@ -49,7 +49,7 @@ const objectSchema = (fields: Record<string, unknown>) => ({
  * A grasp-workflow/2 definition running `steps`, ending with `status`: a
  * plain parameter `greeting` and a sensitive one, `token`.
  */
-const definitionOf = (status: unknown, steps: unknown[] = []): string =>
+const definitionOf = (status: unknown, steps: unknown[] = [idleStep]): string =>
   JSON.stringify({
     $schema: workflowSchemaUrl,
     args: objectSchema({ who: { kind: "string" } }),
@@ -253,7 +253,7 @@ describe("JSON workflow builds", () => {
           [hostile[0] ?? ""]: { kind: "array", item: { kind: "string" } },
         }),
         result: { status: "done", [hostile[0] ?? ""]: hostile },
-        steps: [],
+        steps: [idleStep],
       })
     );
     const { files } = await workflowSource(env, by, workflow.id, 1);
@@ -374,7 +374,7 @@ describe("JSON workflow builds", () => {
       hash: identityOf(version),
       source: text,
       modules: true,
-      tasks: 0,
+      tasks: 1,
     });
   });
 

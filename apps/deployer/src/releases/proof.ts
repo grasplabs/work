@@ -18,9 +18,11 @@
  * staging, only with both.
  *
  * Each token is checked against GitHub's keys, fetched from GitHub when a
- * run first needs them and kept for that run alone: one that can't be
- * fetched fails the attempt, which is tried again later, so the import
- * fails closed. Then its claims: GitHub's issuer, this repository by its
+ * run first needs them and kept for that run alone: keys that can't be
+ * fetched or used, or that lack the one a token names (GitHub rolled them
+ * since), fail the attempt, which is tried again later, so the import
+ * fails closed. Only a token that is itself wrong is refused
+ * (`proof_invalid`), for good. Then its claims: GitHub's issuer, this repository by its
  * id (a repository that takes the name later has another), main, the one
  * workflow file and job event and environment each proof comes from, and,
  * for CI's, the manifest's commit. Verified at the token's own issue time,
@@ -44,7 +46,13 @@
 import { readAtMost } from "@grasp-os/shared/http";
 import type { ReleaseProofKind } from "@grasp-os/shared/release";
 import { proofAudience } from "@grasp-os/shared/release";
-import { createLocalJWKSet, decodeJwt, jwtVerify } from "jose";
+import {
+  createLocalJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  errors,
+  jwtVerify,
+} from "jose";
 import type { JSONWebKeySet } from "jose";
 import { z } from "zod";
 
@@ -167,6 +175,23 @@ const invalid = (kind: ReleaseProofKind, why: string): ImportRefusedError =>
   new ImportRefusedError("proof_invalid", `The ${kind} proof ${why}`);
 
 /**
+ * What verifying a token throws when the token itself is wrong: a
+ * signature that doesn't hold under the key it names, a claim that
+ * doesn't, an algorithm other than GitHub's, or no token at all. Anything
+ * else, such as no key in the set by the id it names (GitHub rolled its
+ * keys since the set was fetched) or a key set that can't be used, says
+ * only that it can't be checked now.
+ */
+const tokenFaults = [
+  errors.JWSSignatureVerificationFailed,
+  errors.JWTClaimValidationFailed,
+  errors.JWTExpired,
+  errors.JOSEAlgNotAllowed,
+  errors.JWSInvalid,
+  errors.JWTInvalid,
+];
+
+/**
  * Throws unless `token` is GitHub's proof of kind `kind` for the manifest
  * whose SHA-256 is `manifestSha256` and whose commit is `commit`, signed
  * with one of `keys`.
@@ -178,10 +203,17 @@ export const checkProof = async (
   keys: JSONWebKeySet
 ): Promise<void> => {
   let issuedAt: number | undefined;
+  let keyId: unknown;
   try {
     ({ iat: issuedAt } = decodeJwt(token));
+    ({ kid: keyId } = decodeProtectedHeader(token));
   } catch {
     throw invalid(kind, "isn't a token");
+  }
+  // GitHub names the key of every token it signs: one that names none is
+  // never GitHub's, and is never tried again for a key set that has it.
+  if (typeof keyId !== "string" || keyId === "") {
+    throw invalid(kind, "names no signing key");
   }
   if (typeof issuedAt !== "number") {
     throw invalid(kind, "has no issue time");
@@ -198,9 +230,21 @@ export const checkProof = async (
       currentDate: new Date(issuedAt * 1000),
     }));
   } catch (error) {
-    throw invalid(
-      kind,
-      `doesn't verify: ${error instanceof Error ? error.message : String(error)}`
+    if (
+      error instanceof errors.JOSEError &&
+      tokenFaults.some((fault) => error instanceof fault)
+    ) {
+      throw invalid(kind, `doesn't verify: ${error.message}`);
+    }
+    if (error instanceof RangeError) {
+      throw error;
+    }
+    // No code: tried again at the release's next attempt, with keys
+    // fetched again. No `cause`: an alert tells a failure by its innermost
+    // cause (`reasonOf`), and this says whose keys.
+    // oxlint-disable-next-line preserve-caught-error -- see above
+    throw new Error(
+      `The ${kind} proof couldn't be checked against GitHub's signing keys (${error instanceof Error ? error.message : String(error)})`
     );
   }
   const source = sources[kind];

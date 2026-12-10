@@ -38,7 +38,7 @@ import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { holdsNothing } from "./stored-skills.ts";
 import { granted } from "./workflow-calls.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 import {
   definitionOf,
   ended,
@@ -66,7 +66,7 @@ const setUpTime = { timeout: 180_000 };
  * `who` in capitals, then `tail`.
  */
 const pickyDefinition = (tail = "") =>
-  definitionOf([], {
+  definitionOf([idleStep], {
     value: {
       status: {
         $expr: `args.who.split("")[3].toUpperCase() + args.who.toUpperCase() + "${tail}"`,

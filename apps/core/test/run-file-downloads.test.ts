@@ -24,7 +24,7 @@ import {
   staffPerson,
   unique,
 } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Downloading a run's finished files from its run sheet (GRA-1306), from
 // its threat model (workflows/run-file-downloads.ts): through core's own
@@ -48,7 +48,7 @@ const definition = JSON.stringify({
   args: { kind: "object", fields: { doc: { kind: "file" } } },
   returns: { kind: "object", fields: { status: { kind: "string" } } },
   result: { status: { $expr: "args.doc.id" } },
-  steps: [],
+  steps: [idleStep],
 });
 
 /** Someone signed in with `role`: their session, and as core takes them. */

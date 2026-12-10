@@ -442,8 +442,8 @@ export const lineCard = (line: string): PostableCard => ({
 /**
  * Where a held write is: waiting for the press, or as the press ran it;
  * `skipped`, declined unrun as an earlier write on the card failed;
- * `notRun`, declined unrun for what the card's foot says (cancelled,
- * expired, changed since), which says nothing of it on its own.
+ * `notRun`, not run: it says so itself, but for on a card whose foot
+ * already says nothing on it ran (cancelled, expired, changed since).
  */
 export type WriteState =
   | "held"
@@ -527,7 +527,11 @@ export interface HeldWritesCard {
   /** In the order they run. */
   writes: readonly HeldWriteView[];
   check?: ReadCheck;
-  /** Set once the press has ended; the card is edited in place. */
+  /**
+   * Set once the press has ended; the card is edited in place. None on a
+   * card whose writes ended in more than one way (press.ts `goneAs`): each
+   * then says how it ended.
+   */
   outcome?: PressOutcome;
   /**
    * Writes this turn's cards can't confirm (`heldWritesCards`), so Cancel
@@ -588,7 +592,8 @@ const stateLines = {
   failed: "stepFailed",
   unknown: "stepUnknown",
   skipped: "stepSkipped",
-} as const satisfies Record<Exclude<WriteState, "held" | "notRun">, LineName>;
+  notRun: "stepNotRun",
+} as const satisfies Record<Exclude<WriteState, "held">, LineName>;
 
 /**
  * Whether a field of `label` and `value` shows whole on `platform`: on
@@ -636,22 +641,37 @@ const stoppedLines: ReadonlySet<PressLine> = new Set([
   "stoppedApp",
 ]);
 
+/** The feet that say nothing on the card ran: each write's own line would say it again. */
+const noneRan: ReadonlySet<PressOutcome> = new Set([
+  "cancelled",
+  "expired",
+  "changedSince",
+]);
+
 /**
  * The line at the foot of a card of `writes` whose press ended as
- * `outcome`: one that stopped at a change says nothing after it was
- * changed only when a change came after it; one of unknown outcome says
- * where to check it, by the name its card knows that by.
+ * `outcome`, none before one: one that stopped at a change says nothing
+ * after it was changed only when a change came after it; one of unknown
+ * outcome says where to check it, by the name its card knows that by.
+ * None for more than one of unknown outcome, each of which says so itself.
  */
 const outcomeLine = (
-  outcome: PressOutcome,
+  outcome: PressOutcome | undefined,
   locale: ChannelLocale,
   writes: readonly HeldWriteView[]
-): string => {
+): string | undefined => {
+  if (outcome === undefined) {
+    return undefined;
+  }
   if (outcome === "unknownOutcome") {
-    const where = writes.find(({ state }) => state === "unknown")?.where;
-    return where === undefined
+    const unknown = writes.filter(({ state }) => state === "unknown");
+    const [only] = unknown;
+    if (unknown.length > 1) {
+      return undefined;
+    }
+    return only?.where === undefined
       ? say(outcome, locale)
-      : say("unknownOutcomeIn", locale, { where });
+      : say("unknownOutcomeIn", locale, { where: only.where });
   }
   if (typeof outcome === "string") {
     // The change it stopped at: the first not made.
@@ -743,6 +763,10 @@ export const wholeAlone = (
   write: HeldWriteView
 ): boolean => laidOut({ ...card, writes: [write] }).whole;
 
+/** What a card of `count` held writes opens with while they wait to be decided. */
+const askLine = (locale: ChannelLocale, count: number): string =>
+  count === 1 ? say("heldOne", locale) : say("heldMany", locale, { count });
+
 /**
  * A turn's held writes on one card, in the order they run, each with its
  * exact values; nothing runs until the person presses Confirm. Confirm and
@@ -775,27 +799,31 @@ export const heldWritesCard = ({
     outcome === undefined &&
     shown.every((write) => write.state === "held");
   const pressable = whole && cancellable && cancelOnly === undefined;
+  // What asks for a decision (the opening line) and what helps make it
+  // (what to check, why it can't be confirmed) is said only while its
+  // writes wait to be decided: never once one ran or ended.
+  const deciding =
+    outcome === undefined && writes.every(({ state }) => state === "held");
   // Why a card to cancel can't be confirmed, said truly: written after the
   // card to confirm (and, for a connection's write, which only the turn
   // that held it lists, that it won't come back), or too long to show.
-  let why: LineName | null = whole ? null : "cardTooLong";
-  if (cancelOnly === "later" && whole) {
+  let why: LineName | null = whole || !deciding ? null : "cardTooLong";
+  if (cancelOnly === "later" && whole && deciding) {
     why = writes.some(({ chatId }) => chatId === undefined)
       ? "heldLaterConnections"
       : "heldLater";
   }
+  const foot = outcomeLine(outcome, locale, writes);
   const card = (
     <Card>
-      <CardText>
-        {writes.length === 1
-          ? say("heldOne", locale)
-          : say("heldMany", locale, { count: writes.length })}
-      </CardText>
-      {warning === null ? null : <CardText style="bold">{warning}</CardText>}
+      {deciding ? <CardText>{askLine(locale, writes.length)}</CardText> : null}
+      {warning === null || !deciding ? null : (
+        <CardText style="bold">{warning}</CardText>
+      )}
       {steps.map(({ write, number, title, values }) => (
         <Section key={write.id}>
           <CardText style="bold">{`${number}. ${title}`}</CardText>
-          {write.chatId === undefined ? null : (
+          {write.chatId === undefined || !deciding ? null : (
             <CardText>{say("heldAfterRead", locale)}</CardText>
           )}
           {values.length === 0 ? null : (
@@ -807,7 +835,9 @@ export const heldWritesCard = ({
           )}
           {/* One change's line would say again what the foot says. */}
           {write.state === "held" ||
-          write.state === "notRun" ||
+          (write.state === "notRun" &&
+            outcome !== undefined &&
+            noneRan.has(outcome)) ||
           (writes.length === 1 && outcome !== undefined) ? null : (
             <CardText style="muted">
               {say(stateLines[write.state], locale)}
@@ -816,9 +846,7 @@ export const heldWritesCard = ({
         </Section>
       ))}
       {why === null ? null : <CardText>{say(why, locale)}</CardText>}
-      {outcome === undefined ? null : (
-        <CardText style="bold">{outcomeLine(outcome, locale, writes)}</CardText>
-      )}
+      {foot === undefined ? null : <CardText style="bold">{foot}</CardText>}
       {cancellable ? (
         <Actions>
           {pressable ? (

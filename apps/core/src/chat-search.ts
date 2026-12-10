@@ -1,4 +1,3 @@
-import type { Message } from "@earendil-works/pi-ai";
 import type { ChatSearchSnippet } from "@grasp-os/shared/chat";
 import {
   foldOf,
@@ -7,6 +6,7 @@ import {
 } from "@grasp-os/shared/chat-search";
 
 import { chatMessageOf } from "./chat-messages.ts";
+import type { ShownBody } from "./chat-messages.ts";
 
 // Finding a person's chat by what was said in it (`ChatsApi.search`): the
 // words of their questions and of Grasp's answers, as plain text. Code,
@@ -40,7 +40,7 @@ export const plainOf = (text: string): string =>
  * for a step's result or for core's own bookkeeping. At most
  * {@link saidMax} characters, the start of it.
  */
-export const saidOf = (message: Message): string => {
+export const saidOf = (message: ShownBody): string => {
   const shown = chatMessageOf(0, message, new Date(0));
   return shown?.role === "user" || shown?.role === "assistant"
     ? plainOf(shown.text).slice(0, saidMax)

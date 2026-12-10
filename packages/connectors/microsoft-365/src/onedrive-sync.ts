@@ -17,6 +17,7 @@ import type {
 import { ownPlace } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
+import { readersOfPermissions } from "./drive-sharing.ts";
 import { graphFailure, graphUrl } from "./graph-sync.ts";
 import { downloadHosts, graphBase, graphHost } from "./graph.ts";
 
@@ -163,11 +164,12 @@ const grantedSchema = z
  * (https://learn.microsoft.com/en-us/graph/api/resources/permission?view=graph-rest-1.0).
  */
 const permissionSchema = z.object({
+  roles: z.array(z.string()).nullish(),
+  expirationDateTime: z.string().nullish(),
   grantedToV2: grantedSchema,
   grantedToIdentitiesV2: z.array(grantedSchema).nullish(),
   link: z.object({ scope: z.string().nullish() }).nullish(),
 });
-type Permission = z.infer<typeof permissionSchema>;
 
 const permissionsSchema = z.object({
   value: z.array(permissionSchema),
@@ -476,62 +478,10 @@ const feedPage = async (room: Room, token: string | null) => {
 const idOf = (identity: z.infer<typeof identitySchema>): string | null =>
   identity?.id?.toLowerCase() ?? null;
 
-/** The readers one grantee stands for: an account, a group, or nobody. */
-const granteeReaders = (
-  granted: z.infer<typeof grantedSchema>
-): SyncReader[] => {
-  const user = idOf(granted?.user);
-  if (user !== null) {
-    return [{ kind: "account", id: user }];
-  }
-  const group = idOf(granted?.group);
-  // A group's members are core's to know (GRA-1761, PR K). A SharePoint
-  // site user without an Entra user, a site group (an ID unique only in
-  // its site) and an app are nobody here.
-  return group === null ? [] : [{ kind: "group", id: group }];
-};
-
 /**
- * The readers one permission stands for
- * (https://learn.microsoft.com/en-us/graph/api/resources/sharinglink?view=graph-rest-1.0):
- * a link for anyone (`anonymous`) or for the organisation
- * (`organization`), or of a scope not named, is a `link`, which counts for
- * nobody; a link for specific people (`users`) is those people; a link
- * that gives only those who already have access (`existingAccess`) adds
- * nobody. Anything else is who it's granted to. An invitation nobody has
- * redeemed is granted to nobody yet.
- */
-const permissionReaders = (permission: Permission): SyncReader[] => {
-  const scope = permission.link?.scope ?? null;
-  if (permission.link !== null && permission.link !== undefined) {
-    if (scope === "existingAccess") {
-      return [];
-    }
-    if (scope !== "users") {
-      return [{ kind: "link" }];
-    }
-  }
-  return [
-    permission.grantedToV2,
-    ...(permission.grantedToIdentitiesV2 ?? []),
-  ].flatMap(granteeReaders);
-};
-
-/** Readers, each once, in one order: the same list gives the same version. */
-const settled = (readers: SyncReader[]): SyncReader[] => {
-  const byKey = new Map(
-    readers.map((reader) => [JSON.stringify(reader), reader])
-  );
-  return [...byKey.keys()].toSorted().flatMap((key) => {
-    const reader = byKey.get(key);
-    return reader === undefined ? [] : [reader];
-  });
-};
-
-/**
- * Who may open an item: its owner and every permission's readers; null
- * when Graph pages them (not documented), since a list read in part is
- * never guessed; "gone" when Graph refuses them or no longer has the item;
+ * Who may open an item: its owner and every permission's readers, by
+ * the rule the declared sync shares (drive-sharing.ts); null when Graph
+ * pages them (not documented), since a list read in part is never guessed; "gone" when Graph refuses them or no longer has the item;
  * "late" when the page's deadline cut the read off.
  * https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions?view=graph-rest-1.0
  */
@@ -553,14 +503,11 @@ const readersOf = async (
   if (!response.ok) {
     throw await graphFailure(response);
   }
-  const permissions = permissionsSchema.parse(await response.json());
-  if (permissions["@odata.nextLink"] !== undefined) {
-    return null;
-  }
-  return settled([
-    { kind: "account", id: owner },
-    ...permissions.value.flatMap(permissionReaders),
-  ]);
+  return readersOfPermissions(
+    owner,
+    permissionsSchema.parse(await response.json()),
+    Date.now()
+  );
 };
 
 /** What a content read found: content, none to read, the item gone, or no room. */

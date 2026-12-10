@@ -1144,10 +1144,6 @@ msgstr "{name} is te groot."
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} staat nog niet op de inlogpagina."
 
-#: src/frame/setting-up.tsx
-msgid "{name} isn't ready yet"
-msgstr "{name} is nog niet klaar"
-
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} leidt het team"
@@ -8623,10 +8619,6 @@ msgstr "Grasp kon je toegang nu niet controleren, dus het antwoord is gestopt."
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp kon dit nu niet doen. Probeer het zo opnieuw."
 
-#: src/frame/setting-up.tsx
-msgid "Grasp couldn't finish setting it up this time."
-msgstr "Grasp kon het deze keer niet helemaal opzetten."
-
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp kon het inloggen met het account van je bedrijf niet afronden. Log opnieuw in, en neem contact op met Grasp-support als het blijft gebeuren."
@@ -8951,6 +8943,7 @@ msgstr "De veiligheidscontrole van Grasp voor codepakketten loopt achter, dus er
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "Het team van Grasp kan inloggen als beheerder om te helpen met je inrichting en support. Alles wat ze doen staat in je audittrail."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "Het team van Grasp kan niet inloggen."
@@ -9709,9 +9702,9 @@ msgstr "Uitgenodigd op {date}"
 msgid "Invited a guest"
 msgstr "Nodigde een gast uit"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Uitgenodigd als gast?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr "Uitgenodigd als gast? Gebruik een code"
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -10884,8 +10877,8 @@ msgid "Location"
 msgstr "Locatie"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Inloggen"
+msgid "Log in to Grasp"
+msgstr "Inloggen bij Grasp"
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -12458,6 +12451,10 @@ msgstr "Niet toegestaan"
 msgid "not an email address"
 msgstr "geen e-mailadres"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr "Niet beantwoord"
+
 #: src/brain/page-properties.tsx
 msgid "Not answered yet"
 msgstr "Nog niet beantwoord"
@@ -13656,6 +13653,7 @@ msgstr "Optioneel"
 msgid "Options"
 msgstr "Opties"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "of"
@@ -14370,6 +14368,10 @@ msgstr "Vorige pagina"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prijs"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr "Privacy"
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -16858,10 +16860,6 @@ msgstr "Log in om je gesprek te openen"
 msgid "Sign in with {label}"
 msgstr "Inloggen met {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Inloggen met een code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Log in met het {app}-account dat Grasp moet gebruiken. Het wordt één keer verbonden, voor iedereen: je organisatie gebruikt het via de toestemmingen die je geeft."
@@ -18017,6 +18015,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Terminaluitvoer"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr "Voorwaarden"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
@@ -20841,7 +20843,6 @@ msgstr "Proberen"
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/frame/setting-up.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-card.tsx
 #: src/inbox/inbox-page.tsx
@@ -20855,10 +20856,6 @@ msgstr "Proberen"
 #: src/workflows/workflow-triggers.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
-
-#: src/frame/setting-up.tsx
-msgid "Try again to set up {name}."
-msgstr "Probeer {name} opnieuw op te zetten."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -21572,6 +21569,8 @@ msgid "Waiting for more voices"
 msgstr "Wacht op meer stemmen"
 
 #: src/chat/answer-steps.tsx
+#: src/chat/chat-window.tsx
+#: src/chat/sidebar-chats.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Wacht op jou"

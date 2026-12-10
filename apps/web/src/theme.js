@@ -31,14 +31,6 @@ globalThis.__zod_globalConfig = { jitless: true };
   // a trailing slash or none (src/boot-path.ts).
   const path = location.pathname.toLowerCase().replace(/\/+$/u, "");
 
-  // The sign-in page is night in either mode (frame/sign-in/sign-in.tsx): its
-  // ground is night from the first paint (styles.css's `data-night`), not the
-  // theme's until the page draws. Not the sign-in with a guest's code, which
-  // stands on the page's own ground.
-  if (path === "/sign-in" && !/[?&]by=code(?:&|$)/u.test(location.search)) {
-    document.documentElement.dataset.night = "";
-  }
-
   // The pages drawn outside the app's frame show their own ground until
   // they draw; every other shows the frame, empty (index.html's #outline,
   // styles.css), as it will stand once the app has drawn it. By the address

@@ -257,8 +257,9 @@ const styles = stylex.create({
     unicodeBidi: "isolate",
   },
   // The formula a size up, as KaTeX's own styles set it: a maths font's letters are smaller than
-  // the text's at the same size, and at 1.21em its x-height meets the words'.
-  mathSize: { fontSize: "1.21em" },
+  // the text's at the same size, and at 1.21em its x-height meets the words'. A flex item of the
+  // clipped box, it shrinks to it on its own, not by the app's reset (tests/base.spec.ts).
+  mathSize: { fontSize: "1.21em", minWidth: 0 },
   mathBlock: {
     display: "block",
     direction: "ltr",

@@ -6,7 +6,6 @@ import {
   syncPollResultSchemaOf,
 } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem, SyncPage } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -30,22 +29,20 @@ import {
 import type { Mailbox, Message } from "./outlook-mailbox.ts";
 
 // Microsoft 365's mail as the Brain's items on the declared sync
-// (mail-items.ts), beside the native sync it replaces (mail-sync.ts), both
-// read through connect against one mailbox mocked at Graph's host
-// (outlook-mailbox.ts): the native one through connect's sync reads, the
-// declared one through its places, a poll of each folder in a fresh
-// isolate of the connector and the egress, and each item's content read
-// by ID as core reads it. The cutover moves core from one to the other
-// without adding the Brain's items again, so the ways it can go wrong come
-// first: a folder, an item, a version, a reader or a content that differs
-// from the native sync's; a message deleted or moved out of a folder that
+// (mail-items.ts), read through connect against a mailbox mocked at
+// Graph's host (outlook-mailbox.ts): its places, a poll of each folder in
+// a fresh isolate of the connector and the egress, and each item's
+// content read by ID as core reads it. It replaced the native sync of the
+// same name, whose items the Brain kept under their keys, so the ways it
+// can go wrong come first: a folder, an item, a version, a reader or a
+// content other than the native sync said; a message deleted or moved out of a folder that
 // stays, or a moved one erased where it went; a lost token taken for a
 // failure, or a failure taken for a lost token; a page past what a page
 // holds; an ID that steps out of its path segment; a file's bytes read
 // past what a read answers; and the folder tool it reads through reaching
 // another mailbox than the person's own.
 
-const declared = "mail-declared";
+const declared = "mail";
 const declaredType = `microsoft-365/${declared}`;
 
 type Mode = "listing" | "changes";
@@ -136,19 +133,6 @@ const refusalOf = async (
   throw new Error("The poll was answered");
 };
 
-/** A page of the native sync of `place`, as core reads it today. */
-const nativePage = async (
-  connectionId: string,
-  place: string,
-  cursor: string | null
-): Promise<SyncPage> =>
-  await exports.default.readSyncPage({
-    connectionId,
-    feed: "mail",
-    place,
-    cursor,
-  });
-
 /** Every place a sync lists, read after read to the listing's end. */
 const placesOf = async (
   connectionId: string,
@@ -174,9 +158,9 @@ const placesOf = async (
  * The content of `ids` in `place` the declared sync reads by ID, checked
  * as connect checks it: through the connector's content server, in a fresh
  * isolate and the egress, bound to those IDs. Not through connect's
- * `readSyncContent`, which reads for the Brain only where it may read, and
- * the Brain reads no sync of places the account lists itself yet
- * (brain-places.ts): that rule, not the sync, decides when it does.
+ * `readSyncContent`, which reads for the Brain only at a place connect's
+ * own whole listing found (brain-places.ts): that rule, not the sync,
+ * decides where it does.
  */
 const contentOf = async (
   connectionId: string,
@@ -231,32 +215,13 @@ const routeTexts = (
   routes: readonly { method: string; path: string }[] = []
 ): string[] => routes.map(({ method, path }) => `${method} ${path}`);
 
-/** The native sync's pages' records, without content, and what went. */
-const nativeWords = (pages: readonly SyncPage[]) => {
-  const items: SyncItem[] = pages.flatMap((each) => each.items);
-  return {
-    records: items.flatMap((item) => {
-      if (item.gone) {
-        return [];
-      }
-      const { gone: _gone, content: _content, ...record } = item;
-      return [record];
-    }),
-    gone: items.flatMap((item) => (item.gone ? [item.id] : [])),
-    contents: items.flatMap((item) =>
-      item.gone ? [] : [{ id: item.id, content: item.content }]
-    ),
-  };
-};
-
 /**
- * Both syncs' word on `place`, side by side: the native sync's pages, and
- * the declared sync's records, deleted IDs and content read by ID.
+ * The declared sync's word on `place`: its pages' records, deleted IDs
+ * and the content of each record, read by ID.
  */
-const compared = async (
+const declaredWords = async (
   connectionId: string,
   place: string,
-  native: readonly SyncPage[],
   pages: readonly { records: Record<string, unknown>[]; deleted: string[] }[]
 ) => {
   const records = pages.flatMap((each) => each.records);
@@ -264,14 +229,38 @@ const compared = async (
   const read =
     ids.length === 0 ? undefined : await contentOf(connectionId, place, ids);
   return {
-    native: nativeWords(native),
-    declared: {
-      records,
-      gone: pages.flatMap((each) => each.deleted),
-      contents: read?.contents ?? [],
-    },
+    records,
+    gone: pages.flatMap((each) => each.deleted),
+    contents: read?.contents ?? [],
   };
 };
+
+/**
+ * An item of `mailbox` as the native sync said it, `<folder>/<message>`
+ * (a file `partOf` its message, its version the message's), changed at
+ * the time `message` gives.
+ */
+const said = (
+  mailbox: Mailbox,
+  id: string,
+  title: string,
+  partOf: string | null = null
+) => ({
+  id,
+  kind: "mail",
+  version: `${(partOf ?? id).split("/")[1]}-1`,
+  changedAt: "2026-11-10T09:00:00Z",
+  title,
+  readers: owner(mailbox),
+  changedBy: null,
+  partOf,
+});
+
+/** A message's text as the native sync read it: its header lines, then its body. */
+const textOf = (name: string) => ({
+  type: "text",
+  text: `From: Ann <ann@acme.test>\nTo: me@acme.test\nDate: 2026-11-10T08:59:00Z\nSubject: About ${name}\n\nBody of ${name}`,
+});
 
 /** A file attached to a message, as Graph lists it. */
 const file = (id: string, size: number): Record<string, unknown> => ({
@@ -368,8 +357,8 @@ const numbered = (prefix: string, count: number): string[] =>
     (_, at) => `${prefix}${String(at).padStart(3, "0")}`
   );
 
-describe("a person's own mailbox, declared as the native sync is", () => {
-  it("lists the same folders as places, and leaves out one whose ID steps out of a path segment", async () => {
+describe("a person's own mailbox, declared", () => {
+  it("lists the folders the native sync listed as places, and leaves out one whose ID steps out of a path segment", async () => {
     const { connectionId, mailbox } = await connected();
     mailbox.parents = {
       ...mailbox.parents,
@@ -378,7 +367,6 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     };
     mailbox.hidden = new Set(["secret"]);
     mailbox.search = new Set(["saved-search"]);
-    const native = await placesOf(connectionId, "mail");
     // Folders no path can name: the declared sync lists none of them, as
     // connect refuses a whole listing for one place it can't take.
     const unreadable = ["a/b", "..", "q?x", "h#x", "batch", "c\u0001x"];
@@ -386,11 +374,12 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       ...mailbox.parents,
       ...Object.fromEntries(unreadable.map((id) => [id, "inbox"])),
     };
-    const listed = await placesOf(connectionId, declared);
-    expect({ native, listed }).toStrictEqual({
-      native: ["archive", "inbox", "projects", "root"],
-      listed: ["archive", "inbox", "projects", "root"],
-    });
+    await expect(placesOf(connectionId, declared)).resolves.toStrictEqual([
+      "archive",
+      "inbox",
+      "projects",
+      "root",
+    ]);
   });
 
   it("lists the folders over several reads, and from the start again when Graph no longer has the listing's token", async () => {
@@ -455,7 +444,7 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     );
   });
 
-  it("lists a folder as the native sync does, with the same items, readers and content, files with their message and no draft", async () => {
+  it("lists a folder as the native sync did, with its items, readers and content, files with their message and no draft", async () => {
     const { connectionId, mailbox } = await connected();
     mailbox.feeds.inbox = feedOf([
       message(mailbox, "offer", { hasAttachments: true }),
@@ -481,20 +470,32 @@ describe("a person's own mailbox, declared as the native sync is", () => {
     mailbox.contents = { "offer/pdf": "%PDF-1.7", "offer/logo": "logo" };
     // Graph sending the files' bytes with the page, unasked: never kept.
     mailbox.sendsBytes = true;
-    const native = await nativePage(connectionId, "inbox", null);
     const listed = await page(connectionId, "inbox", "listing", null);
-    const both = await compared(connectionId, "inbox", [native], [listed]);
-    expect(both.declared).toStrictEqual(both.native);
     expect({
-      ids: both.declared.records.map(({ id }) => id),
-      readers: both.declared.records.map(({ readers }) => readers),
-      partOf: both.declared.records.map(({ partOf }) => partOf),
-      hasMore: [listed.hasMore, native.more],
+      words: await declaredWords(connectionId, "inbox", [listed]),
+      hasMore: listed.hasMore,
     }).toStrictEqual({
-      ids: ["inbox/offer", "inbox/offer/pdf", "inbox/plain"],
-      readers: [owner(mailbox), owner(mailbox), owner(mailbox)],
-      partOf: [null, "inbox/offer", null],
-      hasMore: [false, false],
+      words: {
+        records: [
+          said(mailbox, "inbox/offer", "About offer"),
+          said(mailbox, "inbox/offer/pdf", "Offer.pdf", "inbox/offer"),
+          said(mailbox, "inbox/plain", "About plain"),
+        ],
+        gone: [],
+        contents: [
+          { id: "inbox/offer", content: textOf("offer") },
+          {
+            id: "inbox/offer/pdf",
+            content: {
+              type: "file",
+              contentType: "application/pdf",
+              base64: btoa("%PDF-1.7"),
+            },
+          },
+          { id: "inbox/plain", content: textOf("plain") },
+        ],
+      },
+      hasMore: false,
     });
   });
 
@@ -507,20 +508,8 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       [removed("moved"), removed("deleted"), message(mailbox, "new")]
     );
     mailbox.feeds.archive = feedOf([], [moved]);
-    const nativeInbox = await nativePage(connectionId, "inbox", null);
-    const nativeArchive = await nativePage(connectionId, "archive", null);
     const listedInbox = await page(connectionId, "inbox", "listing", null);
     const listedArchive = await page(connectionId, "archive", "listing", null);
-    const nativeChanges = await nativePage(
-      connectionId,
-      "inbox",
-      nativeInbox.cursor
-    );
-    const nativeArrived = await nativePage(
-      connectionId,
-      "archive",
-      nativeArchive.cursor
-    );
     const changes = await page(
       connectionId,
       "inbox",
@@ -533,30 +522,22 @@ describe("a person's own mailbox, declared as the native sync is", () => {
       "changes",
       listedArchive.cursor
     );
-    const inbox = await compared(
-      connectionId,
-      "inbox",
-      [nativeChanges],
-      [changes]
-    );
-    const archive = await compared(
-      connectionId,
-      "archive",
-      [nativeArrived],
-      [arrived]
-    );
-    expect({ inbox: inbox.declared, archive: archive.declared }).toStrictEqual({
-      inbox: inbox.native,
-      archive: archive.native,
-    });
+    // The moved message is two keys, one per folder: the order in which
+    // the two folders are read never erases the copy that stays.
     expect({
-      inboxGone: changes.deleted,
-      inboxNew: changes.records.map(({ id }) => id),
-      archiveNew: arrived.records.map(({ id }) => id),
+      inbox: await declaredWords(connectionId, "inbox", [changes]),
+      archive: await declaredWords(connectionId, "archive", [arrived]),
     }).toStrictEqual({
-      inboxGone: ["inbox/moved", "inbox/deleted"],
-      inboxNew: ["inbox/new"],
-      archiveNew: ["archive/moved"],
+      inbox: {
+        records: [said(mailbox, "inbox/new", "About new")],
+        gone: ["inbox/moved", "inbox/deleted"],
+        contents: [{ id: "inbox/new", content: textOf("new") }],
+      },
+      archive: {
+        records: [said(mailbox, "archive/moved", "About moved")],
+        gone: [],
+        contents: [{ id: "archive/moved", content: textOf("moved") }],
+      },
     });
   });
 

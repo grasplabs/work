@@ -71,6 +71,7 @@ const chat = (id: string, title: string, minutesAgo = 0): ChatSummary => ({
   createdAt: today,
   lastAt: new Date(Date.parse(today) - minutesAgo * 60_000).toISOString(),
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,
@@ -329,6 +330,16 @@ const line = () =>
 const search = () =>
   dialog()?.querySelector('[role="combobox"]')?.getAttribute("aria-label");
 
+/** What stands at the end of chat `id`'s row. */
+const endOf = (id: string) => {
+  const row = dialog()?.querySelector(`[data-command-value="${id}"]`);
+  return {
+    working: row?.querySelector("[data-slot=agent-indicator]") !== null,
+    waiting: row?.textContent?.includes("Waiting for you") === true,
+    when: row?.querySelector("time") !== null,
+  };
+};
+
 describe("the chats window", () => {
   // The window's code loads the first time it opens: loaded once here, so
   // no test waits on it being built.
@@ -380,6 +391,29 @@ describe("the chats window", () => {
       "Lease of the office",
     ]);
     expect(dialog()?.querySelector("mark")?.textContent).toBe("lease");
+  });
+
+  it("ends a chat's row with the Working mark while it works, Waiting for you while it waits on its person's OK, and when it was used otherwise; the Working mark first, should a list say both", async () => {
+    await shown({
+      listed: [
+        { ...board, running: true },
+        { ...lease, waiting: true },
+        travel,
+        { ...chat("both", "Quarter close", 3), running: true, waiting: true },
+      ],
+    });
+    await openWindow({ key: "k", ctrlKey: true });
+    expect({
+      working: endOf("board"),
+      waiting: endOf("lease"),
+      idle: endOf("travel"),
+      both: endOf("both"),
+    }).toStrictEqual({
+      working: { working: true, waiting: false, when: false },
+      waiting: { working: false, waiting: true, when: false },
+      idle: { working: false, waiting: false, when: true },
+      both: { working: true, waiting: false, when: false },
+    });
   });
 
   it("shows a chat found as core lists it now, renamed since", async () => {

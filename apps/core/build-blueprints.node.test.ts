@@ -234,7 +234,7 @@ describe("the built-in blueprints' build", () => {
 
   it("embeds the workflows a built-in ships, their definitions' text, and the contracts they bind", () => {
     const definition =
-      '{"$schema":"https://grasp.work/schemas/grasp-workflow/2.json","steps":[]}';
+      '{"$schema":"https://grasp.work/schemas/grasp-workflow/2.json","steps":[{"id":"pause","type":"wait","for":"1 hour"}]}';
     const contract = { key: "fixture/greeter", kind: "model" };
     const out = build(
       fixture(

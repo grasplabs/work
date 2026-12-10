@@ -29,7 +29,11 @@ import {
   linearToolErrorUrl,
   linearVersionsUrl,
 } from "./linear-service.ts";
-import { mailServerScript } from "./mail-server.ts";
+import {
+  appServerKeyHeader,
+  appServerOrigin,
+  mailServerScript,
+} from "./mail-server.ts";
 import { sampleDealsControlUrl, sampleDealsFake } from "./sample-deals-fake.ts";
 import { sampleHostControlUrl, sampleHostFake } from "./sample-host-fake.ts";
 import { sampleLoginControlUrl, sampleLoginFake } from "./sample-login-fake.ts";
@@ -878,7 +882,7 @@ const handler = {
     if (${JSON.stringify(linearOrigins)}.includes(url.origin) || [${JSON.stringify(linearConsentUrl)}, ${JSON.stringify(linearToolErrorUrl)}, ${JSON.stringify(linearVersionsUrl)}].includes(url.href)) {
       return await env.LINEAR.fetch(request);
     }
-    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify(linearOrigins.map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
+    if (url.hostname === "cloudflare-dns.com" && ${JSON.stringify([...linearOrigins, appServerOrigin].map((origin) => new URL(origin).hostname))}.includes(url.searchParams.get("name"))) {
       const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
       return Response.json({
         Status: 0,
@@ -928,6 +932,13 @@ const handler = {
       return composioLogo(url);
     }
     if (url.hostname === "backend.composio.dev" || url.hostname === "mail-control.test") {
+      return await mailServer(request, url);
+    }
+    if (url.origin === ${JSON.stringify(appServerOrigin)}) {
+      // A company app's server added by its URL: only with its key.
+      if ((request.headers.get(${JSON.stringify(appServerKeyHeader)}) ?? "") === "") {
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      }
       return await mailServer(request, url);
     }
     if (request.method === "POST" && url.href === ${JSON.stringify(directoryControlUrl)}) {

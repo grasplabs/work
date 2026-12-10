@@ -20,6 +20,7 @@ import {
 } from "./json-workflow-apps.ts";
 import type { Person, WorkflowReference } from "./json-workflow-apps.ts";
 import type { AppFrame } from "./page-frames.ts";
+import { idleStep } from "./workflow-publishing.ts";
 
 // A JSON workflow run's snapshot, as the App's page that started it
 // follows it (page-workflows.ts `runSnapshot`): one read of one moment
@@ -188,7 +189,7 @@ describe("a JSON workflow run's snapshot", { timeout: 120_000 }, () => {
     const { builder, app, workflow, reference } = await boundApp({
       // Fails on its input, which it reads: a name has no 10,000th letter.
       definition: () =>
-        definitionOf([], {
+        definitionOf([idleStep], {
           status: { $expr: 'args.who.split("")[9999].toUpperCase()' },
         }),
     });

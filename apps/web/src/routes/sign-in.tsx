@@ -1,6 +1,4 @@
 import type { SignInOption } from "@grasp-os/shared/rpc";
-import { Link } from "@grasp-os/ui/components/link";
-import { Text } from "@grasp-os/ui/components/text";
 import { LockIcon } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
@@ -10,11 +8,18 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
 
-import { GoogleLogo, MicrosoftLogo } from "../connections/brand-logos.ts";
+import {
+  GoogleLogo,
+  GraspLogo,
+  MicrosoftLogo,
+} from "../connections/brand-logos.ts";
 import { forgetTyped, loadCoreStatus } from "../core-connection.ts";
 import { LanguageButton } from "../frame/language-button.tsx";
 import { OnboardingFrame } from "../frame/onboarding-frame.tsx";
-import { SignIn as SignInPage } from "../frame/sign-in/sign-in.tsx";
+import {
+  SignIn as SignInPage,
+  staffProviderId,
+} from "../frame/sign-in/sign-in.tsx";
 import type { SignInNotice } from "../frame/sign-in/sign-in.tsx";
 import { useLeave } from "../frame/sign-in/use-leave.ts";
 import { GuestCodeSignIn, NothingShared } from "../guest-sign-in.tsx";
@@ -26,11 +31,9 @@ import { signInErrorMessage, signInErrorSearch } from "../sign-in-errors.ts";
 
 const signInPath = "/sign-in";
 
-/** Grasp staff's own way in, as core names it. */
-const staffProvider = "grasp-staff";
-
 /** A provider's own mark, by the key core gives it; a lock for one with no mark here. */
 const marks: Readonly<Record<string, IconData>> = {
+  [staffProviderId]: GraspLogo,
   microsoft: MicrosoftLogo,
   google: GoogleLogo,
 };
@@ -110,16 +113,19 @@ interface WaysInProps {
   interviewOnly: boolean;
   error: string | undefined;
   returnTo: string;
+  /** Grasp staff's own page (`?by=staff`): their way in alone, kept off the company's. */
+  staff: boolean;
 }
 
 /**
- * The website's log-in (frame/sign-in): a button for each way this
- * deployment offers, Grasp staff's own way after them, why the last sign-in
- * was refused over them, and the language at its foot, with a guest's way
- * in by code where Grasp sends email. A chosen way asks
- * core where to go at the press and leaves for its identity provider once
- * the door has opened, coming back to `returnTo`; never once the page has
- * gone (the person went Back, or to the code).
+ * The log-in (frame/sign-in): a button for each way this deployment
+ * offers, a guest's way in by code where Grasp sends email, why the last sign-in was refused across the top, and
+ * the language in the corner. A chosen way asks core where to go at the
+ * press and leaves for its identity provider as soon as core answers,
+ * coming back to `returnTo`; never once the page has gone (the person went
+ * Back, or to the code). Grasp staff's way is not among them: it has its
+ * own page, `/sign-in?by=staff`, which offers it alone, so a company's
+ * people never see it.
  */
 const WaysIn = ({
   connected,
@@ -128,6 +134,7 @@ const WaysIn = ({
   interviewOnly,
   error,
   returnTo,
+  staff,
 }: WaysInProps) => {
   const { t } = useLingui();
   // The way being left for, so the others are out of use meanwhile.
@@ -135,7 +142,13 @@ const WaysIn = ({
   // A press whose sign-in didn't start: the page again, from the start, saying so.
   const [tries, setTries] = useState(0);
   const [failed, setFailed] = useState(false);
-  const { ask, leave } = useLeave(returnTo);
+  // A refused staff sign-in comes back to staff's own page, not the company's.
+  const { ask, leave } = useLeave(
+    returnTo,
+    staff
+      ? `${signInPath}?by=staff&returnTo=${encodeURIComponent(returnTo)}`
+      : returnTo
+  );
   const code = error ?? (interviewOnly ? "not_open_yet" : undefined);
   const notice = ((): SignInNotice | undefined => {
     if (!connected) {
@@ -147,50 +160,51 @@ const WaysIn = ({
     if (failed) {
       return { plain: false, words: signInErrorMessage("") };
     }
+    // Staff's own page where the company has turned staff access off: no
+    // way in to offer, and the page says why rather than stand empty.
+    if (
+      code === undefined &&
+      staff &&
+      !signInOptions.some(({ providerId }) => providerId === staffProviderId)
+    ) {
+      return { plain: true, words: t`Grasp's team can't sign in.` };
+    }
     return code === undefined
       ? undefined
       : { plain: plainCodes.has(code), words: signInErrorMessage(code) };
   })();
   const ways = connected ? signInOptions : [];
-  const codePath = `${signInPath}?by=code&returnTo=${encodeURIComponent(returnTo)}`;
   return (
     <SignInPage
       again={failed}
-      foot={
-        <>
-          {connected && guestSignIn ? (
-            <Text as="p" color="muted" size="sm">
-              {t`Invited as a guest?`}{" "}
-              <Link href={codePath}>{t`Sign in with a code`}</Link>
-            </Text>
-          ) : null}
-          <LanguageButton />
-        </>
+      codeHref={
+        connected && guestSignIn && !staff
+          ? `${signInPath}?by=code&returnTo=${encodeURIComponent(returnTo)}`
+          : undefined
       }
       key={tries}
+      language={<LanguageButton align="end" side="bottom" />}
       leaving={leaving}
       notice={notice}
-      // The door has opened: leave as soon as core has said where to.
+      remember={!staff}
+      // Core is asked where to go at the press, and the page leaves as
+      // soon as it answers.
       onChoose={(id) => {
         setLeaving(id);
+        ask(id);
         void leave(() => {
           setLeaving(undefined);
           setFailed(true);
           setTries((count) => count + 1);
         });
       }}
-      // Asked at the press, so core answers while the door opens.
-      onPress={(id) => {
-        ask(id === "staff" ? staffProvider : id);
-      }}
       providers={ways
-        .filter(({ providerId }) => providerId !== staffProvider)
+        .filter(({ providerId }) => (providerId === staffProviderId) === staff)
         .map(({ providerId, label }) => ({
           id: providerId,
           name: label,
           icon: marks[providerId] ?? LockIcon,
         }))}
-      staff={ways.some(({ providerId }) => providerId === staffProvider)}
     />
   );
 };
@@ -237,6 +251,7 @@ const SignIn = () => {
       interviewOnly={interviewOnly}
       returnTo={returnTo}
       signInOptions={signInOptions}
+      staff={by === "staff"}
     />
   );
 };
@@ -244,9 +259,9 @@ const SignIn = () => {
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (
     search: Record<string, unknown>
-  ): { returnTo: string; error?: string; by?: "code" } => ({
+  ): { returnTo: string; error?: string; by?: "code" | "staff" } => ({
     returnTo: returnPathOf(search.returnTo),
-    ...(search.by === "code" ? { by: "code" as const } : {}),
+    ...(search.by === "code" || search.by === "staff" ? { by: search.by } : {}),
     ...signInErrorSearch(search),
   }),
   loaderDeps: ({ search }) => ({ returnTo: search.returnTo }),

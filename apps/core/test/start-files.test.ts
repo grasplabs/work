@@ -34,7 +34,7 @@ import { mockIdp } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, seal } from "./sealed-apps.ts";
 import { outcome, refusalCode, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // A page's start handing its run a file of the App (GRA-885; the
 // threat note is on the issue): the file read as the person may read it
@@ -125,7 +125,7 @@ const definition = JSON.stringify({
   args: { kind: "object", fields: { doc: { kind: "file" } } },
   returns: { kind: "object", fields: { status: { kind: "string" } } },
   result: { status: { $expr: "args.doc.id" } },
-  steps: [],
+  steps: [idleStep],
 });
 
 /** Someone signed in, and as core's own calls take them. */

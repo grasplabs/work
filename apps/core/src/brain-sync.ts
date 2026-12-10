@@ -18,6 +18,7 @@ import {
 import type {
   BrainPagePart,
   BrainSourcesHeld,
+  BrainSyncPlaces,
   OutboxedConnectorEvent,
 } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
@@ -35,6 +36,7 @@ import {
   syncItemSchema,
 } from "@grasp-os/shared/sync";
 import type {
+  PersonalConnection,
   SyncContent,
   SyncItem,
   SyncPage,
@@ -45,7 +47,7 @@ import { uploadTypes } from "@grasp-os/shared/uploads";
 import type { UploadMediaType } from "@grasp-os/shared/uploads";
 import { connectorEventSchema } from "@grasp-os/shared/workflows";
 import { clockLeaseMs, clockPeriods } from "@grasp-os/workerflow/clock";
-import { and, asc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
@@ -85,6 +87,7 @@ import {
 } from "./db/core/schema.ts";
 import { inList } from "./db/d1.ts";
 import { localExtractor } from "./files/extract.ts";
+import { nativeBrainSyncs, nativeSyncs } from "./native-tool-classes.gen.ts";
 import { brainCallsPerTick } from "./shared-reads.ts";
 import { erasureBegan, plainPrincipalOf } from "./source-readers.ts";
 
@@ -480,16 +483,27 @@ const readerKeyOf = (reader: SourceReader): string | undefined => {
 };
 
 /**
+ * How a sync's items are placed on a person's own connection: all of them
+ * in its owner's own store (`owner`: a declared sync of mail or of a
+ * calendar, whatever an item names), or each file by who may open it at
+ * the source (`readers`: a native sync's, and a declared sync of the
+ * person's own drive). A constant of the sync, never read from a page.
+ */
+type Routes = "owner" | "readers";
+
+/**
  * Where `item` goes and who reads it. Of a place picked on a shared
- * connection, the shared store, for the place's group. Of a declared
- * sync on a person's own connection, the owner's own store, whatever it
- * is. Else (a native sync's) the owner's own store for mail, events and
- * attachments, and for a file whose readers name nobody but the
- * connection's own account (or couldn't be read whole); else the shared
+ * connection, the shared store, for the place's group. Of a person's own
+ * connection, its owner's own store for a sync of `owner` routes, and for
+ * mail, events and attachments, a file whose readers couldn't be read
+ * whole, and a file whose readers name nobody but the connection's own
+ * account as connect confirmed it (`source.account`: none known, none
+ * other can be told from it, so the owner's alone); else the shared
  * store, read by its readers.
  */
 const planOf = (
   source: Source,
+  routes: Routes,
   item: Extract<SyncItem, { gone: false }>
 ): Plan => {
   // A place picked on a shared connection: its group, never an owner's,
@@ -507,23 +521,23 @@ const planOf = (
     };
   }
   const own: Plan = { store: "own", readersKey: null };
-  // A declared sync's place on a person's own connection (no kind of its
-  // own): its owner's, decided by the connection (`addBrainSource`), never
-  // by an address its items name, which a renamed account no longer
-  // matches. Its readers are checked as the page is read, used for none of
-  // this.
-  if (source.kind === null) {
+  // A sync of the owner's alone (mail, calendars): decided by the
+  // connection (`addBrainSource`), never by an address its items name,
+  // which a renamed account no longer matches.
+  if (routes === "owner") {
     return own;
   }
   // Mail is its mailbox's own person's alone, an attachment its message's.
   if (item.kind !== "file" || item.partOf !== null || item.readers === null) {
     return own;
   }
+  // The owner's own account unknown (connect confirmed no address for it):
+  // no reader can be told from the owner, so nobody but the owner reads.
+  if (source.account === null) {
+    return own;
+  }
   const readers = readersOf(source, item.readers);
-  const owner =
-    source.account === null
-      ? undefined
-      : `account:${comparable(source.account)}`;
+  const owner = `account:${comparable(source.account)}`;
   const keys = [
     ...new Set(readers.flatMap((reader) => readerKeyOf(reader) ?? [])),
   ].toSorted();
@@ -600,6 +614,17 @@ type PageItem = Extract<SyncItem, { gone: false }> | { gone: true; id: string };
 interface Applicable {
   items: readonly PageItem[];
   more: boolean;
+  /**
+   * The items whose readers in the shared store the page already changed
+   * before their content was read (`applyPageItems`): not changed again.
+   */
+  narrowed?: ReadonlySet<string>;
+  /**
+   * The items whose content was read at another version than the page
+   * names (`whereRead`): nothing of them added, and what the Brain holds of
+   * them left as the page's removals made it.
+   */
+  withheld?: ReadonlySet<string>;
 }
 
 /** What a run holds while it applies a page. */
@@ -635,6 +660,11 @@ interface Applying {
    * having none.
    */
   kind: Kind;
+  /**
+   * How the page's items are placed (`planOf`): a native sync's by their
+   * readers, a declared sync's as core takes it (`brainSyncsTaken`).
+   */
+  routes: Routes;
   asked: string[];
   /**
    * The page's counters as stored, this read's included: as the claimed
@@ -872,7 +902,6 @@ const leave = async (
     marker: null,
     leaving: row.key,
     leavingStore: row.store,
-    heldSince: null,
     savedAt: new Date(),
   };
   spend(budget, 1);
@@ -947,89 +976,6 @@ const finishOwedLeaves = async (applying: Applying): Promise<void> => {
 };
 
 /**
- * Whether `source` reads its person's whole account as its one place:
- * the native sync's own place, or a declared sync's on a person's own
- * connection, which reads at no place (`addBrainSource`). Nothing it
- * names gone can have moved to another place of its sync.
- */
-const wholeAccount = (source: Source): boolean =>
-  source.place === ownPlace ||
-  (source.personId !== null && source.kind === null);
-
-/**
- * Whether the removal of `row` from `source` is held for a move (`hold`):
- * only in a sync that lists places (not `wholeAccount`), and only for
- * what is in its owner's own store. Anything others may read goes at
- * once.
- */
-const holds = (source: Source, row: Item): boolean =>
-  !wholeAccount(source) && row.store === "own";
-
-/**
- * Holds the removal of `row`'s item, gone from one place of a sync that
- * lists places: a message moved between two folders comes as gone in
- * one and new in the other, in whichever order the two are read, so it
- * is erased only once every other place of the sync has applied a page
- * since (`finishHeldRemovals`), never leaving a hole while the other
- * place is read later. Mail is its own person's alone, so nobody else
- * reads it meanwhile. Held since when it first went. Only while the row
- * is still here (`stillHere`): `undefined` for an item another place has
- * taken since it was read.
- */
-const hold = async (
-  applying: Applying,
-  row: Item
-): Promise<Item | undefined> => {
-  const { db, write, budget } = applying;
-  const heldSince = row.heldSince ?? new Date();
-  spend(budget, 1);
-  const [owed, held] = await db.batch([
-    write
-      .update(
-        brainSyncSources,
-        { leavesOwed: true },
-        sourceRowOf(applying.source, applying.source.place)
-      )
-      .returning({ place: brainSyncSources.place }),
-    write
-      .update(brainSyncItems, { heldSince }, stillHere(applying, row))
-      .returning({ key: brainSyncItems.key }),
-  ]);
-  heldAfter(owed);
-  // Taken by another place since it was read: not held here.
-  return held.length === 0 ? undefined : { ...row, heldSince };
-};
-
-/**
- * Takes out each removal of the source's place held for a move (`hold`)
- * once every other place of its sync has applied a page since it was
- * held, so a moved message is in the other place by then; or once it has
- * been held a day, the bound on a stale copy the sync keeps to anyway
- * (`relistMs`), so a place that fails for good keeps nothing alive.
- */
-const finishHeldRemovals = async (applying: Applying): Promise<void> => {
-  const { db, budget, source } = applying;
-  if (wholeAccount(source)) {
-    return;
-  }
-  const dayAgo = Date.now() - relistMs;
-  spend(budget, 1);
-  const due = await db
-    .select()
-    .from(brainSyncItems)
-    .where(
-      sql`${brainSyncItems.connectionId} = ${source.connectionId} AND ${brainSyncItems.feed} = ${source.feed} AND ${brainSyncItems.place} = ${source.place} AND ${brainSyncItems.heldSince} IS NOT NULL AND (${brainSyncItems.heldSince} < ${dayAgo} OR NOT EXISTS (
-        SELECT 1 FROM ${brainSyncSources} AS other
-        WHERE other.connection_id = ${source.connectionId} AND other.feed = ${source.feed} AND other.place <> ${source.place} AND other.place <> ${placesListing} AND other.dropped = 0
-          AND (other.last_success_at IS NULL OR other.last_success_at <= ${brainSyncItems.heldSince})))`
-    );
-  for (const row of due) {
-    // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    await leave(applying, row);
-  }
-};
-
-/**
  * Moves `row` to its next key without erasing anything: for a key the
  * Brain refused as erased already (a restore of the Brain, or an erase
  * whose record a stopped run lost), so the item is added again under a
@@ -1066,7 +1012,7 @@ const nextKey = async (applying: Applying, row: Item): Promise<Item> => {
  * names every part it has with it; one that names it without content (a
  * names-only listing, whose list calls name no attachments, or an item
  * passed over) may name none. So a part the page doesn't name goes with
- * an item the page names gone (`out`, held as the item is), goes when
+ * an item the page names gone (`out`), goes when
  * the page reads its item in full (`dropped`: no longer one of its
  * parts), and stays, named with it, when the page names its item without
  * content (`kept`). A part the page names is applied as any item is. The
@@ -1114,31 +1060,67 @@ const changeOf = async (parts: readonly unknown[]): Promise<string> =>
   await sha256Hex(JSON.stringify(parts));
 
 /**
+ * The calls core makes to resolve `readers` for the Brain: one batch for
+ * a list of them (source-readers.ts `readerPrincipalsOf`), none for a
+ * place's group or a person.
+ */
+const readerCalls = (readers: SourceReaders): number =>
+  readers.kind === "readers" ? 1 : 0;
+
+/**
  * Gives `row`'s item in the shared store the readers `plan` names: a new
  * version with its current text (`changeSourceReaders`), so a narrowing
  * holds for everything the Brain answers before anything of the page is
  * added. Readers its current version has already write nothing, and the
  * row doesn't change: so core keeps no reader list of its own.
+ *
+ * At the version the row holds, every reader the plan names: how
+ * memories are drawn goes along, as an add's, so a reader added at the
+ * same version finds what was drawn from it as well as its text (a
+ * narrowing draws nothing). At another version, the current text isn't
+ * the one the plan's readers were given: only those the Brain's current
+ * version has already keep it (`narrowOnly`), so one removed loses it
+ * now, and one added reads nothing of it until the add of the new text,
+ * which gives them that alone.
  */
 const changeReaders = async (
   applying: Applying,
   row: Item,
+  item: Extract<SyncItem, { gone: false }>,
   plan: Extract<Plan, { store: "shared" }>
 ): Promise<Item> => {
   const { env, db, write, budget, readAt } = applying;
+  const same = row.marker === (await markerOf(item));
   const change = await changeOf([
-    "readers",
+    same ? "readers" : "narrowed",
     plan.readersKey,
     readAt.getTime(),
     row.itemId,
   ]);
-  spend(budget, 1);
+  // The Brain's change, the readers resolved, and at the same version the
+  // organization's time zone, which the drawing reads.
+  spend(budget, 1 + readerCalls(plan.readers) + (same ? 1 : 0));
   const made = await changeSourceReaders(env, {
     source: sourceRefOf(row.key),
     change,
     readers: plan.readers,
+    ...(same
+      ? {
+          said: {
+            by: { kind: "outside" },
+            at: changedOf(item, readAt),
+            priority: isListing(applying) ? "archive" : "recent",
+          },
+        }
+      : { narrowOnly: true }),
     readAt,
   });
+  // The Brain holds a version read later than this run read the page,
+  // and wrote nothing: another run took the source since. The page is
+  // read again, by a later run.
+  if (made?.newer === true) {
+    throw new SyncStoppedError("lost");
+  }
   // Not held yet, or an add of it under way (`change` null, its record
   // lost with a stopped run): the page's add records and counts it.
   if (made === null || row.change === null || made.version === row.version) {
@@ -1201,7 +1183,7 @@ const claim = async (
   const [claimed] = await write
     .insert(
       brainSyncItems,
-      sql`SELECT ${source.connectionId}, ${source.feed}, ${itemId}, ${source.place}, ${key}, ${generation}, ${plan.store}, NULL, NULL, NULL, ${item.partOf}, ${source.listing}, NULL, NULL, NULL, NULL`,
+      sql`SELECT ${source.connectionId}, ${source.feed}, ${itemId}, ${source.place}, ${key}, ${generation}, ${plan.store}, NULL, NULL, NULL, ${item.partOf}, ${source.listing}, NULL, NULL, NULL`,
       sql`NOT ${closed(source.connectionId)} AND ${mayKeep(source)}`
     )
     .onConflictDoUpdate({
@@ -1216,8 +1198,6 @@ const claim = async (
         change: null,
         partOf: item.partOf,
         listing: source.listing,
-        // Here again: no longer held to go.
-        heldSince: null,
       },
       setWhere: sql`${brainSyncItems.generation} = ${generation}`,
     })
@@ -1282,11 +1262,13 @@ const add = async (
     plan
   );
   // An item's own store's add asks the shared store about its key before
-  // and after (brain-next.ts `keptIn`), and reads the time zone.
-  spend(budget, plan.store === "own" ? 4 : 2);
+  // and after (brain-next.ts `keptIn`); every add reads the time zone, and
+  // a shared one resolves its readers.
+  spend(budget, plan.store === "own" ? 4 : 2 + readerCalls(plan.readers));
   let version: number;
+  let newer: true | undefined;
   try {
-    ({ version } = await addSource(env, {
+    ({ version, newer } = await addSource(env, {
       source: sourceRefOf(claimed.key),
       change,
       text,
@@ -1320,6 +1302,13 @@ const add = async (
     // and so does a person's erasure, which disconnects.
     await add(applying, await nextKey(applying, claimed), item, plan, text);
     return;
+  }
+  // The Brain holds a version of the key read later than this run read
+  // the page, and wrote nothing: another run took the source since. The
+  // claim cleared the row's change, so a later run reads the page again
+  // and adds it.
+  if (newer === true) {
+    throw new SyncStoppedError("lost");
   }
   spend(budget, 1);
   const recorded = write
@@ -1386,11 +1375,10 @@ const rowsOf = async (
 /**
  * Brings back, here, each item the page names that the Brain holds
  * (`kept`, its parts a names-only listing keeps with it included): in
- * this place, the one a later gone counts in (`applyRemovals`), and no
- * longer held to go (`hold`). Whether or not anything of it is written
- * after, so an item that comes back as it was is never erased when its
- * hold ends, nor by a gone from the place it left. One statement for
- * the page, only when one of them is elsewhere or held.
+ * this place, the one a later gone counts in (`applyRemovals`). Whether
+ * or not anything of it is written after, so an item that comes back as
+ * it was is never erased by a gone from the place it left. One statement
+ * for the page, only when one of them is elsewhere.
  */
 const bringBack = async (
   applying: Applying,
@@ -1405,19 +1393,11 @@ const bringBack = async (
       return row === undefined ? [] : [row];
     }),
     ...kept,
-  ].filter(
-    (row) =>
-      row.store !== null &&
-      (row.heldSince !== null || row.place !== source.place)
-  );
+  ].filter((row) => row.store !== null && row.place !== source.place);
   if (back.length === 0) {
     return;
   }
-  const here = {
-    place: source.place,
-    heldSince: null,
-    listing: source.listing,
-  };
+  const here = { place: source.place, listing: source.listing };
   spend(budget, 1);
   await write.update(
     brainSyncItems,
@@ -1451,7 +1431,6 @@ const sweep = async (applying: Applying): Promise<void> => {
           eq(brainSyncItems.feed, source.feed),
           eq(brainSyncItems.place, source.place),
           isNotNull(brainSyncItems.store),
-          isNull(brainSyncItems.heldSince),
           lt(brainSyncItems.listing, source.listing)
         )
       )
@@ -1535,9 +1514,7 @@ const applyRemovals = async (
         continue;
       }
       // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-      const after = await (holds(source, row)
-        ? hold(applying, row)
-        : leave(applying, row));
+      const after = await leave(applying, row);
       if (after !== undefined) {
         rows.set(item.id, after);
       }
@@ -1548,11 +1525,14 @@ const applyRemovals = async (
     if (row.store !== "shared" || applying.mode === "names") {
       continue;
     }
-    const plan = planOf(source, item);
+    const plan = planOf(source, applying.routes, item);
+    if (plan.store === "shared" && page.narrowed?.has(item.id) === true) {
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
     const changed = await (plan.store === "own"
       ? leave(applying, row)
-      : changeReaders(applying, row, plan));
+      : changeReaders(applying, row, item, plan));
     if (changed === undefined) {
       // Taken by another place since the page was read: read it again.
       throw new SyncStoppedError("lost");
@@ -1561,7 +1541,7 @@ const applyRemovals = async (
   }
   for (const part of parts.out) {
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    await (holds(source, part) ? hold(applying, part) : leave(applying, part));
+    await leave(applying, part);
   }
   for (const part of parts.dropped) {
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
@@ -1581,7 +1561,11 @@ const applyAdds = async (
 ): Promise<void> => {
   const { budget, source } = applying;
   for (const item of page.items) {
-    if (item.gone) {
+    // Read at another version: its text isn't the one the page's readers
+    // were given, and what the Brain holds stays, its readers no wider
+    // than the page's (`applyRemovals`), until the page that names the
+    // version read brings it.
+    if (item.gone || page.withheld?.has(item.id) === true) {
       continue;
     }
     const row = rows.get(item.id);
@@ -1606,7 +1590,7 @@ const applyAdds = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    await add(applying, row, item, planOf(source, item), text);
+    await add(applying, row, item, planOf(source, applying.routes, item), text);
   }
 };
 
@@ -1880,9 +1864,8 @@ const settle = async (
         added: 0,
         changed: 0,
         removed: 0,
-        // Every erase this page owed is done (they ran before this); only a
-        // removal still held for a move keeps it owed.
-        leavesOwed: sql`EXISTS (SELECT 1 FROM ${brainSyncItems} WHERE ${brainSyncItems.connectionId} = ${source.connectionId} AND ${brainSyncItems.feed} = ${source.feed} AND ${brainSyncItems.place} = ${source.place} AND ${brainSyncItems.heldSince} IS NOT NULL)`,
+        // Every erase this page owed is done: they ran before this.
+        leavesOwed: false,
       },
       sourceRowOf(source, source.place)
     )
@@ -2315,6 +2298,7 @@ const syncPage = async (
     stream,
     mode: "page",
     kind: nativeKindOf(source),
+    routes: "readers",
     asked: [],
     counts: {
       added: source.added,
@@ -2329,9 +2313,6 @@ const syncPage = async (
   // the read, so a source whose provider fails or whose connection waits
   // to be connected again still erases what it owes.
   await finishOwedLeaves(applying);
-  if (source.leavesOwed) {
-    await finishHeldRemovals(applying);
-  }
   if (stream === "relist") {
     const overdue = overdueBy(source, Date.now());
     if (overdue > 0) {
@@ -2484,17 +2465,13 @@ const sourceStatement = (
  * that lists places, or reads those picked on a shared connection, as the
  * row that lists them (`placesListing`), due at once when it is new. Its places are listed by that row in the queue
  * (`listPlaces`), never here: listing every mailbox's folders on every
- * run would leave no run for the pages. Returns the person's own
- * connections it listed (active, their person's erasure not begun), which
- * core names to connect for their declared syncs too (`brainConnections`):
- * the listing core reads anyway, so naming them costs no read of its own.
+ * run would leave no run for the pages.
  */
 const refreshSources = async (
   env: Env,
   db: Database,
   budget: Budget
-): Promise<string[]> => {
-  const personal = new Set<string>();
+): Promise<void> => {
   // What connect lists is the registry of work, which taking a page of
   // it fences (`writesOf`): kept as it comes, not fenced by a token.
   const registered: Writes["insert"] = (table, select, where) =>
@@ -2508,9 +2485,6 @@ const refreshSources = async (
     const statements = [];
     for (const listed of page.sources) {
       const of = { ...listed, personId: listed.ownerUserId };
-      if (listed.ownerUserId !== null) {
-        personal.add(listed.connectionId);
-      }
       statements.push(
         listed.places === "own"
           ? sourceStatement(
@@ -2532,7 +2506,53 @@ const refreshSources = async (
     }
     after = page.next;
   } while (after !== null);
-  return [...personal];
+};
+
+/**
+ * The people's own connections connect lists now (`personalConnections`:
+ * active, of a connector of the release, their person's erasure not
+ * begun, whatever syncs it has), a page at a time, by connection: core
+ * names them to connect for their declared syncs (`brainConnections`).
+ * Each one's tenant and own account are written onto the rows of its
+ * declared syncs (no `kind`) as a native source's are kept
+ * (`sourceStatement`), in the statement that checks, as of the write,
+ * that the row is its person's, and that no disconnect closed the
+ * connection nor their erasure began: a connection connect lists is
+ * never written onto another's rows, nor onto a row core may no longer
+ * keep anything through.
+ */
+const refreshPersonal = async (
+  env: Env,
+  db: Database,
+  budget: Budget
+): Promise<Map<string, PersonalConnection>> => {
+  const personal = new Map<string, PersonalConnection>();
+  let after: string | null = null;
+  do {
+    spend(budget, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a page at a time
+    const page = await env.CONNECT.personalConnections({ after });
+    const statements = page.connections.map((listed) => {
+      personal.set(listed.connectionId, listed);
+      const { connectionId, ownerUserId, tenant, account } = listed;
+      return db
+        .update(brainSyncSources)
+        .set({ tenant, account })
+        .where(
+          sql`${brainSyncSources.connectionId} = ${connectionId} AND ${brainSyncSources.kind} IS NULL AND ${brainSyncSources.personId} = ${ownerUserId}
+            AND (${brainSyncSources.tenant} IS NOT ${tenant} OR ${brainSyncSources.account} IS NOT ${account})
+            AND NOT ${closed(connectionId)} AND NOT ${erasureBegan(ownerUserId)}`
+        );
+    });
+    const [first, ...rest] = statements;
+    if (first !== undefined) {
+      spend(budget, 1);
+      // oxlint-disable-next-line no-await-in-loop -- a page at a time
+      await db.batch([first, ...rest]);
+    }
+    after = page.next;
+  } while (after !== null);
+  return personal;
 };
 
 /**
@@ -2710,7 +2730,9 @@ const droppedExcept = (
 /**
  * Hides at once every place of the shared connection `connectionId`'s
  * sync `feed` that `picks` no longer names, once connect saved the
- * admin's picks (sync-picks.ts), before their save answers (GRA-1719), in
+ * admin's picks (sync-picks.ts), before their save answers (GRA-1719), or
+ * of a person's own connection's sync of `listed` places that connect's
+ * last whole listing of them no longer names (`syncAtConnect`), in
  * one batch (`droppedExcept`): from the next read on nobody is in an
  * un-picked place's group (brain-next.ts `withConnections`), and nothing
  * more is kept of it (a page's fence holds only while its place is not
@@ -2719,6 +2741,10 @@ const droppedExcept = (
  * now, so a place picked now is read soon. Only for picks newer than the
  * last whose hide ran (`version`, connect's): an older save's hide that
  * lands late, after a newer one's, drops nothing the newer one picks.
+ * Kept as `personId`'s (null for an admin's picks), and only while no
+ * disconnect closed the connection and that person's erasure hasn't
+ * begun, checked in the statement that writes them: one that overtook
+ * connect's answer keeps nothing of it.
  */
 export const hideUnpickedPlaces = async (
   env: Pick<Env, "DB">,
@@ -2727,11 +2753,13 @@ export const hideUnpickedPlaces = async (
     feed,
     picks,
     version,
+    personId,
   }: {
     connectionId: string;
     feed: string;
     picks: readonly string[];
     version: number;
+    personId: string | null;
   }
 ): Promise<void> => {
   const db = drizzle(env.DB);
@@ -2741,7 +2769,10 @@ export const hideUnpickedPlaces = async (
     // The picks, unless a newer save's are here already.
     db
       .insert(brainSyncPicks)
-      .values({ connectionId, feed, version, places: kept })
+      .select(
+        sql`SELECT ${connectionId}, ${feed}, ${version}, ${kept}, ${personId}
+          WHERE NOT ${closed(connectionId)} AND ${personId === null ? sql`1 = 1` : sql`NOT ${erasureBegan(personId)}`}`
+      )
       .onConflictDoUpdate({
         target: [brainSyncPicks.connectionId, brainSyncPicks.feed],
         set: { version, places: kept },
@@ -3362,7 +3393,7 @@ const completeSyncErasures = async (
 // and only then settles it (`ackBrainPages`), whose ack of a page's last
 // event commits the page at connect: a shared connection's places an
 // admin picked, and a person's own connection's own content (their
-// calendar, their Gmail mailbox), into their own store. Connect's index of a place remembers
+// calendar, their mailbox), into their own store. Connect's index of a place remembers
 // what it sent core, and core keeps what it applied: the two must never
 // part. The ways it can go wrong, and what stops each:
 //
@@ -3373,11 +3404,19 @@ const completeSyncErasures = async (
 //   one whose parts disagree (`pagesOf`). Every page after must name the
 //   row's person, checked in the statement that takes the row
 //   (`takeBrainSource`): one of a shared connection names none.
-// - A person's own content in the company's store: everything a person's
-//   own place applies goes to their own store, in the connection's group
-//   (`planOf`, `syncGroupOf`), whatever its kind or the readers its items
-//   name, which are checked as the page is read and route nothing; the
+// - A person's own content in the company's store: a person's own place
+//   applies to their own store, in the connection's group (`planOf`,
+//   `syncGroupOf`), whatever its kind or the readers its items name, for
+//   every sync core takes as its owner's (`routes`: mail, calendars); the
 //   shared store refuses an owner's source besides (brain-next's store).
+//   Only their own drive's files go by who may open each (`readers`), as
+//   a native sync's do: one shared with others to the shared store for
+//   exactly those its connector names, one only its owner may open, whose
+//   readers it couldn't read whole, or whose owner connect confirmed no
+//   address for, to their own store. A file whose sharing changed at the
+//   same version isn't held where it was (`applyPageItems`): it is read
+//   again and crosses, and what leaves the shared store, or is read by
+//   fewer there, does so before any content is read.
 // - A person erased, or who may not act, mid-page: their place is taken
 //   only while their erasure hasn't begun and they may act, and added only
 //   before it began, each in its own statement; a page that can't be
@@ -3391,7 +3430,13 @@ const completeSyncErasures = async (
 // - A person's own sync read at a place, which could be another's (a
 //   calendar shared with them): it reads their connection whole, at no
 //   place, as connect allows alone (its brain-places.ts); a page of
-//   theirs at any place is refused all the same (`addBrainSource`).
+//   theirs at any place is refused all the same (`addBrainSource`). Only
+//   a sync whose places their own account lists (`listed`: a mailbox's
+//   folders) is read at a place, one connect's last whole listing of
+//   them named for that connection and sync, which core's copy of it
+//   holds (`brainSyncPicks`) and a page can never add: a page of it at
+//   no place, at a place the listing didn't name, or of a shared
+//   connection is refused.
 // - A shared connection's account read as a whole (the mailbox of the
 //   person who connected it for the company): a shared connection is read
 //   only at a place an admin picked; a page of it at no place is refused
@@ -3415,7 +3460,11 @@ const completeSyncErasures = async (
 //   of: the picks are connect's fact, and every run's call answers them,
 //   with their version, for core's copy to follow (`syncAtConnect`,
 //   `hideUnpickedPlaces`): what a save un-picked is dropped and erased,
-//   what it picked is read, at the next run at the latest.
+//   what it picked is read, at the next run at the latest. The places a
+//   person's own account lists are followed the same way: a folder their
+//   listing no longer names is dropped and erased. Connect answers only a
+//   whole listing, never one that failed part-way, so core never takes a
+//   folder it couldn't list for one that went.
 // - A place added after it was un-picked: a place's row is added only in
 //   a statement that finds the place among the picks core hid by last
 //   (`brainSyncPicks`, `addBrainSource`); an un-pick that lands after the
@@ -3450,9 +3499,11 @@ const completeSyncErasures = async (
 //   sweep takes only what is stamped with an older listing than its
 //   row's.
 // - An item kept past its removal otherwise: a page's deletions are
-//   applied as a native page's gone items are (held for a move only where
-//   a native page's would be, `holds`), each item's parts with it
-//   (`unnamedParts`); connect sends what a listing or its daily relist of
+//   erased with the page that names them, as a native page's gone items
+//   are, each item's parts with it (`unnamedParts`). A message moved
+//   between two folders of a mailbox is two keys, one per folder
+//   (`<folder>/<message>`), so neither page's order erases the copy that
+//   stays; it is missing only until the folder it went to is read; connect sends what a listing or its daily relist of
 //   the same index didn't see as deleted itself. An un-pick, an admin's
 //   erase and a disconnect erase as they do for a native sync's places.
 // - A page applied twice, after a newer one, or of a source connect
@@ -3509,6 +3560,8 @@ interface BrainPage {
   complete: boolean;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
+  /** When connect put the first of its parts in its outbox, on connect's clock. */
+  createdAt: number;
   records: z.infer<typeof brainRecordSchema>[];
   deleted: string[];
 }
@@ -3519,7 +3572,7 @@ const pagesOf = (
 ): { pages: BrainPage[]; unreadable: string[] } => {
   const pages = new Map<string, BrainPage>();
   const unreadable: string[] = [];
-  for (const { id, event } of taken) {
+  for (const { id, event, createdAt } of taken) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(event);
@@ -3555,12 +3608,14 @@ const pagesOf = (
       more: payload.data.more,
       complete: payload.data.complete,
       events: new Map(),
+      createdAt,
       records: [],
       deleted: [],
     };
     // Every part names the page's one owner, or none does: a page whose
     // parts disagree is no one's, and is rejected unread.
     page.mixed ||= page.owner !== owner;
+    page.createdAt = Math.min(page.createdAt, createdAt);
     if (!page.events.has(payload.data.part)) {
       page.events.set(payload.data.part, id);
       page.records.push(...payload.data.records);
@@ -3575,7 +3630,7 @@ const pagesOf = (
  * The connections the Brain reads declared syncs of, as core names them
  * to connect: each shared connection with an audience, none whose records
  * an erasure is erasing or a disconnect closed, and each person's own
- * connection connect listed this run (`personal`, from `refreshSources`:
+ * connection connect listed this run (`personal`, from `refreshPersonal`:
  * active, their person's erasure not begun). Connect stops reading any it
  * no longer names. At most `brainConnectionsMax`, a known limit: the rest
  * are left out, and logged.
@@ -3642,24 +3697,42 @@ const takeBrainSource = async (
 };
 
 /**
+ * Whether connect names `page`'s place for its connection's sync, as
+ * core's copy holds it (`brainSyncPicks`): an admin's pick on a shared
+ * connection, or a place a person's own account lists (a mailbox's
+ * folder) that connect's last whole listing found, kept as the page's
+ * person's (none for a shared connection's): neither stands in for the
+ * other.
+ */
+const placeNamed = (page: BrainPage): SQL =>
+  sql`EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
+    WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND ${brainSyncPicks.personId} IS ${page.owner} AND picked.value = ${page.place})`;
+
+/**
  * Adds the row of `page`'s source, never due (connect reads it), as whose
  * connect says its connection is (`connectionOwners`), never as the page
  * says: refused where the page names another owner than the connection's,
  * or one on a shared connection. On a shared connection, only at a place
  * (a page of the whole connection is refused), where that place is among
- * the picks core hid by last (`brainSyncPicks`), no
+ * the picks core hid by last (`placeNamed`), never for a sync of `listed`
+ * places, no
  * disconnect closed it and it has an audience: a page read before an
  * un-pick never brings the place back. On a person's own, as theirs,
- * where no disconnect closed it and their erasure hasn't begun, and only
- * for the whole connection (place `''`): a sync of a person's own takes
- * no place (connect's brain-places.ts), so a page at one is refused.
- * One there already, a dropped one too, stays as it is.
+ * where no disconnect closed it and their erasure hasn't begun: for the
+ * whole connection (place `''`), or, for a sync of `listed` places, only
+ * at a place connect's last whole listing named (`placeNamed`), which a
+ * page can never add; a page of either at the other is refused, and with
+ * the tenant and own account connect listed it with this run, if it did
+ * as theirs (`refreshPersonal`, which keeps them since). One there
+ * already, a dropped one too, stays as it is.
  */
 const addBrainSource = async (
   env: Env,
   db: Database,
   budget: Budget,
-  page: BrainPage
+  page: BrainPage,
+  listed: boolean,
+  personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<"added" | "refused"> => {
   spend(budget, 1);
   const [owner] = await env.CONNECT.connectionOwners([page.connectionId]);
@@ -3671,8 +3744,10 @@ const addBrainSource = async (
   }
   if (owner.ownerUserId === null) {
     // A shared connection is read only at a place an admin picked, never
-    // as a whole: its account's own mail and files are no one's to share.
-    if (page.place === "") {
+    // as a whole: its account's own mail and files are no one's to share,
+    // nor at the places its account lists (`listed`: its mailbox's
+    // folders), which only a person's own connection is read at.
+    if (page.place === "" || listed) {
       return "refused";
     }
     spend(budget, 1);
@@ -3680,27 +3755,36 @@ const addBrainSource = async (
       .insert(brainSyncSources)
       .select(
         sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, NULL, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-          WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)}
-            AND EXISTS (SELECT 1 FROM ${brainSyncPicks}, json_each(${brainSyncPicks.places}) AS picked
-              WHERE ${brainSyncPicks.connectionId} = ${page.connectionId} AND ${brainSyncPicks.feed} = ${page.feed} AND picked.value = ${page.place})`
+          WHERE NOT ${closed(page.connectionId)} AND ${audienced(page.connectionId)} AND ${placeNamed(page)}`
       )
       .onConflictDoNothing();
     return "added";
   }
-  if (page.place !== "") {
+  if ((page.place === "") === listed) {
     return "refused";
   }
   const person = owner.ownerUserId;
+  const known = personal.get(page.connectionId);
+  const { tenant, account } =
+    known?.ownerUserId === person ? known : { tenant: null, account: null };
   spend(budget, 1);
   await db
     .insert(brainSyncSources)
     .select(
-      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, NULL, NULL, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
-        WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)}`
+      sql`SELECT ${page.connectionId}, ${page.feed}, ${page.place}, ${person}, ${owner.provider}, ${tenant}, ${account}, NULL, 1, 0, ${never.getTime()}, NULL, NULL, NULL, NULL, 0, 0, 0, NULL, 0, ${never.getTime()}, NULL, 0, NULL, 0, 0, NULL, NULL, NULL, 0
+        WHERE NOT ${closed(page.connectionId)} AND NOT ${erasureBegan(person)} AND ${listed ? placeNamed(page) : sql`1 = 1`}`
     )
     .onConflictDoNothing();
   return "added";
 };
+
+/** A record's content as connect read it, and the version it read it at, where its connector says. */
+interface ContentRead {
+  content: SyncContent | null;
+  version?: string;
+  /** Changed while it was read: none read, `version` the one it changed to. */
+  moved?: true;
+}
 
 /**
  * The content of `ids`, records of `page` the Brain doesn't hold at their
@@ -3717,7 +3801,7 @@ const contentOf = async (
   budget: Budget,
   page: BrainPage,
   ids: readonly string[]
-): Promise<Map<string, SyncContent | null> | undefined> => {
+): Promise<Map<string, ContentRead> | undefined> => {
   spend(budget, 1);
   let read: Awaited<ReturnType<Env["CONNECT"]["readSyncContent"]>>;
   try {
@@ -3742,31 +3826,171 @@ const contentOf = async (
     return undefined;
   }
   const contents = new Map(
-    read.contents.map(({ id, content }) => [id, content] as const)
+    read.contents.map(({ id, ...answer }) => [id, answer] as const)
   );
   return ids.some((id) => contents.has(id)) ? contents : undefined;
+};
+
+/** A version of whole digits, as one that only grows is written (`Taken.versions`). */
+const wholeNumber = /^\d+$/u;
+
+/** Whether version `a` comes before `b`, both whole numbers of a sync whose versions only grow. */
+const before = (a: string, b: string): boolean =>
+  wholeNumber.test(a) && wholeNumber.test(b) && BigInt(a) < BigInt(b);
+
+/**
+ * Where `read`, `record`'s content, was read: at the record's own
+ * version (`at`), so its text goes to the readers the page named for it;
+ * before it (`behind`), the vendor not caught up yet with its own change
+ * feed, to be read again; or at another (`elsewhere`), past it, as a
+ * file edited since the page was read, and the page naming that version
+ * brings it with its own readers. Content of none readable is at the
+ * version, as is any content of a sync routed to its owner that names no
+ * version; a sync routed by readers must name it. Only a sync whose
+ * versions only grow (`ordered`) tells behind from past. An item that
+ * changed while it was read (`moved`) is past only where it changed to a
+ * version after the one named, and else read again: it may have changed
+ * to that version, from one before it.
+ */
+const whereRead = (
+  record: BrainPage["records"][number],
+  read: ContentRead,
+  routes: Routes,
+  ordered: boolean
+): "at" | "behind" | "elsewhere" => {
+  if (read.moved === true) {
+    return ordered &&
+      read.version !== undefined &&
+      before(record.version, read.version)
+      ? "elsewhere"
+      : "behind";
+  }
+  if (read.version === undefined) {
+    return read.content === null || routes !== "readers" ? "at" : "elsewhere";
+  }
+  if (read.version === record.version) {
+    return "at";
+  }
+  return ordered && before(read.version, record.version)
+    ? "behind"
+    : "elsewhere";
 };
 
 /** A record of a declared sync's page as an item to apply, with `content`. */
 const recordItem = (
   record: BrainPage["records"][number],
   content: SyncContent | null
-): PageItem => ({ ...record, gone: false, content });
+): Extract<SyncItem, { gone: false }> => ({ ...record, gone: false, content });
+
+/**
+ * How long a page waits for content read behind the version it names,
+ * from when connect first put it in its outbox: Drive's answers lag its
+ * change feed by seconds, if at all. Past it, the page goes on without
+ * those items (`applyPageItems`), so one file never holds back the rest
+ * of its source's pages.
+ */
+const behindWaitMs = 30 * 60_000;
+
+/**
+ * Applies one read of content, `contents`, of the records `asked`: each
+ * answered, at the version the page names, with its content; at another,
+ * with none, what the Brain holds of it left as it is (`withheld`). One
+ * read behind the version named isn't applied (`behind`), unless the page
+ * has waited for it long enough (`waited`): then it is withheld too, and
+ * given up (`givenUp`).
+ */
+const applyRead = async (
+  applying: Applying,
+  asked: BrainPage["records"],
+  contents: ReadonlyMap<string, ContentRead>,
+  {
+    narrowed,
+    ordered,
+    waited,
+  }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
+): Promise<{ behind: string[]; givenUp: string[] }> => {
+  const items: Extract<SyncItem, { gone: false }>[] = [];
+  const withheld = new Set<string>();
+  const behind: string[] = [];
+  const givenUp: string[] = [];
+  for (const record of asked) {
+    const read = contents.get(record.id);
+    const at =
+      read === undefined
+        ? undefined
+        : whereRead(record, read, applying.routes, ordered);
+    if (at === "behind") {
+      (waited ? givenUp : behind).push(record.id);
+    }
+    if (read === undefined || (at === "behind" && !waited)) {
+      continue;
+    }
+    if (at !== "at") {
+      withheld.add(record.id);
+    }
+    items.push(recordItem(record, at === "at" ? read.content : null));
+  }
+  await apply(applying, { items, more: true, narrowed, withheld });
+  return { behind, givenUp };
+};
+
+/**
+ * Has connect commit `ids` of `page`, content given up on, with no hash
+ * (connect's `withholdSyncRecords`), so the next page that names them,
+ * the daily relist's at the latest, hands them again: a call for each
+ * request's worth of IDs, as a content read takes. Whether it did; false
+ * where connect holds the page no longer, withheld none of them, or
+ * refuses (as `contentOf`): the page waits.
+ */
+const withholdRecords = async (
+  { env, budget }: Applying,
+  page: BrainPage,
+  ids: readonly string[]
+): Promise<boolean> => {
+  for (let at = 0; at < ids.length; at += connectorIsolateRequests) {
+    spend(budget, 1);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- a slice at a time
+      await env.CONNECT.withholdSyncRecords({
+        connectionId: page.connectionId,
+        type: page.type,
+        place: page.place,
+        sequence: page.sequence,
+        ids: ids.slice(at, at + connectorIsolateRequests),
+      });
+    } catch (error) {
+      const code = syncErrors.codeOf(error);
+      if (code === "sync.not_found" || code === "sync.inactive") {
+        return false;
+      }
+      throw error;
+    }
+  }
+  return true;
+};
 
 /**
  * Applies `page`'s deletions and records through `applying`: first what
- * needs no content (its deletions, parts going with their item, and what
- * the Brain holds at the version named, stamped with the listing), then
- * the rest a read of content at a time (`contentOf`), each applied before
- * the next is read, so a run that dies or runs out of budget keeps what
- * it applied, and the page's next delivery reads only what is left.
+ * needs no content (what leaves the shared store or is read by fewer
+ * there, its deletions, parts going with their item, and what the Brain
+ * holds at the version named, where its readers put it, stamped with the
+ * listing), then the rest a read of content at a time (`contentOf`), each
+ * applied before the next is read, so a run that dies or runs out of
+ * budget keeps what it applied, and the page's next delivery reads only
+ * what is left. Content read behind the version named, the vendor not
+ * caught up with its own change feed yet, isn't read again in this run:
+ * the page waits, and connect hands it again a minute or more later
+ * (its wait after a failed take), when only what is left is read; once
+ * the page has waited `behindWaitMs`, it goes on without those items,
+ * whose records connect commits with no hash (`withholdRecords`).
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
   applying: Applying,
-  page: BrainPage
+  page: BrainPage,
+  ordered: boolean
 ): Promise<boolean> => {
-  const { env, budget } = applying;
+  const { env, budget, source, routes } = applying;
   const rows = await rowsOf(
     applying,
     page.records.map(({ id }) => ({ gone: true, id }))
@@ -3775,13 +3999,38 @@ const applyPageItems = async (
   let left: BrainPage["records"] = [];
   for (const record of page.records) {
     const row = rows.get(record.id);
+    // Held only where it is at that version and where its readers now put
+    // it: a file shared or un-shared since is read again, to cross to the
+    // store it now goes to.
     const kept =
       row !== undefined &&
       row.store !== null &&
+      row.store === planOf(source, routes, recordItem(record, null)).store &&
       // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
       row.marker === (await markerOf(record));
     (kept ? held : left).push(record);
   }
+  // What the shared store holds of the rest: out of it, or read by fewer,
+  // before any content is read (`applyRemovals`), so who lost a file's
+  // sharing never waits on a read of its content, nor on one that fails.
+  // Only a person's own source routes by readers: a shared connection's
+  // place keeps its group, whatever a version says (`planOf`).
+  const narrowed =
+    source.personId === null || routes !== "readers"
+      ? []
+      : left.filter(({ id }) => rows.get(id)?.store === "shared");
+  if (narrowed.length > 0) {
+    await applyRemovals(
+      applying,
+      {
+        items: narrowed.map((record) => recordItem(record, null)),
+        more: true,
+      },
+      rows,
+      { out: [], dropped: [] }
+    );
+  }
+  const narrowedIds = new Set(narrowed.map(({ id }) => id));
   if (page.deleted.length + held.length > 0) {
     await apply(applying, {
       items: [
@@ -3791,6 +4040,9 @@ const applyPageItems = async (
       more: true,
     });
   }
+  const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
+  const behind: string[] = [];
+  const givenUp: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -3804,17 +4056,31 @@ const applyPageItems = async (
       return false;
     }
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
-    await apply(applying, {
-      items: asked.flatMap((record) =>
-        contents.has(record.id)
-          ? [recordItem(record, contents.get(record.id) ?? null)]
-          : []
-      ),
-      more: true,
+    const read = await applyRead(applying, asked, contents, {
+      narrowed: narrowedIds,
+      ordered,
+      waited,
     });
+    behind.push(...read.behind);
+    givenUp.push(...read.givenUp);
     left = left.filter(({ id }) => !contents.has(id));
   }
-  return true;
+  if (givenUp.length > 0) {
+    log.warn("brain.sync.content_behind_given_up", {
+      connectionId: page.connectionId,
+      items: givenUp.length,
+    });
+    if (!(await withholdRecords(applying, page, givenUp))) {
+      return false;
+    }
+  }
+  if (behind.length > 0) {
+    log.warn("brain.sync.content_behind", {
+      connectionId: page.connectionId,
+      items: behind.length,
+    });
+  }
+  return behind.length === 0;
 };
 
 /** What became of a page core took: applied (or applied already), waiting, or refused. */
@@ -3843,7 +4109,7 @@ const applyBrainPage = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  kind: Kind,
+  { kind, routes, versions }: Taken,
   taken: Source,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -3890,6 +4156,7 @@ const applyBrainPage = async (
     stream: page.stream === "listing" ? "relist" : "changes",
     mode: "declared",
     kind,
+    routes,
     asked: [],
     counts: {
       added: source.added,
@@ -3901,10 +4168,7 @@ const applyBrainPage = async (
     replay: source.added + source.changed + source.removed > 0,
   };
   await finishOwedLeaves(applying);
-  if (source.leavesOwed) {
-    await finishHeldRemovals(applying);
-  }
-  if (!(await applyPageItems(applying, page))) {
+  if (!(await applyPageItems(applying, page, versions === "ordered"))) {
     return "waits";
   }
   const swept =
@@ -3943,8 +4207,8 @@ const applyTaken = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  kind: Kind,
-  named: ReadonlySet<string>,
+  taken: Taken,
+  { named, personal }: AtConnect,
   leaseId: string
 ): Promise<PageOutcome> => {
   if (!named.has(page.connectionId)) {
@@ -3952,7 +4216,10 @@ const applyTaken = async (
   }
   let source = await takeBrainSource(db, budget, page, leaseId);
   if (source === undefined) {
-    if ((await addBrainSource(env, db, budget, page)) === "refused") {
+    if (
+      (await addBrainSource(env, db, budget, page, taken.listed, personal)) ===
+      "refused"
+    ) {
       return "refused";
     }
     source = await takeBrainSource(db, budget, page, leaseId);
@@ -3966,7 +4233,7 @@ const applyTaken = async (
       db,
       budget,
       page,
-      kind,
+      taken,
       source,
       leaseId
     );
@@ -3996,18 +4263,66 @@ const applyTaken = async (
 };
 
 /**
+ * A declared sync core takes: the kind of its items as a person's steps
+ * name them (`stepped`), whether its places are those a person's own
+ * account lists (a mailbox's folders), which connect's whole listing of
+ * them names (`listed`, followed as picks are: `syncAtConnect`), and how
+ * its items on a person's own connection are placed (`routes`, `planOf`):
+ * a person's own drive by who may open each file, every other its
+ * owner's alone.
+ */
+interface Taken {
+  kind: Kind;
+  listed: boolean;
+  routes: Routes;
+  /**
+   * Its versions are whole numbers that only grow (`ordered`), so a read
+   * of content behind the version a page names is told from one past it
+   * (`whereRead`).
+   */
+  versions?: "ordered";
+}
+
+/**
  * The declared syncs of Brain items core takes (`syncBrainSources`), each
- * by its type (`<connector>/<sync>`), with the kind of its items as a
- * person's steps name them (`stepped`): exactly those whose native sync
+ * by its type (`<connector>/<sync>`): exactly those whose native sync
  * was cut over to them, so connect reads no sync for the Brain that a
  * native sync still reads. Goes when the last native sync is removed,
  * and core takes every declared sync of Brain items.
  */
-const brainSyncsTaken: Readonly<Record<string, Kind>> = {
-  "microsoft-365/libraries": "file",
-  "microsoft-365/calendar": "event",
-  "google-workspace/calendar": "event",
-  "google-workspace/gmail": "mail",
+const brainSyncsTaken: Readonly<Record<string, Taken>> = {
+  "microsoft-365/libraries": { kind: "file", listed: false, routes: "owner" },
+  "microsoft-365/calendar": { kind: "event", listed: false, routes: "owner" },
+  "microsoft-365/mail": { kind: "mail", listed: true, routes: "owner" },
+  "google-workspace/calendar": {
+    kind: "event",
+    listed: false,
+    routes: "owner",
+  },
+  // Drive's `version`: "A monotonically increasing version number for the
+  // file", an int64 (https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
+  "google-workspace/drive": {
+    kind: "file",
+    listed: false,
+    routes: "readers",
+    versions: "ordered",
+  },
+  "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
+};
+
+/**
+ * Whether the Brain reads a sync of `provider`'s connections: each native
+ * sync connect lists (`refreshSources`), and each declared sync of the
+ * Brain's items core takes (`brainSyncsTaken`).
+ */
+export const takesBrainSync = (provider: string): boolean => {
+  const declared = Object.hasOwn(nativeBrainSyncs, provider)
+    ? nativeBrainSyncs[provider]
+    : undefined;
+  return (
+    Object.hasOwn(nativeSyncs, provider) ||
+    (declared ?? []).some((type) => Object.hasOwn(brainSyncsTaken, type))
+  );
 };
 
 /**
@@ -4018,7 +4333,7 @@ const brainSyncsTaken: Readonly<Record<string, Kind>> = {
 const picksVersionsOf = async (
   db: Database,
   budget: Budget,
-  picks: BrainSourcesHeld["picks"]
+  picks: readonly BrainSyncPlaces[]
 ): Promise<Map<string, number>> => {
   if (picks.length === 0) {
     return new Map();
@@ -4044,10 +4359,50 @@ const picksVersionsOf = async (
   );
 };
 
+/** The feeds of the declared syncs core takes whose places are listed (`listed`), or not. */
+const feedsTaken = (listed: boolean): ReadonlySet<string> =>
+  new Set(
+    Object.entries(brainSyncsTaken).flatMap(([type, taken]) => {
+      const feed = taken.listed === listed ? feedOfType(type) : undefined;
+      return feed === undefined ? [] : [feed];
+    })
+  );
+
+/**
+ * What core's copy follows of connect's answer, each as whose it is: an
+ * admin's picks only of a shared connection (none of `personal`) and a
+ * sync of picked places, as no person's; a listing only of a person's own
+ * connection and a sync of listed places, as the connection's person
+ * (`personal`, core's own record of it). Any other entry is passed over:
+ * a pick never stands in for a person's listing, nor the reverse.
+ */
+const followedOf = (
+  answer: BrainSourcesHeld,
+  personal: ReadonlyMap<string, PersonalConnection>
+): (BrainSyncPlaces & { personId: string | null })[] => {
+  const picked = feedsTaken(false);
+  const listedFeeds = feedsTaken(true);
+  return [
+    ...answer.picks.flatMap((picks) =>
+      personal.has(picks.connectionId) || !picked.has(picks.feed)
+        ? []
+        : [{ ...picks, personId: null }]
+    ),
+    ...answer.listed.flatMap((listing) => {
+      const personId = personal.get(listing.connectionId)?.ownerUserId;
+      return personId === undefined || !listedFeeds.has(listing.feed)
+        ? []
+        : [{ ...listing, personId }];
+    }),
+  ];
+};
+
 /** What core and connect settled of the Brain's declared syncs at a run. */
 interface AtConnect {
   /** The connections core named. */
   named: ReadonlySet<string>;
+  /** The people's own connections connect listed (`refreshPersonal`). */
+  personal: ReadonlyMap<string, PersonalConnection>;
   /** The dropped places connect reads no more, which core may erase now. */
   erasable: ReadonlySet<string>;
 }
@@ -4058,7 +4413,11 @@ interface AtConnect {
  * core dropped and hasn't erased yet, which connect reads no more from
  * this call on, its index of each erased. Then core's copy of the picks
  * follows connect's (`hideUnpickedPlaces`, by their version, so a save
- * core stopped short of learning of still lands), and of the dropped
+ * core stopped short of learning of still lands), and of the places each
+ * person's own connection lists (`personal`, by its person) alike: picks
+ * only of a shared connection's sync of picked places, a listing only of
+ * a person's own connection's sync of listed places, any other entry
+ * passed over (`followedOf`). Of the dropped
  * places, those connect no longer reads may be erased: never one connect
  * still reads from an index that remembers what it sent, so a place
  * picked again is read from nothing. Undefined where connect can't be
@@ -4068,9 +4427,9 @@ const syncAtConnect = async (
   env: Env,
   db: Database,
   budget: Budget,
-  personal: readonly string[]
+  personal: ReadonlyMap<string, PersonalConnection>
 ): Promise<AtConnect | undefined> => {
-  const connections = await brainConnections(db, budget, personal);
+  const connections = await brainConnections(db, budget, [...personal.keys()]);
   spend(budget, 1);
   const dropped = await db
     .select({
@@ -4100,8 +4459,9 @@ const syncAtConnect = async (
     log.warn("brain.sync.connect_failed", { errorName: errorName(error) });
     return undefined;
   }
-  const heldPicks = await picksVersionsOf(db, budget, answer.picks);
-  for (const { connectionId, feed, version, places } of answer.picks) {
+  const followed = followedOf(answer, personal);
+  const heldPicks = await picksVersionsOf(db, budget, followed);
+  for (const { connectionId, feed, version, places, personId } of followed) {
     // Core holds these picks, or newer, hidden already in their batch.
     if (
       (heldPicks.get(placeKeyOf({ connectionId, feed, place: "" })) ?? -1) >=
@@ -4116,11 +4476,13 @@ const syncAtConnect = async (
       feed,
       picks: places,
       version,
+      personId,
     });
   }
   const held = new Set(answer.held.map(placeKeyOf));
   return {
     named: new Set(connections),
+    personal,
     erasable: new Set(
       dropped.map(placeKeyOf).filter((place) => !held.has(place))
     ),
@@ -4145,7 +4507,7 @@ const applyBrainPages = async (
   db: Database,
   budget: Budget,
   leaseId: string,
-  named: ReadonlySet<string>
+  atConnect: AtConnect
 ): Promise<void> => {
   for (;;) {
     spend(budget, 1);
@@ -4160,11 +4522,13 @@ const applyBrainPages = async (
         continue;
       }
       const ids = [...page.events.values()];
-      const kind = brainSyncsTaken[page.type];
+      const taken = Object.hasOwn(brainSyncsTaken, page.type)
+        ? brainSyncsTaken[page.type]
+        : undefined;
       // A sync core doesn't take (connect stops reading one core no longer
       // names, but a stop can fail), or a page whose parts name different
       // owners: refused before anything of it is added or read.
-      if (kind === undefined || page.mixed) {
+      if (taken === undefined || page.mixed) {
         unreadable.push(...ids);
         continue;
       }
@@ -4175,8 +4539,8 @@ const applyBrainPages = async (
           db,
           budget,
           page,
-          kind,
-          named,
+          taken,
+          atConnect,
           leaseId
         );
         ({ applied: done, waits: failed, refused: unreadable })[outcome].push(
@@ -4229,7 +4593,8 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
   const leaseId = crypto.randomUUID();
   try {
     await completeSyncErasures(env, budget, leaseId);
-    const personal = await refreshSources(env, db, budget);
+    await refreshSources(env, db, budget);
+    const personal = await refreshPersonal(env, db, budget);
     await dropErasedPlaces(db, budget, leaseId);
     const atConnect = await syncAtConnect(env, db, budget, personal);
     await completeDroppedPlaces(
@@ -4240,7 +4605,7 @@ export const runSync = async (env: Env, given?: Budget): Promise<void> => {
       atConnect?.erasable ?? new Set()
     );
     if (atConnect !== undefined) {
-      await applyBrainPages(env, db, budget, leaseId, atConnect.named);
+      await applyBrainPages(env, db, budget, leaseId, atConnect);
     }
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- one source at a time

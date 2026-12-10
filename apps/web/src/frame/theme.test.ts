@@ -55,7 +55,7 @@ const browser = ({
   localStorage = storage(blocked),
 } = {}) => {
   const classes = new Set<string>();
-  const dataset: { mode?: string; night?: string } = {};
+  const dataset: { mode?: string } = {};
   const document = Object.assign(new EventTarget(), {
     documentElement: {
       dataset,
@@ -86,8 +86,6 @@ const browser = ({
     isDark: () => classes.has("dark"),
     /** What Damsko's components read the choice from: the root's `data-mode`. */
     mode: () => dataset.mode,
-    /** Whether the page's ground is the sign-in page's night until it draws. */
-    night: () => dataset.night !== undefined,
     /** Loads the page at `address`: theme.js runs, as in <head>. */
     load: (address = "/") => {
       const { pathname, search } = new URL(address, "https://grasp.test");
@@ -188,25 +186,5 @@ describe("theme.js", () => {
     expect(tab.mode()).toBe("dark");
     chooseTheme("ada", "system");
     expect(tab.isDark()).toBeFalsy();
-  });
-});
-
-/** Whether a page loaded at `address` is night before it draws. */
-const painted = (address: string) => {
-  const tab = browser();
-  tab.load(address);
-  return tab.night();
-};
-
-describe("the sign-in page's first paint", () => {
-  afterEach(restoreGlobals);
-
-  it("is night before the page draws, in a light theme too, but for a guest's sign-in with a code", () => {
-    expect({
-      signIn: painted("/sign-in?returnTo=%2Fbrain"),
-      trailing: painted("/Sign-In/"),
-      code: painted("/sign-in?by=code&returnTo=%2F"),
-      app: painted("/"),
-    }).toStrictEqual({ signIn: true, trailing: true, code: false, app: false });
   });
 });

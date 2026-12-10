@@ -20,6 +20,7 @@ import { runMinuteTasks } from "./maintenance.ts";
 import { sampleDealsControlUrl } from "./sample-deals-fake.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
+import { idleStep } from "./workflow-publishing.ts";
 
 // Workflows' connector triggers on the events a release's connector
 // declares (connect's declared-events.ts), end to end: core's clock tells
@@ -82,7 +83,7 @@ const closing = JSON.stringify({
     deal: { $expr: "args.deal" },
     wonAt: { $expr: "args.wonAt" },
   },
-  steps: [],
+  steps: [idleStep],
 });
 
 const mapping = {

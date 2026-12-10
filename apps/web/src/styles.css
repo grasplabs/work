@@ -85,15 +85,6 @@
 }
 
 /*
- * The sign-in page is night in either mode (frame/sign-in/sign-in.tsx).
- * Until it draws, the page's ground is night too (theme.js's `data-night`),
- * so a light theme never shows before it.
- */
-:root[data-night] body:has(> #root:empty) {
-  background-color: var(--damsko-brand-night);
-}
-
-/*
  * The app's frame, empty (index.html's #outline, drawn by the build from
  * src/outline/outline.tsx): from the first paint until the app has drawn
  * in #root, which it does whole, the frame or a page of its own. Not on a

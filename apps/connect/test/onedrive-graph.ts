@@ -40,6 +40,13 @@ export interface Drive {
   contents: Record<string, string>;
   /** Answers every request instead, when it answers. */
   answer?: (url: URL) => Response | Promise<Response | undefined> | undefined;
+  /**
+   * Requests to Graph answered only once a batch of them has all arrived:
+   * how many each of the next batches holds. Requests of a batch sent one
+   * after another never get an answer. The person's own `/me` is the
+   * sign-in's fake's, and in none.
+   */
+  together: number[];
 }
 
 /** The first listing's token: none. */
@@ -66,6 +73,39 @@ export const drive: Drive = {
   honoursTop: true,
   permissions: {},
   contents: {},
+  together: [],
+};
+
+/** How many requests of the batch `together` holds now have arrived. */
+let arrived = 0;
+
+/** Moves on once a batch has all arrived, or the fake is reset. */
+let batches = 0;
+
+/**
+ * Waits, where `together` holds a batch, until all of it has arrived. Each
+ * request waits in its own request's context: workerd runs nothing of one
+ * request's on a promise another request settles.
+ */
+const allArrived = async (): Promise<void> => {
+  const [batch] = drive.together;
+  if (batch === undefined) {
+    return;
+  }
+  const mine = batches;
+  arrived += 1;
+  if (arrived >= batch) {
+    drive.together = drive.together.slice(1);
+    arrived = 0;
+    batches += 1;
+  }
+  for (;;) {
+    if (batches !== mine) {
+      return;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- until the rest of the batch arrives
+    await scheduler.wait(1);
+  }
 };
 
 /**
@@ -87,6 +127,9 @@ export const reset = (owner: string): void => {
   drive.permissions = {};
   drive.contents = {};
   drive.answer = undefined;
+  drive.together = [];
+  arrived = 0;
+  batches += 1;
 };
 
 /**
@@ -280,6 +323,9 @@ const driveAnswer = (path: string): Response => {
  */
 export const oneDriveGraph = (providers: ReturnType<typeof fakeProviders>) => {
   const internet = fakeInternet(async (request, url) => {
+    if (url.hostname === graphHost) {
+      await allArrived();
+    }
     if (drive.slow?.path === url.pathname) {
       await scheduler.wait(drive.slow.ms);
     }

@@ -172,6 +172,8 @@ const sharedDriveFeed = (api: Api, place: string): DriveFeed => ({
   },
   changes: { ...ofAllDrives, driveId: place, includeItemsFromAllDrives: true },
   fields: fileFields,
+  // No file of a drive the account may no longer see is asked for.
+  checksFirst: true,
   open: async () => {
     await requireDrive(api, place);
     return { holds: (file) => isHeld(place, file), itemOf };

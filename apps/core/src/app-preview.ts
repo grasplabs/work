@@ -1,4 +1,7 @@
-import { manifestText } from "@grasp-os/runtime/host";
+import {
+  isUnderGeneratedServerFolder,
+  manifestText,
+} from "@grasp-os/runtime/host";
 import type { TestDataEmptied } from "@grasp-os/shared/app-review";
 import { appErrors } from "@grasp-os/shared/apps";
 import { readOnlyRevision } from "@grasp-os/shared/chat";
@@ -85,6 +88,7 @@ import {
   deletePreviewModules,
   frameStaged,
 } from "./page-frame.ts";
+import type { GoneFile } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
 import type { AppAnswer } from "./plain-data.ts";
 import { buildFailed, refreshOf } from "./preview-build.ts";
@@ -144,7 +148,7 @@ import { watcherHandlers } from "./socket-watchers.ts";
 // version), so the same ask at once is one ask of the builder; and the
 // builder's last "not now", held a minute for the whole App, whatever it
 // asks, its builds and its types apart, and asked again once when the
-// minute ends (`unlessHeld`). What the package builder answers is never
+// minute ends (packages/not-now.ts). What the package builder answers is never
 // kept with the gate's verdict (app-gate.ts `concluded`): a build's files
 // and manifest are kept in the build cache under the builder's version,
 // and so is a refusal for good, answered from there. A draft refused on
@@ -375,7 +379,7 @@ export class AppPreview extends CoreObject {
 
   /** The draft's builds for its frames (preview-results.ts). */
   readonly #results = new PreviewResults<Prepared>(
-    this.ctx.storage.kv,
+    this.ctx.storage,
     async () => {
       await this.#deleteLetGo();
     }
@@ -1280,7 +1284,7 @@ export class AppPreview extends CoreObject {
    * the files again, and it seals again. One recovery at a time: a report
    * while one runs joins it, forgetting and building nothing. An ask like
    * any other: the builder's "not now" held under a minute answers again
-   * (packages/build.ts `unlessHeld`). Its frame keeps showing the last
+   * (packages/not-now.ts `unlessHeld`). Its frame keeps showing the last
    * build meanwhile. Answers once that build is under way, which an ask of
    * `prepare` then waits for.
    */
@@ -1523,16 +1527,15 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * Lets go of the frame of the build kept when it lists the module
-   * `hash`, gone or not as core staged it (page-frame.ts
-   * `dropManifestOf`): its
-   * manifest goes, so the next open builds the draft as it is again and
-   * stages every module of it, the draft unchanged.
+   * Lets go of the frame of the build kept when it lists `gone`, one of
+   * its App modules or package files, gone or not as core staged it
+   * (page-frame.ts `dropManifestListing`): its manifest goes, so the next
+   * open builds the draft as it is again, the draft unchanged.
    */
-  async dropKeptFrame(hash: string): Promise<void> {
+  async dropKeptFrame(gone: GoneFile): Promise<void> {
     const kept = this.#results.kept();
     if (kept !== undefined) {
-      await dropManifestListing(this.#env, frameKey(kept.artifact), hash);
+      await dropManifestListing(this.#env, frameKey(kept.artifact), gone);
     }
   }
 
@@ -1741,13 +1744,18 @@ export class AppPreview extends CoreObject {
   }
 
   /**
-   * With no build kept, keeps the App's version that `draft` is over
-   * (`base`, none for an App with no version), built as a draft that
-   * changes nothing is (`#gateNow`), whatever its gate finds: what stands
-   * for a refused change. The version as it is, files and definition,
-   * never the draft's, and no verdict of it: the gate's answer stays the
-   * draft's, whatever building the version throws (logged). Its time is
-   * on `line` (`versionMs`), its stages on a line of their own.
+   * With no build kept that a frame may open on, keeps what stands for a
+   * refused change: the last good build, staged again from the draft it
+   * was built from (preview-results.ts `keptFrom`), at its own revision,
+   * once its frame is no longer staged: trusted to load the files of its
+   * packages only so long (page-frame.ts `frameStaged`), and let go of
+   * once one of them was found gone (`dropKeptFrame`); with none, the
+   * App's version that `draft` is over (`base`, none for an App with no
+   * version), built as a draft that changes nothing is (`#gateNow`).
+   * Either whatever its gate finds, as it is, files and definition, never
+   * the draft's now, and no verdict of it: the gate's answer stays the
+   * draft's, whatever building it throws (logged). Its time is on `line`
+   * (`versionMs`), its stages on a line of their own.
    */
   async #keepVersion(
     draft: DraftState,
@@ -1755,28 +1763,29 @@ export class AppPreview extends CoreObject {
     generation: number,
     line: StageFields
   ): Promise<void> {
-    if (base === null || !changesAnything(draft)) {
-      return;
-    }
     const started = Date.now();
     try {
       if ((await this.#kept()) !== undefined) {
         return;
       }
-      const version = await this.#shownOf({
-        ...draft,
-        changes: {},
-        definition: null,
-      });
+      const lastGood = this.#results.keptFrom();
+      const shown =
+        lastGood ??
+        (base === null || !changesAnything(draft)
+          ? undefined
+          : await this.#shownOf({ ...draft, changes: {}, definition: null }));
+      if (shown === undefined) {
+        return;
+      }
       const { frame, outcome } = await withStages(
         { appId: this.#app, revision: draft.revision },
-        async () => await this.#gateOf(version)
+        async () => await this.#gateOf(shown)
       );
       if (frame !== undefined) {
         this.#keepFrame(
           frame,
-          version,
-          draft.revision,
+          shown,
+          lastGood?.revision ?? draft.revision,
           generation,
           line,
           outcome
@@ -1825,11 +1834,25 @@ export class AppPreview extends CoreObject {
   ): void {
     const shows =
       shown.base !== null && !changesAnything(shown) ? shown.base : undefined;
+    // What it was built from, while its frame loads the builder's files,
+    // which it is trusted to only so long (`#keepVersion`): but its
+    // `server/_generated/`, which no build reads, each generating its own.
+    const from =
+      Object.keys(frame.packages).length > 0
+        ? {
+            ...shown,
+            changes: Object.fromEntries(
+              Object.entries(shown.changes).filter(
+                ([path]) => !isUnderGeneratedServerFolder(path)
+              )
+            ),
+          }
+        : undefined;
     this.#results.keep(
       {
         revision,
         artifact: frame.artifact,
-        refresh: refreshOf(revision, frame.page, shows),
+        refresh: refreshOf(revision, frame.page, shows, frame.packages),
         graphs: [
           ...new Set(
             [frame.page.code.packageGraph, frame.serverGraph].filter(
@@ -1837,7 +1860,6 @@ export class AppPreview extends CoreObject {
             )
           ),
         ],
-        packages: Object.keys(frame.page.code.packages),
         ...(frame.run === undefined ? {} : { run: frame.run }),
         // The changelog as the last build that passed saw it: a refused
         // build kept in its place (the App's version, or a draft that
@@ -1848,7 +1870,8 @@ export class AppPreview extends CoreObject {
             ? kitEntries
             : (this.#results.kept()?.kitEntries ?? 0),
       },
-      generation
+      generation,
+      from
     );
     Object.assign(line, { staging: frame.staged ? "staged" : "kept" });
   }
@@ -2031,16 +2054,18 @@ export class AppPreview extends CoreObject {
 
   /**
    * The build kept for the frames, while it may be handed out: its frame
-   * still staged (`frameStaged`, at any age), and every package graph it
-   * bundles still approved, as its frame's document checks
-   * (`bundlesRevoked`). Every way a kept build reaches a frame reads it
-   * here. One that bundles a graph no longer approved (revoked, or
-   * replaced by a newer approval) is let go of, so the draft is built
-   * again, and none of it reaches a frame meanwhile. What a call runs on
-   * (`run`, `testStore`) is the kept build as it is: a graph its server
-   * code bundles that was revoked since refuses the call in draft-runs.ts
-   * (`requireApprovedPackages`, at every call), and its pages' packages
-   * don't run in a call.
+   * still staged (`frameStaged`: at any age, but one loading the
+   * builder's files of its packages, only while they are far from the
+   * sweep; past that a refused draft stages it again, `#keepVersion`),
+   * and every package graph it bundles still approved, as its frame's
+   * document checks (`bundlesRevoked`). Every way a kept build reaches a
+   * frame reads it here. One that bundles a graph no longer approved
+   * (revoked, or replaced by a newer approval) is let go of, so the draft
+   * is built again, and none of it reaches a frame meanwhile. What a call
+   * runs on (`run`, `testStore`) is the kept build as it is: a graph its
+   * server code bundles that was revoked since refuses the call in
+   * draft-runs.ts (`requireApprovedPackages`, at every call), and its
+   * pages' packages don't run in a call.
    */
   async #kept(): Promise<PreviewResult | undefined> {
     const kept = this.#results.kept();

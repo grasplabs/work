@@ -25,6 +25,7 @@ const chat = (id: string, lastAt: string): ChatSummary => ({
   createdAt: "2026-11-26T08:00:00.000Z",
   lastAt,
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,

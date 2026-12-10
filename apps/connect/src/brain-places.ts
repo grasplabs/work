@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
-import { connections, syncPicks } from "./db/schema.ts";
+import { brainListedPlaces, connections, syncPicks } from "./db/schema.ts";
 import { declaredSyncOf, declaredSyncTypes } from "./declared-events.ts";
 import type { DeclaredEvent } from "./declared-events.ts";
 
@@ -25,19 +25,24 @@ import type { DeclaredEvent } from "./declared-events.ts";
 // - A connection's account is read only by its own person, as the native
 //   syncs read (sync.ts `mayRead`): a sync of no places reads a personal
 //   connection alone, the whole of it, and only where its read action
-//   takes no place, as the SDK has it (`builtSync`). A shared connection's account is one person's mailbox or drive, never
-//   the company's: on it only a sync of picked places reads, at a place
-//   an admin has picked for it there, and a personal connection never
-//   reads one.
-// - Nothing else, failing closed: a sync of places the account lists
-//   itself, which no sync of Brain items declares yet, would ask the
-//   vendor for them, which nothing here does.
+//   takes no place, as the SDK has it (`builtSync`); a sync of places the
+//   account lists itself (a mailbox's folders) reads a personal connection
+//   alone too, and only at a place connect listed of it, for that sync,
+//   in its last whole listing (`brain_listed_places`, brain-listings.ts):
+//   never one a page, a source row or another connection's or sync's list
+//   names. A shared connection's account is one person's mailbox or
+//   drive, never the company's: on it only a sync of picked places reads,
+//   at a place an admin has picked for it there, and a personal connection
+//   never reads one.
+// - Nothing else, failing closed.
 
 // Aliased, so a column the caller passes in (a source's, which may sit in
-// a query that joins `connections` or `sync_picks` itself) is never read
+// a query that joins `connections`, `sync_picks` or
+// `brain_listed_places` itself) is never read
 // as the subquery's own.
 const reporting = alias(connections, "brain_reporting");
 const picked = alias(syncPicks, "brain_picked");
+const listed = alias(brainListedPlaces, "brain_listed");
 
 /** Where a source is, as SQL or values: its connection, type and place. */
 export interface BrainAt {
@@ -48,17 +53,24 @@ export interface BrainAt {
 
 /**
  * A sync the rule lets the Brain read, as the SQL below reads it: its
- * type; whether it reads picked places (1) or a personal connection's
- * whole account (0); the connector a connection must report it on, and
- * its provider; and its name, which an admin's picks name it by.
+ * type; how (`How`); the connector a connection must report it on, and
+ * its provider; and its name, which an admin's picks and connect's
+ * listings name it by.
  */
 type Readable = [
   type: string,
-  picked: 0 | 1,
+  how: How,
   server: string,
   provider: string,
   feed: string,
 ];
+
+/**
+ * How the Brain reads a sync: a personal connection's whole account (0),
+ * places an admin picked on a shared connection (1), or places connect
+ * listed of a personal connection's account (2).
+ */
+type How = 0 | 1 | 2;
 
 /** How the Brain may read `sync` (of type `type`), by the rule above, if at all. */
 const readableOf = (
@@ -78,8 +90,27 @@ const readableOf = (
       ? [type, 0, server, provider, sync.name]
       : undefined;
   }
-  return kind === "picked" ? [type, 1, server, provider, sync.name] : undefined;
+  if (kind === "picked") {
+    return [type, 1, server, provider, sync.name];
+  }
+  return kind === "listed" ? [type, 2, server, provider, sync.name] : undefined;
 };
+
+/** How the Brain may read the release's sync of type `type`, if at all. */
+const howOf = (type: string): Readable | undefined => {
+  const sync = declaredSyncOf(type);
+  return sync === undefined ? undefined : readableOf(type, sync);
+};
+
+/**
+ * Of `types`, the release's syncs the Brain reads at places connect lists
+ * of a personal connection's account (`brain_listed_places`), each once.
+ */
+export const brainListedSyncsOf = (types: readonly string[]): DeclaredEvent[] =>
+  [...new Set(types)].flatMap((type) => {
+    const sync = declaredSyncOf(type);
+    return sync !== undefined && howOf(type)?.[1] === 2 ? [sync] : [];
+  });
 
 /**
  * That the Brain may read a source at `at` now, as SQL (the rule above):
@@ -92,8 +123,7 @@ const readableOf = (
  */
 export const brainMayRead = (at: BrainAt): SQL => {
   const readable = declaredSyncTypes().flatMap((type) => {
-    const sync = declaredSyncOf(type);
-    const how = sync === undefined ? undefined : readableOf(type, sync);
+    const how = howOf(type);
     return how === undefined ? [] : [how];
   });
   if (readable.length === 0) {
@@ -115,5 +145,13 @@ export const brainMayRead = (at: BrainAt): SQL => {
           AND EXISTS (SELECT 1 FROM ${syncPicks} AS ${picked}
             WHERE ${picked.connectionId} = ${at.connectionId}
               AND ${picked.feed} = json_extract(brain_readable.value, '$[4]')
-              AND ${picked.place} = ${at.resource}))))`;
+              AND ${picked.place} = ${at.resource}))
+        OR (json_extract(brain_readable.value, '$[1]') = 2
+          AND ${at.resource} <> ''
+          AND ${reporting.scope} = 'personal'
+          AND EXISTS (SELECT 1 FROM ${brainListedPlaces} AS ${listed}
+            WHERE ${listed.connectionId} = ${at.connectionId}
+              AND ${listed.feed} = json_extract(brain_readable.value, '$[4]')
+              AND ${listed.whole} = 1
+              AND ${listed.place} = ${at.resource}))))`;
 };

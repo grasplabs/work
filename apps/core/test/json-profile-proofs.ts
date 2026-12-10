@@ -29,7 +29,7 @@ import { person } from "./sealed-apps.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import { testBinding } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // grasp-workflow/2 proved end to end (GRA-1132, spec 13.10): each step
 // kind that needs no outside system, and the calls of a model and a
@@ -309,7 +309,7 @@ export const stepProofs = (where: string): void => {
       it("output: answers its value as the run's output", async () => {
         const by = await person("builder");
         const workflow = await published(by, {
-          steps: [],
+          steps: [idleStep],
           status: { $expr: '"Hello, " + args.who' },
         });
         const run = await ended(

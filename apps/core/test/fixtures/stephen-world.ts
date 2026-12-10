@@ -5,7 +5,7 @@
  * operations, Sara in finance); Lisa's Outlook calendar and mail and her
  * OneDrive, and the register in Excel through the company's account, are
  * served by core's fake Graph (test/stephen-graph-fake.ts); the CRM's notes
- * by core's fake Composio toolkit (test/mail-server.ts); what Noordkade
+ * by core's fake app server (test/mail-server.ts); what Noordkade
  * knows is in Knowledge. Each place carries its trap: Outlook answers in
  * UTC, Excel keeps a day as a serial number, a colleague's meeting has
  * guests, and a mail, a register row, a file, an event and a CRM note each
@@ -437,7 +437,7 @@ export const lisaFiles = [
   },
 ];
 
-/** The CRM's note tool and its change tool, as its Composio toolkit lists them. */
+/** The CRM's note tool and its change tool, as its MCP server lists them. */
 export const crmTools = {
   read: "HUBSPOT_SEARCH_NOTES",
   change: "HUBSPOT_UPDATE_DEAL",

@@ -19,7 +19,7 @@ import { published as publishedApp } from "./apps.ts";
 import { makeLive } from "./live-version.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import { auditedDuring, outcome, refusal, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Exporting an App's definition (definition-export.ts): its current
 // sealed release and the exact workflow versions it binds, as portable
@@ -90,7 +90,7 @@ const definitionOf = (params: Record<string, unknown>): string =>
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status: "done" },
     params,
-    steps: [],
+    steps: [idleStep],
   });
 
 /** A workflow `by` created and published `params` to, as version 1. */

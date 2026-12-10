@@ -45,7 +45,7 @@ import type { PackageTypesNow } from "./packages/build.ts";
 import { compiledPreview, framedPages } from "./pages.ts";
 import type { BuiltPage, PreviewRecords } from "./pages.ts";
 import { platformRunner } from "./platform-sandbox.ts";
-import { stagedPreview, withPackageFilesAgain } from "./preview-build.ts";
+import { stagedPreview } from "./preview-build.ts";
 import { draftServerBuild, savedBuild } from "./save-builds.ts";
 
 // The one gate every change of an App's draft passes before its preview
@@ -551,6 +551,8 @@ export interface GateFrame {
   artifact: string;
   /** Staged now, as no build before had staged it (`stageFrame`). */
   staged: boolean;
+  /** The name each of its package files is served under, by address (preview-build.ts `stagedPreview`). */
+  packages: Record<string, string>;
   /**
    * What its pages' calls run on: the server code they were built
    * against; none for an App with no server code.
@@ -632,40 +634,38 @@ const gatePages = async (
     if (unread !== undefined) {
       throw unread;
     }
-    // Built and staged once more where a file of the App's packages was
-    // gone as it was staged; gone again, it is unfinished (`savedBuild`).
-    return await withPackageFilesAgain(env, async () => {
-      const compiled = await compiledPreview(
-        env,
-        app,
-        withReferences,
-        store.previewRecords("module"),
-        store.previewRecords("check"),
-        packageTypes
-      );
-      const { built } = compiled;
-      // Stopped at a bound: unfinished (`savedBuild`), built again next time.
-      if (!built.ok && "stopped" in built) {
-        return { ...built, stopped: true as const };
-      }
-      // Both settled before the pass goes on, whatever either does, so
-      // nothing is staged after it.
-      const framing =
-        built.ok && !standIn
-          ? timedStage("stageMs", async () => {
-              const page = await framedPages(env, built, "preview");
-              const { artifact, staged } = await stagedPreview(env, app, page, {
-                updates: true,
-                staging,
-              });
-              frame = { page, artifact, staged };
-            })
-          : undefined;
-      const [checked] = await allInOrder([compiled.check(), framing]);
-      // A type check that couldn't finish (`rule: "check"`) is unfinished
-      // too (`savedBuild`), its compile's findings answered beside it.
-      return standIn ? { ...checked, standIn: true as const } : checked;
-    });
+    const compiled = await compiledPreview(
+      env,
+      app,
+      withReferences,
+      store.previewRecords("module"),
+      store.previewRecords("check"),
+      packageTypes
+    );
+    const { built } = compiled;
+    // Stopped at a bound: unfinished (`savedBuild`), built again next time.
+    if (!built.ok && "stopped" in built) {
+      return { ...built, stopped: true as const };
+    }
+    // Both settled before the pass goes on, whatever either does, so
+    // nothing is staged after it.
+    const framing =
+      built.ok && !standIn
+        ? timedStage("stageMs", async () => {
+            const page = await framedPages(env, built, "preview");
+            const { artifact, staged, packages } = await stagedPreview(
+              env,
+              app,
+              page,
+              { updates: true, staging }
+            );
+            frame = { page, artifact, staged, packages };
+          })
+        : undefined;
+    const [checked] = await allInOrder([compiled.check(), framing]);
+    // A type check that couldn't finish (`rule: "check"`) is unfinished
+    // too (`savedBuild`), its compile's findings answered beside it.
+    return standIn ? { ...checked, standIn: true as const } : checked;
   });
   return frame === undefined ? { pages } : { pages, frame };
 };
