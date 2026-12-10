@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Workspace } from "@grasp-os/shared/brain";
+import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
@@ -75,7 +76,11 @@ const BrainSidebar = () => (
 );
 
 /** The Brain's own pages, at `start`, from `workspace`: the whole brain and a part's page. */
-const brainOn = async (start: string, workspace: Workspace) => {
+const brainOn = async (
+  start: string,
+  workspace: Workspace,
+  core: object = {}
+) => {
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
@@ -122,7 +127,7 @@ const brainOn = async (start: string, workspace: Workspace) => {
       shell.addChildren([brain.addChildren([index, section])]),
     ]),
     history: createMemoryHistory({ initialEntries: [start] }),
-    context: { core: {} },
+    context: { core },
   });
   const host = document.createElement("div");
   document.body.append(host);
@@ -176,6 +181,86 @@ const press = (key: string, on: Element = document.body): boolean => {
 /** A listener that takes the key itself, as a widget does. */
 const handled = (event: Event) => {
   event.preventDefault();
+};
+
+/** The regions' names on the brain that stand lifted: those not drawn as most of them are. */
+const liftedOnMap = (): string[] => {
+  const names = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-brain-map] button"),
+  ].filter((button) =>
+    rowLinks().some((link) => button.textContent.startsWith(link.textContent))
+  );
+  const looks = names.map((button) => button.className);
+  const [plain] = looks.toSorted(
+    (one, other) =>
+      looks.filter((each) => each === other).length -
+      looks.filter((each) => each === one).length
+  );
+  return names
+    .filter((button) => button.className !== plain)
+    .map(
+      (button) =>
+        rowLinks().find((link) =>
+          button.textContent.startsWith(link.textContent)
+        )?.textContent ?? ""
+    );
+};
+
+/** A region's name on the brain, as its button. */
+const nameOnMap = (name: string): HTMLButtonElement => {
+  const found = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-brain-map] button"),
+  ].find((button) => button.textContent.startsWith(name));
+  if (found === undefined) {
+    throw new Error(`No name ${name} on the brain`);
+  }
+  return found;
+};
+
+/** A chat in which Grasp showed its thinking in the brain, on a core that answers its watch. */
+const coreWithThinking = () => {
+  const at = "2026-12-10T09:00:00.000Z";
+  const messages: ChatMessage[] = [
+    { id: 1, role: "user", text: "Same pain anywhere?", at },
+    {
+      id: 2,
+      role: "result",
+      callId: "c1",
+      text: "Shown in the brain.",
+      failed: false,
+      thinking: {
+        text: "Reading what each team says slows it down",
+        notes: ["team-service", "team-mortgage"],
+        shape: "same-pain",
+        move: "teams",
+      },
+      at,
+    },
+  ];
+  const chats = {
+    watch: async (
+      _chatId: string,
+      _after: number | null,
+      onUpdate: (update: ChatUpdate) => void
+    ) => {
+      onUpdate({
+        messages,
+        partial: null,
+        running: false,
+        stopped: null,
+        cutOff: false,
+        worked: [],
+        seenUpTo: 2,
+      });
+      return await Promise.withResolvers<never>().promise;
+    },
+    markRead: async () => await Promise.resolve(0),
+  };
+  return {
+    withSession: async <T,>(
+      run: (session: { chats: typeof chats }) => Promise<T>
+    ): Promise<T> => await run({ chats }),
+  };
 };
 
 /** How many questions the page says are still open in all, over its list. */
@@ -371,6 +456,76 @@ describe("the list beside the brain", () => {
       inside: "occipital",
       out: [],
       stepped: ["Board"],
+    });
+  });
+
+  it("keeps the region named on the brain lit while its name has the focus: the arrows are the name's own", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    const back = nameOnMap("Back office");
+    act(() => {
+      back.focus();
+    });
+    const kept = press("ArrowRight", back);
+    const lit = { list: litRows(), map: liftedOnMap() };
+    // Enter on the name is the name's own: the button goes into its region.
+    const enterKept = press("Enter", back);
+    await act(async () => {
+      back.click();
+      await Promise.resolve();
+    });
+    expect({
+      kept,
+      lit,
+      enterKept,
+      region: router.state.location.search.region,
+    }).toStrictEqual({
+      kept: true,
+      lit: { list: ["Back office"], map: ["Back office"] },
+      enterKept: true,
+      region: "occipital",
+    });
+  });
+
+  it("lights one region on the brain and in the list, whichever of the pointer and the keys came last, and goes into it", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    act(() => {
+      nameOnMap("Back office").dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true })
+      );
+    });
+    const pointedAt = { list: litRows(), map: liftedOnMap() };
+    // The pointer rests where it is; the keys came last.
+    press("ArrowRight");
+    const stepped = { list: litRows(), map: liftedOnMap() };
+    press("Enter");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({
+      pointedAt,
+      stepped,
+      region: router.state.location.search.region,
+    }).toStrictEqual({
+      pointedAt: { list: ["Back office"], map: ["Back office"] },
+      stepped: { list: ["Board"], map: ["Board"] },
+      region: "frontal",
+    });
+  });
+
+  it("leaves the arrows alone while Grasp's thinking is shown over the brain", async () => {
+    await brainOn(
+      "/brain?think=chat-1:1",
+      withToolQuestion(),
+      coreWithThinking()
+    );
+    await untilShown("table");
+    // Grasp's thinking, drawn over the brain once its chat is read: its dive shows.
+    await untilShown('[data-brain-map] > [data-shown="true"]');
+    expect({ kept: press("ArrowRight"), lit: litRows() }).toStrictEqual({
+      kept: true,
+      lit: [],
     });
   });
 

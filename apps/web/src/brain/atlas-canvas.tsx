@@ -969,7 +969,7 @@ export const BrainAtlas = ({
   thinking?: boolean;
   /** The ways statements run through the brain, region by region: what it fires, seen whole. */
   signals: RegionId[][];
-  /** A region the keys point at, lifted as if hovered. */
+  /** The region the page lit on the whole brain (the keys' choice or the pointer, whichever came last), lifted over what the pointer is on. */
   pointed?: RegionId;
   /** The mark the legend points at: the dots that have it light up, the rest step back. */
   spot?: "known" | "waiting" | "open";
@@ -1179,7 +1179,7 @@ export const BrainAtlas = ({
         <RegionNames
           atlas={atlas}
           keep={keep}
-          lifted={hovered.region ?? pointed}
+          lifted={pointed ?? hovered.region}
           onGo={onGo}
           onName={setNamed}
         />

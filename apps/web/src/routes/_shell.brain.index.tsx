@@ -199,13 +199,18 @@ const keyIsElsewhere = (event: KeyboardEvent): boolean => {
 
 const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
 
+/** Enter on a button or a link is that one's own. */
+const keyOnControl = (event: KeyboardEvent): boolean =>
+  event.target instanceof Element && event.target.closest("button, a") !== null;
+
 /**
- * The arrows are the map's only while focus is on the page itself or on the map: in the list, the
- * toolbar, the sidebar or any other widget they are that one's own, as they are once handled.
+ * The arrows are the page's only while focus is on the page itself or on the map, and on no control
+ * there (a region's name, a note's, the thinking's): in the list, the toolbar, the sidebar or any
+ * other widget, and on a control, they are that one's own, as they are once handled.
  */
 const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
   const { target } = event;
-  if (event.defaultPrevented) {
+  if (event.defaultPrevented || keyOnControl(event)) {
     return true;
   }
   if (
@@ -217,10 +222,6 @@ const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
   }
   return target.closest("[data-brain-map]") === null;
 };
-
-/** Enter on a button or a link is that one's own. */
-const keyOnControl = (event: KeyboardEvent): boolean =>
-  event.target instanceof Element && event.target.closest("button, a") !== null;
 
 /**
  * The brain as an atlas, with the whole canvas to itself: the whole brain, a region up close, or
@@ -280,10 +281,13 @@ const AtlasPage = () => {
     setLitIn(region);
     setFromList(undefined);
   }
-  // The keys' choice lights its region and its row, until the pointer or the focus lights another.
+  // One region is lit on the map and in the list, and Enter goes into it: whichever of the keys'
+  // choice and the pointer on the map came last (the pointer resting on a region gives way to the
+  // keys until it moves to another one); else the row with the focus or the pointer.
   const chosen = order[cursor];
+  const keyed = chosen ?? fromMap;
   const listed = fromList === TOOLS ? undefined : fromList;
-  const pointed = region === undefined ? (chosen ?? listed) : undefined;
+  const pointed = region === undefined ? (keyed ?? listed) : undefined;
   const fromListed = (place?: Place) => {
     setFromList(place);
     if (place !== undefined) {
@@ -334,11 +338,11 @@ const AtlasPage = () => {
     void navigate({ to: "/brain/$noteId", params: { noteId: dive } });
   };
 
-  // Enter goes into what the keys chose: a region, a folder, a note.
+  // Enter goes into what the keys chose, or on the whole brain the pointer: a region, a folder, a note.
   const enter = () => {
     const [noteId] = neuron?.noteIds ?? [];
-    if (region === undefined && chosen !== undefined) {
-      go({ region: chosen });
+    if (region === undefined && keyed !== undefined) {
+      go({ region: keyed });
     } else if (neuron?.kind === "cluster") {
       go({ region, group: clusterFolder(neuron.id) });
     } else if (noteId !== undefined) {
@@ -371,7 +375,11 @@ const AtlasPage = () => {
       go(out);
     } else if (event.key === "Enter" && !keyOnControl(event)) {
       enter();
-    } else if (ARROWS.has(event.key) && !arrowIsElsewhere(event)) {
+    } else if (
+      ARROWS.has(event.key) &&
+      thinking.thought === undefined &&
+      !arrowIsElsewhere(event)
+    ) {
       event.preventDefault();
       arrow(event.key === "ArrowRight" || event.key === "ArrowDown");
     }
@@ -453,7 +461,7 @@ const AtlasPage = () => {
         {/* Seen whole, the regions counted, beside the brain or under it. */}
         {region === undefined ? (
           <RegionList
-            lit={chosen ?? fromMap}
+            lit={keyed}
             onLight={fromListed}
             rows={countRows(atlas)}
             style={page.list}

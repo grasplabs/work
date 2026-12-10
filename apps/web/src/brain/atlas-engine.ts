@@ -896,7 +896,7 @@ export const runAtlas = (
   ): Lighting => {
     const lifted =
       !inMap && !waitingFor
-        ? (state.hovered.region ?? state.pointed)
+        ? (state.pointed ?? state.hovered.region)
         : undefined;
     const liftedIndex = lifted ? REGION_IDS.indexOf(lifted) : -1;
     const wayOut = inMap && into < 0 ? (state.hovered.exit ?? -1) : -1;
