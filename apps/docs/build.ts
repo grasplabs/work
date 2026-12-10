@@ -29,6 +29,7 @@ import path from "node:path";
 import { defaultTreeAdapter, parse } from "parse5";
 import type { DefaultTreeAdapterTypes } from "parse5";
 
+import { packageBin } from "../../scripts/package-bin.ts";
 import { writeReference } from "./reference.ts";
 import type { ReferenceOptions } from "./reference.ts";
 
@@ -61,8 +62,10 @@ const pageOf = (file: string): string => (file === "index" ? "sdk" : file);
  * can't read fails the build, as a type error would (reference.ts).
  */
 const referenceOptions: ReferenceOptions = {
+  // TypeDoc reads an entry point as a glob, which takes only forward
+  // slashes, on Windows too.
   entryPoints: Object.keys(modules).map((file) =>
-    path.join(sdk, "src", `${file}.ts`)
+    path.join(sdk, "src", `${file}.ts`).replaceAll(path.sep, path.posix.sep)
   ),
   tsconfig: path.join(sdk, "tsconfig.json"),
   out: reference,
@@ -208,11 +211,15 @@ await buildReference();
 // From a fresh project: Blume keeps the one it generates (`.blume/`) to
 // write only what changed, a speed-up for `blume dev`, never a release.
 rmSync(path.join(root, ".blume"), { force: true, recursive: true });
-execFileSync(path.join(root, "node_modules/.bin/blume"), ["build"], {
-  cwd: root,
-  stdio: "inherit",
-  env: withoutViteVariables(process.env),
-});
+execFileSync(
+  process.execPath,
+  [packageBin(import.meta.url, "blume"), "build"],
+  {
+    cwd: root,
+    stdio: "inherit",
+    env: withoutViteVariables(process.env),
+  }
+);
 removeUnserved();
 writeInlineHashes();
 

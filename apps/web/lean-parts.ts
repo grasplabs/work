@@ -8,6 +8,7 @@ import {
 import type { LinguiConfigNormalized } from "@lingui/conf";
 import { Features, transform } from "lightningcss";
 import type { Rule, StyleSheet } from "lightningcss";
+import { normalizePath } from "vite-plus";
 import type { Plugin } from "vite-plus";
 
 import { isLeanPage, leanPages, stylesMeta } from "./src/lean-pages.ts";
@@ -241,14 +242,18 @@ export const leanModules = (
   page: LeanPage
 ): Set<string> => {
   const { route, routes } = leanPages[page];
-  const ownRoute = path.join(srcDir, "routes", route);
-  const ownRoutes = path.join(srcDir, routes);
+  // The graph's ids are paths with forward slashes on every system, as Vite
+  // writes them, so these are too.
+  const ownRoute = path.posix.join(srcDir, "routes", route);
+  const ownRoutes = path.posix.join(srcDir, routes);
   // Every route tree main.tsx may load (boot-path.ts): the app's, which is
   // an entry of the build too (vite.config.ts) that only the pages it
   // serves run, and each lean page's.
   const routeTrees = new Set([
-    path.join(srcDir, "app-routes.tsx"),
-    ...Object.values(leanPages).map((each) => path.join(srcDir, each.routes)),
+    path.posix.join(srcDir, "app-routes.tsx"),
+    ...Object.values(leanPages).map((each) =>
+      path.posix.join(srcDir, each.routes)
+    ),
   ]);
   const roots = [...graph.ids()].filter(
     (id) =>
@@ -383,7 +388,7 @@ export const leanParts = ({
     configResolved: (config) => {
       building = config.command === "build";
       ({ base } = config);
-      srcDir = path.join(config.root, "src");
+      srcDir = path.posix.join(config.root, "src");
     },
     buildStart: () => {
       tokens.clear();
@@ -400,7 +405,11 @@ export const leanParts = ({
         if (!isLeanPage(page)) {
           throw new Error(`lean-parts: ${page} is no lean page`);
         }
-        const file = path.resolve(path.dirname(importer), withoutQuery(source));
+        // In the form of every other module id (above), which the
+        // catalog's id carries to locale-preload.ts.
+        const file = normalizePath(
+          path.resolve(path.dirname(importer), withoutQuery(source))
+        );
         return building
           ? `${leanCatalogId}${page}:${file}${leanCatalogEnd}`
           : file;

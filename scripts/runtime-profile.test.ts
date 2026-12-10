@@ -15,6 +15,7 @@ import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { wranglerDevArgs } from "./core-dev.ts";
 import { smokeConfig } from "./workerd-smoke-config.ts";
 import { parseJsonc } from "./wrangler-config-rules.ts";
 
@@ -22,42 +23,17 @@ const root = path.join(import.meta.dirname, "..");
 const read = (file: string): string =>
   readFileSync(path.join(root, file), "utf-8");
 
-const coreScripts = (): Record<string, string> =>
-  z
-    .object({ scripts: z.record(z.string(), z.string()) })
-    .parse(JSON.parse(read("apps/core/package.json"))).scripts;
-
 /**
- * The script that starts core's local dev server: `dev:start`, which `dev`
- * runs after building and migrating, and the e2e stack runs on its own
- * (playwright.config.ts).
+ * The `--var NAME:value`s core's local dev server starts with: `dev:start`
+ * (scripts/core-dev.ts), which `dev` runs after building and migrating,
+ * and the e2e stack runs on its own (playwright.config.ts).
  */
-const localDev = (): string => coreScripts()["dev:start"] ?? "";
-
-const whitespace = /\s+/u;
-
-/**
- * The `--var NAME:value`s an npm script passes to `wrangler <command>`, by
- * name; undefined when the script never runs that command.
- */
-const wranglerVars = (
-  script: string,
-  command: string
-): Record<string, string> | undefined => {
-  const step = script
-    .split("&&")
-    .map((part) => part.trim().split(whitespace))
-    .find(
-      ([program, subcommand]) =>
-        program === "wrangler" && subcommand === command
-    );
-  if (step === undefined) {
-    return undefined;
-  }
+const localDevVars = (): Record<string, string> => {
+  const args = wranglerDevArgs({});
   const vars: Record<string, string> = {};
-  for (const [index, token] of step.entries()) {
-    const value = step[index + 1];
-    if (token === "--var" && value !== undefined) {
+  for (const [index, arg] of args.entries()) {
+    const value = args[index + 1];
+    if (arg === "--var" && value !== undefined) {
       const [name = "", ...rest] = value.split(":");
       vars[name] = rest.join(":");
     }
@@ -67,7 +43,7 @@ const wranglerVars = (
 
 describe("the runtime profile each deployment says", () => {
   it("is workerd in local dev", () => {
-    expect(wranglerVars(localDev(), "dev")?.RUNTIME_PROFILE).toBe("workerd");
+    expect(localDevVars().RUNTIME_PROFILE).toBe("workerd");
   });
 
   it("is workerd in the on-prem smoke run on plain workerd", () => {
@@ -96,12 +72,11 @@ describe("the runtime profile each deployment says", () => {
   // A deployed core's vars are exactly what the admin gives it, without
   // this one: apps/deployer/test/core-vars.test.ts.
   it("lets local dev run App code in core without a sandbox, and never core's wrangler.jsonc", () => {
-    const dev = localDev();
     const { vars } = z
       .object({ vars: z.record(z.string(), z.unknown()).default({}) })
       .parse(parseJsonc(read("apps/core/wrangler.jsonc")));
     expect({
-      dev: wranglerVars(dev, "dev")?.SANDBOX_IN_PROCESS,
+      dev: localDevVars().SANDBOX_IN_PROCESS,
       wrangler: vars.SANDBOX_IN_PROCESS,
     }).toStrictEqual({
       dev: "unbounded",

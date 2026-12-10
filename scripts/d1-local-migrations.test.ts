@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { packageBin } from "./package-bin.ts";
 import { cleanUp, tempDir } from "./workerd-test-server.ts";
 
 const script = path.join(import.meta.dirname, "d1-local-migrations.ts");
@@ -47,12 +48,9 @@ const wranglerConfig = (): string => {
   return config;
 };
 
-const binaries = path.join(import.meta.dirname, "../node_modules/.bin");
-
-/** The environment the e2e stack starts the step in, Wrangler's on the path. */
+/** The environment the e2e stack starts the step in. */
 const stackEnv = (logDir: string): NodeJS.ProcessEnv => ({
   ...process.env,
-  PATH: `${binaries}${path.delimiter}${process.env.PATH ?? ""}`,
   WRANGLER_LOG: "warn",
   WRANGLER_SEND_METRICS: "false",
   WRANGLER_LOG_PATH: path.join(logDir, "missing", "wrangler.log"),
@@ -63,10 +61,14 @@ const migrate = (
   persistTo: string,
   logDir: string
 ): SpawnSyncReturns<string> =>
-  spawnSync("node", [script, "--persist-to", persistTo, "-c", config], {
-    encoding: "utf-8",
-    env: stackEnv(logDir),
-  });
+  spawnSync(
+    process.execPath,
+    [script, "--persist-to", persistTo, "-c", config],
+    {
+      encoding: "utf-8",
+      env: stackEnv(logDir),
+    }
+  );
 
 describe("d1-local-migrations", () => {
   afterEach(cleanUp);
@@ -92,8 +94,9 @@ describe("d1-local-migrations", () => {
     const logDir = tempDir();
     // A table of applied migrations that isn't Wrangler's: no `name`.
     execFileSync(
-      path.join(binaries, "wrangler"),
+      process.execPath,
       [
+        packageBin(import.meta.url, "wrangler"),
         "d1",
         "execute",
         "DB",

@@ -23,6 +23,7 @@ import path from "node:path";
 
 import { z } from "zod";
 
+import { packageBin } from "./package-bin.ts";
 import { d1DatabasesOf, d1MigrationFiles } from "./workerd-d1.ts";
 
 /** Wrangler's table of applied migrations, as Wrangler creates it. */
@@ -120,8 +121,9 @@ const execute = (
   args: readonly string[]
 ): string => {
   const { error, signal, status, stdout } = spawnSync(
-    "wrangler",
+    process.execPath,
     [
+      packageBin(import.meta.url, "wrangler"),
       "d1",
       "execute",
       binding,

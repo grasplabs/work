@@ -12,7 +12,7 @@
  * this script is stopped, all of them stop. `vp run seed` (scripts/seed.ts)
  * fills the stack with a demo company.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -23,6 +23,7 @@ import {
 } from "../apps/core/test/sign-in-config.ts";
 import { withNoBackgroundCompile } from "../apps/core/workerd-v8-flags.ts";
 import { coreDevVarArgs, coreDevVarsPath } from "./core-dev-vars.ts";
+import { packageBin } from "./package-bin.ts";
 
 const frontend = "http://localhost:5173";
 
@@ -39,15 +40,24 @@ const signInVars = Object.entries({
 ]);
 
 /**
+ * Windows has no process groups, and no signal one process can send
+ * another to catch: there a command and what it started are ended with
+ * taskkill (`stop`). Ctrl+C reaches every process of the console itself.
+ */
+const windows = process.platform === "win32";
+
+/**
  * Each command runs in a process group of its own, so stopping it stops
- * what it started too (wrangler's workerd, Vite's esbuild).
+ * what it started too (wrangler's workerd, Vite's esbuild). On Windows it
+ * shares this console, as a group of its own would get a console of its
+ * own.
  */
 const start = (
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv = process.env
 ): ChildProcess =>
-  spawn(command, args, { stdio: "inherit", detached: true, env });
+  spawn(command, args, { stdio: "inherit", detached: !windows, env });
 
 /** The package builder's port, which its stand-in's config names too. */
 const builderPort = 8789;
@@ -78,7 +88,8 @@ const children = [
     }
   ),
   start("vp", ["run", "--filter", "@grasp-os/web", "dev"]),
-  start("wrangler", [
+  start(process.execPath, [
+    packageBin(import.meta.url, "wrangler"),
     "dev",
     "-c",
     "apps/core/test/idp.wrangler.jsonc",
@@ -103,15 +114,34 @@ let stopping = false;
 let killTimer: NodeJS.Timeout | undefined;
 let running = children.length;
 
-const signalAll = (signal: NodeJS.Signals): void => {
-  for (const { pid } of children) {
-    if (pid !== undefined) {
-      try {
-        process.kill(-pid, signal);
-      } catch {
-        // The group is already gone.
-      }
+/**
+ * Signals `child`'s group. On Windows it ends `child` and what it started
+ * at once, whatever the signal, while it runs: once it has exited, its
+ * number may be another process's.
+ */
+const stop = (child: ChildProcess, signal: NodeJS.Signals): void => {
+  const { pid } = child;
+  if (pid === undefined) {
+    return;
+  }
+  if (windows) {
+    if (child.exitCode === null && child.signalCode === null) {
+      spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], {
+        stdio: "ignore",
+      });
     }
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // The group is already gone.
+  }
+};
+
+const signalAll = (signal: NodeJS.Signals): void => {
+  for (const child of children) {
+    stop(child, signal);
   }
 };
 
