@@ -3832,6 +3832,10 @@ msgstr "A demandé d’effacer ce que le Brain a conservé d’une connexion par
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
 msgstr "A demandé d'envoyer, de modifier ou de supprimer un message d'app de chat en tant que bot de l'entreprise"
 
+#: src/activity/audit-words.ts
+msgid "Asked to use a connected tool, which waits for its person to confirm it"
+msgstr "A demandé à utiliser un outil connecté, ce qui attend que la personne concernée le confirme"
+
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
 msgstr "Vous a demandé : {list}"
@@ -20936,6 +20940,10 @@ msgid "Tried to change which tools a connected app allows, but it failed"
 msgstr "A tenté de modifier les outils qu’une application connectée autorise, mais cela a échoué"
 
 #: src/activity/audit-words.ts
+msgid "Tried to change who may use a shared connection, and was refused"
+msgstr "A tenté de modifier qui peut utiliser une connexion partagée, et a été refusé"
+
+#: src/activity/audit-words.ts
 msgid "Tried to choose what a connection's tools may do, and was refused"
 msgstr "A tenté de choisir ce que peuvent faire les outils d’une connexion, et a été refusé"
 
@@ -20952,6 +20960,14 @@ msgid "Tried to disconnect an account, and was refused"
 msgstr "A tenté de déconnecter un compte, et a été refusé"
 
 #: src/activity/audit-words.ts
+msgid "Tried to grant a permission, and was refused"
+msgstr "A tenté d’accorder une autorisation, et a été refusé"
+
+#: src/activity/audit-words.ts
+msgid "Tried to look at the access to remove by hand, and was refused"
+msgstr "A tenté de consulter l’accès à retirer à la main, et a été refusé"
+
+#: src/activity/audit-words.ts
 msgid "Tried to propose a new version of a connector, and was refused"
 msgstr "A tenté de proposer une nouvelle version d’un connecteur, et a été refusé"
 
@@ -20960,8 +20976,28 @@ msgid "Tried to read or choose which places of a shared connection the Brain cop
 msgstr "A tenté de lire ou de choisir les emplacements d’une connexion partagée que le Brain copie, et a été refusé"
 
 #: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, and was refused"
+msgstr "A tenté d’envoyer un événement d’une application à un webhook, et a été refusé"
+
+#: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, but it failed"
+msgstr "A tenté d’envoyer un événement d’une application à un webhook, mais cela a échoué"
+
+#: src/activity/audit-words.ts
 msgid "Tried to unblock a connector's tool, and was refused"
 msgstr "A tenté de débloquer un outil d’un connecteur, et a été refusé"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and it isn't known whether it took effect"
+msgstr "A tenté d’utiliser un outil connecté, et on ne sait pas si cela a pris effet"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and was refused"
+msgstr "A tenté d’utiliser un outil connecté, et a été refusé"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, but it failed"
+msgstr "A tenté d’utiliser un outil connecté, mais cela a échoué"
 
 #: src/activity/audit-words.ts
 msgid "Tried to withdraw a version of a connector, and was refused"

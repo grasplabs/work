@@ -775,15 +775,51 @@ const countIn = (
     : undefined;
 };
 
+/** The outcomes, besides done, an action is recorded with under its own name. */
+type Ended = "refused" | "failed" | "held" | "unknown";
+
+const endedOutcomes: ReadonlySet<unknown> = new Set<Ended>([
+  "refused",
+  "failed",
+  "held",
+  "unknown",
+]);
+
+/** Whether `outcome` is one of those. */
+const isEnded = (outcome: unknown): outcome is Ended =>
+  endedOutcomes.has(outcome);
+
 /**
  * What was tried, for an action core or connect records under its own
  * name when it is refused or fails, with its `outcome` (and why, in
  * `reason`), by that outcome: the action's own words would say it was
- * done. Keyed by the whole action, as each writer records it.
+ * done. A call is also held for its person to confirm, or ends not known
+ * to have taken effect (connect's audit.ts `CallOutcome`). Keyed by the
+ * whole action, as each writer records it.
  */
 const endedWords: Readonly<
-  Record<string, { refused: MessageDescriptor; failed?: MessageDescriptor }>
+  Record<string, Partial<Record<Ended, MessageDescriptor>>>
 > = {
+  "connection.call": {
+    refused: msg`Tried to use a connected tool, and was refused`,
+    failed: msg`Tried to use a connected tool, but it failed`,
+    held: msg`Asked to use a connected tool, which waits for its person to confirm it`,
+    unknown: msg`Tried to use a connected tool, and it isn't known whether it took effect`,
+  },
+  "connection.revocations.viewed": {
+    refused: msg`Tried to look at the access to remove by hand, and was refused`,
+  },
+  // Refused until the admin acknowledges what the audience may read.
+  "brain.connection_audience.changed": {
+    refused: msg`Tried to change who may use a shared connection, and was refused`,
+  },
+  "permission.granted": {
+    refused: msg`Tried to grant a permission, and was refused`,
+  },
+  "webhook.call": {
+    refused: msg`Tried to send an App's event to a webhook, and was refused`,
+    failed: msg`Tried to send an App's event to a webhook, but it failed`,
+  },
   "connection.connect": {
     refused: msg`Tried to connect an account, and was refused`,
     failed: msg`Tried to connect an account, but it failed`,
@@ -833,10 +869,8 @@ export const detailWords = ({
   action,
   detail,
 }: Pick<AuditEvent, "action" | "detail">): string | undefined => {
-  const ended =
-    detail.outcome === "refused" || detail.outcome === "failed"
-      ? endedWords[action]?.[detail.outcome]
-      : undefined;
+  const { outcome } = detail;
+  const ended = isEnded(outcome) ? endedWords[action]?.[outcome] : undefined;
   if (ended !== undefined) {
     return i18n._(ended);
   }

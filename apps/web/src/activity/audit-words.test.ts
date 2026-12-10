@@ -151,6 +151,54 @@ describe("an audit entry's words", () => {
     });
   });
 
+  it("say a call, a webhook, a grant, a look at the access to remove or an audience change was tried, held or of unknown effect, never that it was done, as its outcome records it", () => {
+    const call = "connection.call";
+    const webhook = "webhook.call";
+    expect({
+      used: reads(call, { outcome: "ok" }),
+      replayed: reads(call, { outcome: "replayed" }),
+      callRefused: reads(call, { outcome: "refused", reason: "x.y" }),
+      callFailed: reads(call, { outcome: "failed", reason: "x.y" }),
+      held: reads(call, { outcome: "held" }),
+      unknown: reads(call, { outcome: "unknown" }),
+      revocations: reads("connection.revocations.viewed", {
+        outcome: "refused",
+        reason: "role.forbidden",
+      }),
+      audience: reads("brain.connection_audience.changed", {
+        outcome: "refused",
+        reason: "sync.unacknowledged",
+      }),
+      granted: reads("permission.granted", {
+        outcome: "refused",
+        reason: "permission.not_found",
+      }),
+      delivered: reads(webhook, { outcome: "delivered", status: 200 }),
+      webhookRefused: reads(webhook, {
+        outcome: "refused",
+        reason: "private",
+      }),
+      webhookFailed: reads(webhook, { outcome: "failed", reason: "timeout" }),
+    }).toStrictEqual({
+      used: "Used a connected tool",
+      replayed: "Used a connected tool",
+      callRefused: "Tried to use a connected tool, and was refused",
+      callFailed: "Tried to use a connected tool, but it failed",
+      held: "Asked to use a connected tool, which waits for its person to confirm it",
+      unknown:
+        "Tried to use a connected tool, and it isn't known whether it took effect",
+      revocations:
+        "Tried to look at the access to remove by hand, and was refused",
+      audience:
+        "Tried to change who may use a shared connection, and was refused",
+      granted: "Tried to grant a permission, and was refused",
+      delivered: "Sent an App's event to a webhook",
+      webhookRefused:
+        "Tried to send an App's event to a webhook, and was refused",
+      webhookFailed: "Tried to send an App's event to a webhook, but it failed",
+    });
+  });
+
   it("say code read entities, each by its own name", () => {
     expect({
       get: said("brain.entities.get"),

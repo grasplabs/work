@@ -3832,6 +3832,10 @@ msgstr "Asked to erase what the Brain kept from a shared connection"
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
 msgstr "Asked to send, edit or delete a chat app message as the company's bot"
 
+#: src/activity/audit-words.ts
+msgid "Asked to use a connected tool, which waits for its person to confirm it"
+msgstr "Asked to use a connected tool, which waits for its person to confirm it"
+
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
 msgstr "Asked you about {list}"
@@ -20936,6 +20940,10 @@ msgid "Tried to change which tools a connected app allows, but it failed"
 msgstr "Tried to change which tools a connected app allows, but it failed"
 
 #: src/activity/audit-words.ts
+msgid "Tried to change who may use a shared connection, and was refused"
+msgstr "Tried to change who may use a shared connection, and was refused"
+
+#: src/activity/audit-words.ts
 msgid "Tried to choose what a connection's tools may do, and was refused"
 msgstr "Tried to choose what a connection's tools may do, and was refused"
 
@@ -20952,6 +20960,14 @@ msgid "Tried to disconnect an account, and was refused"
 msgstr "Tried to disconnect an account, and was refused"
 
 #: src/activity/audit-words.ts
+msgid "Tried to grant a permission, and was refused"
+msgstr "Tried to grant a permission, and was refused"
+
+#: src/activity/audit-words.ts
+msgid "Tried to look at the access to remove by hand, and was refused"
+msgstr "Tried to look at the access to remove by hand, and was refused"
+
+#: src/activity/audit-words.ts
 msgid "Tried to propose a new version of a connector, and was refused"
 msgstr "Tried to propose a new version of a connector, and was refused"
 
@@ -20960,8 +20976,28 @@ msgid "Tried to read or choose which places of a shared connection the Brain cop
 msgstr "Tried to read or choose which places of a shared connection the Brain copies, and was refused"
 
 #: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, and was refused"
+msgstr "Tried to send an App's event to a webhook, and was refused"
+
+#: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, but it failed"
+msgstr "Tried to send an App's event to a webhook, but it failed"
+
+#: src/activity/audit-words.ts
 msgid "Tried to unblock a connector's tool, and was refused"
 msgstr "Tried to unblock a connector's tool, and was refused"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and it isn't known whether it took effect"
+msgstr "Tried to use a connected tool, and it isn't known whether it took effect"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and was refused"
+msgstr "Tried to use a connected tool, and was refused"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, but it failed"
+msgstr "Tried to use a connected tool, but it failed"
 
 #: src/activity/audit-words.ts
 msgid "Tried to withdraw a version of a connector, and was refused"

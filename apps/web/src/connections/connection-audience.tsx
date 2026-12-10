@@ -182,9 +182,15 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
   // Whether the next read is a whole one: until one is in, and after any
   // refusal.
   const wholeNext = useRef(true);
+  // Whether reads are still wanted: the page is shown and wants them. An
+  // answer that lands after is dropped, and nothing queued starts.
+  const live = useRef(false);
   const readNow = async (): Promise<void> => {
     if (wholeNext.current) {
       const answer = await readAudiences(core);
+      if (!live.current) {
+        return;
+      }
       wholeNext.current = answer.state === "refused";
       setRead((before) =>
         answer.state === "refused" && before.state === "ready"
@@ -194,6 +200,9 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
       return;
     }
     const settings = await readSettings(core);
+    if (!live.current) {
+      return;
+    }
     wholeNext.current = "refused" in settings;
     setRead((before) => {
       if (before.state !== "ready") {
@@ -208,7 +217,7 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
   // Reads, then once more if asked meanwhile.
   const readInTurn = async (): Promise<void> => {
     await readNow();
-    if (reading.current === "again") {
+    if (reading.current === "again" && live.current) {
       reading.current = "reading";
       await readInTurn();
       return;
@@ -216,6 +225,9 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
     reading.current = "idle";
   };
   const onChanged = (): void => {
+    if (!live.current) {
+      return;
+    }
     if (reading.current !== "idle") {
       reading.current = "again";
       return;
@@ -225,9 +237,13 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
   };
   const back = useEffectEvent(onChanged);
   useEffect(() => {
+    live.current = wanted;
     if (wanted) {
       back();
     }
+    return () => {
+      live.current = false;
+    };
   }, [wanted]);
   useEffect(() => {
     const returned = (): void => {

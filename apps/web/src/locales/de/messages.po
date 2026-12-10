@@ -3832,6 +3832,10 @@ msgstr "Gebeten zu löschen, was das Brain aus einer geteilten Verbindung gespei
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
 msgstr "Das Senden, Bearbeiten oder Löschen einer Chat-App-Nachricht als Bot des Unternehmens angefragt"
 
+#: src/activity/audit-words.ts
+msgid "Asked to use a connected tool, which waits for its person to confirm it"
+msgstr "Die Verwendung eines verbundenen Tools angefragt, die darauf wartet, dass die betroffene Person sie bestätigt"
+
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
 msgstr "Hat Sie zu {list} gefragt"
@@ -20936,6 +20940,10 @@ msgid "Tried to change which tools a connected app allows, but it failed"
 msgstr "Versucht zu ändern, welche Tools eine verbundene App erlaubt, aber es ist fehlgeschlagen"
 
 #: src/activity/audit-words.ts
+msgid "Tried to change who may use a shared connection, and was refused"
+msgstr "Versucht zu ändern, wer eine geteilte Verbindung nutzen darf, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
 msgid "Tried to choose what a connection's tools may do, and was refused"
 msgstr "Versucht auszuwählen, was die Tools einer Verbindung tun dürfen, und wurde abgelehnt"
 
@@ -20952,6 +20960,14 @@ msgid "Tried to disconnect an account, and was refused"
 msgstr "Versucht, ein Konto zu trennen, und wurde abgelehnt"
 
 #: src/activity/audit-words.ts
+msgid "Tried to grant a permission, and was refused"
+msgstr "Versucht, eine Berechtigung zu erteilen, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to look at the access to remove by hand, and was refused"
+msgstr "Versucht, den von Hand zu entfernenden Zugriff anzusehen, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
 msgid "Tried to propose a new version of a connector, and was refused"
 msgstr "Versucht, eine neue Version eines Konnektors vorzuschlagen, und wurde abgelehnt"
 
@@ -20960,8 +20976,28 @@ msgid "Tried to read or choose which places of a shared connection the Brain cop
 msgstr "Versucht zu lesen oder auszuwählen, welche Orte einer geteilten Verbindung das Brain übernimmt, und wurde abgelehnt"
 
 #: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, and was refused"
+msgstr "Versucht, ein Ereignis einer App an einen Webhook zu senden, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to send an App's event to a webhook, but it failed"
+msgstr "Versucht, ein Ereignis einer App an einen Webhook zu senden, aber es ist fehlgeschlagen"
+
+#: src/activity/audit-words.ts
 msgid "Tried to unblock a connector's tool, and was refused"
 msgstr "Versucht, ein Tool eines Konnektors wieder freizugeben, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and it isn't known whether it took effect"
+msgstr "Versucht, ein verbundenes Tool zu verwenden, und es ist nicht bekannt, ob es gewirkt hat"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, and was refused"
+msgstr "Versucht, ein verbundenes Tool zu verwenden, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to use a connected tool, but it failed"
+msgstr "Versucht, ein verbundenes Tool zu verwenden, aber es ist fehlgeschlagen"
 
 #: src/activity/audit-words.ts
 msgid "Tried to withdraw a version of a connector, and was refused"

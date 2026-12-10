@@ -340,6 +340,8 @@ interface Held {
   erasing: boolean;
   /** Core refuses to list the audiences, as when it is out of reach. */
   refusingReads?: boolean;
+  /** Core answers a list of the audiences only once this settles. */
+  answerOnce?: Promise<boolean>;
 }
 
 /** How often the page read the audiences and the teams of core. */
@@ -381,6 +383,7 @@ const asAdmin = async (
       // As core lists them: one with an audience or being erased.
       audiences: async () => {
         reads.audiences += 1;
+        await held.answerOnce;
         if (held.refusingReads === true) {
           await Promise.resolve();
           throw new Error(refusal);
@@ -934,6 +937,58 @@ describe("a shared connection's audience, for an admin", () => {
       ],
       held: { kind: "team", teamId: "t1" },
       says: true,
+    });
+  });
+
+  it("reads one at a time: a return or a change while a read is on its way starts the next only once it is in, and only one, and none once the page is gone", async () => {
+    const held: Held = { audience: { kind: "everyone" }, erasing: false };
+    const reads: Reads = { audiences: 0, teams: 0 };
+    await asAdmin(shared, undefined, held, { reads });
+    const before = reads.audiences;
+    let answer = Promise.withResolvers<boolean>();
+    held.answerOnce = answer.promise;
+    await returnToWindow();
+    // While the first is on its way: two returns and a change.
+    await returnToWindow();
+    await choose("Nobody");
+    await returnToWindow();
+    const whileOnItsWay = reads.audiences - before;
+    held.audience = { kind: "team", teamId: "t1" };
+    held.answerOnce = undefined;
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const afterIn = reads.audiences - before;
+    const shown = audienceSelect()?.value;
+    // Gone while one is on its way and another asked for: neither lands.
+    answer = Promise.withResolvers<boolean>();
+    held.answerOnce = answer.promise;
+    await returnToWindow();
+    await returnToWindow();
+    const gone = reads.audiences;
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    await act(async () => {
+      answer.resolve(true);
+      await Promise.resolve();
+    });
+
+    expect({
+      whileOnItsWay,
+      afterIn,
+      shown,
+      readAfterGone: reads.audiences - gone,
+    }).toStrictEqual({
+      whileOnItsWay: 1,
+      afterIn: 2,
+      shown: "t1",
+      readAfterGone: 0,
     });
   });
 
