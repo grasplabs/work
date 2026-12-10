@@ -20,6 +20,7 @@ import { parseAst } from "rolldown/parseAst";
 import { z } from "zod";
 
 import { createBuilderHttpServer } from "./main.ts";
+import { shimFolderName } from "./plugin.ts";
 import { builderServer, killOnExit } from "./server.ts";
 import { builderLimits } from "./settings.ts";
 import { readyWorkDir } from "./work-dir.ts";
@@ -65,10 +66,11 @@ const importedBy = (file: string): string[] => {
 };
 
 /**
- * Every source file of the program in `own` (its folder: `.ts` and `.js`
- * files alone, never a note or an editor's file beside them), and each
- * module of the shared package or beside them it reaches, their own
- * imports followed: what it makes depends on these alone, beside the
+ * Every source file of the program in `own` (its folder, and the folder
+ * beside it of its modules standing in for Node.js's, plugin.ts: `.ts`
+ * and `.js` files alone, never a note or an editor's file beside them),
+ * and each module of the shared package or beside them it reaches, their
+ * own imports followed: what it makes depends on these alone, beside the
  * versions of what it builds with and runs on. Each by a name that
  * doesn't say where it is installed (`builder/…`, `shared/…`), its
  * folders split by `/` on every system: on-prem runs this folder as it
@@ -79,9 +81,11 @@ export const sourcesOf = (
   own: string
 ): (readonly [name: string, file: string])[] => {
   const shared = path.dirname(required.resolve("@grasp-os/shared/packages"));
-  const files = readdirSync(own, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.[cm]?[jt]s$/u.test(entry.name))
-    .map((entry) => path.join(own, entry.name));
+  const files = [own, path.join(own, shimFolderName)].flatMap((dir) =>
+    (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : [])
+      .filter((entry) => entry.isFile() && /\.[cm]?[jt]s$/u.test(entry.name))
+      .map((entry) => path.join(dir, entry.name))
+  );
   const seen = new Set(files);
   for (const file of files) {
     for (const spec of importedBy(file)) {
@@ -158,7 +162,13 @@ const versionOf = (
  * may, and is the same every time it starts.
  */
 export const ownVersion = (): string =>
-  versionOf(ownSources(), ["rolldown", "modern-tar", "lightningcss"]);
+  versionOf(ownSources(), [
+    "rolldown",
+    "modern-tar",
+    "lightningcss",
+    "@jspm/core",
+    "@noble/hashes",
+  ]);
 
 /**
  * `handle`, answering `GET /version` with `version` itself, and naming it

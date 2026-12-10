@@ -150,6 +150,12 @@ catalog:
   # (packages/builder), through a view of the lock that holds only the
   # importing package and the packages it depends on.
   enhanced-resolve: 5.25.1
+  # The pure-JavaScript Node.js modules (buffer, events, stream, util and
+  # the rest that need no host) the package builder bundles into an App's
+  # page or server code that imports one: the browser polyfills
+  # bundlers have long shipped, prebuilt as ES modules with no
+  # dependencies (packages/builder/src/node).
+  "@jspm/core": 2.1.0
   # The import specifiers of an App's compiled modules, which the compiler
   # points at flat names and at each page module's content-hashed address:
   # Vite's lexer.
