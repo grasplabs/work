@@ -1,0 +1,42 @@
+import { useLingui } from "@lingui/react/macro";
+import { createFileRoute } from "@tanstack/react-router";
+
+import { NotLoadedState } from "../frame/page-states.tsx";
+import { PageSkeletonSettings } from "../frame/skeletons/settings.tsx";
+import { loadFromCore } from "../load-from-core.tsx";
+import { SettingsError, SettingsGroup } from "../settings/section.tsx";
+import { StorageSettings } from "../settings/storage-card.tsx";
+
+// Settings → Storage, for admins: what the organization stores, counted by
+// core when the page opens (`orgSettings.storage()`), as one card
+// (settings/storage-card.tsx), and the plan's allowance under it. Reached
+// from Billing's plan and the Settings sidebar.
+
+const StoragePage = () => {
+  const { t } = useLingui();
+  const page = Route.useLoaderData();
+  if (page.state !== "ready") {
+    return (
+      <SettingsGroup title={t`Storage`}>
+        <NotLoadedState heading="h3" page={page} />
+      </SettingsGroup>
+    );
+  }
+  return <StorageSettings initial={page.data} />;
+};
+
+/** The storage card, then the allowance. */
+const StoragePending = () => (
+  <PageSkeletonSettings sections={[{ rows: 4, title: false }, 3]} />
+);
+
+export const Route = createFileRoute("/_shell/settings/storage")({
+  pendingComponent: StoragePending,
+  errorComponent: SettingsError,
+  component: StoragePage,
+  loader: async ({ context: { core } }) =>
+    await loadFromCore(
+      core,
+      async (session) => await session.orgSettings.storage()
+    ),
+});

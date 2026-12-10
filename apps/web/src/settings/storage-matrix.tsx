@@ -1,0 +1,169 @@
+import { storageCategoryIds } from "@grasp-os/shared/org-storage";
+import type {
+  OrgStorageSummary,
+  StorageCategoryId,
+} from "@grasp-os/shared/org-storage";
+import { colors, media, radius, size } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { useEffect, useLayoutEffect, useRef } from "react";
+
+import { lightness, rgb, token } from "../brain/dot-ink.ts";
+import { StoragePaint } from "./storage-paint.ts";
+import type { MatrixData, MatrixInks } from "./storage-paint.ts";
+import { storageParts } from "./storage-parts.ts";
+
+// Settings › Storage's dot matrix (storage-paint.ts) in its tray: a sunken
+// well of the card, the canvas filling it at the screen's own pixels,
+// sized again as the tray is and painted again in the theme's inks as the
+// theme changes. Pointing at a part says which (`onPoint`), as the legend
+// does; the legend says everything the matrix shows, so the canvas itself
+// is hidden from screen readers.
+
+const styles = stylex.create({
+  tray: {
+    position: "relative",
+    overflow: "hidden",
+    borderRadius: radius.lg,
+    backgroundColor: colors.muted,
+    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+  },
+  canvas: {
+    display: "block",
+    width: "100%",
+    height: { default: "6rem", [media.maxSm]: "5rem" },
+  },
+});
+
+/** What the matrix paints with: each part's ink, the free room's, the scan's, read where it stands. */
+const inksOf = (element: Element): MatrixInks => ({
+  parts: new Map(
+    storageCategoryIds.map((id) => [
+      id,
+      rgb(token(element, storageParts[id].ink)),
+    ])
+  ),
+  free: rgb(token(element, "--damsko-muted-foreground")),
+  scan: rgb(token(element, "--storage-scan")),
+  dark: lightness(rgb(token(element, "--damsko-card"))) < 0.5,
+});
+
+/** What the matrix stands for: each part's bytes, against the plan's storage or all that is stored. */
+const dataOf = (summary: OrgStorageSummary): MatrixData => ({
+  parts: summary.categories.map(({ id, bytes }) => ({ id, bytes })),
+  capacity: summary.includedBytes,
+});
+
+const reducedMotion = (): boolean =>
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Paints the matrix on `canvas`, held in `paintRef`: sized as the canvas
+ * is, at the screen's own pixels, and painted again in the theme's inks
+ * as the theme changes. Hands back what stops it.
+ */
+const paintOn = (
+  canvas: HTMLCanvasElement,
+  paintRef: { current: StoragePaint | undefined }
+): (() => void) => {
+  const paint = new StoragePaint(canvas, inksOf(canvas), reducedMotion());
+  paintRef.current = paint;
+  const measure = (): void => {
+    const { width, height } = canvas.getBoundingClientRect();
+    paint.resize(width, height, window.devicePixelRatio || 1);
+  };
+  measure();
+  const resized = new ResizeObserver(measure);
+  resized.observe(canvas);
+  const recolour = (): void => {
+    paint.recolour(inksOf(canvas));
+  };
+  // The theme is the root's mode (src/theme.js) or the system's.
+  const themeWatch = new MutationObserver(recolour);
+  themeWatch.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-mode", "data-theme", "class", "style"],
+  });
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  scheme.addEventListener("change", recolour);
+  return () => {
+    resized.disconnect();
+    themeWatch.disconnect();
+    scheme.removeEventListener("change", recolour);
+    paint.destroy();
+    paintRef.current = undefined;
+  };
+};
+
+/** The dot matrix of `summary`, its changes painted as they come. */
+export const StorageMatrix = ({
+  summary,
+  arrival,
+  scanning,
+  dissolving,
+  focus,
+  onPoint,
+}: {
+  summary: OrgStorageSummary;
+  /** How `summary` arrives: under the scan's light, or closing up after a clear. */
+  arrival: "reveal" | "settle";
+  /** A count is out: the light sweeps until it answers. */
+  scanning: boolean;
+  /** The share of the caches clearing lets go of while it runs; 0 when it isn't. */
+  dissolving: number;
+  /** The part pointed at here or in the legend. */
+  focus: StorageCategoryId | undefined;
+  onPoint: (id?: StorageCategoryId) => void;
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const paintRef = useRef<StoragePaint | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const stop = canvas === null ? undefined : paintOn(canvas, paintRef);
+    return () => {
+      stop?.();
+    };
+  }, []);
+
+  // In this order: what arrived first, then what ended with it, so a
+  // scan or a clear that ended without an answer is told apart.
+  useEffect(() => {
+    paintRef.current?.show(dataOf(summary), arrival);
+  }, [summary, arrival]);
+
+  useEffect(() => {
+    if (scanning) {
+      paintRef.current?.scan();
+    } else {
+      paintRef.current?.scanFailed();
+    }
+  }, [scanning]);
+
+  useEffect(() => {
+    if (dissolving > 0) {
+      paintRef.current?.dissolve("caches", dissolving);
+    } else {
+      paintRef.current?.restore();
+    }
+  }, [dissolving]);
+
+  useEffect(() => {
+    paintRef.current?.focus(focus);
+  }, [focus]);
+
+  return (
+    <div {...stylex.props(styles.tray)}>
+      <canvas
+        aria-hidden="true"
+        onPointerLeave={() => {
+          onPoint();
+        }}
+        onPointerMove={(event) => {
+          onPoint(paintRef.current?.partAt(event.nativeEvent.offsetX));
+        }}
+        ref={canvasRef}
+        {...stylex.props(styles.canvas)}
+      />
+    </div>
+  );
+};

@@ -24,10 +24,10 @@ import { jsonOf } from "./request-body.ts";
 /** How long a line is kept: a month, as the prototype kept it. */
 export const spokenKeepMs = 30 * 24 * 60 * 60 * 1000;
 
-const prefix = "spoken-lines/";
+export const spokenLinesPrefix = "spoken-lines/";
 
 /** Where the sweep left off (`sweepSpokenLines`). */
-const sweepKey = "spoken-lines-sweep.json";
+export const spokenLinesSweepKey = "spoken-lines-sweep.json";
 
 /** Most lines the sweep looks at in one run. */
 const sweepBatch = 500;
@@ -50,7 +50,7 @@ export interface SpokenKey {
  * it takes out of the cache, by a hash of its words, never the words.
  */
 export const storedKeyOf = async (text: string): Promise<string> =>
-  `${prefix}${await sha256Hex(text)}/`;
+  `${spokenLinesPrefix}${await sha256Hex(text)}/`;
 
 const keyOf = async ({
   text,
@@ -63,7 +63,7 @@ const keyOf = async ({
 
 /** Whether `key` is kept the way lines were before their folders: flat. */
 const isFlat = (key: string): boolean =>
-  !key.slice(prefix.length).includes("/");
+  !key.slice(spokenLinesPrefix.length).includes("/");
 
 /** A line kept within the month, as it was answered; `undefined` when none is. */
 export const keptLine = async (
@@ -152,12 +152,12 @@ export const sweepSpokenLines = async (
   env: Pick<Env, "FILES">,
   now: Date
 ): Promise<Swept> => {
-  const stored = await env.FILES.get(sweepKey);
+  const stored = await env.FILES.get(spokenLinesSweepKey);
   const parsed = sweepSchema.safeParse(
     stored === null ? undefined : jsonOf(await stored.text())
   );
   const listed = await env.FILES.list({
-    prefix,
+    prefix: spokenLinesPrefix,
     limit: sweepBatch,
     ...(parsed.success ? { cursor: parsed.data.cursor } : {}),
   });
@@ -173,7 +173,10 @@ export const sweepSpokenLines = async (
     await env.FILES.delete(old);
   }
   await (listed.truncated
-    ? env.FILES.put(sweepKey, JSON.stringify({ cursor: listed.cursor }))
-    : env.FILES.delete(sweepKey));
+    ? env.FILES.put(
+        spokenLinesSweepKey,
+        JSON.stringify({ cursor: listed.cursor })
+      )
+    : env.FILES.delete(spokenLinesSweepKey));
   return { done: listed.objects.length, full: listed.truncated };
 };

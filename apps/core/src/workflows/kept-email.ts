@@ -13,7 +13,7 @@ import { sweptNothing } from "../cleanup.ts";
 // (`deleteExpiredEmail`), so it is gone one to two days on.
 
 /** Where staged attachments are, in `FILES`: by day, then trigger. */
-const stagedPrefix = "inbound-email/";
+export const stagedEmailPrefix = "inbound-email/";
 
 /** How many days a staged attachment is kept, at least (see above). */
 const stagedRetentionDays = 1;
@@ -40,7 +40,7 @@ export const stagedAttachmentKey = (
   id: string,
   index: number
 ): string =>
-  `${stagedPrefix}${dayOf(new Date())}/triggers/${triggerId}/${id}/${String(index)}-${crypto.randomUUID()}`;
+  `${stagedEmailPrefix}${dayOf(new Date())}/triggers/${triggerId}/${id}/${String(index)}-${crypto.randomUUID()}`;
 
 /** The most staged attachments one clock run deletes: one R2 list and delete. */
 const maxDeletedPerRun = 1000;
@@ -58,10 +58,10 @@ export const deleteExpiredEmail = async (
   now: Date
 ): Promise<Swept> => {
   const { delimitedPrefixes } = await env.FILES.list({
-    prefix: stagedPrefix,
+    prefix: stagedEmailPrefix,
     delimiter: "/",
   });
-  const firstKept = `${stagedPrefix}${firstStagedDay(now)}/`;
+  const firstKept = `${stagedEmailPrefix}${firstStagedDay(now)}/`;
   const expired = delimitedPrefixes.toSorted().filter((day) => day < firstKept);
   const [oldest] = expired;
   if (oldest === undefined) {
@@ -76,7 +76,7 @@ export const deleteExpiredEmail = async (
   }
   await env.FILES.delete(objects.map(({ key }) => key));
   log.info("workflow.email_deleted", {
-    day: oldest.slice(stagedPrefix.length, -1),
+    day: oldest.slice(stagedEmailPrefix.length, -1),
     attachments: objects.length,
   });
   return {

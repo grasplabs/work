@@ -402,9 +402,11 @@ export const rpcParamNames: ParamNames = {
   "OrgSettingsRpc": {
     "appsAddress": [],
     "billing": [],
+    "clearCaches": [],
     "ownAgents": [],
     "signIn": [],
     "staffAccess": [],
+    "storage": [],
     "updateBilling": ["input"],
     "updateOwnAgents": ["input"],
     "updateStaffAccess": ["input"],

@@ -6,6 +6,7 @@ import {
   CircleUserIcon,
   ClockIcon,
   ContrastIcon,
+  DatabaseIcon,
   FileInvoiceIcon,
   LinkIcon,
   LockIcon,
@@ -33,6 +34,7 @@ type SettingsHref =
   | "/settings/audit"
   | "/settings/webhooks"
   | "/settings/billing"
+  | "/settings/storage"
   | "/settings/profile"
   | "/settings/appearance"
   | "/settings/instructions"
@@ -61,6 +63,11 @@ interface SettingsSection {
    * every other section stands in one centred column.
    */
   wide?: true;
+  /**
+   * The page's column is the wider one (`lg`), for a section whose layout
+   * needs more room than a form column (Storage); `sm` otherwise.
+   */
+  roomy?: true;
 }
 
 const settingsGroups: readonly SettingsGroup[] = [
@@ -167,6 +174,16 @@ const settingsSections: readonly SettingsSection[] = [
     group: "workspace",
     icon: FileInvoiceIcon,
     audience: "admins",
+  },
+  {
+    // What the organization stores, and clearing its caches (settings/storage-card.tsx).
+    id: "storage",
+    label: msg`Storage`,
+    href: "/settings/storage",
+    group: "workspace",
+    icon: DatabaseIcon,
+    audience: "admins",
+    roomy: true,
   },
 ];
 

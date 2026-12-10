@@ -20,8 +20,8 @@ import {
 
 // Settings → Billing, for admins: the billing details as a card at its
 // head (settings/billing-card.tsx), their form in a dialog from its one
-// button; the plan, with the way to what AI costs (on AI and spend, not
-// repeated here); and which billing emails go out. Core keeps the
+// button; the plan, with the ways to what AI costs (on AI and spend) and to
+// what the organization stores (on Storage), neither repeated here; and which billing emails go out. Core keeps the
 // billing details (`orgSettings.billing()`), which the organization's
 // admins change here, each field saved as it is left. No payment provider
 // is linked yet, so there is no plan, card or invoice, and no way into
@@ -43,6 +43,15 @@ const Plan = () => {
         <SettingRow help={t`What AI costs this month`} label={t`AI spend`}>
           <Button asChild size="sm" variant="outline">
             <Link to="/settings/ai-providers">{t`AI and spend`}</Link>
+          </Button>
+        </SettingRow>
+        {/* What the organization stores, against the plan's: its own page too. */}
+        <SettingRow
+          help={t`What your files, the Brain and the database take up`}
+          label={t`Storage`}
+        >
+          <Button asChild size="sm" variant="outline">
+            <Link to="/settings/storage">{t`View storage`}</Link>
           </Button>
         </SettingRow>
       </FieldGroup>

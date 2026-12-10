@@ -113,9 +113,12 @@ import { recordFiles } from "./store-references.ts";
 //   (`flushEvents`). Downloads by anyone but the uploader are audited by
 //   the channel; rejections, purges and limit refusals are logged.
 
+/** Where every store's files' bytes are in R2. */
+export const appFilesPrefix = "app-files/";
+
 /** Where a store's files' bytes are in R2. */
 export const filesPrefix = (storeId: StoreId): string =>
-  `app-files/${storeId}/`;
+  `${appFilesPrefix}${storeId}/`;
 
 /**
  * How long a deleted file's bytes are kept: a chunk write admitted just
