@@ -689,7 +689,7 @@ describe("the gateway's package builder", () => {
       });
     });
 
-    it("never keeps a refusal, a build with an entry too large, an answer of no stated length or one shorter than it said", async () => {
+    it("never keeps a refusal, a build too large, an answer of no stated length or one shorter or longer than it said", async () => {
       const encoder = new TextEncoder();
       const answers: Record<string, () => Response> = {
         // Marked by the builder's container itself: the gateway's own
@@ -864,6 +864,56 @@ describe("the gateway's package builder", () => {
         again: await again.text(),
         reached: reached.length,
       }).toStrictEqual({ half: "half", again: "built again", reached: 2 });
+    });
+
+    it("keeps nothing when its reader cancels while awaiting EOF after length bytes", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const sending = writable.getWriter();
+      const reached: string[] = [];
+      const ctx = createExecutionContext();
+      const answer = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        () =>
+          new Response(readable, {
+            headers: {
+              "x-builder-cacheable": "true",
+              "x-answer-length": "8",
+            },
+          }),
+        ctx
+      ).fetch(buildRequest("/build", "cancelled-at-eof"));
+      const reader = answer.body?.getReader();
+      const sent = sending.write(new TextEncoder().encode("12345678"));
+      const first = await reader?.read();
+      await sent;
+      // Start awaiting EOF before cancelling: the upstream never closes.
+      const pendingEof = reader?.read();
+      await reader?.cancel();
+      await pendingEof;
+      await waitOnExecutionContext(ctx);
+      const again = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        builtWhole("built again")
+      ).fetch(buildRequest("/build", "cancelled-at-eof"));
+
+      expect({
+        first:
+          first?.value instanceof Uint8Array
+            ? new TextDecoder().decode(first.value)
+            : undefined,
+        again: await again.text(),
+        reached: reached.length,
+      }).toStrictEqual({
+        first: "12345678",
+        again: "built again",
+        reached: 2,
+      });
     });
 
     it("answers a build from its builder when the bucket fails to give a kept one: the bucket is only a cache", async () => {

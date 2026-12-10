@@ -53,6 +53,7 @@ export const savedAsPassed = ({
   };
   const reader = source.getReader();
   let passedOn = 0;
+  let cancelled = false;
   // The last byte of a `length`-byte stream is written to `toSave` only
   // once EOF is seen: FixedLengthStream commits to R2 as soon as its
   // final byte lands, so holding 1 byte stops an overlong stream from
@@ -79,10 +80,19 @@ export const savedAsPassed = ({
         try {
           next = await readNonEmpty();
         } catch (error) {
+          if (cancelled) {
+            return;
+          }
           await saved(async () => {
             await toSave.abort(error);
           });
           throw error;
+        }
+        // Per WHATWG Streams, `reader.cancel()` resolves a pending `read()`
+        // with `{ done: true }` before `cancel()` finishes: never mistake it
+        // for genuine upstream EOF.
+        if (cancelled) {
+          return;
         }
         if (next.done) {
           if (passedOn !== length) {
@@ -103,7 +113,9 @@ export const savedAsPassed = ({
             }
             await toSave.close();
           });
-          controller.close();
+          if (!cancelled) {
+            controller.close();
+          }
           return;
         }
         const part: unknown = next.value;
@@ -117,7 +129,9 @@ export const savedAsPassed = ({
           await saved(async () => {
             await toSave.abort(invalid);
           });
-          controller.error(invalid);
+          if (!cancelled) {
+            controller.error(invalid);
+          }
           return;
         }
         passedOn += part.byteLength;
@@ -131,12 +145,14 @@ export const savedAsPassed = ({
           await saved(async () => {
             await toSave.abort(long);
           });
-          controller.error(long);
+          if (!cancelled) {
+            controller.error(long);
+          }
           return;
         }
         if (passedOn === length) {
           const prefix = part.subarray(0, part.byteLength - 1);
-          tail = part.subarray(part.byteLength - 1);
+          tail = part.slice(part.byteLength - 1);
           if (prefix.byteLength > 0) {
             await saved(async () => {
               await toSave.write(prefix);
@@ -147,10 +163,14 @@ export const savedAsPassed = ({
             await toSave.write(part);
           });
         }
-        controller.enqueue(part);
+        if (!cancelled) {
+          controller.enqueue(part);
+        }
       },
       // The reader stopped: the save is left short, nothing kept.
       cancel: async (reason) => {
+        cancelled = true;
+        tail = undefined;
         try {
           await reader.cancel(reason);
         } finally {
