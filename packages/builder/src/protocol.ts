@@ -7,18 +7,27 @@
  */
 import {
   graspLockSchema,
+  packageBuildEntriesSchema,
   packageBuilderContract,
-  packageEntrySchema,
+  packageManifestBytes,
   packageTypesLockSchema,
 } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
-/** A build request (`POST /build`): the contract it speaks, a lock, a target and what the App imports of it. */
+/**
+ * A build request (`POST /build`): the contract it speaks, a lock, a
+ * target and what the App imports of it, at most `packageBuildEntries`
+ * entries, each taking at most as many names as a manifest holds of one
+ * (`packageManifestSchema`'s `exports`): past either, refused before any
+ * package is fetched or built.
+ */
 export const buildRequestSchema = z.strictObject({
   contract: z.literal(packageBuilderContract),
   lock: graspLockSchema,
   target: z.enum(["browser", "worker"]),
-  imports: z.record(packageEntrySchema, z.array(z.string().min(1))),
+  imports: packageBuildEntriesSchema(
+    z.array(z.string().min(1).max(1024)).max(packageManifestBytes / 4)
+  ),
 });
 
 /** A types request (`POST /types`): the contract it speaks, a lock and its types-only part. */

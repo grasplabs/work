@@ -1510,6 +1510,36 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     expect(Object.keys(lock.packages)).toHaveLength(10);
   });
 
+  it("links an optional dependency under the platform's scope to nothing, though the package it names is in the graph", async () => {
+    const catalog = new Map<string, NpmMetadata>([
+      ["present", metaOf("present", [release("1.0.0")])],
+      [
+        "wrapper",
+        metaOf("wrapper", [
+          release("1.0.0", {
+            optionalDependencies: {
+              "@grasp-os/sdk": "npm:present@^1.0.0",
+              "present-alias": "npm:present@^1.0.0",
+            },
+          }),
+        ]),
+      ],
+    ]);
+
+    const { lock } = await resolveGraph(registryOf(catalog).connect, {
+      wrapper: "^1.0.0",
+      present: "^1.0.0",
+    });
+
+    expect({
+      edges: lock.packages["wrapper@1.0.0"]?.dependencies,
+      valid: graspLockSchema.safeParse(lock).success,
+    }).toStrictEqual({
+      edges: { "present-alias": "present@1.0.0" },
+      valid: true,
+    });
+  });
+
   it("resolves optional-peer narrowing traps like {p1:'*', p3:'^2||^3'} without refusing", async () => {
     const catalog = new Map<string, NpmMetadata>([
       [
@@ -2097,6 +2127,25 @@ describe("the types of a package that names none", () => {
       types: { direct: {}, packages: {} },
       reads: names,
       most: 2,
+    });
+  });
+
+  it("never read an alias's name as a package's, nor ahead", async () => {
+    const catalog = new Map([
+      ["real", metaOf("real", [release("1.0.0")])],
+      ["own", metaOf("own", [release("1.0.0")])],
+    ]);
+    const { lock } = await resolveGraph(registryOf(catalog).connect, {
+      "my-alias": "npm:real@^1.0.0",
+      own: "^1.0.0",
+    });
+    const { connect, reads } = registryOf(catalog);
+
+    const types = await resolveTypes(connect, lock);
+
+    expect({ types, reads }).toStrictEqual({
+      types: { direct: {}, packages: {} },
+      reads: ["own"],
     });
   });
 

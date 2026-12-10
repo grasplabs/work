@@ -8,10 +8,12 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
   entryLoads,
+  packageBuildEntries,
   packageErrors,
   packageManifestBytes,
   packageManifestSchema,
   packageTypesLockSchema,
+  tooManyEntriesSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
@@ -303,15 +305,16 @@ const latestModulesKey = async (
 
 /**
  * Whether `manifest` is a build of what `imports` takes: the same entries,
- * each built, none refused, and each taking no name it lacks. One built
- * whole (`whole`) has every name it exports, so it takes any: one it
- * doesn't export is refused by the App's own check, as it would be of a
- * build of exactly those names (the compiler's imports.ts). Else every
- * name taken is among its exports, `*` only as a CommonJS module's
- * namespace (its stand-in's `*` export), and what it does as it loads
- * (`entryLoads`) runs whatever it takes.
+ * each built, none refused, and each taking no name it lacks. Every name
+ * taken is among its exports, even of one built whole (`whole`): a name
+ * an ES module gives through `export * from` a CommonJS one is in no
+ * build's exports of it whole, yet a build of its names gives it. Its
+ * namespace (`*`) is an ES module's built whole, or a CommonJS module's
+ * stand-in's `*` export; what it does as it loads (`entryLoads`) runs
+ * whatever it takes.
  */
 const covers = (manifest: PackageManifest, imports: PackageImports): boolean =>
+  Object.keys(manifest.refused).length === 0 &&
   Object.keys(manifest.entries).length === Object.keys(imports).length &&
   Object.entries(imports).every(([entry, names]) => {
     const built = Object.hasOwn(manifest.entries, entry)
@@ -319,13 +322,17 @@ const covers = (manifest: PackageManifest, imports: PackageImports): boolean =>
       : undefined;
     return (
       built !== undefined &&
-      (built.whole ||
-        names.every(
-          (name) =>
-            name === entryLoads ||
-            ((name !== wholeEntry || built.commonJs) &&
-              built.exports.includes(name))
-        ))
+      names.every((name) => {
+        if (name === entryLoads) {
+          return true;
+        }
+        if (name !== wholeEntry) {
+          return built.exports.includes(name);
+        }
+        return built.commonJs
+          ? built.exports.includes(wholeEntry)
+          : built.whole;
+      })
     );
   });
 
@@ -438,10 +445,15 @@ export const bundleHeld = async (
         throw refusedWith(answered.refusal, answered.final);
       }
       // Last, once every file it names is kept: a cut answer keeps none.
+      // Pointed at as the last build only with no entry refused, which
+      // covers nothing (`covers`), so a build with a typo never takes the
+      // place of the clean one before it.
       const latest = await latestModulesKey(graphHash, target, version);
       await Promise.all([
         writeCache(env, key, answered.line),
-        writeCache(env, latest, JSON.stringify({ key })),
+        ...(Object.keys(answered.manifest.refused).length === 0
+          ? [writeCache(env, latest, JSON.stringify({ key }))]
+          : []),
       ]);
       return answered.line;
     }
@@ -493,7 +505,8 @@ const bundleInObject = async (
  * last build where it covers what is taken (`coveringBuild`), read with
  * no call of the App's object, or else made by its object
  * (`bundleInObject`), which answers a final refusal kept there too. None
- * is asked for where nothing is taken.
+ * is asked for where nothing is taken, nor where more is than one build
+ * takes (`packageBuildEntries`), refused for good.
  */
 const packagesBuilt = async (
   env: PackageBuildEnv,
@@ -526,8 +539,14 @@ const packagesBuilt = async (
     throw packageErrors.create("package.scan_overdue");
   }
   const imports = taken(Object.keys(lock.direct));
-  if (Object.keys(imports).length === 0) {
+  const count = Object.keys(imports).length;
+  if (count === 0) {
     return { approval, imports, key: "none", line: nothingBuilt };
+  }
+  // More than one build takes: refused, for good, the builder asked
+  // nothing.
+  if (count > packageBuildEntries) {
+    throw refusedWith(tooManyEntriesSentence, true);
   }
   const version = await versionFor(env, subject.id);
   const key = await packageModulesKey(graphHash, target, imports, version);

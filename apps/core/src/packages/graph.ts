@@ -106,8 +106,9 @@ const edgeFrom = (edge: Edge): string =>
  * The edge to `spec` under `name`, as npm reads a dependency: an npm
  * alias (`npm:<target>@<range>`) leads to its target by its range, under
  * `name`; anything else is the range of `name` itself. An alias with no
- * range (`npm:<target>`) is no range, refused as any other spec is
- * (`registryRange`): what is installed stays said in the lock's request.
+ * range (`npm:<target>`, `npm:<target>@`) is no range, refused as any
+ * other spec is (`registryRange`), never read as any version: what is
+ * installed stays said in the lock's request.
  */
 const edgeOf = (
   name: string,
@@ -117,8 +118,9 @@ const edgeOf = (
   optional: boolean
 ): Edge => {
   const at = spec.startsWith("npm:") ? spec.indexOf("@", 5) : -1;
-  const target = at === -1 ? undefined : spec.slice(4, at);
-  const range = at === -1 ? spec : spec.slice(at + 1);
+  const ranged = at !== -1 && at + 1 < spec.length;
+  const target = ranged ? spec.slice(4, at) : undefined;
+  const range = ranged ? spec.slice(at + 1) : spec;
   return target === undefined || target === name
     ? { name, range, from, peer, optional }
     : { name: target, alias: name, range, from, peer, optional };
@@ -424,6 +426,14 @@ const walk = async (ctx: WalkContext, start: Edge[]): Promise<void> => {
   }
 
   for (const edge of ctx.optional) {
+    // Never fetched, so never refused (`registryRange`): one of or under
+    // the platform's scope is left out, as no package of it is the App's.
+    if (
+      edge.name.startsWith(platformScope) ||
+      localOf(edge).startsWith(platformScope)
+    ) {
+      continue;
+    }
     const present = pickInGraph(
       state,
       edge.name,
@@ -860,11 +870,13 @@ export const resolveTypes = async (
   try {
     const code = codeGraphOf(lock);
     // One wave, as a walk's level is: the next ones read while one is
-    // taken (`metadataConcurrency`), each charged in this order.
-    const wave = Object.keys(lock.direct);
-    for (const [name, version] of Object.entries(lock.direct).filter(
-      ([own]) => directVersion(lock.direct, own) !== undefined
-    )) {
+    // taken (`metadataConcurrency`), each charged in this order. An
+    // alias's name is no package's, so it is in neither.
+    const own = Object.entries(lock.direct).filter(
+      ([name]) => directVersion(lock.direct, name) !== undefined
+    );
+    const wave = own.map(([name]) => name);
+    for (const [name, version] of own) {
       // oxlint-disable-next-line no-await-in-loop -- in order, the ones after it read ahead
       const release = await releaseOf(reader, name, version, wave);
       if (release !== undefined) {

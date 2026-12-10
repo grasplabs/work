@@ -10,9 +10,11 @@ import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
   graspLockHash,
   packageAssetAddress,
+  packageBuildEntries,
   packageManifestBytes,
   packageManifestSchema,
   serverPackageBytes,
+  tooManyEntriesSentence,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
@@ -217,6 +219,24 @@ const builds = async (
     })()
   );
   return said === "ok" && built === undefined ? "none" : said;
+};
+
+/** The manifest App `app`'s page build is handed, its code taking `names` of each entry. */
+const pageManifest = async (app: string, names: Record<string, string[]>) => {
+  const taken = Object.entries(names);
+  const built = await appPackageModules(env, app, "browser", {
+    "src/lib/uses.ts": `${taken
+      .map(
+        ([entry, each], at) =>
+          `import { ${each.map((name) => `${name} as p${at}${name}`).join(", ")} } from ${JSON.stringify(entry)};`
+      )
+      .join("\n")}\nexport const used = [${taken
+      .flatMap(([, each], at) => each.map((name) => `p${at}${name}`))
+      .join(", ")}];\n`,
+  });
+  const text = (await built?.text()) ?? "{}";
+  return z.object({ manifest: packageManifestSchema }).parse(JSON.parse(text))
+    .manifest;
 };
 
 /** How many builds the builder was asked for while `run` ran. */
@@ -704,9 +724,11 @@ describe("asking for packages", () => {
     const sources: Record<string, string>[] = [
       { a: "github:acme/a" },
       { a: "latest" },
-      // An npm alias without a range, by a tag, of no package's name, of
-      // the platform's scope, or naming it.
+      // An npm alias without a range (an empty one too), by a tag, of no
+      // package's name, of the platform's scope, or naming it.
       { a: "npm:other" },
+      { a: "npm:other@" },
+      { a: "npm:@scope/other@" },
       { a: "npm:other@latest" },
       { a: "npm:Not_A_Name@1" },
       { a: "npm:@grasp-os/sdk@^1.0.0" },
@@ -1336,7 +1358,7 @@ describe("building approved packages", () => {
     }).toStrictEqual({ built: [name, `${name}/sub`], refused: {} });
   });
 
-  it("answers an edit taking another name of an entry built whole from the graph's last build, asking the builder nothing, its exports saying what it lacks; a barrel, built down to its names, is built again", async () => {
+  it("answers an edit taking another name of an entry built whole from the graph's last build, asking the builder nothing; one taking a name it lacks, or of a barrel built down to its names, is built again", async () => {
     const [small, barrel] = [named("small"), named("barrel")];
     await publish({
       ...plain(small, "1.0.0"),
@@ -1362,23 +1384,9 @@ describe("building approved packages", () => {
       builder,
       await asked(builder, app, { [small]: "^1.0.0", [barrel]: "^1.0.0" })
     );
-    /** The entries App `app`'s page build is handed, its code taking `names` of each entry. */
     const handed = async (names: Record<string, string[]>) => {
-      const taken = Object.entries(names);
-      const built = await appPackageModules(env, app, "browser", {
-        "src/lib/uses.ts": `${taken
-          .map(
-            ([entry, each], at) =>
-              `import { ${each.map((name) => `${name} as p${at}${name}`).join(", ")} } from ${JSON.stringify(entry)};`
-          )
-          .join("\n")}\nexport const used = [${taken
-          .flatMap(([, each], at) => each.map((name) => `p${at}${name}`))
-          .join(", ")}];\n`,
-      });
-      const text = (await built?.text()) ?? "{}";
-      return z
-        .object({ manifest: packageManifestSchema })
-        .parse(JSON.parse(text)).manifest.entries;
+      const { entries } = await pageManifest(app, names);
+      return entries;
     };
 
     await handed({ [small]: ["a"] });
@@ -1386,6 +1394,8 @@ describe("building approved packages", () => {
     let lacking: Awaited<ReturnType<typeof handed>> = {};
     const wholeAsks = await buildsDuring(async () => {
       another = await handed({ [small]: ["a", "b"] });
+    });
+    const lackingAsks = await buildsDuring(async () => {
       lacking = await handed({ [small]: ["a", "nope"] });
     });
     await handed({ [barrel]: ["v0"] });
@@ -1397,12 +1407,14 @@ describe("building approved packages", () => {
     expect({
       wholeAsks,
       another: another[small] && { ...another[small], file: "" },
+      lackingAsks,
       lacking: lacking[small]?.exports.includes("nope"),
       barrelAsks,
       barrel: barrelAgain[barrel] && { ...barrelAgain[barrel], file: "" },
     }).toStrictEqual({
       wholeAsks: 0,
       another: { file: "", exports: ["a", "b"], commonJs: false, whole: true },
+      lackingAsks: 1,
       lacking: false,
       barrelAsks: 1,
       barrel: {
@@ -1410,6 +1422,91 @@ describe("building approved packages", () => {
         exports: ["v0", "v1"],
         commonJs: false,
         whole: false,
+      },
+    });
+  });
+
+  it("builds again a name an ES module built whole gives through export * from a CommonJS one, which its exports lack, the entry then built down to its names", async () => {
+    const dual = named("dual");
+    await publish({
+      ...plain(dual, "1.0.0"),
+      files: {
+        "index.js": 'export * from "./legacy.cjs";\nexport const esmFn = 1;',
+        "legacy.cjs": "exports.cjsFn = 2;",
+      },
+    });
+    const { app } = await approvedPackage(dual);
+
+    const first = await pageManifest(app, { [dual]: ["esmFn"] });
+    let second: Awaited<ReturnType<typeof pageManifest>> | undefined;
+    const asks = await buildsDuring(async () => {
+      second = await pageManifest(app, { [dual]: ["cjsFn", "esmFn"] });
+    });
+
+    expect({
+      first: first.entries[dual]?.whole,
+      asks,
+      second: second?.entries[dual] && {
+        exports: second.entries[dual].exports.toSorted(),
+        whole: second.entries[dual].whole,
+      },
+      refused: second?.refused,
+    }).toStrictEqual({
+      first: true,
+      asks: 1,
+      second: { exports: ["cjsFn", "esmFn"], whole: false },
+      refused: {},
+    });
+  });
+
+  it("never answers an edit from a build that refused an entry, nor lets one take the place of the clean build before it", async () => {
+    const name = named("typo");
+    await publish({
+      ...plain(name, "1.0.0"),
+      files: { "index.js": "export const a = 1;\nexport const b = 2;" },
+    });
+    const { app } = await approvedPackage(name);
+
+    await pageManifest(app, { [name]: ["a"] });
+    const typo = await pageManifest(app, {
+      [name]: ["a"],
+      [`${name}/missing`]: ["a"],
+    });
+    let after: Awaited<ReturnType<typeof pageManifest>> | undefined;
+    const asks = await buildsDuring(async () => {
+      after = await pageManifest(app, { [name]: ["a", "b"] });
+    });
+
+    expect({
+      typo: Object.keys(typo.refused),
+      asks,
+      after: after?.entries[name]?.exports,
+    }).toStrictEqual({
+      typo: [`${name}/missing`],
+      asks: 0,
+      after: ["a", "b"],
+    });
+  });
+
+  it(`refuses more entries than one build takes (${packageBuildEntries}) for good, asking the builder nothing`, async () => {
+    const name = named("too-many");
+    await publish(plain(name, "1.0.0"));
+    const { app } = await approvedPackage(name);
+    const entries = Array.from(
+      { length: packageBuildEntries + 1 },
+      (_, at) => `${name}/m${at}`
+    );
+
+    let refused: unknown;
+    const asks = await buildsDuring(async () => {
+      refused = await failure(builtFor(app, "worker", entries));
+    });
+
+    expect({ asks, refused }).toStrictEqual({
+      asks: 0,
+      refused: {
+        code: "package.refused",
+        details: { refusals: [tooManyEntriesSentence], final: true },
       },
     });
   });

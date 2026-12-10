@@ -67,6 +67,7 @@ import {
 } from "./assets.ts";
 import { graspPlugin } from "./plugin.ts";
 import type { ResolvedFile } from "./plugin.ts";
+import { tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
 import { isSystemError } from "./store.ts";
 
@@ -165,8 +166,15 @@ const fileRefusal = (
     ? `${entry} isn't valid JSON, so an App can't import it.`
     : undefined);
 
-/** Whether `found`'s own file re-exports more names of other modules than `reexportsMax`. */
+/**
+ * Whether `found`'s own file re-exports more names of other modules than
+ * `reexportsMax`. A JSON or text file re-exports none, never parsed as
+ * code.
+ */
 const isBarrel = (found: ResolvedFile): boolean => {
+  if (/\.(?:json|txt)$/u.test(found.file)) {
+    return false;
+  }
   const text = found.text();
   return (
     text === undefined ||
@@ -470,11 +478,15 @@ const bundleOnce = async (
           commonJs.add(entry);
         }
         // Taken whole, an ES module is its own entry: its namespace is the
-        // entry's. So is one built whole of the App's own accord.
+        // entry's. So is one built whole of the App's own accord, never a
+        // stylesheet or a file a page loads, which no module is.
         if (
           !commonJsEntry &&
           ((taken.get(entry) ?? []).includes(wholeEntry) ||
-            (promoted.has(entry) && found !== undefined && !isBarrel(found)))
+            (promoted.has(entry) &&
+              found !== undefined &&
+              assetTypeOf(found.file) === undefined &&
+              !isBarrel(found)))
         ) {
           whole.add(entry);
           return resolved;
@@ -633,11 +645,16 @@ const bundleOnce = async (
   }
 };
 
-/** What `entries` built come to: a build's manifest, its files' bytes by address, and whether they are too large together. */
+/**
+ * What `entries` built come to: a build's manifest, its files' bytes by
+ * address, whether they are too large together, and how many Rolldown
+ * builds it took (`bundles`), for the log.
+ */
 export interface BuildOutcome {
   manifest: PackageManifest;
   files: Map<string, Uint8Array>;
   tooLarge: boolean;
+  bundles: number;
 }
 
 /**
@@ -746,8 +763,9 @@ const promotedAfter = (
 
 /**
  * `entries` built for `target`, each with the names taken of it, until
- * each that builds does: its files and entries, and why each one that
- * can't build doesn't. Each of `promoted` is tried whole first
+ * each that builds does: its files and entries, why each one that can't
+ * build doesn't, and how many Rolldown builds that took. Each of
+ * `promoted` is tried whole first
  * (`bundleOnce`): one whole too much (`wholeTooMuch`) is built down to its
  * names in the next build, and every one is once a build with any whole
  * fails, is past its limits (`pastLimits`), or has one too much again.
@@ -758,8 +776,9 @@ const builtEach = async (
   entries: readonly (readonly [string, readonly string[]])[],
   limits: BuilderLimits,
   promotedFirst: ReadonlySet<string> = new Set()
-): Promise<Built & { refused: Record<string, string[]> }> => {
+): Promise<Built & { refused: Record<string, string[]>; bundles: number }> => {
   const refused: Record<string, string[]> = {};
+  let bundles = 0;
   const namesOf = new Map(
     entries.map(([entry, names]) => [entry, new Set(names)])
   );
@@ -773,12 +792,13 @@ const builtEach = async (
     ]);
     // oxlint-disable-next-line no-await-in-loop -- built again only after the last build says why
     const ran = await bundleOnce(appDir, target, taken, limits, promoted);
+    bundles += 1;
     if (ran.ok) {
       const next = promotedAfter(ran, promoted, namesOf, demoted, () =>
         pastLimits(ran, refused, target, limits)
       );
       if (next === undefined) {
-        return { files: ran.files, entries: ran.entries, refused };
+        return { files: ran.files, entries: ran.entries, refused, bundles };
       }
       promoted = next;
       demoted = true;
@@ -802,6 +822,7 @@ const builtEach = async (
       for (const [entry, names] of taken) {
         // oxlint-disable-next-line no-await-in-loop -- one entry at a time
         const alone = await builtEach(appDir, target, [[entry, names]], limits);
+        bundles += alone.bundles;
         const reasons = alone.refused[entry];
         if (reasons !== undefined) {
           failing.set(entry, reasons);
@@ -819,7 +840,7 @@ const builtEach = async (
     todo =
       failing.size === 0 ? [] : todo.filter((entry) => !failing.has(entry));
   }
-  return { files: [], entries: {}, refused };
+  return { files: [], entries: {}, refused, bundles };
 };
 
 /**
@@ -867,33 +888,46 @@ export const bundled = async (
         (reach.bytes > most || reach.files > packageBuildFiles)
       );
     };
+    const refused = {
+      ...built.refused,
+      ...Object.fromEntries(
+        Object.keys(built.entries).map((entry) => [
+          entry,
+          [
+            pastAlone(entry)
+              ? tooLargeSentence(entryPackage(entry))
+              : tooLargeTogetherSentence(
+                  target === "worker" ? "server" : "page"
+                ),
+          ],
+        ])
+      ),
+    };
+    // Each reason as said where they fit what core reads of a manifest;
+    // else one sentence for each entry, which `packageBuildEntries` of
+    // them always fit.
+    const fits =
+      Buffer.byteLength(JSON.stringify({ files: [], entries: {}, refused })) <=
+      packageManifestBytes;
     return {
       manifest: {
         files: [],
         entries: {},
-        refused: {
-          ...built.refused,
-          ...Object.fromEntries(
-            Object.keys(built.entries).map((entry) => [
-              entry,
-              [
-                pastAlone(entry)
-                  ? tooLargeSentence(entryPackage(entry))
-                  : tooLargeTogetherSentence(
-                      target === "worker" ? "server" : "page"
-                    ),
-              ],
-            ])
-          ),
-        },
+        refused: fits
+          ? refused
+          : Object.fromEntries(
+              Object.keys(refused).map((entry) => [entry, [tooLargeToBuild]])
+            ),
       },
       files: new Map(),
       tooLarge: true,
+      bundles: built.bundles,
     };
   }
   return {
     manifest,
     files: new Map(built.files.map(({ file, bytes }) => [file.address, bytes])),
     tooLarge: false,
+    bundles: built.bundles,
   };
 };

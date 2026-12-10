@@ -523,7 +523,9 @@ const mostOf = (target: "browser" | "worker"): number =>
  * `line`, a build's manifest for `request`, read: what was asked and
  * approved, and no more. Every entry asked for and approved (one of a
  * direct dependency's, `isLockEntry`) among its entries or refused, never both, and
- * nothing else in either; each entry's file one of its modules, and every
+ * nothing else in either; each entry's file one of its modules, never
+ * both a CommonJS module's stand-in and built whole (`commonJs`, `whole`),
+ * as the builder builds no stand-in whole, and every
  * file each loads among its files too; the kit's modules only where a
  * page's module imports them (none in an App's server); a file that is no
  * module (a stylesheet, or a file one points at) only in a page's build,
@@ -575,7 +577,8 @@ const manifestOf = async (
         Object.hasOwn(manifest.refused, entry)
     ) &&
     Object.values(manifest.entries).every(
-      ({ file }) => types.get(file) === "js"
+      ({ file, commonJs, whole: builtWhole }) =>
+        types.get(file) === "js" && !(commonJs && builtWhole)
     ) &&
     manifest.files.every(
       ({ type, imports, kit: kitImports }) =>

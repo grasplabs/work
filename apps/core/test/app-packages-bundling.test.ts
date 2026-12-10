@@ -200,11 +200,13 @@ const shown = ${taken}();`)
       ),
       ambiguous: ambiguous.ok,
       // The diagnostics as JSON: the message's quotes escaped. The page's
-      // import of the name is where it is refused: no module of a cycle
-      // that gives it two ways exports it (its entry built whole, the
-      // build its first page took covering this one).
+      // import of the package is where it is refused: its entry built
+      // whole gives no name of a cycle that gives it two ways, so that
+      // build covers no page taking it, and the builder says why.
       said: saidOf(ambiguous).includes(
-        JSON.stringify(`"${name}" doesn't export "x"`).slice(1, -1)
+        JSON.stringify(
+          `"${name}" is approved, but it can't run in a page. The package builder said: ${JSON.stringify(`"${name}" doesn't export "x": two of its modules give one by that name.`)}`
+        ).slice(1, -1)
       ),
     }).toStrictEqual({
       unique: ["y of c"],

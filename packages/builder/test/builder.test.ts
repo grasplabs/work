@@ -23,6 +23,7 @@ import {
   npmTarballPath,
   packageAssetAddress,
   packageAssetOf,
+  packageBuildEntries,
   packageBuildFiles,
   packageBuilderContract,
   packageFileOf,
@@ -1405,6 +1406,70 @@ describe("the package builder", () => {
           },
           others,
         ],
+      });
+    });
+
+    it("never builds a stylesheet or a file a page loads whole, large or small, so the entries build in one pass; a JSON file is, never parsed as code", async () => {
+      const large = 300 * 1024;
+      const app = refusalApp(
+        {
+          "package.json": JSON.stringify({
+            name: "subject",
+            version: "1.0.0",
+            exports: {
+              ".": "./index.js",
+              "./data": "./data.json",
+              "./small": "./small.css",
+              "./large": "./large.css",
+              "./image": "./image.png",
+            },
+          }),
+          "index.js": "export const value = 1;",
+          "data.json": JSON.stringify({ prefix: "mdi" }),
+          "small.css": "a { color: red }",
+          "large.css": Array.from(
+            { length: large / 32 },
+            (_, at) => `.c${at} { color: #${at % 10}${at % 10}${at % 10} }`
+          ).join("\n"),
+          "image.png": new Uint8Array(large).fill(7),
+        },
+        {
+          imports: {
+            subject: ["value"],
+            "subject/data": ["default"],
+            "subject/small": [entryLoads],
+            "subject/large": [entryLoads],
+            "subject/image": ["default"],
+          },
+        }
+      );
+      const response = await ask(builder(), "/build", {
+        lock: await lockOf(app),
+        target: "browser",
+        imports: app.imports,
+      });
+      const bundles = field(recordOf(response), "bundles");
+      const answer = await readBuild(response);
+
+      expect({
+        bundles,
+        whole: Object.fromEntries(
+          Object.entries(answer.manifest.entries).map(([entry, { whole }]) => [
+            entry,
+            whole,
+          ])
+        ),
+        refused: answer.refused,
+      }).toStrictEqual({
+        bundles: 1,
+        whole: {
+          subject: true,
+          "subject/data": true,
+          "subject/small": false,
+          "subject/large": false,
+          "subject/image": false,
+        },
+        refused: {},
       });
     });
 
@@ -3234,6 +3299,7 @@ describe("the package builder", () => {
         stderrBytes: 0,
         refetched: 0,
         wrongLength: 0,
+        bundles: 1,
         outcome: "built",
       });
       expect(header).not.toMatch(/subject|builds-/u);
@@ -3488,6 +3554,44 @@ describe("the package builder", () => {
       ]).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
+    it(`refuses a build of more entries than one takes (${packageBuildEntries}) at once, before it fetches a package`, async () => {
+      const name = "too-many-entries";
+      const app: FixtureApp = {
+        name,
+        packages: [
+          {
+            name,
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+        ],
+        direct: { [name]: "1.0.0" },
+        imports: Object.fromEntries(
+          Array.from({ length: packageBuildEntries + 1 }, (_, at) => [
+            `${name}/m${at}`,
+            ["value"],
+          ])
+        ),
+        code: "",
+      };
+
+      const { status, body } = await said(
+        await ask(builder(), "/build", {
+          lock: await lockOf(app),
+          target: "browser",
+          imports: app.imports,
+        })
+      );
+
+      expect({
+        status,
+        why: String(field(body, "error")).includes(
+          `at most ${packageBuildEntries} entries`
+        ),
+        fetched: asked.get(npmTarballPath(name, "1.0.0")),
+      }).toStrictEqual({ status: 400, why: true, fetched: undefined });
+    });
+
     it("types loosely only the package whose declaration files are past what one check holds, saying so and writing none of its files, every smaller package keeping its types", async () => {
       const fixture: FixtureApp = {
         name: "huge-types",
@@ -3722,6 +3826,43 @@ describe("the package builder", () => {
         JSON.parse(decoder.decode(rest.subarray(0, manifestSize)))
       ).toMatchObject({
         name: "typed",
+      });
+    });
+
+    it("lists no alias of a package the kit types among the types' direct dependencies, its own types package typing it", async () => {
+      const fixture: FixtureApp = {
+        name: "kit-alias",
+        packages: [
+          {
+            name: "react",
+            version: "18.99.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+          {
+            name: "@types/my-react",
+            version: "1.0.0",
+            files: { "index.d.ts": "export declare const value: number;" },
+          },
+        ],
+        direct: { "my-react": "react@18.99.0", "@types/my-react": "1.0.0" },
+        imports: { "my-react": ["value"] },
+        code: "",
+      };
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      });
+      const { head } = await framed(response);
+      const { list } = packageTypesHeadSchema.parse(head);
+
+      expect({
+        direct: list.direct,
+        edges: Object.keys(list.edges),
+        loose: list.loose,
+      }).toStrictEqual({
+        direct: { "@types/my-react": "1.0.0" },
+        edges: ["@types/my-react@1.0.0"],
+        loose: [],
       });
     });
 

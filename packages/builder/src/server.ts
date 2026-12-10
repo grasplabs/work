@@ -122,6 +122,17 @@ const answerStream = async (
   return undefined;
 };
 
+/** What a build's process answered, for its log record. */
+const answerFields = (
+  answer: BuildAnswer
+): Record<string, string | number> => ({
+  outcome: answer.outcome,
+  refetched: answer.downloads.refetched,
+  wrongLength: answer.downloads.wrongLength,
+  ...(answer.why === undefined ? {} : { why: answer.why }),
+  ...(answer.bundles === undefined ? {} : { bundles: answer.bundles }),
+});
+
 const json = (status: number, body: unknown, record: LogRecord): Response =>
   Response.json(body, { status, headers: [logged(record)] });
 
@@ -428,10 +439,7 @@ export const builderServer = (place: BuilderPlace) => {
       const { refetched, wrongLength } = answer.downloads;
       const record: LogRecord = {
         ...log,
-        outcome: answer.outcome,
-        refetched,
-        wrongLength,
-        ...(answer.why === undefined ? {} : { why: answer.why }),
+        ...answerFields(answer),
         // A fault on the way in that a second download or a later
         // request hid, or a build too large: a warning, as a time-out's is.
         level:

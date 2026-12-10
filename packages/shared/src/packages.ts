@@ -358,6 +358,22 @@ export const packageBuildFiles = 2048;
 export const packageManifestBytes = packageBuildFiles * 512 + 512 * 1024;
 
 /**
+ * The most entries one build of the package builder takes
+ * (`packageBuildEntriesSchema`): what an App imports of its packages at
+ * once, each subpath one (`date-fns/format`). Past it, core refuses the
+ * build before asking the builder (`tooManyEntriesSentence`), and the
+ * builder a request (protocol.ts), so no build runs a Rolldown build per
+ * entry past it. A manifest refusing every one, by its name (at most 256)
+ * and one reason (at most 500 characters) each, stays under what core
+ * reads of one (`packageManifestBytes`). An App that imports 300 subpaths
+ * of one package builds.
+ */
+export const packageBuildEntries = 1024;
+
+/** The refusal of a build of more entries than one takes (`packageBuildEntries`). */
+export const tooManyEntriesSentence = `The App imports more than ${packageBuildEntries} parts of its packages at once. Import fewer.`;
+
+/**
  * The most artifacts an App's own code makes in a release: its server
  * modules, the files generated of it, the SDK's modules, its pages' code
  * and the kit's files, for an App of at most `platformLimits.authoringFiles`
@@ -477,6 +493,15 @@ export const packageEntrySchema = z
     /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*$/u,
     "a package or one of its subpaths"
   );
+
+/** A record by entry of at most `packageBuildEntries` entries, each `value`. */
+export const packageBuildEntriesSchema = <T extends z.ZodType>(value: T) =>
+  z
+    .record(packageEntrySchema, value)
+    .refine(
+      (record) => Object.keys(record).length <= packageBuildEntries,
+      `at most ${packageBuildEntries} entries`
+    );
 
 /** The package an entry is of: `date-fns/format` is `date-fns`'s. */
 export const entryPackage = (entry: string): string => {
@@ -636,10 +661,12 @@ export const graspLockSchema = z
     direct: z.record(packageNameSchema, lockedEdgeSchema),
     /**
      * The entries a lock approved before every entry of a direct
-     * dependency was named its: part of what its hash covers, so kept as
-     * it was approved, and read by nothing. A new lock has none.
+     * dependency was named its: part of what its hash covers, so a lock
+     * approved then (its row in the database) keeps them as they were
+     * approved, for as long as it is kept, and nothing reads them. A new
+     * lock has none.
      */
-    entries: z.array(packageEntrySchema).optional(),
+    entries: z.array(packageEntrySchema).max(256).optional(),
     packages: z.record(z.string(), lockedPackageSchema),
   })
   .superRefine(({ direct, packages }, context) => {
@@ -892,8 +919,7 @@ export type PackageFile = z.infer<typeof packageFileSchema>;
  */
 export const packageManifestSchema = z.strictObject({
   files: z.array(packageFileSchema).max(packageBuildFiles),
-  entries: z.record(
-    packageEntrySchema,
+  entries: packageBuildEntriesSchema(
     z.strictObject({
       file: sha256Schema,
       // As many as the manifest's bytes hold (`"x",` is the shortest):
@@ -907,7 +933,7 @@ export const packageManifestSchema = z.strictObject({
       whole: z.boolean(),
     })
   ),
-  refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+  refused: packageBuildEntriesSchema(z.array(z.string().max(500)).max(50)),
 });
 export type PackageManifest = z.infer<typeof packageManifestSchema>;
 

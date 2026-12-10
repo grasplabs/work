@@ -214,10 +214,14 @@ export const packageTypes = async (
       store.holds(locked) ? [key] : []
     )
   );
+  // An alias of a package the kit types (`kitTyped`) is no root, as the
+  // kit's own never is (`reached`).
   const rootsOf = (name: string): [string, string][] =>
     [name, definitelyTyped(name)].flatMap((root): [string, string][] => {
       const version = direct[root];
-      return version === undefined ? [] : [[root, version]];
+      return version === undefined || kitTyped(lockedTarget(root, version).name)
+        ? []
+        : [[root, version]];
     });
   const reachedOf = (name: string): string[] =>
     reached(packages, rootsOf(name)).filter((key) => stored.has(key));
