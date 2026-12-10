@@ -862,28 +862,36 @@ export const pickSyncPlaces = async (
   return { places, version };
 };
 
+/** How the connector of `provider` says its Brain items' readers name the connection's own account (`ownReader`). */
+const ownReaderKind = (provider: string): "address" | "subject" | undefined => {
+  const signIn = appRecord(provider)?.signIn;
+  return signIn?.kind === "oauth2" || signIn?.kind === "api_key"
+    ? signIn.ownReader
+    : undefined;
+};
+
 /**
  * The connection's own account as its connector says its Brain items'
- * readers name it (`ownReader` of its provider's sign-in): by the address
- * the sign-in verified, or by its stable ID. Null where the connector
- * doesn't say, or the provider didn't give it.
+ * readers name it (`ownReaderKind`): by its stable ID, or by the address
+ * the provider confirmed for it at the last renewal (`verifiedEmail`,
+ * the one its person proves by it: connections.ts `personalAccounts`),
+ * never the one it was connected under, which a rename leaves behind.
+ * Null where the connector doesn't say, or the provider didn't give or
+ * confirm it: core then tells none of the account's files from its
+ * owner's own, and keeps each for its owner alone.
  */
 const ownReaderOf = ({
   provider,
   accountId,
-  accountEmail,
+  verifiedEmail,
 }: {
   provider: string;
   accountId: string | null;
-  accountEmail: string | null;
+  verifiedEmail: string | null;
 }): string | null => {
-  const signIn = appRecord(provider)?.signIn;
-  const by =
-    signIn?.kind === "oauth2" || signIn?.kind === "api_key"
-      ? signIn.ownReader
-      : undefined;
+  const by = ownReaderKind(provider);
   if (by === "address") {
-    return accountEmail;
+    return verifiedEmail;
   }
   return by === "subject" ? accountId : null;
 };
@@ -912,7 +920,7 @@ const nativeConnectionsAfter = async (
       server: connections.server,
       tenant: connections.tenant,
       accountId: connections.accountId,
-      accountEmail: connections.accountEmail,
+      verifiedEmail: connections.verifiedEmail,
     })
     .from(connections)
     .where(
@@ -985,9 +993,10 @@ export const listSyncSources = async (
  * read, by connection ID after `after`, whatever syncs their connectors
  * have: each active one of a connector of the release for its provider,
  * of someone whose erasure hasn't begun, with its tenant and its own
- * account as its items' readers name it (`ownReaderOf`). One whose
- * account can't be named so is left out: the Brain reads nothing of it
- * it couldn't tell its own from another's.
+ * account as its items' readers name it (`ownReaderOf`; null while the
+ * provider confirms none). One whose connector doesn't say how its items
+ * name its own account is left out: the Brain reads nothing of it it
+ * couldn't tell its own from another's.
  */
 export const listPersonalConnections = async (
   env: Env,
@@ -1000,9 +1009,8 @@ export const listPersonalConnections = async (
   );
   const { rows, next } = await nativeConnectionsAfter(env, after, false);
   return {
-    connections: rows.flatMap((row): PersonalConnection[] => {
-      const account = ownReaderOf(row);
-      return row.ownerUserId === null || account === null
+    connections: rows.flatMap((row): PersonalConnection[] =>
+      row.ownerUserId === null || ownReaderKind(row.provider) === undefined
         ? []
         : [
             {
@@ -1010,10 +1018,10 @@ export const listPersonalConnections = async (
               ownerUserId: row.ownerUserId,
               provider: row.provider,
               tenant: row.tenant,
-              account,
+              account: ownReaderOf(row),
             },
-          ];
-    }),
+          ]
+    ),
     next,
   };
 };

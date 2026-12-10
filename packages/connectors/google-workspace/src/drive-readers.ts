@@ -1,10 +1,8 @@
 import { v } from "@grasp-os/sdk/connector";
 
 // Who may open a file of a person's own My Drive, as its permissions and
-// the folders above it say: the rule the native sync of the person's own
-// Drive (drive-sync.ts) and the declared one (own-drive-items.ts) share,
-// so both give the same file the same readers. The declared sync keeps it
-// once the native one is gone.
+// the folders above it say (own-drive-items.ts): the rule the native sync
+// of the person's own Drive gave each file, kept as it gave it.
 //
 // Readers come from the file's own `permissions`, which Google fills for
 // anyone who can share it, as an owner can: a user or a group by address;
@@ -46,7 +44,7 @@ export const Permission = v.object({
     .optional(),
 });
 
-/** A permission as both syncs read it: the native one with its own schema. */
+/** A permission as the sync reads it. */
 export interface PermissionEntry {
   readonly type: string;
   readonly emailAddress?: string | null | undefined;
@@ -146,15 +144,19 @@ export type Folder = {
 } | null;
 
 /**
- * The one folder `parents` names: null where they name none or more than
- * one. Drive says "A file can only have one parent folder", but a file
- * from before that rule may still name several; under more than one, no
- * one chain says what it inherits, so it has no readers rather than those
- * of whichever folder Drive named first.
+ * The one folder `parents` names: null where they name none, more than
+ * one, or one with no ID. Drive says "A file can only have one parent
+ * folder", but a file from before that rule may still name several; under
+ * more than one, no one chain says what it inherits, so it has no readers
+ * rather than those of whichever folder Drive named first. An empty ID is
+ * no folder: never the root, which a root Drive named as "" would match.
  */
 export const soleParent = (
   parents: readonly string[] | null | undefined
-): string | null => (parents?.length === 1 ? (parents[0] ?? null) : null);
+): string | null => {
+  const [only] = parents?.length === 1 ? parents : [];
+  return only === undefined || only === "" ? null : only;
+};
 
 /**
  * The alias of the person's My Drive root: "The alias `root` can be used

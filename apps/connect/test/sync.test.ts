@@ -11,6 +11,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { connections, erasedPeople } from "../src/db/schema.ts";
+import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
   connectAccount,
@@ -443,11 +444,53 @@ describe("the people's own connections the Brain reads", () => {
     // A native sync's source names the account as the listing does, and
     // there is none of a connector with no sync.
     expect({
-      bens: sources
-        .filter(({ connectionId }) => connectionId === bens)
+      annas: sources
+        .filter(({ connectionId }) => connectionId === annas)
         .map(({ account }) => account),
       carls: sources.filter(({ connectionId }) => connectionId === carls),
-    }).toStrictEqual({ bens: [ben.email], carls: [] });
+    }).toStrictEqual({ annas: [ownAccount(anna).subject], carls: [] });
+  });
+
+  it("names a Google account by the address its last renewal confirmed, and by none while no renewal confirms one", async () => {
+    const [eva, finn] = [someone(), someone()];
+    const evas = await connectAccount(
+      providers,
+      eva,
+      ownAccount(eva, "google")
+    );
+    const finns = await connectAccount(
+      providers,
+      finn,
+      ownAccount(finn, "google")
+    );
+    // Eva's address is renamed at Google; Finn's is no longer verified.
+    const renamed = `renamed-${eva.email}`;
+    for (const [token, held] of providers.state.grants) {
+      if (held.subject === ownAccount(eva, "google").subject) {
+        providers.state.grants.set(token, { ...held, email: renamed });
+      }
+      if (held.subject === ownAccount(finn, "google").subject) {
+        providers.state.grants.set(token, { ...held, emailVerified: false });
+      }
+    }
+    await Promise.all(
+      [evas, finns].map(async (id) => {
+        await env.DB.prepare(
+          "UPDATE connection_tokens SET access_expires_at = 0 WHERE connection_id = ?"
+        )
+          .bind(id)
+          .run();
+        await accessTokenFor(env, id);
+      })
+    );
+
+    // Still listed while unconfirmed, so its mail and calendars go on; its
+    // Drive files then go to Finn's own store only (core's `planOf`).
+    expect(
+      listedOf(await personalListed(), [evas, finns]).map((each) =>
+        each === "not listed" ? each : each.account
+      )
+    ).toStrictEqual([renamed, null]);
   });
 
   it("leaves out a shared connection, one not active, one of someone whose erasure began, and one whose connector doesn't say how its items name its account", async () => {

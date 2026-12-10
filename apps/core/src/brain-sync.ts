@@ -483,16 +483,27 @@ const readerKeyOf = (reader: SourceReader): string | undefined => {
 };
 
 /**
+ * How a sync's items are placed on a person's own connection: all of them
+ * in its owner's own store (`owner`: a declared sync of mail or of a
+ * calendar, whatever an item names), or each file by who may open it at
+ * the source (`readers`: a native sync's, and a declared sync of the
+ * person's own drive). A constant of the sync, never read from a page.
+ */
+type Routes = "owner" | "readers";
+
+/**
  * Where `item` goes and who reads it. Of a place picked on a shared
- * connection, the shared store, for the place's group. Of a declared
- * sync on a person's own connection, the owner's own store, whatever it
- * is. Else (a native sync's) the owner's own store for mail, events and
- * attachments, and for a file whose readers name nobody but the
- * connection's own account (or couldn't be read whole); else the shared
+ * connection, the shared store, for the place's group. Of a person's own
+ * connection, its owner's own store for a sync of `owner` routes, and for
+ * mail, events and attachments, a file whose readers couldn't be read
+ * whole, and a file whose readers name nobody but the connection's own
+ * account as connect confirmed it (`source.account`: none known, none
+ * other can be told from it, so the owner's alone); else the shared
  * store, read by its readers.
  */
 const planOf = (
   source: Source,
+  routes: Routes,
   item: Extract<SyncItem, { gone: false }>
 ): Plan => {
   // A place picked on a shared connection: its group, never an owner's,
@@ -510,23 +521,23 @@ const planOf = (
     };
   }
   const own: Plan = { store: "own", readersKey: null };
-  // A declared sync's place on a person's own connection (no kind of its
-  // own): its owner's, decided by the connection (`addBrainSource`), never
-  // by an address its items name, which a renamed account no longer
-  // matches. Its readers are checked as the page is read, used for none of
-  // this.
-  if (source.kind === null) {
+  // A sync of the owner's alone (mail, calendars): decided by the
+  // connection (`addBrainSource`), never by an address its items name,
+  // which a renamed account no longer matches.
+  if (routes === "owner") {
     return own;
   }
   // Mail is its mailbox's own person's alone, an attachment its message's.
   if (item.kind !== "file" || item.partOf !== null || item.readers === null) {
     return own;
   }
+  // The owner's own account unknown (connect confirmed no address for it):
+  // no reader can be told from the owner, so nobody but the owner reads.
+  if (source.account === null) {
+    return own;
+  }
   const readers = readersOf(source, item.readers);
-  const owner =
-    source.account === null
-      ? undefined
-      : `account:${comparable(source.account)}`;
+  const owner = `account:${comparable(source.account)}`;
   const keys = [
     ...new Set(readers.flatMap((reader) => readerKeyOf(reader) ?? [])),
   ].toSorted();
@@ -638,6 +649,11 @@ interface Applying {
    * having none.
    */
   kind: Kind;
+  /**
+   * How the page's items are placed (`planOf`): a native sync's by their
+   * readers, a declared sync's as core takes it (`brainSyncsTaken`).
+   */
+  routes: Routes;
   asked: string[];
   /**
    * The page's counters as stored, this read's included: as the claimed
@@ -1453,7 +1469,7 @@ const applyRemovals = async (
     if (row.store !== "shared" || applying.mode === "names") {
       continue;
     }
-    const plan = planOf(source, item);
+    const plan = planOf(source, applying.routes, item);
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
     const changed = await (plan.store === "own"
       ? leave(applying, row)
@@ -1511,7 +1527,7 @@ const applyAdds = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
-    await add(applying, row, item, planOf(source, item), text);
+    await add(applying, row, item, planOf(source, applying.routes, item), text);
   }
 };
 
@@ -2219,6 +2235,7 @@ const syncPage = async (
     stream,
     mode: "page",
     kind: nativeKindOf(source),
+    routes: "readers",
     asked: [],
     counts: {
       added: source.added,
@@ -3324,11 +3341,19 @@ const completeSyncErasures = async (
 //   one whose parts disagree (`pagesOf`). Every page after must name the
 //   row's person, checked in the statement that takes the row
 //   (`takeBrainSource`): one of a shared connection names none.
-// - A person's own content in the company's store: everything a person's
-//   own place applies goes to their own store, in the connection's group
-//   (`planOf`, `syncGroupOf`), whatever its kind or the readers its items
-//   name, which are checked as the page is read and route nothing; the
+// - A person's own content in the company's store: a person's own place
+//   applies to their own store, in the connection's group (`planOf`,
+//   `syncGroupOf`), whatever its kind or the readers its items name, for
+//   every sync core takes as its owner's (`routes`: mail, calendars); the
 //   shared store refuses an owner's source besides (brain-next's store).
+//   Only their own drive's files go by who may open each (`readers`), as
+//   a native sync's do: one shared with others to the shared store for
+//   exactly those its connector names, one only its owner may open, whose
+//   readers it couldn't read whole, or whose owner connect confirmed no
+//   address for, to their own store. A file whose sharing changed at the
+//   same version isn't held where it was (`applyPageItems`): it is read
+//   again and crosses, and what leaves the shared store, or is read by
+//   fewer there, does so before any content is read.
 // - A person erased, or who may not act, mid-page: their place is taken
 //   only while their erasure hasn't begun and they may act, and added only
 //   before it began, each in its own statement; a page that can't be
@@ -3735,22 +3760,24 @@ const contentOf = async (
 const recordItem = (
   record: BrainPage["records"][number],
   content: SyncContent | null
-): PageItem => ({ ...record, gone: false, content });
+): Extract<SyncItem, { gone: false }> => ({ ...record, gone: false, content });
 
 /**
  * Applies `page`'s deletions and records through `applying`: first what
- * needs no content (its deletions, parts going with their item, and what
- * the Brain holds at the version named, stamped with the listing), then
- * the rest a read of content at a time (`contentOf`), each applied before
- * the next is read, so a run that dies or runs out of budget keeps what
- * it applied, and the page's next delivery reads only what is left.
- * Whether all of it was applied; false where its content waits.
+ * needs no content (what leaves the shared store or is read by fewer
+ * there, its deletions, parts going with their item, and what the Brain
+ * holds at the version named, where its readers put it, stamped with the
+ * listing), then the rest a read of content at a time (`contentOf`), each
+ * applied before the next is read, so a run that dies or runs out of
+ * budget keeps what it applied, and the page's next delivery reads only
+ * what is left. Whether all of it was applied; false where its content
+ * waits.
  */
 const applyPageItems = async (
   applying: Applying,
   page: BrainPage
 ): Promise<boolean> => {
-  const { env, budget } = applying;
+  const { env, budget, source, routes } = applying;
   const rows = await rowsOf(
     applying,
     page.records.map(({ id }) => ({ gone: true, id }))
@@ -3759,12 +3786,31 @@ const applyPageItems = async (
   let left: BrainPage["records"] = [];
   for (const record of page.records) {
     const row = rows.get(record.id);
+    // Held only where it is at that version and where its readers now put
+    // it: a declared version moves with content alone, so a file shared or
+    // un-shared since is read again, to cross to the store it now goes to.
     const kept =
       row !== undefined &&
       row.store !== null &&
+      row.store === planOf(source, routes, recordItem(record, null)).store &&
       // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
       row.marker === (await markerOf(record));
     (kept ? held : left).push(record);
+  }
+  // What the shared store holds of the rest: out of it, or read by fewer,
+  // before any content is read (`applyRemovals`), so who lost a file's
+  // sharing never waits on a read of its content, nor on one that fails.
+  const narrowed = left.filter(({ id }) => rows.get(id)?.store === "shared");
+  if (narrowed.length > 0) {
+    await applyRemovals(
+      applying,
+      {
+        items: narrowed.map((record) => recordItem(record, null)),
+        more: true,
+      },
+      rows,
+      { out: [], dropped: [] }
+    );
   }
   if (page.deleted.length + held.length > 0) {
     await apply(applying, {
@@ -3827,7 +3873,7 @@ const applyBrainPage = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  kind: Kind,
+  { kind, routes }: Taken,
   taken: Source,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -3874,6 +3920,7 @@ const applyBrainPage = async (
     stream: page.stream === "listing" ? "relist" : "changes",
     mode: "declared",
     kind,
+    routes,
     asked: [],
     counts: {
       added: source.added,
@@ -3924,7 +3971,7 @@ const applyTaken = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  { kind, listed }: Taken,
+  taken: Taken,
   { named, personal }: AtConnect,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -3934,7 +3981,7 @@ const applyTaken = async (
   let source = await takeBrainSource(db, budget, page, leaseId);
   if (source === undefined) {
     if (
-      (await addBrainSource(env, db, budget, page, listed, personal)) ===
+      (await addBrainSource(env, db, budget, page, taken.listed, personal)) ===
       "refused"
     ) {
       return "refused";
@@ -3950,7 +3997,7 @@ const applyTaken = async (
       db,
       budget,
       page,
-      kind,
+      taken,
       source,
       leaseId
     );
@@ -3981,13 +4028,17 @@ const applyTaken = async (
 
 /**
  * A declared sync core takes: the kind of its items as a person's steps
- * name them (`stepped`), and whether its places are those a person's own
+ * name them (`stepped`), whether its places are those a person's own
  * account lists (a mailbox's folders), which connect's whole listing of
- * them names (`listed`, followed as picks are: `syncAtConnect`).
+ * them names (`listed`, followed as picks are: `syncAtConnect`), and how
+ * its items on a person's own connection are placed (`routes`, `planOf`):
+ * a person's own drive by who may open each file, every other its
+ * owner's alone.
  */
 interface Taken {
   kind: Kind;
   listed: boolean;
+  routes: Routes;
 }
 
 /**
@@ -3998,11 +4049,16 @@ interface Taken {
  * and core takes every declared sync of Brain items.
  */
 const brainSyncsTaken: Readonly<Record<string, Taken>> = {
-  "microsoft-365/libraries": { kind: "file", listed: false },
-  "microsoft-365/calendar": { kind: "event", listed: false },
-  "microsoft-365/mail": { kind: "mail", listed: true },
-  "google-workspace/calendar": { kind: "event", listed: false },
-  "google-workspace/gmail": { kind: "mail", listed: false },
+  "microsoft-365/libraries": { kind: "file", listed: false, routes: "owner" },
+  "microsoft-365/calendar": { kind: "event", listed: false, routes: "owner" },
+  "microsoft-365/mail": { kind: "mail", listed: true, routes: "owner" },
+  "google-workspace/calendar": {
+    kind: "event",
+    listed: false,
+    routes: "owner",
+  },
+  "google-workspace/drive": { kind: "file", listed: false, routes: "readers" },
+  "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };
 
 /**

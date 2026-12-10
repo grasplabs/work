@@ -37,7 +37,7 @@ import { apisHost } from "./google.ts";
 // takes `supportsAllDrives` too; `files.export` takes only its `mimeType`
 // (https://developers.google.com/workspace/drive/api/reference/rest/v3/files/export).
 // Everything else (content, versions, the bin, `removed`, where a read
-// stops) is the person's own Drive sync's (drive-sync.ts), on this scope.
+// stops) is drive-sync.ts's, on this scope.
 //
 // Who may read what it brings is the connection's Brain audience, which an
 // admin chooses inside Grasp (GRA-1831): the drive's own permissions are

@@ -71,8 +71,11 @@ const DriveFile = v.object({
     .object({ emailAddress: v.string().nullable().optional() })
     .nullable()
     .optional(),
-  /** Asked only where a feed reads it: its folder (drive-readers.ts `soleParent`). */
-  parents: v.array(v.string().min(1)).nullable().optional(),
+  /**
+   * Asked only where a feed reads it: its folder (drive-readers.ts
+   * `soleParent`, which takes an empty ID for none).
+   */
+  parents: v.array(v.string()).nullable().optional(),
   /** Asked only where a feed reads it: who it is shared with (drive-readers.ts). */
   permissions: v.array(Permission).nullable().optional(),
 });

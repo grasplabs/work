@@ -1,9 +1,10 @@
 /**
- * Where tests set a person's Google Drive for native sync
- * (brain-sync.test.ts): POST `{ subject, drive }`, the Google account's
+ * Where tests set a person's own Google Drive for the Brain's sync of it
+ * (brain-sync-drive*.test.ts): POST `{ subject, drive }`, the Google account's
  * subject (its token is `access.<subject>`, test/connect-providers.ts) and
  * what its Drive holds (`DriveWorld`). GET it with `subject` for how many
- * requests that Drive was sent (`{ reads }`).
+ * requests that Drive was sent, and how many of them read a file's
+ * content, its bytes or its export (`{ reads, contentReads }`).
  */
 export const driveSyncControlUrl = "https://drive-control.test/drive";
 
@@ -16,6 +17,11 @@ export interface DriveWorld {
   start: string;
   /** Every file the person owns, in listing order. */
   owned: DriveFile[];
+  /**
+   * Every folder the account can list, in listing order, below its My
+   * Drive root (`my-drive`); none when unset.
+   */
+  folders?: DriveFile[];
   /** The change feed, by page token: a token not here answers 404. */
   changes: Record<string, Record<string, unknown>>;
   /** Each file's content, by ID: exported text or its own bytes. */
@@ -32,12 +38,14 @@ export interface DriveWorld {
 }
 
 /**
- * Google Drive v3 as the Google Workspace connector's sync reads it
- * (packages/connectors/google-workspace/src/drive-sync.ts): the change
- * feed's start, the listing of what the person owns, the change feed,
- * each file's export or bytes, and its metadata's version now. It answers only for an account a test set
- * a Drive for, by the token connect sends, so every other test's Google
- * stays as it was.
+ * Google Drive v3 as the Google Workspace connector's sync of a person's
+ * own Drive reads it (own-drive-items.ts): the change feed's start, the
+ * listings of what the person owns, of their folders and of a child of
+ * their My Drive root, the change feed, and each file's export or bytes
+ * and its state now. Google's userinfo, which names the person, is
+ * test/connect-providers.ts's own. It answers only for an account a test
+ * set a Drive for, by the token connect sends, so every other test's
+ * Google stays as it was.
  *
  * Self-contained, with nothing from outside the function: core's tests
  * run it inside the Worker that stands in for the internet behind connect
@@ -48,6 +56,8 @@ export const driveSyncFake = () => {
   const worlds = new Map<string, object>();
   /** The requests each Drive was sent, by subject. */
   const reads = new Map<string, number>();
+  /** The requests for a file's bytes or export, by subject. */
+  const contentReads = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
   const notFound = () =>
@@ -57,8 +67,8 @@ export const driveSyncFake = () => {
     typeof value === "object" && value !== null
       ? Reflect.get(value, key)
       : undefined;
-  /** A file's version now: as the change feed last gave it, else as the listing does. */
-  const versionNow = (world: object, id: string): unknown => {
+  /** A file as it is now: as the change feed last gave it, else as the listing does. */
+  const fileNow = (world: object, id: string): unknown => {
     const pages = field(world, "changes");
     const changed = Object.values(
       typeof pages === "object" && pages !== null ? pages : {}
@@ -67,15 +77,40 @@ export const driveSyncFake = () => {
       return (Array.isArray(entries) ? entries : []).flatMap(
         (entry: unknown) => {
           const file = field(entry, "file");
-          return field(file, "id") === id ? [field(file, "version")] : [];
+          return field(file, "id") === id ? [file] : [];
         }
       );
     });
     const owned: unknown = field(world, "owned");
-    const listed: unknown = (Array.isArray(owned) ? owned : []).find(
-      (file: unknown) => field(file, "id") === id
+    return (
+      changed.at(-1) ??
+      (Array.isArray(owned) ? owned : []).find(
+        (file: unknown) => field(file, "id") === id
+      )
     );
-    return changed.at(-1) ?? field(listed, "version") ?? "";
+  };
+  /** One page of `files`, `size` from where `token` says. */
+  // oxlint-disable-next-line unicorn/consistent-function-scoping -- self-contained: core's tests embed this function's source
+  const pageOf = (files: unknown[], url: URL): Response => {
+    const size = Number(url.searchParams.get("pageSize") ?? 100);
+    const from = Number(url.searchParams.get("pageToken") ?? 0);
+    const next = from + size;
+    return Response.json({
+      files: files.slice(from, next),
+      ...(next < files.length ? { nextPageToken: String(next) } : {}),
+    });
+  };
+  /** A listing, by its query: the root's child, the folders, or the person's own files. */
+  const listing = (world: object, url: URL): Response => {
+    const query = url.searchParams.get("q") ?? "";
+    if (query.startsWith("'root' in parents")) {
+      return Response.json({ files: [{ parents: ["my-drive"] }] });
+    }
+    const listed = field(
+      world,
+      query.startsWith("mimeType = ") ? "folders" : "owned"
+    );
+    return pageOf(Array.isArray(listed) ? listed : [], url);
   };
   /** One file's export, bytes or metadata (its version now). */
   const fileAnswer = (world: object, path: string, url: URL): Response => {
@@ -94,13 +129,20 @@ export const driveSyncFake = () => {
       });
     }
     const content = field(field(world, "contents"), id);
-    if (typeof content !== "string") {
+    const file = fileNow(world, id);
+    if (typeof content !== "string" || file === undefined) {
       return notFound();
     }
     if (exported === "export" || url.searchParams.get("alt") === "media") {
       return new Response(content);
     }
-    return Response.json({ version: versionNow(world, id) });
+    return Response.json({
+      id,
+      mimeType: field(file, "mimeType"),
+      version: field(file, "version"),
+      trashed: field(file, "trashed") ?? false,
+      ownedByMe: field(file, "ownedByMe") ?? true,
+    });
   };
   /** The error every read of `world` is answered with, if it sets one. */
   const failureOf = (world: object): Response | undefined => {
@@ -128,7 +170,10 @@ export const driveSyncFake = () => {
     control: async (request: Request): Promise<Response> => {
       if (request.method === "GET") {
         const subject = new URL(request.url).searchParams.get("subject") ?? "";
-        return Response.json({ reads: reads.get(subject) ?? 0 });
+        return Response.json({
+          reads: reads.get(subject) ?? 0,
+          contentReads: contentReads.get(subject) ?? 0,
+        });
       }
       const posted: unknown = await request.json();
       const subject = field(posted, "subject");
@@ -174,15 +219,10 @@ export const driveSyncFake = () => {
         return page === undefined ? notFound() : Response.json(page);
       }
       if (path === "/drive/v3/files") {
-        const owned = field(world, "owned");
-        const files: unknown[] = Array.isArray(owned) ? owned : [];
-        const size = Number(url.searchParams.get("pageSize") ?? 100);
-        const from = Number(url.searchParams.get("pageToken") ?? 0);
-        const next = from + size;
-        return Response.json({
-          files: files.slice(from, next),
-          ...(next < files.length ? { nextPageToken: String(next) } : {}),
-        });
+        return listing(world, url);
+      }
+      if (path.endsWith("/export") || url.searchParams.get("alt") === "media") {
+        contentReads.set(subject, (contentReads.get(subject) ?? 0) + 1);
       }
       return fileAnswer(world, path, url);
     },

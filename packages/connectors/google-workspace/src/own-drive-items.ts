@@ -20,8 +20,10 @@ import { nextOf, userinfoHost } from "./google.ts";
 // A person's own Drive as the Brain's items (GRA-2311), on the declared
 // sync: every file they own in My Drive, then what changed and what went
 // away, each file's content read by its ID when the Brain asks for it. It
-// stands beside drive-sync.ts, the native sync of the same name, until
-// GRA-2311's cutover moves core onto it and deletes that one.
+// replaced the native sync of the same name, whose files core kept under
+// the same IDs (Drive's own). Core puts a file shared with others in its
+// shared store for exactly those its readers name, and one only its owner
+// may open, or whose readers are null, in its owner's own store.
 //
 // Whose files: the signed-in account's, so the sync takes no place, and
 // the Brain reads it on a person's own connection alone. It is carried by
@@ -39,8 +41,9 @@ import { nextOf, userinfoHost } from "./google.ts";
 // Google's OpenID userinfo gives for the token (`email`), the claim the
 // connection's own sign-in took its account from, and only while Google
 // says it verified it (`email_verified`); every page reads it beside its
-// files, and passes none on without it. And whoever the file is shared with, as the native sync says
-// (drive-readers.ts): its permissions, which Drive gives with each file
+// files, and passes none on without it. And whoever the file is shared
+// with, as the native sync said (drive-readers.ts): its permissions, which
+// Drive gives with each file
 // listed or changed, and under a folder with limited access only those
 // added on the file itself. A file the person shared stays findable by
 // those they shared it with.
@@ -59,7 +62,9 @@ import { nextOf, userinfoHost } from "./google.ts";
 // or a folder above it names other than one folder, or a chain of them
 // leaves the listing, comes back on itself or doesn't reach the root), a
 // file has no readers (`null`), and core keeps it for its owner alone:
-// never a guess. A folder Drive names as "" fails the page.
+// never a guess. A folder Drive names as "" is none (`soleParent`), so
+// whatever is under it has no readers: one odd answer never stops the
+// sync of the rest.
 //
 // How it reads, and what goes away: the walk of Drive's files every
 // declared Drive sync shares (drive-feed.ts `drivePage`), over the
@@ -75,7 +80,7 @@ import { nextOf, userinfoHost } from "./google.ts";
 // change of its sharing alone still reaches core: connect sends a record
 // whose hash changed, its readers included.
 //
-// Where it differs from the native sync, each on purpose:
+// Where it differs from the native sync it replaced, each on purpose:
 // - The owner is always a reader, and a file shared only on itself has
 //   its readers whatever the folders above it: the native sync gave such
 //   a file none where it couldn't read its folders up to the root. Its
@@ -151,7 +156,8 @@ const foldersPerPage = 1000;
 /** A folder of the listing: where it is, and whether its access is limited. */
 const FolderEntry = v.object({
   id: v.string().min(1),
-  parents: v.array(v.string().min(1)).nullable().optional(),
+  /** An empty ID among them is no folder (`soleParent`). */
+  parents: v.array(v.string()).nullable().optional(),
   inheritedPermissionsDisabled: v.boolean().nullable().optional(),
 });
 
@@ -164,9 +170,7 @@ const FolderListing = v.object({
 /** A child of the root, as far as it says which folder the root is. */
 const RootChildren = v.object({
   files: v
-    .array(
-      v.object({ parents: v.array(v.string().min(1)).nullable().optional() })
-    )
+    .array(v.object({ parents: v.array(v.string()).nullable().optional() }))
     .nullable()
     .optional(),
 });
@@ -295,7 +299,7 @@ const folderTreeOf = async (api: Api): Promise<FolderTree | null> => {
 };
 
 /**
- * Who may open `file`, as the native sync says (drive-readers.ts), and
+ * Who may open `file`, as the native sync said (drive-readers.ts), and
  * its owner always: null where it can't be worked out whole, never a
  * guess. Where every permission that names anyone is the owner's or was
  * added on the file itself, the readers are the same under every chain

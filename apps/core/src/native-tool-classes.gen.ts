@@ -145,7 +145,7 @@ export const nativeMailTools: Readonly<
  * `takesBrainSync`).
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
-  "google": ["drive", "shared-drives"],
+  "google": ["shared-drives"],
   "microsoft": ["drive"],
 };
 
