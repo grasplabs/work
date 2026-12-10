@@ -3,6 +3,7 @@ import {
   dependencyMaxPackages,
   npmRegistryOrigin,
   packageKey,
+  packageNameSchema,
 } from "@grasp-os/shared/dependencies";
 import type { PeerNote } from "@grasp-os/shared/dependencies";
 import { log } from "@grasp-os/shared/log";
@@ -10,6 +11,7 @@ import {
   definitelyTyped,
   kitPeerPackages,
   kitTyped,
+  lockedKey,
   packageErrors,
   packageMaturityMs,
   resolveMaxUnifyPasses,
@@ -41,7 +43,10 @@ const platformScope = "@grasp-os/";
 const rootSource = "the source";
 
 interface Edge {
+  /** The package it leads to: an alias's target. */
   name: string;
+  /** The name its package imports it by, where an npm alias names another (`npm:<name>@<range>`). */
+  alias?: string;
   range: string;
   from: LockedPackage | undefined;
   peer: boolean;
@@ -97,18 +102,69 @@ const pushTo = <V>(map: Map<string, V[]>, key: string, value: V): void => {
 const edgeFrom = (edge: Edge): string =>
   edge.from === undefined ? rootSource : packageKey(edge.from);
 
+/**
+ * The edge to `spec` under `name`, as npm reads a dependency: an npm
+ * alias (`npm:<target>@<range>`) leads to its target by its range, under
+ * `name`; anything else is the range of `name` itself. An alias with no
+ * range (`npm:<target>`) is no range, refused as any other spec is
+ * (`registryRange`): what is installed stays said in the lock's request.
+ */
+const edgeOf = (
+  name: string,
+  spec: string,
+  from: LockedPackage | undefined,
+  peer: boolean,
+  optional: boolean
+): Edge => {
+  const at = spec.startsWith("npm:") ? spec.indexOf("@", 5) : -1;
+  const target = at === -1 ? undefined : spec.slice(4, at);
+  const range = at === -1 ? spec : spec.slice(at + 1);
+  return target === undefined || target === name
+    ? { name, range, from, peer, optional }
+    : { name: target, alias: name, range, from, peer, optional };
+};
+
+/** The name an edge's package imports it by. */
+const localOf = (edge: Edge): string => edge.alias ?? edge.name;
+
+/** What a lock records for `edge` resolved to `version` (`lockedEdgeSchema`): an alias with its target. */
+const lockedOf = (edge: Edge, version: string): string =>
+  edge.alias === undefined ? version : `${edge.name}@${version}`;
+
+/** The version `direct` gives `name` itself, never an alias of another package. */
+const directVersion = (
+  direct: Record<string, string>,
+  name: string
+): string | undefined => {
+  const version = ownOf(direct, name);
+  return version?.includes("@") === true ? undefined : version;
+};
+
 const isAlive = (
   edge: Edge,
   packages: ReadonlyMap<string, LockedPackage>
 ): boolean => edge.from === undefined || packages.has(packageKey(edge.from));
 
-/** The range an edge asks for, or refused if it isn't a registry semver range. */
+/**
+ * The range an edge asks for, or refused if it isn't a registry semver
+ * range, of an npm package (an alias's target too) outside the
+ * platform's scope.
+ */
 const registryRange = (edge: Edge, matcher: RangeMatcher): Edge => {
-  if (!matcher.valid(edge.range) || edge.name.startsWith(platformScope)) {
+  if (
+    !matcher.valid(edge.range) ||
+    edge.name.startsWith(platformScope) ||
+    localOf(edge).startsWith(platformScope) ||
+    (edge.alias !== undefined &&
+      !packageNameSchema.safeParse(edge.name).success)
+  ) {
     throw packageErrors.create("package.unsupported_source", {
       package: edgeFrom(edge),
-      dependency: edge.name,
-      spec: edge.range.slice(0, 128),
+      dependency: localOf(edge),
+      spec: (edge.alias === undefined
+        ? edge.range
+        : `npm:${edge.name}@${edge.range}`
+      ).slice(0, 128),
     });
   }
   return edge;
@@ -138,7 +194,9 @@ const typesEdge = (version: ParedRelease, name: string): Edge | undefined => {
 /**
  * The edges `version` brings, one per name, as npm 7+ reads them: peers, then
  * dependencies, then optional dependencies, each list taking a name from those
- * before it. Optional edges never fetch, so only required edges are validated.
+ * before it, a dependency's or an optional one's an npm alias where it names
+ * one (`edgeOf`), never a peer's. Optional edges never fetch, so only required
+ * edges are validated.
  */
 const edgesOf = (
   version: ParedRelease,
@@ -156,10 +214,10 @@ const edgesOf = (
     });
   }
   for (const [name, range] of Object.entries(version.dependencies)) {
-    edges.set(name, { name, range, from, peer: false, optional: false });
+    edges.set(name, edgeOf(name, range, from, false, false));
   }
   for (const [name, range] of Object.entries(version.optionalDependencies)) {
-    edges.set(name, { name, range, from, peer: false, optional: true });
+    edges.set(name, edgeOf(name, range, from, false, true));
   }
   return [...edges.values()].map((e) =>
     e.optional ? e : registryRange(e, matcher)
@@ -172,15 +230,22 @@ const byName = (edges: Edge[]): Edge[] =>
     (a, b) =>
       byCode(a.name, b.name) ||
       byCode(edgeFrom(a), edgeFrom(b)) ||
-      byCode(a.range, b.range)
+      byCode(a.range, b.range) ||
+      byCode(localOf(a), localOf(b))
   );
 
-const link = (state: GraphState, edge: Edge, version: string): void => {
+/** Points `edge` at `version` of its package, under the name it is imported by. */
+const pointAt = (state: GraphState, edge: Edge, version: string): void => {
   if (edge.from === undefined) {
-    state.direct[edge.name] = version;
+    state.direct[localOf(edge)] = lockedOf(edge, version);
   } else {
-    edge.from.dependencies[edge.name] = version;
+    edge.from.dependencies[localOf(edge)] = lockedOf(edge, version);
   }
+};
+
+/** Points `edge` at `version` (`pointAt`), linked under its package's name for unifying its copies. */
+const link = (state: GraphState, edge: Edge, version: string): void => {
+  pointAt(state, edge, version);
   pushTo(state.linked, edge.name, edge);
 };
 
@@ -195,7 +260,7 @@ const pickInGraph = (
   alwaysDirect = false
 ): LockedPackage | undefined => {
   const named = state.copies.get(name) ?? [];
-  const directVer = ownOf(state.direct, name);
+  const directVer = directVersion(state.direct, name);
   const own =
     directVer === undefined
       ? undefined
@@ -401,11 +466,8 @@ const walkGraph = async (
   };
   await walk(
     contextOf(state, reader, matcher),
-    Object.entries(requested).map(([name, range]) =>
-      registryRange(
-        { name, range, from: undefined, peer: false, optional: false },
-        matcher
-      )
+    Object.entries(requested).map(([name, spec]) =>
+      registryRange(edgeOf(name, spec, undefined, false, false), matcher)
     )
   );
   return state;
@@ -416,7 +478,7 @@ const pruneUnreachable = (
   packages: Map<string, LockedPackage>
 ): void => {
   const reachable = new Set<string>();
-  const queue = Object.entries(direct).map(([n, v]) => `${n}@${v}`);
+  const queue = Object.entries(direct).map(([n, v]) => lockedKey(n, v));
   while (queue.length > 0) {
     const key = queue.pop();
     if (key === undefined || reachable.has(key) || !packages.has(key)) {
@@ -426,7 +488,7 @@ const pruneUnreachable = (
     for (const [dep, ver] of Object.entries(
       packages.get(key)?.dependencies ?? {}
     )) {
-      queue.push(`${dep}@${ver}`);
+      queue.push(lockedKey(dep, ver));
     }
   }
   for (const key of packages.keys()) {
@@ -492,26 +554,20 @@ const unifyCopies = (
       if (winner === undefined) {
         continue;
       }
-      const previous = ownOf(state.direct, name);
-      if (previous !== undefined) {
-        state.direct[name] = winner.version;
-        if (rcompare(winner.version, previous) > 0) {
-          lowered.push({
-            name,
-            previous,
-            resolved: winner.version,
-            edges: edges.filter(
-              (e) =>
-                e.from !== undefined &&
-                !pickable(previous, e.range, tag, matcher)
-            ),
-          });
-        }
+      const previous = directVersion(state.direct, name);
+      if (previous !== undefined && rcompare(winner.version, previous) > 0) {
+        lowered.push({
+          name,
+          previous,
+          resolved: winner.version,
+          edges: edges.filter(
+            (e) =>
+              e.from !== undefined && !pickable(previous, e.range, tag, matcher)
+          ),
+        });
       }
       for (const edge of edges) {
-        if (edge.from !== undefined) {
-          edge.from.dependencies[name] = winner.version;
-        }
+        pointAt(state, edge, winner.version);
       }
       unified = true;
     }
@@ -566,12 +622,12 @@ const verifyGraph = (
   const parentsOf = new Map<string, LockedPackage[]>();
   for (const parent of state.packages.values()) {
     for (const [dep, ver] of Object.entries(parent.dependencies)) {
-      pushTo(parentsOf, `${dep}@${ver}`, parent);
+      pushTo(parentsOf, lockedKey(dep, ver), parent);
     }
   }
 
   for (const name of Object.keys(state.direct).toSorted(byCode)) {
-    const directVer = ownOf(state.direct, name);
+    const directVer = directVersion(state.direct, name);
     if (directVer === undefined || kitPeerPackages.has(name)) {
       continue;
     }
@@ -596,7 +652,7 @@ const verifyGraph = (
       const fromKey = packageKey(edge.from);
       const parents = parentsOf.get(fromKey);
       const parentScoped =
-        ownOf(state.direct, edge.from.name) !== edge.from.version &&
+        directVersion(state.direct, edge.from.name) !== edge.from.version &&
         parents !== undefined &&
         parents.length > 0 &&
         parents.every((parent) => ownOf(parent.dependencies, name) === chosen);
@@ -744,7 +800,12 @@ const typesWalked = async (
   for (const [name, version] of Object.entries(code.direct).toSorted(
     ([a], [b]) => byCode(a, b)
   )) {
-    const release = code.releases.get(`${name}@${version}`);
+    // An alias's code is imported by its own name, which DefinitelyTyped's
+    // types for its target never stand for: its target's own types alone.
+    const release =
+      directVersion(code.direct, name) === undefined
+        ? undefined
+        : code.releases.get(`${name}@${version}`);
     const edge = release === undefined ? undefined : typesEdge(release, name);
     if (edge !== undefined) {
       const graph = typesGraph(code, kept);
@@ -801,7 +862,9 @@ export const resolveTypes = async (
     // One wave, as a walk's level is: the next ones read while one is
     // taken (`metadataConcurrency`), each charged in this order.
     const wave = Object.keys(lock.direct);
-    for (const [name, version] of Object.entries(lock.direct)) {
+    for (const [name, version] of Object.entries(lock.direct).filter(
+      ([own]) => directVersion(lock.direct, own) !== undefined
+    )) {
       // oxlint-disable-next-line no-await-in-loop -- in order, the ones after it read ahead
       const release = await releaseOf(reader, name, version, wave);
       if (release !== undefined) {
@@ -832,8 +895,8 @@ export const typesWithout = (
       if (locked !== undefined && !seen.has(key)) {
         seen.add(key);
         queue.push(
-          ...Object.entries(locked.dependencies).map(
-            ([name, version]) => `${name}@${version}`
+          ...Object.entries(locked.dependencies).map(([name, version]) =>
+            lockedKey(name, version)
           )
         );
       }
@@ -861,8 +924,7 @@ export const typesWithout = (
 /** Resolves `requested` into one exact graph in a single breadth-first pass, and its types-only part (step 5). */
 export const resolveGraph = async (
   connect: MetadataSource,
-  requested: Record<string, string>,
-  entries: string[]
+  requested: Record<string, string>
 ): Promise<ResolvedGraph> => {
   const matcher = createRangeMatcher();
   const reader = createMetadataReader(
@@ -887,7 +949,6 @@ export const resolveGraph = async (
         Object.entries(requested).toSorted(([a], [b]) => byCode(a, b))
       ),
       direct: state.direct,
-      entries,
       packages: Object.fromEntries(state.packages),
     },
     peerNotes: [...kitPeerNotes(state, matcher), ...lowered],

@@ -8,13 +8,14 @@
  * and hands its checks. The kit's types for React and React DOM stand in
  * for any copy a package has (`kitTyped`).
  *
- * An entry is typed loosely (`loose`) where its package has no types
- * among the App's approved packages: never a refusal. A types-only
+ * A package is typed loosely (`loose`), every entry of it, where it has
+ * no types among the App's approved packages: never a refusal. An npm
+ * alias links its own name to its target (`lockedKey`), as the lock does. A types-only
  * version that can't be fetched has no types here. What one check holds
  * (`checkTypesBytes`), and what their head lists (`checkTypesListBytes`),
  * is filled smallest package first (`fitting`): a package whose types,
  * with what they reach, don't fit beside the smaller ones' has none of
- * its files read, and its entries are typed loosely, said as too large
+ * its files read, and it is typed loosely, said as too large
  * (`tooLarge`), as a check past its memory with them is (core's pages.ts
  * `loosely`); every smaller package keeps its types.
  */
@@ -27,8 +28,9 @@ import {
   checkTypesBytes,
   checkTypesListBytes,
   definitelyTyped,
-  entryPackage,
   kitTyped,
+  lockedKey,
+  lockedTarget,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
@@ -46,23 +48,24 @@ const encoder = new TextEncoder();
 /** By code unit, never a locale's collation: the same order everywhere. */
 const byCode = (a: string, b: string): number => Number(a > b) - Number(a < b);
 
-/** The keys of the packages `roots` reach among `packages`, the kit's types for React aside. */
+/** The package an edge imported as `name` leads to (`lockedTarget`): its name, and its key. */
+const leadsTo = (name: string, edge: string): readonly [string, string] =>
+  [lockedTarget(name, edge).name, lockedKey(name, edge)] as const;
+
+/** The keys of the packages `roots` (names and their edges) reach among `packages`, the kit's types for React aside. */
 const reached = (
   packages: Readonly<Record<string, LockedPackage>>,
   roots: readonly (readonly [string, string])[]
 ): string[] => {
   const seen = new Set<string>();
-  const next = roots.map(
-    ([name, version]) => [name, `${name}@${version}`] as const
-  );
+  const next = roots.map(([name, edge]) => leadsTo(name, edge));
   for (let edge = next.pop(); edge !== undefined; edge = next.pop()) {
     const [name, key] = edge;
     if (!seen.has(key) && !kitTyped(name)) {
       seen.add(key);
       next.push(
         ...Object.entries(packages[key]?.dependencies ?? {}).map(
-          ([dependency, version]) =>
-            [dependency, `${dependency}@${version}`] as const
+          ([dependency, locked]) => leadsTo(dependency, locked)
         )
       );
     }
@@ -232,12 +235,9 @@ export const packageTypes = async (
   const declares = (key: string): boolean =>
     (declared.get(key)?.files ?? []).length > 0;
   const typed = (name: string): boolean =>
-    rootsOf(name).some(([root, version]) => declares(`${root}@${version}`)) &&
+    rootsOf(name).some(([root, edge]) => declares(lockedKey(root, edge))) &&
     reached(packages, rootsOf(name)).every((key) => stored.has(key));
-  const entries = lock.entries.filter(
-    (entry) => !kitTyped(entryPackage(entry))
-  );
-  const loose = entries.filter((entry) => !typed(entryPackage(entry)));
+  const loose = names.filter((name) => !typed(name));
   // What each typed package's types would take, measured by their sizes
   // before a file is read: only those that fit in one check are read. One
   // typed loosely takes nothing of the check.
@@ -246,8 +246,8 @@ export const packageTypes = async (
     (name) => reachedOf(name).filter((key) => declared.has(key)),
     await weightsOf([...declared.keys()], declared)
   );
-  const tooLarge = entries.filter(
-    (entry) => !loose.includes(entry) && !fit.names.has(entryPackage(entry))
+  const tooLarge = names.filter(
+    (name) => !loose.includes(name) && !fit.names.has(name)
   );
   const keys = [...fit.keys].toSorted(byCode);
   const listed: [string, number][] = [];
@@ -282,7 +282,7 @@ export const packageTypes = async (
       size,
       sha256: hash.digest("hex"),
       list: {
-        entries,
+        packages: names,
         direct: Object.fromEntries(
           names
             .filter((name) => fit.names.has(name))

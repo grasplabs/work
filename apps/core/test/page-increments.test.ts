@@ -264,7 +264,7 @@ const approved = (
       entries: Object.fromEntries(
         built.map(({ entry, names, address }) => [
           entry,
-          { file: address, exports: names, commonJs: false },
+          { file: address, exports: names, commonJs: false, whole: false },
         ])
       ),
       refused,

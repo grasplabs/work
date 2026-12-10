@@ -21,6 +21,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isLockEntry } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import { bundled } from "./bundle.ts";
@@ -83,7 +84,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     if (request.kind === "build") {
       const appDir = await store.laidOut(request.lock);
       const entries = Object.entries(request.imports)
-        .filter(([entry]) => request.lock.entries.includes(entry))
+        .filter(([entry]) => isLockEntry(request.lock, entry))
         .toSorted(([a], [b]) => (a < b ? -1 : 1));
       const { manifest, files, tooLarge } = await bundled(
         appDir,

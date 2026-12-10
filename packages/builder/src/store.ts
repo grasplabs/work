@@ -7,7 +7,8 @@
  *
  * - `tree/<name@version>/node_modules/<name>/`: the version's files, with
  *   its own lock edges beside it as links (`tree/<name@version>/
- *   node_modules/<dependency>`);
+ *   node_modules/<dependency>`), an npm alias's under its own name to its
+ *   target's files;
  * - `tree/app/node_modules/`: the App's own packages, as links.
  *
  * A bare import then reaches only what the importing version depends on
@@ -36,7 +37,7 @@ import path from "node:path";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 
-import { npmTarballPath } from "@grasp-os/shared/packages";
+import { lockedTarget, npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
 
@@ -514,14 +515,19 @@ export const storeAt = (
     );
     return complete;
   };
-  /** The link `name` makes in `modules` to version `version`'s folder of the layout: where it is, and where it leads. */
-  const edge = (modules: string, name: string, version: string) => {
+  /**
+   * The link `name` makes in `modules` to the folder of the package its
+   * edge in the lock leads to (`lockedTarget`): where it is, and where it
+   * leads; an alias's, under its own name, to its target's folder.
+   */
+  const edge = (modules: string, name: string, locked: string) => {
     const from = path.join(modules, name);
+    const leads = lockedTarget(name, locked);
     const target = path.join(
       tree,
-      versionFolder(name, version),
+      versionFolder(leads.name, leads.version),
       "node_modules",
-      name
+      leads.name
     );
     return { from, to: path.relative(path.dirname(from), target) };
   };

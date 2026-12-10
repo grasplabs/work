@@ -141,7 +141,6 @@ describe("the builder's process outside its container", () => {
             registry: npmRegistryOrigin,
             requested: { endless: "1.0.0" },
             direct: { endless: "1.0.0" },
-            entries: ["endless"],
             packages: {
               "endless@1.0.0": {
                 name: "endless",

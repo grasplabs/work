@@ -533,7 +533,7 @@ const shown = double("2");`),
         size: new TextEncoder().encode(object).byteLength,
         sha256: createHash("sha256").update(object).digest("hex"),
         list: {
-          entries: [name],
+          packages: [name],
           direct: { [name]: "1.0.0" },
           edges: { [key]: {} },
           loose: [],
@@ -577,7 +577,7 @@ const shown = double("2");`),
       ),
       looseUnapproved: await keptOf(
         "loose-unapproved",
-        answer({ entries: [name, "elsewhere"], loose: ["elsewhere"] })
+        answer({ packages: [name, "elsewhere"], loose: ["elsewhere"] })
       ),
       kitTyped: await keptOf(
         "kit-typed",
@@ -1785,7 +1785,6 @@ export const Route = createFileRoute("/")({
           'import { registered } from "./store.js";\nexport const rows = () => registered.size;',
       },
     });
-    const entries = [name, `${name}/register`, `${name}/rows`];
     const files = withFiles(appFiles(name, name), {
       "server/points.ts": `import { v } from "@grasp-os/sdk";
 import { query } from "@server/_generated/server";
@@ -1810,7 +1809,7 @@ export const Route = createFileRoute("/")({
 `,
     });
     const fixture = await appWith(files, "Charts");
-    await approved(fixture, [name], entries);
+    await approved(fixture, [name]);
 
     const pages = await buildPages(env, files.files, fixture.app);
     await seal(fixture);
@@ -1918,7 +1917,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{String(renderTo
       }),
       "Charts"
     );
-    await approved(fixture, [page], [page, `${page}/server`]);
+    await approved(fixture, [page]);
 
     const pages = await buildPages(
       env,
@@ -2105,11 +2104,7 @@ export default appTest(schema, {
 `,
     });
     const fixture = await appWith(files, "Charts");
-    await approved(
-      fixture,
-      [page, date, counts],
-      [page, date, `${date}/add`, counts]
-    );
+    await approved(fixture, [page, date, counts]);
 
     const published = await makeLive(env, fixture.owner, fixture.app, 1);
 

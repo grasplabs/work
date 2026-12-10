@@ -147,7 +147,12 @@ const withPackages = (
         entries: Object.fromEntries(
           entries.map((entry) => [
             entry,
-            { file: addressOf(entry), exports: ["default"], commonJs: false },
+            {
+              file: addressOf(entry),
+              exports: ["default"],
+              commonJs: false,
+              whole: false,
+            },
           ])
         ),
         refused: {},

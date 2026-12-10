@@ -355,8 +355,8 @@ const loosely = (request: TypeCheckRequest): TypeCheckRequest | undefined => {
           ...packages,
           direct: {},
           edges: {},
-          tooLarge: packages.entries.filter(
-            (entry) => !packages.loose.includes(entry)
+          tooLarge: packages.packages.filter(
+            (name) => !packages.loose.includes(name)
           ),
           files: [],
           size: 0,

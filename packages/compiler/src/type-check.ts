@@ -23,7 +23,7 @@
  * blueprint's pages from 130 MB of WebAssembly memory to 114 MB, of an
  * App at its limits from 167 MB to 134 MB.
  */
-import { entryPackage } from "@grasp-os/shared/packages";
+import { entryPackage, lockedKey } from "@grasp-os/shared/packages";
 import {
   EXIT_CRASHED,
   makeRequest,
@@ -249,19 +249,21 @@ export interface TypeCheckRequest {
 
 /**
  * The types of an App's approved packages, as core hands a check them
- * (the package builder's `src/types.ts`): its approved entries, how the
- * packages link (the App's own and their DefinitelyTyped types,
- * `direct`; each package's, `edges`), the entries typed loosely, as
- * modules of no declared types, as their package has no types among the
- * App's approved packages (`loose`), or as a check with their types ran
- * past its memory ceiling (`tooLarge`, pages.ts `loosely`), and where
+ * (the package builder's `src/types.ts`): its approved direct
+ * dependencies (`packages`), how the packages link (the App's own and
+ * their DefinitelyTyped types, `direct`; each package's, `edges`; an npm
+ * alias as `<target>@<version>`, `lockedKey`), the packages typed
+ * loosely, every entry of them as a module of no declared types, as they
+ * have no types among the App's approved packages (`loose`), or as a
+ * check with their types ran past its memory ceiling (`tooLarge`,
+ * pages.ts `loosely`), and where
  * each package's declaration files and package.json are in the stored blob: one after
  * another, as `files` lists them by `<name@version>/<path>` and size,
  * the blob's size and SHA-256 beside it. The blob itself is never in the
  * request: the checker reads it from core in ranges (checker.ts).
  */
 export interface PackageTypesRequest {
-  readonly entries: readonly string[];
+  readonly packages: readonly string[];
   readonly direct: Readonly<Record<string, string>>;
   readonly edges: Readonly<Record<string, Readonly<Record<string, string>>>>;
   readonly loose: readonly string[];
@@ -603,7 +605,7 @@ const lineAndColumn = (
   };
 };
 
-/** Where a check declares the entries it types loosely: the host's, never the App's. */
+/** Where a check declares the packages it types loosely: the host's, never the App's. */
 const looseDeclarations = `${hostGeneratedFolder}packages.d.ts`;
 
 /**
@@ -670,14 +672,14 @@ const placedPackages = ({
     }
     queue.push([folder, key]);
   };
-  for (const [name, version] of Object.entries(direct)) {
-    place("/node_modules", name, `${name}@${version}`);
+  for (const [name, edge] of Object.entries(direct)) {
+    place("/node_modules", name, lockedKey(name, edge));
   }
   for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
     const [folder, key] = next;
     const depth = folder.split("/node_modules/").length;
-    for (const [name, version] of Object.entries(edges[key] ?? {})) {
-      const wanted = `${name}@${version}`;
+    for (const [name, edge] of Object.entries(edges[key] ?? {})) {
+      const wanted = lockedKey(name, edge);
       // The nearest `node_modules` up from `folder` holding `name`.
       const nearest = folder
         .split("/node_modules/")
@@ -720,52 +722,48 @@ const untypedMessage = (
 };
 
 /**
- * A warning in each of `reported` (App files, by path) for each entry
- * typed loosely it imports: what it uses of that package isn't
- * type-checked, as its package has no types among the App's approved
- * packages (`loose`), or as its types are too large to check
- * (`tooLarge`).
+ * A warning in each of `reported` (App files, by path) for each package
+ * typed loosely it imports an entry of: what it uses of that package isn't
+ * type-checked, as it has no types among the App's approved packages
+ * (`loose`), or as its types are too large to check (`tooLarge`).
  */
 const looseWarnings = (
   files: Readonly<Record<string, Uint8Array>>,
   reported: readonly string[],
   { loose, tooLarge = [] }: Pick<PackageTypes, "loose" | "tooLarge">
 ): Diagnostic[] => {
-  const tooLargeHow =
-    new Set(tooLarge.map((entry) => entryPackage(entry))).size > 1
-      ? "together"
-      : "alone";
+  const tooLargeHow = tooLarge.length > 1 ? "together" : "alone";
   return reported.flatMap((path) => {
     const bytes = files[path];
     const text = bytes === undefined ? "" : textDecoder.decode(bytes);
-    const said = new Set<string>();
-    return [...loose, ...tooLarge].flatMap((entry): Diagnostic[] => {
-      const name = entryPackage(entry);
-      const imported = new RegExp(
-        String.raw`(?:\bfrom\s*|\bimport\s*\(?\s*)["']${entry.replaceAll(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}["']`,
-        "u"
-      ).exec(text);
-      if (imported === null || said.has(name)) {
-        return [];
+    return [...new Set([...loose, ...tooLarge])].flatMap(
+      (name): Diagnostic[] => {
+        const imported = new RegExp(
+          String.raw`(?:\bfrom\s*|\bimport\s*\(?\s*)["'](?<entry>${name.replaceAll(/[.*+?^${}()|[\]\\/]/gu, String.raw`\$&`)}(?:\/[^"'\s]*)?)["']`,
+          "u"
+        ).exec(text);
+        const entry = imported?.groups?.entry;
+        if (imported === null || entry === undefined) {
+          return [];
+        }
+        return [
+          {
+            file: path,
+            // Where the entry's name is, quoted.
+            ...lineAndColumn(
+              bytes ?? new Uint8Array(),
+              imported.index + imported[0].length - entry.length - 2
+            ),
+            rule: "package-types",
+            severity: "warning",
+            message: untypedMessage(
+              name,
+              tooLarge.includes(name) ? tooLargeHow : undefined
+            ),
+          },
+        ];
       }
-      said.add(name);
-      return [
-        {
-          file: path,
-          // Where the entry's name is, quoted.
-          ...lineAndColumn(
-            bytes ?? new Uint8Array(),
-            imported.index + imported[0].length - entry.length - 2
-          ),
-          rule: "package-types",
-          severity: "warning",
-          message: untypedMessage(
-            name,
-            tooLarge.includes(entry) ? tooLargeHow : undefined
-          ),
-        },
-      ];
-    });
+    );
   });
 };
 
@@ -785,16 +783,8 @@ const coveredOrWarned = (
   diagnostics: readonly Diagnostic[],
   typed: PackageTypes
 ): Diagnostic[] => {
-  const loose = new Set(
-    [...typed.loose, ...(typed.tooLarge ?? [])].map((entry) =>
-      entryPackage(entry)
-    )
-  );
-  const packages = new Set(
-    typed.entries
-      .map((entry) => entryPackage(entry))
-      .filter((name) => !loose.has(name))
-  );
+  const loose = new Set([...typed.loose, ...(typed.tooLarge ?? [])]);
+  const packages = new Set(typed.packages.filter((name) => !loose.has(name)));
   return diagnostics.map((diagnostic) => {
     const name =
       diagnostic.rule === "TS2307" || diagnostic.rule === "TS2882"
@@ -815,7 +805,8 @@ const coveredOrWarned = (
  * Adds the App's packages' types to a check's `memory` where the check
  * reads them (a check whose App files resolve names only through `paths`,
  * as the packages sit where any lookup would find them), and declares
- * only the entries it types loosely as modules of no types, in place of
+ * only the packages it types loosely, every entry of them (`"<name>/*"`),
+ * as modules of no types, in place of
  * the compiler's declaration of every approved entry (worker.ts
  * `packageDeclarations`), which a check handed no types keeps as it is. A
  * check of the App's own declaration files, which checks every
@@ -831,10 +822,12 @@ const withPackages = (
   if (typed !== undefined) {
     Object.assign(memory, placedPackages(typed));
     memory[`/${looseDeclarations}`] = [
-      ...typed.loose,
-      ...(typed.tooLarge ?? []),
+      ...new Set([...typed.loose, ...(typed.tooLarge ?? [])]),
     ]
-      .map((entry) => `declare module ${JSON.stringify(entry)};`)
+      .flatMap((name) => [
+        `declare module ${JSON.stringify(name)};`,
+        `declare module ${JSON.stringify(`${name}/*`)};`,
+      ])
       .join("\n");
   }
   return typed;

@@ -2,10 +2,11 @@ import { dependencyErrors } from "@grasp-os/shared/dependencies";
 import { canonicalJson } from "@grasp-os/shared/json";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
-  entryPackage,
+  isLockEntry,
   kitModuleName,
   kitPeers,
   kitTyped,
+  lockedKey,
   packageAssetAddress,
   packageBuilderContract,
   packageManifestBytes,
@@ -520,8 +521,8 @@ const mostOf = (target: "browser" | "worker"): number =>
 
 /**
  * `line`, a build's manifest for `request`, read: what was asked and
- * approved, and no more. Every entry asked for and approved (in
- * `request.lock.entries`) among its entries or refused, never both, and
+ * approved, and no more. Every entry asked for and approved (one of a
+ * direct dependency's, `isLockEntry`) among its entries or refused, never both, and
  * nothing else in either; each entry's file one of its modules, and every
  * file each loads among its files too; the kit's modules only where a
  * page's module imports them (none in an App's server); a file that is no
@@ -547,7 +548,7 @@ const manifestOf = async (
   const manifest = parsed.data;
   const approvedAsked = new Set(
     Object.keys(request.imports).filter((entry) =>
-      request.lock.entries.includes(entry)
+      isLockEntry(request.lock, entry)
     )
   );
   const built = Object.keys(manifest.entries);
@@ -664,8 +665,8 @@ const typesPathHolds = (inner: string): boolean =>
 /**
  * `line`, a types head for `request`, read: what was asked and approved,
  * and no more, as `manifestOf` reads a build's (`keptTypesHeadOf` first,
- * so never past what one check holds). Its entries and those typed
- * loosely among the lock's own, none the kit types; each package it
+ * so never past what one check holds). Its packages, and those typed
+ * loosely, among the lock's direct dependencies, none the kit types; each package it
  * links (`direct`, `edges`) one of the lock or its types-only part, by
  * the very version and edges they give it, none the kit types; and each
  * file under such a package's `<name@version>/`, its package.json or a
@@ -685,9 +686,9 @@ const typesHeadOf = (
     Object.entries({ ...types.packages, ...lock.packages })
   );
   const direct = { ...lock.direct, ...types.direct };
-  const { entries, loose, tooLarge = [], files } = head.list;
-  const approved = (entry: string): boolean =>
-    lock.entries.includes(entry) && !kitTyped(entryPackage(entry));
+  const { packages: typedNames, loose, tooLarge = [], files } = head.list;
+  const approved = (name: string): boolean =>
+    Object.hasOwn(lock.direct, name) && !kitTyped(name);
   const linked = (key: string): boolean => {
     const locked = packages.get(key);
     return locked !== undefined && !kitTyped(locked.name);
@@ -699,11 +700,11 @@ const typesHeadOf = (
         canonicalJson(packages.get(key)?.dependencies ?? null)
   );
   const whole =
-    [...entries, ...loose, ...tooLarge].every((entry) => approved(entry)) &&
-    [...loose, ...tooLarge].every((entry) => entries.includes(entry)) &&
+    [...typedNames, ...loose, ...tooLarge].every((name) => approved(name)) &&
+    [...loose, ...tooLarge].every((name) => typedNames.includes(name)) &&
     Object.entries(head.list.direct).every(
       ([name, version]) =>
-        direct[name] === version && linked(`${name}@${version}`)
+        direct[name] === version && linked(lockedKey(name, version))
     ) &&
     edgesHold &&
     files.every(([named]) => {

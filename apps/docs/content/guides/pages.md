@@ -170,7 +170,7 @@ Anyone the App is shared with can open any of its routes from a link, with any p
 
 ## npm packages
 
-A Page can use any npm package the App's builder approved. Ask for it with `tools.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
+A Page can use any npm package the App's builder approved. Ask for it with `tools.buildResolveDependencies({ app, purpose, dependencies: [{ name: "date-fns", range: "^4.1.0" }] })`: the builder approves it on a card in the chat, and from your next write on you import it by name, as anywhere else, or by any subpath it exports (`date-fns/format`) with no new request. An npm alias stands for another package under a name of its own: `{ name: "tints", range: "npm:@acme/colors@^1.0.0" }` is imported as `tints`, and checked and approved as the package it stands for. Packages add up: what is approved stays until you take it out with `remove`, which the builder approves the same way.
 
 ```text
 import { formatDistanceToNow } from "date-fns";
