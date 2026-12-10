@@ -100,6 +100,9 @@ const codeAt = (text: string, at: number): number => text.codePointAt(at) ?? -1;
 /** Maximum container nesting depth allowed (RFC 8259 §9); bounds `#open` against OOM. */
 const maxDepth = 128;
 
+/** Maximum top-level (depth-1) object keys allowed; real npm packuments have ~15–30. */
+const maxTopKeys = 10_000;
+
 /** Where a number is after its first digit. */
 const firstDigit = (code: number): number =>
   code === zero ? afterZero : inInteger;
@@ -139,6 +142,8 @@ export class JsonMembers {
   #literalAt = 0;
   /** The top-level member being read, if it is one with a name read. */
   #top: string | undefined;
+  /** Number of top-level (depth-1) keys seen so far; bounded by `maxTopKeys`. */
+  #topKeys = 0;
   /** Whether that member's value is an object whose members are taken. */
   #inEach = false;
   /** The member of it being read, if its name was read. */
@@ -478,10 +483,18 @@ export class JsonMembers {
       return;
     }
     const text = this.#taken(taking, piece, end);
-    // A string already checked as JSON's: its escapes read as JSON reads them.
-    const parsed: unknown = text === undefined ? undefined : JSON.parse(text);
+    // A string already checked as JSON's: without a backslash, its content
+    // is the inner slice directly without calling JSON.parse.
+    let parsed: unknown;
+    if (text !== undefined) {
+      parsed = text.includes("\\") ? JSON.parse(text) : text.slice(1, -1);
+    }
     const name = typeof parsed === "string" ? parsed : undefined;
     if (this.#open.length === 1) {
+      this.#topKeys += 1;
+      if (this.#topKeys > maxTopKeys) {
+        throw notJson("too many top-level keys");
+      }
       this.#top = name;
     } else {
       this.#member = name;

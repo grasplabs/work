@@ -548,9 +548,10 @@ const packumentMembers: Members = {
 };
 
 /**
- * Most entries processed across `versions` and `time` in one packument:
- * bounds worst-case CPU on hostile 128 MiB responses packed with millions
- * of invalid entries (~24x Next.js's ~4,100 versions).
+ * Most taken/started packument members processed across `name`,
+ * `dist-tags`, `versions`, and `time` in one packument: bounds
+ * worst-case CPU on hostile 128 MiB responses packed with millions of
+ * invalid entries (~24x Next.js's ~4,100 versions).
  */
 const maxMemberEntries = 100_000;
 
@@ -624,7 +625,6 @@ const parsedMetadata = async (
     }
   };
   const takeVersion = (member: string, text: string | undefined): void => {
-    countEntry();
     if (text === undefined || !text.startsWith("{")) {
       versions.delete(member);
       dropped += 1;
@@ -644,7 +644,6 @@ const parsedMetadata = async (
     keep(keptBytes(version));
   };
   const takeTime = (member: string, text: string | undefined): void => {
-    countEntry();
     const at =
       text !== undefined && text.startsWith('"')
         ? publicationTime(JSON.parse(text))
@@ -661,6 +660,7 @@ const parsedMetadata = async (
     member: string | undefined,
     text: string | undefined
   ): void => {
+    countEntry();
     if (top === "name") {
       named =
         text !== undefined && text.startsWith('"')
@@ -679,6 +679,7 @@ const parsedMetadata = async (
     }
   };
   const started = (top: string, object: boolean): void => {
+    countEntry();
     if (top === "versions") {
       listed = object;
       versions.clear();

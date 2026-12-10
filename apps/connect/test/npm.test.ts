@@ -880,46 +880,62 @@ describe("reading large metadata", () => {
     );
   });
 
-  it("refuses packuments packed with more than 100,000 invalid version entries as too large", async () => {
+  it("refuses packuments packed with more than 100,000 invalid version or dist-tag entries as too large", async () => {
     const encoder = new TextEncoder();
-    const total = 100_005;
-    let sent = 0;
-    let cancelled = false;
-    registry.override("/flood", () => {
-      let at = 0;
-      return new Response(
-        new ReadableStream<Uint8Array>({
-          pull: (controller) => {
-            if (at === 0) {
-              controller.enqueue(
-                encoder.encode('{"name":"flood","versions":{')
-              );
-            }
-            if (at >= total) {
-              controller.enqueue(encoder.encode("}}"));
-              controller.close();
-              return;
-            }
-            const end = Math.min(at + 2000, total);
-            let piece = "";
-            for (let i = at; i < end; i += 1) {
-              piece += `${i === 0 ? "" : ","}"${i}":{}`;
-            }
-            at = end;
-            sent = at;
-            controller.enqueue(encoder.encode(piece));
-          },
-          cancel: () => {
-            cancelled = true;
-          },
-        })
-      );
-    });
-    const said = await outcome(connect.npmMetadata("flood"));
-    expect({ said, cancelled, stoppedEarly: sent <= total }).toStrictEqual({
-      said: "package.too_large",
-      cancelled: true,
-      stoppedEarly: true,
+    const total = 200_000;
+    const runFlood = async (field: "versions" | "dist-tags") => {
+      let sent = 0;
+      let cancelled = false;
+      registry.override(`/flood-${field}`, () => {
+        let at = 0;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              if (at === 0) {
+                controller.enqueue(
+                  encoder.encode(`{"name":"flood-${field}","${field}":{`)
+                );
+              }
+              if (at >= total) {
+                controller.enqueue(encoder.encode("}}"));
+                controller.close();
+                return;
+              }
+              const end = Math.min(at + 2000, total);
+              let piece = "";
+              for (let i = at; i < end; i += 1) {
+                piece +=
+                  field === "versions"
+                    ? `${i === 0 ? "" : ","}"${i}":{}`
+                    : `${i === 0 ? "" : ","}"latest":"x"`;
+              }
+              at = end;
+              sent = at;
+              controller.enqueue(encoder.encode(piece));
+            },
+            cancel: () => {
+              cancelled = true;
+            },
+          })
+        );
+      });
+      const said = await outcome(connect.npmMetadata(`flood-${field}`));
+      return { said, cancelled, stoppedEarly: sent < total };
+    };
+    expect({
+      versions: await runFlood("versions"),
+      distTags: await runFlood("dist-tags"),
+    }).toStrictEqual({
+      versions: {
+        said: "package.too_large",
+        cancelled: true,
+        stoppedEarly: true,
+      },
+      distTags: {
+        said: "package.too_large",
+        cancelled: true,
+        stoppedEarly: true,
+      },
     });
   });
 
