@@ -4,11 +4,17 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { auditEvents, callAs, outcome, someone } from "./connect.ts";
 import {
   addLinear,
+  admin,
   chatAgent,
   confirmHeld,
   connectLinear,
+  generatedConnector,
+  keyServer,
   linear,
   mcpInternet,
+  rpcOf,
+  servers,
+  sent,
 } from "./mcp-connectors-harness.ts";
 import { retryable } from "./tool-calls.ts";
 
@@ -149,7 +155,8 @@ describe("a connector made from Linear's MCP server URL", () => {
       sentWhilePaused,
       after: await read(),
     }).toStrictEqual({
-      limited: { code: "connect.server_unavailable" },
+      // The read that met the 429 waits out the same pause.
+      limited: { code: "connect.rate_limited", retryAfterSeconds: 30 },
       paused: { code: "connect.rate_limited", retryAfterSeconds: 30 },
       contract: { code: "connect.server_unavailable", retryAfterSeconds: 30 },
       sentWhilePaused: 0,
@@ -266,6 +273,162 @@ describe("a connector made from Linear's MCP server URL", () => {
       erased: "ok",
       after: { tools: 0 },
       revoked: true,
+    });
+  });
+});
+
+// A server that stops taking a connection's credential (a key revoked or
+// rotated at the vendor, a grant removed there). The ways it can fail,
+// which the tests start from: the connection stays "connected" while
+// every call fails as the service being down; a single 401 wrecks a
+// working connection beyond what connecting again undoes (its ID, and so
+// its permissions, its tool choices, what the Brain kept); a token whose
+// grant still stands is taken for a dead one; a 403, which refuses one
+// request, is taken for a refused credential.
+/** A connection's status, and whether it still holds its credential. */
+const held = async (connectionId: string) =>
+  await env.DB.prepare(
+    "SELECT status, (SELECT count(*) FROM connection_tokens WHERE connection_id = connections.id) AS tokens FROM connections WHERE id = ?"
+  )
+    .bind(connectionId)
+    .first<{ status: string; tokens: number }>();
+
+/** Requests that reached Linear's token endpoint. */
+const tokenRequests = (): number =>
+  sent.filter(({ url }) => url === `${linear.origin}/token`).length;
+
+describe("a connection whose server stops taking its credential", () => {
+  it("with a key, waits for its person to connect it again, keeping its key, and takes a new key in place with its choices", async () => {
+    const origin = "https://mcp.notes.example";
+    const keys = new Set(["first-key"]);
+    const url = keyServer(origin, keys);
+    const serve = servers.get(origin);
+    if (serve === undefined) {
+      throw new Error("Expected the key server");
+    }
+    const bob = someone();
+    const { id: provider } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Notes",
+        url,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
+    const connectWith = async (key: string) =>
+      await exports.default.connectWithKey({
+        person: bob,
+        provider,
+        scope: "personal",
+        key,
+      });
+    const { connectionId } = await connectWith("first-key");
+    const agent = chatAgent(bob);
+    const read = async () =>
+      await outcome(
+        callAs(agent, { connectionId, action: "list_notes", input: {} })
+      );
+    const before = await read();
+    const chosen = await exports.default.toolChoices([connectionId]);
+    // A 403 refuses the one request, not the key: nothing is marked.
+    servers.set(origin, async (request) => {
+      const { method } = await rpcOf(request);
+      return method === "tools/call"
+        ? new Response(null, { status: 403 })
+        : await serve(request);
+    });
+    const forbidden = await read();
+    const afterForbidden = await held(connectionId);
+    servers.set(origin, serve);
+    // The vendor rotates the key: the one held is refused from now on.
+    keys.clear();
+    keys.add("second-key");
+    const refused = await read();
+    const again = await read();
+    const marked = await held(connectionId);
+    const recordedEvents = await events();
+    const recorded = recordedEvents
+      .filter(({ action }) => action === "connection.needs_reauth")
+      .map(({ detail }) => detail);
+    // Its person gives the new key: the same connection, active again.
+    const reconnected = await connectWith("second-key");
+    const afterReconnect = await read();
+    // A key given again while it works replaces it in place too.
+    keys.add("third-key");
+    const replaced = await connectWith("third-key");
+    keys.delete("second-key");
+    const afterReplace = await read();
+
+    expect({
+      before,
+      forbidden,
+      afterForbidden,
+      refused,
+      again,
+      marked,
+      recorded,
+      reconnected: reconnected.connectionId === connectionId,
+      afterReconnect,
+      replaced: replaced.connectionId === connectionId,
+      afterReplace,
+      status: await held(connectionId),
+      choices: await exports.default.toolChoices([connectionId]),
+    }).toStrictEqual({
+      before: "ok",
+      forbidden: "connect.server_unavailable",
+      afterForbidden: { status: "active", tokens: 1 },
+      refused: "connect.connection_inactive",
+      again: "connect.connection_inactive",
+      marked: { status: "needs_reauth", tokens: 1 },
+      recorded: [{ provider, reason: "key_refused" }],
+      reconnected: true,
+      afterReconnect: "ok",
+      replaced: true,
+      afterReplace: "ok",
+      status: { status: "active", tokens: 1 },
+      choices: chosen,
+    });
+    expect(chosen[connectionId]).toStrictEqual({ list_notes: "read" });
+  });
+
+  it("with a token, refreshes it once when its server refuses it, and waits to be connected again only once its grant is gone", async () => {
+    const connector = await addLinear();
+    const anna = someone();
+    const connectionId = await connectLinear(connector, anna);
+    const agent = chatAgent(anna);
+    const read = async () =>
+      await outcome(
+        callAs(agent, { connectionId, action: "list_issues", input: {} })
+      );
+    await read();
+    // Its access token revoked, its grant standing: one refresh, and the
+    // connection works on with the new token.
+    for (const token of linear.tokens.values()) {
+      token.revoked = true;
+    }
+    const tokensBefore = tokenRequests();
+    const revokedToken = await read();
+    const refreshes = tokenRequests() - tokensBefore;
+    const afterRefresh = await read();
+    const stillActive = await held(connectionId);
+    // Its grant removed at Linear: the refresh is refused, and it waits.
+    linear.revokeGrants();
+    const grantGone = await read();
+
+    expect({
+      revokedToken,
+      refreshes,
+      afterRefresh,
+      stillActive,
+      grantGone,
+      marked: await held(connectionId),
+    }).toStrictEqual({
+      revokedToken: "connect.server_unavailable",
+      refreshes: 1,
+      afterRefresh: "ok",
+      stillActive: { status: "active", tokens: 1 },
+      grantGone: "connect.connection_inactive",
+      // As any grant gone: its tokens are no use, and go.
+      marked: { status: "needs_reauth", tokens: 0 },
     });
   });
 });

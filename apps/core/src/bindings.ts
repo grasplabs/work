@@ -1,3 +1,4 @@
+import { isNeverTool } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
 import type {
   CapabilityDecision,
@@ -77,6 +78,18 @@ export interface CallGrant {
    */
   binding?: HeldBinding;
 }
+
+/**
+ * Refuses a tool Grasp never runs (`isNeverTool`) as that
+ * (`connect.never`), before anything else of a call is checked: no
+ * permission, choice or grant can allow one, so whoever calls it is told
+ * it is never done, not who may allow it. Connect refuses it too, first.
+ */
+export const requireNotNever = (action: unknown): void => {
+  if (typeof action === "string" && isNeverTool(action)) {
+    throw connectErrors.create("connect.never");
+  }
+};
 
 /**
  * The capability for one call already allowed (`signedCall`, or with no
@@ -166,6 +179,7 @@ export const signedCall = async (
   call: Pick<ConnectCall, "action" | "idempotencyKey">,
   decision?: CapabilityDecision
 ) => {
+  requireNotNever(call.action);
   const { authority, connection, permissionId, context } = grant;
   await authorize(
     env,
@@ -205,6 +219,7 @@ export const signedUngrantedCall = async (
   { action, idempotencyKey }: Pick<ConnectCall, "action" | "idempotencyKey">,
   decision?: CapabilityDecision
 ) => {
+  requireNotNever(action);
   const { readOnly } = await ungrantedConnection(
     env,
     grant.authority,

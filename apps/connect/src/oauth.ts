@@ -798,7 +798,14 @@ const reconnect = async (
     }),
     { from: connections, where: stillWaiting },
     [
-      // Before the status changes: the same condition guards both.
+      // Before the status changes: the same condition guards each. A key
+      // its server refused stays sealed while the connection waits
+      // (tokens.ts `credentialRefused`): the new tokens take its place.
+      db
+        .delete(connectionTokens)
+        .where(
+          sql`${connectionTokens.connectionId} = ${held.id} AND EXISTS (SELECT 1 FROM ${connections} WHERE ${stillWaiting})`
+        ),
       db.insert(connectionTokens).select(
         db
           .select({

@@ -55,6 +55,7 @@ import type { AgentApi, AgentScope } from "./agent-scope.ts";
 import {
   connectionGrantOf,
   forSandbox,
+  requireNotNever,
   signedCall,
   signedStubCall,
   signedUngrantedCall,
@@ -1264,6 +1265,8 @@ export class ConnectionsApi extends RunApi {
     // Everything before connect sees the call: refused here, it is
     // recorded here, once; what connect takes, connect records.
     const { grant, request, shape } = await (async () => {
+      // Never, whatever it is granted, before the grant is looked up.
+      requireNotNever(action);
       const named = await this.#grantNamed(connection, action);
       const authority = chatAuthority(scope);
       const signed = await signedStubCall(
