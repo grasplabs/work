@@ -1801,8 +1801,9 @@ const givesWhatItAsks = (
  * Signs in with what the person typed: a key, checked by the app's own
  * lookup, which names its account; or a login's fields, logged in with,
  * the account the one its record names, at the connection's hosts. What
- * is kept, or why nothing is: the app refused it, couldn't answer, or
- * speaks no protocol version connect does.
+ * is kept, or why nothing is: the app refused it, a connector's server
+ * refused the key (`connection.key_rejected`), the app couldn't answer,
+ * or it speaks no protocol version connect does.
  */
 const typedSignIn = async (
   provider: TypedProviderConfig,
@@ -1814,6 +1815,7 @@ const typedSignIn = async (
   | { account: ProviderAccount; kept: Kept }
   | {
       refused:
+        | "connection.key_rejected"
         | "connection.provider_refused"
         | "connection.provider_unavailable"
         | "connect.server_unsupported";
@@ -1829,6 +1831,9 @@ const typedSignIn = async (
     } catch (error) {
       if (connectErrors.codeOf(error) === "connect.server_unsupported") {
         return { refused: "connect.server_unsupported" };
+      }
+      if (connectionErrors.codeOf(error) === "connection.key_rejected") {
+        return { refused: "connection.key_rejected" };
       }
       throw error;
     }
@@ -1932,7 +1937,8 @@ const hostsGiven = async (
  * fields, once the app answers its login with a session (`typedSignIn`).
  * Kept sealed as a connection's tokens are, under the same rules
  * (`keepAccount`), and never logged, audited or answered; what the app
- * refuses is `connection.provider_refused`, and nothing is kept.
+ * refuses is `connection.provider_refused`, a key a connector's server
+ * refuses `connection.key_rejected`, and nothing is kept.
  */
 export const connectWithKey = async (
   env: Env,

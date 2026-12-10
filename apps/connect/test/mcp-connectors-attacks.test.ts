@@ -522,6 +522,92 @@ describe("a connector's server", () => {
     });
   });
 
+  it("is connected with a key only once its server takes it: a key it refuses is said to be refused, a server failing otherwise says nothing of the key, and neither leaves a connection or a key", async () => {
+    const origin = "https://mcp.keyed.example";
+    const url = keyServer(origin, "right-key");
+    const serve = servers.get(origin);
+    const bob = someone();
+    const { id: provider } = await exports.default.addConnector(
+      generatedConnector(admin(), {
+        name: "Notes",
+        url,
+        auth: { kind: "header", header: "X-Api-Key" },
+      })
+    );
+    const connectAnswered = async (
+      key: string,
+      answer?: (request: Request) => Response
+    ) => {
+      servers.set(origin, answer ?? serve ?? (() => new Response(null)));
+      return await outcome(
+        exports.default.connectWithKey({
+          person: bob,
+          provider,
+          scope: "personal",
+          key,
+        })
+      );
+    };
+    const ends = {
+      // The server's own refusal of a key it doesn't take: 401.
+      wrongKey: await connectAnswered("wrong-key"),
+      forbidden: await connectAnswered(
+        "right-key",
+        () => new Response(null, { status: 403 })
+      ),
+      down: await connectAnswered(
+        "right-key",
+        () => new Response(null, { status: 503 })
+      ),
+      notMcp: await connectAnswered(
+        "right-key",
+        () =>
+          new Response("<html></html>", {
+            headers: { "content-type": "text/html" },
+          })
+      ),
+    };
+    const left = await env.DB.prepare(
+      "SELECT (SELECT COUNT(*) FROM connections WHERE provider = ?1) AS connections, (SELECT COUNT(*) FROM connection_tokens t JOIN connections c ON c.id = t.connection_id WHERE c.provider = ?1) AS keys"
+    )
+      .bind(provider)
+      .first();
+    const rightKey = await connectAnswered("right-key");
+    const recorded = await events();
+
+    expect({
+      ends,
+      left,
+      rightKey,
+      connects: recorded
+        .filter(({ action }) => action === "connection.connect")
+        .map(({ detail }) => ({
+          outcome: detail.outcome,
+          reason: detail.reason,
+        })),
+      keyAudited: ["wrong-key", "right-key"].some((key) =>
+        JSON.stringify(recorded).includes(key)
+      ),
+    }).toStrictEqual({
+      ends: {
+        wrongKey: "connection.key_rejected",
+        forbidden: "connection.key_rejected",
+        down: "connection.provider_refused",
+        notMcp: "connection.provider_refused",
+      },
+      left: { connections: 0, keys: 0 },
+      rightKey: "ok",
+      connects: [
+        { outcome: "failed", reason: "connection.key_rejected" },
+        { outcome: "failed", reason: "connection.key_rejected" },
+        { outcome: "failed", reason: "connection.provider_refused" },
+        { outcome: "failed", reason: "connection.provider_refused" },
+        { outcome: "ok", reason: undefined },
+      ],
+      keyAudited: false,
+    });
+  });
+
   it("keeps no tool list read with a key that was replaced meanwhile", async () => {
     const origin = "https://mcp.notes.example";
     const notes = keyServer(origin, "notes-key");
