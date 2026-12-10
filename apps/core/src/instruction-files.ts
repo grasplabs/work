@@ -410,3 +410,67 @@ export const instructionFileToEdit = async (
     ? null
     : { version: found.version, text: found.text };
 };
+
+/**
+ * Reads an agent's instruction file as a verified member (`memberOf`), for
+ * agent setup in the person's own chat (agent-setup.ts). Scoped strictly to
+ * agent files (`changeableAgent`), never company, person or App files.
+ */
+export const readAgentInstructionFile = async (
+  env: Env,
+  member: Member,
+  agentId: string
+): Promise<{ version: number; text: string } | null> => {
+  const file = await writable(env, member, { scope: "agent", agentId });
+  const [found] = await readInstructionFilesAs(env, member.userId, [file]);
+  return found === undefined
+    ? null
+    : { version: found.version, text: found.text };
+};
+
+/**
+ * Saves an agent's instruction file as a verified member (`memberOf`), for
+ * agent setup in the person's own chat (agent-setup.ts). Scoped strictly to
+ * agent files (`changeableAgent`), which never load into the platform
+ * assistant's chats; company, person and App instruction files stay writable
+ * only by a signed-in person's RPC call (`saveInstructionFile`).
+ */
+export const saveAgentInstructionFile = async (
+  env: Env,
+  member: Member,
+  agentId: string,
+  saved: { change: string; text: string; after: number }
+): Promise<{ file: InstructionFile; version: number }> => {
+  const { change, text, after } = permissionErrors.parse(
+    "permission.invalid",
+    savedSchema,
+    { ...saved, file: { scope: "agent", agentId } }
+  );
+  const file = await writable(env, member, { scope: "agent", agentId });
+  const { addedAt, ...added } = await addInstructionFile(env, {
+    file,
+    change,
+    text,
+    after,
+  });
+  const id = instructionFileId(file);
+  const event = createAuditEvent(
+    {
+      actor: actorOf(member),
+      action: "instructions.saved",
+      target: { type: "instructions", id },
+      detail: { scope: file.scope, version: added.version },
+    },
+    "core"
+  );
+  await keepEvent(env, drizzle(env.DB), {
+    ...event,
+    at: addedAt.toISOString(),
+    id: uuidFromHash(
+      await sha256Hex(
+        JSON.stringify(["instructions.saved", member.userId, id, change])
+      )
+    ),
+  });
+  return added;
+};

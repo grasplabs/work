@@ -1089,9 +1089,10 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
   const { env, apis, scope, runs, assets } = agent;
   const picture =
     agent.picture === undefined ? undefined : shown(agent.picture);
-  // A chat "Make something" started counts its questions before a plan.
+  // A chat "Make something" started counts its questions before a plan;
+  // setting up an agent asks at most one concise round within askQuestions' own bound.
   const asksLeft =
-    agent.context.make === undefined
+    agent.context.make === undefined || agent.context.make.kind === "agent"
       ? chatAskLimits.questions
       : makeQuestionsLeft(agent.history);
   const plans = offersPlans(agent.context);
@@ -1190,22 +1191,26 @@ export const chatAgent = (agent: ChatAgent): Extension[] => {
     // Each API's capabilities a script may call, in a namespace of its
     // own: its summary in pi's code mode section, its instructions for
     // `describeNamespace`.
-    ...apis.map((api) =>
-      defineExtension({
-        name: `${chatAgentName(scope.chatId)}:${api.name}`,
-        namespace: {
-          name: api.name,
-          description: api.summary,
-          ...(api.instructions === undefined
-            ? {}
-            : { instructions: api.instructions }),
-        },
-        tools: roundTools(
-          capabilityTools({ env, apis: [api], scope, runs, known }, (each) =>
-            callableBy(each, "code")
-          )
-        ),
-      })
-    ),
+    ...apis
+      .filter((api) =>
+        api.capabilities.some((each) => callableBy(each, "code"))
+      )
+      .map((api) =>
+        defineExtension({
+          name: `${chatAgentName(scope.chatId)}:${api.name}`,
+          namespace: {
+            name: api.name,
+            description: api.summary,
+            ...(api.instructions === undefined
+              ? {}
+              : { instructions: api.instructions }),
+          },
+          tools: roundTools(
+            capabilityTools({ env, apis: [api], scope, runs, known }, (each) =>
+              callableBy(each, "code")
+            )
+          ),
+        })
+      ),
   ];
 };

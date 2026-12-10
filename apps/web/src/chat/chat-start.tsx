@@ -272,7 +272,8 @@ export const ChatStart = ({
   const { text: typed, onText } = composer;
   // The opportunity's brief, once read, fills the box, unless the person
   // left a draft of it (edited) to come back to.
-  const kind = make?.kind;
+  const kind =
+    make?.kind === "app" || make?.kind === "workflow" ? make.kind : undefined;
   useStartFrom(opportunity, (read) => {
     if (kind !== undefined && typed === "") {
       onText(briefOf(read, kind, i18n));

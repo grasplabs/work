@@ -842,11 +842,15 @@ export const chatMakeLimits = {
 export const chatPlanKinds = ["app", "workflow"] as const;
 export type ChatPlanKind = (typeof chatPlanKinds)[number];
 
+/** What a chat may be started to make (`ChatStart.make`): an App, a workflow, or an agent. */
+export const chatMakeKinds = [...chatPlanKinds, "agent"] as const;
+export type ChatMakeKind = (typeof chatMakeKinds)[number];
+
 /**
- * What "Make something" started a chat to make, which the chat keeps
- * (`ChatStart.make`): an App or a workflow.
+ * What "Make something" or New agent started a chat to make, which the chat keeps
+ * (`ChatStart.make`): an App, a workflow, or an agent.
  */
-export const chatMakeSchema = z.strictObject({ kind: z.enum(chatPlanKinds) });
+export const chatMakeSchema = z.strictObject({ kind: z.enum(chatMakeKinds) });
 export type ChatMake = z.infer<typeof chatMakeSchema>;
 
 /**

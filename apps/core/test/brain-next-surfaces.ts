@@ -5299,6 +5299,116 @@ export const instructionProbes = {
     );
     return asked;
   },
+  readAgentInstructionFile: async (probing) => {
+    const { personId, markers } = probing;
+    const member = sessionOf(personId);
+    const asked: Answer[] = [];
+    for (const id of hiddenIdsOf(probing, "agent")) {
+      const like = `an agent's file ${id}`;
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        await answer(
+          `${like}, nothing`,
+          async () =>
+            await refusalOf(
+              async () =>
+                await instructionFiles.readAgentInstructionFile(
+                  env,
+                  member,
+                  `agent-${crypto.randomUUID()}`
+                )
+            ),
+          "nothing",
+          like
+        ),
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        await answer(
+          `${like}, hidden`,
+          async () =>
+            await refusalOf(
+              async () =>
+                await instructionFiles.readAgentInstructionFile(env, member, id)
+            ),
+          "hidden",
+          like
+        )
+      );
+    }
+    asked.push(
+      await answer(
+        "an agent named by the markers",
+        async () =>
+          await refusalOf(
+            async () =>
+              await instructionFiles.readAgentInstructionFile(
+                env,
+                member,
+                markers.join("")
+              )
+          )
+      )
+    );
+    return asked;
+  },
+  saveAgentInstructionFile: async (probing) => {
+    const { personId, markers } = probing;
+    const member = sessionOf(personId);
+    const text = markedText(markers);
+    const asked: Answer[] = [];
+    for (const id of hiddenIdsOf(probing, "agent")) {
+      const like = `an agent's file ${id}`;
+      asked.push(
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        await answer(
+          `${like}, nothing`,
+          async () =>
+            await refusalOf(
+              async () =>
+                await instructionFiles.saveAgentInstructionFile(
+                  env,
+                  member,
+                  `agent-${crypto.randomUUID()}`,
+                  { change: crypto.randomUUID(), text, after: 0 }
+                )
+            ),
+          "nothing",
+          like
+        ),
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        await answer(
+          `${like}, hidden`,
+          async () =>
+            await refusalOf(
+              async () =>
+                await instructionFiles.saveAgentInstructionFile(
+                  env,
+                  member,
+                  id,
+                  { change: crypto.randomUUID(), text, after: 0 }
+                )
+            ),
+          "hidden",
+          like
+        )
+      );
+    }
+    asked.push(
+      await answer(
+        "an agent named by the markers",
+        async () =>
+          await refusalOf(
+            async () =>
+              await instructionFiles.saveAgentInstructionFile(
+                env,
+                member,
+                markers.join(""),
+                { change: crypto.randomUUID(), text, after: 0 }
+              )
+          )
+      )
+    );
+    return asked;
+  },
 } satisfies Record<InstructionMember, Probe>;
 
 /** Each export of core's brain-skills.ts. */
