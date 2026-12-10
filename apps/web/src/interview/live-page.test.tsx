@@ -559,9 +559,9 @@ describe("the interview page in its live conversation", () => {
         timeUp: toldTimeUp(),
       }).toStrictEqual({
         told: [
-          "Check-in: 6 of 20 minutes used.",
-          "Check-in: 10 of 20 minutes used.",
-          "Check-in: 16 of 20 minutes used.",
+          "Check-in: 6 of 20 minutes used (14 minutes left).",
+          "Check-in: 10 of 20 minutes used (10 minutes left).",
+          "Check-in: 16 of 20 minutes used (4 minutes left).",
         ],
         rejoined: true,
         timeUp: 1,
@@ -573,7 +573,9 @@ describe("the interview page in its live conversation", () => {
       await twoMinutesTimes(2);
       await after(1.2 * minute);
       await says("Take your time.");
-      expect(minutesTold()).toStrictEqual(["Check-in: 5 of 20 minutes used."]);
+      expect(minutesTold()).toStrictEqual([
+        "Check-in: 5 of 20 minutes used (15 minutes left).",
+      ]);
     });
 
     it("tells him where it stands as he leaves for the last part, from the part he leaves, and keeps neither that pass nor the areas", async () => {
@@ -623,8 +625,8 @@ describe("the interview page in its live conversation", () => {
         kept: progressNow().facts.map((fact) => Object.keys(fact).toSorted()),
       }).toStrictEqual({
         told: [
-          "Check-in: 6 of 20 minutes used.",
-          "Check-in: 7 of 20 minutes used.",
+          "Check-in: 6 of 20 minutes used (14 minutes left).",
+          "Check-in: 7 of 20 minutes used (13 minutes left).",
         ],
         areas:
           'Work areas written down so far: "Invoices" (1 fact), "Planning" (1 fact).',

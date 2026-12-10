@@ -250,8 +250,8 @@ export const madeLiveOf = (
 
 /**
  * How a workflow's draft is published (publish.ts): its one file,
- * `workflow.json`, checked as the profile and the catalog take it
- * (`definitionProblems`), built as its next version
+ * `workflow.json`, checked as the profile and the catalog take it, with a
+ * step after its start (`definitionProblems`, `requireSteps`), built as its next version
  * (`buildWorkflowVersion`), made live by `activate`.
  */
 export const workflowSteps: PublishSteps = {
@@ -260,7 +260,8 @@ export const workflowSteps: PublishSteps = {
       env,
       by,
       files.get(workflowFile) ?? "",
-      id
+      id,
+      { requireSteps: true }
     );
     return {
       passed: problems.length === 0,

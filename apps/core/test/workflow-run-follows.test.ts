@@ -40,7 +40,7 @@ import {
 import { whileEngineRefuses } from "./runs.ts";
 import { person as identityOf } from "./sealed-apps.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // A run followed as it goes, over the session API, as a page follows it
 // (workflow-resources-rpc.ts, `watchRun`, `watchCandidateRun`): the run's
@@ -132,7 +132,7 @@ const endingAtOnce = async (builder: Acting): Promise<string> => {
       args: objectSchema({ who: { kind: "string" } }),
       returns: objectSchema({ status: { kind: "string" } }),
       result: { status: { $expr: "args.who" } },
-      steps: [],
+      steps: [idleStep],
     })
   );
   return workflow.id;
@@ -616,7 +616,7 @@ describe("a run followed over the session API", () => {
           args: objectSchema({ who: { kind: "string" } }),
           returns: objectSchema({ status: { kind: "string" } }),
           result: { status: { $expr: "args.who" } },
-          steps: [],
+          steps: [idleStep],
         }),
       }
     );

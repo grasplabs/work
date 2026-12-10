@@ -46,7 +46,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
     "since": "2026-11-25"
   },
   {

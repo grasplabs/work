@@ -21,6 +21,10 @@ const githubKeys = await generateKeyPair(algorithm, { extractable: true });
 /** A key GitHub never published: what an attacker could sign with. */
 const strangerKeys = await generateKeyPair(algorithm);
 const publicJwk = await exportJWK(githubKeys.publicKey);
+/** The key GitHub rolls to, by its own id: published only once a test says so. */
+const rolledKeyId = "github-rolled-key";
+const rolledKeys = await generateKeyPair(algorithm, { extractable: true });
+const rolledJwk = await exportJWK(rolledKeys.publicKey);
 
 /** This repository, as GitHub names it in a token. */
 const repository = "grasplabs/work";
@@ -55,9 +59,21 @@ interface Signing {
   claims?: JWTPayload;
   /** When GitHub issued it, in seconds; now by default. Lives five minutes. */
   issuedAt?: number;
-  /** Signs with a key GitHub never published. */
+  /** Signs with a key GitHub never published, under its key's id. */
   stranger?: boolean;
+  /** Signs with the key GitHub rolls to, under that key's id. */
+  rolled?: boolean;
+  /** Names no key in its header, as GitHub's tokens always do. */
+  keyless?: boolean;
 }
+
+/** The private key a token is signed with, as `signing` says. */
+const signingKey = ({ stranger, rolled }: Signing): CryptoKey => {
+  if (rolled === true) {
+    return rolledKeys.privateKey;
+  }
+  return stranger === true ? strangerKeys.privateKey : githubKeys.privateKey;
+};
 
 /**
  * The token GitHub gives the job behind a proof of kind `kind` for the
@@ -71,6 +87,8 @@ export const githubProof = async (
     claims = {},
     issuedAt = Math.floor(Date.now() / 1000),
     stranger = false,
+    rolled = false,
+    keyless = false,
   }: Signing = {}
 ): Promise<string> =>
   await new SignJWT({
@@ -79,11 +97,24 @@ export const githubProof = async (
     aud: proofAudience(manifestSha256),
     ...claims,
   })
-    .setProtectedHeader({ alg: algorithm, kid: keyId, typ: "JWT" })
+    .setProtectedHeader({
+      alg: algorithm,
+      ...(keyless ? {} : { kid: rolled ? rolledKeyId : keyId }),
+      typ: "JWT",
+    })
     .setIssuedAt(issuedAt)
     .setNotBefore(issuedAt - 60)
     .setExpirationTime(issuedAt + 300)
-    .sign(stranger ? strangerKeys.privateKey : githubKeys.privateKey);
+    .sign(signingKey({ stranger, rolled }));
+
+/** GitHub's key set as it answers once it has rolled to its next key: both. */
+export const rolledKeySet = (): Response =>
+  Response.json({
+    keys: [
+      { ...publicJwk, kid: keyId, alg: algorithm, use: "sig" },
+      { ...rolledJwk, kid: rolledKeyId, alg: algorithm, use: "sig" },
+    ],
+  });
 
 /**
  * How GitHub's key set answers: `answer`, when a test sets one, else the

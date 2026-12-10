@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { ThinkingGround } from "@grasp-os/shared/brain";
 import type {
+  ChatFile,
   ChatMessage,
   ChatPartial,
   ChatQueued,
@@ -86,7 +87,9 @@ const thread = async (
   /** The steps waiting for the person's OK, as the page passes them. */
   held?: ReadonlyMap<string, HeldStatus>,
   /** What waits for the person, as the page passes it. */
-  forYou?: ReactNode
+  forYou?: ReactNode,
+  /** What the thread shows after it, such as the line a stop says. */
+  after?: ReactNode
 ): Promise<void> => {
   const core = {
     withSession: async <T,>(
@@ -143,7 +146,9 @@ const thread = async (
         held={held ?? new Map()}
         forYou={forYou}
         thinkingControl={thinkingControl}
-      />
+      >
+        {after}
+      </ChatThread>
     ),
   });
   const router = createRouter({
@@ -1629,6 +1634,240 @@ describe(ChatThread, () => {
     }).toStrictEqual({
       writing: { status: "streaming", words: true },
       kept: { status: "done", again: true, failed: 0 },
+    });
+  });
+
+  it("draws a question sent again in the words of one a stop withdrew as a question of its own, its answer under it, the withdrawn one still saying it wasn't answered", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "unanswered",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:00:06.000Z",
+        },
+        {
+          id: 4,
+          role: "user",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:01:00.000Z",
+        },
+        {
+          id: 5,
+          role: "assistant",
+          text: "Six.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-27T09:01:05.000Z",
+        },
+      ],
+      null,
+      []
+    );
+    const drawn = [...document.querySelectorAll("*")];
+    const bubbles = [
+      ...document.querySelectorAll('[data-slot="message"]'),
+    ].filter((row) => row.textContent.includes("And 3 + 3?"));
+    const six = [
+      ...document.querySelectorAll('article[aria-label="Grasp"]'),
+    ].find((each) => each.textContent.includes("Six."));
+
+    expect({
+      notAnswered: bubbles.map((row) =>
+        row.textContent.endsWith("Not answered")
+      ),
+      // The answer under the question sent again.
+      underIt:
+        drawn.indexOf(six ?? document.body) >
+        drawn.indexOf(bubbles[1] ?? six ?? document.body),
+    }).toStrictEqual({ notAnswered: [true, false], underIt: true });
+  });
+
+  it("draws a question queued once Grasp goes on after a stop under the questions that stop withdrew, the answer going on above them", async () => {
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Working on it",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "unanswered",
+          text: "And 3 + 3?",
+          at: "2026-10-27T09:00:06.000Z",
+        },
+      ],
+      // Continued: Grasp goes on in the answer the stop cut off.
+      { text: "Four", reasoning: "", code: [], tools: [] },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      [{ id: "8", text: "And 4 + 4?" }]
+    );
+    const rows = [...document.querySelectorAll('[data-slot="message"]')];
+    const at = (text: string) =>
+      rows.findIndex((row) => row.textContent.includes(text));
+
+    expect({
+      answerAbove: at("Four") < at("And 3 + 3?"),
+      withdrawnAbove: at("And 3 + 3?") < at("And 4 + 4?"),
+      queuedLast: at("And 4 + 4?") === rows.length - 1,
+    }).toStrictEqual({
+      answerAbove: true,
+      withdrawnAbove: true,
+      queuedLast: true,
+    });
+  });
+
+  it("keeps the questions a stop withdrew together under the line that says it stopped, over midnight too", async () => {
+    // The stop's questions kept either side of midnight, where the reader is.
+    const lateAt = new Date(2026, 9, 27, 23, 59, 59, 999).toISOString();
+    const earlyAt = new Date(2026, 9, 28, 0, 0, 0, 1).toISOString();
+    await thread(
+      [
+        { ...asked, at: new Date(2026, 9, 27, 23, 50).toISOString() },
+        {
+          id: 2,
+          role: "assistant",
+          text: "",
+          code: [],
+          tools: [],
+          end: "cancelled",
+          at: lateAt,
+        },
+        { id: 3, role: "unanswered", text: "And 3 + 3?", at: lateAt },
+        { id: 4, role: "unanswered", text: "And 4 + 4?", at: earlyAt },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      <p data-testid="stop">Grasp stopped.</p>
+    );
+    const items = [
+      ...document.querySelectorAll('[data-slot="message-scroller-item"]'),
+    ];
+    const rowOf = (selector: string) =>
+      items.findIndex((item) => item.querySelector(selector) !== null);
+    const rowSaying = (text: string) =>
+      items.findIndex((item) => item.textContent.includes(text));
+
+    expect({
+      // One row, the stop's line just over it.
+      together: rowSaying("And 3 + 3?") === rowSaying("And 4 + 4?"),
+      under: rowSaying("And 3 + 3?") - rowOf('[data-testid="stop"]'),
+      last: rowSaying("And 4 + 4?") === items.length - 1,
+    }).toStrictEqual({ together: true, under: 1, last: true });
+  });
+
+  it("draws the questions a stop withdrew unanswered as the person's own under the line that says it stopped, each saying it wasn't answered, with its files, Ask again staying under the answer to the last question asked", async () => {
+    const files: ChatFile[] = [
+      {
+        id: "f1",
+        name: "invoice.pdf",
+        type: "pdf",
+        bytes: 2048,
+        createdAt: "2026-10-27T09:00:06.000Z",
+      },
+    ];
+    await thread(
+      [
+        asked,
+        {
+          id: 2,
+          role: "assistant",
+          text: "Four.",
+          code: [],
+          tools: [],
+          end: "done",
+          at: "2026-10-27T09:00:05.000Z",
+        },
+        {
+          id: 3,
+          role: "unanswered",
+          text: "And 3 + 3?",
+          files,
+          at: "2026-10-27T09:00:06.000Z",
+        },
+        {
+          id: 4,
+          role: "unanswered",
+          text: "And 4 + 4?",
+          at: "2026-10-27T09:00:07.000Z",
+        },
+      ],
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      <p data-testid="stop">Grasp stopped.</p>
+    );
+    const stop = document.querySelector('[data-testid="stop"]');
+    const rows = [...document.querySelectorAll('[data-slot="message"]')];
+    const unasked = rows.slice(-2);
+    // Every element, in the order the page draws them.
+    const drawn = [...document.querySelectorAll("*")];
+
+    expect({
+      // Each the person's words, then that it wasn't answered.
+      last: unasked.map((row) => [
+        ["And 3 + 3?", "And 4 + 4?"].find((text) =>
+          row.textContent.includes(text)
+        ),
+        row.textContent.endsWith("Not answered"),
+      ]),
+      // Under the line that says it stopped.
+      below: unasked.map(
+        (row) => drawn.indexOf(row) > drawn.indexOf(stop ?? row)
+      ),
+      file: unasked[0]?.textContent.includes("invoice.pdf"),
+      again: answer()?.querySelector('button[aria-label="Ask again"]') !== null,
+    }).toStrictEqual({
+      last: [
+        ["And 3 + 3?", true],
+        ["And 4 + 4?", true],
+      ],
+      below: [true, true],
+      file: true,
+      again: true,
     });
   });
 

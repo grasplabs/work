@@ -21,7 +21,7 @@ import { trustedAuthservId } from "../src/workflows/authentication-results.ts";
 import { testInbox } from "./sign-in-config.ts";
 import { unique } from "./sign-in.ts";
 import type { signedInApi } from "./sign-in.ts";
-import { publishAs } from "./workflow-publishing.ts";
+import { idleStep, publishAs } from "./workflow-publishing.ts";
 
 // Email triggers: Email Routing hands core's email handler each message
 // for the organization's inbox, which starts the run of the independent
@@ -256,7 +256,7 @@ export const definitionOf = (subject = "args.subject"): string =>
     }),
     returns: objectOf({ subject: { kind: "string" } }),
     result: { subject: { $expr: subject } },
-    steps: [],
+    steps: [idleStep],
   });
 
 export const mapping = {
@@ -388,7 +388,7 @@ const messageDefinitionOf = (): string =>
     args: objectOf(messageFields),
     returns: objectOf({ subject: { kind: "string" } }),
     result: { subject: { $expr: "args.subject" } },
-    steps: [],
+    steps: [idleStep],
   });
 
 /**

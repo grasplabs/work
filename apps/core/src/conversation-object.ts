@@ -27,6 +27,12 @@ export abstract class ConversationObject extends CoreObject {
     return await this.conversation.heldAppCalls(...args);
   }
 
+  async heldAppCallEnded(
+    ...args: Parameters<AgentConversation["heldAppCallEnded"]>
+  ) {
+    return await this.conversation.heldAppCallEnded(...args);
+  }
+
   async decideHeldAppCall(
     ...args: Parameters<AgentConversation["decideHeldAppCall"]>
   ) {

@@ -269,7 +269,9 @@ describe("syncing a shared connection's picked shared drives", () => {
         .map(({ pathname }) => pathname.split("/")[4]),
     }).toStrictEqual({
       unpicked: "sync.place_refused",
-      own: "sync.place_refused",
+      // No native sync reads an account's own Drive: its declared sync
+      // reads a person's own connection alone.
+      own: "sync.not_found",
       outsideThePick: [],
       files: ["price-list", "price-list", "contract", "contract"],
     });

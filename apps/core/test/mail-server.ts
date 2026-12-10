@@ -11,7 +11,11 @@
  * answers its next calls as a test plans them, and holds a search whose
  * query starts with `hold` until the test lets it go. A test can give a
  * server other tools instead (`ToolkitServer`), as a Composio toolkit's
- * server lists them, and change them between requests. Imported by
+ * server lists them, and change them between requests. Each server is
+ * reached at Composio's address, or at one of its own
+ * (`appServerUrl`), where a connector added by its URL reaches it. That
+ * one speaks MCP 2026-07-28 too: it keeps no session, so a request
+ * without `initialize` before it is answered alike. Imported by
  * vite.config.ts (Node) and the tests (workerd), so it only holds data.
  */
 
@@ -21,6 +25,24 @@
  */
 export const mailServerUrl = (name: string): string =>
   `https://backend.composio.dev/api/v3/tool_router/session/${name}/mcp`;
+
+/**
+ * Where the same servers are at an address of their own, as a company
+ * app's MCP server is that an admin adds as a connector by its URL: a
+ * public name, as connect requires of one (its DNS answered by the
+ * `connect-providers` Worker).
+ */
+export const appServerOrigin = "https://mcp.company-app.example";
+
+/**
+ * The header an app server takes its key in: any key works, and a request
+ * without one is refused, as a server that signs in with a key does.
+ */
+export const appServerKeyHeader = "X-Api-Key";
+
+/** Server `name`'s MCP endpoint at `appServerOrigin`, a connector's URL. */
+export const appServerUrl = (name: string): string =>
+  `${appServerOrigin}/${name}/mcp`;
 
 /** Where tests plan a server's calls and read what it did. */
 export const mailControlUrl = (name: string): string =>

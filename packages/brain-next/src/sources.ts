@@ -58,6 +58,7 @@ import {
 import { judgeVersion } from "./quotes.ts";
 import {
   addsReaders,
+  narrowedAccess,
   readableSql,
   readerSetKeyOf,
   readerSetOf,
@@ -822,6 +823,20 @@ const versionToKeep = (
 };
 
 /**
+ * How memories of a change of `source`'s readers are drawn, when they
+ * need drawing: as the caller says, or as the queue was drawing the
+ * source; never for one that may only take readers away (`narrowOnly`).
+ */
+const drawingOf = (
+  store: SourcesStore,
+  source: ReadersChange["source"],
+  { extract, narrowOnly }: Pick<ReadersChange, "extract" | "narrowOnly">
+): ReadersChange["extract"] =>
+  narrowOnly === true
+    ? undefined
+    : (extract ?? queuedExtractOf(store.storage, source));
+
+/**
  * Gives `source` other readers (contract.ts `changeReaders`): a new
  * version with the text of the version its change made, if it made one
  * (a repeat, which `addVersion` answers with that version), else of the
@@ -833,14 +848,18 @@ const versionToKeep = (
  */
 export const changeReaders = async (
   store: SourcesStore,
-  { source, change, access, readAt, extract }: ReadersChange
+  { source, change, access, readAt, extract, narrowOnly }: ReadersChange
 ): Promise<AddedVersion | null> => {
   for (;;) {
     const kept = versionToKeep(store.db, source, change);
     if (kept === undefined) {
       return null;
     }
-    if (!kept.made && kept.readers === readerSetKeyOf(access)) {
+    // Only those it has already, of the version the write goes over
+    // (`after`, checked as it writes): one added since is read again.
+    const given =
+      narrowOnly === true ? narrowedAccess(kept.readers, access) : access;
+    if (!kept.made && kept.readers === readerSetKeyOf(given)) {
       // The current version is this change too, and keeps when it was
       // read, so a later change read before it is refused as older
       // (`newerThan`), as when an add matches the current version
@@ -858,12 +877,12 @@ export const changeReaders = async (
     }
     // Drawn again only when it needs it (contract.ts `changeReaders`): as
     // the caller says, or as the queue was drawing the source.
-    const drawing = extract ?? queuedExtractOf(store.storage, source);
+    const drawing = drawingOf(store, source, { extract, narrowOnly });
     const draws =
       drawing !== undefined &&
       !kept.made &&
       (!isExtracted(store.storage, source, kept.version) ||
-        addsReaders(kept.readers, access));
+        addsReaders(kept.readers, given));
     // oxlint-disable-next-line no-await-in-loop -- again only after another add
     const text = await textOf(store.bucket, kept.file);
     if (text === null) {
@@ -877,7 +896,7 @@ export const changeReaders = async (
           source,
           change,
           text,
-          access,
+          access: given,
           ...(isThread(store.storage.sql, source) === true
             ? { thread: true }
             : {}),

@@ -27,7 +27,7 @@ import { mockIdp } from "./idp.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
-import { checkerDown, publishAs } from "./workflow-publishing.ts";
+import { checkerDown, idleStep, publishAs } from "./workflow-publishing.ts";
 
 // the `workflowBuild` API and the `workflows` API' independent runs in a chat's
 // code: the chat's agent building an independent workflow for its person,
@@ -94,7 +94,7 @@ const definitionOf = (status = "done"): string =>
     args: objectSchema({ who: { kind: "string" } }),
     returns: objectSchema({ status: { kind: "string" } }),
     result: { status },
-    steps: [],
+    steps: [idleStep],
   });
 
 /**

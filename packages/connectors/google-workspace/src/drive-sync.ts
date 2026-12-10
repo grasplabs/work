@@ -1,6 +1,5 @@
 import {
   cursorPart,
-  defineSync,
   fetchInRoom,
   fillPage,
   fromCursorPart,
@@ -11,52 +10,36 @@ import {
   RestartSyncError,
   segment,
   startOfPage,
-  syncRoom,
   takeContent,
   toBase64,
   ToolError,
 } from "@grasp-os/runtime/connector";
 import type { EntryItems, InPage, SyncRoom } from "@grasp-os/runtime/connector";
-import type {
-  SyncContent,
-  SyncItem,
-  SyncPage,
-  SyncReader,
-} from "@grasp-os/shared/sync";
-import { ownPlace } from "@grasp-os/shared/sync";
+import type { SyncContent, SyncItem, SyncPage } from "@grasp-os/shared/sync";
 import { z } from "zod";
 
 import { googleFailure, googleUrl } from "./google-sync.ts";
 import { apisHost } from "./google.ts";
 
-// Native sync of a person's own Drive (GRA-1758): every file they own in
-// My Drive, then what changed, what went away, and who may open each. A
-// person's own connection syncs only what that person owns: a file shared
-// with them is synced by its owner's connection, once, with the whole
-// reader list only an owner sees (Google gives readers and commenters no
-// detailed permissions). Shared drives come only through a shared
-// connection's picked places (shared-drive-sync.ts), which read one shared
-// drive each through the same steps, scoped to that drive (`Scope`), with
-// no readers: the connection's audience reads them (GRA-2207).
+// How a native sync reads Drive's files (GRA-1758): one shared drive a
+// shared connection's admin picked (shared-drive-sync.ts), through the
+// steps of its scope (`Scope`), with no readers: the connection's
+// audience reads them (GRA-2207). A person's own Drive is read by its
+// declared sync (own-drive-items.ts).
 //
 // How it reads (Google's "Manage changes"): first the change feed's start
-// token, then the listing of every owned file, then the change feed from
-// that start token, so nothing changed during the listing is missed. A
-// change gives the file as it is now, so a page read twice, or a change
-// read after the listing, yields the same version.
+// token, then the listing of every file, then the change feed from that
+// start token, so nothing changed during the listing is missed. A change
+// gives the file as it is now, so a page read twice, or a change read
+// after the listing, yields the same version.
 //
 // Content never runs ahead of its version: after a file's bytes, its
 // `version` is read again, and a file that changed in between gives
 // nothing here; the change feed brings its newer version.
 //
 // What goes away: Drive's `removed` (deleted, or the account lost access:
-// Google doesn't say which), a file in the bin, and a file the person no
-// longer owns all come as `gone`. Readers come from the file's own
-// `permissions`, which Google fills for anyone who can share it, as an
-// owner can: a user or a group by address; a domain as the tenant only
-// when its people can find the file in their own search
-// (`allowFileDiscovery`), else as a link, like "anyone with the link": a
-// link counts for nobody.
+// Google doesn't say which), a file in the bin, and a file the scope no
+// longer holds all come as `gone`.
 //
 // Where a read stops, and where the next goes on: the kit's paging
 // (`fillPage`). An entry's key is the file's ID in the listing, ordered
@@ -88,24 +71,6 @@ const googleAppsPrefix = "application/vnd.google-apps.";
 /** Entries asked of Google per page of the listing or the change feed. */
 const googlePageSize = 100;
 
-const permissionSchema = z.object({
-  type: z.string(),
-  emailAddress: z.string().nullish(),
-  domain: z.string().nullish(),
-  allowFileDiscovery: z.boolean().nullish(),
-  deleted: z.boolean().nullish(),
-  role: z.string().nullish(),
-  permissionDetails: z
-    .array(
-      z.object({
-        inherited: z.boolean().nullish(),
-        inheritedFrom: z.string().nullish(),
-      })
-    )
-    .nullish(),
-});
-type Permission = z.infer<typeof permissionSchema>;
-
 const fileSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -118,24 +83,13 @@ const fileSchema = z.object({
   trashed: z.boolean().nullish(),
   ownedByMe: z.boolean().nullish(),
   driveId: z.string().nullish(),
-  /** Its folder: "A file can only have one parent folder". */
-  parents: z.array(z.string()).nullish(),
   lastModifyingUser: z.object({ emailAddress: z.string().nullish() }).nullish(),
-  permissions: z.array(permissionSchema).nullish(),
 });
 export type DriveFile = z.infer<typeof fileSchema>;
 
 /** A file's fields every read asks Drive for. */
-const baseFields =
-  "id,name,mimeType,size,modifiedTime,version,trashed,ownedByMe,driveId,parents,lastModifyingUser(emailAddress)";
-
-/** A permission's fields that say who it lets open a file (`readersUnder`). */
-const permissionFields =
-  "type,emailAddress,domain,allowFileDiscovery,deleted,role,permissionDetails(inherited)";
-
-/** A file's fields as `scope` reads them: nothing it doesn't use. */
-const fileFieldsOf = (scope: Scope): string =>
-  scope.fields === undefined ? baseFields : `${baseFields},${scope.fields}`;
+const fileFields =
+  "id,name,mimeType,size,modifiedTime,version,trashed,ownedByMe,driveId,lastModifyingUser(emailAddress)";
 
 const startSchema = z.object({ startPageToken: z.string().min(1) });
 
@@ -160,8 +114,7 @@ const changesSchema = z.object({
 
 /**
  * What a read covers: the query parameters that hold each Drive call to
- * it, which of the files Drive gives back are in it, and who may open one.
- * The person's own Drive (`ownDrive`), or one shared drive
+ * it, and which of the files Drive gives back are in it: one shared drive
  * (shared-drive-sync.ts).
  */
 export interface Scope {
@@ -175,22 +128,6 @@ export interface Scope {
   file: Readonly<Record<string, string>>;
   /** Whether a file is one this read syncs; else it comes as gone. */
   holds: (file: DriveFile) => boolean;
-  /** The fields of a file it asks for besides every read's (`baseFields`). */
-  fields?: string;
-  /**
-   * Who may open a file, read before its content, with the folders it is
-   * in (`readersUnder`), each read once a read (`folders`): null when they
-   * can't be read whole, "late" when the read had no room or time left
-   * for them. A file passed over without its content (the kit's
-   * `passOver`) has none: nobody reads it. None for a scope whose files
-   * carry no readers (a shared drive's: its connection's audience reads
-   * them).
-   */
-  readersRead?: (
-    room: SyncRoom,
-    file: DriveFile,
-    folders: Folders
-  ) => Promise<SyncReader[] | null | "late">;
 }
 
 /**
@@ -254,210 +191,6 @@ const getJson = async <Schema extends z.ZodType>(
     throw await googleFailure(response);
   }
   return schema.parse(await response.json());
-};
-
-/**
- * Who `permissions` let open a file: a user or a group by address; a
- * domain as the tenant only when its people can find the file in their
- * own search, else as a link, like "anyone with the link": a link counts
- * for nobody.
- */
-const readersOfPermissions = (
-  permissions: readonly Permission[]
-): SyncReader[] =>
-  permissions.flatMap((permission): SyncReader[] => {
-    if (permission.deleted === true) {
-      return [];
-    }
-    const address = permission.emailAddress?.toLowerCase() ?? "";
-    const domain = permission.domain?.toLowerCase() ?? "";
-    if (permission.type === "user" && address !== "") {
-      return [{ kind: "account", id: address }];
-    }
-    if (permission.type === "group" && address !== "") {
-      return [{ kind: "group", id: address }];
-    }
-    // The domain finds it in its own search only when Google says so.
-    if (
-      permission.type === "domain" &&
-      domain !== "" &&
-      permission.allowFileDiscovery === true
-    ) {
-      return [{ kind: "tenant", id: domain }];
-    }
-    if (permission.type === "domain" || permission.type === "anyone") {
-      return [{ kind: "link" }];
-    }
-    return [];
-  });
-
-/**
- * A folder of a file's chain, as read once a read: its ID, whether it has
- * limited access (`inheritedPermissionsDisabled`) and its own folder;
- * null when it can't be read.
- */
-type Folder = { id: string; limited: boolean; parent: string | null } | null;
-
-/** The folders a read has read, by ID. */
-export type Folders = Map<string, Folder>;
-
-const folderSchema = z.object({
-  id: z.string(),
-  inheritedPermissionsDisabled: z.boolean().nullish(),
-  parents: z.array(z.string()).nullish(),
-});
-
-/**
- * The folder `id`, once a read (`folders`): whether it has limited
- * access ("Whether this file has inherited permissions disabled") and its
- * own folder; null when Drive refuses it or no longer has it; "late"
- * when the read has no room left. Throttled, the page waits.
- * https://developers.google.com/workspace/drive/api/reference/rest/v3/files
- */
-const folderOf = async (
-  room: SyncRoom,
-  scope: Scope,
-  id: string,
-  folders: Folders
-): Promise<Folder | "late"> => {
-  const known = folders.get(id);
-  if (known !== undefined) {
-    return known;
-  }
-  if (!mayRequest(room)) {
-    return "late";
-  }
-  const response = await fetchInRoom(
-    room,
-    googleUrl(apisHost, `${files}/${segment(id)}`, {
-      ...scope.file,
-      fields: "id,inheritedPermissionsDisabled,parents",
-    })
-  );
-  if (response === "late") {
-    return "late";
-  }
-  let folder: Folder = null;
-  if (response.ok) {
-    const read = folderSchema.parse(await response.json());
-    folder = {
-      id: read.id,
-      limited: read.inheritedPermissionsDisabled === true,
-      parent: read.parents?.[0] ?? null,
-    };
-  } else {
-    const failure = await googleFailure(response);
-    if (
-      failure.details?.code === "throttled" ||
-      (response.status !== 403 && response.status !== 404)
-    ) {
-      throw failure;
-    }
-  }
-  folders.set(id, folder);
-  return folder;
-};
-
-/**
- * The folders `file` is in, from its own up to the person's My Drive root
- * (`root`), each with whether it has limited access: null when the chain
- * doesn't reach that root, whether a folder can't be read (Drive refuses
- * it, or no longer has it) or has nothing above it short of the root, or
- * the file names no folder; "late" when the read has no room left. Never
- * part of a chain.
- */
-const chainOf = async (
-  room: SyncRoom,
-  scope: Scope,
-  file: DriveFile,
-  folders: Folders,
-  root: string
-): Promise<{ id: string; limited: boolean }[] | null | "late"> => {
-  const chain: { id: string; limited: boolean }[] = [];
-  const seen = new Set<string>();
-  let next = file.parents?.[0] ?? null;
-  while (next !== root) {
-    if (next === null || seen.has(next)) {
-      return null;
-    }
-    seen.add(next);
-    // oxlint-disable-next-line no-await-in-loop -- up the chain, one folder at a time, each once a read
-    const folder = await folderOf(room, scope, next, folders);
-    if (folder === "late") {
-      return "late";
-    }
-    if (folder !== null) {
-      chain.push({ id: next, limited: folder.limited });
-    }
-    next = folder?.parent ?? null;
-  }
-  return chain;
-};
-
-/**
- * Who `permissions` let open a file in the folders `chain` (its own
- * first), as Google documents folders with limited access
- * (https://developers.google.com/workspace/drive/api/guides/limited-expansive-access):
- * under none, everyone they name; under one ("Only users you directly add
- * to the folder's permissions can open it and access its content";
- * "Users with inherited access ... can see the restricted folder in Drive
- * but can't open it"), only the owner ("The `owner` role in My Drive ...
- * can always access folders with limited access") and a permission added
- * on the file itself (`inherited` false). Google names where an inherited
- * one comes from only in shared drives (`inheritedFrom`, "only populated
- * for items in shared drives"), so in My Drive no inherited one counts.
- */
-const readersUnder = (
-  permissions: readonly Permission[],
-  chain: readonly { id: string; limited: boolean }[]
-): SyncReader[] =>
-  chain.some(({ limited }) => limited)
-    ? readersOfPermissions(
-        permissions.filter(
-          ({ role, permissionDetails }) =>
-            role === "owner" ||
-            (permissionDetails ?? []).some(
-              ({ inherited }) => inherited === false
-            )
-        )
-      )
-    : readersOfPermissions(permissions);
-
-/** Whether a file is one this connection syncs: owned, in My Drive, not in the bin. */
-const isOwned = (file: DriveFile): boolean =>
-  file.ownedByMe === true &&
-  (file.driveId ?? null) === null &&
-  file.trashed !== true;
-
-/** The person's own Drive: every file they own in My Drive. */
-const ownDrive: Scope = {
-  listing: {
-    corpora: "user",
-    q: `'me' in owners and trashed = false and mimeType != '${folderMimeType}'`,
-  },
-  start: {},
-  changes: {},
-  file: {},
-  holds: isOwned,
-  fields: `permissions(${permissionFields})`,
-  // A file of the person's own carries its permissions: the folders above
-  // it are read, up to My Drive's own root, by the alias Google gives it
-  // ("The alias root can be used to refer to the root folder anywhere a
-  // file ID is provided"), once a read. A root that can't be read ends no
-  // chain: nobody's.
-  readersRead: async (room, file, folders) => {
-    const top = await folderOf(room, ownDrive, "root", folders);
-    if (top === null || top === "late") {
-      return top;
-    }
-    const chain = await chainOf(room, ownDrive, file, folders, top.id);
-    if (chain === null || chain === "late") {
-      return chain;
-    }
-    return file.permissions === null || file.permissions === undefined
-      ? null
-      : readersUnder(file.permissions, chain);
-  },
 };
 
 /** How a file's content is read: exported, its own bytes, or not at all. */
@@ -618,10 +351,10 @@ const contentOf = async (
   if (how === null) {
     return { content: null };
   }
-  // Out of requests or time before it starts, its readers having taken
-  // what was left: late, so a file whose readers always take a whole read
-  // is passed over on the next (the kit's `fillPage`), never a page that
-  // stops before it again and again.
+  // Out of requests or time before it starts, the entries before it having
+  // taken what was left: late, so a file left over is passed over on the
+  // next read (the kit's `fillPage`), never a page that stops before it
+  // again and again.
   if (!mayRequest(room)) {
     return { late: true };
   }
@@ -646,13 +379,11 @@ const contentOf = async (
   return takeContent(room, content) ?? { full: true };
 };
 
-/** A file that is there, as an item, with `content`, read by `readers`. */
+/** A file that is there, as an item, with `content`: read by the connection's audience. */
 const itemOf = (
-  scope: Scope,
   file: DriveFile,
   changedAt: string,
-  content: SyncContent | null,
-  readers: SyncReader[] | null = null
+  content: SyncContent | null
 ): SyncItem => ({
   gone: false,
   id: file.id,
@@ -661,7 +392,7 @@ const itemOf = (
   changedAt,
   title: file.name,
   content,
-  readers,
+  readers: null,
   changedBy: file.lastModifyingUser?.emailAddress?.toLowerCase() ?? null,
   partOf: null,
 });
@@ -683,7 +414,7 @@ const withoutContent = (
   if (!scope.holds(file)) {
     return [goneOf(file.id)];
   }
-  return [itemOf(scope, file, changedAt, null)];
+  return [itemOf(file, changedAt, null)];
 };
 
 /** The item a file now is, read with its content when it is synced. */
@@ -691,21 +422,11 @@ const fileItem = async (
   room: SyncRoom,
   scope: Scope,
   file: DriveFile,
-  changedAt: string,
-  folders: Folders
+  changedAt: string
 ): Promise<EntryItems> => {
   const known = withoutContent(scope, file, changedAt);
   if (known.length === 0 || known[0]?.gone === true) {
     return known;
-  }
-  // Its readers first: an entry left for the next read loses only those,
-  // never content it read.
-  const readers =
-    scope.readersRead === undefined
-      ? null
-      : await scope.readersRead(room, file, folders);
-  if (readers === "late") {
-    return "late";
   }
   const read = await contentOf(room, scope, file);
   if ("full" in read) {
@@ -719,15 +440,14 @@ const fileItem = async (
   }
   return "gone" in read
     ? [goneOf(file.id)]
-    : [itemOf(scope, file, changedAt, read.content, readers)];
+    : [itemOf(file, changedAt, read.content)];
 };
 
 /** One page of the listing of every file the scope holds. */
 const listPage = async (
   room: SyncRoom,
   scope: Scope,
-  position: Extract<Position, { phase: "list" }>,
-  folders: Folders
+  position: Extract<Position, { phase: "list" }>
 ): Promise<SyncPage> => {
   const listed = await getJson(
     room,
@@ -740,7 +460,7 @@ const listPage = async (
         // ones before it.
         orderBy: "createdTime",
         pageSize: String(googlePageSize),
-        fields: `nextPageToken,files(${fileFieldsOf(scope)})`,
+        fields: `nextPageToken,files(${fileFields})`,
       },
       position.token ?? undefined
     ),
@@ -752,7 +472,7 @@ const listPage = async (
     at: position.at,
     keyOf: (file) => file.id,
     itemsFor: async (file) =>
-      await fileItem(room, scope, file, file.modifiedTime, folders),
+      await fileItem(room, scope, file, file.modifiedTime),
     passOver: (file) => withoutContent(scope, file, file.modifiedTime),
   });
   if (!done) {
@@ -802,19 +522,17 @@ const changeWithoutContent = (scope: Scope, change: Change): SyncItem[] => {
 const changeItem = async (
   room: SyncRoom,
   scope: Scope,
-  change: Change,
-  folders: Folders
+  change: Change
 ): Promise<EntryItems> =>
   change.file === null || change.file === undefined || change.removed === true
     ? changeWithoutContent(scope, change)
-    : await fileItem(room, scope, change.file, change.time, folders);
+    : await fileItem(room, scope, change.file, change.time);
 
 /** One page of the change feed. */
 const changesPage = async (
   room: SyncRoom,
   scope: Scope,
-  position: Extract<Position, { phase: "changes" }>,
-  folders: Folders
+  position: Extract<Position, { phase: "changes" }>
 ): Promise<SyncPage> => {
   const changed = await getJson(
     room,
@@ -822,7 +540,7 @@ const changesPage = async (
       ...scope.changes,
       pageToken: position.token,
       pageSize: String(googlePageSize),
-      fields: `nextPageToken,newStartPageToken,changes(fileId,removed,time,file(${fileFieldsOf(scope)}))`,
+      fields: `nextPageToken,newStartPageToken,changes(fileId,removed,time,file(${fileFields}))`,
     }),
     changesSchema
   );
@@ -831,7 +549,7 @@ const changesPage = async (
     entries: changed.changes ?? [],
     at: position.at,
     keyOf: changeKey,
-    itemsFor: async (change) => await changeItem(room, scope, change, folders),
+    itemsFor: async (change) => await changeItem(room, scope, change),
     passOver: (change) => changeWithoutContent(scope, change),
   });
   if (!done) {
@@ -881,8 +599,6 @@ export const readFiles = async (
   cursor: string | null,
   room: SyncRoom
 ): Promise<SyncPage> => {
-  // Each folder above the page's files read once a read.
-  const folders: Folders = new Map();
   if (cursor === null) {
     // Where the change feed stands before anything is listed.
     const { startPageToken } = await getJson(
@@ -890,37 +606,15 @@ export const readFiles = async (
       googleUrl(apisHost, `${changes}/startPageToken`, scope.start),
       startSchema
     );
-    return await listPage(
-      room,
-      scope,
-      {
-        phase: "list",
-        start: startPageToken,
-        token: null,
-        at: startOfPage,
-      },
-      folders
-    );
+    return await listPage(room, scope, {
+      phase: "list",
+      start: startPageToken,
+      token: null,
+      at: startOfPage,
+    });
   }
   const position = positionOf(cursor);
   return position.phase === "list"
-    ? await listPage(room, scope, position, folders)
-    : await changesPage(room, scope, position, folders);
+    ? await listPage(room, scope, position)
+    : await changesPage(room, scope, position);
 };
-
-/** The person's own Drive: every file they own, its changes and its readers. */
-export const driveSync = defineSync({
-  name: "drive",
-  kind: "file",
-  routes: fileRoutes,
-  read: async ({ place, cursor, deadline }) => {
-    if (place !== ownPlace) {
-      // Shared drives are read by shared-drive-sync.ts, on a shared
-      // connection, picked.
-      throw new ToolError("This sync reads the person's own Drive only", {
-        code: "failed",
-      });
-    }
-    return await readFiles(ownDrive, cursor, syncRoom(deadline));
-  },
-});

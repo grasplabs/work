@@ -27,7 +27,7 @@ import { liveStatus, sleeping, statusOnce } from "./runs.ts";
 import { appWith, person, seal } from "./sealed-apps.ts";
 import { auditedDuring, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Workflow runs in an App's tests (`appTest`, spec 28.2): a test identity
 // starts a workflow the release under test binds, and the run is real, on
@@ -944,7 +944,7 @@ export default appTest(schema, {
         by,
         workflow.id,
         JSON.stringify({
-          ...JSON.parse(definitionOf([])),
+          ...JSON.parse(definitionOf([idleStep])),
           returns: objectSchema({
             status: { kind: "string" },
             secret: { kind: "string" },
@@ -981,7 +981,7 @@ export default appTest(schema, {
     let builder: Acting | undefined;
     const { release } = await requestsApp(async (by) => {
       builder = by;
-      workflowId = await workflowOf(by, [], {
+      workflowId = await workflowOf(by, [idleStep], {
         params,
         status: { $expr: 'params.greeting + ", " + args.who' },
       });

@@ -169,8 +169,11 @@ export const taken = (
   ) {
     return true;
   }
+  // Its copy, or the one a stop kept as not answered.
   return messages.some(
-    (message) => message.role === "user" && message.key === key
+    (message) =>
+      (message.role === "user" || message.role === "unanswered") &&
+      message.key === key
   );
 };
 

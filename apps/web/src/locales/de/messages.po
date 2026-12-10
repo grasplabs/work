@@ -1265,10 +1265,6 @@ msgstr "{name} ist zu groß."
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} ist noch nicht auf der Anmeldeseite."
 
-#: src/frame/setting-up.tsx
-msgid "{name} isn't ready yet"
-msgstr "{name} ist noch nicht bereit"
-
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} leitet das Team"
@@ -3641,8 +3637,6 @@ msgid "App not found"
 msgstr "App nicht gefunden"
 
 #: src/frame/person-menu.tsx
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Darstellung"
@@ -9665,10 +9659,6 @@ msgstr "Grasp konnte Ihren Zugriff gerade nicht prüfen, deshalb wurde die Antwo
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp konnte das gerade nicht tun. Versuch es gleich noch einmal."
 
-#: src/frame/setting-up.tsx
-msgid "Grasp couldn't finish setting it up this time."
-msgstr "Grasp konnte die Einrichtung diesmal nicht abschließen."
-
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp konnte Ihre Anmeldung mit dem Konto Ihres Unternehmens nicht abschließen. Melden Sie sich erneut an, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
@@ -11833,11 +11823,6 @@ msgstr "Licht"
 msgid "Light edge"
 msgstr "Heller Rand"
 
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
-msgid "Light or dark"
-msgstr "Hell oder dunkel"
-
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
 msgstr "Limette"
@@ -13845,6 +13830,10 @@ msgstr "Nicht erlaubt"
 #: src/settings/invitations.tsx
 msgid "not an email address"
 msgstr "keine E-Mail-Adresse"
+
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr ""
 
 #: src/inbox/day/sources.tsx
 msgctxt "an invitation's answer"
@@ -19816,9 +19805,17 @@ msgstr "Jetzt wechseln"
 msgid "Switch organization"
 msgstr "Organisation wechseln"
 
+#: src/frame/light-dark-button.tsx
+msgid "Switch to dark"
+msgstr ""
+
 #: src/settings/ai-providers.tsx
 msgid "Switch to Grasp’s AI"
 msgstr "Zur KI von Grasp wechseln"
+
+#: src/frame/light-dark-button.tsx
+msgid "Switch to light"
+msgstr ""
 
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
@@ -19908,10 +19905,6 @@ msgstr "Dauert es lange? Erneut versuchen"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Sie werden zur Anmeldung bei Microsoft weitergeleitet…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Sprechen"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -19922,8 +19915,8 @@ msgid "Talked about in {source}"
 msgstr "Besprochen in {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "Sprechen funktioniert gerade nicht, deshalb tippen wir jetzt. Drück auf Sprechen, um es noch einmal zu versuchen."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr ""
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
@@ -22998,7 +22991,6 @@ msgstr "Try / Bei Fehler"
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/frame/setting-up.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-card.tsx
 #: src/inbox/inbox-page.tsx
@@ -23020,10 +23012,6 @@ msgstr "Erneut versuchen"
 msgctxt "a draft's main action failed"
 msgid "Try again"
 msgstr "Erneut versuchen"
-
-#: src/frame/setting-up.tsx
-msgid "Try again to set up {name}."
-msgstr "Versuche noch einmal, {name} einzurichten."
 
 #: src/brain/skill-doc-dialog.tsx
 msgid "Try in chat"
@@ -23853,6 +23841,8 @@ msgstr "Wartet auf mehr Stimmen"
 
 #: src/brain/skills-page.tsx
 #: src/chat/answer-steps.tsx
+#: src/chat/chat-window.tsx
+#: src/chat/sidebar-chats.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Wartet auf Sie"

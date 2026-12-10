@@ -3,7 +3,12 @@ import { runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { chooseTheme, readTheme } from "./theme.ts";
+import {
+  chooseTheme,
+  onResolvedThemeChange,
+  readTheme,
+  resolvedTheme,
+} from "./theme.ts";
 
 // The theme a person chooses, kept in this browser, and theme.js, which
 // paints it before the app runs. Tests run in Node: a browser here is its
@@ -66,13 +71,18 @@ const browser = ({
     },
   });
   const window = new EventTarget();
-  const matchMedia = () =>
-    Object.assign(new EventTarget(), { matches: systemDark });
+  const media = Object.assign(new EventTarget(), { matches: systemDark });
+  const matchMedia = () => media;
   vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("document", document);
   vi.stubGlobal("window", window);
+  vi.stubGlobal("matchMedia", matchMedia);
   return {
     localStorage,
+    setSystemDark: (next: boolean) => {
+      media.matches = next;
+      media.dispatchEvent(new Event("change"));
+    },
     isDark: () => classes.has("dark"),
     /** What Damsko's components read the choice from: the root's `data-mode`. */
     mode: () => dataset.mode,
@@ -123,6 +133,22 @@ describe("a person's theme", () => {
     expect(readTheme("ada")).toBe("system");
     tab.load();
     expect(tab.isDark()).toBeTruthy();
+  });
+
+  it("resolves system to light or dark and hears when the system flips", () => {
+    const tab = browser({ systemDark: true });
+    expect(resolvedTheme("ada")).toBe("dark");
+    let heard = 0;
+    const stop = onResolvedThemeChange(() => {
+      heard += 1;
+    });
+    tab.setSystemDark(false);
+    expect(resolvedTheme("ada")).toBe("light");
+    expect(heard).toBe(1);
+    chooseTheme("ada", "dark");
+    expect(resolvedTheme("ada")).toBe("dark");
+    expect(heard).toBe(2);
+    stop();
   });
 });
 

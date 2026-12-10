@@ -46,6 +46,7 @@ const chat: ChatSummary = {
   createdAt: "2026-11-17T09:00:00.000Z",
   lastAt: "2026-11-17T09:00:00.000Z",
   running: false,
+  waiting: false,
   unread: false,
   make: null,
   archived: false,
@@ -462,6 +463,22 @@ const marks = () => ({
   said: linkIn(itemOf("chat-1")).textContent.includes("Unread"),
 });
 
+/**
+ * What stands at the end of chat `chatId`'s row: which mark, and whether
+ * the row is said to wait for its person.
+ */
+const endOf = (chatId: string) => {
+  const item = itemOf(chatId);
+  const mark = (slot: string) =>
+    item.querySelector(`[data-slot=sidebar-row-${slot}]`) !== null;
+  return {
+    working: mark("working"),
+    dot: mark("unread"),
+    waits: mark("status"),
+    said: linkIn(item).textContent.includes("Waiting for you"),
+  };
+};
+
 // The row's words in the bold weight (the sidebar row's `unread`).
 const bold = (chatId: string) =>
   linkIn(itemOf(chatId)).dataset.unread === "true";
@@ -604,6 +621,40 @@ describe("renaming a recent chat from its row", () => {
     expect(
       document.querySelectorAll("[data-slot=sidebar-row-working]")
     ).toHaveLength(0);
+  });
+
+  it("marks a chat that waits on its person's OK where the Working mark stands, said as Waiting for you, beside a chat at work with the Working mark; the mark gives way to the Working mark once the change is decided, then to the dot once it answered", async () => {
+    const { push } = await shownWith({
+      chats: [
+        { ...chatNamed("chat-1", "Month-end"), waiting: true },
+        chatNamed("chat-2", "Board pack", true),
+      ],
+    });
+    const quiet = { working: false, dot: false, waits: false, said: false };
+    await vi.waitFor(() => {
+      expect({
+        waiting: endOf("chat-1"),
+        working: endOf("chat-2"),
+      }).toStrictEqual({
+        waiting: { ...quiet, waits: true, said: true },
+        working: { ...quiet, working: true },
+      });
+    });
+    // No words drawn at its end, so the title keeps its room: the name is
+    // said once, for a screen reader alone.
+    const words = linkIn(itemOf("chat-1")).textContent;
+
+    // Approved: the same turn goes on. The Working mark first, should a
+    // list say both, as in every list of chats.
+    await push({ ...chatNamed("chat-1", "Month-end", true), waiting: true });
+    const goesOn = endOf("chat-1");
+    await push({ ...chatNamed("chat-1", "Month-end"), unread: true });
+
+    expect({ words, goesOn, answered: endOf("chat-1") }).toStrictEqual({
+      words: "Month-endWaiting for you",
+      goesOn: { ...quiet, working: true },
+      answered: { ...quiet, dot: true },
+    });
   });
 
   it("shows a dot said as Unread once an answer the person hasn't seen ends, never while it works nor on the chat open in front of them", async () => {

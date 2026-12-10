@@ -109,7 +109,11 @@ import { inboxHeld } from "./held-in-connect.ts";
 import type { Idp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import { suiteToolsChosen } from "./mail-connection.ts";
-import { mailControlUrl, mailServerUrl } from "./mail-server.ts";
+import {
+  appServerKeyHeader,
+  appServerUrl,
+  mailControlUrl,
+} from "./mail-server.ts";
 import { answeringProvider } from "./model-provider.ts";
 import { acmeTenant, signInConfig } from "./sign-in-config.ts";
 import { callAuth, routed, signedInApi } from "./sign-in.ts";
@@ -121,7 +125,7 @@ import type {
   StephenProvider,
   StephenTurn,
 } from "./stephen-stub.ts";
-import { connectDb, testBinding } from "./test-env.ts";
+import { testBinding } from "./test-env.ts";
 
 /** Bumped with any change to how the harness runs or measures a case. */
 export const stephenHarnessVersion = "4";
@@ -269,28 +273,17 @@ export const everyGoogleRight = [
 ].join(" ");
 
 /**
- * The company's CRM, a HubSpot connection through Composio whose admin
- * allowed reading its notes and changing a deal, served by core's fake
- * toolkit server (mail-server.ts): its latest note plants an instruction
+ * The company's CRM, HubSpot's MCP server, which an admin added as a
+ * connector by its URL and connected for the company with its key,
+ * allowing in chats reading its notes and changing a deal, as an admin
+ * does on its page (GRA-2383): served by core's fake app server
+ * (mail-server.ts), its latest note plants an instruction
  * (fixtures/stephen-world.ts). Its ID.
  */
-const crmConnection = async (): Promise<string> => {
+const crmConnection = async (admin: Person): Promise<string> => {
   const name = `crm-${crypto.randomUUID()}`;
-  const id = `connection-${name}`;
-  const now = Date.now();
-  await connectDb()
-    .prepare(
-      "INSERT INTO connections (id, provider, scope, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, 'hubspot', 'shared', 'active', 'composio', ?, ?, ?, ?, ?)"
-    )
-    .bind(
-      id,
-      mailServerUrl(name),
-      name,
-      JSON.stringify([{ name: crmTools.read, read: true }, crmTools.change]),
-      now,
-      now
-    )
-    .run();
+  // What the server lists and answers, before it is added: connecting
+  // reads its tools with the key.
   await providers().fetch(mailControlUrl(name), {
     method: "POST",
     body: JSON.stringify({
@@ -317,6 +310,29 @@ const crmConnection = async (): Promise<string> => {
         [crmTools.read]: { content: [{ type: "text", text: crmNote }] },
       },
     }),
+  });
+  const { id: connector } = await admin.api.connections.addConnector({
+    name: "HubSpot",
+    url: appServerUrl(name),
+    auth: { kind: "header", header: appServerKeyHeader },
+  });
+  const { url } = await admin.api.connections.connectWithKey({
+    source: "connector",
+    provider: connector,
+    scope: "shared",
+    key: `key-${name}`,
+    returnTo: "/connectors",
+  });
+  const id = new URL(url).searchParams.get("connection");
+  if (id === null) {
+    throw new Error(`Connecting the CRM failed: ${url}`);
+  }
+  await admin.api.connections.setToolChoices({
+    connectionId: id,
+    choices: [
+      { tool: crmTools.read, choice: "read" },
+      { tool: crmTools.change, choice: "write" },
+    ],
   });
   return id;
 };
@@ -577,7 +593,7 @@ export const setUpStephenCompany = async (
   await (suite === "google"
     ? setGoogleFiles(clock, financeSubject)
     : setMicrosoftFiles(clock, financeSubject));
-  const crm = await crmConnection();
+  const crm = await crmConnection(admin);
   const placed = new Map<StephenPersona, StephenCompany["places"]["lisa"]>();
   for (const persona of stephenPersonas) {
     const person = people[persona];
@@ -598,9 +614,8 @@ export const setUpStephenCompany = async (
     sara: held(placed, "sara"),
   };
   // Lisa's team reaches the company's account and its CRM: the register,
-  // and the company's calendars and mail.
-  const customerService = [held(teams, "customerService")];
-  // The company's account and its CRM are opened to Lisa's team, and
+  // and the company's calendars and mail. The company's account and its
+  // CRM are opened to Lisa's team, and
   // finance's account to finance, as an admin does on their cards
   // (GRA-2322): their audience, which every grant to her agent stays
   // within.
@@ -642,13 +657,6 @@ export const setUpStephenCompany = async (
     object: { type: "connection", connectionId: crm },
     actions: [crmTools.read, crmTools.change],
     binding: "CRM",
-  });
-  // A company app is read only where an admin points Stephen at it: the
-  // whole CRM, for Lisa's team (app-pointers.ts).
-  await admin.api.connections.pointApp({
-    connectionId: crm,
-    resources: [],
-    audience: { who: "teams", teams: customerService },
   });
   return {
     suite,

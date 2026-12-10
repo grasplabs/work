@@ -5,6 +5,7 @@ import {
   blobsOf,
   manifestKey,
   moduleKey,
+  proofKey,
   sha256OfBytes,
 } from "@grasp-os/shared/release";
 import { nextReleaseId as nextPublishedId } from "@grasp-os/shared/release-id";
@@ -13,8 +14,11 @@ import { env } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { alertEventSchema } from "../src/alerts/alert.ts";
 import { adminDatabase } from "../src/db/act.ts";
 import {
+  alertChannels,
+  alerts,
   auditEvents,
   channels,
   releaseImportFailures,
@@ -32,6 +36,7 @@ import { channelReleases } from "../src/rollout/targets.ts";
 import { mockGitHub } from "./github.ts";
 import {
   buildRelease,
+  manifestSha256Of,
   nextReleaseId,
   publishRelease,
   putBlobs,
@@ -72,6 +77,34 @@ const progressRow = async (id: string) => {
     .where(eq(releaseImportProgress.releaseId, id));
   return row;
 };
+
+/** Release `id`'s failure: how many attempts, and what it's refused for good for. */
+const refusalOf = async (id: string) => {
+  const row = await failureRow(id);
+  return { attempts: row?.attempts, refused: row?.refused };
+};
+
+/** What release `id`'s alert says: its kind and code, and the channels its failure reached. */
+const alertOf = async (id: string) => {
+  const [row] = await db
+    .select()
+    .from(alerts)
+    .where(eq(alerts.key, `import:${id}`));
+  const event = alertEventSchema.parse(JSON.parse(row?.event ?? "null"));
+  return {
+    kind: event.kind,
+    code: "code" in event ? event.code : undefined,
+    pending: row?.pending,
+    told: row?.told,
+  };
+};
+
+/**
+ * Publishes a release newer than every one before it, imported first: a
+ * proof refusal of an older one is final.
+ */
+const newerPublished = async () =>
+  await publishRelease({ notes: "feat(core): newer" });
 
 const MINUTE = 60 * 1000;
 
@@ -467,7 +500,7 @@ CREATE TABLE t (id TEXT);`,
     });
   });
 
-  it("refuses a manifest that names another release, or isn't a manifest", async () => {
+  it("refuses a manifest that names another release, or isn't a manifest, for good where trying again can't pass", async () => {
     const release = await publishRelease({ notes: "feat(core): elsewhere" });
     const moved = nextReleaseId();
     await env.RELEASES.put(manifestKey(moved), release.manifestText);
@@ -489,10 +522,329 @@ CREATE TABLE t (id TEXT);`,
 
     const result = await runImport();
 
-    const refused = [moved, garbled, huge, bom.id, invalidUtf8];
-    expect(result.failed).toStrictEqual(expect.arrayContaining(refused));
-    const rows = await Promise.all(refused.map(releaseRow));
+    // One that can't be read, newer than every release imported, may be in
+    // a newer format: tried again.
+    const unreadable = [garbled, bom.id, invalidUtf8];
+    expect({
+      failed: result.failed.filter((id) => unreadable.includes(id)),
+      refused: result.refused.toSorted(),
+    }).toStrictEqual({
+      failed: unreadable.toReversed(),
+      refused: [moved, huge].toSorted(),
+    });
+    const rows = await Promise.all(
+      [moved, huge, ...unreadable].map(releaseRow)
+    );
     expect(rows.filter((row) => row !== undefined)).toStrictEqual([]);
+  });
+
+  it("refuses for good a release trying again can't pass: marked, audited and told once, never tried again", async () => {
+    // Published before CI's proofs were needed: its manifest, and no proof.
+    const release = await buildRelease({ notes: "feat(core): before proofs" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    const { store, reads } = countingStore();
+
+    const first = await runImport(store);
+    const later = await runImport(store, { now: inMinutes(3 * 24 * 60) });
+    const refusedEvents = await eventsFor("release.import_refused", release.id);
+
+    expect({
+      first: { refused: first.refused, failed: first.failed },
+      triedLater: [...later.refused, ...later.failed].includes(release.id),
+      reads: reads.get(manifestKey(release.id)),
+      row: await refusalOf(release.id),
+      refusedEvents: refusedEvents.map((event) => event.detail),
+      failedEvents: await eventsFor("release.import_failed", release.id),
+      alert: await alertOf(release.id),
+    }).toStrictEqual({
+      first: { refused: [release.id], failed: [] },
+      triedLater: false,
+      reads: 1,
+      row: { attempts: 1, refused: "proof_missing" },
+      refusedEvents: [JSON.stringify({ code: "proof_missing", attempts: 1 })],
+      failedEvents: [],
+      alert: {
+        kind: "import_refused",
+        code: "proof_missing",
+        pending: "[]",
+        told: "[]",
+      },
+    });
+    // Kept, as all releases are.
+    await expect(
+      env.RELEASES.head(manifestKey(release.id))
+    ).resolves.not.toBeNull();
+  });
+
+  it("refuses for good, at its next attempt, a release that failed and was told before", async () => {
+    const release = await buildRelease({ notes: "feat(core): failing before" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    // As an import before refusals for good left it: failing, retried, told.
+    const failedAt = new Date(Date.now() - 2 * 24 * 60 * MINUTE);
+    await db.insert(releaseImportFailures).values({
+      releaseId: release.id,
+      attempts: 7,
+      failedAt,
+      nextAttemptAt: new Date(Date.now() - MINUTE),
+    });
+    await db.insert(alerts).values({
+      key: `import:${release.id}`,
+      failing: true,
+      event: JSON.stringify({
+        kind: "import_failed",
+        releaseId: release.id,
+        code: "proof_missing",
+        message: "missing",
+        retryAt: failedAt.getTime(),
+      }),
+      changedAt: failedAt,
+      pending: "[]",
+      attempts: 0,
+      told: JSON.stringify(["discord"]),
+    });
+    await db.insert(alertChannels).values({ channel: "mail", on: true });
+
+    try {
+      const result = await runImport();
+
+      expect({
+        refused: result.refused.includes(release.id),
+        row: await refusalOf(release.id),
+        // Told again, as a new state, to the channels switched on now; the
+        // channels the failure reached are kept, for a recovery.
+        alert: await alertOf(release.id),
+      }).toStrictEqual({
+        refused: true,
+        row: { attempts: 8, refused: "proof_missing" },
+        alert: {
+          kind: "import_refused",
+          code: "proof_missing",
+          pending: JSON.stringify(["mail"]),
+          told: JSON.stringify(["discord"]),
+        },
+      });
+    } finally {
+      await db.delete(alertChannels).where(eq(alertChannels.channel, "mail"));
+    }
+  });
+
+  it("refuses a release once when two runs refuse it at the same time", async () => {
+    const release = await buildRelease({ notes: "feat(core): refused twice" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    // Both runs count their attempt before either refuses it: each waits
+    // at the manifest until the other has reached it.
+    let arrived = 0;
+    const { promise: barrier, resolve: bothArrived } =
+      Promise.withResolvers<boolean>();
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => await env.RELEASES.list(options),
+      get: async (key: string) => {
+        if (key === manifestKey(release.id)) {
+          arrived += 1;
+          if (arrived === 2) {
+            bothArrived(true);
+          }
+          await barrier;
+        }
+        return await env.RELEASES.get(key);
+      },
+    };
+    const now = inMinutes(0);
+
+    const runs = await Promise.all([
+      runImport(store, { now }),
+      runImport(store, { now }),
+    ]);
+    const { store: later, reads } = countingStore();
+    await runImport(later, { now: inMinutes(3 * 24 * 60) });
+
+    const audited = await eventsFor("release.import_refused", release.id);
+    const failedEvents = await eventsFor("release.import_failed", release.id);
+
+    expect({
+      refusedBy: runs.filter((run) => run.refused.includes(release.id)).length,
+      row: await refusalOf(release.id),
+      audited: audited.length,
+      failedEvents: failedEvents.length,
+      alert: await alertOf(release.id),
+      readLater: reads.get(manifestKey(release.id)),
+    }).toStrictEqual({
+      refusedBy: 2,
+      row: { attempts: 2, refused: "proof_missing" },
+      audited: 1,
+      failedEvents: 0,
+      alert: {
+        kind: "import_refused",
+        code: "proof_missing",
+        pending: "[]",
+        told: "[]",
+      },
+      readLater: undefined,
+    });
+  });
+
+  it("passes over a release another run refused for good after this run read what's due", async () => {
+    const release = await buildRelease({
+      notes: "feat(core): refused meanwhile",
+    });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    // This run has read what's due, and lists the bucket only once the
+    // other run refused it.
+    const { promise: listing, resolve: listed } =
+      Promise.withResolvers<boolean>();
+    const { promise: refusedMeanwhile, resolve: refused } =
+      Promise.withResolvers<boolean>();
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => {
+        listed(true);
+        await refusedMeanwhile;
+        return await env.RELEASES.list(options);
+      },
+      get: async (key: string) => await env.RELEASES.get(key),
+    };
+
+    const late = runImport(store);
+    await listing;
+    const other = await runImport();
+    refused(true);
+    const result = await late;
+
+    expect({
+      other: other.refused.includes(release.id),
+      tried: [...result.refused, ...result.failed].includes(release.id),
+      row: await refusalOf(release.id),
+    }).toStrictEqual({
+      other: true,
+      tried: false,
+      row: { attempts: 1, refused: "proof_missing" },
+    });
+  });
+
+  it("tries a release refused for good afresh once its manifest is written again, and imports it", async () => {
+    // Published without its proofs: refused for good.
+    const release = await buildRelease({ notes: "feat(core): unproved" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    const first = await runImport();
+    // Built and published again, under its id, as it should have been.
+    const again = await buildRelease(
+      { notes: "feat(core): published again" },
+      release.id
+    );
+    await putBlobs(again);
+    await putManifest(again);
+
+    const next = await runImport();
+
+    expect({
+      first: first.refused.includes(release.id),
+      imported: next.imported.includes(release.id),
+      row: await failureRow(release.id),
+    }).toStrictEqual({ first: true, imported: true, row: undefined });
+  });
+
+  it("imports a manifest written again while a run refused the one it read, though that refusal lands after", async () => {
+    // Published without its proofs; while a run checks them, it's built
+    // and published again, under its id, as it should have been.
+    const release = await buildRelease({ notes: "feat(core): mid-run" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    const again = await buildRelease(
+      { notes: "feat(core): mid-run, again" },
+      release.id
+    );
+    await putBlobs(again);
+    const ciProof = proofKey(await manifestSha256Of(release), "ci");
+    const store: ImportStore = {
+      head: async (key: string) => await env.RELEASES.head(key),
+      list: async (options) => await env.RELEASES.list(options),
+      get: async (key: string) => {
+        if (key === ciProof) {
+          await putManifest(again);
+        }
+        return await env.RELEASES.get(key);
+      },
+    };
+
+    const stale = await runImport(store);
+    const refusedRow = await refusalOf(release.id);
+    const next = await runImport();
+
+    expect({
+      stale: stale.refused.includes(release.id),
+      refusedRow,
+      imported: next.imported.includes(release.id),
+    }).toStrictEqual({
+      stale: true,
+      refusedRow: { attempts: 1, refused: "proof_missing" },
+      imported: true,
+    });
+  });
+
+  it("tells a release's refusal again, in its own words, when the manifest written in its place is refused for another reason", async () => {
+    const release = await buildRelease({ notes: "feat(core): twice wrong" });
+    await putBlobs(release);
+    await env.RELEASES.put(manifestKey(release.id), release.manifestText);
+    await newerPublished();
+    await runImport();
+    const told = await alertOf(release.id);
+    // Written again, a manifest of another release in its place.
+    const other = await publishRelease({ notes: "feat(core): the other" });
+    await env.RELEASES.put(manifestKey(release.id), other.manifestText);
+
+    const next = await runImport();
+
+    expect({
+      told: told.code,
+      refused: next.refused.includes(release.id),
+      row: await refusalOf(release.id),
+      retold: await alertOf(release.id),
+    }).toStrictEqual({
+      told: "proof_missing",
+      refused: true,
+      row: { attempts: 1, refused: "manifest_other_release" },
+      retold: {
+        kind: "import_refused",
+        code: "manifest_other_release",
+        pending: "[]",
+        told: "[]",
+      },
+    });
+  });
+
+  it("tries again a manifest it can't read while it's the newest release, and refuses it for good once a newer one imported", async () => {
+    const unreadable = nextReleaseId();
+    await env.RELEASES.put(manifestKey(unreadable), "{ not json");
+
+    const first = await runImport();
+    const newer = await publishRelease({
+      notes: "feat(core): newer, readable",
+    });
+    const next = await runImport(env.RELEASES, { now: inMinutes(2) });
+
+    expect({
+      first: first.failed.includes(unreadable),
+      imported: next.imported.includes(newer.id),
+      refused: next.refused.includes(unreadable),
+      row: await refusalOf(unreadable),
+    }).toStrictEqual({
+      first: true,
+      imported: true,
+      refused: true,
+      row: { attempts: 2, refused: "manifest_unreadable" },
+    });
   });
 
   it("imports the newest releases first, the rest on the next run", async () => {
@@ -536,8 +888,13 @@ CREATE TABLE t (id TEXT);`,
   });
 
   it("counts two runs' failures of the same release at once as two attempts", async () => {
-    const broken = nextReleaseId();
-    await env.RELEASES.put(manifestKey(broken), "{ not json");
+    // Its blobs not uploaded (yet): tried again.
+    const release = await buildRelease({
+      notes: "feat(core): blobs not there",
+      core: `export default { missing: "${crypto.randomUUID()}" };`,
+    });
+    await putManifest(release);
+    const broken = release.id;
     // Both runs have seen the release as due before either records its
     // failure: each waits at the manifest until the other has reached it.
     let arrived = 0;
@@ -591,7 +948,7 @@ CREATE TABLE t (id TEXT);`,
 
     const result = await runImport(store);
 
-    expect(result.failed).toContain(release.id);
+    expect(result.refused).toContain(release.id);
     expect(
       [...reads.keys()].filter((key) => key.startsWith("blobs/"))
     ).toStrictEqual([]);
@@ -1052,7 +1409,7 @@ CREATE TABLE t (id TEXT);`,
       get: async (key: string) => await env.RELEASES.get(key),
       list: async (options) => {
         const page = await env.RELEASES.list({ ...options, limit: 1 });
-        pages.push(page.delimitedPrefixes.join(","));
+        pages.push(page.objects.map((object) => object.key).join(","));
         return page;
       },
     };
@@ -1073,8 +1430,8 @@ CREATE TABLE t (id TEXT);`,
         const page = await env.RELEASES.list(options);
         return {
           ...page,
-          delimitedPrefixes: page.delimitedPrefixes.filter(
-            (prefix) => prefix === `releases/${release.id}/`
+          objects: page.objects.filter(
+            (object) => object.key === manifestKey(release.id)
           ),
         };
       },

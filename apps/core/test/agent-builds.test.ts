@@ -327,7 +327,7 @@ describe("building Apps from a chat", { timeout: 120_000 }, () => {
     const draft = await draftOf(env, existing);
 
     expect({
-      stopped: stopped !== false,
+      stopped,
       outcome: asked.outcome,
       answer: next.answer,
       // Neither turn checked the mistyped page: the stopped one never

@@ -1,4 +1,3 @@
-import type { Message } from "@earendil-works/pi-ai";
 import type { ChatMessage } from "@grasp-os/shared/chat";
 import {
   checkThinkingStep,
@@ -9,6 +8,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { resolverOf, showThinking } from "../src/agent-thinking.ts";
+import type { ShownBody } from "../src/chat-messages.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { callTool, personalChatsOf, says, transcript } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
@@ -88,7 +88,7 @@ const askedWithBrain = async (ids: Ids, ...replies: Answer[]) => {
 };
 
 /** What each `show_thinking` call came to, as the model was told: shown, or why not. */
-const toldOf = (messages: readonly Message[]) =>
+const toldOf = (messages: readonly ShownBody[]) =>
   messages.flatMap((message) =>
     message.role === "toolResult" && message.toolName === "show_thinking"
       ? [

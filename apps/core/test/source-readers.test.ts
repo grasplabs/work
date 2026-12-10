@@ -303,7 +303,11 @@ const googleGives = async (
   ]);
 };
 
-/** Ends `connectionId`'s access token and renews it, as its next use does; then the drain runs. */
+/**
+ * Ends `connectionId`'s access token and renews it, as its next use does:
+ * a read of the person's own Drive for the Brain, which connect polls
+ * once core names the connection, and stops once core names none.
+ */
 const renewedOnly = async (connectionId: string): Promise<void> => {
   await connectDb()
     .prepare(
@@ -311,13 +315,20 @@ const renewedOnly = async (connectionId: string): Promise<void> => {
     )
     .bind(connectionId)
     .run();
+  const named = {
+    connections: [connectionId],
+    syncs: ["google-workspace/drive"],
+    dropped: [],
+  };
+  // Named, its source starts; due at once, it is read.
+  await outcome(env.CONNECT.syncBrainSources(named));
+  await connectDb()
+    .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
+    .bind(connectionId)
+    .run();
+  await outcome(env.CONNECT.syncBrainSources(named));
   await outcome(
-    env.CONNECT.readSyncPage({
-      connectionId,
-      feed: "drive",
-      place: "own",
-      cursor: null,
-    })
+    env.CONNECT.syncBrainSources({ connections: [], syncs: [], dropped: [] })
   );
 };
 

@@ -18,6 +18,7 @@ import {
 } from "./email-triggers.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
+import { idleStep } from "./workflow-publishing.ts";
 
 // Email triggers (email-triggers.ts): what of a message reaches the run it
 // starts, and which messages are bounced as unreadable or too large.
@@ -60,7 +61,7 @@ const peopleTrigger = async () => {
           }),
           returns: objectOf({ subject: { kind: "string" } }),
           result: { subject: { $expr: "args.subject" } },
-          steps: [],
+          steps: [idleStep],
         }),
       input: {
         fields: { subject: "/subject", from: "/from", to: "/to", cc: "/cc" },

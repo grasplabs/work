@@ -1017,6 +1017,46 @@ export class SyncIndex extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Commits `ids` of the staged page, if it is one of `pages` (as `held`)
+   * and of `sequence`, with no hash of what they were: still told, so held, but never the
+   * same as the next record of any of them, which is handed again, by the
+   * changes or the daily relist. For records whose content the consumer
+   * couldn't read at the version they name, so the page goes on without
+   * them and they come again. `none` where no such page is staged (it was
+   * settled or replaced since, by a newer read) or it has none of `ids`,
+   * and `erased` for a source erased here: either changes nothing.
+   */
+  async withhold(
+    source: string,
+    { sequence, ids }: { sequence: number; ids: readonly string[] },
+    pages: readonly string[]
+  ): Promise<"withheld" | "none" | "erased"> {
+    const db = await this.#open();
+    return db.transaction((tx) => {
+      if (erasedFor(tx, source)) {
+        return "erased";
+      }
+      const page = tx
+        .select({ pageId: staged.pageId, sequence: staged.sequence })
+        .from(staged)
+        .get();
+      if (
+        page === undefined ||
+        page.sequence !== sequence ||
+        !pages.includes(page.pageId)
+      ) {
+        return "none";
+      }
+      const withheld = tx.all<{ id: string }>(sql`
+        UPDATE ${stagedRecords} SET hash = ''
+        WHERE hash IS NOT NULL
+          AND id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+        RETURNING id`);
+      return withheld.length > 0 ? "withheld" : "none";
+    });
+  }
+
   /** Where `stream` reads on from: the checkpoint and the `after` to read with. */
   async checkpoint(stream: IndexStream): Promise<StreamPosition> {
     const db = await this.#open();

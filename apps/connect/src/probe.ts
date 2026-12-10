@@ -86,15 +86,53 @@ const callWrites = (env: Env) => async () => {
   await Promise.resolve();
 };
 
+/**
+ * Every private binding connect has, by name, as typegen reads
+ * wrangler.jsonc: each database, Durable Object namespace, sandbox and
+ * service, the bindings the deployer has core answer for as
+ * `connect.<name>` (apps/deployer's src/hosting/probe.ts,
+ * `privateBindings`). Optional ones are set per topology, not by the
+ * release.
+ */
+type PrivateBinding = {
+  [Name in keyof Env]-?: undefined extends Env[Name]
+    ? never
+    : Env[Name] extends
+          | D1Database
+          | R2Bucket
+          | DurableObjectNamespace<Rpc.DurableObjectBranded | undefined>
+          | WorkerLoader
+          | Fetcher
+      ? Name
+      : never;
+}[keyof Env];
+
+/**
+ * Each private binding's no-op, but the clock's, which core answers for
+ * as it arms it (`ensureClock`). Typed by every private binding connect
+ * has, so a binding added to wrangler.jsonc and not here fails the type
+ * check rather than the deploy.
+ */
+const noOps = (
+  env: Env
+): Record<Exclude<PrivateBinding, "CLOCK">, () => Promise<unknown>> => ({
+  DB: async () => await env.DB.prepare("SELECT 1").first(),
+  LOADER: loader(env),
+  SYNC_INDEX: syncIndexes(env),
+  CALL_WRITES: callWrites(env),
+});
+
 /** Each of connect's private bindings, by name: whether it answered its no-op. */
 export const probeBindings = async (
   env: Env
-): Promise<Record<string, boolean>> => {
-  const [db, load, indexes, writes] = await Promise.all([
-    answers("DB", async () => await env.DB.prepare("SELECT 1").first()),
-    answers("LOADER", loader(env)),
-    answers("SYNC_INDEX", syncIndexes(env)),
-    answers("CALL_WRITES", callWrites(env)),
-  ]);
-  return { DB: db, LOADER: load, SYNC_INDEX: indexes, CALL_WRITES: writes };
-};
+): Promise<Record<string, boolean>> =>
+  Object.fromEntries(
+    await Promise.all(
+      Object.entries(noOps(env)).map(
+        async ([name, check]): Promise<[string, boolean]> => [
+          name,
+          await answers(name, check),
+        ]
+      )
+    )
+  );

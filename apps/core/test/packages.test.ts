@@ -33,7 +33,7 @@ import { createApp } from "../src/apps.ts";
 import type { Acting } from "../src/auth/identity.ts";
 import { cacheKeyOf } from "../src/build-cache.ts";
 import { boundParametersMax } from "../src/db/d1.ts";
-import { appPackageModules, builderHoldMs } from "../src/packages/build.ts";
+import { appPackageModules } from "../src/packages/build.ts";
 import { builtByBuilder } from "../src/packages/builder.ts";
 import type {
   BuilderFilesEnv,
@@ -44,6 +44,7 @@ import {
   PackageFileGoneError,
   packageFileKey,
 } from "../src/packages/files.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
 import {
   chatPackageRequests,
   decideDependency,

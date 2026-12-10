@@ -18,6 +18,7 @@ import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
 import { whileEngineRefuses } from "./runs.ts";
 import { outcome, refusal, unique } from "./sign-in.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
@@ -288,7 +289,7 @@ describe("the bounds on runs of JSON workflows", () => {
     const reader = await builder("user");
     const other = await builder("user");
     const outsider = await builder("user");
-    const workflow = await published(ada, definitionOf([]));
+    const workflow = await published(ada, definitionOf([idleStep]));
     for (const person of [reader, other]) {
       // oxlint-disable-next-line no-await-in-loop -- one share after another
       await shareWorkflowResource(env, ada, workflow.id, {
@@ -387,7 +388,7 @@ describe("the bounds on runs of JSON workflows", () => {
 
   it("keeps an ended run as it ended", async () => {
     const by = await builder();
-    const workflow = await published(by, definitionOf([]));
+    const workflow = await published(by, definitionOf([idleStep]));
     const { runId } = await start(by, workflow.id);
     await ended(by, workflow.id, runId);
     const reopened = await outcome(

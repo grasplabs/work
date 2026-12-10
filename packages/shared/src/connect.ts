@@ -3025,20 +3025,32 @@ export const brainSourcesSchema = z.strictObject({
 export type BrainSources = z.infer<typeof brainSourcesSchema>;
 
 /**
+ * The places connect says the Brain may read of one connection's sync
+ * (`BrainSourcesHeld`), with their version, which only grows: a copy
+ * follows only a version newer than its own.
+ */
+export interface BrainSyncPlaces {
+  connectionId: string;
+  feed: string;
+  version: number;
+  places: string[];
+}
+
+/**
  * What connect answers core's `syncBrainSources`, as it holds it once the
  * call's sources are started and stopped: the picks of each sync of picked
- * places core takes on each connection it names (`picks`, the version of
- * the connection's picks with them, connect's fact that core's copy
- * follows), and of the places core named as dropped, those connect still
- * reads (`held`: a stop that failed, tried again at the next call).
+ * places core takes on each shared connection it names (`picks`, the
+ * version of the connection's picks with them, connect's fact that core's
+ * copy follows); the places of each sync of listed places core takes (a
+ * mailbox's folders) on each personal connection it names, as connect's
+ * last whole listing of them found them (`listed`, with that listing's
+ * version; none before the first); and of the places core named as
+ * dropped, those connect still reads (`held`: a stop that failed, tried
+ * again at the next call).
  */
 export interface BrainSourcesHeld {
-  picks: {
-    connectionId: string;
-    feed: string;
-    version: number;
-    places: string[];
-  }[];
+  picks: BrainSyncPlaces[];
+  listed: BrainSyncPlaces[];
   held: { connectionId: string; feed: string; place: string }[];
 }
 

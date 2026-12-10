@@ -288,11 +288,18 @@ const styles = stylex.create({
   },
 });
 
-/** A row's end: the working mark while its agent answers, else when it was last used. */
+/**
+ * A row's end: the working mark while its agent answers, that it waits
+ * for its person while its answer waits on their OK of a change, else
+ * when it was last used.
+ */
 const RowEnd = ({ chat, now }: { chat: ChatSummary; now: Date }) => {
-  const { i18n } = useLingui();
-  return chat.running ? (
-    <AgentIndicator />
+  const { i18n, t } = useLingui();
+  if (chat.running) {
+    return <AgentIndicator />;
+  }
+  return chat.waiting ? (
+    <span {...stylex.props(styles.time)}>{t`Waiting for you`}</span>
   ) : (
     <time dateTime={chat.lastAt} {...stylex.props(styles.time)}>
       {whenShort(chat.lastAt, now, i18n.locale)}

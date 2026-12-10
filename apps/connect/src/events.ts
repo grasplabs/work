@@ -52,6 +52,11 @@ import {
   recordEventWith,
 } from "./audit.ts";
 import type { GuardedChange } from "./audit.ts";
+import {
+  brainListedOf,
+  brainListedSourcesOf,
+  listBrainPlaces,
+} from "./brain-listings.ts";
 import { brainMayRead } from "./brain-places.ts";
 import type { BrainAt } from "./brain-places.ts";
 import type { Connection } from "./connections.ts";
@@ -161,7 +166,9 @@ import { accessTokenFor, markIfGrantLacks, pausedWait } from "./tokens.ts";
 // core names the connections it reads into the Brain and the syncs it
 // takes (`syncBrainSources`), and connect starts a source of each of those
 // syncs on them where the Brain's rule lets it (brain-places.ts
-// `brainMayRead`, `brainSourcesOf`), its pages going to
+// `brainMayRead`, `brainSourcesOf`; a sync of places a personal
+// connection's account lists, at each place connect's own listing of it
+// found: brain-listings.ts), its pages going to
 // the Brain's own lane of the outbox (`laneOf`), which core takes and
 // settles apart (`takeBrainPages`, `ackBrainPages`). What could go wrong,
 // and what stops it:
@@ -337,7 +344,9 @@ export const pollIntervalMs = 60_000;
 /**
  * How long a sync goes on starting polls, from when it begins polling
  * (after it has reconciled where it listens and dropped what core will
- * never get): it starts none after. A poll begun just before overruns
+ * never get; the Brain's, from before it reads its listings of places,
+ * which take a connector's share of it at most: brain-listings.ts): it
+ * starts none after. A poll begun just before overruns
  * it: a declared event's by reading, and maybe refreshing, the
  * connection's credential and then its own `pollTimeoutMs`
  * (declared-events.ts); one of connect's own types' by its token and each
@@ -1011,10 +1020,11 @@ const brainCandidatesOf = (
 /**
  * Where the Brain reads, of the connections and syncs core names for it:
  * each release sync of Brain items core takes, at each place of it
- * (`brainCandidatesOf`)
- * the Brain's rule allows (`brainMayRead`, read in one statement), on
- * each of them connect has that isn't disconnected. A sync of picked
- * places starts only where it is still picked, as a workflow's does.
+ * (`brainCandidatesOf`; for a sync of listed places, brain-listings.ts
+ * `brainListedSourcesOf`) the Brain's rule allows (`brainMayRead`, read
+ * in one statement), on each of them connect has that isn't
+ * disconnected. A sync of picked places starts only where it is still
+ * picked, as a workflow's does.
  */
 const brainSourcesOf = async (
   env: Env,
@@ -1052,6 +1062,17 @@ const brainSourcesOf = async (
     ])
   )}) AS brain_candidate`;
   const wanted: Wanted = new Map();
+  // A sync of listed places, at each place of connect's last whole
+  // listing (brain-listings.ts), by SQL alone.
+  for (const source of await brainListedSourcesOf(env, {
+    connections: ids,
+    syncs,
+  })) {
+    wanted.set(
+      keyOf(source.connectionId, source.type, source.resource),
+      source
+    );
+  }
   if (candidates.length === 0) {
     return wanted;
   }
@@ -3343,12 +3364,13 @@ const brainPicksOf = async (
 
 /**
  * `ConnectApi.syncBrainSources`: the Brain's sources, as
- * `syncEventSources` has the workflows': reconciled to where it reads the
+ * `syncEventSources` has the workflows', once the listings due of its
+ * syncs of listed places are read (brain-listings.ts): reconciled to where it reads the
  * syncs core names on the connections it names (`brainSourcesOf`), but
  * at no place core names as dropped, picked again or not, every other
  * source of the Brain's stopped, its index erased and its waiting pages
  * with it, before this call returns. Then what core's copy follows is
- * read (`brainPicksOf`), and which dropped places a stop that failed left
+ * read (`brainPicksOf`, brain-listings.ts `brainListedOf`), and which dropped places a stop that failed left
  * read (`heldOf`), and the sources are polled, with a budget, a time and
  * places of their own, into the Brain's lane of the outbox (`laneOf`), as
  * much as that lane has room for: a big listing for the Brain never holds
@@ -3368,6 +3390,17 @@ export const syncBrainSources = async (
       brainPlaceKey(connectionId, feed, place)
     )
   );
+  const budget = requestBudget(requestsPerSync);
+  const ends = Date.now() + syncTimeMs;
+  // Its listings first, so this call starts and stops sources by what
+  // they found: within a connector's share of the call's time, as one
+  // connector's reads (brain-listings.ts).
+  await listBrainPlaces(
+    env,
+    named,
+    budget,
+    Math.min(ends, Date.now() + connectorShareMs)
+  );
   const wanted = await brainSourcesOf(env, named);
   for (const [key, { connectionId, type, resource }] of wanted) {
     if (dropped.has(brainPlaceKey(connectionId, feedOfType(type), resource))) {
@@ -3376,15 +3409,15 @@ export const syncBrainSources = async (
   }
   const unstopped = await reconcile(env, "brain", wanted);
   await dropDisconnected(env, "brain");
-  const [held, picks] = await Promise.all([
+  const [held, picks, listed] = await Promise.all([
     heldOf(env, named.dropped),
     brainPicksOf(env, named),
+    brainListedOf(env, named),
   ]);
-  const budget = requestBudget(requestsPerSync);
   // No class is weighed as on: a poll of the Brain's the vendor refuses
   // marks no connection (`markIfRefusedForRights`), and fails as any other.
-  await pollDue(env, "brain", budget, Date.now() + syncTimeMs, [], unstopped);
-  return { picks, held };
+  await pollDue(env, "brain", budget, ends, [], unstopped);
+  return { picks, listed, held };
 };
 
 /**

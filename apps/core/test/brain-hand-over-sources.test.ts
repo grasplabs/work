@@ -42,6 +42,7 @@ import { sweepWorkflowStartDetails } from "../src/workflows/retention.ts";
 import { allEvents, loggedEvents } from "./audit-events.ts";
 import { textOf } from "./brain-next-surfaces.ts";
 import { refusingNotes } from "./refused-notes.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
@@ -318,7 +319,7 @@ const endedRun = async (
 ): Promise<string> => {
   const workflow = await published(
     by,
-    definitionOf([], { value: { status: text } })
+    definitionOf([idleStep], { value: { status: text } })
   );
   const { runId } = await start(by, workflow.id);
   await ended(by, workflow.id, runId);
@@ -504,7 +505,7 @@ describe("what core hands over to the new Brain", () => {
     const secret = word();
     const workflow = await published(
       owner,
-      definitionOf([], { value: { status: secret } })
+      definitionOf([idleStep], { value: { status: secret } })
     );
     await shareWorkflowResource(env, owner, workflow.id, {
       type: "person",
@@ -602,7 +603,7 @@ describe("what core hands over to the new Brain", () => {
     };
     const workflow = await published(
       runner,
-      definitionOf([], {
+      definitionOf([idleStep], {
         output: {
           status: { kind: "string" },
           record: {
@@ -1310,7 +1311,7 @@ describe("a hand-over whose note keeps failing", () => {
     const said = word();
     const workflow = await published(
       runner,
-      definitionOf([], { value: { status: said } })
+      definitionOf([idleStep], { value: { status: said } })
     );
     const { runId } = await start(runner, workflow.id);
     const id = runId ?? "";

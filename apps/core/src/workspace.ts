@@ -211,6 +211,15 @@ const erasingKey = "erasing";
 const runningKeyPrefix = "running:";
 
 /**
+ * A chat whose turn waits on its person's decision on a change instead of
+ * running, as `waiting:<chat>`: what its own object last told
+ * (`chatChanged`), for the chat's list, kept through a restart of this
+ * object. Never what decides anything of the change: connect and the
+ * chat's own object do.
+ */
+const waitingKeyPrefix = "waiting:";
+
+/**
  * This person's own key for what core keeps of their personal
  * connections' events in D1 (`keyedHashes`): random, made on first use,
  * never leaving this object, and gone with its storage at their erasure.
@@ -830,16 +839,42 @@ export class Workspace extends CoreObject {
    * with the chat taken (`#taking`) until it settles.
    */
   async #whileTaken<T>(chatId: ChatId, handing: () => Promise<T>): Promise<T> {
+    // Its row reads what is in flight too (`#summaryOf`): told when that
+    // changes it, as it starts and as it ends.
+    const shown = this.#rowShown(chatId);
     this.#taking.set(chatId, (this.#taking.get(chatId) ?? 0) + 1);
+    this.#rowChanged(chatId, shown);
     try {
       return await handing();
     } finally {
       const left = (this.#taking.get(chatId) ?? 1) - 1;
+      const before = this.#rowShown(chatId);
       if (left === 0) {
         this.#taking.delete(chatId);
       } else {
         this.#taking.set(chatId, left);
       }
+      this.#rowChanged(chatId, before);
+    }
+  }
+
+  /** Chat `chatId`'s row as its person's list shows it now, if it has one. */
+  #rowShown(chatId: ChatId): string | undefined {
+    const chat = this.#db
+      .select()
+      .from(chats)
+      .where(eq(chats.id, chatId))
+      .get();
+    return chat === undefined
+      ? undefined
+      : JSON.stringify(this.#summaryOf(chat));
+  }
+
+  /** Tells chat `chatId`'s followers of its row, when it shows other than `shown`. */
+  #rowChanged(chatId: ChatId, shown: string | undefined): void {
+    const now = this.#rowShown(chatId);
+    if (now !== undefined && now !== shown) {
+      this.#listChanged(chatId);
     }
   }
 
@@ -1070,7 +1105,8 @@ export class Workspace extends CoreObject {
    * Whether the chat shows its turn running: a question this object is
    * handing to the chat's own object (`#taking`), or a turn that object
    * last told runs (`chatChanged`), from under way to its end there. What
-   * the list shows, and what a deletion waits for.
+   * a deletion waits for; the list reads the same, less a question handed
+   * to a chat that waits (`#summaryOf`).
    */
   #isRunning(chatId: ChatId): boolean {
     return (
@@ -1088,12 +1124,17 @@ export class Workspace extends CoreObject {
   /**
    * The chat's `ChatSession` gave its turn up, as it couldn't open the
    * chat for a while (chat-session.ts `#giveUp`): its list shows it no
-   * longer running; the chat shows why, with a Try again.
+   * longer running, nor waiting on its person; the chat shows why, with a
+   * Try again.
    */
   turnLost(chatId: ChatId): void {
-    const key = `${runningKeyPrefix}${chatId}`;
-    if (this.ctx.storage.kv.get(key) !== undefined) {
+    const kept = [runningKeyPrefix, waitingKeyPrefix]
+      .map((prefix) => `${prefix}${chatId}`)
+      .filter((key) => this.ctx.storage.kv.get(key) !== undefined);
+    for (const key of kept) {
       this.ctx.storage.kv.delete(key);
+    }
+    if (kept.length > 0) {
       this.#listChanged(chatId);
     }
   }
@@ -1316,7 +1357,7 @@ export class Workspace extends CoreObject {
    * when newer than what is kept; and what its messages said (`said`),
    * in the search index, each once. So a late or repeated call changes
    * nothing. With its turn (`turn`): whether one runs, from under way to
-   * its end, as of the call; and a title
+   * its end, or waits on its person's decision, as of the call; and a title
    * for its first question, kept only while the chat is still called
    * after that question (`TurnTold.title`). `listed` is null while the
    * chat holds no message. `false` for a chat not here (gone, being
@@ -1576,9 +1617,13 @@ export class Workspace extends CoreObject {
   /**
    * Keeps what chat `chatId`'s own object told of its turn (`chatChanged`):
    * a title for its first question while it is still called after that
-   * question, and whether a turn runs. Whether any of it changed.
+   * question, whether a turn runs, and whether it waits on its person.
+   * Whether any of it changed.
    */
-  #keepTurnTold(chatId: ChatId, { title, running }: TurnTold): boolean {
+  #keepTurnTold(
+    chatId: ChatId,
+    { title, running, waiting }: TurnTold
+  ): boolean {
     const titled =
       title === undefined
         ? []
@@ -1588,27 +1633,45 @@ export class Workspace extends CoreObject {
             .where(and(eq(chats.id, chatId), eq(chats.title, title.seed)))
             .returning({ id: chats.id })
             .all();
-    const key = `${runningKeyPrefix}${chatId}`;
-    const ran = this.ctx.storage.kv.get(key) !== undefined;
-    if (running === true) {
-      this.ctx.storage.kv.put(key, true);
-    } else if (running === false) {
-      this.ctx.storage.kv.delete(key);
-    }
-    return titled.length > 0 || (running !== undefined && running !== ran);
+    const kept = (prefix: string, now: boolean | undefined): boolean => {
+      const key = `${prefix}${chatId}`;
+      const was = this.ctx.storage.kv.get(key) !== undefined;
+      if (now === true) {
+        this.ctx.storage.kv.put(key, true);
+      } else if (now === false) {
+        this.ctx.storage.kv.delete(key);
+      }
+      return now !== undefined && now !== was;
+    };
+    const ran = kept(runningKeyPrefix, running);
+    const waited = kept(waitingKeyPrefix, waiting);
+    return titled.length > 0 || ran || waited;
   }
 
-  /** A chat as its person's list shows it. */
+  /**
+   * A chat as its person's list shows it: what its own object last told
+   * of its turn, and what this object is handing it (`#taking`). A
+   * question handed to a chat that waits on its person starts nothing
+   * there (it waits in pi's queue until the decision), so the chat still
+   * shows waiting.
+   */
   #summaryOf(chat: Pick<Chat, keyof typeof summaryColumns>): ChatSummary {
-    const running = this.#isRunning(chat.id);
+    const waits =
+      this.ctx.storage.kv.get(`${waitingKeyPrefix}${chat.id}`) !== undefined;
+    const told =
+      this.ctx.storage.kv.get(`${runningKeyPrefix}${chat.id}`) !== undefined;
+    const running = told || (!waits && this.#taking.has(chat.id));
+    const waiting = !running && waits;
     return {
       id: chat.id,
       title: chat.title,
       createdAt: chat.createdAt.toISOString(),
       lastAt: chat.lastAt.toISOString(),
       running,
-      // While its agent works the list shows that instead: unread once done.
-      unread: !running && answerUnseen(chat),
+      waiting,
+      // While its agent works, or waits on its person, the list shows that
+      // instead: unread once done.
+      unread: !running && !waiting && answerUnseen(chat),
       make: makeOf(chat),
       archived: chat.archivedAt !== null,
     };
@@ -2059,6 +2122,7 @@ export class Workspace extends CoreObject {
       // Its ID stays taken here for good (`createChat`).
       this.#db.insert(deletedChats).values({ id }).onConflictDoNothing().run();
       this.ctx.storage.kv.delete(`${runningKeyPrefix}${id}`);
+      this.ctx.storage.kv.delete(`${waitingKeyPrefix}${id}`);
       this.#outboxed(by, "chat.deleted", id, { declined: total });
       return true;
     });

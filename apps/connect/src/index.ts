@@ -90,6 +90,7 @@ import type {
   NpmMetadata,
 } from "@grasp-os/shared/packages";
 import type {
+  PersonalConnectionPage,
   SyncPage,
   SyncPlaceChoices,
   SyncPlaces,
@@ -143,7 +144,7 @@ import {
   nativeOperation,
 } from "./contracts.ts";
 import { requireDecision } from "./decisions.ts";
-import { readSyncContent } from "./declared-syncs.ts";
+import { readSyncContent, withholdSyncRecords } from "./declared-syncs.ts";
 import type { SyncContents } from "./declared-syncs.ts";
 import {
   readDirectoryGroup,
@@ -230,6 +231,7 @@ import { probeBindings } from "./probe.ts";
 import { readReaderGroups } from "./reader-groups.ts";
 import { revocationsByHand } from "./revocations-by-hand.ts";
 import {
+  listPersonalConnections,
   listSyncPlaces,
   listSyncSources,
   pickSyncPlaces,
@@ -859,12 +861,25 @@ export default class Connect
     return await readSyncContent(this.env, request);
   }
 
+  async withholdSyncRecords(request: unknown): Promise<void> {
+    await withholdSyncRecords(this.env, request);
+  }
+
   async readSyncPage(request: unknown): Promise<SyncPage> {
     return await readSyncPage(this.env, request);
   }
 
   async syncSources(request: unknown): Promise<SyncSourcePage> {
     return await listSyncSources(this.env, request);
+  }
+
+  /**
+   * The people's own connections the Brain may read, a page at a time,
+   * whatever syncs their connectors have: core names them for their
+   * declared syncs, and their items' readers by their accounts.
+   */
+  async personalConnections(request: unknown): Promise<PersonalConnectionPage> {
+    return await listPersonalConnections(this.env, request);
   }
 
   /** The places of a connection's sync, each a source of its own. */

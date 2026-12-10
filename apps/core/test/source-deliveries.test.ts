@@ -24,7 +24,7 @@ import { allEvents } from "./audit-events.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
 import { openRpc, outcome, routed, signedInApi, unique } from "./sign-in.ts";
-import { publishAs } from "./workflow-publishing.ts";
+import { idleStep, publishAs } from "./workflow-publishing.ts";
 
 // Event sources and the webhook triggers on them (event-sources.ts,
 // workflows/source-events.ts), from their threat model: a delivery that
@@ -72,7 +72,7 @@ const definitionOf = (): string =>
     }),
     returns: objectSchema({ invoice: { kind: "string" } }),
     result: { invoice: { $expr: "args.invoice" } },
-    steps: [],
+    steps: [idleStep],
   });
 
 /** An admin's new source, made over `/rpc`: its URL's token and its secret. */

@@ -740,7 +740,11 @@ export const joinAgent = async (
         turns += 1;
         heardThem();
         keep({ from: "person", text: typed, typed: true });
-        conversation.sendUserMessage(typed);
+        try {
+          conversation.sendUserMessage(typed);
+        } catch {
+          // A socket closing as it is sent throws at once: the conversation's end or fallback settles it.
+        }
         on.doing("thinking");
       },
       nudge: (note) => {

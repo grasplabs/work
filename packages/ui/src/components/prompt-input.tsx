@@ -1245,7 +1245,16 @@ const styles = stylex.create({
   },
   compactEditor: {
     paddingInline: space["1"],
-    paddingBlockStart: 0,
+    // On a touch screen the editor is `tapTarget` tall (44px): split the spare height around the
+    // line so a single line and its placeholder sit level with the buttons beside them.
+    paddingBlockStart: {
+      default: 0,
+      [COARSE]: `calc((${size.tapTarget} - ${size.messageTextLine}) / 2)`,
+    },
+    paddingBlockEnd: {
+      default: 0,
+      [COARSE]: `calc((${size.tapTarget} - ${size.messageTextLine}) / 2)`,
+    },
   },
   placeholder: {
     "::before": {

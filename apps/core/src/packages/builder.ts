@@ -64,7 +64,7 @@ import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 //   reached, a container that didn't start, a registry down), or refuses
 //   a build for now (`final` other than true): never a verdict on the
 //   packages. Nothing is kept, and the App that asked asks the builder
-//   nothing more for a minute (build.ts `unlessHeld`), then again by the
+//   nothing more for a minute (not-now.ts `unlessHeld`), then again by the
 //   next need; an App keeps its last working build meanwhile. Only a
 //   refusal the builder says is final is one of the packages (build.ts
 //   keeps it).
@@ -328,8 +328,12 @@ const asked = async (
   }
 };
 
-/** The version of `env`'s builder, read (`builderVersion`). */
-const versionRead = async (env: BuilderEnv): Promise<string> => {
+/**
+ * The version of `env`'s builder (`GET /version`), which what core keeps
+ * of its work is keyed by: on Cloudflare the gateway answers it without
+ * a container. `dependency.unchecked` where it can't be read now.
+ */
+export const builderVersion = async (env: BuilderEnv): Promise<string> => {
   let response: Response;
   try {
     response = await env.PACKAGE_BUILDER.fetch("https://builder/version", {
@@ -356,14 +360,6 @@ const versionRead = async (env: BuilderEnv): Promise<string> => {
   }
   return parsed.data.version;
 };
-
-/**
- * The version of `env`'s builder (`GET /version`), which what core keeps
- * of its work is keyed by: on Cloudflare the gateway answers it without
- * a container. `dependency.unchecked` where it can't be read now.
- */
-export const builderVersion = async (env: BuilderEnv): Promise<string> =>
-  await versionRead(env);
 
 /** A file an answer streams after its manifest: where it is kept, its SHA-256 and size. */
 interface AnswerFile {
@@ -528,7 +524,7 @@ const mostOf = (target: "browser" | "worker"): number =>
  * than its target takes (`serverPackageBytes`, `pagePackageBytes`).
  * `undefined` for anything else, which is no answer core keeps.
  */
-export const manifestOf = (
+const manifestOf = (
   line: string,
   request: Extract<BuildRequest, { target: unknown }>
 ): PackageManifest | undefined => {
@@ -653,7 +649,7 @@ const typesPathHolds = (inner: string): boolean =>
  * declaration file, never a path out of it. `undefined` for anything
  * else, which is no answer core keeps.
  */
-export const typesHeadOf = (
+const typesHeadOf = (
   line: string,
   request: Extract<BuildRequest, { types: unknown }>
 ): PackageTypesHead | undefined => {

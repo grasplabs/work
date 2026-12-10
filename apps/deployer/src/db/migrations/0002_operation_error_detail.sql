@@ -1,0 +1,1 @@
+ALTER TABLE `client_provisions` ADD `error_detail` text;

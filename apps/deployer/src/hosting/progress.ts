@@ -370,11 +370,20 @@ const noticeOf = async (
   clientId: string,
   {
     stoppedWith,
+    operation,
     retryingRun,
-  }: { stoppedWith: string | null; retryingRun: string | null }
+  }: {
+    stoppedWith: string | null;
+    operation: { error: string | null; errorDetail: string | null } | undefined;
+    retryingRun: string | null;
+  }
 ): Promise<string | null> => {
   if (stoppedWith !== null) {
-    return operationErrorWords(stoppedWith);
+    // The operation's own words, while it's what stopped it.
+    return operationErrorWords(
+      stoppedWith,
+      stoppedWith === operation?.error ? operation.errorDetail : null
+    );
   }
   return retryingRun === null
     ? null
@@ -479,7 +488,11 @@ export const provisioningProgress = async (
       stopped,
       stands.last === null && !going
     ),
-    notice: await noticeOf(db, clientId, { stoppedWith: code, retryingRun }),
+    notice: await noticeOf(db, clientId, {
+      stoppedWith: code,
+      operation,
+      retryingRun,
+    }),
     code,
     // Taken back, it's set up again from when staff last started it.
     startedAt: returning ? await episodeStart(db, clientId) : client.createdAt,
