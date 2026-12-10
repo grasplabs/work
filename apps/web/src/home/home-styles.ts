@@ -18,6 +18,19 @@ export const homeStyles = stylex.create({
     flexBasis: 0,
     minWidth: 0,
     minHeight: 0,
+    position: "relative",
+  },
+  // Tune Home's button at the page bar's height, where the frame lays the
+  // chat's button (frame/app-frame.tsx), on its layer…
+  tune: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    zIndex: 25,
+  },
+  // …and a button and a gap before it, while the card has it.
+  tuneBesideChat: {
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2 + ${size.sidebarIconButton} + ${space["1"]})`,
   },
   // The page scrolls on its own, calm, with no bar of its own: room at its
   // head for the frame's own bar, and at its foot for the chat's box and,

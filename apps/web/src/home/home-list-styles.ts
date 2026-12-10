@@ -12,7 +12,7 @@ import * as stylex from "@stylexjs/stylex";
 
 // Home's left column under the greeting: "Look again" in the sentence's
 // words, the list's rows, and the quiet pills under it (Show all, what
-// waits for later, Tune Home), one shape for all three.
+// waits for later), one shape for both.
 
 export const listStyles = stylex.create({
   list: {
@@ -23,6 +23,11 @@ export const listStyles = stylex.create({
     padding: 0,
     listStyleType: "none",
   },
+  // The outer list reaches past the column by a row's inset (Damsko's
+  // Item, `sm`) on both sides, so each row's tile stands on the greeting's
+  // line and its light under the pointer reaches out evenly. Only the
+  // outer list: the rows folded under Show all sit in it already.
+  listOutset: { marginInline: `calc(-1 * ${space["4"]})` },
   // A row's title: muted at rest, full strength under the pointer or chosen.
   rowTitle: {
     textWrap: "pretty",
@@ -38,6 +43,23 @@ export const listStyles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   rowChosen: { color: colors.foreground },
+  // The row's chevron, as Damsko's Item draws it (its glyph's end on the
+  // row's inset), shown only while the row is under the pointer or holds
+  // focus.
+  rowChevron: {
+    display: "flex",
+    flexShrink: 0,
+    marginInlineEnd: `calc(${size.iconSm} * -9 / 24)`,
+    color: colors.mutedForeground,
+    opacity: {
+      default: 0,
+      [stylex.when.ancestor(":hover")]: 1,
+      [stylex.when.ancestor(":focus-within")]: 1,
+    },
+    transitionProperty: "opacity",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
   struck: {
     textDecorationLine: "line-through",
     color: colors.mutedForeground,
@@ -59,16 +81,15 @@ export const listStyles = stylex.create({
     backgroundColor: "transparent",
     cursor: { default: "pointer", ":is([aria-disabled=true])": "progress" },
   },
-  // Under the list, on one row and under its logos (Damsko's Item, `sm`).
+  // Under the list, on one row, on the greeting's line as the rows' logos.
   listFoot: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     gap: space["2"],
     marginBlockStart: space["2"],
-    paddingInlineStart: space["4"],
   },
-  // Show all, what waits for later and Tune Home: one quiet pill.
+  // Show all and what waits for later: one quiet pill.
   pill: {
     [iconVars.size]: size.iconSm,
     display: "inline-flex",
@@ -109,7 +130,6 @@ export const listStyles = stylex.create({
   failure: {
     margin: 0,
     marginBlockStart: space["2"],
-    paddingInlineStart: space["4"],
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,

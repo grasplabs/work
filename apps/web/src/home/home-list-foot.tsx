@@ -21,11 +21,10 @@ import { arrival, CollapsibleSection } from "./collapsible-section.tsx";
 import type { HomeItem } from "./home-items.ts";
 import { listStyles } from "./home-list-styles.ts";
 import { HomeSourceBadge } from "./home-source-badge.tsx";
-import { TuneButton } from "./home-tune.tsx";
 
-// Under Home's list, on one row and under its logos, one quiet pill each:
-// Show all, while more wait than the list shows at first; what waits for
-// later ("2 later"), while something is put off; and Tune Home. Pressed,
+// Under Home's list, on one row on the greeting's line, one quiet pill
+// each: Show all, while more wait than the list shows at first; and what
+// waits for later ("2 later"), while something is put off. Pressed,
 // what waits for later unfolds under the row, each with when it comes
 // back and Bring back, which puts it back among what waits now.
 
@@ -55,7 +54,10 @@ const LaterList = ({
   };
   return (
     <>
-      <ul aria-label={t`For later`} {...stylex.props(listStyles.list)}>
+      <ul
+        aria-label={t`For later`}
+        {...stylex.props(listStyles.list, listStyles.listOutset)}
+      >
         {items.map((item) => {
           const { title, state } = item;
           const back =
@@ -102,7 +104,7 @@ const LaterList = ({
   );
 };
 
-/** The row under the list: Show all, what waits for later, and Tune Home. */
+/** The row under the list: Show all and what waits for later; none without either. */
 export const HomeListFoot = ({
   more,
   all,
@@ -125,6 +127,9 @@ export const HomeListFoot = ({
   // The last one brought back closes it, so the next one put off starts closed.
   if (count === 0 && open) {
     setOpen(false);
+  }
+  if (more === 0 && count === 0) {
+    return null;
   }
   return (
     <>
@@ -162,7 +167,6 @@ export const HomeListFoot = ({
             </span>
           </button>
         )}
-        <TuneButton />
       </div>
       <CollapsibleSection open={open} style={listStyles.laterList}>
         <LaterList items={later} onBack={onBack} />

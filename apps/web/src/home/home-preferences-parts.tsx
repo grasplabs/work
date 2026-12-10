@@ -82,7 +82,7 @@ export const Sources = ({
     <Part line={t`Grasp reads these when they involve you.`} title={title}>
       {sources.length === 0 ? (
         <Text color="muted" size="sm">
-          {t`Connect your apps on Integrations, and Grasp reads them for you.`}
+          {t`Connect your apps on Connectors, and Grasp reads them for you.`}
         </Text>
       ) : (
         <Card padding="none" variant="outline">
