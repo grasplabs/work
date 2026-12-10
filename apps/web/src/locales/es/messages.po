@@ -11742,6 +11742,7 @@ msgstr "Nuevo objetivo del consejo"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nuevo chat"
 
@@ -13587,10 +13588,6 @@ msgstr "Tareas pendientes y sus fechas de vencimiento."
 #: src/inbox/item-detail.tsx
 msgid "Open the App"
 msgstr "Abrir la aplicación"
-
-#: src/chat/chat-bar.tsx
-msgid "Open the chat"
-msgstr "Abrir el chat"
 
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"

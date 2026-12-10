@@ -11742,6 +11742,7 @@ msgstr "Neues Ziel der Geschäftsführung"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Neuer Chat"
 
@@ -13587,10 +13588,6 @@ msgstr "Offene Aufgaben und ihre Fälligkeitsdaten."
 #: src/inbox/item-detail.tsx
 msgid "Open the App"
 msgstr "App öffnen"
-
-#: src/chat/chat-bar.tsx
-msgid "Open the chat"
-msgstr "Den Chat öffnen"
 
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"

@@ -1,5 +1,10 @@
 [
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "A group of AppShellNav may have a way of its own at its label's end (`action`: an icon named by its label, a link or a press, with its tooltip), beside the fold's trigger rather than in it, shown while the label is pointed at or either holds focus, and always on a touch screen; its label keeps room at its end so the count and chevron stand before it. Grasp's sidebar starts a new chat from its Chats group's label.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
@@ -33,6 +38,11 @@
     "path": "src/components/prompt-input.tsx",
     "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top.",
     "since": "2026-11-25"
+  },
+  {
+    "path": "src/components/sidebar.tsx",
+    "reason": "SidebarGroupAction takes showOnHover, as SidebarMenuAction does: shown only while the pointer is on its group's label or on it, or focus is on either, and always on a touch screen. SidebarGroupLabel carries StyleX's default marker for it.",
+    "since": "2026-12-10"
   },
   {
     "path": "src/lib/i18n.tsx",

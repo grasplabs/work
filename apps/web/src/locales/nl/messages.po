@@ -11742,6 +11742,7 @@ msgstr "Nieuw doel van de directie"
 
 #: src/chat/chat-panel.tsx
 #: src/chat/chat-window.tsx
+#: src/frame/app-sidebar.tsx
 msgid "New chat"
 msgstr "Nieuwe chat"
 
@@ -13587,10 +13588,6 @@ msgstr "Openstaande taken en hun deadlines."
 #: src/inbox/item-detail.tsx
 msgid "Open the App"
 msgstr "De App openen"
-
-#: src/chat/chat-bar.tsx
-msgid "Open the chat"
-msgstr "De chat openen"
 
 #: src/inbox/item-detail.tsx
 msgid "Open the connection"

@@ -1,5 +1,5 @@
 // When the panels close, focus goes back to what opened them: the same element if it is still
-// there, else one of the same name in its place (a host's "Open the chat" drawn again once they
+// there, else one of the same name in its place (a host's own button drawn again once they
 // close), else the bar's toggle, else the page's first stop. Never the body.
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";

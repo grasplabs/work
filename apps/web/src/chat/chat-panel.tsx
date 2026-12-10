@@ -43,8 +43,8 @@ import { reading } from "./reading.stylex.ts";
 // name, renamed where it stands, full screen, and "…" with the switch, the
 // chat's own page, a new chat and the chat's own menu; then Close. Then the
 // thread, and the box to ask in, which takes the cursor as the chat opens.
-// Escape closes it to its idle bar, which takes the cursor back
-// (chat-bar.tsx).
+// Escape closes it, and the cursor goes back to what opened it
+// (frame/panels/focus-return.ts).
 
 const panelStyles = stylex.create({
   // The chat in the panels: its head, its thread, its box.
@@ -350,7 +350,7 @@ export interface ChatPanels {
   onHeightChange: (height: number) => void;
   /** Whether it covers the page, full screen. */
   covered: boolean;
-  /** Closes the chat to its idle bar; undefined where it stays open (about the page's subject). */
+  /** Closes the chat; undefined where it stays open (about the page's subject). */
   onClose: (() => void) | undefined;
 }
 

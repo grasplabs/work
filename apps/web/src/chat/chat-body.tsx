@@ -278,8 +278,8 @@ export const ChatConversation = ({
   focusBox: () => void;
   /**
    * Whether it is in front of the person: on a chat's page, and in the
-   * dock while it is open, never while it is closed to its bar. Only then
-   * is it read (unread.ts).
+   * dock while it is open, never while it is closed. Only then is it read
+   * (unread.ts).
    */
   seen: boolean;
 }) => {

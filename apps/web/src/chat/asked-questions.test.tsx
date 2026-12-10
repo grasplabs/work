@@ -70,7 +70,6 @@ const placed = async (model = "openai/gpt-5") => {
         <AskOrCompose
           asking={asked}
           busy={false}
-          compact
           model={model}
           models={model === "" ? [] : [model]}
           onAnswer={async (text, given) => {

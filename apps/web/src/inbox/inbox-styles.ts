@@ -21,8 +21,7 @@ export const inboxStyles = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
-  // The list, the page itself: the chat box floats over its foot, so the
-  // last row can always be moved clear of it.
+  // The list, the page itself, with a page's usual room at its foot.
   list: {
     display: "flex",
     flexDirection: "column",
@@ -32,7 +31,7 @@ export const inboxStyles = stylex.create({
     minHeight: 0,
     overflowY: "auto",
     paddingBlockStart: space["7"],
-    paddingBlockEnd: space["24"],
+    paddingBlockEnd: space["8"],
     paddingInline: space["6"],
   },
   // Nothing in the list: its state in the middle of the page.

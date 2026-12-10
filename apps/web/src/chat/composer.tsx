@@ -48,7 +48,6 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { ReactNode } from "react";
 
 import { makerMark } from "../frame/brands.ts";
-import { useNarrow } from "../onboarding/use-narrow.ts";
 import { useAdmin } from "../use-admin.ts";
 import { DictationHeard } from "../voice/dictation-heard.tsx";
 import { loadVoiceHill } from "../voice/voice-hill-load.ts";
@@ -77,9 +76,7 @@ import { isEffort } from "./model-choice.ts";
 // is Stop while Grasp answers (its status from the chat: chat-states.ts),
 // and what the page adds. While Grasp answers the box still takes a
 // question, which core queues for it (`ChatsApi.send`): once something is
-// typed, Send sends it and Stop stands beside it. In one row (the chat's idle bar) the text stands
-// between the add menu and the rest, the model only once something is
-// typed, so the placeholder keeps its room, as on #2503. `@` mentions the
+// typed, Send sends it and Stop stands beside it. `@` mentions the
 // Apps, workflows and people (mentions.tsx). The text is the
 // page's (use-ask.ts): the box follows it, and tells it each change. Files
 // are the page's too: whatever is picked, pasted or dropped is handed to
@@ -276,15 +273,11 @@ const AddMenu = () => {
 };
 
 /**
- * The box's tools: at the start the add menu and what answers; at the end
- * the microphone, Send (or Stop) and what the page adds. In one row the
- * text stands between the two, and what answers stands at the end, before
- * the microphone, as #2503's bar has it (on a phone once something is
- * typed).
+ * The box's tools: at the start the add menu; at the end what answers,
+ * the microphone, Send (or Stop) and what the page adds.
  */
 const BoxTools = ({
   attaches,
-  compact,
   typed,
   answerer,
   speech,
@@ -294,8 +287,7 @@ const BoxTools = ({
   children,
 }: {
   attaches: boolean;
-  compact: boolean;
-  /** Something is typed: in one row on a phone, what answers shows only then. */
+  /** Something is typed: Stop stands of its own before Send while Grasp answers. */
   typed: boolean;
   answerer: ReactNode;
   speech: PromptInputSpeechButtonProps | undefined;
@@ -310,15 +302,11 @@ const BoxTools = ({
   children: ReactNode;
 }) => {
   const { t } = useLingui();
-  // In one row on a phone, what answers folds away at rest, so the
-  // placeholder keeps its room, as #2503's row does.
-  const phone = useNarrow();
-  const folded = compact && phone && !typed;
   return (
     <>
       <PromptInputTools>{attaches ? <AddMenu /> : null}</PromptInputTools>
       <PromptInputTools align="end">
-        {folded ? null : answerer}
+        {answerer}
         {speech === undefined ? null : <PromptInputSpeechButton {...speech} />}
         {running && typed && stop !== undefined ? (
           <Button
@@ -709,7 +697,6 @@ export const Composer = ({
   reconnecting = false,
   onSend,
   onStop,
-  compact = false,
   dictates = true,
   label,
   placeholder,
@@ -760,14 +747,12 @@ export const Composer = ({
   onSend: () => void;
   /** Stops the answer being written; only where one can be. */
   onStop?: () => void;
-  /** One row, its tools, the text and Send side by side: the chat's idle bar. */
-  compact?: boolean;
   /** Whether it offers dictation now: not while it is out of sight. */
   dictates?: boolean;
   /** What the box is called; "Your question" without it. */
   label?: string;
   placeholder?: string;
-  /** After Send: such as the way to open the chat from its bar. */
+  /** After Send: what the page adds. */
   children?: ReactNode;
   /** What the question is about: a band above the box, tucked under its top. */
   subject?: SubjectBar;
@@ -824,7 +809,6 @@ export const Composer = ({
   return (
     <PromptInput
       accent={look.accent}
-      compact={compact}
       heard={DictationHeard}
       voiceField={loadVoiceHill}
       disabled={noProvider}
@@ -867,7 +851,6 @@ export const Composer = ({
           answerer={answerer}
           typed={typed}
           attaches={onAttach !== undefined}
-          compact={compact}
           speech={dictation.speech}
           // Stop lets a held question go; else it stops the answer, where one can be.
           stop={held ? letGo : onStop}

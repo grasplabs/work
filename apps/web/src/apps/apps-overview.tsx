@@ -73,9 +73,9 @@ const styles = stylex.create({
   // the page gap (24px), as the Apps page's skeleton lays it.
   barRoom: { marginBlockEnd: space[2] },
   search: { width: "100%", maxWidth: "18rem" },
-  // The page as wide as the pane, its sides and top the pane's room and its
-  // foot clear of the chat's bar, as the reference's app shell gives every
-  // page (one width through the product).
+  // The page as wide as the pane, its sides, top and foot the pane's room,
+  // as the reference's app shell gives every page (one width through the
+  // product).
   page: {
     display: "flex",
     flexDirection: "column",
@@ -84,7 +84,7 @@ const styles = stylex.create({
     boxSizing: "border-box",
     paddingInline: space[6],
     paddingTop: space[7],
-    paddingBottom: space[24],
+    paddingBottom: space[8],
   },
 });
 

@@ -73,16 +73,16 @@ const useMatches = (query: string): boolean =>
 
 // Grasp's one chat, on every page: the person's open chat
 // (active-chat.ts), so what is asked anywhere goes on there and shows in
-// their list, as on Chat. Closed, it is an idle bar at the foot of the page
-// (chat-bar.tsx); open, a panel docked beside the page or floating over it
-// (chat-panel.tsx, laid out by chat-layout.ts, shown as chat-stage.ts
-// says). The chat and what is typed
+// their list, as on Chat. Closed, nothing of it shows but the page bar's
+// button that opens it (chat-toggle.tsx); open, a panel docked beside the
+// page or floating over it (chat-panel.tsx, laid out by chat-layout.ts,
+// shown as chat-stage.ts says). The chat and what is typed
 // in its box are held here, once, for the whole shell, so they stay as the
 // chat opens, closes or moves, and as the person moves between pages.
 //
 // Where it may show is each page's to say (chat-presence.ts): not at all
 // on Chat's start or a chat's own page (chat-page.tsx), which are where to
-// ask, and the dock doesn't follow the person off them. What it is about
+// ask, and the panel doesn't follow the person off them. What it is about
 // is each page's to say too (chat-subject.ts): an App's workspace has the
 // chat that builds the App, a workflow's page the one that draws it,
 // docked beside them.
@@ -134,17 +134,12 @@ interface ChatWords {
 /**
  * Where the chat may show on this page (chat-presence.ts): docked beside
  * a page about a subject (chat-subject.ts), as part of it, whatever its
- * route says for anyone who isn't building there; on a `phone`, its bar
- * there too, to open it by.
+ * route says for anyone who isn't building there.
  */
-const usePresenceHere = (phone: boolean): ChatPresence => {
+const usePresenceHere = (): ChatPresence => {
   const presence = useChatPresence();
   const about = subjectOf(useShownSlot());
-  if (about === undefined) {
-    return presence;
-  }
-  // On a phone the subject's page shows first, its chat a bar to open.
-  return phone ? { ...chatPresence.docked, bar: true } : chatPresence.docked;
+  return about === undefined ? presence : chatPresence.docked;
 };
 
 /**
@@ -182,10 +177,10 @@ const useQuestionSubject = (
 
 const useGlobalChatValue = () => {
   const phone = useMatches(phoneQuery);
-  const presence = usePresenceHere(phone);
+  const presence = usePresenceHere();
   const available = presence.placements.length > 0;
   // Read once for every page, not again as the person moves between them,
-  // and on a chat's own page too, where the dock has no place.
+  // and on a chat's own page too, where the panel has no place.
   const { value: models, readAgain } = useFrameRead(offeredModels);
   const modelsUnavailable = useModelsUnavailable(models);
   const offered = models?.state === "ready" ? models.data : undefined;
@@ -242,7 +237,6 @@ const useGlobalChatValue = () => {
     open,
     placement,
     roomBeside,
-    barHere: presence.bar,
   });
   const { value: names } = useFrameRead(chatNames);
   return {
@@ -267,7 +261,7 @@ const useGlobalChatValue = () => {
     summary,
     /** Shows a new name the person gave the open chat at once. */
     retitle,
-    /** Where the chat may show on this page, and whether its bar does. */
+    /** Where the chat may show on this page. */
     presence,
     /** Whether the chat is on this page at all. */
     available,
@@ -306,7 +300,7 @@ export type GlobalChat = ReturnType<typeof useGlobalChatValue>;
 
 const GlobalChatContext = createContext<GlobalChat | null>(null);
 
-/** Grasp's one chat, as the idle bar and the panel show it. */
+/** Grasp's one chat, as its panel and Chat's pages show it. */
 export const useGlobalChat = (): GlobalChat => {
   const chat = use(GlobalChatContext);
   if (chat === null) {
@@ -317,16 +311,12 @@ export const useGlobalChat = (): GlobalChat => {
 
 /**
  * The chat open in front of the person beside or over the page, if any;
- * none while it is closed to its bar, and never outside the chat's provider.
+ * none while it is closed, and never outside the chat's provider.
  */
 export const useChatOpenBeside = (): string | undefined => {
   const chat = use(GlobalChatContext);
   return chat?.stage.card === true ? chat.chatId : undefined;
 };
-
-/** Whether the chat's idle bar stands over the page's foot; never outside the chat's provider. */
-export const useChatBarShown = (): boolean =>
-  use(GlobalChatContext)?.stage.bar ?? false;
 
 /**
  * Where the chat stands on this page: the chat's own, about the page's

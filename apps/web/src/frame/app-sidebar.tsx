@@ -15,6 +15,7 @@ import {
   Icon,
   LayoutDashboardIcon,
   MessageSquareIcon,
+  PlusIcon,
   RepeatIcon,
   SettingsIcon,
   UserSparklesIcon,
@@ -150,8 +151,10 @@ const useGroups = ({
     ],
   };
   // The person's recent chats: a group of their own under the sections,
-  // named, its label folding the list away; the way to every chat after
-  // them, the chats window.
+  // named, its label folding the list away, and a new chat a press away at
+  // its end, Chat's start, which asks in a chat not made yet; the way to
+  // every chat after them, the chats window. With no chat yet there is no
+  // group: Chat's own row is the way to the first.
   const recent: AppShellNavGroup[] =
     chats.rows.length === 0
       ? []
@@ -163,6 +166,13 @@ const useGroups = ({
             count: chats.rows.length,
             rows: chats.rows,
             more: chats.more,
+            action: {
+              label: t`New chat`,
+              icon: PlusIcon,
+              // A way to a new chat, never said to be the page: Chat's
+              // own row says so.
+              render: <UnmarkedLink to="/" />,
+            },
           },
         ];
   return view === "inbox" ? inbox : [sections, ...recent];

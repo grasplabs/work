@@ -74,6 +74,7 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
+  SidebarGroupAction,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
@@ -153,6 +154,9 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
   },
   labelCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
+  // At the label's end, the room its group's action stands in, so its count and chevron stand
+  // before the action, never under it.
+  labelActionRoom: { flexShrink: 0, width: size.sidebarIconButton },
   // Open, it points down; folded, the way of reading.
   chevron: {
     display: "inline-flex",
@@ -830,6 +834,16 @@ export interface AppShellNavMore {
   onClick?: () => void;
 }
 
+/** A small way of a group's own at its label's end ("New chat"): its icon, named by `label`. */
+export interface AppShellNavGroupAction {
+  /** Its name, said for its icon and shown in its tooltip. */
+  label: string;
+  icon: IconData;
+  href?: string;
+  render?: ReactElement<Record<string, unknown>>;
+  onClick?: () => void;
+}
+
 /** A run of rows, under a small label or none. */
 export interface AppShellNavGroup {
   /** What it is kept under, and its fold (`storageKey:id`): one of its own among the groups. */
@@ -845,6 +859,11 @@ export interface AppShellNavGroup {
   count?: number;
   /** A last, quiet row: the way to all of them. */
   more?: AppShellNavMore;
+  /**
+   * At its label's end, outside its fold: a way of its own ("New chat"), shown while the label or
+   * it is pointed at or holds focus; on a touch screen, always. Only with a `label`.
+   */
+  action?: AppShellNavGroupAction;
   /** A landmark of its own, so a screen reader can jump to it ("Organizations"). */
   landmark?: string;
 }
@@ -1537,9 +1556,42 @@ const Rows = ({
     </SidebarMenu>
   );
 
+/** A group's own way at its label's end, after the label, so pointing at the label shows it. */
+const GroupAction = ({ action }: { action: AppShellNavGroupAction }) => {
+  const { isMobile, setOpenMobile } = useSidebar();
+  const onClick = () => {
+    action.onClick?.();
+    // On a phone the sidebar is a sheet over the page: going anywhere from it closes it.
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  };
+  const icon = <Icon icon={action.icon} />;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {leads(action) ? (
+          <SidebarGroupAction aria-label={action.label} asChild showOnHover>
+            {linkOf(action, { onClick, children: icon })}
+          </SidebarGroupAction>
+        ) : (
+          <SidebarGroupAction
+            aria-label={action.label}
+            onClick={onClick}
+            showOnHover
+          >
+            {icon}
+          </SidebarGroupAction>
+        )}
+      </TooltipTrigger>
+      <TooltipContent>{action.label}</TooltipContent>
+    </Tooltip>
+  );
+};
+
 const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
   const labelId = useId();
-  const { label } = group;
+  const { label, action } = group;
   if (label === undefined) {
     return (
       <SidebarGroup>
@@ -1555,10 +1607,19 @@ const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
       )}
     </>
   );
+  const actionRoom =
+    action === undefined ? null : (
+      <span aria-hidden="true" {...stylex.props(styles.labelActionRoom)} />
+    );
+  const way = action === undefined ? null : <GroupAction action={action} />;
   if (group.collapsible !== true) {
     return (
       <SidebarGroup>
-        <SidebarGroupLabel id={labelId}>{words}</SidebarGroupLabel>
+        <SidebarGroupLabel id={labelId}>
+          {words}
+          {actionRoom}
+        </SidebarGroupLabel>
+        {way}
         <Rows group={group} labelledBy={labelId} />
       </SidebarGroup>
     );
@@ -1573,9 +1634,12 @@ const GroupBody = ({ group }: { group: AppShellNavGroup }) => {
               <span aria-hidden="true" {...stylex.props(styles.chevron)}>
                 <Icon icon={ChevronRightIcon} />
               </span>
+              {actionRoom}
             </button>
           </SidebarGroupLabel>
         </CollapsibleTrigger>
+        {/* Beside the fold's trigger, not in it: pressing it never folds the group. */}
+        {way}
         {/* The panel alone, without the room above and below a panel's words: the rows follow their label at the rows' own gap. */}
         <CollapsibleContent asChild>
           <div {...stylex.props(group.content === undefined && styles.under)}>
@@ -1601,8 +1665,8 @@ const Group = ({ group }: { group: AppShellNavGroup }) =>
  * its end a count, short words, a status the caller gives, the Working mark or an unread dot; a
  * second line under its name;
  * its menu behind three dots and on a right-click; renamed in place. A group has a small label, its
- * count, folds away (kept under the shell's `storageKey`), and may end in a quiet way to all of
- * them.
+ * count, folds away (kept under the shell's `storageKey`), may have a way of its own at its label's
+ * end, and may end in a quiet way to all of them.
  */
 export const AppShellNav = ({
   "aria-label": label,

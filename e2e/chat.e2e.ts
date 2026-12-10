@@ -769,8 +769,7 @@ test("the chat on every other page carries on the open chat, and Chat starts afr
   // Opened from its bar on another page, it takes a question there.
   await page.goto("/apps");
   const chat = page.getByRole("region", { name: "Chat" });
-  // The bar's box while the chat is closed, the chat's own while it is open:
-  // one text, shown in one at a time.
+  // The chat's own box, once it is open.
   const box = page.getByRole("textbox", { name: "Ask Grasp" });
   await page.getByRole("button", { name: "Show or hide the chat" }).click();
   await expect(chat).toBeVisible();

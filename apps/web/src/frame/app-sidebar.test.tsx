@@ -648,6 +648,34 @@ describe("the sidebar's rows", () => {
     });
   });
 
+  it("start a new chat from the end of the Chats label, which is never said to be the page and folds nothing away", async () => {
+    await sidebarOn(`/chats/${boardWeek.id}`);
+    const label = reachable("[data-slot=sidebar-group-label]").find((each) =>
+      heard(each).startsWith("Chats")
+    );
+    const newChat = reachable('[aria-label="New chat"]').at(0);
+    const way = {
+      to: newChat?.getAttribute("href"),
+      said: newChat?.getAttribute("aria-current") ?? null,
+    };
+    act(() => {
+      newChat?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
+      );
+    });
+    await untilShown('[data-page="Chat"]');
+
+    expect({
+      way,
+      open: label?.getAttribute("aria-expanded"),
+      home: marked(),
+    }).toStrictEqual({
+      way: { to: "/", said: null },
+      open: "true",
+      home: { active: ["Chat"], current: ["Chat"] },
+    });
+  });
+
   it("lead home from Grasp's mark, which is never said to be the page", async () => {
     await sidebarOn("/settings/profile");
     const mark = reachable('a[href="/"]').find(
