@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { withSessionOn } from "../test-core.ts";
 import { takeCardPicture } from "./card-picture.ts";
 import type { TakePicture } from "./card-picture.ts";
+import { takePicture } from "./page-picture.ts";
 
 // An App's card picture taken in the background (card-picture.ts) on a
 // fake core: one deadline covers the whole run, so a call that never
@@ -283,15 +284,25 @@ describe(takeCardPicture, () => {
     });
     watching.observe(document, { childList: true, subtree: true });
 
-    // The picture's own code, loaded only once its capture is answered.
-    const leave = takeCardPicture(core, stuck, 10);
+    // The picture's own code, loaded only once its capture is answered:
+    // held loading until the workspace is left, then run as it came.
+    const loaded = Promise.withResolvers<true>();
+    let loading = false;
+    const loadedLate: TakePicture = async (capture, write, signal) => {
+      loading = true;
+      await loaded.promise;
+      return await takePicture(capture, write, signal);
+    };
+    const leave = takeCardPicture(core, stuck, 10, loadedLate);
     await pass(0);
+    const leftWhileLoading = loading;
     leave();
-    await import("./page-picture.ts");
+    loaded.resolve(true);
     await pass(1000);
     watching.disconnect();
 
-    expect({ frames, asked }).toStrictEqual({
+    expect({ leftWhileLoading, frames, asked }).toStrictEqual({
+      leftWhileLoading: true,
       frames: 0,
       asked: [`capture ${stuck}`],
     });

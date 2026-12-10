@@ -19,7 +19,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -50,6 +49,12 @@ import { AppWorkspace } from "./app-workspace.tsx";
 // live App, and none of the workspace's code.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The route's own code, which its component brings in a file of its own (the
+// router plugin's code splitting): fetched while this file loads, before any
+// hook or test runs, so none of the time one is given goes to it, however busy
+// the machine is. The workspace's file is this file's own import.
+await appRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -281,13 +286,6 @@ const shown = async ({
 };
 
 describe("opening an App", () => {
-  // The route's own code, loaded before any test, never within a test's
-  // time, however busy the machine; the workspace's file is this file's
-  // own import.
-  beforeAll(async () => {
-    await appRoute.options.component?.preload?.();
-  }, 60_000);
-
   beforeEach(() => {
     // Core, which takes a page's error reports.
     vi.stubGlobal(

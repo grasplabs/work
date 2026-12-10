@@ -31,6 +31,7 @@ import {
   useLoop,
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import type { LoopWords } from "./words.ts";
 
 // The interview as it runs (loop.ts), against core faked as `fetch`
@@ -44,6 +45,11 @@ import type { LoopWords } from "./words.ts";
 // first; a save core refuses for good stops the conversation, and says why.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// ElevenLabs's SDK and its audio worklets, which the page loads as a
+// conversation opens: fetched while this file loads, outside any test's or
+// hook's time (test-agent-sdk.ts).
+await agentSdkLoaded();
 
 const words: LoopWords = {
   locale: "en",
@@ -254,11 +260,8 @@ const refusal = (error: string, status: number, code?: string): Response =>
   Response.json({ error, status, code }, { status });
 
 describe("the interview as it runs", () => {
-  beforeAll(async () => {
+  beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
-    // ElevenLabs's SDK, loaded before any test's clock starts: the page
-    // loads it as a conversation opens.
-    await import("@elevenlabs/client");
   });
 
   beforeEach(() => {

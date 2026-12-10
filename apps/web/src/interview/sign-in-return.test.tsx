@@ -37,6 +37,12 @@ import { coreStandIn } from "../test-core.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
+
 let root: Root | undefined;
 
 const secret = "s".repeat(43);
@@ -140,11 +146,7 @@ const unmounted = (): void => {
 };
 
 describe("an interview link opened signed out", () => {
-  // The page's code is a chunk of its own (the router plugin splits each
-  // route's component), which the first page loaded imports: loaded once
-  // here, before any test's clock starts, as the app loads it ahead.
-  beforeAll(async () => {
-    await routerOn(signedOut()).loadRouteChunk(page);
+  beforeAll(() => {
     vi.stubGlobal(
       "fetch",
       vi.fn<(input: string) => Promise<Response>>(async (input) => {
@@ -160,7 +162,7 @@ describe("an interview link opened signed out", () => {
     vi.spyOn(window.location, "assign").mockImplementation((address) => {
       left.push(String(address));
     });
-  }, 60_000);
+  });
 
   afterEach(() => {
     unmounted();

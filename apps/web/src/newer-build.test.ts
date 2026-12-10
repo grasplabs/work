@@ -21,6 +21,16 @@ import {
 // load, where the browser stops running this page: once for each build
 // live, and never while something is on its way.
 
+// The page's modules, loaded cold once: fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is. Each test's own copy, loaded afresh, finds
+// them built.
+await Promise.all([
+  import("./newer-build.ts"),
+  import("./core-connection.ts"),
+  import("./test-core.ts"),
+]);
+
 /** The page's own build, as a release names its entry file. */
 const ownEntry = "https://grasp.example/assets/index-B3xk9aQ1.js";
 const ownBuild = "index-B3xk9aQ1.js";

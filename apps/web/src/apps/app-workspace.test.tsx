@@ -51,7 +51,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   describe,
   expect,
   it,
@@ -74,6 +73,7 @@ import type { SessionEnded, Waiting } from "../core-connection.ts";
 import { runsEntry } from "../newer-build.ts";
 import { socketsTo } from "../pages/test-socket.ts";
 import { wordsOf } from "../test-words.ts";
+import { loadAppCode } from "./app-code-load.ts";
 import { OpenedApp } from "./app-page.tsx";
 import { buildsApp } from "./app-role.ts";
 import { AppWorkspace } from "./app-workspace.tsx";
@@ -112,6 +112,12 @@ const wrote = (times: number): ChatWork[] => [
 // found from core, or the one handed over.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The chat's thread and the Code view, which each load on their own
+// (`lazy`) with their Markdown and highlighting: fetched while this file
+// loads, before any hook or test runs, so none of the time one is given goes
+// to it, however busy the machine is.
+await Promise.all([import("../chat/thread.tsx"), loadAppCode()]);
 
 /** The tab's slot for the App's chat, which Grasp's chat shows here. */
 const deskSlot = slotOf({ kind: "app", id: "invoice-desk" });
@@ -439,6 +445,12 @@ const opened = async (
     person: async (signal?: AbortSignal, waiting?: Waiting) =>
       await tab.person(signal, waiting),
     keepAlive: () => tab.keepAlive(),
+    // Whether core answers, which a view that couldn't reach it (the Code
+    // view, whose reads this core doesn't serve) waits on to read again.
+    get connected() {
+      return tab.connected;
+    },
+    onConnected: (onAnswered: () => void) => tab.onConnected(onAnswered),
   };
   const rootRoute = createRootRoute({ component: Outlet });
   // The shell, whose context names who is signed in, with Grasp's chat
@@ -1063,13 +1075,6 @@ const moreMenus = async (): Promise<string[][]> => {
 };
 
 describe(AppWorkspace, () => {
-  // The chat's thread loads on its own (`lazy`), the first
-  // time with its Markdown and highlighting: loaded once here, so what a
-  // test waits for in it never races that first load on a busy machine.
-  beforeAll(async () => {
-    await import("../chat/thread.tsx");
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
     act(() => {

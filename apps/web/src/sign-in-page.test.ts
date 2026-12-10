@@ -6,7 +6,7 @@ import {
   createRouter,
   Outlet,
 } from "@tanstack/react-router";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "./core-connection.ts";
 import { keptKey } from "./onboarding/kept.ts";
@@ -23,6 +23,12 @@ import { coreStandIn } from "./test-core.ts";
 // interview's own sign-in doesn't (core-connection.ts
 // `forgetTyped`). Nobody signed in at all forgets none of it: it stays
 // for the person whose session it was, until the next sign-in.
+
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
 
 const draft = "grasp.chat.draft.ada.chat-1";
 
@@ -87,13 +93,6 @@ const loaded = async (session: unknown): Promise<void> => {
 };
 
 describe("the sign-in page", () => {
-  // The page's code is a chunk of its own (the router plugin splits each
-  // route's component), which the first load imports: loaded once here,
-  // before any test's clock starts, as the app loads it ahead.
-  beforeAll(async () => {
-    await routerOn(signedOut()).loadRouteChunk(page);
-  }, 60_000);
-
   afterEach(() => {
     vi.unstubAllGlobals();
     localStorage.clear();

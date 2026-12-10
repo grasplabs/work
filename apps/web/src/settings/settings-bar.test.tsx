@@ -16,7 +16,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route as settingsRoute } from "../routes/_shell.settings.tsx";
 import { untilShown } from "../test-dom.ts";
@@ -28,6 +28,12 @@ import { untilShown } from "../test-dom.ts";
 // Settings.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The layout's own code, which its route's component brings in a file of its
+// own (the router plugin's code splitting): fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is.
+await settingsRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -174,12 +180,6 @@ const settingsOn = async (start: string) => {
 };
 
 describe("Settings' bar and header", () => {
-  // The layout's own code, which its component brings in a file of its
-  // own: fetched before the tests, never in the time one is given.
-  beforeAll(async () => {
-    await settingsRoute.options.component?.preload?.();
-  });
-
   afterEach(() => {
     act(() => {
       root?.unmount();

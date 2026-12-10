@@ -19,7 +19,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
@@ -59,6 +59,11 @@ class InView {
   }
 }
 Reflect.set(globalThis, "IntersectionObserver", InView);
+
+// The window's code, which loads the first time it opens: fetched while this
+// file loads, before any hook or test runs, so none of the time one is given
+// goes to it, however busy the machine is.
+await import("./chat-window.tsx");
 
 let root: Root | undefined;
 
@@ -284,18 +289,12 @@ const press = async (init: KeyboardEventInit): Promise<void> => {
   });
 };
 
-/** How long the window may take to open: the first time, its code loads first. */
-const openMs = 5000;
-
 /** Opens the window with `keys`, once it has loaded and read the chats. */
 const openWindow = async (keys: KeyboardEventInit): Promise<void> => {
   await press(keys);
-  await vi.waitFor(
-    () => {
-      expect(rows().length).toBeGreaterThan(0);
-    },
-    { timeout: openMs }
-  );
+  await vi.waitFor(() => {
+    expect(rows().length).toBeGreaterThan(0);
+  });
 };
 
 /** Types `text` into the window's search, as a person would. */
@@ -315,9 +314,6 @@ const type = async (text: string): Promise<void> => {
     await Promise.resolve();
   });
 };
-
-/** How long the window's code may take to load, built the first time. */
-const loadMs = 30_000;
 
 const retry = () =>
   dialog()?.querySelector('[data-command-value="more-chats-retry"]');
@@ -341,12 +337,6 @@ const endOf = (id: string) => {
 };
 
 describe("the chats window", () => {
-  // The window's code loads the first time it opens: loaded once here, so
-  // no test waits on it being built.
-  beforeAll(async () => {
-    await import("./chat-window.tsx");
-  }, loadMs);
-
   afterEach(() => {
     act(() => {
       root?.unmount();

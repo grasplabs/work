@@ -14,6 +14,11 @@ import { BackdropSettings } from "./backdrop-settings.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The tiles' pictures, which each tile loads once it mounts
+// (chat/backdrop/tile.tsx): fetched while this file loads, so no test's page
+// is taken down with their load still under way, however busy the machine.
+await import("../chat/backdrop/tiles.ts");
+
 let root: Root | undefined;
 
 const shown = (): void => {

@@ -18,7 +18,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { activeChat, setActiveChat } from "./chat/active-chat.ts";
 import { CoreConnection } from "./core-connection.ts";
@@ -47,6 +47,16 @@ import { coreStandIn } from "./test-core.ts";
 // every read of theirs as a page they viewed.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The pages' own code, which each route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Promise.all(
+  [appsRoute, inboxRoute, auditRoute, connectMicrosoftRoute, signInRoute].map(
+    async (route) => await route.options.component?.preload?.()
+  )
+);
 
 let root: Root | undefined;
 
@@ -356,12 +366,6 @@ const unmounted = (): void => {
 };
 
 describe("going from page to page", () => {
-  // The pages' own files load once, before the first test's clock starts.
-  beforeAll(async () => {
-    await shown();
-    unmounted();
-  }, 60_000);
-
   afterEach(() => {
     unmounted();
     setActiveChat(undefined);

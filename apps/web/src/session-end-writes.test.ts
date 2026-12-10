@@ -20,6 +20,18 @@ import {
 // anything was forgotten; Sign out pressed twice, or failing, after the
 // page started to leave, taken for no sign-out at all.
 
+// The page's modules, loaded cold once: fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is. Each test's own copy, loaded afresh, finds
+// them built.
+await Promise.all([
+  import("./core-connection.ts"),
+  import("./chat/drafts.ts"),
+  import("./onboarding/kept.ts"),
+  import("./pages/app-addresses.ts"),
+  import("./test-core.ts"),
+]);
+
 /** Each test's own page: the modules fresh, as a page loaded anew. */
 const page = async () => {
   vi.resetModules();

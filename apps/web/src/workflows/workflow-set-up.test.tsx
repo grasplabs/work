@@ -30,7 +30,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -53,6 +52,15 @@ import { wordsOf } from "../test-words.ts";
 // at the page's boundary; the clock is faked, so nothing waits on time.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The page's own code, split from its route (the router's autoCodeSplitting),
+// some 230 modules, and the chat's thread, which loads on its own: fetched
+// while this file loads, before any hook or test runs, so none of the time one
+// is given goes to it, however busy the machine.
+await Promise.all([
+  Route.options.component?.preload?.(),
+  import("../chat/thread.tsx"),
+]);
 
 const workflow = "wf-invoices";
 
@@ -397,18 +405,6 @@ const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
 const empty = { settingUp: false, badge: false, canvas: false, empty: true };
 
 describe("a new workflow's page while Grasp builds it", () => {
-  // The page's own code is split from its route (the router's
-  // autoCodeSplitting) and loads the first time it opens, some 230
-  // modules; the chat's thread loads on its own too. Both are loaded once
-  // here, so no test's first render waits on them on a busy machine; cold,
-  // on a busy runner, that takes seconds.
-  beforeAll(async () => {
-    await Promise.all([
-      createRouter({ routeTree: createRootRoute() }).loadRouteChunk(Route),
-      import("../chat/thread.tsx"),
-    ]);
-  }, 60_000);
-
   beforeEach(() => {
     ended = false;
     vi.useFakeTimers({

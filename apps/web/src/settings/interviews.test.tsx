@@ -18,7 +18,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { CoreDroppedError } from "../core-dropped-error.ts";
 import { Route } from "../routes/_shell.settings.interviews.tsx";
@@ -32,6 +32,12 @@ import { untilShown } from "../test-dom.ts";
 // real one would.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -456,12 +462,6 @@ const mailHeldWords = async (mailHeld: OnboardingView["mailHeld"]) => {
 };
 
 describe("Settings › Interviews", () => {
-  // The page's own code, which its route's component brings in a file of
-  // its own: fetched before the tests, never in the time one is given.
-  beforeAll(async () => {
-    await Route.options.component?.preload?.();
-  });
-
   afterEach(() => {
     act(() => {
       root?.unmount();

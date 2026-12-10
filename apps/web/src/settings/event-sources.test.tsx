@@ -32,6 +32,12 @@ import { EventSourcesSettings } from "./event-sources.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
+
 let root: Root | undefined;
 
 /** Lets every reply already on its way arrive. */

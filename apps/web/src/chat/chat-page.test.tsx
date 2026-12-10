@@ -28,7 +28,7 @@ import {
 import { act, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadFromCore } from "../load-from-core.tsx";
 import { droppedUnder, withSessionOn } from "../test-core.ts";
@@ -47,6 +47,13 @@ import { typeInPrompt } from "./test-typing.ts";
 // again, rather than a chat to ask in.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The thread's code (Markdown, maths, highlighting), which loads once a chat is
+// shown (chat-body.tsx): its first load in a test worker takes seconds, far
+// longer on a loaded runner. Fetched while this file loads, before any hook or
+// test runs, so none of the time one is given goes to it, however busy the
+// machine is.
+await import("./thread.tsx");
 
 let root: Root | undefined;
 
@@ -447,15 +454,6 @@ const shows = () => ({
 });
 
 describe("a chat's own page", () => {
-  // The thread's code (Markdown, maths, highlighting) loads once a chat is
-  // shown (chat-body.tsx), and its first load in a test worker takes
-  // seconds, far longer on a loaded runner: past a test's 5 s, which then
-  // leaves its act() running into the tests after it. Loaded once here,
-  // its own time, so each test only draws it.
-  beforeAll(async () => {
-    await import("./thread.tsx");
-  }, 60_000);
-
   afterEach(async () => {
     act(() => {
       root?.unmount();
