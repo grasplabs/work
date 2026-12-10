@@ -744,6 +744,19 @@ export const requireToolClassOn = async (
   if (owner === undefined) {
     throw connectErrors.create("connect.connection_not_found");
   }
+  // One that isn't active (waiting to be signed in again, or
+  // disconnected) is answered as that, as connect answers it
+  // (`usableConnection`): its tools have no classes now, and a gate that
+  // read them would call it a tool Grasp doesn't allow. Someone else's
+  // personal connection is refused as not theirs first, so nothing of its
+  // state is told.
+  if (owner.status !== "active") {
+    throw connectErrors.create(
+      owner.ownerUserId === null || owner.ownerUserId === authority.onBehalfOf
+        ? "connect.connection_inactive"
+        : "connect.not_owner"
+    );
+  }
   // A connector's tools are classed from its server's list as it is now,
   // not as it was last kept.
   const now =
