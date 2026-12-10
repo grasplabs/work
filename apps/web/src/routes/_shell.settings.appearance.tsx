@@ -57,7 +57,7 @@ const Appearance = () => {
   return (
     <>
       <Theme userId={identity.userId} />
-      <BackdropSettings userId={identity.userId} />
+      <BackdropSettings />
       <ComposerSettings userId={identity.userId} />
     </>
   );

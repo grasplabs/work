@@ -112,6 +112,12 @@ export const users = sqliteTable(
      * (members.ts `retryDisconnects`).
      */
     disconnectedAt: timestamp("disconnected_at"),
+    /**
+     * What stands behind their Chat's start, as they chose it in Settings ›
+     * Appearance (own-backdrop.ts), as one word, `backdrop:pattern:tone`
+     * (@grasp-os/shared/backdrop); null until they choose.
+     */
+    backdrop: text(),
   },
   // The removed people, newest first (person-erasure.ts), and those whose
   // disconnect the clock retries (members.ts), without reading everyone.

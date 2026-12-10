@@ -1,7 +1,12 @@
+import { z } from "zod";
+
 // What stands behind Chat's start, as #2503's library's Backdrop has it:
 // a scene (a picture, dithered all over, which is night), a dither in a
 // pattern and a colour, sand, or nothing; and the person's look, one of
-// each. Damsko has no Backdrop: it is the product's own.
+// each. Damsko has no Backdrop: it is the product's own. The look is the
+// person's, kept on their account (`SessionApi.setBackdrop`) as one word,
+// `backdrop:pattern:tone`, so it follows them to every browser; core and
+// the page take the same lists from here.
 
 /** The scenes: each a picture, dithered all over, from night to lime. */
 export const sceneKinds = [
@@ -64,6 +69,13 @@ export interface BackdropLook {
   tone: BackdropTone;
 }
 
+/** A look as the page sends it to be kept: one of each list's. */
+export const backdropLookSchema = z.strictObject({
+  backdrop: z.enum(backdropKinds),
+  pattern: z.enum(ditherPatterns),
+  tone: z.enum(ditherTones),
+});
+
 /** The look until the person chooses one: Ruben's first, sand in aurora. */
 export const defaultLook: BackdropLook = {
   backdrop: "sand",
@@ -90,3 +102,20 @@ export const isSand = (backdrop: BackdropKind): backdrop is BackdropSand =>
 export const schemeOf = (
   look: Pick<BackdropLook, "backdrop">
 ): "dark" | undefined => (isScene(look.backdrop) ? "dark" : undefined);
+
+/** A look as one word, as it is kept: `backdrop:pattern:tone`. */
+export const backdropWordOf = ({
+  backdrop,
+  pattern,
+  tone,
+}: BackdropLook): string => `${backdrop}:${pattern}:${tone}`;
+
+/**
+ * The look a kept word names; the first (`defaultLook`) for none kept, or
+ * one that names a backdrop, pattern or colour since removed.
+ */
+export const backdropLookOf = (word: string | null): BackdropLook => {
+  const [backdrop, pattern, tone] = word?.split(":") ?? [];
+  const look = backdropLookSchema.safeParse({ backdrop, pattern, tone });
+  return look.success ? look.data : defaultLook;
+};
