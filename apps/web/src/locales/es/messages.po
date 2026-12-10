@@ -3307,8 +3307,6 @@ msgid "App not found"
 msgstr "Aplicación no encontrada"
 
 #: src/frame/person-menu.tsx
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Apariencia"
@@ -10637,11 +10635,6 @@ msgstr "Luz"
 msgid "Light edge"
 msgstr "Borde claro"
 
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
-msgid "Light or dark"
-msgstr "Claro u oscuro"
-
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
 msgstr "Resaltar los puntos"
@@ -17805,9 +17798,17 @@ msgstr "Cambiar ahora"
 msgid "Switch organization"
 msgstr "Cambiar de organización"
 
+#: src/frame/light-dark-button.tsx
+msgid "Switch to dark"
+msgstr "Cambiar a oscuro"
+
 #: src/settings/ai-providers.tsx
 msgid "Switch to Grasp’s AI"
 msgstr "Cambiar a la IA de Grasp"
+
+#: src/frame/light-dark-button.tsx
+msgid "Switch to light"
+msgstr "Cambiar a claro"
 
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
@@ -17889,10 +17890,6 @@ msgstr "¿Tarda mucho? Reintentar"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Te llevamos al inicio de sesión de Microsoft…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Hablar"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -17903,8 +17900,8 @@ msgid "Talked about in {source}"
 msgstr "Se habló de ello en {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "Hablar no funciona ahora mismo, así que hemos pasado a escribir. Pulsa Hablar para volver a intentarlo."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr "Hablar no funciona ahora mismo, así que hemos pasado a escribir. Pulsa el botón de voz para volver a intentarlo."
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
