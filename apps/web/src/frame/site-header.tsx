@@ -1,8 +1,18 @@
 import { AppShellHeader } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { media, size } from "@grasp-os/ui/lib/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import type { ReactElement, ReactNode } from "react";
 
 import type { RegionId } from "../brain/brain-atlas.ts";
+
+const styles = stylex.create({
+  // The bar's line stops inside the card's own edge line, as the chat's
+  // head line does (panels.tsx `headLine`): run to the card's edge, the two
+  // lines cross and the pixel where they meet reads darker. A phone's card
+  // has no edge line, so there it runs edge to edge.
+  bar: { marginInline: { default: size.hairline, [media.maxSm]: 0 } },
+});
 
 /** A step on the way to the page; the last one is the page itself. */
 export type Crumb =
@@ -115,6 +125,7 @@ export const SiteHeader = ({
             ? { label: crumb.label, render: crumbLink(crumb) }
             : { label: crumb.label }
         )}
+      style={styles.bar}
       title={page?.label}
       trailing={trailing}
       {...rename}

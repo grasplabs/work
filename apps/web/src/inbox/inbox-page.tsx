@@ -52,6 +52,7 @@ import { SiteHeader } from "../frame/site-header.tsx";
 import { useWide } from "../frame/wide.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
+import { HomeEmpty } from "./home-greeting.tsx";
 import { kindLabel, kindMark } from "./inbox-kind.tsx";
 import { inboxStyles } from "./inbox-styles.ts";
 import { ItemDetail } from "./item-detail.tsx";
@@ -502,7 +503,7 @@ const PageColumn = ({ children }: { children: ReactNode }) => {
   const { t } = useLingui();
   return (
     <div {...stylex.props(inboxStyles.column)}>
-      <SiteHeader crumbs={[{ label: t`Inbox` }]} />
+      <SiteHeader crumbs={[{ label: t`Home` }]} />
       {children}
     </div>
   );
@@ -571,7 +572,9 @@ const ToDo = ({
   onSaid,
   foot,
   tail,
+  name,
 }: {
+  name: string | undefined;
   items: readonly InboxItem[];
   chosen: string | undefined;
   notLoaded: readonly Loaded<unknown>[];
@@ -739,9 +742,14 @@ const ToDo = ({
     return (
       <div {...stylex.props(inboxStyles.page)}>
         <PageColumn>
-          <div {...stylex.props(inboxStyles.list, inboxStyles.listEmpty)}>
-            <NoItems failed={failed} foot={foot ?? tail} title={emptyTitle} />
-          </div>
+          {/* Nothing open: Home still greets, and says there is nothing to do now. */}
+          {failed.length === 0 ? (
+            <HomeEmpty foot={foot ?? tail} name={name} title={emptyTitle} />
+          ) : (
+            <div {...stylex.props(inboxStyles.list, inboxStyles.listEmpty)}>
+              <NoItems failed={failed} foot={foot ?? tail} title={emptyTitle} />
+            </div>
+          )}
         </PageColumn>
       </div>
     );
@@ -799,12 +807,15 @@ const ToDo = ({
  * read, said above the list rather than left to look like nothing waits.
  */
 export const InboxPage = ({
+  name,
   items,
   chosen,
   notLoaded,
   foot,
   tail,
 }: {
+  /** The person's name, for Home's greeting when nothing is open. */
+  name?: string;
   items: readonly InboxItem[];
   /** The item open, by its ID: the list's first when none is; the one after it once it waits no more. */
   chosen?: string;
@@ -821,6 +832,7 @@ export const InboxPage = ({
         chosen={chosen}
         foot={foot}
         items={items}
+        name={name}
         notLoaded={notLoaded}
         onSaid={setSaid}
         tail={tail}

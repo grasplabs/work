@@ -925,7 +925,7 @@ describe("the inbox", () => {
       const landing = {
         decision: "Pay Initech?",
         request: "Grant app-1: read on Connection invoices?",
-        nothing: "Nothing waits for you",
+        nothing: "You're all clear for today",
       }[after];
 
       expect({
