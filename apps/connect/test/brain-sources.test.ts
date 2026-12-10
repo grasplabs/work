@@ -1604,17 +1604,32 @@ describe("the Brain's sources", () => {
     });
   });
 
-  it("commits an item core withholds from the page it took with no hash, still readable, and hands it again at the relist, and no other", async () => {
+  it("commits an item core withholds from the page it took with no hash, still readable, and hands it again at the relist, and none it names by another page's sequence", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");
     await syncBrain([personal]);
     const taken = await exports.default.takeBrainPages();
-    await exports.default.withholdSyncRecords({
-      connectionId: personal,
-      type: notes,
-      place: "",
-      ids: ["n2"],
-    });
+    const { sequence: held } = brainEventSchema.parse(
+      JSON.parse(String(taken[0]?.event))
+    ).payload;
+    const withhold = async (sequence: number, ids: string[]) => {
+      try {
+        await exports.default.withholdSyncRecords({
+          connectionId: personal,
+          type: notes,
+          place: "",
+          sequence,
+          ids,
+        });
+        return "withheld";
+      } catch (error) {
+        return syncErrors.codeOf(error) ?? String(error);
+      }
+    };
+    // A run whose lease ran out, naming a page that is no longer the one
+    // held, and the run that holds it.
+    const stale = await withhold(held + 1, ["n1"]);
+    const withheld = await withhold(held, ["n2"]);
     await exports.default.ackBrainPages({
       done: idsOf(taken),
       failed: [],
@@ -1626,11 +1641,15 @@ describe("the Brain's sources", () => {
     const readable = await contentOf(personal, ["n2"]);
     await pastRelistTime(personal);
     expect({
+      stale,
+      withheld,
       listing: partsOf(taken),
       rest,
       readable,
       relist: await runs(personal, 6),
     }).toStrictEqual({
+      stale: "sync.not_found",
+      withheld: "withheld",
       listing: [["listing", true, ["n1", "n2"], []]],
       rest: [["listing", false, ["n3"], []]],
       readable: { contents: texts(["n2"]), notHeld: [] },

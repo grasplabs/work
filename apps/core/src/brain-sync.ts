@@ -3937,29 +3937,34 @@ const applyRead = async (
 /**
  * Has connect commit `ids` of `page`, content given up on, with no hash
  * (connect's `withholdSyncRecords`), so the next page that names them,
- * the daily relist's at the latest, hands them again. Whether it did;
- * false where connect holds the page no longer, or refuses (as
- * `contentOf`): the page waits.
+ * the daily relist's at the latest, hands them again: a call for each
+ * request's worth of IDs, as a content read takes. Whether it did; false
+ * where connect holds the page no longer, withheld none of them, or
+ * refuses (as `contentOf`): the page waits.
  */
 const withholdRecords = async (
   { env, budget }: Applying,
   page: BrainPage,
   ids: readonly string[]
 ): Promise<boolean> => {
-  spend(budget, 1);
-  try {
-    await env.CONNECT.withholdSyncRecords({
-      connectionId: page.connectionId,
-      type: page.type,
-      place: page.place,
-      ids: [...ids],
-    });
-  } catch (error) {
-    const code = syncErrors.codeOf(error);
-    if (code === "sync.not_found" || code === "sync.inactive") {
-      return false;
+  for (let at = 0; at < ids.length; at += connectorIsolateRequests) {
+    spend(budget, 1);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- a slice at a time
+      await env.CONNECT.withholdSyncRecords({
+        connectionId: page.connectionId,
+        type: page.type,
+        place: page.place,
+        sequence: page.sequence,
+        ids: ids.slice(at, at + connectorIsolateRequests),
+      });
+    } catch (error) {
+      const code = syncErrors.codeOf(error);
+      if (code === "sync.not_found" || code === "sync.inactive") {
+        return false;
+      }
+      throw error;
     }
-    throw error;
   }
   return true;
 };

@@ -222,9 +222,10 @@ export const fitContents = (
       left -= size;
       kept.push({ id, content, ...version, ...moved });
     } else if (kept.length === 0) {
-      // Answered with none, which takes its own bytes of what's left.
+      // Answered with none, which takes its own bytes of what's left: at
+      // the version it was read at, or moved, as the connector said.
       left -= utf8Bytes(JSON.stringify(null));
-      kept.push({ id, content: null });
+      kept.push({ id, content: null, ...version, ...moved });
     } else {
       break;
     }

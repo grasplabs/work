@@ -820,19 +820,19 @@ describe("a Brain item's content", () => {
     });
   });
 
-  it("keeps a page's content bytes: the first alone past them answered with none, the rest past them left out", async () => {
+  it("keeps a page's content bytes: the first alone past them answered with none, at the version or moved as said, the rest past them left out", async () => {
     const half = "x".repeat(syncPageLimits.contentBytes / 2);
     const whole = "x".repeat(syncPageLimits.contentBytes + 1);
     const { result: first } = await contentOf(
       answering([
-        { id: "a", content: { type: "text", text: whole } },
-        { id: "b", content: { type: "text", text: "Beta" } },
+        { id: "a", content: { type: "text", text: whole }, version: "7" },
+        { id: "b", content: { type: "text", text: "Beta" }, version: "3" },
       ]),
       ["a", "b"]
     );
     expect(first?.contents).toStrictEqual([
-      { id: "a", content: null },
-      { id: "b", content: { type: "text", text: "Beta" } },
+      { id: "a", content: null, version: "7" },
+      { id: "b", content: { type: "text", text: "Beta" }, version: "3" },
     ]);
     // The none the first is answered with takes its bytes too: content
     // filling the whole page after it is left out, so connect takes it.
@@ -842,14 +842,19 @@ describe("a Brain item's content", () => {
     );
     const { result: filled } = await contentOf(
       answering([
-        { id: "a", content: { type: "text", text: whole } },
+        {
+          id: "a",
+          content: { type: "text", text: whole },
+          version: "8",
+          moved: true,
+        },
         { id: "b", content: { type: "text", text: filling } },
       ]),
       ["a", "b"]
     );
     expect(
       syncContentResultSchemaOf(["a", "b"]).parse(filled).contents
-    ).toStrictEqual([{ id: "a", content: null }]);
+    ).toStrictEqual([{ id: "a", content: null, version: "8", moved: true }]);
     const { result: rest } = await contentOf(
       answering([
         { id: "a", content: { type: "text", text: half } },

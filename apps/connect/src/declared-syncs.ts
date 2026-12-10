@@ -26,7 +26,11 @@ import {
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
-import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
+import {
+  syncContentRequestSchema,
+  syncErrors,
+  syncWithholdRequestSchema,
+} from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
@@ -1328,22 +1332,33 @@ const brainContentSourceOf = async (env: Env, request: unknown) => {
  * (sync-index.ts `withhold`): items whose content core couldn't read at
  * the version the page names, which the next page that names them, the
  * daily relist's included, hands again. Refused as a content read is
- * (`brainContentSourceOf`).
+ * (`brainContentSourceOf`), and `sync.not_found` where nothing was
+ * withheld: the page `sequence` names isn't the one core holds (settled,
+ * or replaced by a newer read), or has none of the items.
  */
 export const withholdSyncRecords = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
+  const { sequence, ...asked } = syncErrors.parse(
+    "sync.invalid",
+    syncWithholdRequestSchema,
+    request
+  );
   const { connectionId, type, place, ids, source } = await brainContentSourceOf(
     env,
-    request
+    asked
   );
   const done = await syncIndex(env, {
     connectionId,
     feed: type,
     place,
-  }).withhold(source, ids, await pagesHeldFor(env.DB, connectionId, source));
-  if (done === "erased") {
+  }).withhold(
+    source,
+    { sequence, ids },
+    await pagesHeldFor(env.DB, connectionId, source)
+  );
+  if (done !== "withheld") {
     throw syncErrors.create("sync.not_found");
   }
 };

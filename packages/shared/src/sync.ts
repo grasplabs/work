@@ -246,6 +246,15 @@ export const syncContentRequestSchema = z.strictObject({
 export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
 
 /**
+ * Core's word that it gave up on reading the content of `ids` of the page
+ * of `sequence` it holds taken (connect's `withholdSyncRecords`).
+ */
+export const syncWithholdRequestSchema = syncContentRequestSchema.extend({
+  sequence: z.number().int().nonnegative(),
+});
+export type SyncWithholdRequest = z.input<typeof syncWithholdRequestSchema>;
+
+/**
  * A sync's places of a shared connection, for its admin to pick from: as
  * its connector lists them, each with whether it is picked.
  */

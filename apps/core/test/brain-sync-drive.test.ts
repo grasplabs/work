@@ -1187,6 +1187,83 @@ describe("a person's own Google Drive in the Brain", () => {
   );
 
   it(
+    "goes on without more files than one call names, Drive answering each at a version before its page's past the wait, and takes them all once the feed names them again",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject, email } = await connectDrive(owner);
+      // One more than a call of connect's names.
+      const files = Array.from({ length: 51 }, (_, at) =>
+        docFile(`file-${String(at).padStart(2, "0")}`, email, {
+          version: "2",
+        })
+      );
+      const contents = Object.fromEntries(
+        files.map(({ id }) => [id, `Memo ${id}`])
+      );
+      await driveHolds(subject, {
+        start: "180",
+        owned: [],
+        changes: { "180": { changes: [], newStartPageToken: "180" } },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+      const changes = {
+        "180": {
+          changes: files.map((file) => changed(file)),
+          newStartPageToken: "181",
+        },
+        "181": { changes: [], newStartPageToken: "181" },
+      };
+      await driveHolds(subject, {
+        start: "180",
+        owned: [],
+        changes,
+        contents,
+        now: files.map((file) => ({ ...file, version: "1" })),
+      });
+      await syncDrives();
+
+      // Past the wait, connect handing the page again.
+      later(31 * 60_000);
+      await connectDb()
+        .prepare(
+          "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      await syncDrives();
+      const givenUp = Object.keys(await storesOf(connectionId)).length;
+
+      // Drive answers their version; the feed names them again.
+      await driveHolds(subject, {
+        start: "180",
+        owned: [],
+        changes: {
+          ...changes,
+          "181": {
+            changes: files.map((file) => changed(file)),
+            newStartPageToken: "182",
+          },
+          "182": { changes: [], newStartPageToken: "182" },
+        },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+
+      expect({
+        givenUp,
+        stores: Object.values(await storesOf(connectionId)),
+      }).toStrictEqual({
+        givenUp: 0,
+        stores: files.map(() => "own"),
+      });
+    }
+  );
+
+  it(
     "erases nothing of a file edited while each of its pages is read, and takes its text once it holds still",
     setUpTime,
     async () => {
