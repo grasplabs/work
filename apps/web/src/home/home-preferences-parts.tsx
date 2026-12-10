@@ -41,8 +41,14 @@ const styles = stylex.create({
   said: { display: "grid", rowGap: space["1"] },
   // The title with its mark before it, in the list's colour.
   titled: { display: "flex", alignItems: "center", gap: space["2"] },
-  // The quiet link under the list, at its start.
+  // The quiet link under the list, at its start, its icon on the words' line.
   more: { justifySelf: "start" },
+  moreRow: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    whiteSpace: "nowrap",
+  },
 });
 
 /** A part of the dialog: its title (with a mark before it), its line, and what it holds. */
@@ -89,11 +95,13 @@ const ToConnectors = ({
   return (
     <TextLink asChild style={styles.more} variant="plain">
       <Link onClick={onClose} to="/connectors">
-        {adding ? <Icon icon={PlusIcon} /> : null}
-        {adding
-          ? t({ message: "Add source", context: "an app for Home to read" })
-          : t`All connectors`}
-        {adding ? null : <Icon icon={ArrowRightIcon} />}
+        <span {...stylex.props(styles.moreRow)}>
+          {adding ? <Icon icon={PlusIcon} /> : null}
+          {adding
+            ? t({ message: "Add source", context: "an app for Home to read" })
+            : t`All connectors`}
+          {adding ? null : <Icon icon={ArrowRightIcon} />}
+        </span>
       </Link>
     </TextLink>
   );
