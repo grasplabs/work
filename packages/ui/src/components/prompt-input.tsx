@@ -554,8 +554,11 @@ export interface PromptInputAttachmentProps {
 
 /** Every prop a PromptInputBanner takes. */
 export interface PromptInputBannerProps {
-  /** The notice, in one short line ("You have used this month's questions"). */
-  children: ReactNode;
+  /**
+   * The notice, in one short line ("You have used this month's questions"). Left out, the strip
+   * holds its `tray` alone.
+   */
+  children?: ReactNode;
   /**
    * The mark before the words, or `false` for none.
    * @default the variant's
@@ -571,6 +574,11 @@ export interface PromptInputBannerProps {
   variant?: "default" | "warning" | "destructive";
   /** One action at the end, such as a small Button ("See usage"). On a narrow card it stands under the words. */
   action?: ReactNode;
+  /**
+   * A row under the line, such as the files the message will carry (an AttachmentGroup): one line
+   * at every width, which scrolls sideways rather than grows.
+   */
+  tray?: ReactNode;
   /**
    * Shows a close button at the end, named by the I18nProvider (`alert.close`), and runs as it
    * is pressed: the product takes the banner away, and focus goes to the text.
@@ -816,6 +824,12 @@ export interface PromptInputSpeechButtonProps {
   /** Its name, in place of `promptInput.speechButton.label` ("Dictate"). */
   "aria-label"?: string;
   /**
+   * Drawn as the primary button, a voice's waveform its mark: where it stands in Submit's place
+   * while nothing is typed.
+   * @default false
+   */
+  primary?: boolean;
+  /**
    * Out of use.
    * @default false
    */
@@ -947,6 +961,8 @@ const styles = stylex.create({
     borderRadius: radius.promptInputRadius,
     cornerShape: radius.shape,
   },
+  // A one-row card opened into a card, a step less round than its capsule.
+  roomTall: { borderRadius: `calc(${radius.promptInputRadius} - 2px)` },
   // The working light, behind the card so only what reaches past its top edge shows: three soft
   // beams travelling along the edge at three speeds, light moving and never a spinner. Its layer
   // reaches past the card's top and foot, not its sides, so it never widens the page. Only
@@ -1131,14 +1147,25 @@ const styles = stylex.create({
     gridTemplateAreas: '"header header header" "start field end"',
     alignItems: "center",
     columnGap: space["2"],
-    padding: space["3"],
+    // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall.
+    padding: space["2"],
+    // Flat and calm: a hairline edge and a contact shadow hardly there, never a lift. Writing in
+    // it, the edge itself turns crisp, one pixel, with no halo round it.
+    boxShadow: {
+      default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 2px ${colors.shadowColorSoft}`,
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.ring} 70%, transparent), 0 1px 2px ${colors.shadowColorSoft}`,
+    },
+    transitionProperty: "box-shadow, background-color, border-radius",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
   },
-  // The words no longer fit their line: the text takes the row, the tools and Submit go under it.
+  // The words no longer fit their line: the text takes the row, the tools and Submit go under it,
+  // and the capsule opens into a card a step less round.
   compactTall: {
     gridTemplateAreas:
       '"header header header" "field field field" "start . end"',
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
+    borderRadius: `calc(${radius.promptInputRadius} - 2px)`,
   },
   // A file is dragged over the page: the card is a target, tinted in mint, its words say what a
   // drop does. Over the card itself the tint and the edge go a step stronger.
@@ -1175,11 +1202,11 @@ const styles = stylex.create({
     paddingInline: space["4"],
     paddingBlockStart: space["4"],
   },
-  // In one row the card's 12px is already round the header, which keeps its own inset.
+  // In one row the card's 8px is already round the header, which keeps its own inset.
   compactHeader: {
     gridArea: "header",
-    marginInline: `calc(-1 * ${space["3"]})`,
-    marginBlockStart: `calc(-1 * ${space["3"]})`,
+    marginInline: `calc(-1 * ${space["2"]})`,
+    marginBlockStart: `calc(-1 * ${space["2"]})`,
     marginBlockEnd: space["1"],
   },
   // The files take the header's whole line, their cards 16px from the card's top and side (the
@@ -1451,6 +1478,24 @@ const styles = stylex.create({
     // Forced colours drop the fill and the shadow: a real line draws the strip.
     outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
   },
+  // Over a capsule the strip stands further in, so its sides pass behind the capsule's curve
+  // where it is near flat; its top a step tighter.
+  bannerCompact: {
+    marginInline: space["4"],
+    paddingBlockStart: space["2"],
+    paddingInline: space["2"],
+    paddingBlockEnd: `calc(${space["2"]} + ${radius.xl})`,
+  },
+  // The tray: one line under the notice, which scrolls sideways and never wraps.
+  bannerTray: {
+    display: "flex",
+    flexWrap: "nowrap",
+    minWidth: 0,
+    // An AttachmentGroup keeps 4px round its cards for their rings: the strip's own inset holds it.
+    marginInline: `calc(-1 * ${space["1"]})`,
+    marginBlock: `calc(-1 * ${space["1"]})`,
+  },
+  bannerTrayUnder: { marginBlockStart: space["1"] },
   // The mark and the words, a space-2 apart.
   bannerLine: {
     display: "flex",
@@ -1620,10 +1665,11 @@ const styles = stylex.create({
     height: `calc(${size.controlSm} + 2 * ${space["2"]})`,
     pointerEvents: "none",
   },
-  // In one row the card's own inset is the row's: the hill stands on the card's foot.
+  // In one row the card's own inset is the row's (the capsule's 8px): the hill stands on the
+  // card's foot.
   compactCanvas: {
-    bottom: `calc(-1 * ${space["3"]})`,
-    height: `calc(${size.controlSm} + 2 * ${space["3"]})`,
+    bottom: `calc(-1 * ${space["2"]})`,
+    height: `calc(${size.controlSm} + 2 * ${space["2"]})`,
   },
   // A spoken conversation, in the body's and the footer's place: its two rows are the card's own.
   conversation: { display: "contents" },
@@ -2696,6 +2742,9 @@ const useFileDrags = (
   return { dragging, over, setOver };
 };
 
+/** The card's own box: a capsule's, or a card's once the one row has gone tall. */
+const roomLook = (tall: boolean) => [styles.room, tall && styles.roomTall];
+
 /** The card's look: its surface, the one row (and tall in it), a file dragged over the page. */
 const cardLook = ({
   glass,
@@ -2905,6 +2954,27 @@ const bannerIcons = {
   destructive: TriangleAlertIcon,
 } as const;
 
+/** Over a capsule the strip stands further in. */
+const bannerFit = (form: PromptInputContextValue | null) =>
+  form?.compact === true && styles.bannerCompact;
+
+/** A banner's tray: one line under its notice (`under`), or the strip's whole room. */
+const BannerTray = ({
+  children,
+  under,
+}: {
+  children: ReactNode;
+  under: boolean;
+}) =>
+  isBlank(children) ? null : (
+    <div
+      data-slot="prompt-input-tray"
+      {...stylex.props(styles.bannerTray, under && styles.bannerTrayUnder)}
+    >
+      {children}
+    </div>
+  );
+
 /**
  * A notice above the card that belongs to the prompt input (a limit reached, something to
  * connect first), tucked under the card's top: the quiet strip with an Alert in it, one short line
@@ -2915,16 +2985,18 @@ export const PromptInputBanner = ({
   icon,
   variant = "default",
   action,
+  tray,
   onClose,
   style,
 }: PromptInputBannerProps) => {
   const words = useI18n().alert;
   const form = usePromptInput();
   const drawn = useOutside();
+  const said = !isBlank(children);
   // A plain note is never said as it appears: it describes the text instead, so a screen reader
   // still hears it there.
   const wordsId = useId();
-  const describes = drawn && variant === "default";
+  const describes = drawn && said && variant === "default";
   const describe = form?.changeBannerIds;
   useEffect(() => {
     if (!describes || describe === undefined) {
@@ -2943,56 +3015,59 @@ export const PromptInputBanner = ({
   return (
     <div
       data-slot="prompt-input-banner"
-      {...stylex.props(styles.banner, style)}
+      {...stylex.props(styles.banner, bannerFit(form), style)}
     >
-      <Alert
-        appearance="subtle"
-        // Said at once when it warns or stops work; a plain note (what the prompt is about) is no
-        // news, so it is read where it stands and never said as the page opens.
-        live={variant === "default" ? "off" : "assertive"}
-        icon={false}
-      >
-        <AlertTitle>
-          <span
-            {...stylex.props(
-              styles.bannerLine,
-              (!isBlank(action) || closable) && styles.bannerLineBesideAction,
-              closable && styles.bannerLineClosable
-            )}
-          >
-            {mark !== undefined && (
-              <span
-                aria-hidden="true"
-                {...stylex.props(
-                  styles.bannerMark,
-                  variant === "warning" && styles.warning,
-                  variant === "destructive" && styles.destructive
-                )}
-              >
-                <Icon icon={mark} />
-              </span>
-            )}
-            <span
-              id={describes ? wordsId : undefined}
-              {...stylex.props(styles.bannerWords)}
-            >
-              {children}
-            </span>
-          </span>
-        </AlertTitle>
-        {!isBlank(action) && (
-          <AlertAction>
+      {said && (
+        <Alert
+          appearance="subtle"
+          // Said at once when it warns or stops work; a plain note (what the prompt is about) is no
+          // news, so it is read where it stands and never said as the page opens.
+          live={variant === "default" ? "off" : "assertive"}
+          icon={false}
+        >
+          <AlertTitle>
             <span
               {...stylex.props(
-                styles.bannerAction,
-                closable && styles.bannerActionClosable
+                styles.bannerLine,
+                (!isBlank(action) || closable) && styles.bannerLineBesideAction,
+                closable && styles.bannerLineClosable
               )}
             >
-              {action}
+              {mark !== undefined && (
+                <span
+                  aria-hidden="true"
+                  {...stylex.props(
+                    styles.bannerMark,
+                    variant === "warning" && styles.warning,
+                    variant === "destructive" && styles.destructive
+                  )}
+                >
+                  <Icon icon={mark} />
+                </span>
+              )}
+              <span
+                id={describes ? wordsId : undefined}
+                {...stylex.props(styles.bannerWords)}
+              >
+                {children}
+              </span>
             </span>
-          </AlertAction>
-        )}
-      </Alert>
+          </AlertTitle>
+          {!isBlank(action) && (
+            <AlertAction>
+              <span
+                {...stylex.props(
+                  styles.bannerAction,
+                  closable && styles.bannerActionClosable
+                )}
+              >
+                {action}
+              </span>
+            </AlertAction>
+          )}
+        </Alert>
+      )}
+      <BannerTray under={said}>{tray}</BannerTray>
       {closable && (
         <span {...stylex.props(styles.bannerClose)}>
           <Button
@@ -3429,7 +3504,7 @@ export const PromptInput = ({
       >
         <div {...stylex.props(styles.stack)}>
           <OutsideContext value>{outside.above}</OutsideContext>
-          <div {...stylex.props(styles.room)}>
+          <div {...stylex.props(roomLook(tall))}>
             <Light
               ref={light}
               on={busy}
@@ -4442,6 +4517,12 @@ const useHeardInForm = (
   }, [interim, setInterim]);
 };
 
+/** The speech button's look: the primary button, or a bare one; a waveform while it listens. */
+const speechLook = (on: boolean, primary: boolean) => ({
+  variant: primary ? ("default" as const) : ("ghost" as const),
+  children: <Icon icon={on || primary ? AudioWaveformIcon : MicIcon} />,
+});
+
 /**
  * Dictation's button. The product listens, and writes what it hears; while it does, the footer
  * gives way to a bar: Cancel, the time, the voice's level, the microphone, and Done. Outside a
@@ -4458,6 +4539,7 @@ export const PromptInputSpeechButton = ({
   settling = false,
   interim = "",
   "aria-label": ariaLabel,
+  primary = false,
   disabled,
   style,
 }: PromptInputSpeechButtonProps) => {
@@ -4491,12 +4573,12 @@ export const PromptInputSpeechButton = ({
     pressed: on,
     off,
     slot: "prompt-input-speech-button",
+    ...speechLook(on, primary),
     ref: setMic,
     style,
     onClick: () => {
       listen(!on);
     },
-    children: <Icon icon={on ? AudioWaveformIcon : MicIcon} />,
   });
   return (
     <>
