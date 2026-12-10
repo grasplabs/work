@@ -13,6 +13,7 @@
 import type { StatementKind } from "@grasp-os/shared/brain";
 import { brainRecordSchema } from "@grasp-os/shared/brain-records";
 import type { WorkflowVersionRecord } from "@grasp-os/shared/brain-records";
+import type { InterviewFact } from "@grasp-os/shared/interview-links";
 import type { KickoffReading } from "@grasp-os/shared/kickoff";
 import type { RosterInput } from "@grasp-os/shared/onboarding";
 
@@ -532,6 +533,32 @@ export const claims: ClaimSeed[] = [
     team: "people",
     kind: "tool",
     text: "Leave and sickness are kept in Peoplebase; warehouse shifts in a spreadsheet of their own.",
+  },
+];
+
+/**
+ * The lines each team's teller agreed to in their interview's read-back:
+ * one shared as how their team works, what makes the team's results show
+ * and its claims and drawings rest on them, and one they left only
+ * counted anonymously, which makes them one who may back the company's
+ * opinions.
+ */
+export const tellerLines: Pick<
+  InterviewFact,
+  "id" | "tag" | "text" | "record" | "share"
+>[] = [
+  {
+    id: "f1",
+    tag: "step",
+    text: "Told how the team's work runs, step by step.",
+    record: "Told how the team's work runs, step by step.",
+    share: "team",
+  },
+  {
+    id: "f2",
+    tag: "wish",
+    text: "Wants less typing over of what arrives by email.",
+    record: "Wants less typing over of what arrives by email.",
   },
 ];
 

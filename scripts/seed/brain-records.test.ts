@@ -5,7 +5,8 @@ import {
   onboardingSourceIds,
 } from "@grasp-os/shared/brain-records";
 import type { BrainRecord } from "@grasp-os/shared/brain-records";
-import { rosterSchema } from "@grasp-os/shared/onboarding";
+import { onlyForAsking } from "@grasp-os/shared/interview-links";
+import { minTeamShown, rosterSchema } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,6 +17,7 @@ import {
   opinions,
   roster,
   teamKeys,
+  tellerLines,
   teams,
 } from "./brain-company.ts";
 import {
@@ -212,6 +214,14 @@ describe(brainRecords, () => {
     ).toStrictEqual([]);
   });
 
+  it("settles each question once at most", () => {
+    const settled = gapFates.map(({ gap }) => gap);
+
+    expect(
+      settled.filter((gap, index) => settled.indexOf(gap) !== index)
+    ).toStrictEqual([]);
+  });
+
   it("leaves eight questions open, answers three, closes one and takes one answer away", () => {
     const gaps = records.filter((record) => record.type === "gap");
     const settled = gaps.map(({ id }) => fateOf(id));
@@ -261,6 +271,39 @@ describe(goalLinks, () => {
 });
 
 describe(roster, () => {
+  it("has as many people in each team as talked in it", () => {
+    const everyone = members();
+
+    expect(
+      teams.filter(
+        ({ key, othersTalked }) =>
+          othersTalked >
+          everyone.filter((person) => person.team === key && !person.lead)
+            .length
+      )
+    ).toStrictEqual([]);
+  });
+
+  it("has the tellers core lets the company's opinions stand on", () => {
+    // Each team whose people talked has one teller, who backs every
+    // opinion. Core counts as one who may back an opinion only someone
+    // with an approved line left only counted anonymously, never one
+    // shared as the team's nor one only for asking (`#anonymousLines`);
+    // the company needs two more of them than the floor, and an opinion
+    // the floor among its backers (`companyMayHaveOpinions`,
+    // `opinionBackersMin` in apps/core/src/onboarding/company-opinions.ts).
+    const tellers = teams.filter(({ othersTalked }) => othersTalked > 0);
+    const anonymous = tellerLines.filter(
+      ({ tag, share }) => share !== "team" && !onlyForAsking(tag, "own")
+    );
+    const shared = tellerLines.filter(({ share }) => share === "team");
+
+    expect(anonymous.length).toBeGreaterThan(0);
+    expect(shared.length).toBeGreaterThan(0);
+    expect(tellers.length).toBeGreaterThanOrEqual(minTeamShown + 2);
+    expect(opinions.length).toBeGreaterThan(0);
+  });
+
   it("is a staff list the onboarding takes, with a lead for every team", () => {
     const parsed = rosterSchema.parse(roster());
 

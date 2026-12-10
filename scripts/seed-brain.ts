@@ -71,6 +71,7 @@ import {
   participationNotice,
 } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
+import { canonicalJson } from "@grasp-os/shared/json";
 import { visionFields } from "@grasp-os/shared/kickoff";
 import { onboardingErrors } from "@grasp-os/shared/onboarding";
 import { organizationErrors } from "@grasp-os/shared/organization";
@@ -88,6 +89,7 @@ import {
   reading,
   roster,
   sponsor,
+  tellerLines,
   teams,
 } from "./seed/brain-company.ts";
 import type { Member, TeamKey } from "./seed/brain-company.ts";
@@ -164,35 +166,73 @@ const interviewsSourceOf = async (teamId: string): Promise<string> => {
   return `${onboardingIdPrefix}src-${hash.slice(0, 32)}`;
 };
 
-/** The one line a team's teller agreed to share as how their team works. */
-const sharedLine = {
-  id: "f1",
-  tag: "step",
-  text: "Told how the team's work runs, step by step.",
-  record: "Told how the team's work runs, step by step.",
-  share: "team",
-} as const;
+/**
+ * The receipt of a read-back, as core gives it (onboarding/store.ts,
+ * `receiptOf`): from exactly the fact revisions approved.
+ */
+const receiptOf = async (
+  approved: readonly { id: string; revision: string }[]
+): Promise<string> => {
+  const hash = await sha256Hex(
+    approved
+      .map(({ id, revision }) => `${id}\u0000${revision}`)
+      .toSorted()
+      .join("\u0001")
+  );
+  return `rb-${hash.slice(0, 32)}`;
+};
 
-/** An interview finished and read back, holding that one line. */
+/** An interview finished and read back, holding the teller's lines. */
 const finishedInterview = (startedAt: string): InterviewProgress =>
   interviewProgressSchema.parse({
     person: "completed",
     told: true,
     mode: "type",
     lines: [],
-    facts: [sharedLine],
+    facts: tellerLines,
     phase: "readback",
     wants: "end",
     startedAt: Date.parse(startedAt),
-    confirmed: 1,
+    confirmed: tellerLines.length,
     adding: false,
     addedAt: 0,
   });
 
 /**
+ * The company's opinions, in the onboarding's store: an opinion rests on
+ * five people or more across teams, here every team's teller (`marks`'
+ * keys). Each teller's lines are marked as the ones the opinions were put
+ * together from (`marks`), so core sees nothing new to put together.
+ */
+const writeOpinions = (
+  db: DatabaseSync,
+  marks: ReadonlyMap<string, string>
+): void => {
+  const merged = db.prepare(
+    "INSERT OR REPLACE INTO opinion_people (person, merged_from, run_from) VALUES (?, ?, NULL)"
+  );
+  for (const [person, mark] of marks) {
+    merged.run(person, mark);
+  }
+  const opinion = db.prepare(
+    "INSERT OR REPLACE INTO brain_opinions (source, record, kind, text, at, erase) VALUES (?, ?, ?, ?, ?, 0)"
+  );
+  const backs = db.prepare(
+    "INSERT OR REPLACE INTO opinion_backers (record, person) VALUES (?, ?)"
+  );
+  for (const [index, { kind, text }] of opinions.entries()) {
+    const record = `seed-opinion-${index + 1}`;
+    opinion.run(record, record, kind, text, day(13));
+    for (const person of marks.keys()) {
+      backs.run(record, person);
+    }
+  }
+};
+
+/**
  * What the interviews left in the onboarding's own store, written as the
  * onboarding keeps it: the links, who finished, each team's teller with
- * the line they agreed to share, each lead's map marked as drawn from
+ * the lines they approved (`tellerLines`), each lead's map marked as drawn from
  * their interview as it stands, and the claims, drawings and opinions
  * with whom each rests on.
  */
@@ -200,8 +240,13 @@ const writeInterviews = async (
   teamIds: ReadonlyMap<TeamKey, string>
 ): Promise<void> => {
   const everyone = members();
-  const revision = await factRevision(sharedLine);
-  const receipt = await sha256Hex(`${sharedLine.id}\u0000${revision}`);
+  const approved = await Promise.all(
+    tellerLines.map(async (line) => ({
+      id: line.id,
+      revision: await factRevision(line),
+    }))
+  );
+  const receipt = await receiptOf(approved);
   const tellers = new Map<TeamKey, Member>();
   const talked: (Member & { daysAgo: number })[] = [];
   for (const team of teams) {
@@ -222,6 +267,19 @@ const writeInterviews = async (
     if (teller !== undefined) {
       tellers.set(team.key, teller);
     }
+  }
+  // What each teller left only counted anonymously, as core marks it
+  // (onboarding/store.ts, `linesMark`).
+  const anonymous = tellerLines.flatMap(({ share, record }) =>
+    share === "team" ? [] : [record]
+  );
+  const marks = new Map<string, string>();
+  for (const teller of tellers.values()) {
+    marks.set(
+      teller.id,
+      // oxlint-disable-next-line no-await-in-loop -- a hash each
+      await sha256Hex(canonicalJson([teller.id, anonymous.toSorted()]))
+    );
   }
   const sources = new Map<TeamKey, string>();
   for (const [key, id] of teamIds) {
@@ -285,13 +343,16 @@ const writeInterviews = async (
       }
     }
 
-    // The tellers: they agreed to take part, and to the one line they
-    // shared as how their team works.
+    // The tellers: they agreed to take part, and to their lines: one
+    // shared as how their team works, one left only counted anonymously.
     const takesPart = db.prepare(
       "INSERT OR REPLACE INTO participations (person, notice, purpose, audience, at) VALUES (?, ?, ?, ?, ?)"
     );
     const interview = db.prepare(
       "INSERT OR REPLACE INTO interviews (person, progress, updated_at, revisions) VALUES (?, ?, ?, ?)"
+    );
+    const readback = db.prepare(
+      "INSERT OR REPLACE INTO readbacks (person, receipt, at) VALUES (?, ?, ?)"
     );
     const approval = db.prepare(
       "INSERT OR REPLACE INTO approvals (person, fact, revision, receipt, at) VALUES (?, ?, ?, ?, ?)"
@@ -311,9 +372,14 @@ const writeInterviews = async (
         teller.id,
         JSON.stringify(finishedInterview(started)),
         done,
-        JSON.stringify({ [sharedLine.id]: revision })
+        JSON.stringify(
+          Object.fromEntries(approved.map(({ id, revision }) => [id, revision]))
+        )
       );
-      approval.run(teller.id, sharedLine.id, revision, receipt, done);
+      readback.run(teller.id, receipt, done);
+      for (const { id, revision } of approved) {
+        approval.run(teller.id, id, revision, receipt, done);
+      }
     }
 
     const rests = db.prepare(
@@ -356,21 +422,7 @@ const writeInterviews = async (
       );
     }
 
-    // An opinion of the company's rests on five people or more, across
-    // teams: here every team's teller.
-    const opinion = db.prepare(
-      "INSERT OR REPLACE INTO brain_opinions (source, record, kind, text, at, erase) VALUES (?, ?, ?, ?, ?, 0)"
-    );
-    const backs = db.prepare(
-      "INSERT OR REPLACE INTO opinion_backers (record, person) VALUES (?, ?)"
-    );
-    for (const [index, { kind, text }] of opinions.entries()) {
-      const record = `seed-opinion-${index + 1}`;
-      opinion.run(record, record, kind, text, day(13));
-      for (const teller of tellers.values()) {
-        backs.run(record, teller.id);
-      }
-    }
+    writeOpinions(db, marks);
   });
 };
 
