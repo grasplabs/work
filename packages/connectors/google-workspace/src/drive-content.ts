@@ -235,7 +235,8 @@ const stateOf = async (
  * `deadline`; the version of the file it read, wherever Drive still has
  * it in the scope (Drive's `version`, which moves with its content and
  * its sharing alike): of a file that changed while its bytes came, the
- * version it changed to, with none. So the Brain keeps content only for
+ * version it changed to, with none, `moved`, which none readable at a
+ * version is never taken for. So the Brain keeps content only for
  * the version its page named, and content never runs ahead of the
  * readers that page gave; and the requests it took. A refusal of
  * the file's metadata fails the read: the SDK can't tell a 401 (the token
@@ -251,6 +252,7 @@ const contentOf = async (
 ): Promise<{
   content: BrainContent["content"] | "later";
   version?: string;
+  moved?: true;
   requests: number;
 }> => {
   const named = itemId["~standard"].validate(id);
@@ -294,7 +296,7 @@ const contentOf = async (
     return { content: null, requests: 3 };
   }
   if (now.version !== version) {
-    return { content: null, version: now.version, requests: 3 };
+    return { content: null, version: now.version, moved: true, requests: 3 };
   }
   return {
     content: size > maxReadBytes ? null : content,
@@ -336,6 +338,7 @@ export const scopeContent = async (
       id,
       content: each.content,
       ...(each.version === undefined ? {} : { version: each.version }),
+      ...(each.moved === true ? { moved: each.moved } : {}),
     });
     room -= sizeOf(each.content);
   }

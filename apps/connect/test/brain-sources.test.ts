@@ -1604,6 +1604,43 @@ describe("the Brain's sources", () => {
     });
   });
 
+  it("commits an item core withholds from the page it took with no hash, still readable, and hands it again at the relist, and no other", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await syncBrain([personal]);
+    const taken = await exports.default.takeBrainPages();
+    await exports.default.withholdSyncRecords({
+      connectionId: personal,
+      type: notes,
+      place: "",
+      ids: ["n2"],
+    });
+    await exports.default.ackBrainPages({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    const rest = await runs(personal, 1);
+    const readable = await contentOf(personal, ["n2"]);
+    await pastRelistTime(personal);
+    expect({
+      listing: partsOf(taken),
+      rest,
+      readable,
+      relist: await runs(personal, 6),
+    }).toStrictEqual({
+      listing: [["listing", true, ["n1", "n2"], []]],
+      rest: [["listing", false, ["n3"], []]],
+      readable: { contents: texts(["n2"]), notHeld: [] },
+      relist: [
+        ["listing", true, ["n2"], []],
+        ["listing", false, [], []],
+      ],
+    });
+  });
+
   it("keeps when its source began leaving records out across a listing's end that told the Brain nothing changed", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const personal = await connected("personal");

@@ -33,6 +33,12 @@ export interface DriveWorld {
    */
   now?: DriveFile[];
   /**
+   * What the next reads of a file's state answer, by ID, each once and in
+   * order, before `now`: a state that changes between the read before a
+   * file's bytes and the one after.
+   */
+  answers?: Record<string, DriveFile[]>;
+  /**
    * Seconds a 429 asks to wait for every read, when set; `unnamed`, a
    * 429 that names no wait.
    */
@@ -149,12 +155,15 @@ export const driveSyncFake = () => {
     if (exported === "export" || url.searchParams.get("alt") === "media") {
       return new Response(content);
     }
+    const queued = field(field(world, "answers"), id);
+    const answered: unknown =
+      Array.isArray(queued) && queued.length > 0 ? queued.shift() : file;
     return Response.json({
       id,
-      mimeType: field(file, "mimeType"),
-      version: field(file, "version"),
-      trashed: field(file, "trashed") ?? false,
-      ownedByMe: field(file, "ownedByMe") ?? true,
+      mimeType: field(answered, "mimeType"),
+      version: field(answered, "version"),
+      trashed: field(answered, "trashed") ?? false,
+      ownedByMe: field(answered, "ownedByMe") ?? true,
     });
   };
   /** The error every read of `world` is answered with, if it sets one. */

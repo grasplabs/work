@@ -1238,18 +1238,14 @@ const pagesHeldFor = async (
 };
 
 /**
- * Reads the content of the items `request` names, of a release's sync of
- * Brain items on a connection, in a fresh isolate of its connector (the
- * threat model above), those its source's index holds; the others are
- * answered as not held. Refused (`sync.invalid`) for more IDs than a page
- * may request, an ID twice, or a place that isn't the sync's kind;
- * `sync.not_found` for a sync, connection or source still listened for
- * there is none of to read.
+ * The sync of Brain items, its connection and its source at the Brain,
+ * whose items `request` names (`SyncContentRequest`): refused
+ * (`sync.invalid`) for more IDs than a page may request, an ID twice, or
+ * a place that isn't the sync's kind; `sync.not_found` for a sync,
+ * connection or source still listened for there is none of to read, and
+ * `sync.inactive` for a connection paused.
  */
-export const readSyncContent = async (
-  env: Env,
-  request: unknown
-): Promise<SyncContents> => {
+const brainContentSourceOf = async (env: Env, request: unknown) => {
   const { connectionId, type, place, ids } = syncErrors.parse(
     "sync.invalid",
     syncContentRequestSchema,
@@ -1314,15 +1310,61 @@ export const readSyncContent = async (
   if (connection.status !== "active") {
     throw syncErrors.create("sync.inactive");
   }
+  return {
+    sync,
+    connection,
+    source: found.source,
+    field,
+    connectionId,
+    type,
+    place,
+    ids,
+  };
+};
+
+/**
+ * Commits the items `request` names of the page of the Brain's source
+ * that core holds taken, and not yet settled, with no hash
+ * (sync-index.ts `withhold`): items whose content core couldn't read at
+ * the version the page names, which the next page that names them, the
+ * daily relist's included, hands again. Refused as a content read is
+ * (`brainContentSourceOf`).
+ */
+export const withholdSyncRecords = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { connectionId, type, place, ids, source } = await brainContentSourceOf(
+    env,
+    request
+  );
+  const done = await syncIndex(env, {
+    connectionId,
+    feed: type,
+    place,
+  }).withhold(source, ids, await pagesHeldFor(env.DB, connectionId, source));
+  if (done === "erased") {
+    throw syncErrors.create("sync.not_found");
+  }
+};
+
+/**
+ * Reads the content of the items `request` names, of a release's sync of
+ * Brain items on a connection, in a fresh isolate of its connector (the
+ * threat model above), those its source's index holds; the others are
+ * answered as not held. Refused as `brainContentSourceOf` says.
+ */
+export const readSyncContent = async (
+  env: Env,
+  request: unknown
+): Promise<SyncContents> => {
+  const { sync, connection, source, field, connectionId, type, place, ids } =
+    await brainContentSourceOf(env, request);
   const holds = await syncIndex(env, {
     connectionId,
     feed: type,
     place,
-  }).held(
-    found.source,
-    ids,
-    await pagesHeldFor(env.DB, connectionId, found.source)
-  );
+  }).held(source, ids, await pagesHeldFor(env.DB, connectionId, source));
   // A source erased here ended, its row going next: nothing of it is read.
   if (holds === "erased") {
     throw syncErrors.create("sync.not_found");

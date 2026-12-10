@@ -1462,7 +1462,7 @@ describe("a person's own Drive's content", () => {
     });
     expect(read.contents).toStrictEqual([
       { id: "given", content: null },
-      { id: "shared", content: null, version: "v-shared-2" },
+      { id: "shared", content: null, version: "v-shared-2", moved: true },
       { id: "kept", content: pdfOf("kept"), version: "v-kept" },
     ]);
   });

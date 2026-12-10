@@ -135,12 +135,17 @@ export const fitBrainItem = (raw: unknown): unknown => {
  * version of the item it is of (`version`, as its records name versions),
  * the Brain keeps it only for that version: a connector whose items'
  * readers can change after its page was read says it, so content that
- * ran ahead of the readers its page gave is never kept under them.
+ * ran ahead of the readers its page gave is never kept under them. An
+ * item that changed while it was read is `moved`, with none: its
+ * `version` then the one it changed to, where the connector knows it. So
+ * the Brain never takes it for an item none of whose content is readable
+ * at a version, and reads it again or waits for its newer version.
  */
 export interface BrainContent {
   id: string;
   content: SyncContent | null;
   version?: string;
+  moved?: true;
 }
 
 const textContent = v.object({ type: v.literal("text"), text: v.string() });
@@ -210,10 +215,12 @@ export const fitContents = (
       isRecord(each) && fits(versionSchema, each.version)
         ? { version: String(each.version) }
         : {};
+    const moved: Pick<BrainContent, "moved"> =
+      isRecord(each) && each.moved === true ? { moved: true } : {};
     const size = utf8Bytes(JSON.stringify(content));
     if (size <= left) {
       left -= size;
-      kept.push({ id, content, ...version });
+      kept.push({ id, content, ...version, ...moved });
     } else if (kept.length === 0) {
       // Answered with none, which takes its own bytes of what's left.
       left -= utf8Bytes(JSON.stringify(null));

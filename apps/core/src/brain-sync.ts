@@ -3560,6 +3560,8 @@ interface BrainPage {
   complete: boolean;
   /** Each part's event's ID at connect, by its part. */
   events: Map<number, string>;
+  /** When connect put the first of its parts in its outbox, on connect's clock. */
+  createdAt: number;
   records: z.infer<typeof brainRecordSchema>[];
   deleted: string[];
 }
@@ -3570,7 +3572,7 @@ const pagesOf = (
 ): { pages: BrainPage[]; unreadable: string[] } => {
   const pages = new Map<string, BrainPage>();
   const unreadable: string[] = [];
-  for (const { id, event } of taken) {
+  for (const { id, event, createdAt } of taken) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(event);
@@ -3606,12 +3608,14 @@ const pagesOf = (
       more: payload.data.more,
       complete: payload.data.complete,
       events: new Map(),
+      createdAt,
       records: [],
       deleted: [],
     };
     // Every part names the page's one owner, or none does: a page whose
     // parts disagree is no one's, and is rejected unread.
     page.mixed ||= page.owner !== owner;
+    page.createdAt = Math.min(page.createdAt, createdAt);
     if (!page.events.has(payload.data.part)) {
       page.events.set(payload.data.part, id);
       page.records.push(...payload.data.records);
@@ -3778,6 +3782,8 @@ const addBrainSource = async (
 interface ContentRead {
   content: SyncContent | null;
   version?: string;
+  /** Changed while it was read: none read, `version` the one it changed to. */
+  moved?: true;
 }
 
 /**
@@ -3828,6 +3834,10 @@ const contentOf = async (
 /** A version of whole digits, as one that only grows is written (`Taken.versions`). */
 const wholeNumber = /^\d+$/u;
 
+/** Whether version `a` comes before `b`, both whole numbers of a sync whose versions only grow. */
+const before = (a: string, b: string): boolean =>
+  wholeNumber.test(a) && wholeNumber.test(b) && BigInt(a) < BigInt(b);
+
 /**
  * Where `read`, `record`'s content, was read: at the record's own
  * version (`at`), so its text goes to the readers the page named for it;
@@ -3837,7 +3847,10 @@ const wholeNumber = /^\d+$/u;
  * brings it with its own readers. Content of none readable is at the
  * version, as is any content of a sync routed to its owner that names no
  * version; a sync routed by readers must name it. Only a sync whose
- * versions only grow (`ordered`) tells behind from past.
+ * versions only grow (`ordered`) tells behind from past. An item that
+ * changed while it was read (`moved`) is past only where it changed to a
+ * version after the one named, and else read again: it may have changed
+ * to that version, from one before it.
  */
 const whereRead = (
   record: BrainPage["records"][number],
@@ -3845,16 +3858,20 @@ const whereRead = (
   routes: Routes,
   ordered: boolean
 ): "at" | "behind" | "elsewhere" => {
+  if (read.moved === true) {
+    return ordered &&
+      read.version !== undefined &&
+      before(record.version, read.version)
+      ? "elsewhere"
+      : "behind";
+  }
   if (read.version === undefined) {
     return read.content === null || routes !== "readers" ? "at" : "elsewhere";
   }
   if (read.version === record.version) {
     return "at";
   }
-  return ordered &&
-    wholeNumber.test(read.version) &&
-    wholeNumber.test(record.version) &&
-    BigInt(read.version) < BigInt(record.version)
+  return ordered && before(read.version, record.version)
     ? "behind"
     : "elsewhere";
 };
@@ -3866,37 +3883,85 @@ const recordItem = (
 ): Extract<SyncItem, { gone: false }> => ({ ...record, gone: false, content });
 
 /**
+ * How long a page waits for content read behind the version it names,
+ * from when connect first put it in its outbox: Drive's answers lag its
+ * change feed by seconds, if at all. Past it, the page goes on without
+ * those items (`applyPageItems`), so one file never holds back the rest
+ * of its source's pages.
+ */
+const behindWaitMs = 30 * 60_000;
+
+/**
  * Applies one read of content, `contents`, of the records `asked`: each
  * answered, at the version the page names, with its content; at another,
  * with none, what the Brain holds of it left as it is (`withheld`). One
- * read behind the version named isn't applied. Whether any was.
+ * read behind the version named isn't applied (`behind`), unless the page
+ * has waited for it long enough (`waited`): then it is withheld too, and
+ * given up (`givenUp`).
  */
 const applyRead = async (
   applying: Applying,
   asked: BrainPage["records"],
   contents: ReadonlyMap<string, ContentRead>,
-  { narrowed, ordered }: { narrowed: ReadonlySet<string>; ordered: boolean }
-): Promise<boolean> => {
+  {
+    narrowed,
+    ordered,
+    waited,
+  }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
+): Promise<{ behind: string[]; givenUp: string[] }> => {
   const items: Extract<SyncItem, { gone: false }>[] = [];
   const withheld = new Set<string>();
-  let behind = false;
+  const behind: string[] = [];
+  const givenUp: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
     const at =
       read === undefined
         ? undefined
         : whereRead(record, read, applying.routes, ordered);
-    if (read === undefined || at === "behind") {
-      behind ||= at === "behind";
+    if (at === "behind") {
+      (waited ? givenUp : behind).push(record.id);
+    }
+    if (read === undefined || (at === "behind" && !waited)) {
       continue;
     }
-    if (at === "elsewhere") {
+    if (at !== "at") {
       withheld.add(record.id);
     }
     items.push(recordItem(record, at === "at" ? read.content : null));
   }
   await apply(applying, { items, more: true, narrowed, withheld });
-  return behind;
+  return { behind, givenUp };
+};
+
+/**
+ * Has connect commit `ids` of `page`, content given up on, with no hash
+ * (connect's `withholdSyncRecords`), so the next page that names them,
+ * the daily relist's at the latest, hands them again. Whether it did;
+ * false where connect holds the page no longer, or refuses (as
+ * `contentOf`): the page waits.
+ */
+const withholdRecords = async (
+  { env, budget }: Applying,
+  page: BrainPage,
+  ids: readonly string[]
+): Promise<boolean> => {
+  spend(budget, 1);
+  try {
+    await env.CONNECT.withholdSyncRecords({
+      connectionId: page.connectionId,
+      type: page.type,
+      place: page.place,
+      ids: [...ids],
+    });
+  } catch (error) {
+    const code = syncErrors.codeOf(error);
+    if (code === "sync.not_found" || code === "sync.inactive") {
+      return false;
+    }
+    throw error;
+  }
+  return true;
 };
 
 /**
@@ -3910,7 +3975,9 @@ const applyRead = async (
  * what is left. Content read behind the version named, the vendor not
  * caught up with its own change feed yet, isn't read again in this run:
  * the page waits, and connect hands it again a minute or more later
- * (its wait after a failed take), when only what is left is read.
+ * (its wait after a failed take), when only what is left is read; once
+ * the page has waited `behindWaitMs`, it goes on without those items,
+ * whose records connect commits with no hash (`withholdRecords`).
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
@@ -3968,7 +4035,9 @@ const applyPageItems = async (
       more: true,
     });
   }
-  let behind = false;
+  const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
+  const behind: string[] = [];
+  const givenUp: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -3982,14 +4051,31 @@ const applyPageItems = async (
       return false;
     }
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
-    const late = await applyRead(applying, asked, contents, {
+    const read = await applyRead(applying, asked, contents, {
       narrowed: narrowedIds,
       ordered,
+      waited,
     });
-    behind ||= late;
+    behind.push(...read.behind);
+    givenUp.push(...read.givenUp);
     left = left.filter(({ id }) => !contents.has(id));
   }
-  return !behind;
+  if (givenUp.length > 0) {
+    log.warn("brain.sync.content_behind_given_up", {
+      connectionId: page.connectionId,
+      items: givenUp.length,
+    });
+    if (!(await withholdRecords(applying, page, givenUp))) {
+      return false;
+    }
+  }
+  if (behind.length > 0) {
+    log.warn("brain.sync.content_behind", {
+      connectionId: page.connectionId,
+      items: behind.length,
+    });
+  }
+  return behind.length === 0;
 };
 
 /** What became of a page core took: applied (or applied already), waiting, or refused. */

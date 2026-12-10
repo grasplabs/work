@@ -23,6 +23,7 @@ import {
   idp,
   markerOf,
   clockAt,
+  later,
   ownSourcesOnly,
   parkWorkerSources,
   setUpTime,
@@ -824,7 +825,7 @@ describe("a person's own Google Drive in the Brain", () => {
       // Google has the plan edited again and its sharing with the
       // colleague taken away, and the new one edited again.
       const plan = { modifiedTime: "2026-11-11T09:00:00.000Z" };
-      const later = docFile("plan", email, {
+      const moved = docFile("plan", email, {
         ...plan,
         version: "3",
         modifiedTime: "2026-11-11T10:00:00.000Z",
@@ -851,7 +852,7 @@ describe("a person's own Google Drive in the Brain", () => {
           "121": { changes: [], newStartPageToken: "121" },
         },
         contents,
-        now: [later, addedLater],
+        now: [moved, addedLater],
       });
       await syncDrives();
       await workTick();
@@ -880,7 +881,7 @@ describe("a person's own Google Drive in the Brain", () => {
         owned: [],
         changes: {
           "121": {
-            changes: [changed(later), changed(addedLater)],
+            changes: [changed(moved), changed(addedLater)],
             newStartPageToken: "122",
           },
           "122": { changes: [], newStartPageToken: "122" },
@@ -999,6 +1000,188 @@ describe("a person's own Google Drive in the Brain", () => {
         first: false,
         edited: true,
         fresh: true,
+      });
+    }
+  );
+
+  it(
+    "erases nothing and loses nothing of a file Drive answers at the version before the page's, then at the page's once its bytes came, and takes each, held or new, when the page is read again",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [first, edited, fresh] = [markerOf(), markerOf(), markerOf()];
+      const shared = {
+        permissions: [ownerPermission(email), readerPermission(theirs.email)],
+      };
+      const file = docFile("plan", email, shared);
+      await driveHolds(subject, {
+        start: "145",
+        owned: [file],
+        changes: { "145": { changes: [], newStartPageToken: "145" } },
+        contents: { plan: `Plan ${first}` },
+      });
+      await syncDrives();
+      await syncDrives();
+
+      // The plan edited and a file added. Drive's answer before each
+      // file's bytes still gives the version before; the one after them,
+      // the page's.
+      const plan = { ...file, version: "2" };
+      const added = docFile("fresh", email, { ...shared, version: "2" });
+      const changes = {
+        "145": {
+          changes: [changed(plan), changed(added)],
+          newStartPageToken: "146",
+        },
+        "146": { changes: [], newStartPageToken: "146" },
+      };
+      const contents = { plan: `Plan ${edited}`, fresh: `Brief ${fresh}` };
+      await driveHolds(subject, {
+        start: "145",
+        owned: [],
+        changes,
+        contents,
+        answers: {
+          plan: [file, plan],
+          fresh: [{ ...added, version: "1" }, added],
+        },
+      });
+      await syncDrives();
+      const caught = {
+        first: await finds(colleague.userId, first),
+        edited: await finds(colleague.userId, edited),
+        fresh: await finds(colleague.userId, fresh),
+      };
+
+      // Connect hands the page again once its wait after a failed take is
+      // over; Drive answers the page's version from then on.
+      await connectDb()
+        .prepare(
+          "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      await syncDrives();
+
+      expect({
+        caught,
+        first: await finds(colleague.userId, first),
+        edited: await finds(colleague.userId, edited),
+        fresh: await finds(colleague.userId, fresh),
+      }).toStrictEqual({
+        caught: { first: true, edited: false, fresh: false },
+        first: false,
+        edited: true,
+        fresh: true,
+      });
+    }
+  );
+
+  it(
+    "stops holding its source back for a file Drive keeps answering at a version before its page's, applies the next page, and takes the file when the feed names it again once Drive answers its version",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [first, edited, other] = [markerOf(), markerOf(), markerOf()];
+      const shared = {
+        permissions: [ownerPermission(email), readerPermission(theirs.email)],
+      };
+      const files = {
+        plan: docFile("plan", email, shared),
+        other: docFile("other", email, shared),
+      };
+      await driveHolds(subject, {
+        start: "170",
+        owned: Object.values(files),
+        changes: { "170": { changes: [], newStartPageToken: "170" } },
+        contents: { plan: `Plan ${first}`, other: `Notes ${other}` },
+      });
+      await syncDrives();
+      await syncDrives();
+
+      // The plan edited, Drive's answers for it stuck at the version
+      // before; the next page un-shares the other file.
+      const plan = { ...files.plan, version: "2" };
+      const changes = {
+        "170": { changes: [changed(plan)], newStartPageToken: "171" },
+        "171": {
+          changes: [
+            changed({
+              ...files.other,
+              version: "2",
+              permissions: [ownerPermission(email)],
+            }),
+          ],
+          newStartPageToken: "172",
+        },
+        "172": { changes: [], newStartPageToken: "172" },
+      };
+      const contents = { plan: `Plan ${edited}`, other: `Notes ${other}` };
+      await driveHolds(subject, {
+        start: "170",
+        owned: [],
+        changes,
+        contents,
+        now: [files.plan],
+      });
+      await syncDrives();
+      const held = {
+        first: await finds(colleague.userId, first),
+        other: await finds(colleague.userId, other),
+      };
+
+      // Past the wait, connect handing the page again: it goes on without
+      // the plan, and the next page is read and applied.
+      const handAgain = async () => {
+        await connectDb()
+          .prepare(
+            "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+          )
+          .bind(connectionId)
+          .run();
+      };
+      later(31 * 60_000);
+      await handAgain();
+      await syncDrives();
+      await syncDrives();
+      const goneOn = {
+        first: await finds(colleague.userId, first),
+        edited: await finds(colleague.userId, edited),
+        other: await finds(colleague.userId, other),
+      };
+
+      // Drive answers the plan's version; the feed names it again,
+      // unchanged, as the daily relist would.
+      await driveHolds(subject, {
+        start: "170",
+        owned: [],
+        changes: {
+          ...changes,
+          "172": { changes: [changed(plan)], newStartPageToken: "173" },
+          "173": { changes: [], newStartPageToken: "173" },
+        },
+        contents,
+      });
+      await syncDrives();
+
+      expect({
+        held,
+        goneOn,
+        edited: await finds(colleague.userId, edited),
+      }).toStrictEqual({
+        held: { first: true, other: true },
+        goneOn: { first: true, edited: false, other: false },
+        edited: true,
       });
     }
   );

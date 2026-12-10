@@ -20,7 +20,8 @@ const recordIdSchema = z
  * What a connector answers to `syncContentMethod` for `ids`, as connect
  * takes it, never on the isolate's word: each entry an ID asked for, each
  * once, with its content (shared/sync.ts `syncContentSchema`) or null, and
- * the version the content is of where the connector says it, and
+ * the version the content is of where the connector says it (or, with
+ * `moved`, the one the item changed to while it was read), and
  * their content together at most `maxContentBytes` as JSON, the bound of a
  * sync's page (sync.ts `syncPageLimits.contentBytes`), the server having
  * answered one alone past it with none (`fitContents`). IDs not answered
@@ -40,6 +41,7 @@ export const syncContentResultSchemaOf = (ids: readonly string[]) =>
               .min(1)
               .max(syncItemLimits.versionLength)
               .optional(),
+            moved: z.literal(true).optional(),
           })
         )
         .max(ids.length),
