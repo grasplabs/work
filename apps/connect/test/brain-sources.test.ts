@@ -98,6 +98,9 @@ const someNotes = (): NotePages => ({
 
 let notePages = someNotes();
 
+/** The notes shared with others, each with the accounts it names its readers. */
+let sharedNotes: Record<string, string[]> = {};
+
 /** Whether the app rate limits its notes, for an hour, as an hour's quota spent. */
 let notesLimited = false;
 
@@ -129,6 +132,9 @@ const { sent } = fakeInternet(async (request, url) => {
         id: own ? id.replace(/^n/u, "b") : id,
         version: "v1",
         title: `Note ${id}`,
+        ...(sharedNotes[id] === undefined
+          ? {}
+          : { sharedWith: sharedNotes[id] }),
       })),
       next: page?.next ?? null,
     });
@@ -631,6 +637,7 @@ const limitedHours = async (each: () => Promise<void>, hours: number) => {
 describe("the Brain's sources", () => {
   beforeEach(async () => {
     notePages = someNotes();
+    sharedNotes = {};
     notesLimited = false;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
@@ -1558,6 +1565,43 @@ describe("the Brain's sources", () => {
         ],
       }
     );
+  });
+
+  it("hands the Brain again at the relist each item that names its readers once the account they name the connection's by changes, and no other", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const accountId = await env.DB.prepare(
+      "SELECT account_id FROM connections WHERE id = ?"
+    )
+      .bind(personal)
+      .first<string>("account_id");
+    // Shared with a colleague, and with the account itself: core tells
+    // the owner's own files from shared ones by the account's ID.
+    sharedNotes = { n1: ["colleague", String(accountId)] };
+    const listing = await runs(personal, 2);
+    await pastRelistTime(personal);
+    const unchanged = await runs(personal, 6);
+    // A renewal confirms the account as another subject: what n1's
+    // readers name the owner by no longer matches it.
+    await env.DB.prepare("UPDATE connections SET account_id = ? WHERE id = ?")
+      .bind("account-renewed", personal)
+      .run();
+    await pastRelistTime(personal);
+    expect({
+      listing,
+      unchanged,
+      renewed: await runs(personal, 6),
+    }).toStrictEqual({
+      listing: [
+        ["listing", true, ["n1", "n2"], []],
+        ["listing", false, ["n3"], []],
+      ],
+      unchanged: [["listing", false, [], []]],
+      renewed: [
+        ["listing", true, ["n1"], []],
+        ["listing", false, [], []],
+      ],
+    });
   });
 
   it("keeps when its source began leaving records out across a listing's end that told the Brain nothing changed", async () => {

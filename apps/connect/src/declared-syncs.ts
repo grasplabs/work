@@ -55,6 +55,7 @@ import type {
   ReadPosition,
   Refusal,
 } from "./sync-index.ts";
+import { ownReaderOf } from "./sync.ts";
 import { pausedWait } from "./tokens.ts";
 
 // A sync a release's connector declares (runtime/connector's event.ts
@@ -318,6 +319,28 @@ const partOfRecord = (
     ? partOf
     : null;
 };
+
+/**
+ * What the index hashes of `record` (`recordHash`), so a record is sent
+ * again when what core places it by changes: the record, and for a Brain
+ * item of a person's own connection that names its readers, the
+ * connection's own account as they name it (`ownReaderOf`), which core
+ * tells the owner's own files from shared ones by. A renewal that first
+ * confirms the account's address, or confirms another after a rename,
+ * sends each such item again, at the latest with the daily relist, to
+ * cross to the store it now goes to.
+ */
+const hashedOf = (
+  sync: DeclaredEvent,
+  connection: Connection,
+  record: Record<string, Json>
+): Json =>
+  sync.declared.record === "brainItem" &&
+  connection.ownerUserId !== null &&
+  record.readers !== undefined &&
+  record.readers !== null
+    ? { record, ownReader: ownReaderOf(connection) }
+    : record;
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
@@ -932,7 +955,7 @@ export const readSyncPage = async (
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
       id: idOf(record),
-      hash: await recordHash(record),
+      hash: await recordHash(hashedOf(sync, connection, record)),
       partOf: partOfRecord(sync, record),
     }))
   );

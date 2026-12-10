@@ -1053,11 +1053,15 @@ const changeOf = async (parts: readonly unknown[]): Promise<string> =>
  * version with its current text (`changeSourceReaders`), so a narrowing
  * holds for everything the Brain answers before anything of the page is
  * added. Readers its current version has already write nothing, and the
- * row doesn't change: so core keeps no reader list of its own.
+ * row doesn't change: so core keeps no reader list of its own. How
+ * memories are drawn from it goes along, as an add's: a reader added at
+ * the same version is one the Brain draws for again, so they find what
+ * was drawn from it as well as its text (a narrowing draws nothing).
  */
 const changeReaders = async (
   applying: Applying,
   row: Item,
+  item: Extract<SyncItem, { gone: false }>,
   plan: Extract<Plan, { store: "shared" }>
 ): Promise<Item> => {
   const { env, db, write, budget, readAt } = applying;
@@ -1067,11 +1071,17 @@ const changeReaders = async (
     readAt.getTime(),
     row.itemId,
   ]);
-  spend(budget, 1);
+  // The change and the organization's time zone, which the drawing reads.
+  spend(budget, 2);
   const made = await changeSourceReaders(env, {
     source: sourceRefOf(row.key),
     change,
     readers: plan.readers,
+    said: {
+      by: { kind: "outside" },
+      at: changedOf(item, readAt),
+      priority: isListing(applying) ? "archive" : "recent",
+    },
     readAt,
   });
   // Not held yet, or an add of it under way (`change` null, its record
@@ -1473,7 +1483,7 @@ const applyRemovals = async (
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
     const changed = await (plan.store === "own"
       ? leave(applying, row)
-      : changeReaders(applying, row, plan));
+      : changeReaders(applying, row, item, plan));
     if (changed === undefined) {
       // Taken by another place since the page was read: read it again.
       throw new SyncStoppedError("lost");
@@ -3800,7 +3810,12 @@ const applyPageItems = async (
   // What the shared store holds of the rest: out of it, or read by fewer,
   // before any content is read (`applyRemovals`), so who lost a file's
   // sharing never waits on a read of its content, nor on one that fails.
-  const narrowed = left.filter(({ id }) => rows.get(id)?.store === "shared");
+  // Only a person's own source routes by readers: a shared connection's
+  // place keeps its group, whatever a version says (`planOf`).
+  const narrowed =
+    source.personId === null || routes !== "readers"
+      ? []
+      : left.filter(({ id }) => rows.get(id)?.store === "shared");
   if (narrowed.length > 0) {
     await applyRemovals(
       applying,

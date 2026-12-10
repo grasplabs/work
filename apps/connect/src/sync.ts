@@ -880,7 +880,7 @@ const ownReaderKind = (provider: string): "address" | "subject" | undefined => {
  * confirm it: core then tells none of the account's files from its
  * owner's own, and keeps each for its owner alone.
  */
-const ownReaderOf = ({
+export const ownReaderOf = ({
   provider,
   accountId,
   verifiedEmail,

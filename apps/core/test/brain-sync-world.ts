@@ -488,8 +488,8 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
   return { connectionId: connection.id, subject, email };
 };
 
-/** What `subject`'s Drive was sent so far: requests, and reads of a file's content among them. */
-const driveCounts = async (subject: string) => {
+/** How many times a file's content was read from `subject`'s Drive so far. */
+export const driveContentReads = async (subject: string): Promise<number> => {
   const providers = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(providers)) {
     throw new TypeError("Expected the providers Worker");
@@ -497,20 +497,9 @@ const driveCounts = async (subject: string) => {
   const answer = await providers.fetch(
     `${driveSyncControlUrl}?${new URLSearchParams({ subject }).toString()}`
   );
-  return z
-    .object({ reads: z.number(), contentReads: z.number() })
+  const { contentReads } = z
+    .object({ contentReads: z.number() })
     .parse(await answer.json());
-};
-
-/** How many requests `subject`'s Drive was sent so far. */
-export const driveReads = async (subject: string): Promise<number> => {
-  const { reads } = await driveCounts(subject);
-  return reads;
-};
-
-/** How many times a file's content was read from `subject`'s Drive so far. */
-export const driveContentReads = async (subject: string): Promise<number> => {
-  const { contentReads } = await driveCounts(subject);
   return contentReads;
 };
 

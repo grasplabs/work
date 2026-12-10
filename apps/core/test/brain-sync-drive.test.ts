@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { recallAs } from "../src/brain-next.ts";
+import { recallAs, workBrain } from "../src/brain-next.ts";
 import {
   budget,
   connectDrive,
@@ -29,6 +29,8 @@ import {
   syncEvents,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { answeringProvider } from "./model-provider.ts";
+import { noProducers } from "./no-producers.ts";
 import { signedInApi } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
@@ -102,6 +104,38 @@ const itemsOf = async (connectionId: string) => {
     .bind(connectionId)
     .all();
   return results;
+};
+
+/** Whether `personId` recalls a memory naming `name`, as themselves. */
+const remembers = async (personId: string, name: string): Promise<boolean> => {
+  const { memories } = await recallAs(env, personId, {
+    personal: true,
+    question: name,
+    budget,
+  });
+  return memories.some((memory) => JSON.stringify(memory).includes(name));
+};
+
+/** The Brain's queue's clock across the file: only forward, as core's clock goes. */
+const brainClock = { at: Date.now() };
+
+/** A tick of the Brain's queue, as core's clock runs it: what it draws memories from drawn. */
+const workTick = async (): Promise<void> => {
+  brainClock.at = Math.max(brainClock.at + 60_000, Date.now());
+  await workBrain(env, new Date(brainClock.at), noProducers);
+};
+
+/** Sets what connect holds as the address Google last confirmed for `connectionId`'s account. */
+const confirmedAs = async (
+  connectionId: string,
+  address: string | null
+): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "UPDATE connections SET verified_email = ?1, verified_email_at = CASE WHEN ?1 IS NULL THEN NULL ELSE ?2 END WHERE id = ?3"
+    )
+    .bind(address, Date.now(), connectionId)
+    .run();
 };
 
 /** Runs core's migration that moves a person's own Google Drive onto connect's sync, as the tests applied it. */
@@ -395,6 +429,315 @@ describe("a person's own Google Drive in the Brain", () => {
         stores: { mine: "own", shared: "own" },
         owner: [true, true],
         colleague: [false, false],
+      });
+    }
+  );
+
+  it(
+    "draws what a file says for a colleague it is shared with at the same version as for its first readers, and draws nothing again when it is shared with fewer",
+    setUpTime,
+    async () => {
+      const [owner, first, second] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const firsts = await connectDrive(first);
+      const seconds = await connectDrive(second);
+      const { subject, email } = await connectDrive(owner);
+      const name = `Acme${markerOf()}`;
+      const text = `Mail from ${name}: we renew the contract next Friday.`;
+      const provider = await answeringProvider((requests) => {
+        const body = JSON.stringify(requests.at(-1)?.body);
+        return {
+          text: body.includes("You check statements")
+            ? JSON.stringify({ supported: [0] })
+            : JSON.stringify({
+                entities: [{ key: "c", kind: "customer", names: [name] }],
+                memories: [
+                  {
+                    about: "c",
+                    attribute: "renewal_date",
+                    date: { kind: "weekday", weekday: 5, weeks: 0 },
+                    type: "fact",
+                    statement: `${name} renews on Friday.`,
+                    quote: "we renew the contract next Friday",
+                  },
+                ],
+              }),
+          inputTokens: 50,
+          outputTokens: 20,
+        };
+      });
+      /** How many of the model's requests drew from the file. */
+      const drawsOfFile = () =>
+        provider.requests.filter(({ body }) =>
+          JSON.stringify(body).includes("we renew the contract next Friday")
+        ).length;
+      const sharedWith = (...addresses: string[]) => ({
+        permissions: [
+          ownerPermission(email),
+          ...addresses.map((address) => readerPermission(address)),
+        ],
+      });
+      const file = docFile("renewal", email, sharedWith(firsts.email));
+      await driveHolds(subject, {
+        start: "70",
+        owned: [file],
+        changes: { "70": { changes: [], newStartPageToken: "70" } },
+        contents: { renewal: text },
+      });
+      await syncDrives();
+      await syncDrives();
+      await workTick();
+      const drawn = {
+        first: await remembers(first.userId, name),
+        second: await remembers(second.userId, name),
+      };
+
+      // Shared with one more at the same version: the readers alone differ.
+      await driveHolds(subject, {
+        start: "70",
+        owned: [],
+        changes: {
+          "70": {
+            changes: [
+              changed({ ...file, ...sharedWith(firsts.email, seconds.email) }),
+            ],
+            newStartPageToken: "71",
+          },
+          "71": { changes: [], newStartPageToken: "71" },
+        },
+        contents: { renewal: text },
+      });
+      await syncDrives();
+      await workTick();
+      const widened = {
+        first: await remembers(first.userId, name),
+        second: await remembers(second.userId, name),
+        text: await finds(second.userId, name),
+      };
+      const drawsWidened = drawsOfFile();
+
+      // Then with fewer: the first colleague loses it, nothing is drawn.
+      await driveHolds(subject, {
+        start: "71",
+        owned: [],
+        changes: {
+          "71": {
+            changes: [changed({ ...file, ...sharedWith(seconds.email) })],
+            newStartPageToken: "72",
+          },
+          "72": { changes: [], newStartPageToken: "72" },
+        },
+        contents: { renewal: text },
+      });
+      await syncDrives();
+      await workTick();
+
+      expect({
+        drawn,
+        widened,
+        narrowed: {
+          first: await remembers(first.userId, name),
+          second: await remembers(second.userId, name),
+          draws: drawsOfFile() - drawsWidened,
+        },
+      }).toStrictEqual({
+        drawn: { first: true, second: false },
+        widened: { first: true, second: true, text: true },
+        narrowed: { first: false, second: true, draws: 0 },
+      });
+    }
+  );
+
+  it(
+    "takes a file from a colleague when it is unshared or shared with fewer at a new version, though its content can't be read",
+    setUpTime,
+    async () => {
+      const [owner, colleague, other] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const others = await connectDrive(other);
+      const { subject, email } = await connectDrive(owner);
+      const markers = { unshared: markerOf(), narrowed: markerOf() };
+      const sharedWith = (...addresses: string[]) => ({
+        permissions: [
+          ownerPermission(email),
+          ...addresses.map((address) => readerPermission(address)),
+        ],
+      });
+      const files = {
+        unshared: docFile("unshared", email, sharedWith(theirs.email)),
+        narrowed: docFile(
+          "narrowed",
+          email,
+          sharedWith(theirs.email, others.email)
+        ),
+      };
+      const contents = {
+        unshared: `Memo ${markers.unshared}`,
+        narrowed: `Memo ${markers.narrowed}`,
+      };
+      await driveHolds(subject, {
+        start: "80",
+        owned: Object.values(files),
+        changes: { "80": { changes: [], newStartPageToken: "80" } },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+      const before = {
+        unshared: await finds(colleague.userId, markers.unshared),
+        narrowed: await finds(colleague.userId, markers.narrowed),
+      };
+
+      // Each edited and shared with fewer, and Drive failing every read
+      // of a file's content.
+      const edited = { version: "2", modifiedTime: "2026-11-11T09:00:00.000Z" };
+      await driveHolds(subject, {
+        start: "80",
+        owned: [],
+        changes: {
+          "80": {
+            changes: [
+              changed({ ...files.unshared, ...edited, ...sharedWith() }),
+              changed({
+                ...files.narrowed,
+                ...edited,
+                ...sharedWith(others.email),
+              }),
+            ],
+            newStartPageToken: "81",
+          },
+          "81": { changes: [], newStartPageToken: "81" },
+        },
+        contents,
+        contentFailing: true,
+      });
+      await syncDrives();
+
+      expect({
+        before,
+        after: {
+          unshared: await finds(colleague.userId, markers.unshared),
+          narrowed: await finds(colleague.userId, markers.narrowed),
+          other: await finds(other.userId, markers.narrowed),
+        },
+      }).toStrictEqual({
+        before: { unshared: true, narrowed: true },
+        after: { unshared: false, narrowed: false, other: true },
+      });
+    }
+  );
+
+  it(
+    "moves a file to where its readers put it once Google confirms the owner's address and the feed names it again, and back to its owner's own store once a renewal confirms the address they were renamed to",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const [shared, mine] = [markerOf(), markerOf()];
+      const { connectionId, subject, email } = await connectDrive(owner);
+      // No renewal confirmed the account's address yet.
+      await confirmedAs(connectionId, null);
+      const files = {
+        shared: docFile("shared", email, {
+          permissions: [ownerPermission(email), readerPermission(theirs.email)],
+        }),
+        mine: docFile("mine", email),
+      };
+      const contents = {
+        shared: `Board notes ${shared}`,
+        mine: `Memo ${mine}`,
+      };
+      await driveHolds(subject, {
+        start: "90",
+        owned: Object.values(files),
+        changes: { "90": { changes: [], newStartPageToken: "90" } },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+      const unconfirmed = await storesOf(connectionId);
+
+      // A renewal confirms the address; the feed names both files again,
+      // nothing of either changed (as the daily relist names every one).
+      await confirmedAs(connectionId, email);
+      const readsBefore = await driveContentReads(subject);
+      await driveHolds(subject, {
+        start: "90",
+        owned: [],
+        changes: {
+          "90": {
+            changes: [changed(files.shared), changed(files.mine)],
+            newStartPageToken: "91",
+          },
+          "91": { changes: [], newStartPageToken: "91" },
+        },
+        contents,
+      });
+      await syncDrives();
+      const confirmed = {
+        stores: await storesOf(connectionId),
+        colleague: await finds(colleague.userId, shared),
+        contentReads: (await driveContentReads(subject)) - readsBefore,
+      };
+
+      // Renamed at Google: Drive names the owner by the address the
+      // account has now, while connect holds the one a renewal confirmed
+      // before the rename (`former`), so for a while their own file reads
+      // as shared with someone else. The feed names it again, unchanged.
+      const former = `former-${email}`;
+      const again = async (from: number) => {
+        await driveHolds(subject, {
+          start: String(from),
+          owned: [],
+          changes: {
+            [String(from)]: {
+              changes: [changed(files.mine)],
+              newStartPageToken: String(from + 1),
+            },
+            [String(from + 1)]: {
+              changes: [],
+              newStartPageToken: String(from + 1),
+            },
+          },
+          contents,
+        });
+        await syncDrives();
+      };
+      await confirmedAs(connectionId, former);
+      await again(91);
+      const { mine: inGap } = await storesOf(connectionId);
+      // The next renewal confirms the address Drive names.
+      await confirmedAs(connectionId, email);
+      await again(92);
+      const { mine: renewed } = await storesOf(connectionId);
+
+      expect({
+        unconfirmed,
+        confirmed,
+        inGap,
+        renewed,
+        owner: await copiesOf(owner.userId, mine),
+      }).toStrictEqual({
+        unconfirmed: { mine: "own", shared: "own" },
+        // Only the file that crossed to the other store read again.
+        confirmed: {
+          stores: { mine: "own", shared: "shared" },
+          colleague: true,
+          contentReads: 1,
+        },
+        inGap: "shared",
+        renewed: "own",
+        owner: 1,
       });
     }
   );

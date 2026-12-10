@@ -3,8 +3,8 @@
  * (brain-sync-drive*.test.ts): POST `{ subject, drive }`, the Google account's
  * subject (its token is `access.<subject>`, test/connect-providers.ts) and
  * what its Drive holds (`DriveWorld`). GET it with `subject` for how many
- * requests that Drive was sent, and how many of them read a file's
- * content, its bytes or its export (`{ reads, contentReads }`).
+ * times a file's content, its bytes or its export, was read from that
+ * Drive (`{ contentReads }`).
  */
 export const driveSyncControlUrl = "https://drive-control.test/drive";
 
@@ -33,6 +33,8 @@ export interface DriveWorld {
   throttle?: number | "unnamed";
   /** Every read answered 500, when true. */
   failing?: boolean;
+  /** Every read of a file's content answered 500, when true: the rest as ever. */
+  contentFailing?: boolean;
   /** The body Google refuses every read with, as a 403, when set. */
   refused?: unknown;
 }
@@ -54,8 +56,6 @@ export interface DriveWorld {
 export const driveSyncFake = () => {
   /** Each Drive as a test posted it: a `DriveWorld`, read field by field. */
   const worlds = new Map<string, object>();
-  /** The requests each Drive was sent, by subject. */
-  const reads = new Map<string, number>();
   /** The requests for a file's bytes or export, by subject. */
   const contentReads = new Map<string, number>();
   const tokenPattern = /^Bearer access\.(?<subject>.+)$/u;
@@ -171,7 +171,6 @@ export const driveSyncFake = () => {
       if (request.method === "GET") {
         const subject = new URL(request.url).searchParams.get("subject") ?? "";
         return Response.json({
-          reads: reads.get(subject) ?? 0,
           contentReads: contentReads.get(subject) ?? 0,
         });
       }
@@ -202,7 +201,6 @@ export const driveSyncFake = () => {
       if (world === undefined) {
         return undefined;
       }
-      reads.set(subject, (reads.get(subject) ?? 0) + 1);
       const failure = failureOf(world);
       if (failure !== undefined) {
         return failure;
@@ -223,6 +221,9 @@ export const driveSyncFake = () => {
       }
       if (path.endsWith("/export") || url.searchParams.get("alt") === "media") {
         contentReads.set(subject, (contentReads.get(subject) ?? 0) + 1);
+        if (field(world, "contentFailing") === true) {
+          return Response.json({ error: { code: 500 } }, { status: 500 });
+        }
       }
       return fileAnswer(world, path, url);
     },
