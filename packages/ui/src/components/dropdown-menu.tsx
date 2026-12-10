@@ -236,6 +236,8 @@ export interface DropdownMenuRadioItemProps {
   children: ReactNode;
   /** The value its group takes when it is chosen. */
   value: string;
+  /** An icon before the words (a maker's mark). */
+  icon?: IconData;
   /**
    * Out of use: drawn at half strength, still reached by the keys.
    * @default false
@@ -446,7 +448,7 @@ export const DropdownMenuRadioGroup = (props: DropdownMenuRadioGroupProps) => (
   <MenuRadioGroupPart {...props} kind={kind} />
 );
 
-/** One option of a radio group, with a dot while it is chosen. */
+/** One option of a radio group, with a check while it is chosen. */
 export const DropdownMenuRadioItem = (props: DropdownMenuRadioItemProps) => (
   <MenuRadioItemPart {...props} kind={kind} />
 );

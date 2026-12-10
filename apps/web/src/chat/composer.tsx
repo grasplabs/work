@@ -11,7 +11,6 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@grasp-os/ui/components/dropdown-menu";
 import {
   PromptInput,
@@ -23,6 +22,7 @@ import {
   PromptInputBody,
   PromptInputFooter,
   PromptInputMention,
+  PromptInputMenuChip,
   PromptInputNote,
   PromptInputSpeechButton,
   PromptInputSubmit,
@@ -34,7 +34,6 @@ import type { PromptInputSpeechButtonProps } from "@grasp-os/ui/components/promp
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import {
   BrainIcon,
-  ChevronDownIcon,
   Icon,
   MicIcon,
   SquareIcon,
@@ -104,12 +103,6 @@ const styles = stylex.create({
     marginInlineStart: space["2"],
     color: colors.mutedForeground,
     fontWeight: font.weightNormal,
-  },
-  // A model's maker's mark in its row, before its name.
-  mark: {
-    display: "inline-flex",
-    verticalAlign: "middle",
-    marginInlineEnd: space["2"],
   },
 });
 
@@ -210,8 +203,7 @@ const ModelPicker = ({
   const thinks = efforts.length > 0 && onEffort !== undefined;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        asChild
+      <PromptInputMenuChip
         aria-label={
           thinks && effort !== undefined
             ? t`Model: ${name}, thinking ${select(effort, {
@@ -224,11 +216,8 @@ const ModelPicker = ({
             : t`Model: ${name}. Change model`
         }
       >
-        <Button size="sm" variant="ghost">
-          {name}
-          <Icon icon={ChevronDownIcon} />
-        </Button>
-      </DropdownMenuTrigger>
+        {name}
+      </PromptInputMenuChip>
       <DropdownMenuContent align="end" side="top">
         <DropdownMenuRadioGroup
           onValueChange={(next) => {
@@ -243,15 +232,11 @@ const ModelPicker = ({
             return (
               <DropdownMenuRadioItem
                 closeOnSelect
+                icon={mark}
                 key={each}
                 label={shown}
                 value={each}
               >
-                {mark === undefined ? null : (
-                  <span aria-hidden="true" {...stylex.props(styles.mark)}>
-                    <Icon icon={mark} />
-                  </span>
-                )}
                 {shown}
               </DropdownMenuRadioItem>
             );

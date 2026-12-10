@@ -20,9 +20,24 @@
     "since": "2026-11-26"
   },
   {
+    "path": "src/components/context-menu.tsx",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "since": "2026-12-11"
+  },
+  {
+    "path": "src/components/dropdown-menu.tsx",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "since": "2026-12-11"
+  },
+  {
     "path": "src/components/item.tsx",
     "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
     "since": "2026-11-28"
+  },
+  {
+    "path": "src/components/menubar.tsx",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "since": "2026-12-11"
   },
   {
     "path": "src/components/popover.tsx",
@@ -36,7 +51,7 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. A compact card is a capsule: 48px tall (8px round its 32px controls), its edge a hairline with a contact shadow hardly there, and while the text has focus that edge turns crisp, one pixel, with no halo; tall, it opens into a card a step less round. A banner over a capsule stands further in, under the capsule's curve, and holds a tray: one line under its notice (or alone) for the files a message carries, which scrolls sideways and never wraps. And primary on PromptInputSpeechButton draws it as the primary button with a waveform, where it stands in Submit's place while nothing is typed.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. In a compact card on a coarse pointer, compactEditor centres its single line inside the 44px tap target instead of leaving the text flush with its top. A compact card is a capsule: 48px tall (8px round its 32px controls), as round as it is tall with round-arc ends (a squircle reads boxy at that size), its edge a hairline with a contact shadow hardly there, and while the text has focus that edge turns crisp, one pixel, with no halo; tall, it opens into a card a step less round (22px, round arcs). A banner over a capsule stands further in, under the capsule's curve, its top corners 18px round arcs, and holds a tray: one line under its notice (or alone) for the files a message carries, which scrolls sideways and never wraps. And primary on PromptInputSpeechButton draws it as the primary button with a waveform, where it stands in Submit's place while nothing is typed. And PromptInputMenuChip, the quiet chip in the row that opens a DropdownMenu (the model): its short name and a small chevron, a size down at regular weight, muted at rest and in ink under the pointer or while open, on a round pill a whisper of a tint.",
     "since": "2026-12-10"
   },
   {
@@ -48,6 +63,11 @@
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/lib/menu.tsx",
+    "reason": "A radio item in a menu takes an icon before its words (a model's maker's mark), its words then flush where an icon's row's words start rather than behind an empty gutter, and its chosen one carries a check, as a checked item does, not a dot.",
+    "since": "2026-12-11"
   },
   {
     "path": "src/styles/themes.css",

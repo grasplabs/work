@@ -118,6 +118,7 @@ import {
   ArrowUpIcon,
   AudioWaveformIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   Icon,
   InfoIcon,
@@ -173,6 +174,7 @@ import {
 } from "./attachment";
 import type { AttachmentState } from "./attachment";
 import { Button } from "./button";
+import { buttonMarker, ghostVars } from "./button.stylex";
 import {
   Collapsible,
   CollapsibleContent,
@@ -477,6 +479,16 @@ export interface PromptInputActionMenuTriggerProps {
    */
   children?: ReactNode;
   /** Its name, in place of `promptInput.add` ("Add to message"). */
+  "aria-label"?: string;
+  /** Layout only. */
+  style?: LayoutStyle;
+}
+
+/** Every prop a PromptInputMenuChip takes. */
+export interface PromptInputMenuChipProps {
+  /** The words: what is chosen, by its short name ("Opus 5.5"). */
+  children: ReactNode;
+  /** Its name, when its words do not say all of it ("Model: Opus 5.5. Change model"). */
   "aria-label"?: string;
   /** Layout only. */
   style?: LayoutStyle;
@@ -885,6 +897,11 @@ export interface PromptInputVoiceProps {
 
 const FORCED = media.forcedColors;
 const REDUCED = media.reducedMotion;
+const HOVER = media.hover;
+// A capsule opened into a card: a step less round than the capsule's 48px row (24px), 22px.
+const CARD_CORNER = `calc(${radius.promptInputRadius} - 2px)`;
+// The tray tucked over a capsule: its top corners a step tighter than the card's.
+const TRAY_CORNER = `calc(${radius.promptInputRadius} - ${space["1"]} - 2px)`;
 const TYPING = media.maxSmOrCoarse;
 const COARSE = media.pointerCoarse;
 // A footer too narrow to keep the count beside Submit: under 30rem. A container query cannot read
@@ -961,8 +978,11 @@ const styles = stylex.create({
     borderRadius: radius.promptInputRadius,
     cornerShape: radius.shape,
   },
-  // A one-row card opened into a card, a step less round than its capsule.
-  roomTall: { borderRadius: `calc(${radius.promptInputRadius} - 2px)` },
+  // A capsule's box: as round as it is tall, its ends true half circles. A squircle's corner reads
+  // boxy at a capsule's size, so its corners are round arcs.
+  roomCapsule: { borderRadius: radius.full, cornerShape: "round" },
+  // A one-row card opened into a card, a step less round than its capsule, its corners round arcs.
+  roomTall: { borderRadius: CARD_CORNER, cornerShape: "round" },
   // The working light, behind the card so only what reaches past its top edge shows: three soft
   // beams travelling along the edge at three speeds, light moving and never a spinner. Its layer
   // reaches past the card's top and foot, not its sides, so it never widens the page. Only
@@ -1082,6 +1102,60 @@ const styles = stylex.create({
     },
     animationFillMode: "forwards",
   },
+  // A menu chip's Button draws no fill of its own: the chip draws it, in its own round shape.
+  chipRoom: {
+    display: "contents",
+    [ghostVars.hover]: "transparent",
+    [ghostVars.active]: "transparent",
+  },
+  // The chip's words and chevron, a size down from a Button's, at regular weight. It lies over the
+  // whole Button (its padding taken back), a pill: muted at rest; under the pointer and while its
+  // menu is open, in ink over a whisper of a tint.
+  chip: {
+    display: "inline-flex",
+    alignItems: "center",
+    columnGap: space["1"],
+    minWidth: 0,
+    marginBlock: `calc((${font.textSmLine} - ${size.controlXs}) / 2)`,
+    marginInline: `calc(-1 * ${space["2"]})`,
+    paddingBlock: `calc((${size.controlXs} - ${font.textSmLine}) / 2)`,
+    paddingInline: `calc(${space["2"]} + ${space["1"]} / 2)`,
+    borderRadius: radius.full,
+    cornerShape: "round",
+    fontSize: font.textXs,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightNormal,
+    whiteSpace: "nowrap",
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(":hover", buttonMarker)]: {
+        default: null,
+        [HOVER]: colors.foreground,
+      },
+      [stylex.when.ancestor("[data-open]", buttonMarker)]: colors.foreground,
+      [FORCED]: "inherit",
+    },
+    backgroundColor: {
+      default: "transparent",
+      [stylex.when.ancestor(":hover", buttonMarker)]: {
+        default: null,
+        [HOVER]: colors.accent,
+      },
+      [stylex.when.ancestor("[data-open]", buttonMarker)]: {
+        default: colors.accent,
+        [FORCED]: "transparent",
+      },
+    },
+    transitionProperty: "color, background-color",
+    transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
+    transitionTimingFunction: duration.ease,
+  },
+  // Its chevron, a step smaller than its words' icons.
+  chipChevron: {
+    [iconVars.size]: `calc(${size.iconSm} * 0.75)`,
+    display: "inline-flex",
+    flexShrink: 0,
+  },
   mint: { color: colors.mint },
   lavender: { color: colors.lavender },
   info: { color: colors.info },
@@ -1147,15 +1221,18 @@ const styles = stylex.create({
     gridTemplateAreas: '"header header header" "start field end"',
     alignItems: "center",
     columnGap: space["2"],
-    // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall.
+    // A capsule: 32px controls 8px from its edge, 48px tall, as round as it is tall, its ends true
+    // half circles (round arcs: a squircle's corner reads boxy at this size).
     padding: space["2"],
+    borderRadius: radius.full,
+    cornerShape: "round",
     // Flat and calm: a hairline edge and a contact shadow hardly there, never a lift. Writing in
     // it, the edge itself steps just slightly darker, crisp one pixel, with no dark highlight or halo.
     boxShadow: {
       default: `inset 0 0 0 ${size.hairline} ${colors.border}, 0 1px 2px ${colors.shadowColorSoft}`,
       ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderFocus}, 0 1px 2px ${colors.shadowColorSoft}`,
     },
-    transitionProperty: "box-shadow, background-color, border-radius",
+    transitionProperty: "box-shadow, background-color",
     transitionDuration: { default: duration.hover, [REDUCED]: "0s" },
   },
   // The words no longer fit their line: the text takes the row, the tools and Submit go under it,
@@ -1165,7 +1242,7 @@ const styles = stylex.create({
       '"header header header" "field field field" "start . end"',
     // The text a step above the row: each control's touch target reaches the middle between.
     "--tap-room-block": `calc(${space["2"]} / 2)`,
-    borderRadius: `calc(${radius.promptInputRadius} - 2px)`,
+    borderRadius: CARD_CORNER,
   },
   // A file is dragged over the page: the card is a target, tinted in mint, its words say what a
   // drop does. Over the card itself the tint and the edge go a step stronger.
@@ -1479,9 +1556,12 @@ const styles = stylex.create({
     outline: { default: "none", [FORCED]: `${size.hairline} solid CanvasText` },
   },
   // Over a capsule the strip stands further in, so its sides pass behind the capsule's curve
-  // where it is near flat; its top a step tighter.
+  // where it is near flat; its top a step tighter, its top corners round arcs as the capsule's.
   bannerCompact: {
     marginInline: space["4"],
+    borderStartStartRadius: TRAY_CORNER,
+    borderStartEndRadius: TRAY_CORNER,
+    cornerShape: "round",
     paddingBlockStart: space["2"],
     paddingInline: space["2"],
     paddingBlockEnd: `calc(${space["2"]} + ${radius.xl})`,
@@ -2744,7 +2824,11 @@ const useFileDrags = (
 };
 
 /** The card's own box: a capsule's, or a card's once the one row has gone tall. */
-const roomLook = (tall: boolean) => [styles.room, tall && styles.roomTall];
+const roomLook = (compact: boolean, tall: boolean) => [
+  styles.room,
+  compact && styles.roomCapsule,
+  tall && styles.roomTall,
+];
 
 /** The card's look: its surface, the one row (and tall in it), a file dragged over the page. */
 const cardLook = ({
@@ -3505,7 +3589,7 @@ export const PromptInput = ({
       >
         <div {...stylex.props(styles.stack)}>
           <OutsideContext value>{outside.above}</OutsideContext>
-          <div {...stylex.props(roomLook(tall))}>
+          <div {...stylex.props(roomLook(compact, tall))}>
             <Light
               ref={light}
               on={busy}
@@ -4152,6 +4236,34 @@ export const PromptInputActionMenuTrigger = ({
         {children ?? <Icon icon={PlusIcon} />}
       </Button>
     </DropdownMenuTrigger>
+  );
+};
+
+/**
+ * A quiet chip in the row that opens its DropdownMenu: what is chosen (the model) by its short name
+ * and a small chevron, muted at rest and in ink under the pointer or while its menu is open, on a
+ * pill a whisper of a tint. Inside a DropdownMenu, before its DropdownMenuContent.
+ */
+export const PromptInputMenuChip = ({
+  children,
+  "aria-label": ariaLabel,
+  style,
+}: PromptInputMenuChipProps) => {
+  const off = usePromptInput()?.disabled ?? false;
+  return (
+    // The chip draws the fill in its own round shape, so the Button draws none of its own.
+    <span {...stylex.props(styles.chipRoom)}>
+      <DropdownMenuTrigger asChild disabled={off} aria-label={ariaLabel}>
+        <Button variant="ghost" size="xs" disabled={off} style={style}>
+          <span {...stylex.props(styles.chip)}>
+            {children}
+            <span aria-hidden="true" {...stylex.props(styles.chipChevron)}>
+              <Icon icon={ChevronDownIcon} />
+            </span>
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+    </span>
   );
 };
 
