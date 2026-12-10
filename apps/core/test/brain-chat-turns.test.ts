@@ -888,7 +888,7 @@ describe("a deleted chat", () => {
     });
   });
 
-  // Greptile, first paid review: a hand-over that meets the chat while its
+  // A hand-over that meets the chat while its
   // deletion is under way is tried again, never recorded as deleted: it
   // ends as the deletion does, exactly once, the deletion finishing by
   // itself when its first try failed.
