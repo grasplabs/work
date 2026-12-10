@@ -31,6 +31,7 @@ import {
   useLoop,
 } from "./loop.ts";
 import type { LoopState } from "./loop.ts";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 import type { LoopWords } from "./words.ts";
 
 // The interview as it runs (loop.ts), against core faked as `fetch`
@@ -46,14 +47,9 @@ import type { LoopWords } from "./words.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // ElevenLabs's SDK and its audio worklets, which the page loads as a
-// conversation opens (live.ts): fetched while this file loads, before any hook
-// or test runs or any test's clock is faked, so none of the time one is given
-// goes to it, however busy the machine is.
-await Promise.all([
-  import("@elevenlabs/client"),
-  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-]);
+// conversation opens: fetched while this file loads, outside any test's or
+// hook's time (test-agent-sdk.ts).
+await agentSdkLoaded();
 
 const words: LoopWords = {
   locale: "en",

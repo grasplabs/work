@@ -58,7 +58,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // while this file loads, before any hook or test runs, so none of the time one
 // is given goes to it, however busy the machine.
 await Promise.all([
-  createRouter({ routeTree: createRootRoute() }).loadRouteChunk(Route),
+  Route.options.component?.preload?.(),
   import("../chat/thread.tsx"),
 ]);
 

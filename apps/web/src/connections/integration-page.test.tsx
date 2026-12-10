@@ -45,15 +45,6 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// The pages' own code, which each route's component brings in a file of its own
-// (the router plugin's code splitting): fetched while this file loads, before
-// any hook or test runs, so none of the time one is given goes to it, however
-// busy the machine is.
-await Promise.all([
-  Route.options.component?.preload?.(),
-  ListRoute.options.component?.preload?.(),
-]);
-
 // Someone who asked for less motion: nothing waits on animations the test
 // DOM can't run.
 Reflect.set(window, "matchMedia", (query: string) => ({
@@ -68,6 +59,15 @@ Reflect.set(window, "matchMedia", (query: string) => ({
   },
   dispatchEvent: () => false,
 }));
+
+// The pages' own code, which each route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Promise.all([
+  Route.options.component?.preload?.(),
+  ListRoute.options.component?.preload?.(),
+]);
 
 const entry: OfferedCatalog["entries"][number] = {
   source: "composio",

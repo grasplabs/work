@@ -32,11 +32,6 @@ import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
-// The window's code, which loads the first time it opens: fetched while this
-// file loads, before any hook or test runs, so none of the time one is given
-// goes to it, however busy the machine is.
-await import("./chat-window.tsx");
-
 /** Every mark the list watches is in view as soon as it is watched: the person scrolled to it. */
 class InView {
   readonly #heard: (entries: { isIntersecting: boolean }[]) => void;
@@ -64,6 +59,11 @@ class InView {
   }
 }
 Reflect.set(globalThis, "IntersectionObserver", InView);
+
+// The window's code, which loads the first time it opens: fetched while this
+// file loads, before any hook or test runs, so none of the time one is given
+// goes to it, however busy the machine is.
+await import("./chat-window.tsx");
 
 let root: Root | undefined;
 
@@ -289,18 +289,12 @@ const press = async (init: KeyboardEventInit): Promise<void> => {
   });
 };
 
-/** How long the window may take to open: the first time, its code loads first. */
-const openMs = 5000;
-
 /** Opens the window with `keys`, once it has loaded and read the chats. */
 const openWindow = async (keys: KeyboardEventInit): Promise<void> => {
   await press(keys);
-  await vi.waitFor(
-    () => {
-      expect(rows().length).toBeGreaterThan(0);
-    },
-    { timeout: openMs }
-  );
+  await vi.waitFor(() => {
+    expect(rows().length).toBeGreaterThan(0);
+  });
 };
 
 /** Types `text` into the window's search, as a person would. */

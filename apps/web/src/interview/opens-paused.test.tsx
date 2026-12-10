@@ -27,6 +27,7 @@ import { secondsLeft } from "./countdown.tsx";
 import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // Opened again on a spoken interview under way, nothing on the page was
 // pressed yet, so the browser holds sound back: Stephen's voice played to
@@ -38,10 +39,11 @@ import { InterviewPage } from "./page.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // The English catalog, which the page loads as they pick English (i18n.ts
-// `chooseLocale`): fetched while this file loads, before any hook or test
-// runs or any test's clock is faked, so none of the time one is given goes to
-// it, however busy the machine is.
-await import("../locales/en/messages.po");
+// `chooseLocale`), and ElevenLabs's SDK and its audio worklets, which it
+// then fetches ahead (live.ts `warmAgent`): fetched while this file loads,
+// before any hook or test runs or any test's clock is faked, so none of the
+// time one is given goes to it, however busy the machine is.
+await Promise.all([import("../locales/en/messages.po"), agentSdkLoaded()]);
 
 let root: Root | undefined;
 

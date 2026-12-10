@@ -30,6 +30,7 @@ import { holdInterview, progressNow, releaseInterview } from "./kept.ts";
 import { noteFunction } from "./live.ts";
 import { goOn, sendTyped, stopLoop } from "./loop.ts";
 import { InterviewPage } from "./page.tsx";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // The interview page in its live conversation: core faked as `fetch`
 // answers it, and ElevenLabs faked at its conversation's socket, an outside
@@ -68,14 +69,9 @@ import { InterviewPage } from "./page.tsx";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 // ElevenLabs's SDK and its audio worklets, which the page loads as a
-// conversation opens (live.ts): fetched while this file loads, before any hook
-// or test runs or any test's clock is faked, so none of the time one is given
-// goes to it, however busy the machine is.
-await Promise.all([
-  import("@elevenlabs/client"),
-  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-]);
+// conversation opens: fetched while this file loads, outside any test's or
+// hook's time (test-agent-sdk.ts).
+await agentSdkLoaded();
 
 /** A message the page sent the agent, as its JSON. */
 const sentSchema = z.looseObject({ type: z.string() });

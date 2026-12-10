@@ -32,6 +32,7 @@ import { stopLoop } from "./loop.ts";
 import { micProblem } from "./mic.ts";
 import { InterviewPage } from "./page.tsx";
 import { piecesOf, useSaying } from "./speech.ts";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // How soon Stephen is heard as the interview starts: from their yes to the
 // guide's first words (guide.tsx), and from "I'm ready" to the
@@ -63,12 +64,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // they pick English (i18n.ts `chooseLocale`): fetched while this file loads,
 // before any hook or test runs or any test's clock is faked, so none of the
 // time one is given goes to it, however busy the machine is.
-await Promise.all([
-  import("../locales/en/messages.po"),
-  import("@elevenlabs/client"),
-  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-]);
+await Promise.all([import("../locales/en/messages.po"), agentSdkLoaded()]);
 
 let root: Root | undefined;
 

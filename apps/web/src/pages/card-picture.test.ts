@@ -14,6 +14,20 @@ import type { TakePicture } from "./card-picture.ts";
 // next open of the App takes it; and a version is asked about again until
 // its picture is saved.
 
+// What the picture's own code imports, loaded cold once: fetched while this
+// file loads, outside any test's time. Its own file, small, stays for the
+// test that leaves while it loads.
+await Promise.all([
+  import("@grasp-os/shared/app-review"),
+  import("@grasp-os/shared/apps"),
+  import("@grasp-os/shared/functions"),
+  import("@grasp-os/shared/pages"),
+  import("../core.ts"),
+  import("./frame-start.ts"),
+  import("./page-bridge.ts"),
+  import("./page-links.ts"),
+]);
+
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
 const next = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000003");
 

@@ -13,6 +13,7 @@ import { agentSockets } from "./agent-socket.ts";
 import type { AgentSide } from "./agent-socket.ts";
 import type * as LiveModule from "./live.ts";
 import type { Live, LiveHandlers } from "./live.ts";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // A conversation's opening asked of core ahead (live.ts `warmLive`), as
 // they press "I'm ready" at the guide's end, and taken as the page joins it
@@ -39,12 +40,7 @@ import type { Live, LiveHandlers } from "./live.ts";
 // once: fetched while this file loads, before any hook or test runs, so none of
 // the time one is given goes to it, however busy the machine is. Each test's
 // own copy of live.ts, loaded afresh, finds them built.
-await Promise.all([
-  import("./live.ts"),
-  import("@elevenlabs/client"),
-  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-]);
+await Promise.all([import("./live.ts"), agentSdkLoaded()]);
 
 /** What opens a conversation, as the loop asks for it. */
 const request = {
@@ -187,12 +183,7 @@ describe("a conversation's opening asked ahead", () => {
   // it went on unseen once it loaded, asking the next test's core.
   beforeEach(async () => {
     vi.resetModules();
-    [page] = await Promise.all([
-      import("./live.ts"),
-      import("@elevenlabs/client"),
-      import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-      import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-    ]);
+    [page] = await Promise.all([import("./live.ts"), agentSdkLoaded()]);
     // Every clock live.ts reads, its 5 s watch for quiet included: none
     // runs on real time beside the test's.
     vi.useFakeTimers({

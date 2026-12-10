@@ -29,6 +29,7 @@ import type {
   StartAgent,
 } from "./live.ts";
 import { freshProgress } from "./progress.ts";
+import { agentSdkLoaded } from "./test-agent-sdk.ts";
 
 // The live interview with the ElevenLabs agent (live.ts, `joinAgent`),
 // with the SDK's start faked: their words as our own ear hears them stand
@@ -47,14 +48,9 @@ import { freshProgress } from "./progress.ts";
 // page's going.
 
 // ElevenLabs's SDK and its audio worklets, which the page loads as a
-// conversation opens (live.ts): fetched while this file loads, before any hook
-// or test runs or any test's clock is faked, so none of the time one is given
-// goes to it, however busy the machine is.
-await Promise.all([
-  import("@elevenlabs/client"),
-  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-]);
+// conversation opens: fetched while this file loads, outside any test's or
+// hook's time (test-agent-sdk.ts).
+await agentSdkLoaded();
 
 type Options = Parameters<StartAgent>[0];
 
