@@ -252,6 +252,7 @@ export {
   isNeverCall,
   isNeverPath,
   isNeverTool,
+  passesAccess,
   readsMailByRules,
   ruledDeclaration,
   topNames,

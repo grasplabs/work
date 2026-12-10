@@ -6,6 +6,7 @@ import {
   isNeverCall,
   isNeverTool,
   maxRetryAfterSeconds,
+  passesAccess,
   stampMetaKey,
   webAddressesIn,
 } from "@grasp-os/runtime/connector";
@@ -474,6 +475,31 @@ const mustHold = (
   { authority }: CapabilityClaims,
   held: HeldAction | undefined
 ): boolean => held === undefined && authority.mode === "interactive";
+
+/**
+ * Refuses, as what Grasp never does, by what the call passes, before it
+ * is held or anything goes out: a dispatch's never-act (`isNeverCall`:
+ * `action: "share"`), whoever calls; and a write that passes who may reach
+ * something (`passesAccess`: `private: true`) where nobody can confirm it.
+ * Such a write waits for its person whatever was chosen for its tool, as
+ * every side effect a person is there for does (`mustHold`); a workflow's
+ * run, or an agent's turn nobody asked for, has nobody to hold it for.
+ */
+const requirePassable = (
+  claims: CapabilityClaims,
+  held: HeldAction | undefined,
+  checked: CalledTool,
+  input: Input
+): void => {
+  if (
+    isNeverCall(checked, input) ||
+    (!mustHold(claims, held) &&
+      held === undefined &&
+      passesAccess(checked, input))
+  ) {
+    throw connectErrors.create("connect.never");
+  }
+};
 
 /**
  * The connection a call may use, as `usableConnection` says; for a held
@@ -1249,11 +1275,7 @@ const carryOutCall = async (
     open,
     openLookup,
   } = found;
-  // Never, by what the call passes (a dispatch's `action: "share"`, a
-  // write's `visibility`), before it is held or anything goes out.
-  if (isNeverCall(checked, input)) {
-    throw connectErrors.create("connect.never");
-  }
+  requirePassable(claims, held, checked, input);
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);

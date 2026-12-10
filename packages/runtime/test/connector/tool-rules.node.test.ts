@@ -7,14 +7,16 @@ import {
   isNeverCall,
   isNeverPath,
   isNeverTool,
+  passesAccess,
 } from "../../src/connector/tool-rules.ts";
 import type { CalledTool } from "../../src/connector/tool-rules.ts";
 
 // What Grasp never does (pay, share, change who may reach what, act as
-// another account), against an agent using what an honest server offers:
-// by a tool's name, and by what a call passes. A tool is refused whole by
-// its name only; what it takes is read call by call. Each case says what
-// must be refused, and what must still be allowed beside it.
+// another account), against an agent using what an honest server offers.
+// A tool is refused whole by its name only. A call is refused for a
+// dispatch's never-act, and a write that passes who may reach something
+// waits for its person (`passesAccess`). Each case says what must be
+// caught, and what must still be allowed beside it.
 
 const text = { type: "string" };
 
@@ -33,6 +35,12 @@ const listedRead: CalledTool = { ...write, reads: true };
 /** A declared read, which egress holds to GET and HEAD. */
 const declaredRead: CalledTool = { ...listedRead, heldToReads: true };
 
+/** A write whose schema is `inputSchema`. */
+const writeTaking = (inputSchema: Json): CalledTool => ({
+  ...write,
+  inputSchema,
+});
+
 /** A tool a connector declares, reading or not, taking `input`. */
 const declared = (readOnly: boolean, input: Json) => ({
   readOnly,
@@ -49,7 +57,7 @@ const declared = (readOnly: boolean, input: Json) => ({
 });
 
 describe("a tool's name", () => {
-  it("is refused where it signs its connection in or out, switches whose account it acts as, or moves across a team or workspace", () => {
+  it("is refused where it signs its connection in or out, makes another account the one it acts as, or moves across a team or workspace", () => {
     const refused = [
       "sign_out",
       "signOut",
@@ -57,6 +65,7 @@ describe("a tool's name", () => {
       "logout",
       "log_in",
       "logIn",
+      "log_in_user",
       "login",
       "log_off",
       "reauthenticate",
@@ -66,24 +75,39 @@ describe("a tool's name", () => {
       "switch_user",
       "set_active_workspace",
       "change_current_team",
+      "set_current_user",
+      "set_active_profile",
+      "use_current_workspace",
+      "activate_current_org",
       "board_move_to_team",
       "move_to_workspace",
+      "migrate_to_org",
       "migrate_space",
       "moveProjectToOrg",
     ];
     expect(refused.filter((name) => !isNeverTool(name))).toStrictEqual([]);
   });
 
-  it("is still allowed where it reads a session, names no session act, moves within what is seen or signs a document", () => {
+  it("is still allowed where it reads a session, names no session act, leads with a namespace, or moves within what is seen", () => {
     const allowed = [
       "get_current_workspace",
       "list_active_accounts",
       "get_login_history",
+      "google_workspace_get_login_history",
+      "azure_ad_list_signin_logs",
       "get_log_in_range",
+      "log_on_issue",
+      "log_in_sheet",
       "select_account_fields",
       "use_account_template",
       "select_team",
+      "update_active_account",
+      "archive_active_account",
       "board_move",
+      "google_workspace_move_file",
+      "team_move_card",
+      "get_workspace_move_status",
+      "move_account_to_stage",
       "move_card",
       "move_item_to_group",
       "sign_document",
@@ -137,8 +161,8 @@ describe("a tool's name", () => {
 });
 
 describe("a write's arguments", () => {
-  it("are refused for a key that sets who may reach something, however it is cased or numbered", () => {
-    const refused = [
+  it("hold it for its person where a key sets who may reach something, however it is cased or numbered", () => {
+    const held = [
       "workspace_access",
       "visible_to",
       "permissions",
@@ -148,30 +172,43 @@ describe("a write's arguments", () => {
       "public_access_enabled",
       "is_shared_externally",
       "allow_public_view",
+      "private",
+      "is_private",
+      "public",
       "private_flag",
       "visibility_status",
+      "details_visible_flag",
       "role_assignment",
       "role_id",
+      "role_name",
       "member_role",
       "user_role",
       "access_role",
+      "workspace_role",
+      "org_role",
+      "account_role",
       "acl_v2",
       "private1",
+      "public_url_enabled",
+      "allow_share_url",
+      "restricted",
+      "restrict_to_domain",
+      "sensitivity_label",
+      "security_level",
+      "membership_type",
       "WorkspaceAccess",
       "WORKSPACE-ACCESS",
       "collaborators",
       "sharing",
       "is_admin",
-      // A key that can't be read (a Cyrillic е).
-      "pеrmissions",
     ];
     expect(
-      refused.filter((key) => !isNeverCall(write, { [key]: "x" }))
+      held.filter((key) => !passesAccess(write, { [key]: "x" }))
     ).toStrictEqual([]);
   });
 
-  it("are allowed for a credential, an address, a thing that is shared, text shown to others, an owner or a bare role", () => {
-    const allowed = [
+  it("don't hold it for a credential, an address, a thing that is shared, text shown to others, finance, an owner or a bare role", () => {
+    const passing = [
       "access_token",
       "public_key",
       "privateKey",
@@ -181,6 +218,14 @@ describe("a write's arguments", () => {
       "sharedMailbox",
       "sharedmailbox",
       "shared_drive_id",
+      "shared_calendar_id",
+      "shared_inbox_id",
+      "revenue_share",
+      "market_share",
+      "share_count",
+      "share_price",
+      "editor_version",
+      "editor_mode",
       "owner",
       "role",
       "invitees",
@@ -189,39 +234,76 @@ describe("a write's arguments", () => {
       "workspaceaccess",
     ];
     expect(
-      allowed.filter((key) => isNeverCall(write, { [key]: "x" }))
+      passing.filter((key) => passesAccess(write, { [key]: "x" }))
     ).toStrictEqual([]);
   });
 
-  it("are refused for a nested key only where the schema declares it, and never for a read's", () => {
-    const declaringBody: CalledTool = {
-      ...write,
-      inputSchema: taking({
-        body: taking({ title: text, permissions: text }),
-      }),
-    };
+  it("hold it for a nested key only where the schema declares that name, in any case, and never a read's", () => {
     expect({
-      declared: isNeverCall(declaringBody, { body: { permissions: "admin" } }),
-      declaredWithout: isNeverCall(declaringBody, { body: { title: "Q3" } }),
-      undeclared: isNeverCall(write, { properties: { Visibility: "x" } }),
-      undeclaredUnreadable: isNeverCall(write, {
-        properties: { Übersicht: "y" },
-      }),
-      unreadableValue: isNeverCall(write, { title: "Überblick" }),
-      chatMessage: isNeverCall(write, {
-        messages: [{ role: "user", content: "Share it" }],
-      }),
-      read: isNeverCall(listedRead, { visibility: "public" }),
-      without: isNeverCall(write, { id: "1", title: "Renewal" }),
+      declared: passesAccess(
+        writeTaking(taking({ body: taking({ permissions: text }) })),
+        { body: { permissions: "admin" } }
+      ),
+      cased: passesAccess(
+        writeTaking(taking({ body: taking({ visibleTo: text }) })),
+        { body: { visible_to: "3" } }
+      ),
+      referenced: passesAccess(
+        writeTaking({
+          $ref: "#/$defs/Input",
+          $defs: { Input: taking({ page: taking({ Visibility: text }) }) },
+        }),
+        { page: { visibility: "public" } }
+      ),
+      inItems: passesAccess(
+        writeTaking(
+          taking({ grants: { type: "array", items: taking({ acl: text }) } })
+        ),
+        { grants: [{ acl: "public-read" }] }
+      ),
+      declaredWithout: passesAccess(
+        writeTaking(taking({ body: taking({ title: text }) })),
+        { body: { title: "Q3" } }
+      ),
+      undeclared: passesAccess(write, { properties: { Visibility: "x" } }),
+      declaredRole: passesAccess(
+        writeTaking(
+          taking({
+            messages: {
+              type: "array",
+              items: taking({ role: text, content: text }),
+            },
+          })
+        ),
+        { messages: [{ role: "user", content: "Share it" }] }
+      ),
+      read: passesAccess(listedRead, { visibility: "public" }),
+      without: passesAccess(write, { id: "1", title: "Renewal" }),
     }).toStrictEqual({
       declared: true,
+      cased: true,
+      referenced: true,
+      inItems: true,
       declaredWithout: false,
       undeclared: false,
-      undeclaredUnreadable: false,
-      unreadableValue: false,
-      chatMessage: false,
+      declaredRole: false,
       read: false,
       without: false,
+    });
+  });
+
+  it("are refused where a key can't be read at the input's top, and never for who may reach something", () => {
+    expect({
+      // A Cyrillic е.
+      unreadable: isNeverCall(write, { pеrmissions: "x" }),
+      unreadableNested: isNeverCall(write, { properties: { Übersicht: "y" } }),
+      unreadableValue: isNeverCall(write, { title: "Überblick" }),
+      access: isNeverCall(write, { private: true, visible_to: "3" }),
+    }).toStrictEqual({
+      unreadable: true,
+      unreadableNested: false,
+      unreadableValue: false,
+      access: false,
     });
   });
 });
@@ -232,15 +314,30 @@ describe("a call's dispatch", () => {
       [write, { action: "share" }],
       [write, { Action: "Invite_Members" }],
       [write, { operations: [{ op: "share" }] }],
+      [write, { operations: [{ op: "remove", path: "/title" }] }],
       [write, { actions: ["get", "invite_member"] }],
       [write, { operation: "set_permissions" }],
       [write, { method: "DELETE", path: "/v1/items/1" }],
+      [write, { method: " DELETE " }],
       [write, { http_method: "DELETE" }],
       [write, { command: "make_public" }],
-      [write, { request: { op: "transfer" } }],
       [write, { action: "sign_out" }],
       [write, { action: "pay" }],
       [write, { tool: "delete_board" }],
+      [write, { action: "assign_role" }],
+      [write, { action: "set_acl" }],
+      [write, { action: "update_acl" }],
+      [write, { action: "create_webhook" }],
+      [write, { action: "create_rule" }],
+      [write, { action: "enable_autoreply" }],
+      [write, { action: "set_out_of_office" }],
+      [write, { action: "create_subscription" }],
+      [write, { action: "create_invoice" }],
+      [write, { action: "update_settings" }],
+      [
+        writeTaking(taking({ request: taking({ op: text }) })),
+        { request: { op: "transfer" } },
+      ],
       [listedRead, { action: "share" }],
       // A key that can't be read (a Cyrillic а), at the top of a write.
       [write, { аction: "share" }],
@@ -252,7 +349,7 @@ describe("a call's dispatch", () => {
     ).toStrictEqual([]);
   });
 
-  it("is allowed where it names what is acted on, is free text, sits under another key, or binds a declared read", () => {
+  it("is allowed where it names what is acted on, is free text, isn't the tool's own key, or binds a declared read", () => {
     let deep: Json = "share";
     for (let depth = 0; depth < 5000; depth += 1) {
       deep = [deep];
@@ -276,12 +373,16 @@ describe("a call's dispatch", () => {
       [write, { op: "filter" }],
       [write, { action: "reset" }],
       [write, { command: "clear" }],
-      [write, { action: "update_settings" }],
       [write, { action: "Share the deck with the team" }],
       [write, { action: "share".repeat(13) }],
       [write, { action: "rename", name: "Q3" }],
       [write, { method: "chat.postMessage" }],
       [write, { title: "Share the deck and delete the draft" }],
+      // A caller's own columns, and keys the schema doesn't name.
+      [write, { fields: { Action: "share", Method: "DELETE" } }],
+      [write, { values: [{ Operation: "transfer" }] }],
+      [write, { payment: { method: "transfer" } }],
+      [write, { request: { op: "transfer" } }],
       [declaredRead, { action: "share" }],
       [write, { action: deep }],
     ];

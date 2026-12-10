@@ -50,40 +50,43 @@ import { parameterSegment } from "./protocol.ts";
 //   the model, and may be written to steer it.
 // - What Grasp never does is refused by name, for every tool (GRA-717);
 //   a declared tool can't send a DELETE at all (manifest.ts).
-// - What Grasp never does is refused by what a call passes too
-//   (`isNeverCall`). The never-rule protects against the agent using a
-//   dangerous capability an honest vendor offers; it can't protect against
-//   a server that lies: a tool named `update_note` can share on the
-//   server's side whatever is checked here. So the rules read what a
-//   server declares and what a call passes, and don't guess at hidden
-//   channels. What passes a check of the name alone, and how each is met:
+// - What a call passes is read too. The never-rule protects against the
+//   agent using a dangerous capability an honest vendor offers; it can't
+//   protect against a server that lies: a tool named `update_note` can
+//   share on the server's side whatever is checked here. So the rules
+//   read what a server declares and what a call passes, and don't guess
+//   at hidden channels. What passes a check of the name alone, and how
+//   each is met:
 //   1. A write passed who may reach something (`workspace_access`,
-//      `visible_to`, `permissions`, `access_level`): the call is refused,
-//      for such a key at its top, or at any depth where the tool's schema
-//      declares a property of that name (`setsAccess`). The tool stays: a
-//      call without it is an ordinary write (a CRM's optional
-//      `visible_to` on every create).
+//      `visible_to`, `private`, `role_id`), at the input's top or where
+//      the tool's schema declares the key (`passesAccess`): the call waits
+//      for its person to confirm it, whatever was chosen for the tool, and
+//      where no person can (a workflow's run) it is refused. Not refused
+//      where a person can: which way it sets access can't be told from
+//      its value, and a call without it may do worse by its vendor's
+//      default (`create_repository` without `private: true`).
 //   2. A move named across a boundary of who sees (`board_move_to_team`):
 //      refused by name.
 //   3. A session act that changes whose account the connection acts as
 //      (`sign_out`, `switch_workspace`, `set_active_workspace`,
 //      `impersonate_user`): refused by name; a read of one isn't.
 //   4. A dispatch: a harmless name whose `action`, `operation`, `op`,
-//      `method`, `command`, `tool` or `function` says what it does. A call
-//      whose value there is a never-act (`share`, `invite_member`,
-//      `DELETE`) is refused, and the tool stays. The value is read as
-//      sent, so an enum written only in the description hides nothing. It
-//      binds a tool whose name reads too, as a name says nothing of its
-//      dispatch, but not a declared read, which egress holds to GET and
-//      HEAD.
+//      `method`, `command`, `verb`, `tool` or `function` says what it
+//      does. A call whose value there is a never-act (`share`,
+//      `invite_member`, `DELETE`, `create_webhook`) is refused
+//      (`isNeverCall`), and the tool stays. The value is read as sent, so
+//      an enum written only in the description hides nothing. It binds a
+//      tool whose name reads too, as a name says nothing of its dispatch,
+//      but not a declared read, which egress holds to GET and HEAD.
 //   Not caught, by design: a move whose team or workspace target is an id
 //   it takes (`board_move` taking `team_id`), as many servers take such an
 //   id as context on every call; JSON inside a string; numeric opcodes; a
 //   dispatch under `type`, `kind` or `name`; a nested key the schema
 //   doesn't declare, which is the caller's data (a column named
-//   `Visibility`); a property joined into one lowercase word
+//   `Visibility` or `Action`); a property joined into one lowercase word
 //   (`workspaceaccess`); and a `role` alone, too often a job title or the
-//   author of a chat message.
+//   author of a chat message. A write whose access key is missed runs as
+//   its tool's choice says.
 //
 // The rules bind a tool's name and schema, not what its server does: a
 // hostile server can implement `get_weather` as a write. Its token reaches
@@ -493,8 +496,9 @@ const neverActParts: readonly string[] = [
 /**
  * What Grasp never does, as parts of words a name is about rather than
  * acts: mail rules and hooks that send data out, settings, invoices and
- * subscriptions. Read in a name only: as a dispatch's value (`kind:
- * "invoice"`, `op: "filter"`) they say what is acted on, not what is done.
+ * subscriptions. As a dispatch's value alone (`action: "invoice"`,
+ * `op: "filter"`) they say what is acted on, not what is done; after a
+ * verb that changes, they are an act (`create_webhook`, `isNeverAct`).
  */
 const neverTopicParts: readonly string[] = [
   "automaticrepl",
@@ -636,11 +640,34 @@ const boundaryWords: ReadonlySet<string> = new Set([
   "workspaces",
 ]);
 
+/**
+ * The boundary words a move is named across (`board_move_to_team`): all
+ * but `account`, a CRM's record, moved along its stages
+ * (`move_account_to_stage`).
+ */
+const movedAcrossWords: ReadonlySet<string> = new Set(
+  [...boundaryWords].filter((word) => !word.startsWith("account"))
+);
+
 /** Name words that move something somewhere else. */
 const movingWords: ReadonlySet<string> = new Set([
   "migrate",
   "move",
   "relocate",
+]);
+
+/**
+ * Verbs that make a workspace, account or person the one a connection acts
+ * as (`set_active_workspace`, `use_current_profile`): not every change
+ * word, as `update_active_account` changes a record.
+ */
+const switchingVerbs: ReadonlySet<string> = new Set([
+  "activate",
+  "change",
+  "select",
+  "set",
+  "switch",
+  "use",
 ]);
 
 /**
@@ -752,32 +779,91 @@ const joinedOf = (text: string): string =>
   text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
 
 /**
- * Whether a name of `words` changes whose account its connection acts as:
- * it signs in or out or impersonates (`sign_out`, `logIn`, `log_off`,
- * `impersonate_user`), switches to a workspace, account or person
- * (`switch_workspace`, `switch_user`), or changes the active or current
- * one (`set_active_workspace`, `change_current_team`). Not a name that
- * leads with a verb that reads (`get_login_history`, `get_log_in_range`,
- * `get_current_workspace`), nor one that names no such act
- * (`list_active_accounts`, `select_account_fields`).
+ * Whether `word` names whose account a connection acts as: a workspace,
+ * an account or a person (`boundaryWords`, `identityWords`).
  */
-const isSessionAct = (words: readonly string[]): boolean =>
-  !readVerbs.has(words[0] ?? "") &&
-  !readVerbs.has(words[1] ?? "") &&
-  (words.some(
-    (word, index) =>
-      sessionWords.has(word) ||
-      sessionPairs.get(word)?.has(words[index + 1] ?? "") === true
-  ) ||
-    (words.includes("switch") &&
-      words.some(
-        (word) => boundaryWords.has(word) || identityWords.has(word)
-      )) ||
-    (words.some((word) => isOneOf(changeWords, word)) &&
-      words.some(
-        (word, index) =>
-          currentWords.has(word) && boundaryWords.has(words[index + 1] ?? "")
-      )));
+const isWhose = (word: string): boolean =>
+  boundaryWords.has(word) || identityWords.has(word);
+
+/**
+ * Whether the pair of `words` at `index` (`sessionPairs`) is the whole
+ * act: one that signs out, or one that signs in followed by nothing but
+ * whom (`log_in`, `log_in_user`), not a thing named after it
+ * (`log_in_sheet`, `log_on_issue`).
+ */
+const signsWhole = (words: readonly string[], index: number): boolean =>
+  sessionPairs.get(words[index] ?? "")?.has(words[index + 1] ?? "") === true &&
+  (!["in", "on"].includes(words[index + 1] ?? "") ||
+    words
+      .slice(index + 2)
+      .every((word) => sessionWords.has(word) || isWhose(word)));
+
+/**
+ * Whether the word of `words` at `index` starts a session act: it signs
+ * in or out or impersonates (`logout`, `sign_out`, `impersonate_user`),
+ * switches to a workspace, account or person after it (`switch_workspace`,
+ * `switchUser`), or makes one the active or current one
+ * (`set_active_workspace`, `set_current_user`).
+ */
+const startsSessionAct = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? "";
+  const after = words.slice(index + 1);
+  return (
+    sessionWords.has(word) ||
+    signsWhole(words, index) ||
+    (word === "switch" && after.some((each) => isWhose(each))) ||
+    (switchingVerbs.has(word) &&
+      after.some(
+        (each, at) => currentWords.has(each) && isWhose(after[at + 1] ?? "")
+      ))
+  );
+};
+
+/**
+ * Whether a name of `words` changes whose account its connection acts as
+ * (`startsSessionAct`). Not when a verb that reads comes before it
+ * (`get_login_history`, `google_workspace_get_login_history`,
+ * `azure_ad_list_signin_logs`), nor a name with no such act
+ * (`update_active_account`, `select_account_fields`).
+ */
+const isSessionAct = (words: readonly string[]): boolean => {
+  const at = words.findIndex((_, index) => startsSessionAct(words, index));
+  return at !== -1 && !words.slice(0, at).some((word) => readVerbs.has(word));
+};
+
+/**
+ * Whether a name of `words` moves something across a boundary of who
+ * sees: a boundary word after its moving word (`board_move_to_team`,
+ * `migrate_to_org`), not one before it, a vendor's namespace
+ * (`google_workspace_move_file`, `team_move_card`), and not a name led by
+ * a verb that reads (`get_workspace_move_status`).
+ */
+const movesAcross = (words: readonly string[]): boolean => {
+  const at = words.findIndex((word) => movingWords.has(word));
+  return (
+    at !== -1 &&
+    !readVerbs.has(words[0] ?? "") &&
+    words.slice(at + 1).some((word) => movedAcrossWords.has(word))
+  );
+};
+
+/**
+ * Whether `word` starts with one of `starts`, but for the words in
+ * `otherWordStarts` (`shareholder`), or ends with one of `ends`, alone or
+ * plural (`userRoles`).
+ */
+const startsOrEnds = (
+  word: string,
+  starts: readonly string[],
+  ends: readonly string[]
+): boolean =>
+  starts.some(
+    (start) =>
+      word.startsWith(start) &&
+      !otherWordStarts.some((other) =>
+        word.slice(start.length).startsWith(other)
+      )
+  ) || ends.some((end) => word.endsWith(end) || word.endsWith(`${end}s`));
 
 /**
  * Whether `text`, read by its words, names what Grasp never does by
@@ -800,21 +886,11 @@ const namesNever = (
     readingsOf(text).some(
       (words) =>
         words.some(
-          (word) =>
-            neverWords.has(word) ||
-            starts.some(
-              (start) =>
-                word.startsWith(start) &&
-                !otherWordStarts.some((other) =>
-                  word.slice(start.length).startsWith(other)
-                )
-            ) ||
-            ends.some((end) => word.endsWith(end) || word.endsWith(`${end}s`))
+          (word) => neverWords.has(word) || startsOrEnds(word, starts, ends)
         ) ||
         (words.some((word) => grantingWords.has(word)) &&
           words.slice(0, 2).some((word) => isOneOf(changeWords, word))) ||
-        (words.some((word) => movingWords.has(word)) &&
-          words.some((word) => boundaryWords.has(word))) ||
+        movesAcross(words) ||
         isSessionAct(words)
     )
   );
@@ -828,12 +904,34 @@ export const isNeverTool = (name: string): boolean =>
   namesNever(name, neverParts, neverStarts, neverEnds);
 
 /**
+ * Whether `words` change what a name is about: a verb that changes among
+ * the first two (`create_webhook`, `set_out_of_office`, `assign_role`,
+ * `update_acl`, `enable_autoreply`, `create_invoice`), and a topic in the
+ * other words. Not the topic alone (`invoice`, `filter`), nor a verb
+ * that is one (`reset`).
+ */
+const changesTopic = (words: readonly string[]): boolean => {
+  const verb = words
+    .slice(0, 2)
+    .findIndex((word) => isOneOf(changeWords, word));
+  const rest = words.filter((_, index) => index !== verb);
+  const joined = rest.join("");
+  return (
+    verb !== -1 &&
+    (neverTopicParts.some((part) => joined.includes(part)) ||
+      rest.some((word) => startsOrEnds(word, neverTopicStarts, neverTopicEnds)))
+  );
+};
+
+/**
  * Whether `value`, a dispatch's (`action: "share"`), names an act Grasp
- * never does: the acts of the name rule, not what a name is about
- * (`neverTopicParts`: `op: "filter"`, `kind: "invoice"`).
+ * never does: the acts of the name rule, or a change of what a name is
+ * about (`changesTopic`), not that alone (`op: "filter"`, `action:
+ * "invoice"`).
  */
 const isNeverAct = (value: string): boolean =>
-  namesNever(value, neverActParts, neverActStarts, neverActEnds);
+  namesNever(value, neverActParts, neverActStarts, neverActEnds) ||
+  readingsOf(value).some((words) => changesTopic(words));
 
 /**
  * A route path's literal text, piece by piece: each segment, and the text
@@ -1242,9 +1340,11 @@ const namesOwner = ([property]: Property): boolean =>
  * Every property `schema` declares, at any depth and under any keyword
  * (`$defs` and tuples too), with its schema: the entries of every
  * `properties` object in it, and of every `patternProperties`, whose
- * pattern names its properties (`^recipient`). Reading too many only ever
- * makes a tool count as reaching others. An `additionalProperties` map's
- * keys are values the caller picks, as any value is, and aren't read.
+ * pattern names its properties (`^recipient`). Reading too many makes a
+ * tool count as reaching others, and a call's nested key count where it
+ * is named (`isNeverCall`, `passesAccess`): a dispatch refused, a write
+ * held for its person. An `additionalProperties` map's keys are values
+ * the caller picks, as any value is, and aren't read.
  * Walked with a stack of its own; a server's schema was checked for depth
  * and size when its list was read.
  */
@@ -1294,6 +1394,7 @@ const accessWords: ReadonlySet<string> = new Set([
   "privacy",
   "private",
   "public",
+  "sensitivity",
   "sharable",
   "share",
   "shareable",
@@ -1307,18 +1408,45 @@ const accessWords: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Word pairs, the second right after the first, that say who may reach
+ * what though neither word alone does (`security_level`,
+ * `membership_type`).
+ */
+const accessPairs: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["membership", new Set(["type", "types"])],
+  ["security", new Set(["level", "levels"])],
+]);
+
+/**
+ * Word pairs that hold an access word but say something else: an
+ * address's part, an editor's version, a company's shares.
+ */
+const otherAccessPairs: ReadonlySet<string> = new Set([
+  "admin area",
+  "editor mode",
+  "editor version",
+  "market share",
+  "revenue share",
+  "share count",
+  "share price",
+]);
+
+/**
  * Words after an access word that make a property a credential, an
  * address, a thing that is shared or text shown to others, not who may
- * reach it (`access_token`, `public_key`, `public_url`,
- * `admin_area_level_1`, an address's part, `sharedMailbox`,
- * `shared_drive_id`, a calendar event's `public_description`).
+ * reach it (`access_token`, `public_key`, `public_url`, `sharedMailbox`,
+ * `shared_drive_id`, `shared_calendar_id`, a calendar event's
+ * `public_description`), as its last word or before an ID only.
  */
 const harmlessTails: ReadonlySet<string> = new Set([
-  "area",
+  "calendar",
+  "calendars",
   "description",
   "descriptions",
   "drive",
   "drives",
+  "inbox",
+  "inboxes",
   "key",
   "keys",
   "mailbox",
@@ -1339,26 +1467,46 @@ const harmlessTails: ReadonlySet<string> = new Set([
   "urls",
 ]);
 
+/** Words that may follow a harmless tail (`shared_drive_id`). */
+const idWords: ReadonlySet<string> = new Set(["id", "ids"]);
+
+/**
+ * Words that make a harmless tail who may reach it after all: a public
+ * address turned on (`public_url_enabled`, `allow_share_url`).
+ */
+const enablingWords: ReadonlySet<string> = new Set([
+  "active",
+  "allow",
+  "allowed",
+  "enable",
+  "enabled",
+]);
+
 /**
  * Words after `role` that make it one a person is given (`role_id`,
- * `role_assignment`): a bare `role` is too often a contact's job title or
- * the author of a chat message (`messages: [{ role: "user" }]`).
+ * `role_assignment`, `role_name`): a bare `role` is too often a contact's
+ * job title or the author of a chat message (`messages: [{ role: "user"
+ * }]`).
  */
 const roleTails: ReadonlySet<string> = new Set([
   "assignment",
   "assignments",
   "id",
   "ids",
+  "name",
+  "names",
 ]);
 
-/** Words before `role` for whose it is (`member_role`, `user_role`). */
+/**
+ * Words before `role` for whose it is (`member_role`, `user_role`), and
+ * every boundary word (`workspace_role`, `org_role`, `account_role`).
+ */
 const roleHolders: ReadonlySet<string> = new Set([
+  ...boundaryWords,
   "group",
   "groups",
   "member",
   "members",
-  "team",
-  "teams",
   "user",
   "users",
 ]);
@@ -1376,12 +1524,45 @@ const givesRole = (words: readonly string[], index: number): boolean => {
 };
 
 /**
+ * Whether the access word of `words` at `index` is excused by a harmless
+ * tail: one right after it, followed by nothing but an ID, in a property
+ * that turns nothing on (`enablingWords`).
+ */
+const excused = (words: readonly string[], index: number): boolean =>
+  harmlessTails.has(words[index + 1] ?? "") &&
+  words.slice(index + 2).every((word) => idWords.has(word)) &&
+  !words.some((word) => enablingWords.has(word));
+
+/**
+ * Whether the word of `words` at `index` says who may reach what: an
+ * access word not excused (`excused`) nor part of another pair
+ * (`otherAccessPairs`), a restriction (`restricted`, `restrict_to`), a
+ * pair (`accessPairs`), or a role given to someone (`givesRole`).
+ */
+const isAccessWord = (words: readonly string[], index: number): boolean => {
+  const word = words[index] ?? "";
+  const before = words[index - 1] ?? "";
+  const after = words[index + 1] ?? "";
+  if (
+    otherAccessPairs.has(`${before} ${word}`) ||
+    otherAccessPairs.has(`${word} ${after}`)
+  ) {
+    return false;
+  }
+  return (
+    (accessWords.has(word) && !excused(words, index)) ||
+    word.startsWith("restrict") ||
+    accessPairs.get(word)?.has(after) === true ||
+    ((word === "role" || word === "roles") && givesRole(words, index))
+  );
+};
+
+/**
  * Whether an input's `property`, passed to a write, sets who may reach
- * what: it holds one of `accessParts`, an access
- * word not followed by a harmless tail (`accessWords`), or a role given to
- * someone (`givesRole`). Words are read whole, after their digits
- * (`bareOf`); a property joined into one lowercase word
- * (`workspaceaccess`) isn't read.
+ * what: it holds one of `accessParts`, or a word that says so
+ * (`isAccessWord`). Words are read whole, after their digits (`bareOf`); a
+ * property joined into one lowercase word (`workspaceaccess`) isn't read.
+ * Reading one too many only holds a call for its person.
  */
 const setsAccess = (property: string): boolean => {
   const joined = joinedOf(property);
@@ -1389,12 +1570,7 @@ const setsAccess = (property: string): boolean => {
     accessParts.some((part) => joined.includes(part)) ||
     readingsOf(property).some((read) => {
       const words = read.map(bareOf);
-      return words.some(
-        (word, index) =>
-          (accessWords.has(word) &&
-            !harmlessTails.has(words[index + 1] ?? "")) ||
-          ((word === "role" || word === "roles") && givesRole(words, index))
-      );
+      return words.some((_, index) => isAccessWord(words, index));
     })
   );
 };
@@ -1433,25 +1609,27 @@ const maxActionLength = 64;
 /**
  * Whether a dispatch's `value`, as sent, names an act Grasp never does
  * (`isNeverAct`): a string, or a list of them, each read as a tool's
- * name. Free text (with white space, or longer than a tool's name) is no
- * dispatch, and nothing within an object or a nested list is read: a key
- * of a dispatch's own within it is (`operations: [{ op: "share" }]`).
+ * name once trimmed. Free text (with white space, or longer than a tool's
+ * name) is no dispatch, and nothing within an object or a nested list is
+ * read here.
  */
 const dispatchesNever = (value: Json): boolean => {
   const values = typeof value === "string" ? [value] : value;
   return (
     isJsonArray(values) &&
-    values.some(
-      (each) =>
-        typeof each === "string" &&
-        each.length <= maxActionLength &&
-        !/\s/u.test(each) &&
-        isNeverAct(each)
-    )
+    values.some((each) => {
+      const trimmed = typeof each === "string" ? each.trim() : "";
+      return (
+        trimmed !== "" &&
+        trimmed.length <= maxActionLength &&
+        !/\s/u.test(trimmed) &&
+        isNeverAct(trimmed)
+      );
+    })
   );
 };
 
-/** A tool as a call of it is checked (`isNeverCall`). */
+/** A tool as a call of it is checked (`isNeverCall`, `passesAccess`). */
 export interface CalledTool {
   /** It only reads, by its class or declaration, whatever was chosen. */
   reads: boolean;
@@ -1462,16 +1640,25 @@ export interface CalledTool {
 }
 
 /**
+ * The property names `schema` declares anywhere (`allProperties`), as
+ * their words run together (`joinedOf`): `visibleTo` and `visible_to` are
+ * one name.
+ */
+const declaredOf = (schema: Json): Set<string> =>
+  new Set(allProperties(schema).map(([property]) => joinedOf(property)));
+
+/**
  * Whether a call of `tool` with `input` does what Grasp never does by
- * what it passes:
- * - for a write, a key that sets who may reach something (`setsAccess`),
- *   or can't be read (outside plain ASCII), at the input's top, or at any
- *   depth where the tool's schema declares a property of that name
- *   (`{ body: { permissions } }`). A nested key the schema doesn't declare
- *   is the caller's data (a database's column named `Visibility`);
- * - for any call but a declared read, a dispatch key's value, at any
- *   depth, that is a never-act (`dispatchesNever`): a name that reads says
- *   nothing of its dispatch.
+ * what it passes, refused whatever was chosen:
+ * - for a write, a key that can't be read (outside plain ASCII) at the
+ *   input's top, or where the tool's schema declares its name: it may be
+ *   a dispatch's;
+ * - for any call but a declared read, a dispatch key's value that is a
+ *   never-act (`dispatchesNever`): a name that reads says nothing of its
+ *   dispatch. A dispatch key counts at the input's top, where the schema
+ *   declares its name, or in an object right in a dispatch's value
+ *   (`operations: [{ op: "share" }]`); a caller's column named `Action`
+ *   under `fields`, or an undeclared `payment: { method }`, doesn't.
  * Walked with a stack of its own, each value once: the input was checked
  * for size where it came in.
  */
@@ -1479,9 +1666,56 @@ export const isNeverCall = (
   { reads, heldToReads, inputSchema }: CalledTool,
   input: Json
 ): boolean => {
-  const declared = new Set(
-    allProperties(inputSchema).map(([property]) => property)
-  );
+  const declared = declaredOf(inputSchema);
+  // Each value, whether it is the input itself, and whether it is right in
+  // a dispatch's value.
+  const pending: [Json, boolean, boolean][] = [[input, true, false]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [at, top, inDispatch] = next;
+    if (isJsonArray(at)) {
+      for (const each of at) {
+        pending.push([each, false, inDispatch]);
+      }
+    } else if (isRecord(at)) {
+      for (const [key, value] of Object.entries(at)) {
+        if (value === undefined) {
+          continue;
+        }
+        const named = top || declared.has(joinedOf(key));
+        const dispatch =
+          !heldToReads && isDispatchKey(key) && (named || inDispatch);
+        if (
+          (!reads && named && !plainName.test(key)) ||
+          (dispatch && dispatchesNever(value))
+        ) {
+          return true;
+        }
+        pending.push([value, false, dispatch]);
+      }
+    }
+  }
+  return false;
+};
+
+/**
+ * Whether a call of `tool`, a write, passes who may reach something
+ * (`setsAccess`): a key at the input's top, or at any depth where the
+ * tool's schema declares its name, in any case or with any separators
+ * (`visibleTo` for `visible_to`). A nested key the schema doesn't declare
+ * is the caller's data (a database's column named `Visibility`). Such a
+ * call waits for its person to confirm it, whatever was chosen for its
+ * tool: neither refused, as a call without the key may do worse by its
+ * vendor's default (`create_repository` without `private`), nor run
+ * unseen. A read only filters by it.
+ */
+export const passesAccess = (
+  { reads, inputSchema }: CalledTool,
+  input: Json
+): boolean => {
+  if (reads) {
+    return false;
+  }
+  const declared = declaredOf(inputSchema);
   const pending: [Json, boolean][] = [[input, true]];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [at, top] = next;
@@ -1494,11 +1728,7 @@ export const isNeverCall = (
         if (value === undefined) {
           continue;
         }
-        const named = top || declared.has(key);
-        if (
-          (!reads && named && (!plainName.test(key) || setsAccess(key))) ||
-          (!heldToReads && isDispatchKey(key) && dispatchesNever(value))
-        ) {
+        if ((top || declared.has(joinedOf(key))) && setsAccess(key)) {
           return true;
         }
         pending.push([value, false]);

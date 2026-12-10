@@ -627,7 +627,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
-  it("refuses a call that passes who may see what it writes, in a field its tool declares, and runs one without", async () => {
+  it("refuses a call where nobody can confirm it that passes who may see what it writes, in a field its tool declares, and runs one without", async () => {
     const id = clientConnectorId();
     await live(id);
     const { connection } = await connectTo(id);
