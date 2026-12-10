@@ -578,13 +578,17 @@ describe("a native connector's call of unknown outcome", () => {
     await claimedAgo(connection);
     // The same call, its person there now: they must confirm it.
     const confirming = await outcome(
-      callAs(agentFor(connection.person.userId, "agent-chat", "interactive"), {
-        connectionId: connection.id,
-        resource: invoices,
-        action: "users.messages.create",
-        input: email,
-        idempotencyKey: "run-9:draft",
-      })
+      callAs(
+        agentFor(connection.person.userId, "agent-chat", "interactive"),
+        {
+          connectionId: connection.id,
+          resource: invoices,
+          action: "users.messages.create",
+          input: email,
+          idempotencyKey: "run-9:draft",
+        },
+        { mailboxes: [invoices] }
+      )
     );
     expect({ confirming, writes: writes().length }).toStrictEqual({
       confirming: "connect.outcome_unknown",

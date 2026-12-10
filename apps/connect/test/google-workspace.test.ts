@@ -2,6 +2,7 @@ import { connectorManifestSchema } from "@grasp-os/runtime/connector";
 import { signCapability } from "@grasp-os/shared/capability";
 import type { CompanyToolClass } from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
+import { authoritySchema } from "@grasp-os/shared/permissions";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -313,6 +314,66 @@ describe("the Google Workspace connector's scoping", () => {
     await expect(own(invoices, [invoices])).resolves.toBe("ok");
   });
 
+  it("refuses every mail call of an agent whose capability carries no pointed mailboxes, while an App or a workflow run goes by its grant", async () => {
+    const connection = await connected();
+    const { userId, email } = connection.person;
+    const labels = (mailbox: string) => ({
+      connectionId: connection.id,
+      action: "gmail.users.labels.list",
+      input: { userId: mailbox },
+    });
+    // With the list, even an empty one, its own mailbox is read as before
+    // (its tool chosen for it, as for every agent's call here).
+    await expect(
+      outcome(callAs(agentFor(userId), labels(email), { mailboxes: [] }))
+    ).resolves.toBe("ok");
+    const sent = google.sent.length;
+    // As a core path that left the list out would sign it: nothing goes
+    // out, not even for the person's own mailbox.
+    const unlisted = async (mailbox: string) =>
+      await outcome(
+        exports.default.call({
+          ...labels(mailbox),
+          capability: await signCapability(
+            env.CAPABILITY_SIGNING_KEY,
+            agentFor(userId),
+            {
+              origin: chatOrigin,
+              classesOn: classesNow.classes,
+              ...labels(mailbox),
+            }
+          ),
+        })
+      );
+    expect({
+      own: await unlisted(email),
+      further: await unlisted(invoices),
+    }).toStrictEqual({
+      own: "connect.mailbox_not_pointed",
+      further: "connect.mailbox_not_pointed",
+    });
+    expect(google.sent).toHaveLength(sent);
+    // An App and an independent workflow's run are signed no list: their
+    // grant, for the whole connection here, names what they reach.
+    const run = authoritySchema.parse({
+      subject: { type: "workflow", workflowId: "workflow-mail" },
+      onBehalfOf: userId,
+      mode: "workflow",
+    });
+    const runOrigin = {
+      permissionId: "permission-mail",
+      context: {
+        type: "workflowRun",
+        workflowId: "workflow-mail",
+        runId: "run-1",
+      },
+    } as const;
+    expect({
+      app: await outcome(callAs(appFor(userId), labels(invoices))),
+      run: await outcome(callAs(run, labels(invoices), { origin: runOrigin })),
+    }).toStrictEqual({ app: "ok", run: "ok" });
+  });
+
   it("lets a chat's agent reach a company connection's own mailbox at its address, never one it only sends as", async () => {
     const admin = someone("admin");
     const sendsAs = `info-${crypto.randomUUID()}@acme.test`;
@@ -531,7 +592,8 @@ describe("the Google Workspace connector's scoping", () => {
 
   it("never takes Google's aliases, or a calendar ID a path can't hold, as a resource", async () => {
     const connection = await connected();
-    // Even when a permission names one, the tool refuses it before
+    // Even when a permission names one, and the agent is pointed at it
+    // past connect's own check of the mailbox, the tool refuses it before
     // anything goes out.
     const event = eventId(invoices, 1);
     const refusals = await Promise.all(
@@ -548,7 +610,9 @@ describe("the Google Workspace connector's scoping", () => {
         })),
       ].map(
         async ({ action, resource, input }) =>
-          await toolError(call(connection, action, input, { resource }))
+          await toolError(
+            call(connection, action, input, { resource }, [resource])
+          )
       )
     );
     expect(refusals).toStrictEqual([
@@ -578,7 +642,9 @@ describe("the Google Workspace connector's scoping", () => {
               connection,
               "gmail.users.messages.send",
               { userId, subject: "Hi", body: "Hi", to: ["a@example.com"] },
-              { resource: userId, idempotencyKey: crypto.randomUUID() }
+              { resource: userId, idempotencyKey: crypto.randomUUID() },
+              // Past connect's own check of the mailbox: the tool's answers.
+              [userId]
             )
           )
       )

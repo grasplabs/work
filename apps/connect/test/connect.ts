@@ -157,6 +157,25 @@ export const classesNow = {
   sharedMailbox: false,
 };
 
+/** The capability core signs for `scope`, by `authority`. */
+export const signedAs = async (
+  authority: Authority,
+  scope: CapabilityScope,
+  key: string = env.CAPABILITY_SIGNING_KEY,
+  now?: number
+): Promise<string> =>
+  await signCapability(
+    key,
+    authority,
+    // Core signs an agent's pointed mailboxes into every capability of it,
+    // none when nothing is pointed (core's bindings.ts `capabilityFor`).
+    {
+      ...(authority.subject.type === "agent" ? { mailboxes: [] } : {}),
+      ...scope,
+    },
+    now
+  );
+
 /** The capability core would sign for `call` by `authority`. */
 export const capabilityFor = async (
   authority: Authority,
@@ -164,20 +183,12 @@ export const capabilityFor = async (
   key: string = env.CAPABILITY_SIGNING_KEY,
   now?: number
 ): Promise<string> =>
-  await signCapability(
-    key,
+  await signedAs(
     authority,
     { origin: originOf(authority), classesOn: classesNow.classes, ...call },
+    key,
     now
   );
-
-/** The capability core signs for `scope`, by `authority`. */
-export const signedAs = async (
-  authority: Authority,
-  scope: CapabilityScope,
-  key: string = env.CAPABILITY_SIGNING_KEY,
-  now?: number
-): Promise<string> => await signCapability(key, authority, scope, now);
 
 /**
  * What core signs into a capability besides the call itself; the origin

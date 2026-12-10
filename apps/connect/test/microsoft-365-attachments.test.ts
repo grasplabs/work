@@ -320,7 +320,7 @@ const hold = async (
       idempotencyKey: key,
       attachments: bytesOf(files),
     },
-    { origin: chatOrigin }
+    { origin: chatOrigin, mailboxes: [invoices] }
   );
   return result.pending === undefined ? "ran" : "held";
 };
@@ -358,6 +358,7 @@ const confirm = async (
         origin: chatOrigin,
         classesOn: classesNow.classes,
         decision: { kind: "confirm", pendingActionId: held.id },
+        mailboxes: [invoices],
       }
     ),
   });

@@ -361,7 +361,11 @@ describe("the Microsoft 365 connector's answers", () => {
     const outcomes = await Promise.all(
       [".", ".."].map(
         async (mailbox) =>
-          await toolError(call(connection, "users.messages.list", { mailbox }))
+          // Pointed at, past connect's own check of the mailbox: the
+          // tool's answers.
+          await toolError(
+            call(connection, "users.messages.list", { mailbox }, {}, [mailbox])
+          )
       )
     );
 

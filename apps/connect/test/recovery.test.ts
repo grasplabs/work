@@ -407,13 +407,17 @@ describe("a Microsoft 365 write of unknown outcome", () => {
     // The same call, its person there now: its side effects wait for
     // them.
     const ended = await outcome(
-      callAs(agentFor(connection.person.userId, "agent-chat", "interactive"), {
-        connectionId: connection.id,
-        action: "users.messages.create",
-        input: email,
-        resource: invoices,
-        idempotencyKey: "run-8:draft",
-      })
+      callAs(
+        agentFor(connection.person.userId, "agent-chat", "interactive"),
+        {
+          connectionId: connection.id,
+          action: "users.messages.create",
+          input: email,
+          resource: invoices,
+          idempotencyKey: "run-8:draft",
+        },
+        { mailboxes: [invoices] }
+      )
     );
     const { results } = await env.DB.prepare(
       "SELECT id FROM pending_actions WHERE connection_id = ?"
