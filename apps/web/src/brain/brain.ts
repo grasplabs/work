@@ -520,11 +520,14 @@ const interviewedOf = (done: number, invited: number): string => {
   });
 };
 
-/** "33 employees interviewed", besides the teams' stakeholders. */
-const employeesInterviewed = (count: number): string =>
-  plural(count, {
-    one: "# employee interviewed",
-    other: "# employees interviewed",
+/**
+ * "Employee interviews from 3 teams", besides the teams' stakeholders: core sends one source per
+ * team for all of its employees' interviews, never who talked nor how many.
+ */
+const employeeInterviewsFrom = (teams: number): string =>
+  plural(teams, {
+    one: "Employee interviews from # team",
+    other: "Employee interviews from # teams",
   });
 
 /** "2 questions". */
@@ -1031,7 +1034,6 @@ interface Context {
   sourceById: Map<string, Source>;
   workflowById: Map<string, Workflow>;
   brainSources: Source[];
-  employeeSources: Source[];
   drafts: Draft[];
   boardQuestions: BoardQuestion[];
   boardAnswers: BoardAnswer[];
@@ -1083,7 +1085,7 @@ const perSource = (
 
 /** The company: the root of the vault. */
 const companyDraft = (cx: Context): Draft => {
-  const { ws, brainSources, employeeSources } = cx;
+  const { ws, brainSources } = cx;
   const openGaps = ws.gaps.filter((gap) => !given(gap.closedAt));
   const invited = ws.teams.filter((team) =>
     ws.vision.inviteTeamIds.includes(team.id)
@@ -1096,6 +1098,11 @@ const companyDraft = (cx: Context): Draft => {
   });
   const allInterviewed =
     invited.length > 0 && interviewed.length === invited.length;
+  const employeeTeams = unique(
+    brainSources.flatMap((source) =>
+      source.interviewee === "employee" ? (source.teamIds ?? []) : []
+    )
+  ).length;
   return {
     id: COMPANY,
     kind: "company",
@@ -1111,8 +1118,8 @@ const companyDraft = (cx: Context): Draft => {
       ),
       point(t`Interviews`, [
         { label: interviewedOf(interviewed.length, invited.length) },
-        ...(employeeSources.length > 0
-          ? [{ label: employeesInterviewed(employeeSources.length) }]
+        ...(employeeTeams > 0
+          ? [{ label: employeeInterviewsFrom(employeeTeams) }]
           : []),
       ]),
       point(t`Still open`, stillOpen(openGaps.length))
@@ -2006,10 +2013,6 @@ export const buildBrain = (read: Workspace): Brain => {
       ws.workflows.map((workflow) => [workflow.id, workflow])
     ),
     brainSources,
-    // Interviews with employees other than a team's stakeholder, one conversation each.
-    employeeSources: brainSources.filter(
-      (source) => source.interviewee === "employee"
-    ),
     drafts: [],
     boardQuestions,
     boardAnswers: boardQuestions.flatMap(({ question, answers }) =>

@@ -298,8 +298,9 @@ describe("the inventory", () => {
   });
 
   it("counts a team as interviewed only when a source speaks for it, not when others mention it", () => {
+    // Employees' interviews count by team, however many sources a team's come as: never how many talked.
     expect(words(noteIn(ws, "company"), "Interviews")).toBe(
-      "Stakeholders of 5 of 5 invited teams, 22 employees interviewed"
+      "Stakeholders of 5 of 5 invited teams, Employee interviews from 4 teams"
     );
     // Whether it was interviewed, never by whom or when.
     expect(words(noteIn(ws, "team-mortgage"), "Interviewed")).toBe("Yes");
