@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { agentFor, callAs, outcome } from "./connect.ts";
 import type { Call } from "./connect.ts";
+import { invoices } from "./fixtures/google.ts";
 import type { SentRequest } from "./internet.ts";
 
 /** A connection, and the person it is theirs. */
@@ -19,19 +20,23 @@ export interface Connection {
 
 export type Extra = Partial<Omit<Call, "connectionId" | "action" | "input">>;
 
-/** Calls `action` as an agent's workflow run for the connection's owner. */
+/**
+ * Calls `action` as an agent's workflow run for the connection's owner,
+ * whose company pointed it at `mailboxes` (by default the fixtures'
+ * shared mailbox), as core signs them (src/mailboxes.ts).
+ */
 export const callTool = async (
   connection: Connection,
   action: string,
   input: Call["input"],
-  extra: Extra = {}
+  extra: Extra = {},
+  mailboxes: readonly string[] = [invoices]
 ): Promise<ConnectResult> =>
-  await callAs(agentFor(connection.person.userId), {
-    connectionId: connection.id,
-    action,
-    input,
-    ...extra,
-  });
+  await callAs(
+    agentFor(connection.person.userId),
+    { connectionId: connection.id, action, input, ...extra },
+    { mailboxes }
+  );
 
 /** A tool's input, as a call carries it. */
 export type Input = Extract<Call["input"], Record<string, unknown>>;

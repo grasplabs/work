@@ -75,13 +75,20 @@ export const everyNativeTool = (file: string): void => {
             [field]: "a@acme.test",
             [other]: { [field]: "b@acme.test" },
           }));
+        // Pointed at its mailbox, so the tool's own check answers, not
+        // connect's of the mailbox (src/mailboxes.ts).
+        const pointed = ["a@acme.test"];
         const refusals = await Promise.all(
           [...undeclared, ...nested].map(
             async (input) =>
               await toolError(
-                call(connection, action, input, {
-                  idempotencyKey: crypto.randomUUID(),
-                })
+                call(
+                  connection,
+                  action,
+                  input,
+                  { idempotencyKey: crypto.randomUUID() },
+                  pointed
+                )
               )
           )
         );
@@ -106,7 +113,8 @@ export const everyNativeTool = (file: string): void => {
                     [field]: "a@acme.test",
                     [filesField]: { [field]: "b@acme.test" },
                   },
-                  { idempotencyKey: crypto.randomUUID() }
+                  { idempotencyKey: crypto.randomUUID() },
+                  pointed
                 )
               );
         expect(refusedByConnect).toBe(

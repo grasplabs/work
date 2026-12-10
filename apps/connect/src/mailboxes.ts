@@ -136,20 +136,27 @@ export const mailboxOfCall = (
  * neither the connection's own nor one its company pointed it at for its
  * person (`connect.mailbox_not_pointed`), and one that names no mailbox
  * by its address, such as an alias (`connect.mailbox_not_address`), as
- * `mailboxOfCall` read it.
+ * `mailboxOfCall` read it. An agent's capability without the pointed
+ * mailboxes is refused every mail call, its own mailbox too.
  */
 export const requirePointedMailbox = (
   claims: Pick<CapabilityClaims, "authority" | "mailboxes">,
   named: CallMailbox | undefined
 ): void => {
-  // Core signs the mailboxes into every capability of a chat's agent; one
-  // without them (a core from before them) isn't held to them.
-  if (
-    claims.authority.subject.type !== "agent" ||
-    claims.mailboxes === undefined ||
-    named === undefined ||
-    named.known
-  ) {
+  // Only an agent is held to pointers: an App's or independent
+  // workflow's permission names its mailbox as the call's resource, and
+  // core signs it no list.
+  if (claims.authority.subject.type !== "agent" || named === undefined) {
+    return;
+  }
+  // Core signs the list into every capability of an agent, an empty one
+  // when nothing is pointed (core's bindings.ts `capabilityFor`). One
+  // without it is a core path that left it out: refused, never read as
+  // "not held to any".
+  if (claims.mailboxes === undefined) {
+    throw connectErrors.create("connect.mailbox_not_pointed");
+  }
+  if (named.known) {
     return;
   }
   // Only an address is ever the connection's own or pointed at, so an

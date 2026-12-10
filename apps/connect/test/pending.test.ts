@@ -477,12 +477,16 @@ describe("a side effect from chat", () => {
       message: { toRecipients: ["ben@acme.test", 7], subject: "Invoice" },
       forwardTo: "eve@evil.test",
     };
-    await hold(inChat(anna), {
-      connectionId,
-      action: "users.sendMail",
-      input,
-      idempotencyKey: crypto.randomUUID(),
-    });
+    await hold(
+      inChat(anna),
+      {
+        connectionId,
+        action: "users.sendMail",
+        input,
+        idempotencyKey: crypto.randomUUID(),
+      },
+      { mailboxes: [input.mailbox] }
+    );
     const held = await heldFor(anna);
     expect({
       connectionName: held.connectionName,
