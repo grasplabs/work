@@ -6,11 +6,37 @@ import { dependencyErrors } from "@grasp-os/shared/dependencies";
  */
 export const builderHoldMs = 60_000;
 
-/** The builder's "not now" an ask had, and when. */
+/**
+ * How long the builder's "not now" for its limit of builds per
+ * organization (a 429, the gateway's `BUILD_LIMIT`) is held instead: a
+ * busy organization's builds go on as the limit lets them, an App
+ * waiting seconds for its turn rather than a minute. Asking past the
+ * limit costs the gateway a count, never a container.
+ */
+export const builderLimitHoldMs = 5000;
+
+/** The builder's "not now"s that are its limit (`limitedNow`), held for `builderLimitHoldMs`. */
+const limits = new WeakSet<Error>();
+
+/** `error`, the builder's "not now", marked as its limit: held for `builderLimitHoldMs`. */
+export const limitedNow = (error: Error): Error => {
+  limits.add(error);
+  return error;
+};
+
+/** The builder's "not now" an ask had, when, and for how long it holds. */
 interface NotNow {
   readonly error: Error;
   readonly at: number;
+  readonly forMs: number;
 }
+
+/** `error` held from now, for as long as its kind is. */
+const notNowOf = (error: Error): NotNow => ({
+  error,
+  at: Date.now(),
+  forMs: limits.has(error) ? builderLimitHoldMs : builderHoldMs,
+});
 
 /**
  * Where the builder's "not now" is held, by what it holds: an App's
@@ -37,12 +63,13 @@ const hold = (holds: NotNowHolds, key: string, notNow: NotNow): void => {
 
 /**
  * `ask` of the builder, unless a "not now" is held under `key` in
- * `holds` for less than `builderHoldMs`: that thrown again instead, the
- * builder asked nothing. Past it, `ask` asks, its "not now" held again
+ * `holds` for less than its time (`builderHoldMs`, or
+ * `builderLimitHoldMs` for the builder's limit): that thrown again
+ * instead, the builder asked nothing. Past it, `ask` asks, its "not now" held again
  * from then until it answers: every other ask under `key` meanwhile gets
  * that, so a builder just back is asked once, not by all that waited.
- * The builder unavailable (`dependency.unchecked`), or what `notNowOf`
- * makes of an answer (a refusal for now), held from then; an answer
+ * The builder unavailable (`dependency.unchecked`), or what
+ * `refusedForNow` makes of an answer (a refusal for now), held from then; an answer
  * lets go of the hold this ask set, never one another ask set
  * meanwhile. An ask that never answers (its object reset) leaves the
  * hold to end by itself.
@@ -51,14 +78,17 @@ export const unlessHeld = async <T>(
   holds: NotNowHolds,
   key: string,
   ask: () => Promise<T>,
-  notNowOf?: (answer: T) => Error | undefined
+  refusedForNow?: (answer: T) => Error | undefined
 ): Promise<T> => {
   const held = holds.get(key);
-  if (held !== undefined && Date.now() - held.at < builderHoldMs) {
+  if (held !== undefined && Date.now() - held.at < held.forMs) {
     throw held.error;
   }
+  // Held while this ask is under way, however short the hold before.
   const mine =
-    held === undefined ? undefined : { error: held.error, at: Date.now() };
+    held === undefined
+      ? undefined
+      : { error: held.error, at: Date.now(), forMs: builderHoldMs };
   if (mine !== undefined) {
     hold(holds, key, mine);
   }
@@ -71,14 +101,14 @@ export const unlessHeld = async <T>(
   };
   try {
     const answer = await ask();
-    const error = notNowOf?.(answer);
-    settled(error === undefined ? undefined : { error, at: Date.now() });
+    const error = refusedForNow?.(answer);
+    settled(error === undefined ? undefined : notNowOf(error));
     return answer;
   } catch (error) {
     settled(
       error instanceof Error &&
         dependencyErrors.codeOf(error) === "dependency.unchecked"
-        ? { error, at: Date.now() }
+        ? notNowOf(error)
         : undefined
     );
     throw error;

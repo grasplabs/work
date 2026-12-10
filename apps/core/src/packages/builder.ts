@@ -23,6 +23,7 @@ import type {
 import { z } from "zod";
 
 import { packageFileKey, packageTypesBlobKey } from "./files.ts";
+import { limitedNow } from "./not-now.ts";
 
 // Core's one way to the package builder (packages/builder), the same on
 // every topology: `PACKAGE_BUILDER`, a service binding. On Cloudflare the
@@ -64,8 +65,8 @@ import { packageFileKey, packageTypesBlobKey } from "./files.ts";
 //   reached, a container that didn't start, a registry down), or refuses
 //   a build for now (`final` other than true): never a verdict on the
 //   packages. Nothing is kept, and the App that asked asks the builder
-//   nothing more for a minute (not-now.ts `unlessHeld`), then again by the
-//   next need; an App keeps its last working build meanwhile. Only a
+//   nothing more for a minute, or seconds past its limit (not-now.ts
+//   `unlessHeld`), then again by the next need; an App keeps its last working build meanwhile. Only a
 //   refusal the builder says is final is one of the packages (build.ts
 //   keeps it).
 
@@ -130,7 +131,8 @@ const refusalSchema = z.object({
  * The builder couldn't answer now: logged (`why`, and the answer's status
  * where there was one), and `dependency.unchecked`, which says to try
  * again. A 503 or a 429 is the builder saying so; anything else a fault,
- * logged as an error.
+ * logged as an error. A 429 is its limit per organization, held only
+ * seconds (not-now.ts `limitedNow`).
  */
 const unavailable = (
   why: string,
@@ -141,7 +143,8 @@ const unavailable = (
     why,
     ...fields,
   });
-  return dependencyErrors.create("dependency.unchecked");
+  const error = dependencyErrors.create("dependency.unchecked");
+  return fields.status === 429 ? limitedNow(error) : error;
 };
 
 /**

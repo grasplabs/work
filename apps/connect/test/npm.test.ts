@@ -1,3 +1,4 @@
+import { dependencyMaxPackages } from "@grasp-os/shared/dependencies";
 import { packageErrors, registryLimits } from "@grasp-os/shared/packages";
 import { exports } from "cloudflare:workers";
 import {
@@ -8,16 +9,22 @@ import {
   it,
   vi,
 } from "vite-plus/test";
+import { z } from "zod";
 
+import {
+  metadataBudgetBytes,
+  metadataKeptBytes,
+  metadataReadBytes,
+} from "../src/npm.ts";
 import { npmRegistryFake } from "./npm-registry-fake.ts";
 import { osvFake } from "./osv-fake.ts";
 
 // The npm registry through connect (src/npm.ts), from its threat model:
-// being sent elsewhere by a redirect, other bytes than the integrity hash
-// names, answers too large or that lie about their size, names that would
-// build another URL, and credentials or package text going where they
-// shouldn't. The registry is a strict fake of npm's (npm-registry-fake.ts):
-// real gzipped tarballs, real SHA-512 integrity, JSON 404s.
+// being sent elsewhere by a redirect, answers too large, that lie about
+// their size or aren't JSON, names that would build another URL, and
+// credentials or package text going where they shouldn't. The registry is
+// a strict fake of npm's (npm-registry-fake.ts): real SHA-512 integrity,
+// JSON 404s.
 
 /**
  * The registry behind connect's fetch, for each test in the file, and
@@ -128,6 +135,123 @@ const broken = (): Response =>
       },
     })
   );
+
+const day = 24 * 60 * 60 * 1000;
+
+/** When the first version of a `packumentStream` was published; each next one a day later. */
+const firstPublished = "2020-01-01T00:00:00.000Z";
+
+/**
+ * A packument of package `name` streamed as it is read, a version at a
+ * time: `count` versions `1.0.<index>`, each with what `more(index)`
+ * adds, published a day apart and the last tagged latest, then their
+ * times and a README. How many bytes and versions were sent, and whether
+ * the reader cancelled the rest.
+ */
+const packumentStream = (
+  name: string,
+  count: number,
+  more: (index: number) => Record<string, unknown>
+) => {
+  const state = { sent: 0, versions: 0, cancelled: false };
+  const encoder = new TextEncoder();
+  const integrity = `sha512-${"A".repeat(86)}==`;
+  const respond = (): Response => {
+    let index = -1;
+    return new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull: (controller) => {
+            let piece: string | undefined;
+            if (index === -1) {
+              piece = `{"_id":"${name}","name":"${name}","dist-tags":{"latest":"1.0.${count - 1}"},"versions":{`;
+            } else if (index < count) {
+              const version = `1.0.${index}`;
+              piece = `${index === 0 ? "" : ","}${JSON.stringify(version)}:${JSON.stringify(
+                {
+                  name,
+                  version,
+                  description: "Pads a string.",
+                  dist: {
+                    integrity,
+                    tarball: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`,
+                  },
+                  ...more(index),
+                }
+              )}`;
+              state.versions += 1;
+            } else if (index === count) {
+              const time = Object.fromEntries(
+                Array.from({ length: count }, (_, at) => [
+                  `1.0.${at}`,
+                  new Date(Date.parse(firstPublished) + at * day).toISOString(),
+                ])
+              );
+              piece = `},"time":${JSON.stringify(time)},"readme":"${"y".repeat(1024 * 1024)}"}`;
+            }
+            index += 1;
+            if (piece === undefined) {
+              controller.close();
+              return;
+            }
+            const bytes = encoder.encode(piece);
+            state.sent += bytes.byteLength;
+            controller.enqueue(bytes);
+          },
+          cancel: () => {
+            state.cancelled = true;
+          },
+        },
+        { highWaterMark: 0 }
+      )
+    );
+  };
+  return { state, respond };
+};
+
+/**
+ * `count` reads of metadata held open, each with its share of this
+ * isolate's budget: answers that hold, once read, until the test lets
+ * them go (`holds.letGo`), then break off. Each ends on its own, in its
+ * own request: one request's stream can't be ended from another's.
+ */
+const heldReads = async (count: number) => {
+  const holds = { reading: 0, letGo: false, expired: false };
+  const respond = (): Response =>
+    new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull: async (controller) => {
+            // Pulled once the read reserved its share and reads.
+            holds.reading += 1;
+            await until("the test to let the held answers go", () =>
+              holds.letGo ? true : undefined
+            ).catch(() => {
+              holds.expired = true;
+            });
+            controller.error(new TypeError("Network connection lost."));
+          },
+        },
+        { highWaterMark: 0 }
+      )
+    );
+  const ending = Array.from({ length: count }, async (_, at) => {
+    registry.override(`/held-${at}`, respond);
+    return await outcome(connect.npmMetadata(`held-${at}`));
+  });
+  await until("the held answers to be read", () =>
+    holds.reading === count ? true : undefined
+  );
+  return { holds, ending };
+};
+
+/** Package `broken`'s metadata, with no versions, and `rest`. */
+const brokenAnswer = (rest: string): string =>
+  `{"name":"broken","versions":{},${rest}}`;
+
+/** Versions `1.0.0` to `1.0.<count - 1>`. */
+const versionsUpTo = (count: number): string[] =>
+  Array.from({ length: count }, (_, at) => `1.0.${at}`);
 
 const leftPad = {
   name: "left-pad",
@@ -340,50 +464,28 @@ describe("a package's metadata", () => {
 
   it("fails as unavailable when the registry's answer breaks off mid-body", async () => {
     await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
     registry.override("/left-pad", broken);
-    registry.override(registry.tarballPath("left-pad", "1.3.0"), broken);
-    expect([
-      await outcome(connect.npmMetadata("left-pad")),
-      await outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      ),
-    ]).toStrictEqual([
-      "package.registry_unavailable",
-      "package.registry_unavailable",
-    ]);
+    await expect(outcome(connect.npmMetadata("left-pad"))).resolves.toBe(
+      "package.registry_unavailable"
+    );
   });
 
-  it("stops pulling a streamed answer once it passes the limit, and cancels the rest", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
+  it("stops pulling a streamed answer once it passes the limit, whatever Content-Length says, and cancels the rest", async () => {
     const chunk = 1024 * 1024;
     const metadata = streamed(registryLimits.metadataBytes / chunk + 40, chunk);
-    const tarball = streamed(registryLimits.archiveBytes / chunk + 40, chunk);
-    registry.override("/left-pad", metadata.respond);
     registry.override(
-      registry.tarballPath("left-pad", "1.3.0"),
-      tarball.respond
+      "/left-pad",
+      () =>
+        new Response(metadata.respond().body, {
+          headers: { "content-length": "100" },
+        })
     );
-    const outcomes = [
-      await outcome(connect.npmMetadata("left-pad")),
-      await outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      ),
-    ];
-    expect({
-      outcomes,
-      metadata: metadata.state,
-      tarball: tarball.state,
-    }).toStrictEqual({
-      outcomes: ["package.too_large", "package.too_large"],
+    const said = await outcome(connect.npmMetadata("left-pad"));
+    expect({ said, metadata: metadata.state }).toStrictEqual({
+      said: "package.too_large",
       // The chunk that crossed the limit is the last one read.
       metadata: {
         pulled: registryLimits.metadataBytes / chunk + 1,
-        cancelled: true,
-      },
-      tarball: {
-        pulled: registryLimits.archiveBytes / chunk + 1,
         cancelled: true,
       },
     });
@@ -391,7 +493,6 @@ describe("a package's metadata", () => {
 
   it("passes on only the newest versions when a package has more than it keeps", async () => {
     const count = registryLimits.versions + 25;
-    const day = 24 * 60 * 60 * 1000;
     const start = Date.parse("2020-01-01T00:00:00.000Z");
     const versions: Record<string, unknown> = {};
     const time: Record<string, string> = {};
@@ -433,15 +534,122 @@ describe("a package's metadata", () => {
     });
   });
 
-  it("stops reading metadata past its limit, whatever Content-Length says", async () => {
-    const huge = `{"name":"huge","versions":{},"readme":"${"x".repeat(registryLimits.metadataBytes)}"}`;
-    registry.override(
-      "/huge",
-      () => new Response(huge, { headers: { "content-length": "100" } })
-    );
-    await expect(outcome(connect.npmMetadata("huge"))).resolves.toBe(
-      "package.too_large"
-    );
+  it("reads the same metadata whatever pieces it arrives in, as JSON.parse reads it", async () => {
+    const integrity = `sha512-${"A".repeat(86)}==`;
+    // Escapes in names and text, characters of two to four bytes, every
+    // shape of number, words, nesting and space in what isn't kept, and
+    // a version listed twice: the last one listed counts.
+    const text = [
+      ' {"_id":"pieces", "n\\u0061me" : "pieces",',
+      '"maintainers":[{"name":"\\u00e9\\"q\\\\","email":"a@b.c"},[],{},',
+      "[[1,-0.5e+10,0,1E3,-7,2.25E-2,true,false,null]]],",
+      '"dist-tags":{"latest":"1.0.1","beta":"2.0.0-b.1"},',
+      '"versions":{',
+      `"1.0.0":{"name":"pieces","version":"1.0.0","dist":{"integrity":"${integrity}"},"dependencies":{"a":"^1"}},`,
+      `"1.0.1":{"name":"pieces","version":"1.0.1","description":"Pads \u00E9 😀 \\ud83d\\ude00","dist":{"integrity":"${integrity}"},"license":"MIT","readme":"${"é€".repeat(300)}"},`,
+      `"1.0.0":{"name":"pieces","version":"1.0.0","dist":{"integrity":"${integrity}"},"dependencies":{"b":"~2"}}`,
+      "},",
+      '"time":{"created":"2020-01-01T00:00:00.000Z","1.0.0":"2026-01-01T00:00:00.000Z","1.0.1":"2026-02-01T00:00:00.000Z"},',
+      '"readme" :\t"\\n\\t\\/" , "users":{"x":true}\r\n}\n',
+    ].join("");
+    const bytes = new TextEncoder().encode(text);
+    const inPieces = (size: number) => (): Response => {
+      let at = 0;
+      return new Response(
+        new ReadableStream<Uint8Array>(
+          {
+            pull: (controller) => {
+              if (at >= bytes.byteLength) {
+                controller.close();
+                return;
+              }
+              controller.enqueue(bytes.slice(at, at + size));
+              at += size;
+            },
+          },
+          { highWaterMark: 0 }
+        )
+      );
+    };
+    const read: unknown[] = [];
+    for (const size of [1, 2, 3, 5, 7, 64, bytes.byteLength]) {
+      registry.override("/pieces", inPieces(size));
+      // One size after another, each read on its own.
+      // oxlint-disable-next-line no-await-in-loop
+      const { versions, latest } = await connect.npmMetadata("pieces");
+      read.push({
+        latest,
+        versions: versions.map(
+          ({ version, publishedAt, dependencies, license }) => ({
+            version,
+            publishedAt,
+            dependencies,
+            license,
+          })
+        ),
+      });
+    }
+    const expected = {
+      latest: "1.0.1",
+      versions: [
+        {
+          version: "1.0.0",
+          publishedAt: "2026-01-01T00:00:00.000Z",
+          dependencies: { b: "~2" },
+          license: null,
+        },
+        {
+          version: "1.0.1",
+          publishedAt: "2026-02-01T00:00:00.000Z",
+          dependencies: {},
+          license: "MIT",
+        },
+      ],
+    };
+    expect(read).toStrictEqual(Array.from({ length: 7 }, () => expected));
+  });
+
+  it("refuses metadata that isn't JSON anywhere in it, in what it doesn't keep too, as unavailable", async () => {
+    const answers: Record<string, string | Uint8Array> = {
+      whole: brokenAnswer('"users":{"x":[true,null,-1.5e3]}'),
+      trailingComma: brokenAnswer('"users":{"x":true,}'),
+      leadingZero: brokenAnswer('"users":{"x":01}'),
+      signAlone: brokenAnswer('"users":-'),
+      dotAlone: brokenAnswer('"users":1.'),
+      exponentAlone: brokenAnswer('"users":1e+'),
+      unknownWord: brokenAnswer('"users":tru'),
+      missingComma: brokenAnswer('"users":[1 2]'),
+      missingColon: brokenAnswer('"users" 1'),
+      unknownEscape: brokenAnswer('"readme":"\\x"'),
+      shortEscape: brokenAnswer('"readme":"\\u12G4"'),
+      controlCharacter: brokenAnswer('"readme":"a\u0001b"'),
+      singleQuotes: brokenAnswer("\"readme\":'x'"),
+      cutShort: brokenAnswer('"users":{}').slice(0, -1),
+      textAfter: `${brokenAnswer('"users":{}')}x`,
+      twoValues: `${brokenAnswer('"users":{}')}{}`,
+      notAnObject: '["name","broken"]',
+      notUtf8: new Uint8Array([
+        ...new TextEncoder().encode(brokenAnswer('"readme":"')),
+        0xff,
+        ...new TextEncoder().encode('"}'),
+      ]),
+    };
+    const said: Record<string, string> = {};
+    for (const [name, body] of Object.entries(answers)) {
+      registry.override("/broken", () => new Response(body));
+      // One answer after another, so each says what it came to.
+      // oxlint-disable-next-line no-await-in-loop
+      said[name] = await outcome(connect.npmMetadata("broken"));
+    }
+    expect(said).toStrictEqual({
+      ...Object.fromEntries(
+        Object.keys(answers).map((name) => [
+          name,
+          "package.registry_unavailable",
+        ])
+      ),
+      whole: "ok",
+    });
   });
 });
 
@@ -531,126 +739,6 @@ describe("redirects", () => {
       registryLimits.redirects + 1
     );
   });
-
-  it("refuses a tarball's redirect to another host", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    registry.override(
-      registry.tarballPath("left-pad", "1.3.0"),
-      () =>
-        new Response(null, {
-          status: 302,
-          headers: { location: "https://cdn.evil.example/left-pad.tgz" },
-        })
-    );
-    await expect(
-      outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      )
-    ).resolves.toBe("package.redirect_refused");
-    expect(elsewhere).toStrictEqual([]);
-  });
-});
-
-describe("a tarball", () => {
-  it("is passed on when its SHA-512 is the integrity asked for", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    const bytes = await connect.npmTarball({
-      name: "left-pad",
-      version: "1.3.0",
-      integrity,
-    });
-    // A gzip stream.
-    expect([...bytes.subarray(0, 2)]).toStrictEqual([0x1f, 0x8b]);
-    expect(registry.asked.map(({ path }) => path)).toStrictEqual([
-      "/left-pad/-/left-pad-1.3.0.tgz",
-    ]);
-  });
-
-  it("is fetched from the registry's own path for it, never the URL the metadata names", async () => {
-    await registry.publish({ ...leftPad, name: "@acme/pad" });
-    const integrity = registry.integrityOf("@acme/pad", "1.3.0") ?? "";
-    await connect.npmTarball({
-      name: "@acme/pad",
-      version: "1.3.0",
-      integrity,
-    });
-    expect(registry.asked.map(({ path }) => path)).toStrictEqual([
-      "/@acme/pad/-/pad-1.3.0.tgz",
-    ]);
-  });
-
-  it("is refused when the registry sends other bytes", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    registry.override(
-      registry.tarballPath("left-pad", "1.3.0"),
-      () => new Response(new Uint8Array([0x1f, 0x8b, 8, 0, 0, 0]))
-    );
-    await expect(
-      outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      )
-    ).resolves.toBe("package.integrity_mismatch");
-  });
-
-  it("is refused when the metadata named other bytes than the registry has", async () => {
-    await registry.publish({
-      ...leftPad,
-      integrity: `sha512-${"B".repeat(86)}==`,
-    });
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    await expect(
-      outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      )
-    ).resolves.toBe("package.integrity_mismatch");
-  });
-
-  it("is asked for by SHA-512 only, an exact version and an npm name", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    const asks = [
-      { name: "left-pad", version: "1.3.0", integrity: "sha1-abc" },
-      { name: "left-pad", version: "^1.3.0", integrity },
-      { name: "left-pad", version: "latest", integrity },
-      { name: "../left-pad", version: "1.3.0", integrity },
-      { name: "left-pad", version: "1.3.0", integrity, url: "https://x" },
-    ];
-    const outcomes = await Promise.all(
-      asks.map(async (ask) => await outcome(connect.npmTarball(ask)))
-    );
-    expect(new Set(outcomes)).toStrictEqual(new Set(["package.invalid"]));
-    expect(registry.asked).toStrictEqual([]);
-  });
-
-  it("is cut off past its limit, whatever Content-Length says", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    registry.override(
-      registry.tarballPath("left-pad", "1.3.0"),
-      () =>
-        new Response(new Uint8Array(registryLimits.archiveBytes + 1), {
-          headers: { "content-length": "1024" },
-        })
-    );
-    await expect(
-      outcome(
-        connect.npmTarball({ name: "left-pad", version: "1.3.0", integrity })
-      )
-    ).resolves.toBe("package.too_large");
-  });
-
-  it("is not found for a version the registry doesn't have", async () => {
-    await registry.publish(leftPad);
-    const integrity = registry.integrityOf("left-pad", "1.3.0") ?? "";
-    await expect(
-      outcome(
-        connect.npmTarball({ name: "left-pad", version: "9.9.9", integrity })
-      )
-    ).resolves.toBe("package.not_found");
-  });
 });
 
 describe("reading large metadata", () => {
@@ -705,137 +793,128 @@ describe("reading large metadata", () => {
     });
   });
 
-  it("refuses at once, as busy, metadata past what this isolate reads at once, and reads again once that is given back", async () => {
-    await registry.publish(leftPad);
-    await registry.publish({ ...leftPad, name: "right-pad" });
-    const declared = registryLimits.metadataBytes;
-    // One answer that declares 20 MiB and holds: its read keeps its share.
-    // It ends on its own, in its own request, once the test lets it. It
-    // used to signal the test with a promise and be ended by the test:
-    // one request settling another's promise or stream, which workerd
-    // doesn't carry. Under load workerd took a request for hung and
-    // cancelled it, and the test's next step never settled.
-    const first = { reading: false, letGo: false, expired: false };
-    registry.override(
-      "/left-pad",
-      () =>
-        new Response(
-          new ReadableStream<Uint8Array>(
-            {
-              pull: async (controller) => {
-                // Pulled once the read reserved its share and reads.
-                first.reading = true;
-                await until("the test to let the first answer go", () =>
-                  first.letGo ? true : undefined
-                ).catch(() => {
-                  first.expired = true;
-                });
-                controller.error(new TypeError("Network connection lost."));
-              },
-            },
-            { highWaterMark: 0 }
-          ),
-          { headers: { "content-length": String(declared) } }
-        )
+  it("reads metadata far past what it could hold whole, keeping only what it passes on: 40 MiB of versions and READMEs while other reads hold all but 8 MiB of the budget", async () => {
+    // Eight reads that hold their shares, leaving this one 8 MiB: it
+    // holds less than that at every moment, or it is refused as busy.
+    const others = await heldReads(metadataBudgetBytes / metadataReadBytes - 2);
+    const count = 1200;
+    const answer = packumentStream("big", count, (index) => ({
+      license: "MIT",
+      dependencies: { "is-number": `^${index}.0.0` },
+      peerDependencies: { react: "^19.0.0" },
+      peerDependenciesMeta: { react: { optional: true } },
+      readme: "x".repeat(36 * 1024),
+    }));
+    registry.override("/big", answer.respond);
+    const metadata = await connect.npmMetadata("big");
+    others.holds.letGo = true;
+    const ended = await Promise.all(others.ending);
+    expect({
+      sentPast40MiB: answer.state.sent > 40 * 1024 * 1024,
+      versions: metadata.versions.length,
+      latest: metadata.latest,
+      last: metadata.versions.at(-1),
+      text: JSON.stringify(metadata).includes("xxxx"),
+      expired: others.holds.expired,
+      ended: new Set(ended),
+    }).toStrictEqual({
+      sentPast40MiB: true,
+      versions: count,
+      latest: "1.0.1199",
+      last: {
+        version: "1.0.1199",
+        publishedAt: new Date(
+          Date.parse(firstPublished) + 1199 * day
+        ).toISOString(),
+        integrity: `sha512-${"A".repeat(86)}==`,
+        license: "MIT",
+        dependencies: { "is-number": "^1199.0.0" },
+        optionalDependencies: {},
+        peerDependencies: { react: "^19.0.0" },
+        optionalPeers: ["react"],
+        bundlesDependencies: false,
+        installScripts: [],
+        gypfile: false,
+        os: [],
+        cpu: [],
+        deprecated: false,
+        typed: false,
+      },
+      text: false,
+      expired: false,
+      ended: new Set(["package.registry_unavailable"]),
+    });
+  });
+
+  it("refuses as too large a package that would keep more than one may, and cancels the rest", async () => {
+    // Each version lists 200 dependencies: past `metadataKeptBytes`
+    // well before the last.
+    const dependencies = Object.fromEntries(
+      Array.from({ length: 200 }, (_, at) => [`dependency-${at}`, "^1.0.0"])
     );
-    registry.override(
-      "/right-pad",
-      () =>
-        new Response("{}", {
-          headers: { "content-length": String(declared) },
-        })
-    );
-    const firstEnding = outcome(connect.npmMetadata("left-pad"));
-    await until("the first answer to be read", () =>
-      first.reading ? true : undefined
-    );
-    const second = await outcome(connect.npmMetadata("right-pad"));
-    first.letGo = true;
-    const firstEnded = await firstEnding;
-    // Given back however the first ended: the next read goes ahead.
-    registry.reset();
-    await registry.publish({ ...leftPad, name: "right-pad" });
-    const after = await outcome(connect.npmMetadata("right-pad"));
-    expect({ second, firstEnded, after, expired: first.expired }).toStrictEqual(
-      {
-        // Let go by the test, not by the hold running out first.
-        expired: false,
-        second: "package.registry_busy",
-        firstEnded: "package.registry_unavailable",
-        after: "ok",
-      }
-    );
+    const count = Math.ceil(metadataKeptBytes / 16_000) * 2;
+    const answer = packumentStream("wide", count, () => ({ dependencies }));
+    registry.override("/wide", answer.respond);
+    const said = await outcome(connect.npmMetadata("wide"));
+    expect({
+      said,
+      cancelled: answer.state.cancelled,
+      versionsSent: answer.state.versions < count,
+    }).toStrictEqual({
+      said: "package.too_large",
+      cancelled: true,
+      versionsSent: true,
+    });
   });
 });
 
 describe("refusing metadata as busy", () => {
-  it("cancels the registry's answer whenever it refuses one as busy, before or after its size is known", async () => {
-    // Two answers that hold until the test lets them go, then break off,
-    // declaring between them every byte of the isolate's 40 MiB budget for
-    // metadata (src/npm.ts): the most one may be, and the rest. Each ends
-    // on its own, in its own request: one request's stream can't be ended
-    // from another's.
-    const holds = { reading: 0, letGo: false, expired: false };
-    const held = (declared: number) => (): Response =>
-      new Response(
-        new ReadableStream<Uint8Array>(
-          {
-            pull: async (controller) => {
-              // Pulled once the read reserved its share and reads.
-              holds.reading += 1;
-              await until("the test to let the held answers go", () =>
-                holds.letGo ? true : undefined
-              ).catch(() => {
-                holds.expired = true;
-              });
-              controller.error(new TypeError("Network connection lost."));
-            },
-          },
-          { highWaterMark: 0 }
-        ),
-        { headers: { "content-length": String(declared) } }
-      );
-    registry.override("/held-one", held(registryLimits.metadataBytes));
-    registry.override(
-      "/held-two",
-      held(40 * 1024 * 1024 - registryLimits.metadataBytes)
-    );
-    const ending = [
-      outcome(connect.npmMetadata("held-one")),
-      outcome(connect.npmMetadata("held-two")),
-    ];
-    await until("both held answers to be read", () =>
-      holds.reading === 2 ? true : undefined
-    );
-    // One that says nothing of its size, refused once it would take its
-    // first buffer; and one that declares its size, refused at once.
+  it("refuses at once, as busy, a read past what this isolate reads at once, cancelling its answer, and reads again once that is given back", async () => {
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes);
     const unsized = streamed(4, 1024);
     registry.override("/unsized", unsized.respond);
-    const sized = streamed(4, 1024);
-    registry.override(
-      "/sized",
-      () =>
-        new Response(sized.respond().body, {
-          headers: { "content-length": "4096" },
-        })
-    );
-    const refused = [
-      await outcome(connect.npmMetadata("unsized")),
-      await outcome(connect.npmMetadata("sized")),
-    ];
-    holds.letGo = true;
-    const ended = await Promise.all(ending);
+    const refused = await outcome(connect.npmMetadata("unsized"));
+    held.holds.letGo = true;
+    const ended = await Promise.all(held.ending);
+    // Given back however they ended: the next read goes ahead.
+    await registry.publish(leftPad);
+    const after = await outcome(connect.npmMetadata("left-pad"));
     expect({
       // Let go by the test, not by the holds running out first.
-      expired: holds.expired,
+      expired: held.holds.expired,
       refused,
-      cancelled: [unsized.state.cancelled, sized.state.cancelled],
-      ended,
+      cancelled: unsized.state.cancelled,
+      ended: new Set(ended),
+      after,
     }).toStrictEqual({
       expired: false,
-      refused: ["package.registry_busy", "package.registry_busy"],
-      cancelled: [true, true],
-      ended: ["package.registry_unavailable", "package.registry_unavailable"],
+      refused: "package.registry_busy",
+      cancelled: true,
+      ended: new Set(["package.registry_unavailable"]),
+      after: "ok",
+    });
+  });
+
+  it("refuses as busy, part way through, a read that would keep more than is left, cancelling the rest", async () => {
+    // What is left is one read's share, and nothing to keep.
+    const held = await heldReads(metadataBudgetBytes / metadataReadBytes - 1);
+    const answer = packumentStream("keeping", 50, () => ({}));
+    registry.override("/keeping", answer.respond);
+    const refused = await outcome(connect.npmMetadata("keeping"));
+    held.holds.letGo = true;
+    const ended = await Promise.all(held.ending);
+    expect({
+      expired: held.holds.expired,
+      refused,
+      cancelled: answer.state.cancelled,
+      partWay: answer.state.versions > 0 && answer.state.versions < 50,
+      ended: new Set(ended),
+    }).toStrictEqual({
+      expired: false,
+      refused: "package.registry_busy",
+      cancelled: true,
+      partWay: true,
+      ended: new Set(["package.registry_unavailable"]),
     });
   });
 });
@@ -1046,6 +1125,29 @@ describe("OSV.dev's malware reports, through connect", () => {
       },
       elsewhere: [],
       registry: 0,
+    });
+  });
+
+  it("asks for the versions of a graph of the most packages one holds in one batch, and refuses to be asked for more", async () => {
+    osv.report("many", "1.0.999", "MAL-2026-12435");
+    const answered = await connect.npmMalwareReports({
+      many: versionsUpTo(dependencyMaxPackages),
+    });
+    const batches = osv.asked.map(
+      ({ body }) =>
+        z.object({ queries: z.array(z.unknown()) }).parse(JSON.parse(body))
+          .queries.length
+    );
+    const more = await outcome(
+      connect.npmMalwareReports({
+        many: versionsUpTo(dependencyMaxPackages + 1),
+      })
+    );
+    expect({ answered, batches, more, asked: osv.asked.length }).toStrictEqual({
+      answered: [{ name: "many", version: "1.0.999", id: "MAL-2026-12435" }],
+      batches: [1000],
+      more: "package.invalid",
+      asked: 1,
     });
   });
 
