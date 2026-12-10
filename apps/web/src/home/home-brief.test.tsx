@@ -22,8 +22,9 @@ import {
 // name, each opened in place, rated, left out from now on, put off,
 // marked done and brought back, the count Home says and the sidebar's
 // the same; Look again, which asks for the brief anew and reads it until
-// it is written, or says calmly why not; and Tune Home, which keeps what
-// the person chose of the connections they use.
+// it is written, or says calmly why not, in a toast; and Tune Home, which
+// keeps what the person chose of the connections they use, and suggests
+// what the catalog offers to a person who uses none.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -37,6 +38,12 @@ const card = (id: string): HTMLElement => {
   }
   return found;
 };
+
+/** The toasts in sight, each by what it says. */
+const toasts = (): string[] =>
+  [...document.querySelectorAll('[data-slot="toast"]')].map((each) =>
+    each.textContent.trim()
+  );
 
 /** Types `value` into `field` and presses Enter, as a person does. */
 const enter = async (field: HTMLInputElement | null, value: string) => {
@@ -220,13 +227,23 @@ describe("Home's brief", () => {
     });
   });
 
-  it("says calmly why it can't look again yet", async () => {
+  it("says calmly why it can't look again yet, in a toast beside Home", async () => {
     await openHome({ items: [], brief: { cooldown: true } });
     await press(buttonIn(document.body, "Look again"));
+    const why =
+      "Your brief was just updated. You can look again in a few minutes.";
+    await vi.waitFor(() => {
+      expect(toasts()).toStrictEqual([why]);
+    });
 
-    expect(document.body.textContent).toContain(
-      "Your brief was just updated. You can look again in a few minutes."
-    );
+    // Home's intro, the greeting and the lines that hold Look again, says nothing of it.
+    const intro = buttonIn(document.body, "Look again")?.closest("p")
+      ?.parentElement?.textContent;
+
+    expect({
+      intro: intro?.includes("Everything is done for today."),
+      said: intro?.includes(why),
+    }).toStrictEqual({ intro: true, said: false });
   });
 
   it("keeps what the person chose in Tune Home, of the connections they use", async () => {
@@ -269,6 +286,62 @@ describe("Home's brief", () => {
           muteRules: [],
         },
       ],
+    });
+  });
+
+  it("suggests what the catalog offers in Tune Home, to a person who uses no connection yet", async () => {
+    await openHome({
+      items: [],
+      connections: {
+        listed: [],
+        catalog: {
+          composio: "off",
+          entries: [
+            { ...catalogEntry("notes-box", "Notes Box"), source: "composio" },
+            {
+              ...catalogEntry("custom-crm-mcp", "Custom CRM"),
+              description: "Deals and contacts, kept together.",
+            },
+            { ...catalogEntry("office-suite", "Office Suite"), suite: true },
+            { ...catalogEntry("vault", "Vault"), sharedOnly: true },
+            { ...catalogEntry("old-desk", "Old Desk"), offered: false },
+            catalogEntry("ticket-desk", "Ticket Desk"),
+          ],
+        },
+      },
+    });
+    await press(buttonIn(document.body, "Tune Home"));
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
+    const links = [...(dialog?.querySelectorAll("a") ?? [])].map((each) => ({
+      name: each.getAttribute("aria-label") ?? each.textContent.trim(),
+      to: decodeURIComponent(each.getAttribute("href") ?? ""),
+    }));
+
+    expect({
+      links,
+      described: dialog?.textContent.includes(
+        "Deals and contacts, kept together."
+      ),
+      switches: dialog?.querySelectorAll('[role="switch"]').length,
+    }).toStrictEqual({
+      links: [
+        {
+          name: "Connect Office Suite",
+          to: "/connectors/connector:office-suite",
+        },
+        {
+          name: "Connect Custom CRM",
+          to: "/connectors/connector:custom-crm-mcp",
+        },
+        {
+          name: "Connect Ticket Desk",
+          to: "/connectors/connector:ticket-desk",
+        },
+        { name: "Connect Notes Box", to: "/connectors/composio:notes-box" },
+        { name: "All connectors", to: "/connectors" },
+      ],
+      described: true,
+      switches: 0,
     });
   });
 });

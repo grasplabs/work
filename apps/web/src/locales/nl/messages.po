@@ -2437,14 +2437,6 @@ msgstr "Voeg een bron toe voor elk systeem dat Grasp events stuurt."
 msgid "Add a time"
 msgstr "Tijd toevoegen"
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Add a topic, like prep for my meetings, then press Enter"
-msgstr "Voeg een onderwerp toe, zoals meetingvoorbereiding, en druk op Enter"
-
-#: src/home/home-preferences-dialog.tsx
-msgid "Add a topic, like recruiting reminders, then press Enter"
-msgstr "Voeg een onderwerp toe, zoals wervingsherinneringen, en druk op Enter"
-
 #: src/workflows/workflow-triggers.tsx
 msgid "Add a trigger"
 msgstr "Een trigger toevoegen"
@@ -2523,6 +2515,11 @@ msgstr "Voeg realistische testgegevens toe aan de App, een paar records per tabe
 #: src/apps/indexes-view.tsx
 msgid "Add search"
 msgstr "Zoeken toevoegen"
+
+#: src/home/home-preferences-parts.tsx
+msgctxt "an app for Home to read"
+msgid "Add source"
+msgstr "Bron toevoegen"
 
 #: src/chat/draft-card.tsx
 msgid "Add task"
@@ -2819,6 +2816,10 @@ msgstr "Alle apps"
 #: src/chat/sidebar-chats.tsx
 msgid "All chats"
 msgstr "Alle chats"
+
+#: src/home/home-preferences-parts.tsx
+msgid "All connectors"
+msgstr "Alle connectoren"
 
 #: src/settings/add-connection/words.ts
 msgid "All providers"
@@ -5140,6 +5141,11 @@ msgstr "Bevestigd. Ga verder."
 msgid "Connect"
 msgstr "Koppelen"
 
+#: src/home/home-preferences-parts.tsx
+msgctxt "connects an app"
+msgid "Connect"
+msgstr "Koppelen"
+
 #: src/onboarding/ai-choice.tsx
 msgctxt "setup"
 msgid "Connect"
@@ -5158,6 +5164,7 @@ msgstr "{app} opnieuw koppelen"
 msgid "Connect {appName}"
 msgstr "{appName} koppelen"
 
+#: src/home/home-preferences-parts.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
@@ -5198,6 +5205,10 @@ msgstr "Koppel een AI-provider om vragen te stellen"
 msgid "Connect an AI provider to start asking. Ask your admin to connect one."
 msgstr "Koppel een AI-aanbieder om vragen te stellen. Vraag je beheerder er een te koppelen."
 
+#: src/home/home-preferences-parts.tsx
+msgid "Connect an app, and Grasp reads it for you."
+msgstr "Koppel een app, dan leest Grasp die voor je."
+
 #: src/connections/app/words.ts
 msgid "Connect another account"
 msgstr "Nog een account koppelen"
@@ -5218,10 +5229,6 @@ msgstr "Koppel het met een sleutel van {app}. Het wordt één keer verbonden, vo
 #: src/connections/integrations-band.tsx
 msgid "Connect the apps your work runs on"
 msgstr "Koppel de apps waar je werk op draait"
-
-#: src/home/home-preferences-parts.tsx
-msgid "Connect your apps on Connectors, and Grasp reads them for you."
-msgstr "Koppel je apps bij Connectoren, dan leest Grasp ze voor je."
 
 #: src/home/home-greeting.tsx
 msgid "Connect your apps, and I'll check them for you."
@@ -6806,6 +6813,14 @@ msgstr "Duur"
 msgid "Dusk"
 msgstr "Schemer"
 
+#: src/home/home-preferences-dialog.tsx
+msgid "e.g. prep for my meetings"
+msgstr "bijv. voorbereiding op mijn meetings"
+
+#: src/home/home-preferences-dialog.tsx
+msgid "e.g. recruiting reminders"
+msgstr "bijv. herinneringen over werving"
+
 #: src/settings/erasures.tsx
 msgid "Each area is erased on its own. One that fails is tried again until it is done, even after you close this."
 msgstr "Elk onderdeel wordt apart gewist. Mislukt er een, dan wordt het opnieuw geprobeerd tot het klaar is, ook nadat u dit sluit."
@@ -7047,6 +7062,11 @@ msgstr "Beëindigt de workflow"
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Ends the workflow: at the end it says what it gives back, in a lane it stops and says why."
 msgstr "Beëindigt de workflow: aan het eind zegt het wat het teruggeeft, in een baan stopt het en zegt het waarom."
+
+#: src/home/home-preferences-dialog.tsx
+msgctxt "the keyboard key"
+msgid "Enter"
+msgstr "Enter"
 
 #: src/error-words.ts
 msgid "Enter a company name of up to 80 characters, on one line."
@@ -8701,10 +8721,6 @@ msgstr "Grasp mailt iedereen een eigen link. Hier staat wat jij nog moet doen."
 msgid "Grasp emails their link to this address. Already sent it yourself? Mark it as sent instead."
 msgstr "Grasp mailt de link naar dit adres. Heb je hem al zelf gestuurd? Markeer hem dan als verstuurd."
 
-#: src/home/home-preferences-dialog.tsx
-msgid "Grasp follows these right away."
-msgstr "Grasp volgt deze meteen."
-
 #: src/apps/app-workspace.tsx
 msgid "Grasp is building"
 msgstr "Grasp is aan het bouwen"
@@ -8827,10 +8843,6 @@ msgstr "Grasp bereikt het via het netwerk van je bedrijf op {address}. Het wordt
 #: src/connections/integrations-band.tsx
 msgid "Grasp reaches only what you connect."
 msgstr "Grasp bereikt alleen wat je koppelt."
-
-#: src/home/home-preferences-parts.tsx
-msgid "Grasp reads these when they involve you."
-msgstr "Grasp leest deze als ze over jou gaan."
 
 #: src/settings/directory-reads.tsx
 msgid "Grasp reads your directory once a day, and keeps members, their teams and their suspensions as it says."
@@ -18526,6 +18538,10 @@ msgstr "De pagina’s van de app worden nog voorbereid. Probeer het zo opnieuw."
 #: src/error-words.ts
 msgid "The App's tests fail, so it wasn't published. Ask Grasp in the chat to fix them."
 msgstr "De tests van de app slagen niet, dus de app is niet gepubliceerd. Vraag Grasp in de chat om ze te verbeteren."
+
+#: src/home/home-preferences-parts.tsx
+msgid "The apps Grasp reads for you."
+msgstr "De apps die Grasp voor je leest."
 
 #: src/chat/builds.tsx
 msgid "The Apps this chat builds didn't load."

@@ -1,4 +1,6 @@
+import { homeBriefErrors } from "@grasp-os/shared/home-brief";
 import type { HomeBriefView } from "@grasp-os/shared/home-brief";
+import { toast } from "@grasp-os/ui/components/toast";
 import { durations } from "@grasp-os/ui/lib/tokens.values";
 import { useReducedMotion } from "@grasp-os/ui/lib/utils";
 import { useRouter } from "@tanstack/react-router";
@@ -12,8 +14,9 @@ import { useCore } from "../use-core.ts";
 // assistant reads for them, so Home reads the brief every so often
 // (`home.read`, which asks no model) until it is written, then reads Home
 // whole again: the notices it wrote, and anything it would change, held
-// for the person's yes among what waits. Refused (asked again too soon),
-// Home says why, calmly. Home's arrival, the greeting, its lines, the
+// for the person's yes among what waits. Refused, a toast says why, at the
+// page's corner, so Home's own lines never shift: calmly when it was asked
+// again too soon, as a failure otherwise. Home's arrival, the greeting, its lines, the
 // rows and the cards rising in on their beats, plays once a visit, and
 // again for the list and the cards once a look again settles.
 
@@ -42,18 +45,20 @@ const runStatusOf = async (
   }
 };
 
-/** Asks for the brief anew: its view, else why not. */
-const refreshOf = async (
-  core: Core
-): Promise<{ view: HomeBriefView } | { reason: string }> => {
+/** Asks for the brief anew: its view, else none, once a toast said why not. */
+const refreshOf = async (core: Core): Promise<HomeBriefView | undefined> => {
   try {
-    return {
-      view: await core.withSession(
-        async (session) => await session.home.refresh()
-      ),
-    };
+    return await core.withSession(
+      async (session) => await session.home.refresh()
+    );
   } catch (error) {
-    return { reason: changeFailureText(error) };
+    // Asked again too soon is no failure: it says so calmly.
+    const tell =
+      homeBriefErrors.codeOf(error) === "home.refresh_cooldown"
+        ? toast.info
+        : toast.error;
+    tell(changeFailureText(error));
+    return undefined;
   }
 };
 
@@ -67,7 +72,6 @@ export const useLookAgain = (running: boolean) => {
   const still = useReducedMotion();
   const [asked, setAsked] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState<string>();
   const [beats, setBeats] = useState<Beats | undefined>(() =>
     arrived || still ? undefined : "arrive"
   );
@@ -117,13 +121,13 @@ export const useLookAgain = (running: boolean) => {
     if (looking) {
       return;
     }
-    setNote(undefined);
     setAsking(true);
-    const answer = await refreshOf(core);
+    const view = await refreshOf(core);
     setAsking(false);
-    if ("reason" in answer) {
-      setNote(answer.reason);
-    } else if (answer.view.runStatus === "running") {
+    if (view === undefined) {
+      return;
+    }
+    if (view.runStatus === "running") {
       setAsked(true);
     } else {
       await router.invalidate({ sync: true });
@@ -132,7 +136,6 @@ export const useLookAgain = (running: boolean) => {
   };
   return {
     looking,
-    note,
     lookAgain: () => {
       void lookAgain();
     },

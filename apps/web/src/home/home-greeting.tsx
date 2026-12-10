@@ -113,7 +113,6 @@ export const HomeIntro = ({
   arriving,
   looking,
   onLookAgain,
-  note,
 }: {
   name: string | undefined;
   /** The brief's own line on the day, once written. */
@@ -125,8 +124,6 @@ export const HomeIntro = ({
   /** While Grasp looks again. */
   looking: boolean;
   onLookAgain: () => void;
-  /** Why it can't look again now. */
-  note: string | undefined;
 }) => {
   const { t } = useLingui();
   const { first, words } = useGreeting(name);
@@ -165,13 +162,6 @@ export const HomeIntro = ({
           </Text>
         </span>
       </p>
-      {note === undefined ? null : (
-        <output>
-          <Text as="span" color="muted" size="sm">
-            {note}
-          </Text>
-        </output>
-      )}
     </div>
   );
 };

@@ -17,7 +17,10 @@ import { HomeList, SHOWN_ROWS } from "./home-list.tsx";
 import { useLookAgain } from "./home-look-again.ts";
 import { useLookedAt } from "./home-looked-at.ts";
 import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
-import type { HomeSourceConnection } from "./home-sources.ts";
+import type {
+  HomeRecommendedSource,
+  HomeSourceConnection,
+} from "./home-sources.ts";
 import { readSources } from "./home-sources.ts";
 import { homeStyles } from "./home-styles.ts";
 import { HomeTuneContext, TuneButton, TuneStatus } from "./home-tune.tsx";
@@ -36,6 +39,7 @@ export const HomePage = ({
   read,
   brief,
   sources,
+  recommended,
   chosen,
   name,
 }: {
@@ -44,6 +48,8 @@ export const HomePage = ({
   brief: HomeBriefView | undefined;
   /** The connections the brief may read. */
   sources: readonly HomeSourceConnection[];
+  /** The connectors suggested in Tune Home while the person uses none. */
+  recommended: readonly HomeRecommendedSource[];
   /** The card a row picked (`?item=`). */
   chosen: string | undefined;
   /** The person's first name, for the greeting. */
@@ -95,7 +101,6 @@ export const HomePage = ({
                   checked={checked}
                   looking={look.looking}
                   name={name}
-                  note={look.note}
                   onLookAgain={() => {
                     look.lookAgain();
                   }}
@@ -181,6 +186,7 @@ export const HomePage = ({
             muteRules: [],
           }
         }
+        recommended={recommended}
         round={dialog.round}
         sources={sources}
       />
