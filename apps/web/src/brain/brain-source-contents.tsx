@@ -46,7 +46,7 @@ const NoteName = ({
   children,
 }: {
   id: string;
-  byId: Map<string, Note>;
+  byId: ReadonlyMap<string, Note>;
   /** The team's name. */
   children: string;
 }) => {
@@ -64,10 +64,13 @@ const NoteName = ({
 
 const TeamTable = ({
   rows,
+  roles,
   byId,
 }: {
   rows: TeamRow[];
-  byId: Map<string, Note>;
+  /** Whether the list gives any team its roles: core gives them an admin alone, so for anyone else the column is left out, never "Not listed" for every team. */
+  roles: boolean;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const { t } = useLingui();
   const unknown = t({ message: "Unknown", context: "number of people" });
@@ -75,7 +78,7 @@ const TeamTable = ({
     count === null ? unknown : formatNumber(count);
 
   return (
-    <Table aria-label={t`Teams and roles`}>
+    <Table aria-label={roles ? t`Teams and roles` : t`Teams`}>
       <TableHeader>
         <TableRow>
           <TableHead>
@@ -84,9 +87,11 @@ const TeamTable = ({
           <TableHead align="end">
             <Trans context="column: how many people">People</Trans>
           </TableHead>
-          <TableHead>
-            <Trans>Roles</Trans>
-          </TableHead>
+          {roles ? (
+            <TableHead>
+              <Trans>Roles</Trans>
+            </TableHead>
+          ) : null}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -112,19 +117,21 @@ const TeamTable = ({
                   </Text>
                 )}
               </TableCell>
-              <TableCell wrap>
-                <Text as="span" size="sm" color="muted">
-                  {row.roles.length > 0
-                    ? formatList(
-                        row.roles.map((role) =>
-                          role.people === null
-                            ? role.name
-                            : `${role.name} (${formatNumber(role.people)})`
+              {roles ? (
+                <TableCell wrap>
+                  <Text as="span" size="sm" color="muted">
+                    {row.roles.length > 0
+                      ? formatList(
+                          row.roles.map((role) =>
+                            role.people === null
+                              ? role.name
+                              : `${role.name} (${formatNumber(role.people)})`
+                          )
                         )
-                      )
-                    : t`Not listed`}
-                </Text>
-              </TableCell>
+                      : t`Not listed`}
+                  </Text>
+                </TableCell>
+              ) : null}
             </TableRow>
           );
         })}
@@ -142,21 +149,23 @@ export const SourceContentsTable = ({
   byId,
 }: {
   contents: SourceContents;
-  byId: Map<string, Note>;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const [open, setOpen] = useState(false);
   const rows = contents.rows.length;
   const hidden = open || rows <= show + 1 ? 0 : rows - show;
+  const roles = contents.rows.some((row) => row.roles.length > 0);
   return (
     <section {...stylex.props(styles.section)}>
       <Heading level={2} size="2xs">
-        <Trans>Teams and roles</Trans>{" "}
+        {roles ? <Trans>Teams and roles</Trans> : <Trans>Teams</Trans>}{" "}
         <Text as="span" size="sm" color="muted">
           {formatNumber(rows)}
         </Text>
       </Heading>
       <TeamTable
         byId={byId}
+        roles={roles}
         rows={hidden > 0 ? contents.rows.slice(0, show) : contents.rows}
       />
       {hidden > 0 ? (

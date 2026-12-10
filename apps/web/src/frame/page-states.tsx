@@ -599,16 +599,18 @@ export const PageError = ({
  * the read failed, or the read alone hung), otherwise as soon as the next
  * one answers. So "can't be reached" stays only while core can't be; a
  * read that fails again waits for the connection after. A refusal, or
- * something core doesn't have, is core's answer: never read again.
+ * something core doesn't have, is core's answer: never read again. A part
+ * that reads for itself (frame/part-not-loaded.tsx) passes its read, which
+ * is `undefined` until the first one lands.
  */
-const useReadAgainWhenBack = (
-  page: Loaded<unknown>,
+export const useReadAgainWhenBack = (
+  page: Loaded<unknown> | undefined,
   again?: () => void,
   reread?: () => Promise<void>
 ): void => {
   const router = useRouter();
   const core = useCore();
-  const offline = page.state === "offline";
+  const offline = page?.state === "offline";
   // The latest `again`, which a section may make anew at each render.
   const readAgain = useEffectEvent((): void => {
     if (reread !== undefined) {

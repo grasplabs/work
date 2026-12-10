@@ -42,6 +42,7 @@ import { forgetActiveChats } from "../chat/active-chat.ts";
 import { ChatPanel } from "../chat/chat-panel.tsx";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { Route } from "../routes/_shell.workflows.$workflow.tsx";
+import { acted, actsBegin, actsEnded } from "../test-acts.ts";
 import { wordsOf } from "../test-words.ts";
 
 // A new workflow Build it made, on its own page, while Grasp's agent builds
@@ -209,31 +210,6 @@ const watching = () => ({
     // Nothing held.
   },
 });
-
-/** The test's latest act, once it has settled: what cleanup waits for. */
-let acting: Promise<unknown> = Promise.resolve();
-/** Whether the test is over, past its timeout too, and starts no act. */
-let ended = false;
-
-/**
- * Runs `work` in React's act, as the test's one act at a time. A test past
- * its timeout is not stopped: its act runs on, and React counts act scopes
- * across the file, so an act begun meanwhile (cleanup's, the next test's)
- * would overlap it and leave every later render held in React's queue,
- * failing each test after. Cleanup waits for this act; a test that is over
- * begins none.
- */
-const acted = async (work: () => Promise<void>): Promise<void> => {
-  if (ended) {
-    throw new Error("The test is over: it begins no act.");
-  }
-  const running = (async () => {
-    // React's act answers one `then`: awaited here alone.
-    await act(work);
-  })();
-  acting = Promise.allSettled([running]);
-  await running;
-};
 
 /** Lets every update on its way land, on the faked clock alone. */
 const settled = async (): Promise<void> => {
@@ -410,20 +386,16 @@ describe("a new workflow's page while Grasp builds it", () => {
   }, 60_000);
 
   beforeEach(() => {
-    ended = false;
+    actsBegin();
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
   });
 
   afterEach(async () => {
-    ended = true;
-    const last = acting;
-    acting = Promise.resolve();
-    // An act that never settles keeps React's act scope open for good, so
-    // no later test in the file could render whatever this did: it waits,
-    // and fails at the hook's timeout, naming the stuck test.
-    await last;
+    // The test's last act settles first (test-acts.ts): the watch's
+    // release below still runs on the faked clock.
+    await actsEnded();
     // Takes the page down, and lets the chat's watch go, as it does a
     // moment after: each step runs, whatever the one before it threw.
     try {

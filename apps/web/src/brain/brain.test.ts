@@ -164,14 +164,58 @@ describe(buildBrain, () => {
         ...each.linked.flatMap((group) =>
           group.refs.flatMap((ref) => (ref.to === undefined ? [] : [ref.to]))
         ),
-        ...each.timeline.flatMap((entry) =>
-          entry.to === undefined ? [] : [entry.to]
-        ),
+        ...each.timeline.flatMap((entry) => [
+          ...(entry.to === undefined ? [] : [entry.to]),
+          ...entry.quotes.flatMap(({ sourceId }) =>
+            sourceId === undefined ? [] : [sourceId]
+          ),
+        ]),
       ]
         .filter((id) => !ids.has(id))
         .map((id) => `${each.id} → ${id}`)
     );
     expect(dangling).toStrictEqual([]);
+  });
+
+  it("names a source the brain keeps no note of, a run log, without a link to it, in the timeline and its export alike", () => {
+    const run = noteIn(
+      {
+        ...ws,
+        statements: [
+          ...ws.statements,
+          {
+            id: "st-run",
+            kind: "timeSink",
+            text: "Each new client's emails are routed by a run.",
+            restsOn: "done",
+            week: "2026-W38",
+            sourceId: "src-runlog",
+            teamIds: ["team-service"],
+            toolIds: [],
+            candidateId: "cand-email",
+          },
+        ],
+      },
+      "cand-email"
+    );
+    const moment = run.timeline.find(({ quotes }) =>
+      quotes.some(({ statementId }) => statementId === "st-run")
+    );
+    const exported = noteMarkdown(run, {
+      baseUrl: "https://grasp.example",
+      exportedOn: "2026-12-10",
+    });
+    expect({
+      to: moment?.to,
+      quoted: moment?.quotes.map(({ sourceId }) => sourceId),
+      exportedToRun: exported.includes("/brain/src-runlog"),
+      exportedHere: exported.includes("/brain/cand-email#st-run"),
+    }).toStrictEqual({
+      to: undefined,
+      quoted: [undefined],
+      exportedToRun: false,
+      exportedHere: true,
+    });
   });
 
   it("opens every note with one sentence and a few short points, per kind", () => {
@@ -303,6 +347,42 @@ describe("the inventory", () => {
     // Whether it was interviewed, never by whom or when.
     expect(words(noteIn(ws, "team-mortgage"), "Interviewed")).toBe("Yes");
     expect(noteIn(ws, "team-mortgage").summary).toBe("9 people.");
+  });
+
+  it("counts a team as interviewed though its lead is no longer on the staff list", () => {
+    const leadGone: Workspace = {
+      ...ws,
+      teams: ws.teams.map((team) =>
+        team.id === "team-mortgage" ? { ...team, stakeholders: [] } : team
+      ),
+    };
+    expect(words(noteIn(leadGone, "team-mortgage"), "Interviewed")).toBe("Yes");
+  });
+
+  it("says of the company only what core tells of its sector and size, and nothing when it tells neither, as to a member", () => {
+    const summary = (sector: string, people: number) =>
+      noteIn({ ...ws, company: { ...ws.company, sector, people } }, "company")
+        .summary;
+    const member = noteIn(
+      { ...ws, company: { ...ws.company, sector: "", people: 0 } },
+      "company"
+    );
+    expect({
+      both: summary("Mortgage advice", 40),
+      sector: summary("Mortgage advice", 0),
+      people: summary("", 40),
+      neither: member.summary,
+      exported: noteMarkdown(member, {
+        baseUrl: "https://grasp.example",
+        exportedOn: "2026-12-10",
+      }).includes(`# ${member.title}\n\n- **`),
+    }).toStrictEqual({
+      both: "Mortgage advice, 40 people.",
+      sector: "Mortgage advice.",
+      people: "40 people.",
+      neither: "",
+      exported: true,
+    });
   });
 
   it("counts a team whose stakeholder no source speaks for as not interviewed yet", () => {
@@ -576,6 +656,31 @@ describe("a living brain", () => {
     expect(
       goal.timeline.find((entry) => entry.title.startsWith("Adjusted"))
     ).toMatchObject({ date: "2026-09-23", to: "src-board-checkin" });
+  });
+
+  /** What goal-answer's page says of how the board notices it, had they said `howWeNotice`. */
+  const noticeOf = (howWeNotice: string): string =>
+    noteIn(
+      {
+        ...ws,
+        goals: ws.goals.map((goal) => ({
+          ...goal,
+          versions: goal.versions.map((version) => ({
+            ...version,
+            howWeNotice,
+          })),
+        })),
+      },
+      "goal-answer"
+    ).summary;
+
+  it("says how the board would notice a goal is met in one sentence, ending once however they ended it", () => {
+    expect([noticeOf("Nobody waits."), noticeOf("Nobody waits")]).toStrictEqual(
+      [
+        "How they would notice: nobody waits.",
+        "How they would notice: nobody waits.",
+      ]
+    );
   });
 
   it("keeps a statement said again later as its own highlight in its own source", () => {

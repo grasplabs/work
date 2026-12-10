@@ -98,10 +98,11 @@ export const useCanForget = (): boolean => {
   return isAdmin(identity.role);
 };
 
-/** What is asked about: the target, what to call it, and what core said goes with it. */
+/** What is asked about: the target, what to call it, what the page says of it, and what core said goes with it. */
 interface Asking {
   target: BrainForgetTarget;
   what: string;
+  about?: ReactNode;
   preview?: BrainForgetPreview;
   failure?: string;
 }
@@ -193,14 +194,15 @@ const UndoCard = ({
 
 /**
  * One way to take things out of the brain, for a page: `ask` opens the
- * question for a target, named `what`; `element` is the question and the
- * undo card, to render once on the page. `onGone` runs once core took it
- * out.
+ * question for a target, named `what`, with what the page says of it first
+ * (`about`: a statement's words and the notes it is shown on); `element`
+ * is the question and the undo card, to render once on the page. `onGone`
+ * runs once core took it out.
  */
 export const useForget = (
   onGone?: (target: BrainForgetTarget) => void
 ): {
-  ask: (target: BrainForgetTarget, what: string) => void;
+  ask: (target: BrainForgetTarget, what: string, about?: ReactNode) => void;
   element: ReactNode;
 } => {
   const { t } = useLingui();
@@ -282,8 +284,12 @@ export const useForget = (
     setAsking((now) => (now?.target === target ? { ...now, ...said } : now));
   };
 
-  const ask = (target: BrainForgetTarget, what: string): void => {
-    setAsking({ target, what });
+  const ask = (
+    target: BrainForgetTarget,
+    what: string,
+    about?: ReactNode
+  ): void => {
+    setAsking({ target, what, about });
     void preview(target);
   };
 
@@ -303,6 +309,7 @@ export const useForget = (
             <AlertDialogTitle>{t`Remove ${what} from the brain?`}</AlertDialogTitle>
             <AlertDialogDescription>
               <span {...stylex.props(styles.lines)}>
+                {asking?.about}
                 <span {...stylex.props(styles.line)}>
                   <Trans>
                     It is gone for good and cannot be brought back. The audit

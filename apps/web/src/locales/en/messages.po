@@ -212,6 +212,10 @@ msgstr "{app}'s tools"
 msgid "{archivedCount, plural, one {# chat} other {# chats}}"
 msgstr "{archivedCount, plural, one {# chat} other {# chats}}"
 
+#: src/brain/note/team-page.tsx
+msgid "{asked, plural, one {# question} other {# questions}}"
+msgstr "{asked, plural, one {# question} other {# questions}}"
+
 #: src/settings/stephen-card.tsx
 msgid "{asked} asked"
 msgstr "{asked} asked"
@@ -482,6 +486,8 @@ msgstr "{count, plural, one {# run} other {# runs}}"
 msgid "{count, plural, one {# team, with its roles} other {# teams, with their roles}}"
 msgstr "{count, plural, one {# team, with its roles} other {# teams, with their roles}}"
 
+#. What a staff list added to the brain, when it gives no roles
+#: src/brain/brain.ts
 #: src/onboarding/company-step.tsx
 msgid "{count, plural, one {# team} other {# teams}}"
 msgstr "{count, plural, one {# team} other {# teams}}"
@@ -514,7 +520,8 @@ msgstr "{count, plural, one {# trigger matches this type. A test event starts no
 msgid "{count, plural, one {# wish} other {# wishes}}"
 msgstr "{count, plural, one {# wish} other {# wishes}}"
 
-#: src/brain/goals-editor.tsx
+#. How many workflows serve a board goal
+#: src/brain/note/vision-goals.tsx
 msgid "{count, plural, one {# workflow serves it} other {# workflows serve it}}"
 msgstr "{count, plural, one {# workflow serves it} other {# workflows serve it}}"
 
@@ -730,7 +737,7 @@ msgid "{firstShown}–{lastShown}"
 msgstr "{firstShown}–{lastShown}"
 
 #. Earlier events on a timeline, folded away
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "{folded, plural, one {# earlier} other {# earlier}}"
 msgstr "{folded, plural, one {# earlier} other {# earlier}}"
 
@@ -1002,19 +1009,14 @@ msgstr "{more, plural, one {and # more} other {and # more}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 
+#. Shows the rest of the notes that mention this one
+#: src/brain/note/mentioned-by.tsx
+msgid "{more, plural, one {Show # more} other {Show # more}}"
+msgstr "{more, plural, one {Show # more} other {Show # more}}"
+
 #: src/frame/ui-words.tsx
 msgid "{name} · {share}"
 msgstr "{name} · {share}"
-
-#: src/brain/brain-article/team-work.tsx
-msgctxt "the same pain: these teams told it too"
-msgid "{name} · also {teams}"
-msgstr "{name} · also {teams}"
-
-#: src/brain/brain-article/team-work.tsx
-msgctxt "a handover: the work passes between this team and these"
-msgid "{name} · with {teams}"
-msgstr "{name} · with {teams}"
 
 #: src/people/people-apart.ts
 msgid "{name} ({apart})"
@@ -1272,9 +1274,21 @@ msgstr "{only} uses it"
 msgid "{open, plural, one {# open question} other {# open questions}}"
 msgstr "{open, plural, one {# open question} other {# open questions}}"
 
+#. How many questions about a note are still open
+#. How many questions about a note are still open
+#: src/brain/note/team-page.tsx
+#: src/brain/note/trust-line.tsx
+msgid "{open, plural, one {# still open} other {# still open}}"
+msgstr "{open, plural, one {# still open} other {# still open}}"
+
 #: src/brain/brain-section.tsx
 msgid "{open} still open"
 msgstr "{open} still open"
+
+#. A note that mentions this one: its kind, the first sentence that does, and how many more do
+#: src/brain/note/mentioned-by.tsx
+msgid "{others, plural, one {{kind} · {sentence} And # more sentence.} other {{kind} · {sentence} And # more sentences.}}"
+msgstr "{others, plural, one {{kind} · {sentence} And # more sentence.} other {{kind} · {sentence} And # more sentences.}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1300,6 +1314,10 @@ msgstr "{owed, plural, one {Every link is out. # still needs you.} other {Every 
 msgid "{owner}: “{answer}”"
 msgstr "{owner}: “{answer}”"
 
+#: src/brain/note/team-page.tsx
+msgid "{passed, plural, one {# handover} other {# handovers}}"
+msgstr "{passed, plural, one {# handover} other {# handovers}}"
+
 #: src/frame/ui-words.tsx
 msgid "{passed} passed"
 msgstr "{passed} passed"
@@ -1316,7 +1334,13 @@ msgstr "{people, plural, one {{sector}, # person.} other {{sector}, # people.}}"
 msgid "{people, plural, one {{team}: # person} other {{team}: # people}}"
 msgstr "{people, plural, one {{team}: # person} other {{team}: # people}}"
 
+#. A company's summary when only how many people it has is known
 #: src/brain/brain.ts
+msgid "{people, plural, one {# person.} other {# people.}}"
+msgstr "{people, plural, one {# person.} other {# people.}}"
+
+#: src/brain/brain.ts
+#: src/brain/note/team-page.tsx
 #: src/onboarding/plan-story.tsx
 msgid "{people, plural, one {# person} other {# people}}"
 msgstr "{people, plural, one {# person} other {# people}}"
@@ -1344,6 +1368,10 @@ msgstr "{person} published version {version}"
 #: src/workflows/activity-words.ts
 msgid "{person} revoked {alias} for version {version}"
 msgstr "{person} revoked {alias} for version {version}"
+
+#: src/brain/note/team-page.tsx
+msgid "{pieces, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{pieces, plural, one {# piece of work} other {# pieces of work}}"
 
 #: src/frame/ui-words.tsx
 msgid "{place, selectordinal, one {sorted #st} two {sorted #nd} few {sorted #rd} other {sorted #th}}"
@@ -1414,18 +1442,6 @@ msgstr "{rest, plural, one {# other} other {# others}}"
 msgid "{rest, plural, one {# second} other {# seconds}}"
 msgstr "{rest, plural, one {# second} other {# seconds}}"
 
-#: src/brain/work-knowledge.tsx
-msgid "{rests} · {role}, {team} · week {week}"
-msgstr "{rests} · {role}, {team} · week {week}"
-
-#: src/brain/work-knowledge.tsx
-msgid "{rests} · {team} · week {week}"
-msgstr "{rests} · {team} · week {week}"
-
-#: src/brain/work-knowledge.tsx
-msgid "{rests} · week {week}"
-msgstr "{rests} · week {week}"
-
 #: src/brain/brain.ts
 msgid "{role} (unknown)"
 msgstr "{role} (unknown)"
@@ -1433,6 +1449,10 @@ msgstr "{role} (unknown)"
 #: src/brain/brain.ts
 msgid "{role} can answer it"
 msgstr "{role} can answer it"
+
+#: src/brain/note/statements.tsx
+msgid "{role} in {name}"
+msgstr "{role} in {name}"
 
 #: src/brain/brain.ts
 msgid "{role}, invited {date}, not interviewed yet"
@@ -1474,6 +1494,11 @@ msgstr "{seconds, plural, one {Thought for # second} other {Thought for # second
 #: src/chat/thread.tsx
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
+
+#. A company's summary when only its sector is known
+#: src/brain/brain.ts
+msgid "{sector}."
+msgstr "{sector}."
 
 #: src/activity/audit-log.tsx
 msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
@@ -1548,7 +1573,8 @@ msgstr "{started} · by {who}"
 msgid "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 msgstr "{statements, plural, one {# statement: {breakdown}} other {# statements: {breakdown}}}"
 
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/history.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "{statements, plural, one {# statement} other {# statements}}"
 msgstr "{statements, plural, one {# statement} other {# statements}}"
 
@@ -1704,9 +1730,23 @@ msgstr "{trigger}: {model}"
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {a connection} other {# connections}}"
 
+#. The workflows serving a goal, when the reader may open none of them
+#: src/brain/note/goal-page.tsx
+msgid "{unnamed, plural, one {# workflow you have no role in serves it.} other {# workflows you have no role in serve it.}}"
+msgstr "{unnamed, plural, one {# workflow you have no role in serves it.} other {# workflows you have no role in serve it.}}"
+
+#. After the workflows serving a goal that the reader may open: how many more serve it
+#: src/brain/note/goal-page.tsx
+msgid "{unnamed, plural, one {And # more you have no role in.} other {And # more you have no role in.}}"
+msgstr "{unnamed, plural, one {And # more you have no role in.} other {And # more you have no role in.}}"
+
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
+
+#: src/brain/note/team-page.tsx
+msgid "{used, plural, one {# tool} other {# tools}}"
+msgstr "{used, plural, one {# tool} other {# tools}}"
 
 #: src/frame/ui-words.tsx
 msgid "{used} / {max}"
@@ -1874,6 +1914,7 @@ msgstr "A code package this App uses was found to be harmful and is now blocked.
 
 #: src/apps/app-access-requests.tsx
 #: src/apps/draft-changes.tsx
+#: src/brain/note/statements.tsx
 #: src/chat/approvals.tsx
 msgid "A connection"
 msgstr "A connection"
@@ -1903,6 +1944,10 @@ msgstr "A connection sent only part of what changed, so some changes may have be
 msgid "A connection that works has taken its place, so this one can be disconnected now."
 msgstr "A connection that works has taken its place, so this one can be disconnected now."
 
+#: src/brain/note/statements.tsx
+msgid "A conversation"
+msgstr "A conversation"
+
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
@@ -1926,6 +1971,10 @@ msgstr "A decision was put to people, or answered"
 #: src/brain/sources-page.tsx
 msgid "A deleted team"
 msgstr "A deleted team"
+
+#: src/brain/note/statements.tsx
+msgid "A document"
+msgstr "A document"
 
 #: src/apps/field-kinds.tsx
 msgid "A document or an image"
@@ -2033,6 +2082,10 @@ msgstr "A paused workflow starts no new runs until it is resumed."
 msgid "A person approves"
 msgstr "A person approves"
 
+#: src/brain/note/team-page.tsx
+msgid "A piece of its work is known, or its people's account of how the team works stands."
+msgstr "A piece of its work is known, or its people's account of how the team works stands."
+
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
 msgstr "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
@@ -2052,6 +2105,10 @@ msgstr "A reminder goes only on the days the interviews run."
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
+
+#: src/brain/note/statements.tsx
+msgid "A run"
+msgstr "A run"
 
 #: src/inbox/items.ts
 msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
@@ -2179,6 +2236,10 @@ msgstr "About {aboutShown}"
 #: src/settings/ai-spend.tsx
 msgid "About {ending} by the end of the month"
 msgstr "About {ending} by the end of the month"
+
+#: src/brain/note/open-questions.tsx
+msgid "About {work} · {step}"
+msgstr "About {work} · {step}"
 
 #: src/brain/brain.ts
 msgid "About teams"
@@ -2377,7 +2438,7 @@ msgstr "Add a connector by URL"
 msgid "Add a fallback"
 msgstr "Add a fallback"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Add a goal"
 msgstr "Add a goal"
 
@@ -2560,7 +2621,7 @@ msgid "Added"
 msgstr "Added"
 
 #: src/brain/brain.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgctxt "note property: what a source added"
 msgid "Added"
 msgstr "Added"
@@ -2742,8 +2803,13 @@ msgstr "Agents people make for themselves. Only their owner sees and asks them, 
 
 #: src/apps/resource-bindings.tsx
 #: src/brain/brain.ts
+#: src/brain/note/plain-note-page.tsx
 #: src/interview/words.ts
-#: src/routes/_shell.brain.$noteId.tsx
+msgid "AI"
+msgstr "AI"
+
+#: src/brain/note/tool-page.tsx
+msgctxt "fact: whether a tool has AI"
 msgid "AI"
 msgstr "AI"
 
@@ -2865,6 +2931,10 @@ msgstr "Also deletes and cancels. Grasp asks first."
 #: src/workflows/delete-workflow.tsx
 msgid "Also free up its name, so a new workflow can use it."
 msgstr "Also free up its name, so a new workflow can use it."
+
+#: src/brain/note/team-page.tsx
+msgid "Also told by {teams}"
+msgstr "Also told by {teams}"
 
 #: src/chat/subject-bar.tsx
 msgid "Also worked on"
@@ -3067,7 +3137,7 @@ msgstr "An upload"
 msgid "An upload into the Brain failed"
 msgstr "An upload into the Brain failed"
 
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
 
@@ -3585,6 +3655,7 @@ msgctxt "a question of the brain"
 msgid "Ask"
 msgstr "Ask"
 
+#: src/brain/note/open-questions.tsx
 #: src/brain/page-properties.tsx
 msgctxt "ask the person who can answer"
 msgid "Ask"
@@ -3666,7 +3737,7 @@ msgstr "Ask for the app you need, and an admin can add it."
 msgid "Ask Grasp"
 msgstr "Ask Grasp"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/note/work-page.tsx
 msgid "Ask more people"
 msgstr "Ask more people"
 
@@ -3675,6 +3746,7 @@ msgstr "Ask more people"
 msgid "Ask the {role}"
 msgstr "Ask the {role}"
 
+#: src/brain/note/open-questions.tsx
 #: src/brain/page-properties.tsx
 msgid "Ask the {role}: {question}"
 msgstr "Ask the {role}: {question}"
@@ -3692,6 +3764,7 @@ msgid "Ask your admin to connect an AI provider."
 msgstr "Ask your admin to connect an AI provider."
 
 #: src/apps/app-access-requests.tsx
+#: src/brain/note/open-questions.tsx
 #: src/brain/page-properties.tsx
 #: src/inbox/items.ts
 msgid "Asked"
@@ -3706,6 +3779,10 @@ msgstr "Asked"
 msgctxt "what a decision asks"
 msgid "Asked"
 msgstr "Asked"
+
+#: src/brain/note/open-questions.tsx
+msgid "Asked · waiting on the {role}"
+msgstr "Asked · waiting on the {role}"
 
 #: src/connections/requested-apps.tsx
 msgid "Asked by {asker}"
@@ -3801,6 +3878,7 @@ msgid "Asked: {title}"
 msgstr "Asked: {title}"
 
 #: src/apps/app-access-requests.tsx
+#: src/brain/note/open-questions.tsx
 #: src/brain/page-properties.tsx
 msgid "Asking"
 msgstr "Asking"
@@ -3941,6 +4019,11 @@ msgctxt "a change's old side"
 msgid "Before"
 msgstr "Before"
 
+#: src/brain/note/goal-page.tsx
+msgctxt "fact: a goal's wording before the last"
+msgid "Before"
+msgstr "Before"
+
 #: src/brain/brain.ts
 msgctxt "note property"
 msgid "Before"
@@ -3958,6 +4041,22 @@ msgstr "Before you make this change"
 #: src/settings/time-zone-field.tsx
 msgid "Berlin"
 msgstr "Berlin"
+
+#: src/brain/note/team-page.tsx
+msgid "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
+msgstr "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it."
 
 #: src/settings/sections.ts
 msgid "Billing"
@@ -4022,7 +4121,7 @@ msgstr "Blocks work"
 msgid "Board"
 msgstr "Board"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Board goals"
 msgstr "Board goals"
 
@@ -4153,6 +4252,10 @@ msgctxt "how search found a passage"
 msgid "By meaning"
 msgstr "By meaning"
 
+#: src/brain/note/vision-page.tsx
+msgid "By the {confirmedBy}, {day}"
+msgstr "By the {confirmedBy}, {day}"
+
 #: src/brain/brain.ts
 msgid "By the {role}"
 msgstr "By the {role}"
@@ -4196,6 +4299,10 @@ msgstr "Came up in {source}"
 msgid "Can do"
 msgstr "Can do"
 
+#: src/brain/note/tool-page.tsx
+msgid "Can Grasp reach it?"
+msgstr "Can Grasp reach it?"
+
 #: src/apps/draft-changes.tsx
 msgid "Can hand files people can read to its workflows."
 msgstr "Can hand files people can read to its workflows."
@@ -4221,8 +4328,8 @@ msgstr "Can't be shown right now."
 #: src/apps/data-model-changes.tsx
 #: src/apps/field-editor.tsx
 #: src/apps/release-controls.tsx
-#: src/brain/goals-editor.tsx
 #: src/brain/memories-page.tsx
+#: src/brain/note/vision-goals.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
@@ -5096,6 +5203,11 @@ msgctxt "a memory a person confirmed"
 msgid "Confirmed"
 msgstr "Confirmed"
 
+#: src/brain/note/vision-page.tsx
+msgctxt "fact: whether the board confirmed the vision"
+msgid "Confirmed"
+msgstr "Confirmed"
+
 #: src/activity/audit-words.ts
 msgid "Confirmed a write to an App"
 msgstr "Confirmed a write to an App"
@@ -5103,6 +5215,10 @@ msgstr "Confirmed a write to an App"
 #: src/brain/brain.ts
 msgid "Confirmed by {person}"
 msgstr "Confirmed by {person}"
+
+#: src/brain/note/vision-page.tsx
+msgid "Confirmed by the {confirmedBy} on {day}."
+msgstr "Confirmed by the {confirmedBy} on {day}."
 
 #: src/brain/brain.ts
 msgid "Confirmed by the {role}"
@@ -5112,6 +5228,10 @@ msgstr "Confirmed by the {role}"
 #: src/brain/brain.ts
 msgid "Confirmed by the board"
 msgstr "Confirmed by the board"
+
+#: src/brain/note/vision-page.tsx
+msgid "Confirmed by the board on {day}."
+msgstr "Confirmed by the board on {day}."
 
 #: src/brain/memories-page.tsx
 msgid "Confirmed by you"
@@ -6232,7 +6352,6 @@ msgstr "Desktop"
 #: src/activity/audit-log.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/approval-request.tsx
-#: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
 msgid "Details"
 msgstr "Details"
@@ -6588,6 +6707,11 @@ msgctxt "a message sent"
 msgid "Done"
 msgstr "Done"
 
+#: src/brain/note/work-page.tsx
+msgctxt "a piece of work rests on: it happened in a run"
+msgid "Done"
+msgstr "Done"
+
 #: src/workflows/workflow-diagram.tsx
 msgctxt "a step of a run that is done"
 msgid "Done"
@@ -6608,8 +6732,8 @@ msgctxt "stop dictating"
 msgid "Done"
 msgstr "Done"
 
-#: src/brain/work-knowledge.tsx
-msgctxt "what something known rests on: it happened in a run"
+#: src/brain/note/statements.tsx
+msgctxt "what a statement rests on: it happened in a run"
 msgid "Done"
 msgstr "Done"
 
@@ -6617,10 +6741,6 @@ msgstr "Done"
 msgctxt "a run that ran alone"
 msgid "done by itself"
 msgstr "done by itself"
-
-#: src/brain/work-knowledge.tsx
-msgid "Done in a run"
-msgstr "Done in a run"
 
 #: src/interview/words.ts
 msgid "Done right"
@@ -6740,8 +6860,13 @@ msgid "Drawn"
 msgstr "Drawn"
 
 #: src/brain/brain.ts
+#: src/brain/note/work-page.tsx
 msgid "Drawn as a workflow"
 msgstr "Drawn as a workflow"
+
+#: src/brain/note/work-page.tsx
+msgid "Drawn as a workflow, or told in five or more conversations."
+msgstr "Drawn as a workflow, or told in five or more conversations."
 
 #: src/brain/brain.ts
 msgid "Drawn as a workflow: {workflow}"
@@ -7592,7 +7717,6 @@ msgstr "Expires tomorrow at {time}"
 
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
-#: src/export/export-menu.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -7640,6 +7764,15 @@ msgstr "Extra high"
 #: src/inbox/inbox-page.tsx
 msgid "Facts"
 msgstr "Facts"
+
+#: src/brain/note/facts.tsx
+msgctxt "a note's facts"
+msgid "Facts"
+msgstr "Facts"
+
+#: src/brain/note/note-layout.tsx
+msgid "Facts and sources"
+msgstr "Facts and sources"
 
 #: src/workflows/today-lanes.tsx
 msgctxt "a run that ended in failure"
@@ -8376,7 +8509,7 @@ msgstr "Go to Grasp"
 #: src/agents/agent-brief.ts
 #: src/agents/setup/review-step.tsx
 #: src/brain/brain.ts
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Goal"
 msgstr "Goal"
 
@@ -8386,6 +8519,11 @@ msgid "Goal"
 msgstr "Goal"
 
 #: src/brain/brain.ts
+msgid "Goals"
+msgstr "Goals"
+
+#: src/brain/note/vision-page.tsx
+msgctxt "the board's goals, on the Vision page"
 msgid "Goals"
 msgstr "Goals"
 
@@ -8752,10 +8890,6 @@ msgstr "Grasp keeps these sign-in details sealed, uses them only to sign in to {
 #: src/settings/chat-accounts.tsx
 msgid "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
 msgstr "Grasp keeps what you say to Stephen in a chat app, so he can follow the conversation and learn from it."
-
-#: src/brain/work-knowledge.tsx
-msgid "Grasp knows nothing about this work in its own words yet."
-msgstr "Grasp knows nothing about this work in its own words yet."
 
 #: src/inbox/item-detail.tsx
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
@@ -9128,6 +9262,7 @@ msgid "Hire-to-Retire"
 msgstr "Hire-to-Retire"
 
 #: src/apps/app-data.tsx
+#: src/brain/note/history.tsx
 msgid "History"
 msgstr "History"
 
@@ -9189,6 +9324,10 @@ msgstr "How hard it thinks"
 msgid "How hard should {name} think?"
 msgstr "How hard should {name} think?"
 
+#: src/brain/note/statements.tsx
+msgid "How it is decided, and what it runs on"
+msgstr "How it is decided, and what it runs on"
+
 #: src/connections/add-connector.tsx
 msgid "How it signs in"
 msgstr "How it signs in"
@@ -9210,10 +9349,6 @@ msgstr "How often"
 msgid "How should {name} work?"
 msgstr "How should {name} work?"
 
-#: src/brain/work-knowledge.tsx
-msgid "How sure"
-msgstr "How sure"
-
 #: src/settings/composer-settings.tsx
 msgid "How that light is drawn"
 msgstr "How that light is drawn"
@@ -9228,10 +9363,6 @@ msgstr "How the team does it today:"
 #: src/brain/brain.ts
 msgid "How the team works, as its people told it"
 msgstr "How the team works, as its people told it"
-
-#: src/brain/work-knowledge.tsx
-msgid "How the work goes today"
-msgstr "How the work goes today"
 
 #: src/brain/brain.ts
 msgid "How they would notice: {notice}."
@@ -9257,11 +9388,11 @@ msgstr "How was talking to {who}?"
 msgid "How we handle “{title}”, step by step."
 msgstr "How we handle “{title}”, step by step."
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "How we notice it"
 msgstr "How we notice it"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "How will the company see that it is met?"
 msgstr "How will the company see that it is met?"
 
@@ -9690,6 +9821,11 @@ msgstr "Invited a guest"
 msgid "Invited as a guest? Use a code"
 msgstr "Invited as a guest? Use a code"
 
+#: src/brain/note/team-page.tsx
+#: src/brain/note/vision-page.tsx
+msgid "Invited for interviews"
+msgstr "Invited for interviews"
+
 #: src/brain/brain.ts
 msgid "Invited for step 2"
 msgstr "Invited for step 2"
@@ -9828,6 +9964,10 @@ msgstr "It is kept as it was, and nobody works on it, until a builder restores i
 #: src/connections/request-app-dialog.tsx
 msgid "It is not one of these"
 msgstr "It is not one of these"
+
+#: src/brain/note/statements.tsx
+msgid "It is one statement, shown on each of these. Removing it takes it off all of them:"
+msgstr "It is one statement, shown on each of these. Removing it takes it off all of them:"
 
 #: src/apps/app-webhooks.tsx
 msgctxt "a webhook event: the App was published"
@@ -10145,7 +10285,7 @@ msgstr "Its version"
 msgid "Its very best work, and the slowest."
 msgstr "Its very best work, and the slowest."
 
-#: src/brain/brain-article/team-work.tsx
+#: src/brain/note/team-page.tsx
 msgid "Its work"
 msgstr "Its work"
 
@@ -10310,7 +10450,7 @@ msgstr "Keyboard shortcuts"
 
 #: src/apps/resource-bindings.tsx
 #: src/brain/memories-page.tsx
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "Kind"
 msgstr "Kind"
 
@@ -10322,14 +10462,22 @@ msgstr "Kinds of app"
 msgid "Kinds of field"
 msgstr "Kinds of field"
 
-#: src/routes/_shell.brain.$noteId.tsx
-msgctxt "tab: what Grasp knows about a piece of work"
-msgid "Knowledge"
-msgstr "Knowledge"
-
 #: src/brain/atlas-overlays.tsx
 msgid "Known"
 msgstr "Known"
+
+#: src/brain/note/state-mark.tsx
+msgctxt "the brain's state of a note: it has heard enough of it"
+msgid "Known"
+msgstr "Known"
+
+#: src/brain/note/team-page.tsx
+msgid "Known once a piece of its work is known, or once its people have told how the team works."
+msgstr "Known once a piece of its work is known, or once its people have told how the team works."
+
+#: src/brain/note/work-page.tsx
+msgid "Known once five conversations have told it, or once it is drawn as a workflow."
+msgstr "Known once five conversations have told it, or once it is drawn as a workflow."
 
 #: src/onboarding/language-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -10375,13 +10523,10 @@ msgstr "Last day"
 msgid "Last event {last}."
 msgstr "Last event {last}."
 
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
+#: src/brain/note/work-page.tsx
 msgid "Last heard"
 msgstr "Last heard"
-
-#: src/brain/brain-article/kern.tsx
-msgid "Last heard {day}"
-msgstr "Last heard {day}"
 
 #: src/agents/agent-wakes.tsx
 msgid "Last ran {when}"
@@ -10450,6 +10595,11 @@ msgstr "Lead"
 #: src/agents/agent-templates.ts
 msgid "Lead follow-up"
 msgstr "Lead follow-up"
+
+#: src/brain/note/team-page.tsx
+msgctxt "fact: whether a team's lead was interviewed"
+msgid "Lead interviewed"
+msgstr "Lead interviewed"
 
 #: src/onboarding/team-step.tsx
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
@@ -11133,10 +11283,6 @@ msgstr "Mark as sent"
 msgid "Mark selected as sent"
 msgstr "Mark selected as sent"
 
-#: src/export/export-menu.tsx
-msgid "Markdown (.md)"
-msgstr "Markdown (.md)"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -11222,6 +11368,10 @@ msgstr "mention"
 msgctxt "folder of the tools named in interviews"
 msgid "Mentioned"
 msgstr "Mentioned"
+
+#: src/brain/note/mentioned-by.tsx
+msgid "Mentioned by"
+msgstr "Mentioned by"
 
 #: src/frame/ui-words.tsx
 msgid "Mermaid diagram"
@@ -11316,6 +11466,7 @@ msgid "Money"
 msgstr "Money"
 
 #: src/brain/brain.ts
+#: src/brain/note/vision-page.tsx
 msgid "Monthly budget for AI"
 msgstr "Monthly budget for AI"
 
@@ -11405,11 +11556,20 @@ msgstr "More for this chat"
 msgid "More for this page"
 msgstr "More for this page"
 
+#: src/brain/note/statements.tsx
+msgid "More for this statement"
+msgstr "More for this statement"
+
 #: src/brain/learned-section.tsx
 msgid "More memories contradict it."
 msgstr "More memories contradict it."
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/note/work-page.tsx
+msgctxt "fact: whether more people are asked about a piece of work"
+msgid "More people"
+msgstr "More people"
+
+#: src/brain/note/work-page.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "More people are asked about it in the next interviews."
 
@@ -11568,6 +11728,7 @@ msgid "name@company.com"
 msgstr "name@company.com"
 
 #: src/brain/brain.ts
+#: src/brain/note/tool-page.tsx
 msgid "Named by"
 msgstr "Named by"
 
@@ -11576,11 +11737,11 @@ msgid "Named in {source}"
 msgstr "Named in {source}"
 
 #: src/brain/brain-markdown.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "Named, not linked"
 msgstr "Named, not linked"
 
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "Names {title} under {under}"
 msgstr "Names {title} under {under}"
 
@@ -11690,7 +11851,7 @@ msgstr "New agent"
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "New board goal"
 msgstr "New board goal"
 
@@ -11825,6 +11986,11 @@ msgstr "Next, let’s connect the tools where your team stores files, notes, and
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
+msgid "No"
+msgstr "No"
+
+#: src/brain/note/team-page.tsx
+msgctxt "a team is not invited for interviews"
 msgid "No"
 msgstr "No"
 
@@ -12012,10 +12178,6 @@ msgstr "No files changed."
 msgid "No first line"
 msgstr "No first line"
 
-#: src/brain/goals-editor.tsx
-msgid "No goals yet."
-msgstr "No goals yet."
-
 #: src/settings/interviews.tsx
 msgid "No interviews yet"
 msgstr "No interviews yet"
@@ -12027,6 +12189,10 @@ msgstr "No job written yet"
 #: src/settings/interview-teams.tsx
 msgid "No lead"
 msgstr "No lead"
+
+#: src/brain/note/team-page.tsx
+msgid "No lead named yet"
+msgstr "No lead named yet"
 
 #: src/frame/ui-words.tsx
 msgctxt "a change's lines"
@@ -12190,6 +12356,10 @@ msgstr "No tables yet"
 msgid "No team has a skill of its own yet."
 msgstr "No team has a skill of its own yet."
 
+#: src/brain/note/work-page.tsx
+msgid "No team told these, so none is named beside them."
+msgstr "No team told these, so none is named beside them."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "No teams"
@@ -12234,9 +12404,17 @@ msgstr "No webhook source yet: an admin adds one in Settings, with the URL and s
 msgid "No webhooks yet."
 msgstr "No webhooks yet."
 
+#: src/brain/note/goal-page.tsx
+msgid "No workflow is linked to this goal yet."
+msgstr "No workflow is linked to this goal yet."
+
 #: src/settings/stephen-settings.tsx
 msgid "No workflow is open to asking yet."
 msgstr "No workflow is open to asking yet."
+
+#: src/brain/note/vision-goals.tsx
+msgid "No workflow serves it yet"
+msgstr "No workflow serves it yet"
 
 #: src/brain/brain.ts
 msgid "No workflow yet"
@@ -12403,6 +12581,11 @@ msgstr "None of your recent runs of this workflow can be tested again: their det
 msgid "None yet"
 msgstr "None yet"
 
+#: src/brain/note/tool-page.tsx
+msgctxt "no piece of work names this tool yet"
+msgid "None yet"
+msgstr "None yet"
+
 #: src/settings/event-sources.tsx
 msgid "None yet: a workflow starts on its events from the workflow's Triggers tab."
 msgstr "None yet: a workflow starts on its events from the workflow's Triggers tab."
@@ -12444,13 +12627,19 @@ msgid "Not answered yet"
 msgstr "Not answered yet"
 
 #: src/brain/brain.ts
+#: src/brain/note/vision-page.tsx
 msgctxt "a question to the board without an answer"
 msgid "Not answered yet"
 msgstr "Not answered yet"
 
+#: src/brain/note/open-questions.tsx
 #: src/brain/page-properties.tsx
 msgid "Not asked"
 msgstr "Not asked"
+
+#: src/brain/note/open-questions.tsx
+msgid "Not asked yet · the {role} can answer it"
+msgstr "Not asked yet · the {role} can answer it"
 
 #: src/connections/app/words.ts
 msgid "Not available yet"
@@ -12459,6 +12648,10 @@ msgstr "Not available yet"
 #: src/workflows/kept-state.tsx
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
 msgstr "Not available: it came from something that has since been removed, so later runs start without it."
+
+#: src/brain/note/work-page.tsx
+msgid "Not beside any statement yet."
+msgstr "Not beside any statement yet."
 
 #: src/connections/app/words.ts
 msgid "Not blocked"
@@ -12487,6 +12680,10 @@ msgstr "Not cleared"
 #: src/brain/brain-atlas.ts
 msgid "Not confirmed by the board yet"
 msgstr "Not confirmed by the board yet"
+
+#: src/brain/note/vision-page.tsx
+msgid "Not confirmed by the board yet."
+msgstr "Not confirmed by the board yet."
 
 #: src/connections/app/words.ts
 #: src/settings/ai-providers.tsx
@@ -12576,6 +12773,10 @@ msgstr "Not invited: {notInvited}."
 msgid "Not invited: {notInvited}. {sent, plural, one {The other invitation went.} other {The other # invitations went.}}"
 msgstr "Not invited: {notInvited}. {sent, plural, one {The other invitation went.} other {The other # invitations went.}}"
 
+#: src/brain/note/team-page.tsx
+msgid "Not known"
+msgstr "Not known"
+
 #: src/brain/brain.ts
 msgid "Not known yet."
 msgstr "Not known yet."
@@ -12651,7 +12852,7 @@ msgid "Not right now"
 msgstr "Not right now"
 
 #: src/apps/blueprints.tsx
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
 #: src/settings/team-members-dialog.tsx
@@ -12674,6 +12875,10 @@ msgstr "Not served"
 #: src/activity/audit-event.tsx
 msgid "Not set"
 msgstr "Not set"
+
+#: src/brain/note/goal-page.tsx
+msgid "Not set by the board yet."
+msgstr "Not set by the board yet."
 
 #: src/settings/apps-address.tsx
 msgid "Not set up"
@@ -12740,6 +12945,29 @@ msgstr "Not verified"
 msgid "Not working"
 msgstr "Not working"
 
+#: src/brain/note/work-page.tsx
+msgctxt "a piece of work is not drawn as a workflow yet"
+msgid "Not yet"
+msgstr "Not yet"
+
+#: src/brain/note/history.tsx
+msgctxt "in a note's history: something that has not happened yet"
+msgid "Not yet"
+msgstr "Not yet"
+
+#: src/brain/note/vision-page.tsx
+msgctxt "the vision is not confirmed yet"
+msgid "Not yet"
+msgstr "Not yet"
+
+#: src/brain/note/team-page.tsx
+msgid "Not yet. The {role} is not invited yet."
+msgstr "Not yet. The {role} is not invited yet."
+
+#: src/brain/note/team-page.tsx
+msgid "Not yet. The {role} was invited on {day}."
+msgstr "Not yet. The {role} was invited on {day}."
+
 #: src/frame/ui-words.tsx
 msgctxt "a badge's dot"
 msgid "Note"
@@ -12747,11 +12975,6 @@ msgstr "Note"
 
 #: src/frame/ui-words.tsx
 msgctxt "an alert in an answer"
-msgid "Note"
-msgstr "Note"
-
-#: src/routes/_shell.brain.$noteId.tsx
-msgctxt "tab: a piece of work's note in the brain"
 msgid "Note"
 msgstr "Note"
 
@@ -12806,6 +13029,10 @@ msgstr "Nothing here"
 #: src/connections/connection-tools.tsx
 msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
 msgstr "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
+
+#: src/brain/note/tool-page.tsx
+msgid "Nothing in Grasp watches how tools are used yet, so no tool is known yet."
+msgstr "Nothing in Grasp watches how tools are used yet, so no tool is known yet."
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -13448,7 +13675,7 @@ msgid "Open"
 msgstr "Open"
 
 #: src/brain/brain-markdown.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgctxt "on a timeline: not happened yet"
 msgid "Open"
 msgstr "Open"
@@ -13516,8 +13743,8 @@ msgstr "Open leads and deals in the CRM."
 msgid "Open link"
 msgstr "Open link"
 
+#: src/brain/note/plain-note-page.tsx
 #: src/chat/brain-questions.tsx
-#: src/routes/_shell.brain.$noteId.tsx
 msgid "Open questions"
 msgstr "Open questions"
 
@@ -13994,10 +14221,6 @@ msgstr "Paused or resumed an agent's schedule"
 msgid "Payment pal"
 msgstr "Payment pal"
 
-#: src/export/export-menu.tsx
-msgid "PDF"
-msgstr "PDF"
-
 #: src/brain/sources-page.tsx
 msgid "PDF, Word, Excel or transcripts, up to {size}."
 msgstr "PDF, Word, Excel or transcripts, up to {size}."
@@ -14166,6 +14389,16 @@ msgstr "Picked in the chat"
 #: src/frame/ui-words.tsx
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "Picked up {name}, position {position} of {total}."
+
+#: src/brain/note/note-props.ts
+msgctxt "a kind of note in the brain: work a team does"
+msgid "Piece of work"
+msgstr "Piece of work"
+
+#: src/brain/note/tool-page.tsx
+msgctxt "fact: the pieces of work a tool is part of"
+msgid "Pieces of work"
+msgstr "Pieces of work"
 
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
@@ -14396,11 +14629,6 @@ msgstr "Promise"
 msgid "Properties"
 msgstr "Properties"
 
-#: src/brain/brain-article/team-work.tsx
-msgctxt "a link Grasp proposed that nobody confirmed yet"
-msgid "Proposed"
-msgstr "Proposed"
-
 #: src/brain/skills-page.tsx
 msgid "Proposed for you"
 msgstr "Proposed for you"
@@ -14485,6 +14713,11 @@ msgstr "Queries, mutations and actions of {app}"
 #: src/agents/new-agent.tsx
 #: src/inbox/item-detail.tsx
 #: src/workflows/workflow-flow.tsx
+msgid "Question"
+msgstr "Question"
+
+#: src/brain/note/note-props.ts
+msgctxt "a kind of note in the brain: something it does not know yet"
 msgid "Question"
 msgstr "Question"
 
@@ -15008,8 +15241,8 @@ msgstr "Remove {who}’s message: {words}"
 msgid "Remove {words}"
 msgstr "Remove {words}"
 
-#: src/brain/brain-article/kern.tsx
 #: src/brain/note-actions.tsx
+#: src/brain/note/statements.tsx
 msgid "Remove from the brain"
 msgstr "Remove from the brain"
 
@@ -15060,10 +15293,6 @@ msgstr "Remove the webhook to {url}?"
 #: src/error-words.ts
 msgid "Remove them from your company first: only someone removed can be erased."
 msgstr "Remove them from your company first: only someone removed can be erased."
-
-#: src/brain/brain-article/kern.tsx
-msgid "Remove this from the brain"
-msgstr "Remove this from the brain"
 
 #: src/interview/transcript.tsx
 msgid "Remove this message?"
@@ -15356,8 +15585,8 @@ msgstr "Restore this earlier state?"
 msgid "Restored: {replaced}"
 msgstr "Restored: {replaced}"
 
-#: src/brain/work-knowledge.tsx
-msgctxt "what a piece of work's knowledge rests on: said, written, seen or done"
+#: src/brain/note/work-page.tsx
+msgctxt "fact: what a piece of work's statements rest on: said, written, seen or done"
 msgid "Rests on"
 msgstr "Rests on"
 
@@ -15491,17 +15720,26 @@ msgstr "Revoked packages as malware"
 msgid "Revoked: {alias}."
 msgstr "Revoked: {alias}."
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Reword"
 msgstr "Reword"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Reword {title}"
 msgstr "Reword {title}"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Reword the goal"
 msgstr "Reword the goal"
+
+#: src/brain/note/goal-page.tsx
+msgid "Reword this goal or link workflows on the Vision page"
+msgstr "Reword this goal or link workflows on the Vision page"
+
+#: src/brain/note/goal-page.tsx
+msgctxt "fact: where a goal was last reworded"
+msgid "Reworded in"
+msgstr "Reworded in"
 
 #: src/frame/ui-words.tsx
 msgid "Right arrow for more"
@@ -15539,6 +15777,11 @@ msgstr "Role of {who}"
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.members.tsx
 #: src/workflows/start-run.tsx
+msgid "Roles"
+msgstr "Roles"
+
+#: src/brain/note/team-page.tsx
+msgctxt "fact: the roles in a team"
 msgid "Roles"
 msgstr "Roles"
 
@@ -15753,8 +15996,13 @@ msgstr "Runs without asking, except when a chat would visit a web address"
 msgid "Runs your company's workflows."
 msgstr "Runs your company's workflows."
 
-#: src/brain/work-knowledge.tsx
-msgctxt "what something known rests on: people said it"
+#: src/brain/note/work-page.tsx
+msgctxt "a piece of work rests on: people said it"
+msgid "Said"
+msgstr "Said"
+
+#: src/brain/note/statements.tsx
+msgctxt "what a statement rests on: people said it"
 msgid "Said"
 msgstr "Said"
 
@@ -15764,10 +16012,6 @@ msgstr "Said"
 #: src/brain/brain.ts
 msgid "Said by five or more people across the company"
 msgstr "Said by five or more people across the company"
-
-#: src/brain/work-knowledge.tsx
-msgid "Said in an interview"
-msgstr "Said in an interview"
 
 #: src/inbox/item-detail.tsx
 msgid "Said it didn't happen: {who}."
@@ -15839,7 +16083,7 @@ msgstr "Sand"
 
 #: src/agents/agent-page.tsx
 #: src/apps/field-editor.tsx
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 #: src/brain/skills-page.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
@@ -15929,7 +16173,7 @@ msgid "Saved to memory"
 msgstr "Saved to memory"
 
 #: src/apps/blueprints.tsx
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/ai-providers.tsx
 #: src/settings/billing-card.tsx
@@ -16219,8 +16463,13 @@ msgstr "See what Grasp staff did"
 msgid "See what your team sees"
 msgstr "See what your team sees"
 
-#: src/brain/work-knowledge.tsx
-msgctxt "what something known rests on: Grasp saw it in use"
+#: src/brain/note/work-page.tsx
+msgctxt "a piece of work rests on: Grasp saw it in use"
+msgid "Seen"
+msgstr "Seen"
+
+#: src/brain/note/statements.tsx
+msgctxt "what a statement rests on: Grasp saw it in use"
 msgid "Seen"
 msgstr "Seen"
 
@@ -16231,10 +16480,6 @@ msgstr "Seen in activity"
 #: src/brain/opportunities-page.tsx
 msgid "Seen in the team's activity."
 msgstr "Seen in the team's activity."
-
-#: src/brain/work-knowledge.tsx
-msgid "Seen in use"
-msgstr "Seen in use"
 
 #: src/brain/brain.ts
 msgid "Seen in use: not observed through sign-in or Pulse yet"
@@ -16389,6 +16634,14 @@ msgstr "Set"
 msgid "Set aside entries the audit trail couldn't take"
 msgstr "Set aside entries the audit trail couldn't take"
 
+#: src/brain/note/goal-page.tsx
+msgid "Set by the board, and reworded since."
+msgstr "Set by the board, and reworded since."
+
+#: src/brain/note/goal-page.tsx
+msgid "Set by the board."
+msgstr "Set by the board."
+
 #: src/connections/permissions/permission-choice.tsx
 msgid "Set each action to Off, Read or Write."
 msgstr "Set each action to Off, Read or Write."
@@ -16396,6 +16649,11 @@ msgstr "Set each action to Off, Read or Write."
 #: src/activity/audit-words.ts
 msgid "Set how much Grasp must know before it opens to the company"
 msgstr "Set how much Grasp must know before it opens to the company"
+
+#: src/brain/note/goal-page.tsx
+msgctxt "fact: where a goal was set"
+msgid "Set in"
+msgstr "Set in"
 
 #: src/brain/brain.ts
 msgctxt "note property"
@@ -16632,6 +16890,7 @@ msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Show again"
 
+#: src/brain/note/facts.tsx
 #: src/frame/ui-words.tsx
 msgid "Show all"
 msgstr "Show all"
@@ -16657,6 +16916,11 @@ msgstr "Show all the {section}"
 msgid "Show contents"
 msgstr "Show contents"
 
+#. Shows the older moments of a note's history
+#: src/brain/note/history.tsx
+msgid "Show earlier"
+msgstr "Show earlier"
+
 #: src/activity/audit-log.tsx
 #: src/settings/event-source-activity.tsx
 msgid "Show events"
@@ -16677,10 +16941,6 @@ msgstr "Show fewer"
 #: src/frame/ui-words.tsx
 msgid "Show hidden levels"
 msgstr "Show hidden levels"
-
-#: src/routes/_shell.brain.$noteId.tsx
-msgid "Show in the brain"
-msgstr "Show in the brain"
 
 #: src/settings/add-connection/words.ts
 msgid "Show key"
@@ -16960,6 +17220,11 @@ msgstr "Since {date}. The directory has turned their account on again, so its ne
 msgid "Size"
 msgstr "Size"
 
+#: src/brain/note/team-page.tsx
+msgctxt "fact: how many people a team has"
+msgid "Size"
+msgstr "Size"
+
 #: src/brain/brain.ts
 msgid "Size changed to {people}"
 msgstr "Size changed to {people}"
@@ -17044,6 +17309,10 @@ msgstr "Some events there didn't fit what the connection's connector expects, so
 #: src/error-words.ts
 msgid "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
 msgstr "Some of their connections are still being disconnected. Grasp finishes erasing their data by itself once that's done."
+
+#: src/brain/note/statements.tsx
+msgid "Some of these show no team and no source yet. A team, and a role where enough people hold it, stand beside a statement once five conversations have told the piece of work it is about, so that nobody can be picked out."
+msgstr "Some of these show no team and no source yet. A team, and a role where enough people hold it, stand beside a statement once five conversations have told the piece of work it is about, so that nobody can be picked out."
 
 #: src/agents/setup/words.ts
 msgid "Some teams"
@@ -17261,8 +17530,9 @@ msgid "Source"
 msgstr "Source"
 
 #: src/brain/brain.ts
+#: src/brain/note/facts.tsx
+#: src/brain/note/plain-note-page.tsx
 #: src/chat/chat-markdown.ts
-#: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/event-sources.tsx
 msgid "Sources"
 msgstr "Sources"
@@ -17574,6 +17844,15 @@ msgstr "Steps"
 msgid "Still open"
 msgstr "Still open"
 
+#: src/brain/note/open-questions.tsx
+msgctxt "questions about a note not answered yet"
+msgid "Still open"
+msgstr "Still open"
+
+#: src/brain/note/vision-page.tsx
+msgid "Still open for the board"
+msgstr "Still open for the board"
+
 #: src/settings/interview-teams.tsx
 msgid "Still to talk"
 msgstr "Still to talk"
@@ -17583,6 +17862,11 @@ msgid "Still trying · {tries} tries"
 msgstr "Still trying · {tries} tries"
 
 #: src/brain/atlas-overlays.tsx
+msgid "Still waiting"
+msgstr "Still waiting"
+
+#: src/brain/note/state-mark.tsx
+msgctxt "the brain's state of a note: it has not heard enough of it yet"
 msgid "Still waiting"
 msgstr "Still waiting"
 
@@ -17903,6 +18187,11 @@ msgstr "tasks"
 msgid "Team"
 msgstr "Team"
 
+#: src/brain/note/work-page.tsx
+msgctxt "fact: the teams a piece of work is told by"
+msgid "Team"
+msgstr "Team"
+
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Team"
@@ -17951,6 +18240,7 @@ msgid "Team size unknown."
 msgstr "Team size unknown."
 
 #: src/agents/setup/audience-step.tsx
+#: src/brain/brain-source-contents.tsx
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx
@@ -18440,6 +18730,10 @@ msgstr "The best part of its passage"
 msgid "The board"
 msgstr "The board"
 
+#: src/brain/note/vision-goals.tsx
+msgid "The board has set no goals yet."
+msgstr "The board has set no goals yet."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "The Brain hasn't learned anything from this version."
@@ -18928,7 +19222,7 @@ msgstr "The runs, in figures"
 msgid "The same pain in more than one team"
 msgstr "The same pain in more than one team"
 
-#: src/brain/brain-article/team-work.tsx
+#: src/brain/note/team-page.tsx
 msgid "The same pain in other teams"
 msgstr "The same pain in other teams"
 
@@ -19092,6 +19386,10 @@ msgstr "The workflow run that asked this has ended, so this decision has closed.
 msgid "The workflow stopped with an error of its own."
 msgstr "The workflow stopped with an error of its own."
 
+#: src/brain/note/goal-page.tsx
+msgid "The workflows linked to this goal didn't load"
+msgstr "The workflows linked to this goal didn't load"
+
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."
 msgstr "Their data is still being erased. Try again in a minute."
@@ -19142,7 +19440,7 @@ msgstr "There are more people in {signIn} than I can take: up to {peopleMost} pe
 msgid "There are no changes to publish."
 msgstr "There are no changes to publish."
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "There are no workflows to link yet."
 msgstr "There are no workflows to link yet."
 
@@ -19226,7 +19524,7 @@ msgid "They start once who works where and the plan are in. You set both in the 
 msgstr "They start once who works where and the plan are in. You set both in the onboarding."
 
 #: src/brain/brain.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "They told us"
 msgstr "They told us"
 
@@ -19690,7 +19988,6 @@ msgid "This correction was already saved in a different form. Make the correctio
 msgstr "This correction was already saved in a different form. Make the correction again."
 
 #: src/brain/note-actions.tsx
-#: src/export/export-menu.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "This couldn't be exported. Try again."
 
@@ -20270,6 +20567,10 @@ msgstr "This source no longer exists."
 msgid "This start is no longer waiting for you: it was confirmed, declined or expired."
 msgstr "This start is no longer waiting for you: it was confirmed, declined or expired."
 
+#: src/brain/note/statements.tsx
+msgid "this statement"
+msgstr "this statement"
+
 #: src/error-words.ts
 msgid "This step failed too many times, so the run stopped."
 msgstr "This step failed too many times, so the run stopped."
@@ -20574,7 +20875,7 @@ msgid "Time’s up"
 msgstr "Time’s up"
 
 #: src/brain/brain-markdown.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "Timeline"
 msgstr "Timeline"
 
@@ -20654,9 +20955,17 @@ msgstr "Today’s email limit is reached. The rest go out over the coming days."
 msgid "Today's meetings in the calendar."
 msgstr "Today's meetings in the calendar."
 
-#: src/brain/work-knowledge.tsx
-msgid "Told by the team that does it"
-msgstr "Told by the team that does it"
+#: src/brain/note/team-page.tsx
+msgid "Told by {tellers}"
+msgstr "Told by {tellers}"
+
+#: src/brain/note/team-page.tsx
+msgid "Told by both teams"
+msgstr "Told by both teams"
+
+#: src/brain/note/team-page.tsx
+msgid "Told by one side"
+msgstr "Told by one side"
 
 #: src/workflows/workflow-rows.tsx
 msgid "Tomorrow {time}"
@@ -20745,6 +21054,11 @@ msgstr "Tools"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
+msgid "Tools"
+msgstr "Tools"
+
+#: src/brain/note/work-page.tsx
+msgctxt "fact: the tools a piece of work runs on"
 msgid "Tools"
 msgstr "Tools"
 
@@ -21556,10 +21870,6 @@ msgstr "Waiting for an admin's approval"
 msgid "Waiting for an answer"
 msgstr "Waiting for an answer"
 
-#: src/brain/work-knowledge.tsx
-msgid "Waiting for more voices"
-msgstr "Waiting for more voices"
-
 #: src/chat/answer-steps.tsx
 #: src/chat/chat-window.tsx
 #: src/chat/sidebar-chats.tsx
@@ -21768,7 +22078,7 @@ msgstr "Webhooks"
 msgid "Week {number} of {weeks}"
 msgstr "Week {number} of {weeks}"
 
-#: src/brain/brain-article/kern.tsx
+#: src/brain/note/statements.tsx
 msgid "week {week}"
 msgstr "week {week}"
 
@@ -21779,6 +22089,10 @@ msgstr "Week {week}"
 #: src/inbox/report-row.tsx
 msgid "Week {week} so far"
 msgstr "Week {week} so far"
+
+#: src/brain/note/work-page.tsx
+msgid "Week {week}, {year}"
+msgstr "Week {week}, {year}"
 
 #: src/agents/agent-templates.ts
 msgid "Week in review"
@@ -21857,7 +22171,7 @@ msgstr "What could be better"
 msgid "What do you want to get done?"
 msgstr "What do you want to get done?"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "What does the board want to reach?"
 msgstr "What does the board want to reach?"
 
@@ -21877,7 +22191,7 @@ msgstr "What every chat in the company starts with. Only admins change them."
 msgid "What five or more of the team were seen doing:"
 msgstr "What five or more of the team were seen doing:"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/note/statements.tsx
 msgid "What gets in the way"
 msgstr "What gets in the way"
 
@@ -22098,6 +22412,10 @@ msgstr "What the brain kept"
 msgid "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
 msgstr "What the Brain kept from {label} is being erased. You can choose who may use it again once that is done."
 
+#: src/brain/note/statements.tsx
+msgid "What the brain knows"
+msgstr "What the brain knows"
+
 #: src/settings/erasures.tsx
 msgid "What the Brain learned about them under the address they signed in with, and what they said, where others may read it"
 msgstr "What the Brain learned about them under the address they signed in with, and what they said, where others may read it"
@@ -22152,11 +22470,7 @@ msgstr "What they cost couldn't be loaded."
 msgid "What they sent through App forms, and usage signals of their collections"
 msgstr "What they sent through App forms, and usage signals of their collections"
 
-#: src/brain/brain-article/statements-by-kind.tsx
-msgid "What they told us"
-msgstr "What they told us"
-
-#: src/brain/work-knowledge.tsx
+#: src/brain/note/statements.tsx
 msgid "What they want instead"
 msgstr "What they want instead"
 
@@ -22217,12 +22531,8 @@ msgstr "What was finished, changed or started this week, in the team's apps and 
 msgid "What was heard, written and connected"
 msgstr "What was heard, written and connected"
 
-#: src/routes/_shell.brain.$noteId.tsx
-msgid "what was said"
-msgstr "what was said"
-
 #: src/brain/brain.ts
-#: src/routes/_shell.brain.$noteId.tsx
+#: src/brain/note/plain-note-page.tsx
 msgid "What was said"
 msgstr "What was said"
 
@@ -22429,11 +22739,11 @@ msgstr "Where the App’s data comes from. Those its code asks for are here by t
 msgid "Where the hours go"
 msgstr "Where the hours go"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/note/statements.tsx
 msgid "Where the time goes"
 msgstr "Where the time goes"
 
-#: src/brain/brain-article/team-work.tsx
+#: src/brain/note/team-page.tsx
 msgid "Where the work passes on"
 msgstr "Where the work passes on"
 
@@ -22494,6 +22804,7 @@ msgid "Who answers for the App: who is asked about it and decides what changes."
 msgstr "Who answers for the App: who is asked about it and decides what changes."
 
 #: src/brain/brain.ts
+#: src/brain/note/vision-page.tsx
 msgid "Who approves a new tool"
 msgstr "Who approves a new tool"
 
@@ -22544,6 +22855,10 @@ msgstr "Who does it"
 msgid "Who gets it"
 msgstr "Who gets it"
 
+#: src/brain/note/team-page.tsx
+msgid "Who is named"
+msgstr "Who is named"
+
 #: src/agents/new-agent.tsx
 msgid "Who may ask it"
 msgstr "Who may ask it"
@@ -22590,6 +22905,10 @@ msgstr "Who reaches him here"
 msgid "Who reaches him in {name}"
 msgstr "Who reaches him in {name}"
 
+#: src/brain/note/work-page.tsx
+msgid "Who said it"
+msgstr "Who said it"
+
 #: src/apps/draft-changes.tsx
 msgid "Who sees which rows"
 msgstr "Who sees which rows"
@@ -22619,6 +22938,7 @@ msgid "Why it failed"
 msgstr "Why it failed"
 
 #: src/brain/brain.ts
+#: src/brain/note/vision-page.tsx
 msgid "Why now"
 msgstr "Why now"
 
@@ -22635,6 +22955,10 @@ msgstr "Wish"
 msgid "Wishes"
 msgstr "Wishes"
 
+#: src/brain/note/team-page.tsx
+msgid "With {name}"
+msgstr "With {name}"
+
 #: src/chat/approval-parts.tsx
 msgid "With {parts}"
 msgstr "With {parts}"
@@ -22642,6 +22966,11 @@ msgstr "With {parts}"
 #: src/brain/brain.ts
 msgid "With {person}"
 msgstr "With {person}"
+
+#: src/brain/note/team-page.tsx
+msgctxt "a handover: with this team"
+msgid "With <0/>"
+msgstr "With <0/>"
 
 #: src/apps/app-data.tsx
 msgctxt "a change's source: deleted with a record it pointed at"
@@ -22778,7 +23107,7 @@ msgctxt "inbox item kind"
 msgid "Workflow start"
 msgstr "Workflow start"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/frame/app-sidebar.tsx
@@ -22823,13 +23152,17 @@ msgstr "Workflows are made in chat: describe what should run on its own, and Gra
 msgid "Workflows it starts"
 msgstr "Workflows it starts"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Workflows of {title}"
 msgstr "Workflows of {title}"
 
-#: src/brain/goals-editor.tsx
+#: src/brain/note/vision-goals.tsx
 msgid "Workflows that serve {title}"
 msgstr "Workflows that serve {title}"
+
+#: src/brain/note/goal-page.tsx
+msgid "Workflows that serve it"
+msgstr "Workflows that serve it"
 
 #: src/apps/app-workflows.tsx
 msgid "Workflows the App starts"
@@ -22858,7 +23191,7 @@ msgstr "Working on it"
 msgid "Works"
 msgstr "Works"
 
-#: src/brain/brain-article/team-work.tsx
+#: src/brain/note/team-page.tsx
 msgid "Works in"
 msgstr "Works in"
 
@@ -22943,14 +23276,15 @@ msgstr "Writing it down"
 msgid "Written"
 msgstr "Written"
 
-#: src/brain/work-knowledge.tsx
-msgctxt "what something known rests on: a document says it"
+#: src/brain/note/work-page.tsx
+msgctxt "a piece of work rests on: a document says it"
 msgid "Written"
 msgstr "Written"
 
-#: src/brain/work-knowledge.tsx
-msgid "Written in a document"
-msgstr "Written in a document"
+#: src/brain/note/statements.tsx
+msgctxt "what a statement rests on: a document says it"
+msgid "Written"
+msgstr "Written"
 
 #: src/chat/thread.tsx
 msgid "Wrote {file}"
@@ -22963,8 +23297,18 @@ msgstr "Wrote {file}"
 msgid "Yes"
 msgstr "Yes"
 
+#: src/brain/note/team-page.tsx
+msgctxt "a team is invited for interviews"
+msgid "Yes"
+msgstr "Yes"
+
 #: src/brain/brain.ts
 msgctxt "a team was interviewed"
+msgid "Yes"
+msgstr "Yes"
+
+#: src/brain/note/team-page.tsx
+msgctxt "a team's lead was interviewed"
 msgid "Yes"
 msgstr "Yes"
 
@@ -23043,6 +23387,10 @@ msgstr "You can also set this up later in Settings."
 #: src/answer-pause.tsx
 msgid "You can answer this in a moment."
 msgstr "You can answer this in a moment."
+
+#: src/brain/note/work-page.tsx
+msgid "You can ask for more people to be heard about it in the next interviews."
+msgstr "You can ask for more people to be heard about it in the next interviews."
 
 #: src/agents/setup/review-step.tsx
 msgid "You can change all of this later."

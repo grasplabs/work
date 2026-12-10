@@ -16,7 +16,6 @@ import {
 } from "../brain/brain.ts";
 import type { Folder, Note } from "../brain/brain.ts";
 import { NoteActions } from "../brain/note-actions.tsx";
-import { onArticle } from "../brain/note-page.tsx";
 import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
@@ -162,8 +161,7 @@ const BrainLayout = () => {
     <>
       <SiteHeader
         actions={
-          // A Brain page's actions; a team's or a subject's article keeps its own.
-          note === undefined || onArticle(note) ? undefined : (
+          note === undefined ? undefined : (
             <NoteActions note={note} workspace={workspace} />
           )
         }

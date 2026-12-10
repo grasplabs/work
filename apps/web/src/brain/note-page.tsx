@@ -165,17 +165,6 @@ export const openQuestionsOf = (
           }),
     }));
 
-/**
- * Whether the note keeps its article (`brain-article/`) instead of page D: a team, and a subject
- * that what was said is gathered on, until Ruben picks between D and the library's parked
- * BrainSubject for them. A source shows what was said in it on page D, under its own words.
- */
-export const onArticle = (note: Note): boolean =>
-  note.kind === "team" ||
-  (note.kind !== "source" &&
-    note.kind !== "company" &&
-    note.statementIds.length > 0);
-
 export const NoteBrainPage = ({
   note,
   byId,

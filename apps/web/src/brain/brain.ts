@@ -230,8 +230,8 @@ export const statementKindLabel: Record<StatementKind, MessageDescriptor> = {
   wish: msg`Wish`,
 };
 
-/** A workflow's status, on a note's timeline. */
-const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
+/** A workflow's status, on a note's timeline and its facts. Render with `i18n._(...)`. */
+export const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
   drawn: msg({ message: "Drawn", context: "workflow status" }),
   designed: msg({ message: "Designed", context: "workflow status" }),
   testing: msg({ message: "Testing", context: "workflow status" }),
@@ -444,7 +444,7 @@ const escape = (text: string): string =>
   text.replaceAll(special, String.raw`\$&`);
 
 /** Whether a tool has AI, as the team said it. */
-const aiText = (ai: AiKind | undefined): string => {
+export const aiText = (ai: AiKind | undefined): string => {
   if (!ai) {
     return t({ message: "Unknown", context: "whether a tool has AI" });
   }
@@ -479,11 +479,32 @@ const roleText = (role: string, people: number | null): string =>
   people === null ? t`${role} (unknown)` : `${role} (${formatNumber(people)})`;
 
 /** "Retail banking, 180 people." */
-const companySummary = (sector: string, people: number): string =>
-  plural(people, {
-    one: `${sector}, # person.`,
-    other: `${sector}, # people.`,
-  });
+/**
+ * The company's summary: its sector and how many people it has, as far as
+ * the reader is told them. Core tells a member neither, and an admin
+ * neither before the kickoff and the staff list: then it says nothing.
+ */
+const companySummary = (sector: string, people: number): string => {
+  if (sector !== "" && people > 0) {
+    return plural(people, {
+      one: `${sector}, # person.`,
+      other: `${sector}, # people.`,
+    });
+  }
+  if (sector !== "") {
+    return t({
+      message: `${sector}.`,
+      comment: "A company's summary when only its sector is known",
+    });
+  }
+  if (people > 0) {
+    return t({
+      message: plural(people, { one: "# person.", other: "# people." }),
+      comment: "A company's summary when only how many people it has is known",
+    });
+  }
+  return "";
+};
 
 /** The home's article, kept short so the blocks below show: what the brain holds, and its six parts. */
 const howTheBrainWorks = (company: string): string[] => [
@@ -600,7 +621,8 @@ const howTheyNotice = (said: string | undefined): string => {
   if (!given(said)) {
     return t`How they would notice: not said yet.`;
   }
-  const notice = lowerFirst(said);
+  // The sentence ends it once: what they said loses its own closing mark.
+  const notice = lowerFirst(said.trim().replace(/[.!?]+$/u, ""));
   return t`How they would notice: ${notice}.`;
 };
 
@@ -712,12 +734,22 @@ export const sourceContents = (
   return { rows: directoryRows(ws, source, sourceId) };
 };
 
-/** What an import added, in a few words: "6 teams, with their roles". */
+/**
+ * What an import added, in a few words: "6 teams, with their roles". The
+ * roles only where some team on the list has them, as its table's Roles
+ * column (brain-source-contents.tsx): core gives them an admin alone.
+ */
 const importedText = (contents: SourceContents): string => {
   const count = contents.rows.length;
-  return plural(count, {
-    one: "# team, with its roles",
-    other: "# teams, with their roles",
+  if (contents.rows.some((row) => row.roles.length > 0)) {
+    return plural(count, {
+      one: "# team, with its roles",
+      other: "# teams, with their roles",
+    });
+  }
+  return t({
+    message: plural(count, { one: "# team", other: "# teams" }),
+    comment: "What a staff list added to the brain, when it gives no roles",
   });
 };
 
@@ -770,7 +802,7 @@ const logoOf = (ws: Workspace, names: string[]): string | undefined => {
 };
 
 /** Whether Grasp can reach a system, in a few words. */
-const accessText = (ws: Workspace, names: string[]): string => {
+export const accessText = (ws: Workspace, names: string[]): string => {
   const connection = connectionFor(ws, names);
   if (!connection) {
     return t`No connector yet`;
@@ -968,12 +1000,14 @@ const interviewRef = (
   stakeholder: Stakeholder | undefined,
   interview: Source | undefined
 ): NoteRef => {
-  if (!stakeholder) {
-    return { label: t`No stakeholder named yet` };
-  }
-  // Whether it was interviewed, never who talked or when: its lead's role alone would say who.
+  // Whether it was interviewed, never who talked or when: its lead's role
+  // alone would say who. First, so a lead interviewed and since taken off
+  // the staff list still counts.
   if (interview) {
     return { label: t({ message: "Yes", context: "a team was interviewed" }) };
+  }
+  if (!stakeholder) {
+    return { label: t`No stakeholder named yet` };
   }
   return {
     label: notInterviewed(
@@ -1083,8 +1117,12 @@ const companyDraft = (cx: Context): Draft => {
         t`In the brain`,
         inTheBrain(ws.teams.length, ws.statements.length, ws.candidates.length)
       ),
+      // Which teams are invited is the onboarding's, which core gives an
+      // admin alone: with none known, the count would say "0 of 0".
       point(t`Interviews`, [
-        { label: interviewedOf(interviewed.length, invited.length) },
+        ...(invited.length > 0
+          ? [{ label: interviewedOf(interviewed.length, invited.length) }]
+          : []),
         ...(employeeSources.length > 0
           ? [{ label: employeesInterviewed(employeeSources.length) }]
           : []),
@@ -1745,8 +1783,17 @@ const teamPoints = (cx: Context, team: Team): NotePoint[] => {
     statement.teamIds.includes(team.id)
   );
   const [interview] = interviewsFor(ws, team);
+  // A team's lead, its invitation and its lead's interview are the
+  // onboarding's, which core gives an admin alone: said only of a team
+  // known to be invited or interviewed, never "No stakeholder named yet"
+  // to a reader core told none of it.
+  const asked =
+    interview !== undefined || ws.vision.inviteTeamIds.includes(team.id);
   return points(
-    point(t`Interviewed`, [interviewRef(latest(team.stakeholders), interview)]),
+    point(
+      t`Interviewed`,
+      asked ? [interviewRef(latest(team.stakeholders), interview)] : []
+    ),
     point(t`They told us`, said.length > 0 ? saidText(said) : t`Nothing yet`),
     point(
       t`They use`,
@@ -1858,7 +1905,25 @@ const isAbout = (
   }
 };
 
-/** Links between notes that exist, each connection once, and timelines oldest first. */
+/**
+ * Whether what links to a note may: only to a note that exists. A source
+ * the brain keeps no note of (a run log or an import past step 2, which
+ * stays a source) is named where it is, never a link to "Note not found".
+ */
+const linksUp = (entry: { to?: string }, ids: Set<string>): boolean =>
+  entry.to === undefined || ids.has(entry.to);
+
+/** `entry` named, linking nowhere. */
+const unlinked = <Entry extends { to?: string }>({
+  to: _nowhere,
+  ...entry
+}: Entry): Omit<Entry, "to"> => entry;
+
+/** `said` tied to no source's note. */
+const sayingNowhere = ({ sourceId: _nowhere, ...said }: NoteQuote): NoteQuote =>
+  said;
+
+/** Links between notes that exist, each connection once, timelines oldest first, and what links to no note named, not linked. */
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
   const saidIn = new Map(
@@ -1873,7 +1938,28 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) => a.date.localeCompare(b.date));
+      .toSorted((a, b) => a.date.localeCompare(b.date))
+      .map((entry) => ({
+        ...(linksUp(entry, ids) ? entry : unlinked(entry)),
+        // A quote said in a source with no note links to where this note shows it.
+        quotes: entry.quotes.map((said) =>
+          said.sourceId === undefined || ids.has(said.sourceId)
+            ? said
+            : sayingNowhere(said)
+        ),
+      }));
+    // A ref to no note is named, not linked; one that would show only the id is left out.
+    note.points = note.points
+      .map((entry) => ({
+        ...entry,
+        refs: entry.refs.flatMap((ref) => {
+          if (linksUp(ref, ids)) {
+            return [ref];
+          }
+          return ref.label === ref.to ? [] : [unlinked(ref)];
+        }),
+      }))
+      .filter((entry) => entry.refs.length > 0);
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
@@ -1926,11 +2012,12 @@ const finished = (
     .filter((statement) => isAbout(ws, note, statement))
     .toSorted((a, b) => a.week.localeCompare(b.week))
     .map((statement) => statement.id);
-  // Each a link to where it was said: only a statement the brain ties to its source.
+  // Each a link to where it was said: only a statement the brain ties to a source it keeps a note of.
   const mentions = ws.statements
     .filter(
       (statement) =>
         given(statement.sourceId) &&
+        ids.has(statement.sourceId) &&
         !statementIds.includes(statement.id) &&
         statement.sourceId !== note.id &&
         names.some((name) => name.test(statement.text))
@@ -2007,7 +2094,7 @@ export const buildBrain = (read: Workspace): Brain => {
     // Step 2: teams, tools, statements, candidates and gaps. What the client agreed to sits on the source folders' pages.
     ...ws.teams.map((team) => teamDraft(cx, team)),
     ...ws.tools.map((tool) => toolDraft(cx, tool)),
-    // Statements are not notes: each is a highlight in the source it was said in (see transcript.ts).
+    // Statements are not notes: each is a row on the page of its source and of each note it is about (note/statements.tsx).
     ...ws.candidates.map((candidate) => candidateDraft(cx, candidate)),
     ...ws.gaps.map((gap) => gapDraft(cx, gap)),
     ...sourceDrafts(cx)

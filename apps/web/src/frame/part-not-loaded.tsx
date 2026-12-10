@@ -11,6 +11,7 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import type { AnyRouter } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 
 import { notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -36,7 +37,11 @@ const styles = stylex.create({
 /**
  * Why a part of a page did not load: core's reason, its reference to
  * copy, and Try again, which reads the page again, or what the part reads
- * itself (`onRetry`). Nothing once it has its data.
+ * itself (`onRetry`). Nothing once it has its data. Try again says
+ * whether it loaded from what the part shows once the read's answer is
+ * drawn, as a section's Try again does (page-states.tsx): a read that
+ * came back without its data resolves all the same, and must not say
+ * "Loaded" under an alert that says it didn't.
  */
 export const PartNotLoaded = ({
   page,
@@ -53,6 +58,31 @@ export const PartNotLoaded = ({
   // Read as what it may be: a part shown outside the router (a test) has none.
   const router: AnyRouter | null = useRouter({ warn: false });
   const reason = notLoadedText(page, i18n);
+  // Whether this failure still stands, as last drawn.
+  const standing = useRef(true);
+  useEffect(() => {
+    standing.current = page.state !== "ready" && reason !== undefined;
+    return () => {
+      standing.current = false;
+    };
+  });
+  /** Waits for `started`, then for what it set to be drawn, and fails while the part still didn't load. */
+  const answered = async (started: Promise<void>): Promise<void> => {
+    await started;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    requestAnimationFrame(() => {
+      resolve(true);
+    });
+    await promise;
+    if (standing.current) {
+      throw new Error("It still didn't load.");
+    }
+  };
+  const retry =
+    onRetry ??
+    (async () => {
+      await router?.invalidate();
+    });
   if (page.state === "ready" || reason === undefined) {
     return null;
   }
@@ -81,12 +111,10 @@ export const PartNotLoaded = ({
           errorText={t`Not loaded`}
           loadingText={t`Trying again…`}
           // A retry that runs at once (a read that reads again on its own) shows no outcome of its own.
-          onClick={
-            onRetry ??
-            (async () => {
-              await router?.invalidate();
-            })
-          }
+          onClick={(): Promise<void> | undefined => {
+            const started = retry();
+            return started === undefined ? undefined : answered(started);
+          }}
           size="sm"
           successText={t`Loaded`}
           variant="outline"

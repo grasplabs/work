@@ -33,11 +33,13 @@ test("a person opens the brain on its atlas, goes into a part of it, opens a not
   await board.click();
   await expect(page).toHaveURL(/\/brain\?region=frontal$/u);
 
-  // The note opens on its own page, its dots building the page.
+  // The note opens on its own page, its dots building the page: headed
+  // by the board's ambition, or the page's name while it has none.
   await main.getByRole("button", { name: "Vision page" }).click();
   await expect(page).toHaveURL(/\/brain\/vision$/u);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 1, name: "Vision page" })
+    page.getByRole("complementary", { name: "Facts and sources" })
   ).toBeVisible();
 
   // And back on the atlas where it sits, in hand.

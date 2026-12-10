@@ -6,11 +6,11 @@ import type { Download, Page } from "@playwright/test";
 import { test } from "./csp.ts";
 import { peopleIn } from "./people.ts";
 
-// Every export offers Markdown or PDF (export/export-menu.tsx, and the
-// open chat's menu, chat/chat-more.tsx): a brain note and a chat each
-// download as Markdown, and each prints as a page of their own, under
-// the app's Content Security Policy (the `test` here fails on any
-// violation).
+// Every export offers Markdown or PDF (a brain note's menu,
+// brain/note-actions.tsx, and the open chat's menu, chat/chat-more.tsx):
+// a brain note and a chat each download as Markdown, and each prints as
+// a page of their own, under the app's Content Security Policy (the
+// `test` here fails on any violation).
 
 const pageRead = { timeout: 15_000 };
 
