@@ -140,6 +140,7 @@ const withPackages = (
           address: addressOf(entry),
           sha256: "0".repeat(64),
           size: 0,
+          type: "js",
           imports: [],
           kit: [],
         })),
