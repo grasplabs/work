@@ -112,9 +112,20 @@ import { Permissions, readersOfPermissions } from "./drive-sharing.ts";
 // control`, or `owner`, names nobody by it: the file goes to fewer
 // readers, to its owner alone where none is left); that an item's eTag
 // read by `GET /me/drive/items/{item}` is the one the delta feed names for
-// the same state (where it lags, the file's content is withheld and
-// handed again); and how long Graph takes to answer `sharingBatch`
-// permission reads at once.
+// the same state (where it answers the state the Brain holds, the page is
+// read again, for 30 minutes at most; at any other, the file's content is
+// withheld and handed again); that `Prefer: hierarchicalsharing` changes
+// only which items carry the `shared` facet, as the delta page describes
+// it ("sharing information is returned for the root of the permissions
+// hierarchy, and items that explicitly have sharing changes"), never which
+// items the feed names (the page doesn't say; nothing here reads
+// `shared`, and it stays until a tenant shows the feed the same without
+// it); and how long Graph takes to answer `sharingBatch` permission reads
+// at once. Microsoft documents a file's sharing changes in the feed only
+// with `Prefer: deltashowsharingchanges`, for OneDrive for Business and
+// SharePoint, on `Sites.FullControl.All`, which the connector doesn't
+// ask for: a change of sharing alone may come only with the daily
+// relisting.
 
 const meRoute = "/me";
 const driveRoute = "/me/drive";

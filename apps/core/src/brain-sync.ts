@@ -3847,16 +3847,26 @@ const before = (a: string, b: string): boolean =>
  * brings it with its own readers. Content of none readable is at the
  * version, as is any content of a sync routed to its owner that names no
  * version; a sync routed by readers must name it. Only a sync whose
- * versions only grow (`ordered`) tells behind from past. An item that
- * changed while it was read (`moved`) is past only where it changed to a
- * version after the one named, and else read again: it may have changed
- * to that version, from one before it.
+ * versions only grow (`ordered`) tells behind from past; of one whose
+ * versions don't, a read at the version the Brain holds of the item
+ * (`atHeld`) is taken as behind, the vendor answering the state its feed
+ * has already moved on from, as it does for seconds after a change: the
+ * page is read again, and the wait for it is bounded as any (a file
+ * changed back to that version before its content was read waits out
+ * the bound too, holding its source's later pages, which change no
+ * reader of it meanwhile). An item that changed while it was read
+ * (`moved`) is past only where it changed to a version after the one
+ * named, and else read again: it may have changed to that version, from
+ * one before it.
  */
 const whereRead = (
   record: BrainPage["records"][number],
   read: ContentRead,
-  routes: Routes,
-  ordered: boolean
+  {
+    routes,
+    ordered,
+    atHeld,
+  }: { routes: Routes; ordered: boolean; atHeld: boolean }
 ): "at" | "behind" | "elsewhere" => {
   if (read.moved === true) {
     return ordered &&
@@ -3871,9 +3881,10 @@ const whereRead = (
   if (read.version === record.version) {
     return "at";
   }
-  return ordered && before(read.version, record.version)
-    ? "behind"
-    : "elsewhere";
+  if (ordered) {
+    return before(read.version, record.version) ? "behind" : "elsewhere";
+  }
+  return atHeld ? "behind" : "elsewhere";
 };
 
 /** A record of a declared sync's page as an item to apply, with `content`. */
@@ -3907,7 +3918,13 @@ const applyRead = async (
     narrowed,
     ordered,
     waited,
-  }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
+    held,
+  }: {
+    narrowed: ReadonlySet<string>;
+    ordered: boolean;
+    waited: boolean;
+    held: ReadonlyMap<string, string | null>;
+  }
 ): Promise<{ behind: string[]; givenUp: string[]; elsewhere: string[] }> => {
   const items: Extract<SyncItem, { gone: false }>[] = [];
   const withheld = new Set<string>();
@@ -3916,10 +3933,20 @@ const applyRead = async (
   const elsewhere: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
+    const marker = held.get(record.id) ?? null;
+    const atHeld =
+      read?.version !== undefined &&
+      marker !== null &&
+      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
+      (await markerOf({ version: read.version })) === marker;
     const at =
       read === undefined
         ? undefined
-        : whereRead(record, read, applying.routes, ordered);
+        : whereRead(record, read, {
+            routes: applying.routes,
+            ordered,
+            atHeld,
+          });
     if (at === "behind") {
       (waited ? givenUp : behind).push(record.id);
     }
@@ -3987,11 +4014,12 @@ const withholdRecords = async (
  * (its wait after a failed take), when only what is left is read; once
  * the page has waited `behindWaitMs`, it goes on without those items,
  * whose records connect commits with no hash (`withholdRecords`). Of a
- * sync whose versions aren't ordered, content read at another version
- * may be behind it as well as past it, which can't be told apart: those
- * records are committed with no hash too, so that a file the vendor
- * answered behind its page comes again with the next page naming it, the
- * daily relist's at the latest, rather than at its next change.
+ * sync whose versions aren't ordered, content read at the version the
+ * Brain holds is behind; at any other but the page's, it may be behind
+ * as well as past it, which can't be told apart: once the page goes on,
+ * those records are committed with no hash too, so that a file the
+ * vendor answered behind its page comes again with the next page naming
+ * it, the daily relist's at the latest, rather than at its next change.
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
@@ -4040,6 +4068,11 @@ const applyPageItems = async (
     );
   }
   const narrowedIds = new Set(narrowed.map(({ id }) => id));
+  // The version the Brain holds of each item read, as its marker: a read
+  // at it is behind the page (`whereRead`).
+  const markers = new Map(
+    left.map(({ id }) => [id, rows.get(id)?.marker ?? null])
+  );
   if (page.deleted.length + held.length > 0) {
     await apply(applying, {
       items: [
@@ -4070,11 +4103,21 @@ const applyPageItems = async (
       narrowed: narrowedIds,
       ordered,
       waited,
+      held: markers,
     });
     behind.push(...read.behind);
     givenUp.push(...read.givenUp);
     elsewhere.push(...read.elsewhere);
     left = left.filter(({ id }) => !contents.has(id));
+  }
+  // Read behind: the page waits, and is read again, what was read
+  // elsewhere with it, which stays as the Brain holds it meanwhile.
+  if (behind.length > 0) {
+    log.warn("brain.sync.content_behind", {
+      connectionId: page.connectionId,
+      items: behind.length,
+    });
+    return false;
   }
   if (givenUp.length > 0) {
     log.warn("brain.sync.content_behind_given_up", {
@@ -4098,13 +4141,7 @@ const applyPageItems = async (
   ) {
     return false;
   }
-  if (behind.length > 0) {
-    log.warn("brain.sync.content_behind", {
-      connectionId: page.connectionId,
-      items: behind.length,
-    });
-  }
-  return behind.length === 0;
+  return true;
 };
 
 /** What became of a page core took: applied (or applied already), waiting, or refused. */
@@ -4333,7 +4370,8 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
   },
   // A file's eTag and a digest of its readers (onedrive-items.ts
   // `versionOf`): Graph documents no order of eTags, so versions aren't
-  // ordered, and content read at another one is withheld and handed again.
+  // ordered. Content read at the version the Brain holds is read again;
+  // at another, withheld and handed again (`whereRead`).
   "microsoft-365/drive": { kind: "file", listed: false, routes: "readers" },
   "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };

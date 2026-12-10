@@ -17,6 +17,7 @@ import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { pauseWaitedOut } from "./connect.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import {
   colleague,
@@ -393,6 +394,13 @@ const deltaTokens = (): (string | null)[] =>
 /** `count` files, numbered from `from`. */
 const files = (count: number, from = 0): Entry[] =>
   Array.from({ length: count }, (_, index) => file(`file-${from + index}`));
+
+/** Graph's answer limiting a request, asking for 30 seconds. */
+const limited = (): Response =>
+  Response.json(
+    { error: { code: "TooManyRequests" } },
+    { status: 429, headers: { "retry-after": "30" } }
+  );
 
 /** A permission's grantee: the user `id`. */
 const user = (id: string) => ({ user: { id } });
@@ -1143,6 +1151,107 @@ describe("who reads each file of a person's own OneDrive", () => {
     await expect(refusalOf(connectionId, "listing", null)).resolves.toBe(
       "throttled"
     );
+  });
+
+  it("fails a page as throttled where Graph limits its delta feed, and a content read where it limits a download, never answering it with none, the connection waiting as long as Graph asks each time", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.contents = { plan: "%PDF-1.7" };
+    /** How many seconds from `since` the connection waits. */
+    const waitsFor = async (since: number): Promise<number> => {
+      const row = await env.DB.prepare(
+        "SELECT paused_until AS until FROM connection_tokens WHERE connection_id = ?"
+      )
+        .bind(connectionId)
+        .first<{ until: number | null }>();
+      return Math.round(((row?.until ?? since) - since) / 1000);
+    };
+    drive.answer = (url) =>
+      url.pathname === deltaPath ? limited() : undefined;
+    const feedAt = Date.now();
+    const feed = await refusalOf(connectionId, "listing", null);
+    const feedWait = await waitsFor(feedAt);
+    await pauseWaitedOut(connectionId);
+    drive.answer = (url) =>
+      url.pathname === `${drivePath}/items/plan/content`
+        ? limited()
+        : undefined;
+    const contentAt = Date.now();
+    const refusedWith = async (): Promise<unknown> => {
+      try {
+        await contentOf(connectionId, ["plan"]);
+        return "answered";
+      } catch (error) {
+        return syncErrors.codeOf(error) ?? error;
+      }
+    };
+    const content = await refusedWith();
+    const contentWait = await waitsFor(contentAt);
+    // The next read while the connection waits is refused at connect,
+    // asking Graph nothing.
+    const whileWaiting = await refusedWith();
+    expect({
+      feed,
+      feedWait,
+      content,
+      contentWait,
+      whileWaiting,
+      downloads: sentToGraph().filter(({ path }) =>
+        path.startsWith(`${drivePath}/items/plan/content`)
+      ).length,
+    }).toStrictEqual({
+      feed: "throttled",
+      feedWait: 30,
+      // Failed, never answered with none: core reads it again.
+      content: "sync.provider_failed",
+      contentWait: 30,
+      whileWaiting: "sync.throttled",
+      downloads: 1,
+    });
+  });
+
+  it("reads Graph's page from its top again when the file a page stopped after changed meanwhile, skipping none", async () => {
+    const { id: connectionId } = await connected(providers);
+    const twenty = files(20);
+    drive.feed[start] = { entries: twenty, end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = ownedAlone(twenty);
+    const kept = fresh();
+    const first = await page(connectionId, kept.mode, kept.checkpoint);
+    kept.checkpoint = first.cursor;
+    // The twelfth file, where the page stopped, changed again: Graph's
+    // page from the same token has it last now.
+    const [stoppedAt] = twenty.slice(11, 12);
+    if (stoppedAt === undefined) {
+      throw new Error("Expected a twelfth file");
+    }
+    drive.feed[start] = {
+      entries: [
+        ...twenty.filter(({ id }) => id !== stoppedAt.id),
+        { ...stoppedAt, eTag: eTagOf(stoppedAt.id, 2) },
+      ],
+      end: "unused",
+    };
+    const rest = await readOn(connectionId, kept);
+    const versions = new Map(
+      [first, ...rest].flatMap(({ records }) =>
+        records.map(({ id, version }) => [id, version.split(" ")[0]])
+      )
+    );
+    expect({
+      first: first.records.map(({ id }) => id),
+      next: rest[0]?.records[0]?.id,
+      listed: [...kept.items.keys()].toSorted(),
+      changed: versions.get(stoppedAt.id),
+    }).toStrictEqual({
+      first: twenty.slice(0, 12).map(({ id }) => id),
+      // From the top again: the entry before where it stopped is another.
+      next: "file-0",
+      listed: twenty.map(({ id }) => id).toSorted(),
+      changed: eTagOf(stoppedAt.id, 2),
+    });
   });
 
   it("tells core of a change of a file's sharing alone, an un-share and a move out of a shared folder, each as a changed record of its readers at a new version though its eTag is the same, and of nothing unchanged", async () => {

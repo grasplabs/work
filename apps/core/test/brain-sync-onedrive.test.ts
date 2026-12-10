@@ -912,6 +912,115 @@ describe("a person's own OneDrive in the Brain", () => {
   );
 
   it(
+    "reads a page again where Graph answers a file at the version the Brain holds on both of its reads, and takes the page's text once Graph catches up, with no edit since",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const id = String(owner.person.oid);
+      const [first, edited] = [markerOf(), markerOf()];
+      const world = listing(
+        [fileOf("plan", id)],
+        { plan: sharedWith(id, colleague.id) },
+        { plan: `Plan ${first}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+
+      // The plan edited; Graph's item still answers the eTag the Brain
+      // holds, before its bytes and after them.
+      await oneDriveHolds(id, {
+        ...changing(world, 1, [fileOf("plan", id, 2)], {
+          contents: { plan: `Plan ${edited}` },
+        }),
+        answers: { plan: [fileOf("plan", id, 1), fileOf("plan", id, 1)] },
+      });
+      await syncDrives();
+      const lagging = {
+        first: await finds(colleague.person.userId, first),
+        edited: await finds(colleague.person.userId, edited),
+      };
+
+      // Connect hands the page again once its wait after a failed take is
+      // over; Graph answers the page's eTag from then on.
+      await handAgain(connectionId);
+      await syncDrives();
+
+      expect({
+        lagging,
+        first: await finds(colleague.person.userId, first),
+        edited: await finds(colleague.person.userId, edited),
+      }).toStrictEqual({
+        lagging: { first: true, edited: false },
+        first: false,
+        edited: true,
+      });
+    }
+  );
+
+  it(
+    "stores none of an edit for a colleague its page shared the file with if it was un-shared from them while its bytes came, its eTag the same, and takes the edit to its owner's own store when the feed names the un-share",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const colleague = await colleagueOf();
+      const id = String(owner.person.oid);
+      const [first, edited] = [markerOf(), markerOf()];
+      const world = listing(
+        [fileOf("plan", id)],
+        { plan: ownerOnly(id) },
+        { plan: `Plan ${first}` }
+      );
+      const { connectionId } = await connectOneDrive(owner, world);
+      await syncDrives();
+      await syncDrives();
+
+      // The plan edited and shared with the colleague, as its page reads
+      // its sharing; un-shared again before the content read reads it,
+      // which changes no eTag.
+      const changed = changing(world, 1, [fileOf("plan", id, 2)], {
+        contents: { plan: `Plan ${edited}` },
+      });
+      await oneDriveHolds(id, {
+        ...changed,
+        permissionAnswers: { plan: [sharedWith(id, colleague.id)] },
+      });
+      await syncDrives();
+      await workTick();
+      const read = await versionsReadBy(
+        colleague.person.userId,
+        connectionId,
+        "plan"
+      );
+      const ahead = {
+        versions: read.some((text) => text.includes(edited)),
+        edited: await finds(colleague.person.userId, edited),
+        held: await finds(owner.userId, first),
+      };
+
+      // The feed names the un-share.
+      await oneDriveHolds(
+        id,
+        changing(changed, 2, [fileOf("plan", id, 2)], {})
+      );
+      await syncDrives();
+
+      expect({
+        ahead,
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, edited),
+        colleague: await finds(colleague.person.userId, edited),
+      }).toStrictEqual({
+        ahead: { versions: false, edited: false, held: true },
+        stores: { plan: "own" },
+        owner: true,
+        colleague: false,
+      });
+    }
+  );
+
+  it(
     "stops holding its source back for a file Graph keeps answering as changed while its bytes come, applies the next page, and takes the file when the feed names it again once Graph holds still",
     setUpTime,
     async () => {

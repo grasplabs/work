@@ -150,7 +150,6 @@
   "@grasp-os/connect test/npm.test.ts": 7.3,
   "@grasp-os/connect test/oauth.test.ts": 15.8,
   "@grasp-os/connect test/one-write.test.ts": 15.5,
-  "@grasp-os/connect test/onedrive-sync.test.ts": 76.3,
   "@grasp-os/connect test/pending.test.ts": 9.9,
   "@grasp-os/connect test/person-erasure.test.ts": 7.6,
   "@grasp-os/connect test/policy.test.ts": 4.2,

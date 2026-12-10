@@ -860,8 +860,12 @@ const versioned = async (
  * download it refuses); "later" where it would take the read past `room`
  * bytes or past `deadline`; and the requests it took. Of a drive whose
  * versions name their readers, with the version it was read at
- * (`versioned`): two requests more for content, one more for a file of
- * the drive with none to read.
+ * (`versioned`): two requests more, the item and its permissions read
+ * together, for content and for a file of the drive with none to read
+ * alike. The item is read again rather than its first read's eTag taken:
+ * paired with the permissions read beside it, it is what tells a file
+ * written after its first read, and before its permissions were read,
+ * as moved, never its new readers under its old eTag.
  */
 const contentOf = async (
   api: Api,

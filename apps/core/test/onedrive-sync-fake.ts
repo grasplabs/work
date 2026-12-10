@@ -37,6 +37,12 @@ export interface OneDriveWorld {
    * and the one after.
    */
   answers?: Record<string, OneDriveEntry[]>;
+  /**
+   * What the next reads of an item's permissions answer, by ID, each once
+   * and in order, before `permissions`: sharing that changes between a
+   * page's read of it and a content read's.
+   */
+  permissionAnswers?: Record<string, unknown[][]>;
   /** Every download of a file's bytes answered 500, when true: the rest as ever. */
   contentFailing?: boolean;
   /** The items whose permissions Graph refuses (403). */
@@ -163,7 +169,11 @@ export const oneDriveSyncFake = () => {
           { status: 403 }
         );
       }
-      const permissions = field(field(world, "permissions"), id);
+      const queued = field(field(world, "permissionAnswers"), id);
+      const permissions: unknown =
+        Array.isArray(queued) && queued.length > 0
+          ? queued.shift()
+          : field(field(world, "permissions"), id);
       return Array.isArray(permissions)
         ? Response.json({ value: permissions })
         : notFound();
