@@ -1,5 +1,6 @@
 import type { AuditEvent } from "@grasp-os/shared/audit";
 import { actionHasPrefix } from "@grasp-os/shared/audit-log";
+import { i18n } from "@lingui/core";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural, t } from "@lingui/core/macro";
 
@@ -106,6 +107,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Ended a held action nobody confirmed in time`,
   },
   {
+    action: "connection.action.confirm_refused",
+    text: msg`Was refused confirming a held action`,
+  },
+  {
     action: "connection.action.decline_refused",
     text: msg`Was refused declining a held action`,
   },
@@ -119,7 +124,7 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   },
   {
     action: "connection.tool.chosen",
-    text: msg`Chose what one of a connection's tools may do`,
+    text: msg`Chose what a connection's tools may do`,
   },
   {
     action: "connection.tools.added",
@@ -147,11 +152,11 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   },
   {
     action: "connection.mailbox.pointed",
-    text: msg`Pointed Stephen at a shared mailbox, and chose for whom`,
+    text: msg`Pointed Stephen at a shared mailbox or away from it, and chose for whom`,
   },
   {
     action: "connection.app.pointed",
-    text: msg`Pointed Stephen at a company app, and chose for whom`,
+    text: msg`Pointed Stephen at a company app or away from it, and chose for whom`,
   },
   {
     action: "connection.account_changed",
@@ -159,7 +164,7 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   },
   {
     action: "connection.person_erased",
-    text: msg`Erased the connections of a removed member`,
+    text: msg`Erased the personal connections of a removed member`,
   },
   {
     action: "connection.app_requested",
@@ -200,6 +205,18 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     text: msg`Moved a connector to its server's new address`,
   },
   { action: "connector", text: msg`Changed a connector` },
+  {
+    action: "client_connector.created",
+    text: msg`Added a connector of the company's own`,
+  },
+  {
+    action: "client_connector.deleted",
+    text: msg`Removed a connector of the company's own`,
+  },
+  {
+    action: "client_connector",
+    text: msg`Changed a connector of the company's own`,
+  },
   { action: "knowledge.search", text: msg`Searched knowledge` },
   { action: "knowledge.read", text: msg`Read a knowledge document` },
   {
@@ -759,10 +776,56 @@ const countIn = (
 };
 
 /**
+ * What was tried, for an action core or connect records under its own
+ * name when it is refused or fails, with its `outcome` (and why, in
+ * `reason`), by that outcome: the action's own words would say it was
+ * done. Keyed by the whole action, as each writer records it.
+ */
+const endedWords: Readonly<
+  Record<string, { refused: MessageDescriptor; failed?: MessageDescriptor }>
+> = {
+  "connection.connect": {
+    refused: msg`Tried to connect an account, and was refused`,
+    failed: msg`Tried to connect an account, but it failed`,
+  },
+  "connection.disconnect": {
+    refused: msg`Tried to disconnect an account, and was refused`,
+  },
+  "connection.tools": {
+    refused: msg`Tried to change which tools a connected app allows, and was refused`,
+    failed: msg`Tried to change which tools a connected app allows, but it failed`,
+  },
+  "connection.tool.chosen": {
+    refused: msg`Tried to choose what a connection's tools may do, and was refused`,
+  },
+  // Refused when the places can't be read to choose from, as well as when
+  // the choice is.
+  "connection.sync_places": {
+    refused: msg`Tried to read or choose which places of a shared connection the Brain copies, and was refused`,
+  },
+  "connector.added": {
+    refused: msg`Tried to add a connector, and was refused`,
+  },
+  "connector.tool.blocked": {
+    refused: msg`Tried to block a connector's tool, and was refused`,
+  },
+  "connector.tool.unblocked": {
+    refused: msg`Tried to unblock a connector's tool, and was refused`,
+  },
+  "connector.version.proposed": {
+    refused: msg`Tried to propose a new version of a connector, and was refused`,
+  },
+  "connector.version.approved": {
+    refused: msg`Tried to approve a version of a connector, and was refused`,
+  },
+  "connector.version.withdrawn": {
+    refused: msg`Tried to withdraw a version of a connector, and was refused`,
+  },
+};
+
+/**
  * What an entry whose words depend on its detail did, in words, read as
- * it is shown: a connect or an added connector that was refused or
- * failed, which core and connect record under the action it tried, with
- * its `outcome` (and why, in `reason`); connect's events left out of a
+ * it is shown: one refused or failed (`endedWords`); connect's events left out of a
  * poll, or dropped, by why and how many (connect's events.ts). Undefined
  * for any other: its action's words say it (`actionWords`).
  */
@@ -770,14 +833,12 @@ export const detailWords = ({
   action,
   detail,
 }: Pick<AuditEvent, "action" | "detail">): string | undefined => {
-  if (action === "connection.connect" && detail.outcome === "refused") {
-    return t`Tried to connect an account, and was refused`;
-  }
-  if (action === "connection.connect" && detail.outcome === "failed") {
-    return t`Tried to connect an account, but it failed`;
-  }
-  if (action === "connector.added" && detail.outcome === "refused") {
-    return t`Tried to add a connector, and was refused`;
+  const ended =
+    detail.outcome === "refused" || detail.outcome === "failed"
+      ? endedWords[action]?.[detail.outcome]
+      : undefined;
+  if (ended !== undefined) {
+    return i18n._(ended);
   }
   if (action === "connection.events.read") {
     const dropped = countIn(detail, "dropped");

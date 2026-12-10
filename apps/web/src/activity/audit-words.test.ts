@@ -62,8 +62,12 @@ describe("an audit entry's words", () => {
       blocked: said("connector.tool.blocked"),
       unblocked: said("connector.tool.unblocked"),
       handedOver: said("brain.source.handed_over"),
+      confirmRefused: said("connection.action.confirm_refused"),
+      ownCreated: said("client_connector.created"),
+      ownDeleted: said("client_connector.deleted"),
       // An action core adds later reads as its family.
       later: said("connector.something_new"),
+      ownLater: said("client_connector.something_new"),
     }).toStrictEqual({
       added: "Added a connector",
       toolsChanged:
@@ -71,7 +75,11 @@ describe("an audit entry's words", () => {
       blocked: "Blocked a connector's tool for the whole company",
       unblocked: "Unblocked a connector's tool",
       handedOver: "Handed something over to the Brain",
+      confirmRefused: "Was refused confirming a held action",
+      ownCreated: "Added a connector of the company's own",
+      ownDeleted: "Removed a connector of the company's own",
       later: "Changed a connector",
+      ownLater: "Changed a connector of the company's own",
     });
   });
 
@@ -98,6 +106,48 @@ describe("an audit entry's words", () => {
       refused: "Tried to connect an account, and was refused",
       failed: "Tried to connect an account, but it failed",
       connectorRefused: "Tried to add a connector, and was refused",
+    });
+  });
+
+  it("say what was tried, never that it was done, when a change to a connection or a connector was refused or failed", () => {
+    const refused = { outcome: "refused", reason: "role.forbidden" };
+    expect({
+      approvedDone: reads("connector.version.approved", { outcome: "ok" }),
+      proposed: reads("connector.version.proposed", refused),
+      approved: reads("connector.version.approved", refused),
+      withdrawn: reads("connector.version.withdrawn", refused),
+      blocked: reads("connector.tool.blocked", refused),
+      unblocked: reads("connector.tool.unblocked", refused),
+      places: reads("connection.sync_places", {
+        outcome: "refused",
+        reason: "sync.picks_changed",
+      }),
+      toolsRefused: reads("connection.tools", refused),
+      toolsFailed: reads("connection.tools", {
+        outcome: "failed",
+        reason: "connection.tools_restore_failed",
+      }),
+      chosen: reads("connection.tool.chosen", refused),
+      chosenDone: reads("connection.tool.chosen", { tools: 2, outcome: "ok" }),
+      disconnect: reads("connection.disconnect", refused),
+    }).toStrictEqual({
+      approvedDone: "Approved a version of a connector, which is now in use",
+      proposed:
+        "Tried to propose a new version of a connector, and was refused",
+      approved: "Tried to approve a version of a connector, and was refused",
+      withdrawn: "Tried to withdraw a version of a connector, and was refused",
+      blocked: "Tried to block a connector's tool, and was refused",
+      unblocked: "Tried to unblock a connector's tool, and was refused",
+      places:
+        "Tried to read or choose which places of a shared connection the Brain copies, and was refused",
+      toolsRefused:
+        "Tried to change which tools a connected app allows, and was refused",
+      toolsFailed:
+        "Tried to change which tools a connected app allows, but it failed",
+      chosen:
+        "Tried to choose what a connection's tools may do, and was refused",
+      chosenDone: "Chose what a connection's tools may do",
+      disconnect: "Tried to disconnect an account, and was refused",
     });
   });
 

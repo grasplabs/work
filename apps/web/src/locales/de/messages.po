@@ -2586,6 +2586,10 @@ msgid "Added a connector"
 msgstr "Einen Konnektor hinzugefügt"
 
 #: src/activity/audit-words.ts
+msgid "Added a connector of the company's own"
+msgstr "Einen eigenen Konnektor des Unternehmens hinzugefügt"
+
+#: src/activity/audit-words.ts
 msgid "Added a document to an agent"
 msgstr "Einem Agenten ein Dokument hinzugefügt"
 
@@ -2915,6 +2919,10 @@ msgstr "Beträge, Anzahlen und Punktzahlen"
 #: src/settings/time-zone-field.tsx
 msgid "Amsterdam"
 msgstr "Amsterdam"
+
+#: src/workflows/workflow-triggers.tsx
+msgid "An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here."
+msgstr "Ein Konto, das einen Workflow starten kann, braucht eine erneute Anmeldung. Melden Sie sich unter Konnektoren erneut an und kommen Sie dann hierher zurück."
 
 #: src/connections/connection-list.tsx
 msgid "An admin"
@@ -4458,6 +4466,10 @@ msgid "Changed a connector"
 msgstr "Einen Konnektor geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed a connector of the company's own"
+msgstr "Einen eigenen Konnektor des Unternehmens geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed a member"
 msgstr "Ein Mitglied geändert"
 
@@ -4875,8 +4887,8 @@ msgid "Chose between Grasp's AI and the organization's own key"
 msgstr "Zwischen der KI von Grasp und dem eigenen Schlüssel der Organisation gewählt"
 
 #: src/activity/audit-words.ts
-msgid "Chose what one of a connection's tools may do"
-msgstr "Ausgewählt, was eines der Tools einer Verbindung tun darf"
+msgid "Chose what a connection's tools may do"
+msgstr "Ausgewählt, was die Tools einer Verbindung tun dürfen"
 
 #: src/activity/audit-words.ts
 msgid "Chose which places of a shared connection the Brain copies"
@@ -7250,8 +7262,8 @@ msgid "Erased an upload from the Brain for good"
 msgstr "Hat einen Upload endgültig aus dem Brain gelöscht"
 
 #: src/activity/audit-words.ts
-msgid "Erased the connections of a removed member"
-msgstr "Die Verbindungen eines entfernten Mitglieds gelöscht"
+msgid "Erased the personal connections of a removed member"
+msgstr "Die persönlichen Verbindungen eines entfernten Mitglieds gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain copied from a connection, as it was disconnected"
@@ -14341,12 +14353,12 @@ msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG oder WebP, bis {most}."
 
 #: src/activity/audit-words.ts
-msgid "Pointed Stephen at a company app, and chose for whom"
-msgstr "Stephen auf eine App des Unternehmens verwiesen und ausgewählt, für wen"
+msgid "Pointed Stephen at a company app or away from it, and chose for whom"
+msgstr "Stephen auf eine App des Unternehmens verwiesen oder davon abgezogen und ausgewählt, für wen"
 
 #: src/activity/audit-words.ts
-msgid "Pointed Stephen at a shared mailbox, and chose for whom"
-msgstr "Stephen auf ein geteiltes Postfach verwiesen und ausgewählt, für wen"
+msgid "Pointed Stephen at a shared mailbox or away from it, and chose for whom"
+msgstr "Stephen auf ein geteiltes Postfach verwiesen oder davon abgezogen und ausgewählt, für wen"
 
 #: src/onboarding/documents-step.tsx
 msgid "Policies, procedures, work instructions."
@@ -15206,6 +15218,10 @@ msgstr "Entfernt"
 #: src/routes/_shell.settings.members.tsx
 msgid "Removed {date}"
 msgstr "Entfernt am {date}"
+
+#: src/activity/audit-words.ts
+msgid "Removed a connector of the company's own"
+msgstr "Einen eigenen Konnektor des Unternehmens entfernt"
 
 #: src/activity/audit-words.ts
 msgid "Removed a document from an agent"
@@ -20904,12 +20920,52 @@ msgid "Tried to add a connector, and was refused"
 msgstr "Versucht, einen Konnektor hinzuzufügen, und wurde abgelehnt"
 
 #: src/activity/audit-words.ts
+msgid "Tried to approve a version of a connector, and was refused"
+msgstr "Versucht, eine Version eines Konnektors freizugeben, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to block a connector's tool, and was refused"
+msgstr "Versucht, ein Tool eines Konnektors zu sperren, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to change which tools a connected app allows, and was refused"
+msgstr "Versucht zu ändern, welche Tools eine verbundene App erlaubt, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to change which tools a connected app allows, but it failed"
+msgstr "Versucht zu ändern, welche Tools eine verbundene App erlaubt, aber es ist fehlgeschlagen"
+
+#: src/activity/audit-words.ts
+msgid "Tried to choose what a connection's tools may do, and was refused"
+msgstr "Versucht auszuwählen, was die Tools einer Verbindung tun dürfen, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
 msgid "Tried to connect an account, and was refused"
 msgstr "Versucht, ein Konto zu verbinden, und wurde abgelehnt"
 
 #: src/activity/audit-words.ts
 msgid "Tried to connect an account, but it failed"
 msgstr "Versucht, ein Konto zu verbinden, aber es ist fehlgeschlagen"
+
+#: src/activity/audit-words.ts
+msgid "Tried to disconnect an account, and was refused"
+msgstr "Versucht, ein Konto zu trennen, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to propose a new version of a connector, and was refused"
+msgstr "Versucht, eine neue Version eines Konnektors vorzuschlagen, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to read or choose which places of a shared connection the Brain copies, and was refused"
+msgstr "Versucht zu lesen oder auszuwählen, welche Orte einer geteilten Verbindung das Brain übernimmt, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to unblock a connector's tool, and was refused"
+msgstr "Versucht, ein Tool eines Konnektors wieder freizugeben, und wurde abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Tried to withdraw a version of a connector, and was refused"
+msgstr "Versucht, eine Version eines Konnektors zurückzuziehen, und wurde abgelehnt"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -21804,6 +21860,10 @@ msgstr "Ein Upload ins Brain oder dessen Entfernung wurde verweigert"
 #: src/activity/audit-words.ts
 msgid "Was refused approving packages that couldn't be checked"
 msgstr "Durfte Pakete, die nicht geprüft werden konnten, nicht genehmigen"
+
+#: src/activity/audit-words.ts
+msgid "Was refused confirming a held action"
+msgstr "Durfte eine zurückgehaltene Aktion nicht bestätigen"
 
 #: src/activity/audit-words.ts
 msgid "Was refused declining a held action"

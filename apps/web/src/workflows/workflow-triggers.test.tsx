@@ -881,20 +881,23 @@ describe("a workflow's Triggers", () => {
   it("offers no connection to choose from when there is none that can start a workflow, and says how to get one", async () => {
     const down = await saysWith("down");
     const noneConnected = await saysWith([]);
-    // Connected, but none can start one: an app's own server, and an
-    // account that waits to be signed in to again.
-    const noneThatCan = await saysWith([
-      connection("connection-slack", "slack", "team@acme.test", {
-        name: "Slack",
-        source: "composio",
-      }),
+    const slack = connection("connection-slack", "slack", "team@acme.test", {
+      name: "Slack",
+      source: "composio",
+    });
+    // Connected, but none can start one: an app whose server tells Grasp
+    // nothing of what changes.
+    const noneThatCan = await saysWith([slack]);
+    // One could, once its account is signed in to again.
+    const signInAgain = await saysWith([
+      slack,
       {
         ...connection("connection-ms", "microsoft", "invoices@acme.test"),
         status: "needs_reauth",
       },
     ]);
 
-    expect({ down, noneConnected, noneThatCan }).toStrictEqual({
+    expect({ down, noneConnected, noneThatCan, signInAgain }).toStrictEqual({
       down: {
         offered: 0,
         says: "Grasp couldn't read your connections just now. Close this and try again in a moment.",
@@ -906,6 +909,10 @@ describe("a workflow's Triggers", () => {
       noneThatCan: {
         offered: 0,
         says: "None of your connected accounts can start a workflow. Connect an account of an app that can under Connectors, then come back here.",
+      },
+      signInAgain: {
+        offered: 0,
+        says: "An account that can start a workflow needs you to sign in to it again. Sign in again under Connectors, then come back here.",
       },
     });
   });

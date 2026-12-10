@@ -34,7 +34,7 @@ import {
 import { font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type { CoreConnection } from "../core-connection.ts";
 import type { Session } from "../core.ts";
@@ -167,53 +167,68 @@ export interface PageAudiences {
  * back to the page, as other lists are (chat/build-progress.tsx): so
  * another admin's choice shows without a reload. While core says an
  * erasure is under way, they are read again a while after each read, as
- * long as the tab is shown, so the card says it ended once it has.
+ * long as the tab is shown and the last read wasn't refused, so the card
+ * says it ended once it has; a refused one is said beside it, and the
+ * next change or return to the window reads again.
  * A refused re-read keeps what was read before and says why beside it;
- * after any refusal the next read is a whole one, teams too.
+ * after any refusal the next read is a whole one, teams too. One read at
+ * a time: one asked for while another is on its way follows it, once,
+ * so a change is never answered by a read that began before it.
  */
 export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
   const core = useCore();
   const [read, setRead] = useState<AudiencesRead>({ state: "loading" });
-  useEffect(() => {
-    let left = false;
-    const load = async (): Promise<void> => {
+  const reading = useRef<"idle" | "reading" | "again">("idle");
+  // Whether the next read is a whole one: until one is in, and after any
+  // refusal.
+  const wholeNext = useRef(true);
+  const readNow = async (): Promise<void> => {
+    if (wholeNext.current) {
       const answer = await readAudiences(core);
-      if (!left) {
-        setRead(answer);
-      }
-    };
-    if (wanted) {
-      void load();
+      wholeNext.current = answer.state === "refused";
+      setRead((before) =>
+        answer.state === "refused" && before.state === "ready"
+          ? { ...before, refused: answer.message }
+          : answer
+      );
+      return;
     }
-    return () => {
-      left = true;
-    };
-  }, [core, wanted]);
-  const whole = read.state !== "ready" || read.refused !== undefined;
-  const onChanged = (): void => {
-    void (async () => {
-      if (whole) {
-        const answer = await readAudiences(core);
-        setRead((before) =>
-          answer.state === "refused" && before.state === "ready"
-            ? { ...before, refused: answer.message }
-            : answer
-        );
-        return;
+    const settings = await readSettings(core);
+    wholeNext.current = "refused" in settings;
+    setRead((before) => {
+      if (before.state !== "ready") {
+        return before;
       }
-      const settings = await readSettings(core);
-      setRead((before) => {
-        if (before.state !== "ready") {
-          return before;
-        }
-        if ("refused" in settings) {
-          return { ...before, refused: settings.refused };
-        }
-        return { state: "ready", data: { ...before.data, settings } };
-      });
-    })();
+      if ("refused" in settings) {
+        return { ...before, refused: settings.refused };
+      }
+      return { state: "ready", data: { ...before.data, settings } };
+    });
+  };
+  // Reads, then once more if asked meanwhile.
+  const readInTurn = async (): Promise<void> => {
+    await readNow();
+    if (reading.current === "again") {
+      reading.current = "reading";
+      await readInTurn();
+      return;
+    }
+    reading.current = "idle";
+  };
+  const onChanged = (): void => {
+    if (reading.current !== "idle") {
+      reading.current = "again";
+      return;
+    }
+    reading.current = "reading";
+    void readInTurn();
   };
   const back = useEffectEvent(onChanged);
+  useEffect(() => {
+    if (wanted) {
+      back();
+    }
+  }, [wanted]);
   useEffect(() => {
     const returned = (): void => {
       if (wanted) {
@@ -226,11 +241,13 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
     };
   }, [wanted]);
   // Each read is a new `read`: the next is asked for only once the last
-  // one is in, so reads never pile up behind a slow answer.
+  // one is in, so reads never pile up behind a slow answer. Not after a
+  // refused one, which would only be refused again on the clock.
   const tabShown = useTabShown();
   useEffect(() => {
     const erasing =
       read.state === "ready" &&
+      read.refused === undefined &&
       read.data.settings.some((setting) => setting.erasing);
     const timer =
       wanted && erasing && tabShown

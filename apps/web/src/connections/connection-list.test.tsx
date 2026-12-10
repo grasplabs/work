@@ -579,9 +579,22 @@ const later = async (ms: number): Promise<void> => {
   });
 };
 
+/** The tab hidden, or shown again, as the browser says it. */
+const visibility = async (state: "hidden" | "visible"): Promise<void> => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: state,
+  });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await Promise.resolve();
+  });
+};
+
 describe("a shared connection's audience, for an admin", () => {
   afterEach(() => {
     vi.useRealTimers();
+    Reflect.deleteProperty(document, "visibilityState");
     act(() => {
       root?.unmount();
     });
@@ -727,6 +740,62 @@ describe("a shared connection's audience, for an admin", () => {
       asking: true,
       // Erased; the team not chosen until confirmed.
       asked: [["eraseBrainReads", "c1"]],
+    });
+  });
+
+  it("follows an erasure only while the tab is shown, stops after a refused read and says so, and reads again when the window comes back", async () => {
+    const held: Held = { audience: { kind: "nobody" }, erasing: true };
+    const reads: Reads = { audiences: 0, teams: 0 };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await asAdmin(
+      connection({ scope: "shared", ownerUserId: null, keepsReads: true }),
+      undefined,
+      held,
+      { reads }
+    );
+    // Hidden: nothing read on the clock, however long.
+    await visibility("hidden");
+    const hiddenFrom = reads.audiences;
+    await later(followErasingMs * 5);
+    const readWhileHidden = reads.audiences - hiddenFrom;
+    // Shown again: followed again.
+    await visibility("visible");
+    const shownFrom = reads.audiences;
+    await later(followErasingMs);
+    const readOnceShown = reads.audiences - shownFrom;
+    // Core refuses the next read: said, and not asked again on the clock.
+    held.refusingReads = true;
+    await later(followErasingMs);
+    const refusedFrom = reads.audiences;
+    await later(followErasingMs * 5);
+    const readAfterRefusal = reads.audiences - refusedFrom;
+    const refused = {
+      ...card(),
+      saysWhy: document.body.textContent.includes(refusal),
+    };
+    // The window comes back once core answers again: read, and followed on.
+    held.refusingReads = false;
+    await returnToWindow();
+    const backFrom = reads.audiences;
+    await later(followErasingMs);
+
+    expect({
+      readWhileHidden,
+      readOnceShown,
+      readAfterRefusal,
+      refused,
+      followedAgain: reads.audiences - backFrom,
+      back: {
+        ...card(),
+        saysWhy: document.body.textContent.includes(refusal),
+      },
+    }).toStrictEqual({
+      readWhileHidden: 0,
+      readOnceShown: 1,
+      readAfterRefusal: 0,
+      refused: { shown: "nobody", disabled: true, says: true, saysWhy: true },
+      followedAgain: 1,
+      back: { shown: "nobody", disabled: true, says: true, saysWhy: false },
     });
   });
 
