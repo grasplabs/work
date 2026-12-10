@@ -16,7 +16,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { FrameLevels } from "../frame/sidebar.tsx";
 import { Route as indexRoute } from "../routes/_shell.brain.index.tsx";
@@ -34,6 +34,14 @@ import { testWorkspace } from "./test-workspace.ts";
 // the tools' row leads to, which marks the tools a question still open names.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The pages' own code, which their routes' components bring in files of their
+// own (the router plugin's code splitting): fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is.
+await brainRoute.options.component?.preload?.();
+await indexRoute.options.component?.preload?.();
+await sectionRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -309,12 +317,6 @@ const sidebarParts = () =>
   });
 
 describe("the list beside the brain", () => {
-  // The pages' own code, which their components bring in files of their own.
-  beforeAll(async () => {
-    await brainRoute.options.component?.preload?.();
-    await indexRoute.options.component?.preload?.();
-  });
-
   afterEach(() => {
     act(() => {
       root?.unmount();
