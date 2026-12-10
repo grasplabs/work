@@ -101,7 +101,105 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "connection.http_removed",
     text: msg`Removed the HTTP connections, which Grasp no longer has, with a release`,
   },
+  {
+    action: "connection.action.expired",
+    text: msg`Ended a held action nobody confirmed in time`,
+  },
+  {
+    action: "connection.action.decline_refused",
+    text: msg`Was refused declining a held action`,
+  },
+  {
+    action: "connection.call.resolved",
+    text: msg`Said what became of a call whose outcome was unknown`,
+  },
+  {
+    action: "connection.call.resolve_refused",
+    text: msg`Was refused saying what became of a call whose outcome was unknown`,
+  },
+  {
+    action: "connection.tool.chosen",
+    text: msg`Chose what one of a connection's tools may do`,
+  },
+  {
+    action: "connection.tools.added",
+    text: msg`Allowed more tools of a connected app`,
+  },
+  {
+    action: "connection.tools.removed",
+    text: msg`Took tools away from a connected app`,
+  },
+  {
+    action: "connection.tools",
+    text: msg`Changed which tools a connected app allows`,
+  },
+  {
+    action: "connection.consent.read_tools",
+    text: msg`Marked which tools of a connected app only read`,
+  },
+  {
+    action: "connection.sync_places",
+    text: msg`Chose which places of a shared connection the Brain copies`,
+  },
+  {
+    action: "connection.class.changed",
+    text: msg`Turned a kind of tool on or off, or changed for whom`,
+  },
+  {
+    action: "connection.mailbox.pointed",
+    text: msg`Pointed Stephen at a shared mailbox, and chose for whom`,
+  },
+  {
+    action: "connection.app.pointed",
+    text: msg`Pointed Stephen at a company app, and chose for whom`,
+  },
+  {
+    action: "connection.account_changed",
+    text: msg`Found that a connection's account changed its address, or can no longer be confirmed`,
+  },
+  {
+    action: "connection.person_erased",
+    text: msg`Erased the connections of a removed member`,
+  },
+  {
+    action: "connection.app_requested",
+    text: msg`Asked for an app to connect`,
+  },
   { action: "connection", text: msg`Changed a connection` },
+  { action: "connector.added", text: msg`Added a connector` },
+  {
+    action: "connector.client_entered",
+    text: msg`Entered the company's own sign-in client for a connector`,
+  },
+  {
+    action: "connector.tools.changed",
+    text: msg`Read a connector's tools from its server, and kept what changed`,
+  },
+  {
+    action: "connector.tool.blocked",
+    text: msg`Blocked a connector's tool for the whole company`,
+  },
+  {
+    action: "connector.tool.unblocked",
+    text: msg`Unblocked a connector's tool`,
+  },
+  {
+    action: "connector.version.proposed",
+    text: msg`Proposed a new version of a connector`,
+  },
+  {
+    action: "connector.version.approved",
+    text: msg`Approved a version of a connector, which is now in use`,
+  },
+  {
+    action: "connector.version.withdrawn",
+    text: msg`Withdrew a version of a connector`,
+  },
+  {
+    action: "connector.moved",
+    text: msg`Moved a connector to its server's new address`,
+  },
+  { action: "connector", text: msg`Changed a connector` },
   { action: "knowledge.search", text: msg`Searched knowledge` },
   { action: "knowledge.read", text: msg`Read a knowledge document` },
   {
@@ -163,6 +261,26 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
   {
     action: "brain.source.handover_skipped",
     text: msg`Didn't keep something noted for the Brain, and recorded why`,
+  },
+  {
+    action: "brain.source.handed_over",
+    text: msg`Handed something over to the Brain`,
+  },
+  {
+    action: "brain.source.handover_refused",
+    text: msg`The Brain refused something handed over to it`,
+  },
+  {
+    action: "brain.capture.kept",
+    text: msg`Kept in the Brain what was read through a connection`,
+  },
+  {
+    action: "brain.capture.skipped",
+    text: msg`Didn't keep in the Brain what was read through a connection`,
+  },
+  {
+    action: "brain.capture.failed",
+    text: msg`Couldn't keep in the Brain what was read through a connection`,
   },
   {
     action: "brain.capture.erased",
@@ -642,14 +760,25 @@ const countIn = (
 
 /**
  * What an entry whose words depend on its detail did, in words, read as
- * it is shown: connect's events left out of a poll, or dropped, by why
- * and how many (connect's events.ts). Undefined for any other: its
- * action's words say it (`actionWords`).
+ * it is shown: a connect or an added connector that was refused or
+ * failed, which core and connect record under the action it tried, with
+ * its `outcome` (and why, in `reason`); connect's events left out of a
+ * poll, or dropped, by why and how many (connect's events.ts). Undefined
+ * for any other: its action's words say it (`actionWords`).
  */
 export const detailWords = ({
   action,
   detail,
 }: Pick<AuditEvent, "action" | "detail">): string | undefined => {
+  if (action === "connection.connect" && detail.outcome === "refused") {
+    return t`Tried to connect an account, and was refused`;
+  }
+  if (action === "connection.connect" && detail.outcome === "failed") {
+    return t`Tried to connect an account, but it failed`;
+  }
+  if (action === "connector.added" && detail.outcome === "refused") {
+    return t`Tried to add a connector, and was refused`;
+  }
   if (action === "connection.events.read") {
     const dropped = countIn(detail, "dropped");
     return dropped === undefined

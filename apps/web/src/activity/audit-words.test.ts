@@ -55,6 +55,52 @@ describe("an audit entry's words", () => {
     });
   });
 
+  it("say what was done to a connector and handed to the Brain in words, never by the action's code", () => {
+    expect({
+      added: said("connector.added"),
+      toolsChanged: said("connector.tools.changed"),
+      blocked: said("connector.tool.blocked"),
+      unblocked: said("connector.tool.unblocked"),
+      handedOver: said("brain.source.handed_over"),
+      // An action core adds later reads as its family.
+      later: said("connector.something_new"),
+    }).toStrictEqual({
+      added: "Added a connector",
+      toolsChanged:
+        "Read a connector's tools from its server, and kept what changed",
+      blocked: "Blocked a connector's tool for the whole company",
+      unblocked: "Unblocked a connector's tool",
+      handedOver: "Handed something over to the Brain",
+      later: "Changed a connector",
+    });
+  });
+
+  it("say a connect was refused or failed, apart from one that connected, as its outcome records it", () => {
+    const connect = "connection.connect";
+    expect({
+      connected: reads(connect, { provider: "notes", outcome: "ok" }),
+      refused: reads(connect, {
+        provider: "notes",
+        outcome: "refused",
+        reason: "connection.provider_refused",
+      }),
+      failed: reads(connect, {
+        provider: "notes",
+        outcome: "failed",
+        reason: "connection.key_rejected",
+      }),
+      connectorRefused: reads("connector.added", {
+        outcome: "refused",
+        reason: "role.forbidden",
+      }),
+    }).toStrictEqual({
+      connected: "Connected an account",
+      refused: "Tried to connect an account, and was refused",
+      failed: "Tried to connect an account, but it failed",
+      connectorRefused: "Tried to add a connector, and was refused",
+    });
+  });
+
   it("say code read entities, each by its own name", () => {
     expect({
       get: said("brain.entities.get"),

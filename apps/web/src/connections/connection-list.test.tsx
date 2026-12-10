@@ -18,9 +18,12 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useConnectionAudiences } from "./connection-audience.tsx";
+import {
+  followErasingMs,
+  useConnectionAudiences,
+} from "./connection-audience.tsx";
 import {
   AccountActions,
   choosesAudience,
@@ -557,8 +560,28 @@ const returnToWindow = async (): Promise<void> => {
 const dialogText = (): string =>
   document.querySelector('[role="alertdialog"]')?.textContent ?? "";
 
+/** The card as shown now: its audience, whether it can be changed, and whether it says it is being erased. */
+const card = () => {
+  const select = audienceSelect();
+  return {
+    shown: select?.value,
+    disabled: select?.disabled,
+    says: document.body.textContent.includes(
+      "What the Brain kept from Notes is being erased. You can choose who may use it again once that is done."
+    ),
+  };
+};
+
+/** Lets the page's (fake) clock run `ms`, and what it read meanwhile settle. */
+const later = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
 describe("a shared connection's audience, for an admin", () => {
   afterEach(() => {
+    vi.useRealTimers();
     act(() => {
       root?.unmount();
     });
@@ -646,48 +669,64 @@ describe("a shared connection's audience, for an admin", () => {
     });
   });
 
-  it("shows nobody, refuses a choice and says so while an erasure is under way, and asks before opening it once it has ended", async () => {
+  it("shows nobody, refuses a choice and says so while an erasure is under way, follows it until it ends, and asks before opening it then", async () => {
     const held: Held = { audience: { kind: "everyone" }, erasing: false };
+    const reads: Reads = { audiences: 0, teams: 0 };
     const kept = connection({
       scope: "shared",
       ownerUserId: null,
       keepsReads: true,
     });
-    await asAdmin(kept, undefined, held);
+    const asked = await asAdmin(kept, undefined, held, { reads });
     await press("Erase what the Brain kept");
+    // The page's clock from here: the erase's read, and those after it.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await press("Erase for good");
     // Read again from core.
     await act(async () => {
       await Promise.resolve();
     });
-    const select = audienceSelect();
-    const whileErasing = {
-      shown: select?.value,
-      disabled: select?.disabled,
-      says: document.body.textContent.includes(
-        "What the Brain kept from Notes is being erased. You can choose who may use it again once that is done."
-      ),
+    const whileErasing = card();
+    // Still under way: read again, and still said.
+    const readsBefore = reads.audiences;
+    await later(followErasingMs);
+    const stillErasing = {
+      ...card(),
+      readAgain: reads.audiences - readsBefore,
     };
-    // The clock ends the erasure; the admin comes back to the card.
+    // Core ends the erasure; the card learns it without a reload or focus.
     held.erasing = false;
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    const asked = await asAdmin(kept, undefined, held);
+    await later(followErasingMs);
+    const ended = card();
+    // Nothing under way: nothing read on the clock any more.
+    const readsEnded = reads.audiences;
+    await later(followErasingMs * 3);
+    const readAfterEnd = reads.audiences - readsEnded;
+    vi.useRealTimers();
     await choose("Team Sales");
 
     expect({
       whileErasing,
+      stillErasing,
+      ended,
+      readAfterEnd,
       asking: dialogText().includes(
         "Everyone in Sales will be able to use Notes in their own chats, with everything it reaches, whatever their own permissions there, change things through it once they confirm each change, be given Apps that use it, and find in the Brain what came from it, including what was kept before. To open only part of it, connect an account that reaches only that part, or have each person connect their own."
       ),
       asked,
     }).toStrictEqual({
       whileErasing: { shown: "nobody", disabled: true, says: true },
+      stillErasing: {
+        shown: "nobody",
+        disabled: true,
+        says: true,
+        readAgain: 1,
+      },
+      ended: { shown: "nobody", disabled: false, says: false },
+      readAfterEnd: 0,
       asking: true,
-      // Not chosen until confirmed.
-      asked: [],
+      // Erased; the team not chosen until confirmed.
+      asked: [["eraseBrainReads", "c1"]],
     });
   });
 

@@ -41,6 +41,7 @@ import type { Session } from "../core.ts";
 import { failureText } from "../error-words.ts";
 import { InfoTip } from "../frame/info-tip.tsx";
 import { useCore } from "../use-core.ts";
+import { useTabShown } from "../use-tab-shown.ts";
 import { RowAlert } from "./app/rows.tsx";
 import { SyncPlaces } from "./sync-places.tsx";
 import { useChange } from "./use-change.ts";
@@ -144,6 +145,13 @@ const readAudiences = async (core: CoreConnection): Promise<AudiencesRead> => {
   }
 };
 
+/**
+ * How long after a read the audiences are read again while an erasure is
+ * under way, in ms, as the erasure of a member is followed
+ * (settings/erasures.tsx): core ends one in about half a minute.
+ */
+export const followErasingMs = 2000;
+
 /** The audiences as read for a page, and how to read them again after a change. */
 export interface PageAudiences {
   read: AudiencesRead;
@@ -156,8 +164,10 @@ export interface PageAudiences {
  * least one), and `onChanged`, which reads the audiences again, once,
  * after a change or an erase was asked for: the cards show only what core
  * says, never a copy of their own. Read again too when the window comes
- * back to the page, as other lists are (chat/build-progress.tsx): so an
- * erasure that ended, or another admin's choice, shows without a reload.
+ * back to the page, as other lists are (chat/build-progress.tsx): so
+ * another admin's choice shows without a reload. While core says an
+ * erasure is under way, they are read again a while after each read, as
+ * long as the tab is shown, so the card says it ended once it has.
  * A refused re-read keeps what was read before and says why beside it;
  * after any refusal the next read is a whole one, teams too.
  */
@@ -215,6 +225,23 @@ export const useConnectionAudiences = (wanted: boolean): PageAudiences => {
       window.removeEventListener("focus", returned);
     };
   }, [wanted]);
+  // Each read is a new `read`: the next is asked for only once the last
+  // one is in, so reads never pile up behind a slow answer.
+  const tabShown = useTabShown();
+  useEffect(() => {
+    const erasing =
+      read.state === "ready" &&
+      read.data.settings.some((setting) => setting.erasing);
+    const timer =
+      wanted && erasing && tabShown
+        ? setTimeout(() => {
+            back();
+          }, followErasingMs)
+        : undefined;
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [read, wanted, tabShown]);
   return { read, onChanged };
 };
 
