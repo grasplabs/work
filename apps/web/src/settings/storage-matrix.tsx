@@ -12,8 +12,10 @@ import { StoragePaint } from "./storage-paint.ts";
 import type { MatrixData, MatrixInks } from "./storage-paint.ts";
 import { storageParts } from "./storage-parts.ts";
 
-// Settings › Storage's dot matrix (storage-paint.ts) in its tray: a sunken
-// well of the card, the canvas filling it at the screen's own pixels,
+// Settings › Storage's dither (storage-paint.ts) in its tray: a sunken
+// well of the card, the canvas filling it edge to edge at the screen's own
+// pixels, its rounded corners clipping the cells and its rim drawn over
+// them,
 // sized again as the tray is and painted again in the theme's inks as the
 // theme changes. Pointing at a part says which (`onPoint`), as the legend
 // does; the legend says everything the matrix shows, so the canvas itself
@@ -25,7 +27,15 @@ const styles = stylex.create({
     overflow: "hidden",
     borderRadius: radius.lg,
     backgroundColor: colors.muted,
-    boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+    // Its rim, over the cells, so they run right up to it.
+    "::after": {
+      content: "''",
+      position: "absolute",
+      inset: 0,
+      borderRadius: "inherit",
+      pointerEvents: "none",
+      boxShadow: `inset 0 0 0 ${size.hairline} ${colors.border}`,
+    },
   },
   canvas: {
     display: "block",
@@ -69,14 +79,7 @@ const paintOn = (
   paintRef.current = paint;
   const measure = (): void => {
     const { width, height } = canvas.getBoundingClientRect();
-    const tray = canvas.parentElement;
-    const corner =
-      tray === null
-        ? 0
-        : Number(
-            getComputedStyle(tray).borderTopLeftRadius.replace(/px$/u, "")
-          ) || 0;
-    paint.resize(width, height, window.devicePixelRatio || 1, corner);
+    paint.resize(width, height, window.devicePixelRatio || 1);
   };
   measure();
   const resized = new ResizeObserver(measure);
@@ -101,7 +104,7 @@ const paintOn = (
   };
 };
 
-/** The dot matrix of `summary`, its changes painted as they come. */
+/** The dither of `summary`, its changes painted as they come. */
 export const StorageMatrix = ({
   summary,
   arrival,
