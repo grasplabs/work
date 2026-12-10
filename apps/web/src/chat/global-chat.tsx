@@ -7,6 +7,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
@@ -28,7 +29,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, useChatLayout } from "./chat-layout.ts";
+import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
   chatPresence,
@@ -223,16 +224,24 @@ const useGlobalChatValue = () => {
   const layout = useChatLayout();
   const roomBeside = !useMatches(narrowQuery);
   const noRoomBeside = useNoRoomBeside();
-  // About the page's subject, it stays open (chat-subject.ts), where the
-  // page has it: that page is where its subject is made. On a phone, where
-  // it would cover that page, the page shows first and the chat opens as
-  // anywhere else, when the person asks. Elsewhere, open where it was put,
-  // where this page allows it there; elsewhere it stays open, and shows
-  // again on a page that does.
+  // About the page's subject, it opens docked beside the page where there
+  // is room (chat-subject.ts), and can be closed and reopened like
+  // anywhere else. On a phone or where the page has no room beside it
+  // docked (room-beside.ts), the page shows first and the chat opens when
+  // the person asks.
   const about = subjectOf(slot) !== undefined;
-  // Nor where the page has no room beside it docked (room-beside.ts): it
-  // would lie over the page with no way back to it.
-  const keptOpen = about && !phone && !noRoomBeside;
+  const openedFor = useRef<ChatSlot | null>(null);
+  useEffect(() => {
+    if (!about) {
+      openedFor.current = null;
+      return;
+    }
+    if (!phone && !noRoomBeside && openedFor.current !== slot) {
+      openedFor.current = slot;
+      openChat();
+    }
+  }, [about, slot, phone, noRoomBeside]);
+  const keptOpen = false;
   // A subject's page has it docked, wherever it was put elsewhere.
   const placement = about
     ? (placementOn(presence, layout.placement) ?? layout.placement)
