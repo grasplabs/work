@@ -12,6 +12,7 @@ import type {
 import { waitingErrors } from "@grasp-os/shared/waiting";
 import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { toast, Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -42,7 +43,8 @@ import { countOpenHomeItems } from "./home-items.ts";
 // waits, which keeps what each verdict settles, and what the person
 // snoozes, dismisses and reopens; their Home brief, which a refresh writes
 // after a read or two, and their preferences and ratings; and the
-// connections they use. Nothing of Home's own is faked.
+// connections they use. The frame's toasts stand beside it, as the app's
+// frame places them. Nothing of Home's own is faked.
 
 /** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
 const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
@@ -61,6 +63,7 @@ let root: Root | undefined;
 export const closeHome = () => {
   act(() => {
     root?.unmount();
+    toast.dismiss();
   });
   root = undefined;
   document.body.replaceChildren();
@@ -240,6 +243,7 @@ export const openHome = async ({
       <I18nProvider i18n={i18n}>
         <SidebarProvider>
           <RouterProvider router={router} />
+          <Toaster />
         </SidebarProvider>
       </I18nProvider>
     );

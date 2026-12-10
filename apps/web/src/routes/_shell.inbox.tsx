@@ -6,7 +6,7 @@ import { PageNotLoaded } from "../frame/page-states.tsx";
 import { homeBriefFrame } from "../home/home-brief-read.ts";
 import { HomePage } from "../home/home-page.tsx";
 import { HomePending } from "../home/home-pending.tsx";
-import { homeSourcesOf } from "../home/home-sources.ts";
+import { homeRecommendedOf, homeSourcesOf } from "../home/home-sources.ts";
 import { readWaiting } from "../inbox/read-waiting.ts";
 import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -15,11 +15,12 @@ import { loadFromCore } from "../load-from-core.tsx";
 // what their Home brief found, each with its card to act on in place
 // (home/home-page.tsx), with the connections their brief may read. The
 // sidebar's Home row leads here, with how many wait; the card a row
-// picked (`?item=`) is the address.
+// picked (`?item=`) is the address. To a person who uses no connection
+// yet, Tune Home suggests a few the catalog offers them.
 
 const Home = () => {
   const { t } = useLingui();
-  const { waiting, brief, sources } = Route.useLoaderData();
+  const { waiting, brief, sources, recommended } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
   if (waiting.state !== "ready") {
@@ -31,6 +32,7 @@ const Home = () => {
       chosen={item}
       name={identity.name}
       read={waiting.data}
+      recommended={recommended}
       sources={sources}
     />
   );
@@ -69,12 +71,17 @@ export const Route = createFileRoute("/_shell/inbox")({
       connections.state === "ready"
         ? homeSourcesOf(...connections.data, identity.userId)
         : [];
+    // What Tune Home suggests to a person who uses none of them yet.
+    const recommended =
+      connections.state === "ready"
+        ? homeRecommendedOf(...connections.data, identity)
+        : [];
     // The sidebar's Home row counts this very read, so the two agree.
     if (waiting.state === "ready") {
       keepRead(core, waitingFor(identity.role), waiting.data.feed);
     }
     keepRead(core, homeBriefFrame, brief);
-    return { waiting, brief, sources };
+    return { waiting, brief, sources, recommended };
   },
   component: Home,
 });

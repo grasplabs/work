@@ -10,8 +10,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@grasp-os/ui/components/dialog";
-import { Input } from "@grasp-os/ui/components/input";
-import { Text } from "@grasp-os/ui/components/text";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@grasp-os/ui/components/input-group";
+import { Kbd } from "@grasp-os/ui/components/kbd";
+import { Separator } from "@grasp-os/ui/components/separator";
 import { EyeIcon, EyeOffIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { colors, font, media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -21,15 +26,20 @@ import { useRef, useState } from "react";
 import { useCoreAction } from "../use-core-action.ts";
 import { Part, Sources } from "./home-preferences-parts.tsx";
 import { RulePills, ruleLooks } from "./home-rule-pills.tsx";
-import type { HomeSourceConnection } from "./home-sources.ts";
+import type {
+  HomeRecommendedSource,
+  HomeSourceConnection,
+} from "./home-sources.ts";
 
 // Home's preferences, in a dialog over Home, on a draft that Save keeps
 // (`home.savePreferences`) and Cancel, Escape or the cross drop. Three
-// parts, each a title and a line: what Grasp looks for first and what it
-// leaves out, each a field that adds a topic and the topics as pills
+// parts, a hairline between each, each a title and a short line: what
+// Grasp looks for first and what it leaves out, each a field that adds a
+// topic on Enter (its key at the field's end) and the topics as pills
 // (Show me's in green by an eye, Don't show me's in red by a crossed
-// eye); then the connections the person uses, each on or off. None
-// chosen is all of them, as core keeps it (`enabledConnectionIds`).
+// eye); then the connections the person uses, each on or off, or the
+// ones suggested to a person who uses none. None chosen is all of them,
+// as core keeps it (`enabledConnectionIds`).
 
 const styles = stylex.create({
   // Wider than a form's dialog, so a topic stays on one line; the sheet on a phone.
@@ -39,8 +49,8 @@ const styles = stylex.create({
       [media.maxSm]: "100%",
     },
   },
-  // The foot's line at its start, the actions at its end.
-  note: { flexGrow: 1, marginInlineEnd: space["2"] },
+  // The parts, with room between them and a hairline across it.
+  parts: { display: "grid", rowGap: space["5"] },
   problem: {
     margin: 0,
     fontSize: font.textSm,
@@ -74,6 +84,7 @@ const Topics = ({
   onChange: (rules: string[]) => void;
 }) => {
   const [typed, setTyped] = useState("");
+  const { t } = useLingui();
   const field = useRef<HTMLInputElement>(null);
   const look = ruleLooks[list];
   return (
@@ -86,31 +97,44 @@ const Topics = ({
       }
       title={title}
     >
-      <Input
-        aria-label={title}
-        maxLength={homeBriefLimits.maxRuleLength}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) {
-            return;
-          }
-          const rule = typed.trim();
-          const known = rules.some(
-            (each) => each.toLowerCase() === rule.toLowerCase()
-          );
-          if (rule === "" || rules.length >= homeBriefLimits.maxRulesPerList) {
-            return;
-          }
-          event.preventDefault();
-          if (!known) {
-            onChange([...rules, rule]);
-          }
-          setTyped("");
-        }}
-        onValueChange={setTyped}
-        placeholder={placeholder}
-        ref={field}
-        value={typed}
-      />
+      <InputGroup size="sm">
+        <InputGroupInput
+          aria-label={title}
+          maxLength={homeBriefLimits.maxRuleLength}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) {
+              return;
+            }
+            const rule = typed.trim();
+            const known = rules.some(
+              (each) => each.toLowerCase() === rule.toLowerCase()
+            );
+            if (
+              rule === "" ||
+              rules.length >= homeBriefLimits.maxRulesPerList
+            ) {
+              return;
+            }
+            event.preventDefault();
+            if (!known) {
+              onChange([...rules, rule]);
+            }
+            setTyped("");
+          }}
+          onValueChange={setTyped}
+          placeholder={placeholder}
+          ref={field}
+          value={typed}
+        />
+        {/* Enter adds the topic: its key says so, where the field ends. */}
+        <InputGroupAddon align="inline-end">
+          <Kbd
+            aria-label={t({ message: "Enter", context: "the keyboard key" })}
+          >
+            ↵
+          </Kbd>
+        </InputGroupAddon>
+      </InputGroup>
       <RulePills
         list={list}
         onRemove={(rule) => {
@@ -128,11 +152,15 @@ const Topics = ({
 const PreferencesForm = ({
   preferences,
   sources,
+  recommended,
   onSaved,
+  onClose,
 }: {
   preferences: HomePreferences;
   sources: readonly HomeSourceConnection[];
+  recommended: readonly HomeRecommendedSource[];
   onSaved: () => void;
+  onClose: () => void;
 }) => {
   const { t } = useLingui();
   const { busy, failure, run } = useCoreAction();
@@ -162,33 +190,39 @@ const PreferencesForm = ({
         <DialogTitle>{t`Home preferences`}</DialogTitle>
       </DialogHeader>
       <DialogBody>
-        <Topics
-          line={t`Grasp looks for these first.`}
-          list="show"
-          onChange={(show) => {
-            setDraft((was) => ({ ...was, show }));
-          }}
-          placeholder={t`Add a topic, like prep for my meetings, then press Enter`}
-          rules={draft.show}
-          title={t`Show me`}
-        />
-        <Topics
-          line={t`Grasp leaves these out.`}
-          list="hide"
-          onChange={(hide) => {
-            setDraft((was) => ({ ...was, hide }));
-          }}
-          placeholder={t`Add a topic, like recruiting reminders, then press Enter`}
-          rules={draft.hide}
-          title={t`Don't show me`}
-        />
-        <Sources
-          enabled={draft.enabled}
-          onChange={(enabled) => {
-            setDraft((was) => ({ ...was, enabled }));
-          }}
-          sources={sources}
-        />
+        <div {...stylex.props(styles.parts)}>
+          <Topics
+            line={t`Grasp looks for these first.`}
+            list="show"
+            onChange={(show) => {
+              setDraft((was) => ({ ...was, show }));
+            }}
+            placeholder={t`e.g. prep for my meetings`}
+            rules={draft.show}
+            title={t`Show me`}
+          />
+          <Separator decorative />
+          <Topics
+            line={t`Grasp leaves these out.`}
+            list="hide"
+            onChange={(hide) => {
+              setDraft((was) => ({ ...was, hide }));
+            }}
+            placeholder={t`e.g. recruiting reminders`}
+            rules={draft.hide}
+            title={t`Don't show me`}
+          />
+          <Separator decorative />
+          <Sources
+            enabled={draft.enabled}
+            onChange={(enabled) => {
+              setDraft((was) => ({ ...was, enabled }));
+            }}
+            onClose={onClose}
+            recommended={recommended}
+            sources={sources}
+          />
+        </div>
         {failure === undefined ? null : (
           <p role="alert" {...stylex.props(styles.problem)}>
             {failure}
@@ -196,9 +230,6 @@ const PreferencesForm = ({
         )}
       </DialogBody>
       <DialogFooter>
-        <Text color="muted" size="sm" style={styles.note}>
-          {t`Grasp follows these right away.`}
-        </Text>
         <DialogClose>{t`Cancel`}</DialogClose>
         <Button
           disabled={busy}
@@ -221,6 +252,7 @@ export const HomePreferencesDialog = ({
   onOpenChange,
   preferences,
   sources,
+  recommended,
   onSaved,
 }: {
   open: boolean;
@@ -229,14 +261,20 @@ export const HomePreferencesDialog = ({
   onOpenChange: (open: boolean) => void;
   preferences: HomePreferences;
   sources: readonly HomeSourceConnection[];
+  /** The connectors suggested while the person uses none. */
+  recommended: readonly HomeRecommendedSource[];
   onSaved: () => void;
 }) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogContent style={styles.popup}>
       <PreferencesForm
         key={round}
+        onClose={() => {
+          onOpenChange(false);
+        }}
         onSaved={onSaved}
         preferences={preferences}
+        recommended={recommended}
         sources={sources}
       />
     </DialogContent>
