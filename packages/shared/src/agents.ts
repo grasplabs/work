@@ -5,6 +5,7 @@ import { toolClassAudienceSchema } from "./connect.ts";
 import type { CompanyToolClass } from "./connect.ts";
 import { modelRoles } from "./deployment-config.ts";
 import type { ModelRole } from "./deployment-config.ts";
+import { instructionsMaxLength } from "./instruction-files.ts";
 import type { AppClassAudience } from "./stephen-reach.ts";
 
 // The company's agents, as its admins make and change them: each has its
@@ -98,6 +99,27 @@ export const agentInputSchema = z.strictObject({
 });
 /** As an admin sends it: its model may be left out. */
 export type AgentInput = z.input<typeof agentInputSchema>;
+
+/**
+ * What Write with AI is given on an agent's Instructions: the agent's
+ * name, the person's rough notes, and the names of the apps it uses.
+ */
+export const agentInstructionsDraftInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(agentNameMax),
+  input: z.string().trim().min(1).max(instructionsMaxLength),
+  apps: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
+});
+export type AgentInstructionsDraftInput = z.infer<
+  typeof agentInstructionsDraftInputSchema
+>;
+
+/** Instructions Write with AI drafted from the notes, and the job they come to. */
+export interface AgentInstructionsDraft {
+  /** Markdown, at most `instructionsMaxLength` characters. */
+  instructions: string;
+  /** One sentence, at most `agentJobMax` characters. */
+  job: string;
+}
 /** As core reads it: every part said. */
 export type AgentSaid = z.output<typeof agentInputSchema>;
 
@@ -283,6 +305,15 @@ export interface AgentsApi {
    * agent do for them. Up to `ownAgentsMax` (agent-limits.ts) a person.
    */
   makeOwnAgent: (input: AgentInput) => Promise<Agent>;
+  /**
+   * Drafts an agent's instructions from the person's rough notes with the
+   * organization's model for small tasks, for them to read and save: it
+   * saves nothing. For whoever may make or change an agent: an admin, or
+   * anyone while the company lets people have agents of their own.
+   */
+  draftAgentInstructions: (
+    input: AgentInstructionsDraftInput
+  ) => Promise<AgentInstructionsDraft>;
   /**
    * Offers one of the person's own agents to the company, for its admins
    * to take on (`adoptAgent`), or takes the offer back. Its admins then

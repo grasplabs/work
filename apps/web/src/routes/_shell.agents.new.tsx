@@ -1,201 +1,71 @@
 import { isAdmin } from "@grasp-os/shared/roles";
-import { useLingui } from "@lingui/react/macro";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import { agentTemplates } from "../agents/agent-templates.ts";
-import { ManualAgent } from "../agents/manual-agent.tsx";
-import { NewAgentStart } from "../agents/new-agent-start.tsx";
-import { newAgentWayOf } from "../agents/new-agent-way.ts";
-import type { NewAgentWay } from "../agents/new-agent-way.ts";
 import { NewAgent } from "../agents/new-agent.tsx";
-import type { CatalogApp } from "../agents/setup/model.ts";
-import {
-  ChoiceSkeleton,
-  QuestionSkeleton,
-  SetupSkeleton,
-} from "../agents/skeletons.tsx";
-import { chatPresence } from "../chat/chat-presence.ts";
-import { PageNotLoaded } from "../frame/page-states.tsx";
-import { SiteHeader } from "../frame/site-header.tsx";
-import { loadFromCore } from "../load-from-core.tsx";
-import type { Loaded } from "../load-from-core.tsx";
+import type { CatalogApp } from "../agents/setup-model.ts";
+import { QuestionSkeleton } from "../agents/skeletons.tsx";
 
 // A new agent: anyone of the company makes one of their own, while the
 // company lets them, and its admins one for the company. Anyone who may
-// make neither kind is sent to the Agents page. It starts by asking which
-// way (agents/new-agent-start.tsx): set up by hand
-// (agents/manual-agent.tsx), or in a chat (agents/new-agent.tsx).
+// make neither kind is sent to the Agents page. It is made in a chat with
+// Grasp, the ask already sent and its questions in the box's place
+// (agents/new-agent.tsx); a starting point picked on the empty Agents page
+// (`?template=`) is its first answer. No crumbs: the chat takes the card
+// from its very top (Ruben, 10 Dec 2026).
 
 const NewAgentPage = () => {
-  const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { way } = Route.useSearch();
-  const page = Route.useLoaderData();
-  const company = isAdmin(identity.role);
-  const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
-  if (page.state !== "ready") {
-    return <PageNotLoaded crumbs={crumbs} page={page} />;
-  }
-  const { taken, models, apps, teams, ownOn } = page.data;
+  const { template } = Route.useSearch();
+  const { taken, apps, teams, ownOn } = Route.useLoaderData();
   return (
-    <>
-      <SiteHeader crumbs={crumbs} />
-      {way === undefined ? <NewAgentStart /> : null}
-      {way === "manual" ? (
-        <ManualAgent
-          apps={apps}
-          company={company}
-          models={models}
-          own={ownOn}
-          personId={identity.userId}
-          taken={taken}
-          teams={teams}
-        />
-      ) : null}
-      {way === "chat" ? (
-        <NewAgent
-          company={company}
-          own={ownOn}
-          personId={identity.userId}
-          taken={taken}
-        />
-      ) : null}
-    </>
-  );
-};
-
-/**
- * New agent before what it offers arrives: its crumbs, then the library's
- * skeleton for the way shown: the choice of two ways, the guided setup, or
- * the questions of a chat.
- */
-const NewAgentLoading = () => {
-  const { t } = useLingui();
-  const { way } = Route.useSearch();
-  const { identity } = Route.useRouteContext();
-  if (way === "chat") {
-    // In a chat: the library's question skeleton, as its first question stands.
-    return (
-      <>
-        <SiteHeader
-          crumbs={[
-            { label: t`Agents`, to: "/agents" },
-            { label: t`New agent` },
-          ]}
-        />
-        <QuestionSkeleton choices={agentTemplates.length} />
-      </>
-    );
-  }
-  const crumbs = (
-    <SiteHeader
-      crumbs={[{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }]}
+    <NewAgent
+      apps={apps}
+      company={isAdmin(identity.role)}
+      initialTemplate={template}
+      own={ownOn}
+      personId={identity.userId}
+      taken={taken}
+      teams={teams}
     />
   );
-  if (way === "manual") {
-    // Set up by hand: the library's setup skeleton, its first question,
-    // who can use it for the company's admins, who have the choice.
-    return (
-      <>
-        {crumbs}
-        <SetupSkeleton
-          question={
-            isAdmin(identity.role)
-              ? t`Who can use it?`
-              : t`What should we call your agent?`
-          }
-          steps={7}
-        />
-      </>
-    );
-  }
-  // The first question: the library's choice skeleton, its two ways.
-  return (
-    <>
-      {crumbs}
-      <ChoiceSkeleton
-        heading={t`How do you want to make it?`}
-        line={t`You can change everything later.`}
-      />
-    </>
-  );
 };
 
+/** New agent before what it offers arrives: the chat's first question, waiting. */
+const NewAgentLoading = () => <QuestionSkeleton choices={4} />;
+
 export const Route = createFileRoute("/_shell/agents/new")({
-  // The setup has the whole card, edge to edge on its backdrop, and no
-  // chat box at its foot: it is a task of its own (Ruben, 19 Nov 2026).
-  // The chat stays a press away in the bar, as on the reference.
-  staticData: { chat: chatPresence.barless },
+  // The chat has the whole card: it is a task of its own (Ruben, 19 Nov
+  // 2026).
   validateSearch: (
     search: Record<string, unknown>
-  ): { way?: NewAgentWay | undefined } => {
-    const way = newAgentWayOf(search.way);
-    return way === undefined ? {} : { way };
+  ): { template?: string | undefined } => {
+    const template = agentTemplates.find(({ key }) => key === search.template);
+    return template === undefined ? {} : { template: template.key };
   },
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,
-  // What the setup offers, each none when core won't say: the names other
+  // What the chat offers, each none when core won't say: the names other
   // agents have, the company's and the person's own (core still refuses a
-  // name in use), the models an agent can be given, the apps the company
-  // offers, connected and working ones marked, and the company's teams.
-  // Whether the company lets people have agents of their own: on when core
-  // won't say, as core still refuses what it refuses.
-  // The choice of two ways needs none of it, so it stands at once: what a
-  // way offers is read once it is pointed at or picked (navigation.ts),
-  // and only whether the company lets people have their own agents before.
-  loaderDeps: ({ search: { way } }) => ({ way }),
+  // name in use), the apps the company offers, connected and working ones
+  // marked, and the company's teams. Whether the company lets people have
+  // agents of their own: on when core won't say, as core still refuses
+  // what it refuses.
   loader: async ({
     context: { core, identity },
-    deps: { way },
-  }): Promise<
-    Loaded<{
-      taken: string[];
-      models: string[];
-      apps: CatalogApp[];
-      teams: { teamId: string; name: string }[];
-      ownOn: boolean;
-    }>
-  > => {
-    const readOwnOn = async (): Promise<boolean> => {
-      try {
-        const setting = await core.withSession(
+  }): Promise<{
+    taken: string[];
+    apps: CatalogApp[];
+    teams: { teamId: string; name: string }[];
+    ownOn: boolean;
+  }> => {
+    const [setting, agents, own, connections, catalog, reach] =
+      await Promise.allSettled([
+        core.withSession(
           async (session) => await session.orgSettings.ownAgents(),
           undefined,
           { repeatable: true }
-        );
-        return setting.on;
-      } catch {
-        return true;
-      }
-    };
-    // An admin makes the company's agents whatever the setting says.
-    const admin = isAdmin(identity.role);
-    if (way === undefined && admin) {
-      return {
-        state: "ready",
-        data: { taken: [], models: [], apps: [], teams: [], ownOn: true },
-      };
-    }
-    const ownOnRead = readOwnOn();
-    if (way === undefined) {
-      const ownOn = await ownOnRead;
-      if (!ownOn) {
-        // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
-        throw redirect({ to: "/agents", replace: true });
-      }
-      return {
-        state: "ready",
-        data: { taken: [], models: [], apps: [], teams: [], ownOn },
-      };
-    }
-    // The models an agent can be given: without them there is no setup to
-    // show, so the page says core can't be reached, as every page does.
-    const modelsRead = loadFromCore(core, async (session) => {
-      const { models } = await session.chats.offered();
-      return models;
-    });
-    const [agents, own, connections, catalog, reach] = await Promise.allSettled(
-      [
+        ),
         core.withSession(
           async (session) => await session.connections.agents(),
           undefined,
@@ -221,15 +91,11 @@ export const Route = createFileRoute("/_shell/agents/new")({
           undefined,
           { repeatable: true }
         ),
-      ]
-    );
-    const models = await modelsRead;
-    if (models.state !== "ready") {
-      return models;
-    }
-    const ownOn = await ownOnRead;
-    // Someone who may make neither kind has nothing to make here.
-    if (!ownOn && !admin) {
+      ]);
+    const ownOn = setting.status === "fulfilled" ? setting.value.on : true;
+    // Someone who may make neither kind has nothing to make here; an admin
+    // makes the company's agents whatever the setting says.
+    if (!ownOn && !isAdmin(identity.role)) {
       // oxlint-disable-next-line typescript/only-throw-error -- the router redirects on a thrown redirect
       throw redirect({ to: "/agents", replace: true });
     }
@@ -257,16 +123,12 @@ export const Route = createFileRoute("/_shell/agents/new")({
       };
     });
     return {
-      state: "ready",
-      data: {
-        taken: [agents, own].flatMap((read) =>
-          read.status === "fulfilled" ? read.value.map(({ name }) => name) : []
-        ),
-        models: models.data,
-        apps,
-        teams: reach.status === "fulfilled" ? reach.value.teams : [],
-        ownOn,
-      },
+      taken: [agents, own].flatMap((each) =>
+        each.status === "fulfilled" ? each.value.map(({ name }) => name) : []
+      ),
+      apps,
+      teams: reach.status === "fulfilled" ? reach.value.teams : [],
+      ownOn,
     };
   },
 });

@@ -454,16 +454,27 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("tells someone who may make an agent of their own that they can, where they have none", async () => {
+    it("shows someone who may make an agent of their own, where they have none, how to start, each starting point opening the chat with its job", async () => {
       await mounted(
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
-        said: document.body.textContent?.includes(
-          "Make an agent of your own. Only you see it."
-        ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
-      }).toStrictEqual({ said: true, newAgent: true });
+        said: document.body.textContent?.includes("Set up your first agent"),
+        newAgent: document.querySelectorAll("a[href='/agents/new']").length,
+        starters: [
+          ...document.querySelectorAll<HTMLAnchorElement>(
+            "[aria-label='Starting points'] a"
+          ),
+        ].map((link) => link.getAttribute("href")),
+      }).toStrictEqual({
+        said: true,
+        newAgent: 1,
+        starters: [
+          "/agents/new?template=inbox",
+          "/agents/new?template=meetings",
+          "/agents/new?template=day",
+        ],
+      });
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {

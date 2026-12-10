@@ -10,6 +10,7 @@ import type {
   AgentApp,
   AgentDetails,
   AgentDocument,
+  AgentInstructionsDraft,
   AgentUsage,
   AgentWake,
   OwnAgentsUsage,
@@ -108,6 +109,7 @@ import {
   listAgentDocuments,
   removeAgentDocument,
 } from "./agent-documents.ts";
+import { draftAgentInstructions } from "./agent-instructions-draft.ts";
 import { agentsUsage, ownAgentsUsage } from "./agent-usage.ts";
 import {
   deleteAgentWake,
@@ -1497,6 +1499,16 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     return await withPerson(
       this.#check,
       async (identity) => await makeOwnAgent(this.#env, identity, input)
+    );
+  }
+
+  async draftAgentInstructions(
+    input: unknown
+  ): Promise<AgentInstructionsDraft> {
+    return await withPerson(
+      this.#check,
+      async (identity) =>
+        await draftAgentInstructions(this.#env, identity, input)
     );
   }
 

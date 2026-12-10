@@ -24,7 +24,8 @@ import { InstructionFileEditor } from "./instruction-file.tsx";
 // once. These start from the ways it can fail: a save whose answer is lost
 // on its way back, then an edit taken for that same save and dropped; what
 // the page shows after a save not being what core holds; an empty file
-// saved.
+// saved; an agent's draft written with AI saved by itself, or its notes lost
+// when it fails or is undone.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -71,14 +72,42 @@ const fakeInstructions = (lostOnce = false) => {
   const savedElsewhere = (text: string) => {
     versions.push(text);
   };
-  return { session: { instructions }, versions, savedElsewhere };
+  /** What Write with AI asked of core, and whether its next draft fails. */
+  const drafts: unknown[] = [];
+  const drafting = { fails: false };
+  const connections = {
+    draftAgentInstructions: async (asked: {
+      name: string;
+      input: string;
+      apps?: string[];
+    }): Promise<{ instructions: string; job: string }> => {
+      await Promise.resolve();
+      drafts.push(asked);
+      if (drafting.fails) {
+        drafting.fails = false;
+        throw new Error("Grasp couldn't get an answer from the AI model.");
+      }
+      return {
+        instructions: `## Goal\n\n${asked.input} (drafted)`,
+        job: "Drafted.",
+      };
+    },
+  };
+  return {
+    session: { instructions, connections },
+    versions,
+    savedElsewhere,
+    drafts,
+    drafting,
+  };
 };
 
 let root: Root | undefined;
 
 /** The editor of the person's own file on what `session` holds. */
 const shown = async (
-  session: ReturnType<typeof fakeInstructions>["session"]
+  session: ReturnType<typeof fakeInstructions>["session"],
+  draftWithAi?: { agentName: string; apps?: readonly string[] }
 ): Promise<{ reread: () => Promise<void> }> => {
   const core = {
     withSession: async <T,>(
@@ -90,6 +119,7 @@ const shown = async (
     component: () => (
       <InstructionFileEditor
         description="Only yours."
+        draftWithAi={draftWithAi}
         file={own}
         label="Your instructions"
         saved={rootRoute.useLoaderData()}
@@ -131,6 +161,12 @@ const settled = async (): Promise<void> => {
     await promise;
   });
 };
+
+/** The button named `name`, if there is one. */
+const buttonNamed = (name: string): HTMLButtonElement | undefined =>
+  [...document.querySelectorAll("button")].find(
+    (each) => each.textContent?.trim() === name
+  );
 
 const saveButton = (): HTMLButtonElement => {
   const found = [...document.querySelectorAll("button")].find(
@@ -300,6 +336,68 @@ describe("Settings › Instructions", () => {
     expect({ emptyNew, versions }).toStrictEqual({
       emptyNew: true,
       versions: ["Short answers.", ""],
+    });
+  });
+
+  it("writes an agent's instructions with AI from the notes typed, saved only with Save, and puts the notes back on Undo", async () => {
+    const { session, versions, drafts } = fakeInstructions();
+    await shown(session, { agentName: "Claire", apps: ["Gmail"] });
+    const offered = { empty: buttonNamed("Write with AI")?.disabled };
+
+    await type("chase invoices");
+    await press("Write with AI");
+    const written = {
+      shown: field().value,
+      improve: buttonNamed("Improve with AI") !== undefined,
+      saved: [...versions],
+    };
+    await press("Undo");
+    const undone = {
+      shown: field().value,
+      undo: buttonNamed("Undo") !== undefined,
+    };
+    await press("Write with AI");
+    await save();
+
+    expect({ offered, written, undone, drafts, versions }).toStrictEqual({
+      offered: { empty: true },
+      written: {
+        shown: "## Goal\n\nchase invoices (drafted)",
+        improve: true,
+        saved: [],
+      },
+      undone: { shown: "chase invoices", undo: false },
+      drafts: [
+        { name: "Claire", input: "chase invoices", apps: ["Gmail"] },
+        { name: "Claire", input: "chase invoices", apps: ["Gmail"] },
+      ],
+      versions: ["## Goal\n\nchase invoices (drafted)"],
+    });
+  });
+
+  it("keeps the notes typed when writing with AI fails, says why, and offers it only on an agent's file", async () => {
+    const { session, drafting } = fakeInstructions();
+    await shown(session, { agentName: "Claire" });
+    await type("chase invoices");
+    drafting.fails = true;
+    await press("Write with AI");
+    const failed = {
+      shown: field().value,
+      said: document.querySelector('[role="alert"]') !== null,
+      undo: buttonNamed("Undo") !== undefined,
+    };
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    await shown(fakeInstructions().session);
+
+    expect({
+      failed,
+      own: buttonNamed("Write with AI") === undefined,
+    }).toStrictEqual({
+      failed: { shown: "chase invoices", said: true, undo: false },
+      own: true,
     });
   });
 });

@@ -13,7 +13,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -37,6 +36,7 @@ import { AgentCard, agentCardStyles } from "./agent-card.tsx";
 import type { AgentCardFact } from "./agent-card.tsx";
 import { nextWakeAt, useAudienceLine, wakesOn } from "./agent-facts.tsx";
 import { OfferedAgents } from "./agent-share.tsx";
+import { AgentStart } from "./agent-start.tsx";
 import { AgentsOff } from "./agents-off.tsx";
 import { lookOf } from "./figure/look.ts";
 import { AgentTabList, agentsTabOf } from "./tabs.tsx";
@@ -322,6 +322,31 @@ const AgentTabs = ({
 };
 
 /**
+ * The Agents page with none to show: how to start, with its starting
+ * points, for who may make one; that there are none for anyone else.
+ */
+const NoAgents = ({
+  makes,
+  makesOwn,
+}: {
+  makes: boolean;
+  makesOwn: boolean;
+}) => {
+  const { t } = useLingui();
+  if (makes || makesOwn) {
+    return <AgentStart scope={makes ? "company" : "own"} />;
+  }
+  return (
+    <Empty size="lg">
+      <EmptyHeader>
+        <EmptyMedia icon={UserSparklesIcon} />
+        <EmptyTitle>{t`No agents yet`}</EmptyTitle>
+      </EmptyHeader>
+    </Empty>
+  );
+};
+
+/**
  * The Agents page's body: the person's `own` agents, and for an admin every agent of the company
  * (`managed`), under the `tab` the address names.
  */
@@ -366,12 +391,6 @@ export const AgentsOverview = ({
         </Link>
       </Button>
     ) : undefined;
-  let emptyLine: string | undefined;
-  if (managed !== undefined) {
-    emptyLine = t`Make one for a job, such as chasing unpaid invoices.`;
-  } else if (makesOwn) {
-    emptyLine = t`Make an agent of your own. Only you see it.`;
-  }
   const none = agents.length === 0 && mine.length === 0;
   const company =
     offered === undefined ? null : (
@@ -381,22 +400,9 @@ export const AgentsOverview = ({
     <AppShellPage>
       <div {...stylex.props(pageText.text)}>
         <AgentsOff />
-        <PageHeader actions={newAgent} title={t`Agents`} />
-        {none ? (
-          <Empty size="lg">
-            <EmptyHeader>
-              <EmptyMedia icon={UserSparklesIcon} />
-              <EmptyTitle>{t`No agents yet`}</EmptyTitle>
-              {/* Only who can make one is told what to do. */}
-              {emptyLine === undefined ? null : (
-                <EmptyDescription>{emptyLine}</EmptyDescription>
-              )}
-            </EmptyHeader>
-            {newAgent === undefined ? null : (
-              <EmptyContent>{newAgent}</EmptyContent>
-            )}
-          </Empty>
-        ) : null}
+        {/* With none yet, New agent is in the start below, not twice. */}
+        <PageHeader actions={none ? undefined : newAgent} title={t`Agents`} />
+        {none ? <NoAgents makes={makes} makesOwn={makesOwn} /> : null}
         {!none && managed !== undefined ? (
           <AgentTabs
             agents={agents}

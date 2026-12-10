@@ -2,17 +2,18 @@ import { firstAgentId } from "@grasp-os/shared/agents";
 import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 
 import { brainColors } from "../../brain/brain-colours.stylex.ts";
-import { figureShapes } from "./body.ts";
 import type { FigureShape } from "./body.ts";
 
-// What an agent's figure looks like: one of its shapes (body.ts) in one of
-// the palettes below, each six colours: the figure's own night, then its
-// five lights from deep to bright. A look is kept in the agent's `face`,
-// which core already holds for it (any `^[a-z][a-z0-9-]{0,39}$`), as
-// `figure-<shape>-<palette>`, so a look needs nothing new from core. A new
-// agent's look is drawn from its name while it is being made (it has no id
-// yet), then kept. Stephen, the company's first agent, is always his own
-// look, with his eye (Ruben's decision 7: fixed).
+// What an agent's figure looks like: the orb (body.ts) in one of the
+// palettes below, each six colours: the figure's own night, then its five
+// lights from deep to bright. Every agent is the orb, without an eye
+// (Ruben, 10 Dec 2026: no other shapes); only its palette is its own. A
+// look is kept in the agent's `face`, which core already holds for it (any
+// `^[a-z][a-z0-9-]{0,39}$`), as `figure-orb-<palette>`, so a look needs
+// nothing new from core; a face kept with another shape keeps only its
+// palette. A new agent's palette is drawn from its name while it is being
+// made (it has no id yet), then kept. Stephen, the company's first agent,
+// is always his own look, with his eye (Ruben's decision 7: fixed).
 
 /** The palettes a figure can be drawn in. Evergreen is Stephen's own. */
 export const agentFigurePalettes = [
@@ -133,32 +134,25 @@ const hashOf = (seed: string): number => {
 };
 
 /**
- * The look a seed keeps (any string: an agent's id or its name): one of
- * the shapes in one of the palettes, the same every time. Pick once from
- * the name, store the look, pass it from then on: the face shown while an
- * agent is set up is the face it keeps, whatever it is renamed.
+ * The look a seed keeps (any string: an agent's id or its name): the orb
+ * in one of the palettes, the same every time. Pick once from the name,
+ * store the look, pass it from then on: the face shown while an agent is
+ * set up is the face it keeps, whatever it is renamed.
  */
-export const lookFromName = (seed: string): AgentFigureLook => {
-  const hash = hashOf(seed);
-  return {
-    shape: figureShapes[hash % figureShapes.length] ?? "orb",
-    palette:
-      agentFigurePalettes[
-        Math.floor(hash / figureShapes.length) % agentFigurePalettes.length
-      ] ?? "evergreen",
-  };
-};
+export const lookFromName = (seed: string): AgentFigureLook => ({
+  shape: "orb",
+  palette:
+    agentFigurePalettes[hashOf(seed) % agentFigurePalettes.length] ??
+    "evergreen",
+});
 
-const facePattern = /^figure-(?<shape>[a-z]+)-(?<palette>[a-z]+)$/u;
+const facePattern = /^figure-[a-z]+-(?<palette>[a-z]+)$/u;
 
-/** The look a `face` keeps; none for a face that names no look. */
+/** The orb in the palette a `face` keeps, whatever shape it once named; none for a face that names no palette. */
 const keptLook = (face: string): AgentFigureLook | undefined => {
-  const { shape, palette } = facePattern.exec(face)?.groups ?? {};
-  const knownShape = figureShapes.find((each) => each === shape);
-  const knownPalette = agentFigurePalettes.find((each) => each === palette);
-  return knownShape === undefined || knownPalette === undefined
-    ? undefined
-    : { shape: knownShape, palette: knownPalette };
+  const { palette } = facePattern.exec(face)?.groups ?? {};
+  const known = agentFigurePalettes.find((each) => each === palette);
+  return known === undefined ? undefined : { shape: "orb", palette: known };
 };
 
 /** The look an agent's `face` keeps; Stephen's own for the first agent, one from its name where it keeps none. */

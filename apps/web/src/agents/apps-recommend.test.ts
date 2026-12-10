@@ -1,7 +1,7 @@
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { messages as dutch } from "../../locales/nl/messages.po";
+import { messages as dutch } from "../locales/nl/messages.po";
 import { scoreOf, wordsOf } from "./apps-recommend.ts";
 
 // Which apps a new agent's words point to: Grasp's own suites by what the

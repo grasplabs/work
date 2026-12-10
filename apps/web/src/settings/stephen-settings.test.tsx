@@ -223,12 +223,12 @@ const choose = async (control: HTMLElement, name: string) => {
   await press(option);
 };
 
-/** Ticks the team named `team` among those for `label`. */
+/** Presses the team named `team` among those for `label`, on or off. */
 const tick = async (label: string, team: string) => {
   const list = document.querySelector(`ul[aria-label="Teams for ${label}"]`);
   const box = [...(list?.querySelectorAll("li") ?? [])]
     .find((each) => wordsOf(each) === team)
-    ?.querySelector('[role="checkbox"]');
+    ?.querySelector("button[aria-pressed]");
   if (!(box instanceof HTMLElement)) {
     throw new TypeError(`No team ${team} for ${label}`);
   }

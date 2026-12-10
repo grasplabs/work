@@ -35,8 +35,8 @@ import { useState } from "react";
 import { integrationKey } from "../connections/integrations.ts";
 import { ProviderMark } from "../connections/provider-mark.tsx";
 import type { Session } from "../core.ts";
+import { scoreOf, wordsOf } from "./apps-recommend.ts";
 import { SectionCard } from "./section-card.tsx";
-import { scoreOf, wordsOf } from "./setup/apps-recommend.ts";
 
 // An agent's apps (core's agent-app-access.ts), on its Instructions part:
 // the apps it may use, which whoever manages it takes off or adds by

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { agentAppOf } from "@grasp-os/shared/agents";
 import type {
   Agent,
   AgentApp,
@@ -22,7 +23,7 @@ import type {
 } from "@grasp-os/shared/instruction-files";
 import type { Member } from "@grasp-os/shared/members";
 import type { AppClassAudience } from "@grasp-os/shared/stephen-reach";
-import { durations } from "@grasp-os/ui/lib/tokens.values";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -42,10 +43,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { AgentPage } from "./agent-page.tsx";
 import type { FirstAgentAccess } from "./agent-page.tsx";
-import { faceOf, lookOf } from "./figure/look.ts";
-import { ManualAgent, readyFor } from "./manual-agent.tsx";
+import { faceOf, lookFromName } from "./figure/look.ts";
 import { NewAgent } from "./new-agent.tsx";
-import type { CatalogApp } from "./setup/model.ts";
+import type { CatalogApp } from "./setup-model.ts";
 import { agentTabOf } from "./tabs.tsx";
 import type { AgentTab } from "./tabs.tsx";
 import { agentInstructionsFor } from "./unsaved-instructions.ts";
@@ -422,13 +422,14 @@ interface Shown {
 
 /**
  * What is shown: one agent's page, by its name, or the new agent's, with
- * the company's agents of people's own on, or off, or set up by hand.
+ * the company's agents of people's own on, or off, or started from the
+ * invoices starting point.
  */
 type Open =
   | { agent: string; tab?: AgentTab }
   | "new"
   | "new-own-off"
-  | "new-guided";
+  | "new-invoices";
 
 /** The page for `open` on the agents its route read, its tab kept as its route would. */
 const Page = ({
@@ -442,26 +443,17 @@ const Page = ({
 }) => {
   const tab: AgentTab =
     typeof open === "string" ? "overview" : (open.tab ?? "overview");
-  if (open === "new-guided") {
-    return (
-      <ManualAgent
-        apps={catalog}
-        company={editable}
-        models={models}
-        own
-        personId={anna.userId}
-        taken={data.agents.map(({ name }) => name)}
-        teams={teams}
-      />
-    );
-  }
   if (typeof open === "string") {
     return (
       <NewAgent
+        apps={catalog}
         company={editable}
-        own={open === "new"}
+        {...(open === "new-invoices" ? { initialTemplate: "invoices" } : {})}
+        own={open !== "new-own-off"}
         personId={anna.userId}
+        quick
         taken={data.agents.map(({ name }) => name)}
+        teams={teams}
       />
     );
   }
@@ -622,7 +614,9 @@ const shown = async (
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
       </I18nProvider>
     );
     await router.load();
@@ -929,92 +923,138 @@ const withClaire = async () => {
   return fake;
 };
 
-/**
- * Answers the new agent's questions in a chat as a person does: a job in
- * their own words, `name`, the shape and colours offered, then whom it is
- * for where they are asked (`whose`: the offered answer, or Just for me),
- * the schedule offered where it is asked, and `instructions`; then
- * Review and Make agent.
- */
-const makeInChat = async ({
-  name,
-  instructions,
-  whose,
-}: {
-  name: string;
-  instructions: string;
-  /** `offered` as offered, `mine` Just for me, `unasked` for one who isn't asked. */
-  whose: "offered" | "mine" | "unasked";
-}) => {
-  await set(answerBox(), "Chases unpaid invoices.", "input");
-  await press(button("Next"));
-  await set(answerBox(), name, "input");
-  await press(button("Next"));
-  await press(button("Next"));
-  await press(button("Next"));
-  if (whose === "mine") {
-    await press(answer("Just for me"));
-    await press(button("Next"));
+/** Lets the chat's beats (none in tests) and every render settle. */
+const chatSettled = async (rounds = 6): Promise<void> => {
+  await settled();
+  if (rounds > 1) {
+    await chatSettled(rounds - 1);
   }
-  if (whose === "offered") {
-    // Everyone in the company, and only when asked: as offered.
-    await press(button("Next"));
-    await press(button("Next"));
-  }
-  await set(answerBox(), instructions, "input");
-  await press(button("Review"));
-  await press(button("Make agent"));
 };
 
-/** The radio whose row says `words`, in whatever is asked now. */
-const radio = (words: string): HTMLElement => {
-  // The library's radios, or the setup's cards, each a native radio in its label.
-  const found =
-    [...document.querySelectorAll<HTMLElement>("[role='radio']")].find((each) =>
-      saysOnItsRow(each, words)
-    ) ??
-    [
-      ...document.querySelectorAll<HTMLInputElement>(
-        "fieldset[role='radiogroup'] input[type='radio']"
-      ),
-    ].find(
-      (each) => each.closest("label")?.textContent?.includes(words) === true
-    );
+/** The title of the question Grasp asks now, or none. */
+const askedNow = (): string | undefined =>
+  document
+    .querySelector(
+      "[data-slot='questionnaire-item']:not([hidden]) [data-slot='questionnaire-title']"
+    )
+    ?.textContent.trim();
+
+/** The checkbox in the question asked now whose row says `words`. */
+const several = (words: string): HTMLElement => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>(
+      "[data-slot='questionnaire-item']:not([hidden]) [role='checkbox']"
+    ),
+  ].find((each) => {
+    let row: HTMLElement | null = each;
+    while (
+      row !== null &&
+      row.querySelectorAll("[role='checkbox']").length <= 1
+    ) {
+      if (row.textContent.includes(words)) {
+        return true;
+      }
+      row = row.parentElement;
+    }
+    return false;
+  });
   if (found === undefined) {
-    throw new TypeError(`No radio ${words}`);
+    throw new TypeError(`No answer ${words}`);
   }
   return found;
 };
 
+/** On from the question asked now: Next, or Send on the last. */
+const onward = async (): Promise<void> => {
+  const next = [...document.querySelectorAll("button")].find(
+    (each) => inView(each) && each.textContent.trim() === "Next"
+  );
+  await press(next ?? button("Send"));
+  await chatSettled();
+};
+
 /**
- * Goes through the guided setup as a person does, naming it `name` and
- * saying what it is for, every other answer as offered, up to Make agent;
- * says each question asked, in order, after the ones `before`.
+ * Answers the batch Grasp asks after the job, as a person does: whom it is
+ * for (`who`), the apps (`apps`, or none) and when it works (`when`);
+ * says each question asked.
  */
-const setUpByHand = async (
-  name: string,
-  before: readonly string[] = [],
-  atApps: () => Promise<void> = async () => {
-    // As offered.
-  }
+const answerBatch = async (
+  {
+    who = "Everyone",
+    apps = [],
+    when = "Only when asked",
+  }: {
+    who?: string;
+    apps?: readonly string[];
+    when?: string;
+  },
+  before: readonly string[] = []
 ): Promise<string[]> => {
-  const question = document.querySelector("h1")?.textContent ?? "";
-  const questions = [...before, question];
-  // A dozen at most: more is a setup that never ends.
-  if (question.startsWith("Ready to make") || questions.length > 12) {
-    return questions;
+  const question = askedNow();
+  // Three questions at most: more is a batch that never ends.
+  if (
+    question === undefined ||
+    question.startsWith("Ready to create") ||
+    before.length > 3
+  ) {
+    return [...before];
   }
-  if (question === "What should we call your agent?") {
-    await set(field("Name"), name, "input");
+  if (question === "Who can use it?") {
+    await press(answer(who));
   }
-  if (question === `What should ${name} do?`) {
-    await set(field("What it is for"), "Chases unpaid invoices.", "input");
+  if (question === "Which apps should it use?") {
+    const [first, second] = apps.length === 0 ? ["No apps for now"] : apps;
+    await press(several(first ?? ""));
+    if (second !== undefined) {
+      await press(several(second));
+    }
   }
-  if (question === `Which apps can ${name} use?`) {
-    await atApps();
+  if (question === "When should it work?") {
+    await press(answer(when));
   }
-  await press(button("Next"));
-  return await setUpByHand(name, questions, atApps);
+  await onward();
+  return await answerBatch({ who, apps, when }, [...before, question]);
+};
+
+/**
+ * Makes the new agent in a chat as a person does: the job in their own
+ * words, whom it is for (`whose`: Everyone as offered, Just me, or not
+ * asked), no apps, only when asked, and `name` typed for its name.
+ */
+const makeInChat = async ({
+  name,
+  whose,
+}: {
+  name: string;
+  /** `offered` as offered, `mine` Just me, `unasked` for one who isn't asked. */
+  whose: "offered" | "mine" | "unasked";
+}) => {
+  await chatSettled();
+  await set(answerBox(), "Chases unpaid invoices.", "input");
+  await onward();
+  await answerBatch({ who: whose === "mine" ? "Just me" : "Everyone" });
+  await set(answerBox(), name, "input");
+  await onward();
+};
+
+/** What the new agent was first told, as its instruction file's first save had it. */
+const firstTold = (asked: readonly unknown[][]): unknown =>
+  asked.find(([kind]) => kind === "told")?.[2];
+
+/** What was asked of core, but the kinds of work each new agent starts with. */
+const withoutClasses = (asked: readonly unknown[][]): unknown[][] =>
+  asked.filter(([kind]) => kind !== "class");
+
+/** Opens the agent just made, from its card in the chat. */
+const openMade = async (): Promise<void> => {
+  const link = [...document.querySelectorAll("a")].find(
+    (each) => each.textContent.trim() === "Open agent"
+  );
+  if (link === undefined) {
+    throw new TypeError("No Open agent");
+  }
+  await press(link);
+  await chatSettled();
 };
 
 describe("an agent's page", () => {
@@ -1035,74 +1075,177 @@ describe("an agent's page", () => {
     expect(document.body.textContent).toContain("Grasp's chat");
   });
 
-  it("makes an agent from the answers to Grasp's questions, in the look chosen, and leads to its access", async () => {
+  it("makes an agent in a chat whose ask is already sent: a starting point, everyone, an app and every weekday, and shows it with Open agent", async () => {
+    catalog = [gmail];
     const fake = fakeConnections();
     const { asked } = fake;
     const router = await shown(fake, "new");
-    await set(answerBox(), "Chases unpaid invoices.", "input");
-    await press(button("Next"));
-    await set(answerBox(), " Claire ", "input");
-    await press(button("Next"));
-    await press(answer("Triangle"));
-    await press(button("Next"));
-    await press(answer("Ember"));
-    await press(button("Next"));
-    await press(answer("Nobody yet"));
-    await press(button("Next"));
-    // Only when asked: as offered.
-    await press(button("Next"));
-    await set(answerBox(), "Answer only about invoices.", "input");
-    await press(button("Review"));
-    await press(button("Make agent"));
-    expect(asked).toStrictEqual([
-      ["make", { ...claire, face: "figure-prism-ember" }],
-      // What it is told: its instruction file's first version.
-      ["told", "agent-1", claireTold],
-    ]);
-    expect(router.state.location.href).toBe("/agents/agent-1?tab=access");
-  });
-
-  it("makes a starting point's agent for everyone, working on its own for the one who made it", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new");
-    await press(answer("Chase unpaid invoices"));
-    await press(button("Next"));
-    // Its suggested name, shape and colours, as offered.
-    await press(button("Next"));
-    await press(button("Next"));
-    await press(button("Next"));
-    await press(answer("Everyone in the company"));
-    await press(button("Next"));
-    await press(answer("Every weekday at 9:00"));
-    await press(button("Next"));
-    await press(button("Review"));
-    await press(button("Make agent"));
-    const [made] = asked;
-    expect(made?.[1]).toMatchObject({ name: "Invoice chaser" });
+    await chatSettled();
+    const opened = {
+      ask: document.body.textContent.includes("Help me set up a new agent."),
+      reply: document.body.textContent.includes(
+        "Let's build it together. Tell me what it should handle and I'll take care of the rest."
+      ),
+      question: askedNow(),
+    };
+    await press(answer("Sort the inbox"));
+    await onward();
+    const questions = await answerBatch({
+      apps: ["Gmail"],
+      when: "Every weekday at 08:30",
+    });
+    const proposed = askedNow();
+    await press(answer("Create Inbox sorter"));
+    await onward();
+    const made = document.body.textContent.includes("Inbox sorter is ready.");
+    const classes = asked.filter(([kind]) => kind === "class").length;
+    await openMade();
     expect({
-      rest: asked.slice(1),
+      opened,
+      questions,
+      proposed,
+      made,
+      classes,
+      asked: withoutClasses(asked),
+      at: router.state.location.pathname,
     }).toStrictEqual({
-      rest: [
+      opened: {
+        ask: true,
+        reply: true,
+        question: "What job should this agent take on?",
+      },
+      questions: [
+        "Who can use it?",
+        "Which apps should it use?",
+        "When should it work?",
+      ],
+      proposed: "Ready to create Inbox sorter?",
+      made: true,
+      // Reading on, changing and reaching others off, as every agent starts.
+      classes: 6,
+      asked: [
+        [
+          "make",
+          {
+            name: "Inbox sorter",
+            job: "Sorts new mail and drafts replies to what is urgent.",
+            face: faceOf(lookFromName("Inbox sorter")),
+            model: null,
+            modelRole: null,
+          },
+        ],
+        ["app", "agent-1", agentAppOf("composio", "gmail"), true],
         // Its starting point's instructions, as its file's first version.
-        ["told", "agent-1", expect.any(String)],
+        ["told", "agent-1", expect.stringContaining("## Goal")],
         ["reach", "agent-1", true, { who: "everyone" }],
         [
           "wake",
           "agent-1",
           {
-            cron: "0 9 * * 1-5",
+            cron: "30 8 * * 1,2,3,4,5",
             personId: anna.userId,
-            opening: "Chases unpaid invoices and drafts the reminders.",
+            opening: "Sorts new mail and drafts replies to what is urgent.",
           },
         ],
       ],
+      at: "/agents/agent-1",
     });
-    // Its page opens where it was made, not on its access: that is chosen already.
+  });
+
+  it("opens on the questions after a starting point picked before the chat, its job already sent, and makes it as the eyeless orb", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new-invoices");
+    await chatSettled();
+    const opened = {
+      sent: document.body.textContent.includes("Chase unpaid invoices"),
+      jobAsked: document.body.textContent.includes(
+        "What job should this agent take on?"
+      ),
+      question: askedNow(),
+    };
+    await answerBatch({});
+    const proposed = askedNow();
+    await press(answer("Create Invoice chaser"));
+    await onward();
+    const [kind, made] = asked[0] ?? [];
+    const read = (key: string): unknown =>
+      typeof made === "object" && made !== null
+        ? Reflect.get(made, key)
+        : undefined;
+    const face = read("face");
     expect({
-      page: router.state.location.pathname,
-      access: router.state.location.href.includes("tab=access"),
-    }).toStrictEqual({ page: "/agents/agent-1", access: false });
+      opened,
+      proposed,
+      kind,
+      name: read("name"),
+      job: read("job"),
+      orb: typeof face === "string" && /^figure-orb-[a-z]+$/u.test(face),
+    }).toStrictEqual({
+      opened: { sent: true, jobAsked: false, question: "Who can use it?" },
+      proposed: "Ready to create Invoice chaser?",
+      kind: "make",
+      name: "Invoice chaser",
+      job: "Chases unpaid invoices and drafts the reminders.",
+      orb: true,
+    });
+  });
+
+  it("makes an agent for one team from the person's own words, named from them, and answers a follow-up with the way to its page", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new");
+    await chatSettled();
+    await set(answerBox(), "Chases late supplier quotes.", "input");
+    await onward();
+    const questions = await answerBatch({ who: "Sales" });
+    const proposed = askedNow();
+    await press(answer("Create"));
+    await onward();
+    const told = firstTold(asked);
+    expect({
+      questions,
+      proposed,
+      asked: withoutClasses(asked),
+      told:
+        typeof told === "string" &&
+        told.includes("Chases late supplier quotes."),
+    }).toStrictEqual({
+      // No apps to offer: none asked.
+      questions: ["Who can use it?", "When should it work?"],
+      proposed: "Ready to create Late supplier?",
+      asked: [
+        [
+          "make",
+          expect.objectContaining({
+            name: "Late supplier",
+            job: "Chases late supplier quotes.",
+          }),
+        ],
+        ["told", "agent-1", expect.any(String)],
+        ["reach", "agent-1", true, { who: "teams", teams: ["team-sales"] }],
+      ],
+      told: true,
+    });
+  });
+
+  it("renames a new agent before it is made, as typed under the question", async () => {
+    const fake = fakeConnections();
+    const { asked } = fake;
+    await shown(fake, "new");
+    await chatSettled();
+    await press(answer("Chase unpaid invoices"));
+    await onward();
+    await answerBatch({});
+    await press(answer("Rename it first"));
+    await onward();
+    // Asked for the name in the box: typed there.
+    const box = document.querySelector<HTMLElement>("[role='textbox']");
+    expect(box).toBeInstanceOf(HTMLElement);
+    expect(document.body.textContent).toContain(
+      "What should I call it? Type the name below."
+    );
+    expect(asked).toStrictEqual([]);
   });
 
   it("opens a new agent reaching nobody, and saves whom it answers and what it may do as an admin chooses them", async () => {
@@ -1127,32 +1270,25 @@ describe("an agent's page", () => {
     );
   });
 
-  it("saves a picture picked in Edit only with Save, and drops it on Cancel", async () => {
+  it("saves colours picked in Edit only with Save, always as the eyeless orb, and drops them on Cancel", async () => {
     const fake = await withClaire();
     const { asked } = fake;
     await shown(fake, { agent: "Claire" });
     await press(await fromMenu("Edit"));
-    await choose("Shape", "Crystal");
+    const offered = {
+      shape: document.body.textContent.includes("Shape"),
+      colours: document.body.textContent.includes("Colours"),
+    };
+    await choose("Colours", "Ocean");
     await press(dialogButton("Cancel"));
     const cancelled = [...asked];
     await press(await fromMenu("Edit"));
-    await choose("Shape", "Crystal");
+    await choose("Colours", "Ocean");
     await press(dialogButton("Save"));
-    expect({ cancelled, asked }).toStrictEqual({
+    expect({ offered, cancelled, asked }).toStrictEqual({
+      offered: { shape: false, colours: true },
       cancelled: [],
-      asked: [
-        [
-          "change",
-          "agent-1",
-          {
-            ...claire,
-            face: faceOf({
-              ...lookOf({ ...claire, id: "agent-1" }),
-              shape: "crystal",
-            }),
-          },
-        ],
-      ],
+      asked: [["change", "agent-1", { ...claire, face: "figure-orb-ocean" }]],
     });
   });
 
@@ -1269,19 +1405,22 @@ describe("an agent's page", () => {
     expect(asked).toStrictEqual([]);
   });
 
-  it("takes no name another agent has, and says why where it was typed", async () => {
+  it("takes no name another agent has, and says why in the chat", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     await shown(fake, "new");
+    await chatSettled();
     await set(answerBox(), "Answers questions about leave.", "input");
-    await press(button("Next"));
+    await onward();
+    await answerBatch({});
     await set(answerBox(), "stephen", "input");
-    await press(button("Next"));
+    await onward();
     expect({
-      said: document.body.textContent?.includes("Another agent has this name"),
-      kept: answerBox().value,
+      said: document.body.textContent.includes(
+        "Another agent is already called stephen. Try another name."
+      ),
       asked,
-    }).toStrictEqual({ said: true, kept: "stephen", asked: [] });
+    }).toStrictEqual({ said: true, asked: [] });
   });
 
   it("keeps what is typed and not yet saved while the agent is paused, and while another tab is looked at", async () => {
@@ -1510,21 +1649,35 @@ describe("an agent's page", () => {
     });
   });
 
-  it("refuses instructions their save would refuse, counted as it counts them, before anything is made", async () => {
+  it("says in the chat why an agent wasn't made, and makes it anew on Retry, never keeping the first try's", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
-    const router = await shown(fake, "new");
-    // Under the limit as typed, over it once each & is escaped.
-    const typed = `${"&".repeat(10)}${"x".repeat(7980)}`;
-    await makeInChat({ name: "Claire", instructions: typed, whose: "offered" });
+    fake.outOfReach.reach = 1;
+    await shown(fake, "new");
+    await makeInChat({ name: "Claire", whose: "offered" });
+    const said = document.body.textContent.includes(
+      "Grasp can't be reached. Try again."
+    );
+    await press(button("Try again"));
+    await chatSettled();
     expect({
-      length: typed.length,
-      asked,
-      at: router.state.location.pathname,
-      said: document.body.textContent.includes(
-        "These instructions are too long. Shorten them."
-      ),
-    }).toStrictEqual({ length: 7990, asked: [], at: "/", said: true });
+      said,
+      made: document.body.textContent.includes("Claire is ready."),
+      asked: withoutClasses(asked).map(([kind, id]) => [kind, id]),
+    }).toStrictEqual({
+      said: true,
+      made: true,
+      asked: [
+        ["make", expect.anything()],
+        ["told", "agent-1"],
+        ["reach", "agent-1"],
+        ["deleted", "agent-1"],
+        // Core frees the name, and the ID, of the one deleted.
+        ["make", expect.anything()],
+        ["told", "agent-1"],
+        ["reach", "agent-1"],
+      ],
+    });
   });
 
   it("keeps instructions it couldn't save while their file can't be read either, shows them once it can, and drops them once saved", async () => {
@@ -1536,9 +1689,10 @@ describe("an agent's page", () => {
     fake.outOfReach.reads = 2;
     await makeInChat({
       name: "Claire",
-      instructions: claireTold,
       whose: "offered",
     });
+    const told = firstTold(fake.asked);
+    await openMade();
     const unreadable = document.body.textContent.includes("Not shown");
     /** The agent's page, opened again, as the address it was sent to. */
     const reopened = async (): Promise<void> => {
@@ -1565,10 +1719,10 @@ describe("an agent's page", () => {
       }),
     }).toStrictEqual({
       unreadable: true,
-      readable: { text: claireTold, said: true },
+      readable: { text: told, said: true },
       // Saved, nothing is handed over again: the editor shows the file.
-      afterSave: { text: claireTold, said: false },
-      saved: { version: 1, text: claireTold },
+      afterSave: { text: told, said: false },
+      saved: { version: 1, text: told },
     });
   });
 
@@ -1580,9 +1734,10 @@ describe("an agent's page", () => {
     fake.outOfReach.reads = 2;
     await makeInChat({
       name: "Claire",
-      instructions: claireTold,
       whose: "offered",
     });
+    const told = firstTold(fake.asked);
+    await openMade();
     act(() => {
       root?.unmount();
     });
@@ -1611,7 +1766,7 @@ describe("an agent's page", () => {
     expect({
       text: field("Instructions").value,
       said: saysOutOfReach(),
-    }).toStrictEqual({ text: claireTold, said: true });
+    }).toStrictEqual({ text: told, said: true });
   });
 
   it("makes the agent all the same when its instructions can't be saved, opens them on its page unsaved with why, and saves them once on a press", async () => {
@@ -1621,9 +1776,10 @@ describe("an agent's page", () => {
     const router = await shown(fake, "new");
     await makeInChat({
       name: "Claire",
-      instructions: claireTold,
       whose: "offered",
     });
+    const told = firstTold(asked);
+    await openMade();
     // Its page, as the address it was sent to opens it.
     const at = router.state.location.href;
     const shownThen = {
@@ -1634,7 +1790,7 @@ describe("an agent's page", () => {
     expect({
       at,
       shownThen,
-      asked,
+      asked: withoutClasses(asked),
       saved: await fake.instructions.read({
         scope: "agent",
         agentId: "agent-1",
@@ -1642,15 +1798,15 @@ describe("an agent's page", () => {
       saidAfter: saysOutOfReach(),
     }).toStrictEqual({
       at: "/agents/agent-1?tab=instructions",
-      shownThen: { text: claireTold, said: true },
+      shownThen: { text: told, said: true },
       asked: [
         ["make", expect.objectContaining({ name: "Claire" })],
-        ["told", "agent-1", claireTold],
+        ["told", "agent-1", told],
         // For everyone, as offered.
         ["reach", "agent-1", true, { who: "everyone" }],
-        ["told", "agent-1", claireTold],
+        ["told", "agent-1", told],
       ],
-      saved: { version: 1, text: claireTold },
+      saved: { version: 1, text: told },
       saidAfter: false,
     });
   });
@@ -1661,17 +1817,20 @@ describe("an agent's page", () => {
     const router = await shown(fake, "new", false);
     await makeInChat({
       name: "Claire",
-      instructions: claireTold,
       whose: "unasked",
     });
+    const questions = document.body.textContent.includes("Who can use it?");
+    await openMade();
     expect({
+      questions,
       asked,
       page: router.state.location.pathname,
       tab: router.state.location.href.includes("tab=instructions"),
     }).toStrictEqual({
+      questions: false,
       asked: [
         ["make own", expect.objectContaining({ name: "Claire" })],
-        ["told", "agent-1", claireTold],
+        ["told", "agent-1", expect.any(String)],
       ],
       page: "/agents/agent-1",
       tab: false,
@@ -1681,185 +1840,34 @@ describe("an agent's page", () => {
   it("offers an admin no agent of their own while the company has them off", async () => {
     const fake = fakeConnections();
     await shown(fake, "new-own-off");
+    await chatSettled();
     await set(answerBox(), "Chases unpaid invoices.", "input");
-    await press(button("Next"));
-    await set(answerBox(), "Claire", "input");
-    await press(button("Next"));
-    await press(button("Next"));
-    await press(button("Next"));
-    // Whom it is for: the company's people, never just the admin.
-    expect(answer("Everyone in the company")).toBeInstanceOf(HTMLElement);
-    expect(() => answer("Just for me")).toThrow("No answer Just for me");
-  });
-
-  it("asks an admin first who can use a new agent set up by hand, everyone as offered, and makes it for everyone", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new-guided");
-    const everyone = radio("Everyone");
-    const offered =
-      everyone instanceof HTMLInputElement
-        ? String(everyone.checked)
-        : everyone.getAttribute("aria-checked");
-    const questions = await setUpByHand("Claire");
-    await press(button("Make agent"));
-    expect({ offered, questions }).toStrictEqual({
-      offered: "true",
-      questions: [
-        "Who can use it?",
-        "What should we call your agent?",
-        "What should Claire do?",
-        "How should Claire work?",
-        "Which apps can Claire use?",
-        "What can Claire do?",
-        "How hard should Claire think?",
-        "When should Claire work?",
-        "Ready to make Claire?",
-      ],
-    });
-    expect(asked[0]).toStrictEqual([
-      "make",
-      expect.objectContaining({ name: "Claire" }),
-    ]);
-    expect(asked).toContainEqual([
-      "reach",
-      "agent-1",
-      true,
-      { who: "everyone" },
-    ]);
-  });
-
-  it("asks no more of an agent just for its maker, set up by hand, than it keeps, and makes it theirs", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new-guided");
-    await press(radio("Just me"));
-    const questions = await setUpByHand("Claire");
-    await press(button("Make agent"));
-    expect({ questions, made: asked[0] }).toStrictEqual({
-      // Never what it may do or when it works: one of their own has neither.
-      questions: [
-        "Who can use it?",
-        "What should we call your agent?",
-        "What should Claire do?",
-        "How should Claire work?",
-        "Which apps can Claire use?",
-        "How hard should Claire think?",
-        "Ready to make Claire?",
-      ],
-      made: ["make own", expect.objectContaining({ name: "Claire" })],
-    });
-    expect(
-      asked.some(([what]) => what === "reach" || what === "wake")
-    ).toBeFalsy();
-  });
-
-  it("gives an agent set up by hand only the apps chosen", async () => {
-    catalog = [gmail];
-    const fake = fakeConnections();
-    const { asked } = fake;
-    await shown(fake, "new-guided");
-    await setUpByHand("Claire", [], async () => {
-      await press(button("Add connector"));
-      await press(dialogButton("Add Gmail"));
-      await press(button("Close"));
-    });
-    await press(button("Make agent"));
-    expect(asked).toContainEqual(["app", "agent-1", "composio:gmail", true]);
-  });
-
-  it("leaves someone who goes elsewhere while a new agent set up by hand stands ready where they went", async () => {
-    const fake = fakeConnections();
-    const { asked } = fake;
-    const router = await shown(fake, "new-guided");
-    await setUpByHand("Claire");
-    await press(button("Make agent"));
-    const ready = document.body.textContent.includes("Claire is ready");
-    await act(async () => {
-      await router.navigate({
-        to: "/agents/$agent",
-        params: { agent: stephen.id },
-      });
-    });
-    // Past the time "ready" stands before its page opens.
-    await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      setTimeout(() => {
-        resolve(true);
-      }, readyFor);
-      await promise;
-    });
-    await settled();
+    await onward();
+    // Whom it is for: the company's people and its teams, never just the admin.
     expect({
-      ready,
-      made: asked[0]?.[0],
-      at: router.state.location.pathname,
+      question: askedNow(),
+      everyone: answer("Everyone") instanceof HTMLElement,
+      team: answer("Sales") instanceof HTMLElement,
     }).toStrictEqual({
-      ready: true,
-      made: "make",
-      at: `/agents/${stephen.id}`,
+      question: "Who can use it?",
+      everyone: true,
+      team: true,
     });
-  });
-
-  it("makes an agent set up by hand anew from the answers changed after a save failed, never keeping the first try's", async () => {
-    const fake = fakeConnections();
-    const { asked, outOfReach } = fake;
-    await shown(fake, "new-guided");
-    await setUpByHand("Claire");
-    outOfReach.reach = 1;
-    await press(button("Make agent"));
-    expect(asked).toContainEqual([
-      "make",
-      expect.objectContaining({ name: "Claire" }),
-    ]);
-    // Back to whom it is for, and made just for its maker this time.
-    const backToStart = async (): Promise<void> => {
-      if (document.querySelector("h1")?.textContent !== "Who can use it?") {
-        await press(button("Back"));
-        await backToStart();
-      }
-    };
-    await backToStart();
-    await press(radio("Just me"));
-    await setUpByHand("Claire");
-    // Once the button has said it wasn't made, it takes a press again.
-    await act(async () => {
-      const { promise, resolve } = Promise.withResolvers<boolean>();
-      setTimeout(() => {
-        resolve(true);
-      }, durations.hold);
-      await promise;
-    });
-    asked.length = 0;
-    await press(button("Make agent"));
-    expect(asked.slice(0, 2)).toStrictEqual([
-      ["deleted", "agent-1"],
-      ["make own", expect.objectContaining({ name: "Claire" })],
-    ]);
-    expect(asked.some(([what]) => what === "reach")).toBeFalsy();
-  });
-
-  it("never asks someone who isn't an admin who can use an agent they set up by hand", async () => {
-    const fake = fakeConnections();
-    await shown(fake, "new-guided", false);
-    expect(document.querySelector("h1")?.textContent).toBe(
-      "What should we call your agent?"
-    );
+    expect(() => answer("Just me")).toThrow("No answer Just me");
   });
 
   it("lets an admin make an agent just for themselves instead of one for the company", async () => {
     const fake = fakeConnections();
     const { asked } = fake;
     await shown(fake, "new");
-    // Just for me: never asked when it works on its own.
+    // Just me: one of their own, with no schedule or reach of its own.
     await makeInChat({
       name: "Claire",
-      instructions: claireTold,
       whose: "mine",
     });
     expect(asked).toStrictEqual([
       ["make own", expect.objectContaining({ name: "Claire" })],
-      ["told", "agent-1", claireTold],
+      ["told", "agent-1", expect.any(String)],
     ]);
   });
 
