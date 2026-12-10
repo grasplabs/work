@@ -24425,3 +24425,111 @@ msgstr "Sí o no"
 
 msgid "Your change didn't go through"
 msgstr "Tu cambio no se aplicó"
+
+msgid "{count, plural, one {# branch} other {# branches}}"
+msgstr "{count, plural, one {# rama} other {# ramas}}"
+
+msgid "{count, plural, one {# field} other {# fields}}"
+msgstr "{count, plural, one {# campo} other {# campos}}"
+
+msgid "{name} can't name a field: choose another, of 64 characters at most."
+msgstr "{name} no puede ser el nombre de un campo: elige otro de 64 caracteres como máximo."
+
+msgctxt "when a workflow step runs, then its limit, on a row of its panel"
+msgid "{when} · {limit}"
+msgstr "{when} · {limit}"
+
+msgctxt "when a workflow step runs"
+msgid "Always"
+msgstr "Siempre"
+
+msgid "Any event of its type"
+msgstr "Cualquier evento de su tipo"
+
+msgid "Any failure"
+msgstr "Cualquier fallo"
+
+msgid "Data and inputs"
+msgstr "Datos y entradas"
+
+msgid "Data passed in"
+msgstr "Datos recibidos"
+
+msgid "Expires after {time}"
+msgstr "Caduca tras {time}"
+
+msgid "Give each field a name."
+msgstr "Ponle un nombre a cada campo."
+
+msgid "Gives up after {time}"
+msgstr "Se rinde tras {time}"
+
+msgid "Insert data"
+msgstr "Insertar datos"
+
+msgid "Insert data into {label}"
+msgstr "Insertar datos en {label}"
+
+msgid "It answers in no fields yet. Add the first."
+msgstr "Aún no responde en ningún campo. Añade el primero."
+
+msgid "Its whole result"
+msgstr "Todo su resultado"
+
+msgid "Kind of {name}"
+msgstr "Tipo para {name}"
+
+msgid "Later steps read each field by its name."
+msgstr "Los pasos posteriores leen cada campo por su nombre."
+
+msgid "Nothing to insert matches."
+msgstr "No hay datos que coincidan."
+
+msgid "Output fields"
+msgstr "Campos de salida"
+
+msgid "Returned fields"
+msgstr "Campos devueltos"
+
+msgid "Search data"
+msgstr "Buscar datos"
+
+msgid "Search data…"
+msgstr "Buscar datos…"
+
+msgctxt "a workflow's settings"
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "The failure caught"
+msgstr "El fallo capturado"
+
+msgid "the field with no name"
+msgstr "el campo sin nombre"
+
+msgid "The item"
+msgstr "El elemento"
+
+msgid "This loop"
+msgstr "Este bucle"
+
+msgid "Two fields are named {name}: give each a name of its own."
+msgstr "Dos campos se llaman {name}: ponle a cada uno un nombre propio."
+
+msgid "What it keeps"
+msgstr "Lo que guarda el flujo"
+
+msgid "What it started with"
+msgstr "Con lo que empezó el flujo"
+
+msgid "What went wrong"
+msgstr "Qué falló"
+
+msgid "When it runs"
+msgstr "Cuándo se ejecuta"
+
+msgid "Which event"
+msgstr "Qué evento"
+
+msgid "Worked out from the run"
+msgstr "Calculado a partir de la ejecución"
