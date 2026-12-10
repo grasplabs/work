@@ -1253,8 +1253,8 @@ msgid "{only} uses it"
 msgstr "{only} gebruikt het"
 
 #: src/brain/region-list.tsx
-msgid "{open, plural, one {# question is still open.} other {# questions are still open.}}"
-msgstr "{open, plural, one {# vraag staat nog open.} other {# vragen staan nog open.}}"
+msgid "{open, plural, =0 {No questions are still open.} one {# question is still open.} other {# questions are still open.}}"
+msgstr "{open, plural, =0 {Er staan geen vragen meer open.} one {# vraag staat nog open.} other {# vragen staan nog open.}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -11546,7 +11546,7 @@ msgstr "naam@bedrijf.nl"
 msgid "Named by"
 msgstr "Genoemd door"
 
-#: src/brain/brain-counts.ts
+#: src/brain/region-list.tsx
 msgid "Named by the teams, in no region"
 msgstr "Genoemd door de teams, in geen enkele regio"
 
@@ -12094,10 +12094,6 @@ msgstr "Er is geen eigen aanbieder verbonden: als je overstapt op je eigen sleut
 msgid "No query uses it yet"
 msgstr "Nog geen query gebruikt hem"
 
-#: src/brain/region-list.tsx
-msgid "No questions are still open."
-msgstr "Er staan geen vragen meer open."
-
 #: src/apps/app-data.tsx
 msgid "No record of this table has that ID."
 msgstr "Geen record van deze tabel heeft die ID."
@@ -12313,10 +12309,6 @@ msgstr "Niemand in dit team wacht op een herinnering: er is nog niemand gevraagd
 #: src/settings/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
 msgstr "Niemand in dit team wachtte nog."
-
-#: src/brain/brain-counts.ts
-msgid "Nobody is named yet to approve a new tool."
-msgstr "Er is nog niemand genoemd die een nieuwe tool goedkeurt."
 
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
@@ -18799,10 +18791,6 @@ msgstr "Het model dat in de chat is gekozen"
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar, dus wordt Automatisch gebruikt. Kies een ander model of houd Automatisch aan."
 
-#: src/brain/brain-counts.ts
-msgid "The monthly budget for AI is not set yet."
-msgstr "Het maandbudget voor AI is nog niet vastgesteld."
-
 #: src/connections/add-connector.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
@@ -20724,8 +20712,9 @@ msgstr "Iemand uit een team gehaald"
 msgid "Tool"
 msgstr "Tool"
 
-#: src/brain/brain-counts.ts
+#: src/brain/brain-section.tsx
 #: src/brain/brain.ts
+#: src/brain/region-list.tsx
 msgid "Tools"
 msgstr "Tools"
 
@@ -20741,6 +20730,10 @@ msgstr "Toegestane tools: {tools}"
 #: src/connections/connection-list.tsx
 msgid "Tools allowed: none recorded"
 msgstr "Toegestane tools: geen vastgelegd"
+
+#: src/brain/region-list.tsx
+msgid "Tools have no state"
+msgstr "Tools hebben geen status"
 
 #: src/frame/ui-words.tsx
 msgid "Total cost"

@@ -6,7 +6,7 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
+import { Plural } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
 // The marks of the brain's dots, as in the prototype (grasplabs/prototype,
@@ -56,10 +56,11 @@ export const OpenCount = ({ count }: { count: number }) =>
       <span aria-hidden="true">{count}</span>
       <span {...stylex.props(visuallyHidden)}>
         {" "}
-        {plural(count, {
-          one: "# question still open",
-          other: "# questions still open",
-        })}
+        <Plural
+          one="# question still open"
+          other="# questions still open"
+          value={count}
+        />
       </span>
     </span>
   ) : null;

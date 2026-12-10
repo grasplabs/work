@@ -16,9 +16,9 @@ import {
 import type { Neuron, RegionGroup } from "../brain/atlas-map.ts";
 import { AtlasToolbar, legendCorner } from "../brain/atlas-overlays.tsx";
 import type { Spot } from "../brain/atlas-overlays.tsx";
-import { atlasOf, REGION_IDS, signalPaths } from "../brain/brain-atlas.ts";
+import { atlasOf, signalPaths } from "../brain/brain-atlas.ts";
 import type { Atlas, RegionId } from "../brain/brain-atlas.ts";
-import { countRows, TOOLS } from "../brain/brain-counts.ts";
+import { countRows, inCompanyOrder, TOOLS } from "../brain/brain-counts.ts";
 import type { Place } from "../brain/brain-counts.ts";
 import { useBrainData } from "../brain/brain-data.ts";
 import type { Brain } from "../brain/brain.ts";
@@ -246,6 +246,8 @@ const AtlasPage = () => {
       : roomy;
   const signals = signalPaths(ws, atlas);
   const controls = useRef<AtlasControls>(null);
+  // The regions in the list's order, which the keys step through on the whole brain.
+  const order = inCompanyOrder(atlas).map((each) => each.id);
   // The keys' place on the whole brain, before it is entered.
   const [cursor, setCursor] = useState(-1);
   // Seen whole, the row of the list pointed at lights its region, and the region pointed at lights its row.
@@ -257,9 +259,22 @@ const AtlasPage = () => {
     setLitIn(region);
     setFromList(undefined);
   }
+  // The keys' choice lights its region and its row, until the pointer or the focus lights another.
+  const chosen = order[cursor];
   const listed = fromList === TOOLS ? undefined : fromList;
-  const pointed =
-    region === undefined ? (REGION_IDS[cursor] ?? listed) : undefined;
+  const pointed = region === undefined ? (chosen ?? listed) : undefined;
+  const fromListed = (place?: Place) => {
+    setFromList(place);
+    if (place !== undefined) {
+      setCursor(-1);
+    }
+  };
+  const fromMapped = (lifted: RegionId | undefined) => {
+    setFromMap(lifted);
+    if (lifted !== undefined) {
+      setCursor(-1);
+    }
+  };
   // The note the camera is going in on, on its way to its page. Leaving the view it began in
   // (a crumb, a group, the browser's back) ends it: the note may not be on the next one.
   const [dive, setDive] = useState<string>();
@@ -300,7 +315,6 @@ const AtlasPage = () => {
 
   // Enter goes into what the keys chose: a region, a folder, a note.
   const enter = () => {
-    const chosen = REGION_IDS[cursor];
     const [noteId] = neuron?.noteIds ?? [];
     if (region === undefined && chosen !== undefined) {
       go({ region: chosen });
@@ -313,9 +327,7 @@ const AtlasPage = () => {
 
   const arrow = (forward: boolean) => {
     if (region === undefined) {
-      setCursor(
-        (cursor + (forward ? 1 : -1) + REGION_IDS.length) % REGION_IDS.length
-      );
+      setCursor((cursor + (forward ? 1 : -1) + order.length) % order.length);
       return;
     }
     const next = nextNeuron(neurons, view.note, forward);
@@ -402,7 +414,7 @@ const AtlasPage = () => {
                   : { region, group, neurons: shown }
               );
             }}
-            onLift={setFromMap}
+            onLift={fromMapped}
             onOpen={open}
             pointed={pointed}
             signals={signals}
@@ -421,8 +433,8 @@ const AtlasPage = () => {
         {/* Seen whole, the regions counted, beside the brain or under it. */}
         {region === undefined ? (
           <RegionList
-            lit={fromMap}
-            onLight={setFromList}
+            lit={chosen ?? fromMap}
+            onLight={fromListed}
             rows={countRows(atlas)}
             style={page.list}
             title={company?.title ?? ""}
@@ -461,7 +473,9 @@ const page = stylex.create({
   column: {
     display: "flex",
     flexDirection: "column",
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     minWidth: 0,
     minHeight: 0,
   },

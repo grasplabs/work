@@ -1,5 +1,4 @@
 import type { Workspace } from "@grasp-os/shared/brain";
-import { t } from "@lingui/core/macro";
 
 import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
 import { given } from "./brain.ts";
@@ -13,8 +12,8 @@ import type { Note } from "./brain.ts";
  * (`isWaiting` in brain-atlas.ts). Still open is questions: each one counted once, in the region of
  * the first note it is about; the board's own questions on the board; a question about tools alone
  * under Tools, which belong to no region; one about nothing the brain holds where it was noticed,
- * with what came in. A team not interviewed yet or a tool not seen in use yet is not a question: it
- * is a note still waiting.
+ * with what came in. A team not interviewed yet is not a question: it is a note still waiting. A
+ * tool has no state, as a source has none: it is counted only by the questions about it.
  */
 
 /** Where tools are counted: beside the regions, as they belong to none. */
@@ -34,8 +33,6 @@ export interface OpenQuestion {
   place: Place;
   /** The note it is counted under in that place: the team whose work it is about, else what it is about. */
   holder?: string;
-  /** What is missing, in plain words. */
-  question: string;
 }
 
 /** The notes a gap is about: a statement stands for its work, its teams and its tools; a drawn workflow for its work and its team. A source is only where something was said, never a subject. */
@@ -74,20 +71,43 @@ const subjectsOf = (
 };
 
 /** One of the board's own questions: on the vision, on the board. */
-const boardQuestion = (id: string, question: string): OpenQuestion => ({
+const boardQuestion = (id: string): OpenQuestion => ({
   id,
   noteId: "vision",
   subjects: ["vision"],
   place: "frontal",
   holder: "vision",
-  question,
 });
+
+/**
+ * The board's own questions still open: the budget for AI and who approves a new tool, each open
+ * while it has no answer. A question the brain noticed about the vision that is counted on the
+ * board may already ask one of them: nothing links a question to either, so each such question
+ * stands for one of them, the budget first, and only the rest are counted again. A question that
+ * names the vision but is counted in another region stands for neither.
+ */
+const boardQuestionsOf = (
+  ws: Workspace,
+  notes: ReadonlyMap<string, Note>,
+  open: readonly OpenQuestion[]
+): OpenQuestion[] => {
+  if (!notes.has("vision")) {
+    return [];
+  }
+  const unanswered = [
+    ...(ws.vision.budget.length === 0 ? ["vision:budget"] : []),
+    ...(ws.vision.toolApproval.length === 0 ? ["vision:approval"] : []),
+  ];
+  const askedOnTheBoard = open.filter(
+    (item) => item.place === "frontal" && item.subjects.includes("vision")
+  ).length;
+  return unanswered.slice(askedOnTheBoard).map(boardQuestion);
+};
 
 /**
  * Every question still open, each in the one place it is counted: the region of the first note it
  * is about; Tools when it is about tools alone; what came in when it is about nothing the brain
- * holds. Then the board's own: the budget for AI and who approves a new tool, unless a question
- * already asks about the vision.
+ * holds. Then the board's own (`boardQuestionsOf`).
  */
 export const openQuestionsOf = (
   ws: Workspace,
@@ -114,47 +134,23 @@ export const openQuestionsOf = (
         subjects,
         place,
         ...(holder === undefined ? {} : { holder }),
-        question: gap.question,
       };
     });
-  if (
-    !notes.has("vision") ||
-    open.some((item) => item.subjects.includes("vision"))
-  ) {
-    return open;
-  }
-  return [
-    ...open,
-    ...(ws.vision.budget.length === 0
-      ? [
-          boardQuestion(
-            "vision:budget",
-            t`The monthly budget for AI is not set yet.`
-          ),
-        ]
-      : []),
-    ...(ws.vision.toolApproval.length === 0
-      ? [
-          boardQuestion(
-            "vision:approval",
-            t`Nobody is named yet to approve a new tool.`
-          ),
-        ]
-      : []),
-  ];
+  return [...open, ...boardQuestionsOf(ws, notes, open)];
 };
 
-/** One row of the count: a region, or the tools. */
-export interface CountRow {
-  id: Place;
-  name: string;
-  /** What it holds, in a line. */
-  does: string;
-  /** Its notes by state; none for what came in, as sources have no state. */
-  notes?: { known: number; waiting: number };
-  /** Its questions still open. */
-  open: number;
-}
+/** One row of the count: a region, with its notes by state (none at the stem, as sources have no state); or the tools, which have no state either. Its words are the region's own, or the page's for the tools. */
+export type CountRow =
+  | {
+      id: RegionId;
+      name: string;
+      /** What it holds, in a line. */
+      does: string;
+      notes?: { known: number; waiting: number };
+      /** Its questions still open. */
+      open: number;
+    }
+  | { id: typeof TOOLS; open: number };
 
 /** What is counted by state: neither a question nor a folder of sources. */
 const counted = (note: Note): boolean =>
@@ -176,7 +172,13 @@ export const inCompanyOrder = (atlas: Atlas): AtlasRegion[] =>
     .filter((region) => region.name !== "")
     .toSorted((a, b) => a.order - b.order);
 
-/** A row per region the company fills, in the company's order, then one for the tools. Their questions add up to every question still open. */
+/** The tools' row, while the teams named any tool. */
+const toolsRow = (atlas: Atlas): CountRow[] =>
+  atlas.tools.notes.length === 0
+    ? []
+    : [{ id: TOOLS, open: atlas.tools.open.length }];
+
+/** A row per region the company fills, in the company's order, then one for the tools when the teams named any. Their questions add up to every question still open. */
 export const countRows = (atlas: Atlas): CountRow[] => [
   ...inCompanyOrder(atlas).map((region): CountRow => ({
     id: region.id,
@@ -187,15 +189,13 @@ export const countRows = (atlas: Atlas): CountRow[] => [
       : { notes: byState(region.notes, region.waiting) }),
     open: region.open.length,
   })),
-  {
-    id: TOOLS,
-    name: t`Tools`,
-    does: t`Named by the teams, in no region`,
-    notes: byState(atlas.tools.notes, atlas.tools.waiting),
-    open: atlas.tools.open.length,
-  },
+  ...toolsRow(atlas),
 ];
 
 /** How many questions are still open under a note: a team's own and its work's, or what is about that note. */
 export const openUnder = (atlas: Atlas, noteId: string): number =>
   atlas.open.filter((item) => item.holder === noteId).length;
+
+/** How many of the questions counted under Tools name `toolId`: what its card on the list of tools says. */
+export const openAboutTool = (atlas: Atlas, toolId: string): number =>
+  atlas.tools.open.filter((item) => item.subjects.includes(toolId)).length;

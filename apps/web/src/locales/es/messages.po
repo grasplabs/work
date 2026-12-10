@@ -1253,8 +1253,8 @@ msgid "{only} uses it"
 msgstr "{only} lo usa"
 
 #: src/brain/region-list.tsx
-msgid "{open, plural, one {# question is still open.} other {# questions are still open.}}"
-msgstr "{open, plural, one {# pregunta está aún pendiente.} other {# preguntas están aún pendientes.}}"
+msgid "{open, plural, =0 {No questions are still open.} one {# question is still open.} other {# questions are still open.}}"
+msgstr "{open, plural, =0 {No queda ninguna pregunta pendiente.} one {# pregunta está aún pendiente.} other {# preguntas están aún pendientes.}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -11546,7 +11546,7 @@ msgstr "nombre@empresa.com"
 msgid "Named by"
 msgstr "Mencionada por"
 
-#: src/brain/brain-counts.ts
+#: src/brain/region-list.tsx
 msgid "Named by the teams, in no region"
 msgstr "Nombradas por los equipos, en ninguna región"
 
@@ -12094,10 +12094,6 @@ msgstr "No hay ningún proveedor propio conectado: si cambias a tus propias clav
 msgid "No query uses it yet"
 msgstr "Ninguna consulta lo usa aún"
 
-#: src/brain/region-list.tsx
-msgid "No questions are still open."
-msgstr "No queda ninguna pregunta pendiente."
-
 #: src/apps/app-data.tsx
 msgid "No record of this table has that ID."
 msgstr "Ningún registro de esta tabla tiene ese ID."
@@ -12313,10 +12309,6 @@ msgstr "Nadie de este equipo espera un recordatorio: aún no se ha preguntado a 
 #: src/settings/interview-teams.tsx
 msgid "Nobody in this team was still waiting."
 msgstr "Nadie de este equipo seguía esperando."
-
-#: src/brain/brain-counts.ts
-msgid "Nobody is named yet to approve a new tool."
-msgstr "Aún no se ha nombrado a nadie para aprobar una herramienta nueva."
 
 #: src/brain/skills-page.tsx
 msgid "Nobody is waiting for you to decide a share."
@@ -18799,10 +18791,6 @@ msgstr "El modelo elegido en el chat"
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 msgstr "El modelo que elegiste para tareas pequeñas ya no está disponible, así que se usa Automático. Elige otro modelo o quédate con Automático."
 
-#: src/brain/brain-counts.ts
-msgid "The monthly budget for AI is not set yet."
-msgstr "El presupuesto mensual para IA aún no está fijado."
-
 #: src/connections/add-connector.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "El nombre contiene un carácter que no se ve, como un espacio de ancho cero o una marca de dirección. Escríbelo de nuevo en lugar de pegarlo."
@@ -20724,8 +20712,9 @@ msgstr "Sacó a alguien de un equipo"
 msgid "Tool"
 msgstr "Herramienta"
 
-#: src/brain/brain-counts.ts
+#: src/brain/brain-section.tsx
 #: src/brain/brain.ts
+#: src/brain/region-list.tsx
 msgid "Tools"
 msgstr "Herramientas"
 
@@ -20741,6 +20730,10 @@ msgstr "Herramientas permitidas: {tools}"
 #: src/connections/connection-list.tsx
 msgid "Tools allowed: none recorded"
 msgstr "Herramientas permitidas: ninguna registrada"
+
+#: src/brain/region-list.tsx
+msgid "Tools have no state"
+msgstr "Las herramientas no tienen estado"
 
 #: src/frame/ui-words.tsx
 msgid "Total cost"

@@ -3,6 +3,7 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import { SidebarGroupLabel } from "@grasp-os/ui/components/sidebar";
 import {
+  AppWindowIcon,
   BrainIcon,
   BuildingIcon,
   ChartColumnIcon,
@@ -27,7 +28,7 @@ import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import { atlasOf, TEAM_FOLDER } from "./brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { inCompanyOrder, openUnder } from "./brain-counts.ts";
+import { inCompanyOrder, openUnder, TOOLS } from "./brain-counts.ts";
 import { findFolder } from "./brain-sections.ts";
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
@@ -173,23 +174,44 @@ export const useBrainSection = (
     render: <Link to={to} />,
     current: pathname === to,
   });
-  const parts: TreeNode[] = inCompanyOrder(atlas)
-    .filter((region) => region.notes.length > 0 || region.id === "stem")
-    .map((region) => ({
-      value: region.id,
-      label: region.name,
-      icon: partIcon(region.id),
-      render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
-      ...(region.open.length > 0
-        ? { end: <OpenCount count={region.open.length} /> }
-        : {}),
-      children: partItems(region, tree, atlas),
-    }));
+  const parts: TreeNode[] = [
+    ...inCompanyOrder(atlas)
+      .filter((region) => region.notes.length > 0 || region.id === "stem")
+      .map((region) => ({
+        value: region.id,
+        label: region.name,
+        icon: partIcon(region.id),
+        render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
+        ...(region.open.length > 0
+          ? { end: <OpenCount count={region.open.length} /> }
+          : {}),
+        children: partItems(region, tree, atlas),
+      })),
+    // The questions about tools alone, which belong to no region: counted on a row of their own, as beside the brain, leading to the list of tools.
+    ...(atlas.tools.open.length > 0
+      ? [
+          {
+            value: TOOLS,
+            label: t`Tools`,
+            icon: AppWindowIcon,
+            render: (
+              <UnmarkedLink
+                params={{ sectionId: TOOLS }}
+                to="/brain/sections/$sectionId"
+              />
+            ),
+            end: <OpenCount count={atlas.tools.open.length} />,
+          },
+        ]
+      : []),
+  ];
   const regionShown =
     pathname === "/brain" && typeof search.region === "string"
       ? search.region
       : undefined;
   const overview = pathname === "/brain" && regionShown === undefined;
+  const toolsShown =
+    pathname === `/brain/sections/${TOOLS}` ? TOOLS : undefined;
   return {
     id: "brain",
     title: t`Brain`,
@@ -261,7 +283,10 @@ export const useBrainSection = (
         id: "tree",
         rows: [],
         content: (
-          <InTheBrain current={noteId ?? regionShown ?? null} parts={parts} />
+          <InTheBrain
+            current={toolsShown ?? noteId ?? regionShown ?? null}
+            parts={parts}
+          />
         ),
       },
     ],

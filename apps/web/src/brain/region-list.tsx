@@ -9,11 +9,11 @@ import {
 } from "@grasp-os/ui/components/table";
 import { Text } from "@grasp-os/ui/components/text";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Plural, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
+import type { ReactNode } from "react";
 
 import { TOOLS } from "./brain-counts.ts";
 import type { CountRow, Place } from "./brain-counts.ts";
@@ -51,9 +51,11 @@ const styles = stylex.create({
 const RowLink = ({
   row,
   onLight,
+  children,
 }: {
   row: CountRow;
   onLight: (place?: Place) => void;
+  children: ReactNode;
 }) => {
   const light = {
     onBlur: () => {
@@ -77,7 +79,7 @@ const RowLink = ({
       {...light}
       {...stylex.props(styles.name)}
     >
-      {row.name}
+      {children}
     </Link>
   ) : (
     <Link
@@ -87,8 +89,70 @@ const RowLink = ({
       {...light}
       {...stylex.props(styles.name)}
     >
-      {row.name}
+      {children}
     </Link>
+  );
+};
+
+/** Where Known and Still waiting count nothing: at the stem, sources; on the tools' row, tools. */
+const NoState = ({ row }: { row: CountRow }) => {
+  const { t } = useLingui();
+  return (
+    <TableCell align="end" colSpan={2} wrap>
+      <Text color="muted" size="xs">
+        {row.id === TOOLS ? t`Tools have no state` : t`Sources have no state`}
+      </Text>
+    </TableCell>
+  );
+};
+
+/** One row: its name as the way in, what it holds, its notes by state, and its questions still open. */
+const Row = ({
+  row,
+  lit,
+  onLight,
+}: {
+  row: CountRow;
+  lit: boolean;
+  onLight: (place?: Place) => void;
+}) => {
+  const { t } = useLingui();
+  const notes = row.id === TOOLS ? undefined : row.notes;
+  return (
+    // Lit with its region on the brain as the row picked out, which is said to no one: not as the
+    // current one (`current`, `aria-current`), as nothing was opened. A row's style takes its place
+    // alone, not a fill.
+    <TableRow interactive selected={lit}>
+      <TableCell rowHeader wrap>
+        <span {...stylex.props(styles.place)}>
+          <RowLink onLight={onLight} row={row}>
+            {row.id === TOOLS ? t`Tools` : row.name}
+          </RowLink>
+          <Text color="muted" size="xs">
+            {row.id === TOOLS ? t`Named by the teams, in no region` : row.does}
+          </Text>
+        </span>
+      </TableCell>
+      {notes === undefined ? (
+        <NoState row={row} />
+      ) : (
+        <>
+          <TableCell align="end">
+            <span {...stylex.props(styles.figure)}>{notes.known}</span>
+          </TableCell>
+          <TableCell align="end">
+            <span {...stylex.props(styles.figure)}>{notes.waiting}</span>
+          </TableCell>
+        </>
+      )}
+      <TableCell align="end">
+        {row.open > 0 ? (
+          <OpenCount count={row.open} />
+        ) : (
+          <span {...stylex.props(styles.none)}>0</span>
+        )}
+      </TableCell>
+    </TableRow>
   );
 };
 
@@ -118,12 +182,12 @@ export const RegionList = ({
           {title}
         </Heading>
         <Text color="muted" size="sm">
-          {open === 0
-            ? t`No questions are still open.`
-            : plural(open, {
-                one: "# question is still open.",
-                other: "# questions are still open.",
-              })}
+          <Plural
+            _0="No questions are still open."
+            one="# question is still open."
+            other="# questions are still open."
+            value={open}
+          />
         </Text>
       </div>
       <Table aria-label={t`The brain's regions, counted`}>
@@ -139,43 +203,12 @@ export const RegionList = ({
         </TableHeader>
         <TableBody>
           {rows.map((row) => (
-            <TableRow current={lit === row.id} interactive key={row.id}>
-              <TableCell rowHeader wrap>
-                <span {...stylex.props(styles.place)}>
-                  <RowLink onLight={onLight} row={row} />
-                  <Text color="muted" size="xs">
-                    {row.does}
-                  </Text>
-                </span>
-              </TableCell>
-              {row.notes === undefined ? (
-                <TableCell align="end" colSpan={2} wrap>
-                  <Text color="muted" size="xs">
-                    {t`Sources have no state`}
-                  </Text>
-                </TableCell>
-              ) : (
-                <>
-                  <TableCell align="end">
-                    <span {...stylex.props(styles.figure)}>
-                      {row.notes.known}
-                    </span>
-                  </TableCell>
-                  <TableCell align="end">
-                    <span {...stylex.props(styles.figure)}>
-                      {row.notes.waiting}
-                    </span>
-                  </TableCell>
-                </>
-              )}
-              <TableCell align="end">
-                {row.open > 0 ? (
-                  <OpenCount count={row.open} />
-                ) : (
-                  <span {...stylex.props(styles.none)}>0</span>
-                )}
-              </TableCell>
-            </TableRow>
+            <Row
+              key={row.id}
+              lit={lit === row.id}
+              onLight={onLight}
+              row={row}
+            />
           ))}
         </TableBody>
       </Table>

@@ -10,7 +10,7 @@ import {
   TEAM_FOLDER,
 } from "./brain-atlas.ts";
 import type { AtlasRegion, RegionId } from "./brain-atlas.ts";
-import { countRows, TOOLS } from "./brain-counts.ts";
+import { countRows, openAboutTool, openUnder, TOOLS } from "./brain-counts.ts";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -128,31 +128,95 @@ describe(atlasOf, () => {
   });
 
   it("counts each question still open once, in the region of the first note it is about", () => {
+    const named: Workspace = {
+      ...ws,
+      gaps: [
+        ...ws.gaps,
+        // About work in one region and a team in another: only in the first one's.
+        asked("gap-two-regions", ["cand-email", "team-finance"]),
+        // About a note the brain no longer holds: with what came in, as about nothing it holds.
+        asked("gap-gone", ["team-gone"]),
+      ],
+    };
+    const counted = atlasOf(named, buildBrain(named));
     const placeOf = (id: string) =>
-      atlas.open.filter((item) => item.id === id).map((item) => item.place);
+      counted.open.filter((item) => item.id === id).map((item) => item.place);
     expect({
-      // About the vision: the board's, and the board's own budget question is not asked twice.
+      // About the vision: the board's.
       budget: placeOf("gap-budget"),
-      askedTwice: placeOf("vision:budget"),
       // About a team and its work: only where they are, never again where it was noticed.
       complaints: placeOf("gap-complaints-volume"),
       // About a statement: where the work it is about sits.
       forwarding: placeOf("gap-forwarding"),
       // About nothing the brain holds: with what came in, where it was noticed.
       chatgpt: placeOf("gap-chatgpt"),
+      twoRegions: placeOf("gap-two-regions"),
+      gone: placeOf("gap-gone"),
       answered: placeOf("gap-invoice-limit"),
     }).toStrictEqual({
       budget: ["frontal"],
-      askedTwice: [],
       complaints: ["occipital"],
       forwarding: ["parietal"],
       chatgpt: ["stem"],
+      twoRegions: ["parietal"],
+      gone: ["stem"],
       answered: [],
     });
-    const rows = countRows(atlas);
+    const rows = countRows(counted);
     expect(rows.reduce((sum, row) => sum + row.open, 0)).toBe(
-      ws.gaps.filter((gap) => gap.closedAt === undefined).length
+      named.gaps.filter((gap) => gap.closedAt === undefined).length
     );
+  });
+
+  it("counts a question under the team whose work it is about, or under what it is about", () => {
+    const named: Workspace = {
+      ...ws,
+      gaps: [
+        ...ws.gaps,
+        asked("gap-two-regions", ["cand-email", "team-finance"]),
+      ],
+    };
+    const counted = atlasOf(named, buildBrain(named));
+    expect({
+      // The team whose work they are about holds them, not the work, nor the team named second:
+      // the question about forwarding and the one about two regions.
+      service: openUnder(counted, "team-service"),
+      work: openUnder(counted, "cand-email"),
+      finance: openUnder(counted, "team-finance"),
+      vision: openUnder(counted, "vision"),
+    }).toStrictEqual({ service: 2, work: 0, finance: 0, vision: 1 });
+  });
+
+  it("asks each of the board's own questions while it has no answer, unless a question counted on the board asks it already", () => {
+    const boardOf = (changed: Partial<Workspace>) => {
+      const board: Workspace = { ...ws, ...changed };
+      return atlasOf(board, buildBrain(board))
+        .open.filter((item) => item.place === "frontal")
+        .map((item) => item.id)
+        .toSorted();
+    };
+    const noVisionGap = ws.gaps.filter((gap) => gap.id !== "gap-budget");
+    const vision = { ...ws.vision, toolApproval: [] };
+    expect({
+      // The budget has no answer, who approves a tool has one: only the budget is asked.
+      none: boardOf({ gaps: noVisionGap }),
+      // A question about the vision on the board stands for the budget: not asked twice.
+      asked: boardOf({}),
+      // It stands for one of the board's questions, never both.
+      both: boardOf({ vision }),
+      // One that names the vision but is counted in another region stands for neither.
+      elsewhere: boardOf({
+        gaps: [
+          ...noVisionGap,
+          asked("gap-vision-too", ["team-finance", "vision"]),
+        ],
+      }),
+    }).toStrictEqual({
+      none: ["vision:budget"],
+      asked: ["gap-budget"],
+      both: ["gap-budget", "vision:approval"],
+      elsewhere: ["vision:budget"],
+    });
   });
 
   it("counts a question about tools alone under Tools, and one that also names work in the work's region", () => {
@@ -171,18 +235,42 @@ describe(atlasOf, () => {
     expect({
       tools: counted.tools.open.map((item) => item.id),
       toolsRow: rows[TOOLS],
+      // The tool it names is marked on the list of tools; one named beside work is not.
+      crm: openAboutTool(counted, "tool-crm"),
+      outlook: openAboutTool(counted, "tool-outlook"),
       front: counted.open.find((item) => item.id === "gap-crm-for-email")
         ?.place,
       total: Object.values(rows).reduce((sum, open) => sum + (open ?? 0), 0),
     }).toStrictEqual({
       tools: ["gap-crm-allowed"],
       toolsRow: 1,
+      crm: 1,
+      outlook: 0,
       front: "parietal",
       total: counted.open.length,
     });
   });
 
-  it("counts a team not interviewed yet and a tool not seen in use yet as still waiting, not as questions", () => {
+  it("has no row for the tools while the teams named none", () => {
+    const none: Workspace = {
+      ...ws,
+      tools: [],
+      statements: ws.statements.map((statement) => ({
+        ...statement,
+        toolIds: [],
+      })),
+    };
+    const rows = countRows(atlasOf(none, buildBrain(none)));
+    expect(rows.map((row) => row.id)).toStrictEqual([
+      "frontal",
+      "parietal",
+      "occipital",
+      "cerebellum",
+      "stem",
+    ]);
+  });
+
+  it("counts a team not interviewed yet as still waiting, not as a question", () => {
     const notInterviewed: Workspace = {
       ...ws,
       sources: ws.sources.filter(
@@ -197,18 +285,15 @@ describe(atlasOf, () => {
       asked: counted.open.some((item) =>
         item.subjects.includes("team-finance")
       ),
-      tools: counted.open.some((item) =>
-        item.subjects.some((id) => id.startsWith("tool-"))
-      ),
-      toolsWaiting: countRows(counted).find((row) => row.id === TOOLS)?.notes
-        ?.waiting,
+      backWaiting:
+        back === undefined || back.id === TOOLS
+          ? undefined
+          : back.notes?.waiting,
     }).toStrictEqual({
       waiting: true,
       asked: false,
-      tools: false,
-      toolsWaiting: ws.tools.length,
+      backWaiting: finance?.waiting.length,
     });
-    expect(back?.notes?.waiting).toBe(finance?.waiting.length);
   });
 
   it("counts as waiting only what the note itself says is not there yet", () => {
@@ -219,7 +304,7 @@ describe(atlasOf, () => {
             brain.notes
               .find((note) => note.id === id)
               ?.tags.some((tag) =>
-                ["not-interviewed", "never-mentioned", "reported"].includes(tag)
+                ["not-interviewed", "never-mentioned"].includes(tag)
               ) === true
         )
       ).toBeTruthy();

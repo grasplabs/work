@@ -86,8 +86,8 @@ export interface Atlas {
   nerves: Nerve[];
   /** Every question still open, once, each in the one place it is counted (brain-counts.ts). */
   open: OpenQuestion[];
-  /** The tools, which belong to no region: their notes, the ones still waiting, and the questions about tools alone. */
-  tools: { notes: Note[]; waiting: string[]; open: OpenQuestion[] };
+  /** The tools, which belong to no region and have no state: their notes, and the questions about tools alone. */
+  tools: { notes: Note[]; open: OpenQuestion[] };
   /** Each note's region; the company has none, as it is the whole brain, and neither have tools and gaps, which sit beside the work. */
   home: Map<string, RegionId>;
 }
@@ -151,8 +151,8 @@ export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
   );
 };
 
-/** Waiting, from the tags the brain already writes. */
-const WAITING_TAGS = ["not-interviewed", "never-mentioned", "reported"];
+/** Waiting, from the tags the brain already writes. Not a tool's "reported": a tool has no state (core sends none), and belongs to no region. */
+const WAITING_TAGS = ["not-interviewed", "never-mentioned"];
 
 /** Whether a note's own state says "not yet", else it is known: the one place the Brain's pages read a note's state from. */
 export const isWaiting = (note: Note): boolean =>
@@ -287,7 +287,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     open,
     tools: {
       notes: tools,
-      waiting: waitingIn(tools),
       open: open.filter((item) => item.place === TOOLS),
     },
     home,
