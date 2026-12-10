@@ -41,7 +41,6 @@ import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid, NewAppCard } from "./app-card/app-card.tsx";
 import type { AppCardAction } from "./app-card/app-card.tsx";
-import { appCardGroundOf } from "./app-card/ground.tsx";
 import { appIdeas } from "./app-ideas.ts";
 import { buildsApp } from "./app-role.ts";
 import { ArchiveDialog, statusOf } from "./app-status.tsx";
@@ -90,7 +89,7 @@ const OneApp = ({
   const [archiving, setArchiving] = useState(false);
   const { name } = app;
   const status = statusOf(app);
-  const { tone, finish } = appCardGroundOf(app.id);
+
   const pill = {
     live: (
       <Badge size="sm" variant="success">
@@ -164,7 +163,7 @@ const OneApp = ({
         actions={actions}
         app={app.id}
         description={app.description}
-        finish={finish}
+        draft={status === "draft"}
         status={pill[status]}
         mark={
           app.process === null ? (
@@ -175,7 +174,6 @@ const OneApp = ({
         }
         picture={picture}
         title={name}
-        tone={tone}
       />
       <ArchiveDialog
         name={name}

@@ -616,7 +616,7 @@ msgstr "{count, plural, one {# gebeurtenis laten vallen van een verbinding die w
 msgid "{count, plural, one {Fine-tune # action} other {Fine-tune # actions}}"
 msgstr "{count, plural, one {# actie fijnafstemmen} other {# acties fijnafstemmen}}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "{count, plural, one {From your last run of {workflow}, version {version}, which succeeded on {ended}.} other {From your last # runs of {workflow}, version {version}, which all succeeded, the latest on {ended}.}}"
 msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}, die slaagde op {ended}.} other {Uit je laatste # runs van {workflow}, versie {version}, die allemaal slaagden, de laatste op {ended}.}}"
 
@@ -1130,10 +1130,6 @@ msgstr "{name} (optioneel)"
 #: src/frame/ui-words.tsx
 msgid "{name} {value}"
 msgstr "{name} {value}"
-
-#: src/brain/skills-page.tsx
-msgid "{name} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
-msgstr "{name} en alle versies ervan worden definitief verwijderd, net als een openstaand deelverzoek ervoor. Je kunt de naam niet opnieuw gebruiken."
 
 #: src/workflows/step-inspector.tsx
 msgid "{name} can't name a field: choose another, of 64 characters at most."
@@ -1723,19 +1719,19 @@ msgstr "{team} geïnterviewd"
 msgid "{team} says the same"
 msgstr "{team} zegt hetzelfde"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "{team}, not added yet"
 msgstr "{team}, nog niet toegevoegd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "{team}, version {version}"
 msgstr "{team}, versie {version}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "{team}, version {version}; a new version is on its way"
 msgstr "{team}, versie {version}; er is een nieuwe versie onderweg"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "{team}, version {version}; being taken out of use"
 msgstr "{team}, versie {version}; wordt buiten gebruik gesteld"
 
@@ -1759,6 +1755,10 @@ msgstr "{teams, plural, one {Interviews met medewerkers uit # team} other {Inter
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
 msgstr "{teams, plural, one {Genoemd door # team. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.} other {Genoemd door # teams. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.}}"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "{title} and every version of it are deleted for good, with a share of it that waits. You can't use its name again."
+msgstr "{title} en elke versie ervan worden definitief verwijderd, net als een deelverzoek dat nog wacht. Je kunt de naam niet opnieuw gebruiken."
 
 #: src/home/home-item-text.ts
 msgid "{title} on {connection}"
@@ -2242,10 +2242,6 @@ msgctxt "what an opportunity could become"
 msgid "A skill"
 msgstr "Een skill"
 
-#: src/brain/skills-page.tsx
-msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
-msgstr "Een SKILL.md: een naam van kleine letters, cijfers en koppeltekens, en een beschrijving van wanneer je hem gebruikt, dan de stappen. Sla je een skill op met een naam die je al hebt, dan wordt dat de volgende versie."
-
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
 msgstr "Een personeelslijst als CSV- of Excel-bestand, een rij per persoon"
@@ -2697,6 +2693,11 @@ msgstr "Voeg realistische testgegevens toe aan de App, een paar records per tabe
 msgid "Add search"
 msgstr "Zoeken toevoegen"
 
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skills-page.tsx
+msgid "Add skill"
+msgstr "Skill toevoegen"
+
 #: src/brain/memory-document.tsx
 msgid "Add something to remember"
 msgstr "Iets toevoegen om te onthouden"
@@ -2748,10 +2749,6 @@ msgstr "Aan concept toevoegen: {name}"
 #: src/frame/ui-words.tsx
 msgid "Add to message"
 msgstr "Aan bericht toevoegen"
-
-#: src/brain/skills-page.tsx
-msgid "Add to your skills"
-msgstr "Toevoegen aan je skills"
 
 #: src/apps/app-webhooks.tsx
 msgid "Add webhook"
@@ -2839,19 +2836,19 @@ msgstr "Records aan het Brain toegevoegd"
 msgid "Added someone to a team"
 msgstr "Iemand aan een team toegevoegd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills, and since taken out of use."
 msgstr "Toegevoegd aan de skills van het bedrijf, en sindsdien niet meer in gebruik."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Added to the company's skills."
 msgstr "Toegevoegd aan de skills van het bedrijf."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Added to the team's skills, and since taken out of use."
 msgstr "Toegevoegd aan de skills van het team, en sindsdien niet meer in gebruik."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Added to the team's skills."
 msgstr "Toegevoegd aan de skills van het team."
 
@@ -3652,6 +3649,7 @@ msgstr "Applicaties en systemen over teams heen"
 
 #: src/apps/app-webhooks.tsx
 #: src/binding-approvals.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
@@ -3751,15 +3749,15 @@ msgstr "Het delen van een skill met het bedrijf goedgekeurd"
 msgid "Approved what a workflow may reach"
 msgstr "Goedgekeurd waar een workflow bij mag"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approved, but a later decision on this skill came before it was added."
 msgstr "Goedgekeurd, maar een latere beslissing over deze skill kwam eerder dan dat hij werd toegevoegd."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approved, but not added to the company's skills yet."
 msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het bedrijf."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approved, but not added to the team's skills yet."
 msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het team."
 
@@ -3779,23 +3777,23 @@ msgstr "Goedgekeurd: {title}"
 msgid "Approver for new tools named"
 msgstr "Goedkeurder voor nieuwe tools benoemd"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approving it replaces Grasp's own skill {name} for everyone."
 msgstr "Met goedkeuring vervangt hij Grasps eigen skill {name} voor iedereen."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approving it replaces Grasp's own skill {name} for the members of {team}."
 msgstr "Met goedkeuring vervangt hij Grasps eigen skill {name} voor de leden van {team}."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approving it replaces the company's own skill {name} for everyone."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het bedrijf voor iedereen."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approving it replaces the company's own skill {name} for the members of {team}."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het bedrijf voor de leden van {team}."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Approving it replaces the team {team}'s own skill {name} for its members."
 msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het team {team} voor de leden ervan."
 
@@ -4098,7 +4096,7 @@ msgstr "Gevraagd"
 msgid "Asked by {asker}"
 msgstr "Aangevraagd door {asker}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Asked by {asker} on {asked}"
 msgstr "Gevraagd door {asker} op {asked}"
 
@@ -4757,6 +4755,7 @@ msgstr "Kan nu niet worden getoond."
 #: src/brain/memory-document.tsx
 #: src/brain/memory-share.tsx
 #: src/brain/organize-spaces-dialog.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
@@ -5586,6 +5585,7 @@ msgid "Cliffs"
 msgstr "Kliffen"
 
 #: src/brain/forget.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/request-app-dialog.tsx
@@ -5722,6 +5722,11 @@ msgstr "Verkoop"
 #: src/brain/brain.ts
 #: src/interview/role.tsx
 #: src/settings/billing-card.tsx
+msgid "Company"
+msgstr "Bedrijf"
+
+#: src/brain/skill-doc-dialog.tsx
+msgctxt "a skill's audience"
 msgid "Company"
 msgstr "Bedrijf"
 
@@ -6744,6 +6749,7 @@ msgid "Decisions and open questions in mail and chats."
 msgstr "Beslissingen en open vragen in mail en chats."
 
 #: src/agents/agent-share.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/home/home-yes-no.tsx
@@ -6759,7 +6765,7 @@ msgstr "Afwijzen"
 msgid "Decline: {what}"
 msgstr "Weigeren: {what}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
 msgid "Declined"
 msgstr "Afgewezen"
@@ -6830,7 +6836,7 @@ msgstr "Definitie"
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/chat-more.tsx
 #: src/chat/chat-window.tsx
@@ -6861,12 +6867,15 @@ msgstr "‘{title}’ verwijderen?"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
 #: src/settings/event-sources.tsx
 #: src/settings/teams.tsx
 #: src/workflows/delete-workflow.tsx
 msgid "Delete {name}?"
 msgstr "{name} verwijderen?"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Delete {title}?"
+msgstr "{title} verwijderen?"
 
 #: src/workflows/step-inspector.tsx
 msgid "Delete anyway"
@@ -6878,7 +6887,7 @@ msgstr "Gesprek wissen"
 
 #: src/agents/agent-page.tsx
 #: src/apps/app-remove.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/settings/chat-accounts.tsx
 msgid "Delete for good"
@@ -7389,6 +7398,7 @@ msgstr "Ontkoppelen"
 msgid "Dismiss"
 msgstr "Sluiten"
 
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgctxt "a skill proposed to you"
 msgid "Dismiss"
@@ -7657,6 +7667,11 @@ msgstr "De export van het eigen Brain gedownload"
 msgid "Draft"
 msgstr "Concept"
 
+#: src/brain/skill-card/skill-card.tsx
+msgctxt "a skill's miniature sheet"
+msgid "Draft"
+msgstr "Concept"
+
 #: src/connections/connector-prompts.ts
 msgid "Draft a clear help center answer to the question customers ask most"
 msgstr "Schrijf een helder antwoord voor het helpcentrum op de vraag die klanten het vaakst stellen"
@@ -7722,10 +7737,6 @@ msgstr "Uitwerken: ‘{title}’"
 #: src/connections/connector-prompts.ts
 msgid "Draft three subject lines for our next campaign, each in a different tone"
 msgstr "Bedenk drie onderwerpregels voor onze volgende campagne, elk in een andere toon"
-
-#: src/brain/skills-page.tsx
-msgid "Drafted from your own runs of a workflow that keep succeeding. Only you see them, and none is used until you add it to your skills."
-msgstr "Opgesteld uit je eigen runs van een workflow die steeds slagen. Alleen jij ziet ze, en geen enkele wordt gebruikt tot je hem aan je skills toevoegt."
 
 #: src/home/first-account.tsx
 msgid "Drafted replies, ready to send"
@@ -7884,6 +7895,7 @@ msgstr "Rand"
 
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgid "Edit"
 msgstr "Bewerken"
@@ -7921,6 +7933,10 @@ msgstr "Instructies bewerken"
 #: src/agents/agent-overview.tsx
 msgid "Edit schedule"
 msgstr "Schema bewerken"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Edit skill"
+msgstr "Skill bewerken"
 
 #: src/settings/org-card.tsx
 msgid "Edit the name"
@@ -8420,10 +8436,6 @@ msgstr "Elke zaterdag"
 msgid "Every Sunday"
 msgstr "Elke zondag"
 
-#: src/brain/skills-page.tsx
-msgid "Every team's skills"
-msgstr "Skills van alle teams"
-
 #: src/apps/reset-test-data.tsx
 msgid "Every test record goes, for everyone who builds this App. The App's live data isn't touched."
 msgstr "Alle testrecords verdwijnen, voor iedereen die deze App bouwt. De live gegevens van de App blijven ongemoeid."
@@ -8755,6 +8767,10 @@ msgstr "Het auditlogboek geëxporteerd"
 #: src/apps/app-export.tsx
 msgid "Exporting"
 msgstr "Wordt geëxporteerd"
+
+#: src/brain/skills-page.tsx
+msgid "Extend Grasp with company playbooks and tool-specific skills"
+msgstr "Breid Grasp uit met de playbooks van je bedrijf en skills voor je tools"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
@@ -9246,7 +9262,7 @@ msgstr "Schrijf voor elke lead een kort opvolgbericht als concept, dat verdergaa
 msgid "For every connection, a person's own too"
 msgstr "Voor elke verbinding, ook iemands eigen verbinding"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "For everyone in the company"
 msgstr "Voor iedereen in het bedrijf"
 
@@ -9286,7 +9302,7 @@ msgstr "Voor het bedrijf"
 msgid "For the company. You choose who may use it."
 msgstr "Voor het bedrijf. Jij kiest wie het mag gebruiken."
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "For the team {team}"
 msgstr "Voor het team {team}"
 
@@ -10586,6 +10602,10 @@ msgstr "Uren per week met de hand: {hours}."
 msgid "Hours not known yet"
 msgstr "Uren nog niet bekend"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "How a task is done here, in your words. Saving a skill of a name you have already makes its next version."
+msgstr "Hoe een taak hier gaat, in je eigen woorden. Sla je een skill op met een naam die je al hebt, dan wordt dat de volgende versie."
+
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "How a team works"
@@ -10676,9 +10696,9 @@ msgstr "Hoe ze het zouden merken: nog niet gezegd."
 msgid "How things are done here"
 msgstr "Hoe het hier gaat"
 
-#: src/brain/skills-page.tsx
-msgid "How things are done here: guidance that never grants access."
-msgstr "Hoe het hier gaat: handleidingen die nooit toegang geven."
+#: src/brain/skill-doc-dialog.tsx
+msgid "How things are done here. It never grants access."
+msgstr "Hoe het hier gaat. Het geeft nooit toegang."
 
 #: src/apps/app-settings.tsx
 msgid "How this App is built and what to keep in mind when changing it."
@@ -11072,6 +11092,7 @@ msgstr "Instructie"
 #: src/agents/agent-page.tsx
 #: src/agents/agent-section.tsx
 #: src/apps/app-settings.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/settings/sections.ts
 #: src/workflows/step-inspector.tsx
 msgid "Instructions"
@@ -12528,6 +12549,10 @@ msgstr "Laag"
 msgid "Lower-case letters and digits, with single dashes between them; not the name of one of the workspace's pages."
 msgstr "Kleine letters en cijfers, met enkele streepjes ertussen; niet de naam van een van de pagina's van de workspace."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Lowercase letters, digits and hyphens."
+msgstr "Kleine letters, cijfers en koppeltekens."
+
 #: src/apps/field-editor.tsx
 msgid "Lowest"
 msgstr "Laagste"
@@ -13056,6 +13081,8 @@ msgid "More workflows spent less."
 msgstr "Meer workflows gaven minder uit."
 
 #: src/apps/app-card/app-card.tsx
+#: src/brain/skill-card/skill-card.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "More, {title}"
 msgstr "Meer, {title}"
 
@@ -13169,6 +13196,7 @@ msgstr "Mezelf"
 #: src/apps/app-settings.tsx
 #: src/apps/field-editor.tsx
 #: src/brain/interview-links.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/connections/add-connector.tsx
 #: src/interview/role.tsx
 #: src/routes/_shell.settings.members.tsx
@@ -13278,6 +13306,10 @@ msgstr "Even pauze? Klik op mij."
 #: src/interview/guide.tsx
 msgid "Need a quick break? Just click on me—and we’ll pick up right where we left off. Click on me again to carry on."
 msgstr "Heb je even een pauze nodig? Klik dan gewoon op mij—dan pakken we het daarna weer op waar we gebleven waren. Klik nog een keer op mij om verder te gaan."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Needs {connections}"
+msgstr "Heeft {connections} nodig"
 
 #: src/chat/plan-card.tsx
 msgid "Needs {name} connected"
@@ -13411,6 +13443,11 @@ msgstr "Nieuw bericht"
 #: src/apps/field-editor.tsx
 msgid "New option"
 msgstr "Nieuwe optie"
+
+#: src/brain/skill-doc-dialog.tsx
+#: src/brain/skills-page.tsx
+msgid "New skill"
+msgstr "Nieuwe skill"
 
 #: src/brain/organize-spaces-dialog.tsx
 msgid "New space"
@@ -13873,6 +13910,14 @@ msgstr "Nog niet gedraaid; de eerste keer is {when}."
 msgid "No runs yet."
 msgstr "Nog geen runs."
 
+#: src/brain/skills-page.tsx
+msgid "No skill is called or described as “{searched}”"
+msgstr "Geen skill heet of omschrijft zich als ‘{searched}’"
+
+#: src/brain/skills-page.tsx
+msgid "No skills yet"
+msgstr "Nog geen skills"
+
 #: src/brain/organize-spaces-dialog.tsx
 msgid "No spaces yet. Add a space to organize your teams."
 msgstr "Nog geen ruimtes. Voeg een ruimte toe om je teams te ordenen."
@@ -13908,10 +13953,6 @@ msgstr "Geen tabellen"
 #: src/apps/app-data-model.tsx
 msgid "No tables yet"
 msgstr "Nog geen tabellen"
-
-#: src/brain/skills-page.tsx
-msgid "No team has a skill of its own yet."
-msgstr "Nog geen enkel team heeft eigen skills."
 
 #: src/brain/brain-lists.tsx
 msgctxt "the pieces of work no team is named for"
@@ -14088,9 +14129,9 @@ msgstr "Niemand ziet de records in {table}, ook Sam niet."
 msgid "Nobody yet"
 msgstr "Nog niemand"
 
-#: src/brain/skills-page.tsx
-msgid "Nobody's agents use {name} from then on. Its versions stay as history, and a new approved share of its name brings it back."
-msgstr "Daarna gebruikt geen enkele agent {name} meer. De versies blijven als geschiedenis bewaard, en een nieuw goedgekeurd deelverzoek met deze naam brengt hem terug."
+#: src/brain/skill-doc-dialog.tsx
+msgid "Nobody's agents use {title} from then on. Its versions stay as history, and a new approved share of its name brings it back."
+msgstr "Vanaf dan gebruikt geen enkele agent {title} meer. De versies blijven bewaard als geschiedenis, en een nieuw goedgekeurd deelverzoek onder deze naam brengt hem terug."
 
 #: src/workflows/workflow-settings.tsx
 msgid "None"
@@ -14143,6 +14184,7 @@ msgstr "Geen PNG-, JPEG- of WebP-afbeelding"
 msgid "Not added"
 msgstr "Niet toegevoegd"
 
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/skills-page.tsx
 msgid "Not added yet"
 msgstr "Nog niet toegevoegd"
@@ -14532,6 +14574,10 @@ msgstr "Er wordt nog niets bewaard."
 #: src/chat/plan-card.tsx
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Er wordt niets gemaakt tot je op Bouwen klikt. Je kunt eerst alles aanpassen."
+
+#: src/brain/skills-page.tsx
+msgid "Nothing is proposed to you right now."
+msgstr "Er is je nu niets voorgesteld."
 
 #: ../research/client/pages.tsx
 msgid "Nothing is published yet. Check back soon."
@@ -14979,6 +15025,10 @@ msgstr "Een van deze codepakketten staat bekend als schadelijk, dus Grasp blokke
 msgid "One rule for {app}, applied across every connection in your company."
 msgstr "Eén regel voor {app}, die geldt voor elke koppeling in je bedrijf."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "One sentence. Grasp reads it to decide when the skill applies."
+msgstr "Eén zin. Grasp leest die om te bepalen wanneer de skill van toepassing is."
+
 #: src/chat/connection-requests.tsx
 msgid "Only"
 msgstr "Alleen"
@@ -15154,6 +15204,11 @@ msgstr "Openen"
 msgctxt "a manner of answering"
 msgid "Open"
 msgstr "Open"
+
+#: src/brain/skills-page.tsx
+msgctxt "a skill"
+msgid "Open"
+msgstr "Openen"
 
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -15796,6 +15851,11 @@ msgctxt "a table row's state"
 msgid "pending"
 msgstr "in afwachting"
 
+#: src/brain/skills-page.tsx
+msgctxt "a skill's share"
+msgid "Pending"
+msgstr "In afwachting"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tool's state"
 msgid "Pending"
@@ -16289,13 +16349,14 @@ msgctxt "a link Grasp proposed that nobody confirmed yet"
 msgid "Proposed"
 msgstr "Voorgesteld"
 
+#: src/brain/skills-page.tsx
+msgctxt "a skill"
+msgid "Proposed"
+msgstr "Voorgesteld"
+
 #: src/activity/audit-words.ts
 msgid "Proposed a version of the company's own connector"
 msgstr "Een versie van de eigen connector van het bedrijf voorgesteld"
-
-#: src/brain/skills-page.tsx
-msgid "Proposed for you"
-msgstr "Voorgesteld voor jou"
 
 #: src/activity/audit-words.ts
 msgid "Proposed packages"
@@ -16453,6 +16514,10 @@ msgstr "Stil"
 #: src/agents/agent-templates.ts
 msgid "Quote the document's own words for numbers and dates."
 msgstr "Citeer bij getallen en datums letterlijk uit het document."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "quote-a-tender"
+msgstr "offerte-opstellen"
 
 #: src/chat/thread.tsx
 msgid "Ran a code step"
@@ -16685,6 +16750,10 @@ msgstr "{path} in de docs lezen"
 #: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
 msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets nieuws. Grasp blijft het proberen; als het niet terugkomt, controleer dan de verbinding."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Reading the instructions…"
+msgstr "Instructies lezen…"
 
 #: src/connections/sync-places.tsx
 msgid "Reading the places"
@@ -17529,17 +17598,17 @@ msgstr "Hervatten"
 msgid "Resumed a workflow"
 msgstr "Een workflow hervat"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Retire"
 msgstr "Buiten gebruik stellen"
 
-#: src/brain/skills-page.tsx
-msgid "Retire {name} for {team}?"
-msgstr "{name} voor {team} buiten gebruik stellen?"
+#: src/brain/skill-doc-dialog.tsx
+msgid "Retire {title} for {team}?"
+msgstr "{title} uit gebruik nemen voor {team}?"
 
-#: src/brain/skills-page.tsx
-msgid "Retire {name}?"
-msgstr "{name} buiten gebruik stellen?"
+#: src/brain/skill-doc-dialog.tsx
+msgid "Retire {title}?"
+msgstr "{title} uit gebruik nemen?"
 
 #: src/activity/audit-words.ts
 msgid "Retired a company skill"
@@ -17552,6 +17621,10 @@ msgstr "Een herinnering in het Brain uitgefaseerd"
 #: src/activity/audit-words.ts
 msgid "Retired an approval of packages a later one replaced"
 msgstr "Een goedkeuring van pakketten uitgefaseerd die door een latere is vervangen"
+
+#: src/brain/skills-page.tsx
+msgid "Retiring"
+msgstr "Wordt uit gebruik genomen"
 
 #: src/chat/answer-steps.tsx
 msgid "Retried"
@@ -18030,7 +18103,7 @@ msgstr "Zand"
 #: src/apps/field-editor.tsx
 #: src/brain/goals-editor.tsx
 #: src/brain/interview-links.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/frame/ui-words.tsx
 #: src/onboarding/company-step.tsx
 #: src/settings/billing-card.tsx
@@ -18342,6 +18415,10 @@ msgstr "Mensen, teams en rollen zoeken"
 #: src/settings/add-connection/words.ts
 msgid "Search providers"
 msgstr "Aanbieders zoeken"
+
+#: src/brain/skills-page.tsx
+msgid "Search skills"
+msgstr "Skills zoeken"
 
 #: src/apps/apps-overview.tsx
 msgid "Search the Apps"
@@ -18814,19 +18891,19 @@ msgstr "Delen zodra het klaar is"
 msgid "Share this memory?"
 msgstr "Deze herinnering delen?"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Share this version instead"
 msgstr "Deel in plaats daarvan deze versie"
 
-#: src/brain/skills-page.tsx
-msgid "Share with a team"
-msgstr "Met een team delen"
+#: src/brain/skill-doc-dialog.tsx
+msgid "Share with {named}"
+msgstr "Delen met {named}"
 
 #: src/brain/memory-document.tsx
 msgid "Share with others: {statement}"
 msgstr "Delen met anderen: {statement}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Share with the company"
 msgstr "Met het bedrijf delen"
 
@@ -18891,9 +18968,9 @@ msgstr "Gedeeld met team {team}."
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Gedeeld. Wie het mag lezen, ziet het onder dezelfde naam."
 
-#: src/brain/skills-page.tsx
-msgid "Shares waiting for you"
-msgstr "Deelverzoeken die op jou wachten"
+#: src/brain/skill-doc-dialog.tsx
+msgid "Shares"
+msgstr "Deelverzoeken"
 
 #: src/agents/agent-share.tsx
 msgid "Sharing"
@@ -19294,6 +19371,20 @@ msgstr "Omvang gewijzigd naar {people}"
 #: src/brain/brain.ts
 msgid "Size changed to unknown"
 msgstr "Omvang gewijzigd naar onbekend"
+
+#: src/brain/skill-doc-dialog.tsx
+msgctxt "what a document in the skills library is"
+msgid "Skill"
+msgstr "Skill"
+
+#: src/brain/skill-card/skill-card.tsx
+msgctxt "a skill's miniature sheet"
+msgid "Skill · v{inUse}"
+msgstr "Skill · v{inUse}"
+
+#: src/brain/skills-page.tsx
+msgid "Skills"
+msgstr "Skills"
 
 #: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
@@ -20870,9 +20961,9 @@ msgstr "De agent heeft iets opgezocht"
 msgid "The agent's name, job or picture can't be used. Check them and try again."
 msgstr "De naam, taak of afbeelding van de agent kan niet worden gebruikt. Controleer ze en probeer het opnieuw."
 
-#: src/brain/skills-page.tsx
-msgid "The agents of {team}'s members no longer use {name}. Its versions stay as history, and a new approved share of its name with the team brings it back."
-msgstr "De agents van de leden van {team} gebruiken {name} niet meer. De versies blijven als geschiedenis bewaard, en een nieuw goedgekeurd deelverzoek met deze naam voor het team brengt hem terug."
+#: src/brain/skill-doc-dialog.tsx
+msgid "The agents of {team}'s members no longer use {title}. Its versions stay as history, and a new approved share of its name with the team brings it back."
+msgstr "De agents van de leden van {team} gebruiken {title} niet meer. De versies blijven bewaard als geschiedenis, en een nieuw goedgekeurd deelverzoek onder deze naam met het team brengt hem terug."
 
 #: src/error-words.ts
 msgid "The AI model couldn't take this request. If it keeps happening, contact Grasp support."
@@ -21158,10 +21249,6 @@ msgstr "De documenten en kennis van het bedrijf."
 msgid "The company's first agent can't be deleted."
 msgstr "De eerste agent van het bedrijf kan niet worden verwijderd."
 
-#: src/brain/skills-page.tsx
-msgid "The company's skills"
-msgstr "Skills van het bedrijf"
-
 #: src/brain/sources-page.tsx
 msgctxt "a source of the Brain"
 msgid "The company's teams"
@@ -21349,6 +21436,10 @@ msgstr "De invoervelden zijn geen JSON."
 #: src/workflows/workflow-triggers.tsx
 msgid "The input isn't JSON."
 msgstr "De invoer is geen JSON."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "The instructions of a team's skill can't be opened here yet. Its members' agents use them."
+msgstr "De instructies van de skill van een team kun je hier nog niet openen. De agents van de teamleden gebruiken ze."
 
 #: ../research/client/info.tsx
 msgid "The interview"
@@ -21688,6 +21779,10 @@ msgstr "De ruimtes zijn veranderd sinds je ze opende. Laad ze opnieuw en breng j
 #: src/error-words.ts
 msgid "The step did its work, then failed. What it already did stays done."
 msgstr "De stap heeft zijn werk gedaan en is daarna mislukt. Wat hij al heeft gedaan, blijft gedaan."
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "The steps, in Markdown."
+msgstr "De stappen, in Markdown."
 
 #: src/settings/stephen-settings.tsx
 msgid "The systems he acts in, with each person's own sign-in, and how his actions there went."
@@ -23005,6 +23100,10 @@ msgstr "Deze dienst werkt op een manier die Grasp nog niet ondersteunt, dus er i
 msgid "This share was withdrawn or replaced. Share it again if you still want to."
 msgstr "Dit delen is ingetrokken of vervangen. Deel het opnieuw als je dat nog wilt."
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "This skill has no instructions yet."
+msgstr "Deze skill heeft nog geen instructies."
+
 #: src/error-words.ts
 msgid "This skill or version no longer exists."
 msgstr "Deze skill of versie bestaat niet meer."
@@ -23688,6 +23787,10 @@ msgstr "Opnieuw proberen"
 msgid "Try another role"
 msgstr "Probeer een andere rol"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "Try in chat"
+msgstr "Probeer in chat"
+
 #: src/connections/app-page.tsx
 msgid "Try now"
 msgstr "Nu proberen"
@@ -24103,6 +24206,10 @@ msgstr "Gebruik ons eigen systeem, of je eigen API-sleutel."
 msgid "Use Sentry in Grasp to inspect errors, stack traces, and releases without leaving chat."
 msgstr "Gebruik Sentry in Grasp om fouten, stacktraces en releases te bekijken zonder de chat te verlaten."
 
+#: src/brain/skills-page.tsx
+msgid "Use the {title} skill: "
+msgstr "Gebruik de skill {title}: "
+
 #: src/workflows/resource-params.tsx
 msgid "Use the default"
 msgstr "Standaard gebruiken"
@@ -24177,6 +24284,10 @@ msgstr "Gebruikt"
 msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Gebruikt"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Uses {tools}"
+msgstr "Gebruikt {tools}"
 
 #: src/workflows/run-panel.tsx
 msgid "Uses an app"
@@ -24271,7 +24382,7 @@ msgid "version {version}"
 msgstr "versie {version}"
 
 #: src/brain/brain.ts
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/brain/sources-page.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Version {version}"
@@ -24293,11 +24404,11 @@ msgstr "Versie {version} voerde dit uit. Alleen bouwers zien dit."
 msgid "Version {version}, added {added}"
 msgstr "Versie {version}, toegevoegd op {added}"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Version {version}; a new version is on its way"
 msgstr "Versie {version}; er is een nieuwe versie onderweg"
 
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Version {version}; being taken out of use"
 msgstr "Versie {version}; wordt buiten gebruik gesteld"
 
@@ -24489,11 +24600,15 @@ msgid "Waiting for a decision"
 msgstr "Wacht op een beslissing"
 
 #: src/apps/app-webhooks.tsx
-#: src/brain/skills-page.tsx
+#: src/brain/skill-doc-dialog.tsx
 #: src/connections/connector-row.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Waiting for an admin"
 msgstr "Wacht op een beheerder"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "Waiting for an admin of {named}"
+msgstr "Wacht op een beheerder van {named}"
 
 #: src/workflows/trigger-block.ts
 msgid "Waiting for an admin to allow its connection trigger"
@@ -25295,10 +25410,6 @@ msgstr "Wat had het beter gemaakt?"
 msgid "What you approved is saved. The 7 days to add something or delete it have passed."
 msgstr "Wat je hebt goedgekeurd is opgeslagen. De 7 dagen om iets toe te voegen of het te verwijderen zijn voorbij."
 
-#: src/brain/skills-page.tsx
-msgid "What you asked to share"
-msgstr "Wat je wilde delen"
-
 #: src/interview/start.tsx
 msgid "What you say about your work is only shared at team level, never traceable to you."
 msgstr "Wat je vertelt over je werk wordt alleen op teamniveau gedeeld, nooit herleidbaar naar jou."
@@ -25362,6 +25473,10 @@ msgstr "Als er een e-mail binnenkomt"
 msgid "When an email arrives at its own address"
 msgstr "Wanneer er een e-mail op zijn eigen adres binnenkomt"
 
+#: src/brain/skill-doc-dialog.tsx
+msgid "When Grasp uses this"
+msgstr "Wanneer Grasp dit gebruikt"
+
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/step-inspector.tsx
 msgid "When it fails"
@@ -25394,6 +25509,10 @@ msgstr "Wanneer de interviewlinks verstuurd worden"
 #: src/apps/field-editor.tsx
 msgid "When the linked record is deleted"
 msgstr "Als het gelinkte record wordt verwijderd"
+
+#: src/brain/skill-doc-dialog.tsx
+msgid "When to use it, in one sentence."
+msgstr "Wanneer je hem gebruikt, in één zin."
 
 #: src/interview/start.tsx
 msgid "When works better for you?"
@@ -25992,8 +26111,8 @@ msgid "Write a short health report on our latest release: new errors, regression
 msgstr "Schrijf een kort gezondheidsrapport over onze laatste release: nieuwe fouten, regressies en wat het eerst moet worden opgelost"
 
 #: src/brain/skills-page.tsx
-msgid "Write a skill"
-msgstr "Skill schrijven"
+msgid "Write down how something is done here, and Grasp follows it."
+msgstr "Schrijf op hoe iets hier gaat, en Grasp volgt het."
 
 #: src/agents/agent-overview.tsx
 msgid "Write instructions"
@@ -26145,6 +26264,10 @@ msgstr "Je mag deze gegevens niet wijzigen."
 #: src/error-words.ts
 msgid "You aren't allowed to start this workflow, or your access just changed. Reload the page, then try again."
 msgstr "Je mag deze workflow niet starten, of je toegang is net veranderd. Laad de pagina opnieuw en probeer het dan nog eens."
+
+#: src/brain/skills-page.tsx
+msgid "You aren't in a team yet."
+msgstr "Je zit nog niet in een team."
 
 #: src/error-words.ts
 msgid "You aren't one of the people asked to answer this."
@@ -26773,10 +26896,6 @@ msgstr "Je login, die je beheerder wijzigt"
 msgid "Your sign-up didn’t reach Grasp Research. Check your connection and try again."
 msgstr "Je aanmelding is niet bij Grasp Research aangekomen. Controleer je verbinding en probeer het opnieuw."
 
-#: src/brain/skills-page.tsx
-msgid "Your skills"
-msgstr "Je skills"
-
 #: src/onboarding/company-step.tsx
 msgid "Your staff list is in"
 msgstr "Je personeelslijst staat erin"
@@ -26800,10 +26919,6 @@ msgstr "Je team gebruikt het"
 #: src/brain/skills-page.tsx
 msgid "Your teams have no skills of their own yet."
 msgstr "Je teams hebben nog geen eigen skills."
-
-#: src/brain/skills-page.tsx
-msgid "Your teams' skills"
-msgstr "Skills van je teams"
 
 #: src/onboarding/send-plan-form.tsx
 msgid "Your time ({zone})"
@@ -26867,6 +26982,7 @@ msgid "Your work map"
 msgstr "Je werkkaart"
 
 #: src/agents/agents-overview.tsx
+#: src/brain/skill-doc-dialog.tsx
 msgid "Yours"
 msgstr "Van jou"
 
