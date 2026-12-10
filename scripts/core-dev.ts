@@ -25,6 +25,7 @@
  * doesn't read.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { constants } from "node:os";
 import path from "node:path";
 
 import { packageBin } from "./package-bin.ts";
@@ -138,14 +139,21 @@ const start = (args: readonly string[]): void => {
     [packageBin(import.meta.url, "wrangler"), ...wranglerDevArgs(env), ...args],
     { stdio: "inherit" }
   );
-  // As wrangler's own command passes them on to its CLI.
+  // Passed on, as wrangler's own command passes them on to its CLI. Not on
+  // Windows, where the console's Ctrl+C reaches wrangler itself and a
+  // kill() would end its command at once, cutting it off from what it
+  // started: there this waits for wrangler to exit.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
-      wrangler.kill(signal);
+      if (process.platform !== "win32") {
+        wrangler.kill(signal);
+      }
     });
   }
-  wrangler.on("exit", (code) => {
-    process.exitCode = code ?? 1;
+  // Its code, or as a shell gives it for a signal: 128 and the signal's.
+  wrangler.on("exit", (code, signal) => {
+    process.exitCode =
+      code ?? (signal === null ? 1 : 128 + constants.signals[signal]);
   });
 };
 

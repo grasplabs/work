@@ -19,7 +19,9 @@ const manifest = z.object({
 
 /**
  * The script of `name`'s command `command` (its own name by default), as
- * its package declares it, resolved from the module at `from`.
+ * its package declares it, resolved from the module at `from`. A `bin`
+ * that is one script is the command named after the package, as npm reads
+ * it: the name without its scope.
  */
 export const packageBin = (
   from: string | URL,
@@ -28,7 +30,11 @@ export const packageBin = (
 ): string => {
   const file = createRequire(from).resolve(`${name}/package.json`);
   const { bin } = manifest.parse(JSON.parse(readFileSync(file, "utf-8")));
-  const script = typeof bin === "string" ? bin : bin[command];
+  const commands =
+    typeof bin === "string" ? { [name.replace(/^@[^/]+\//u, "")]: bin } : bin;
+  const script = Object.hasOwn(commands, command)
+    ? commands[command]
+    : undefined;
   if (script === undefined) {
     throw new Error(`${name} has no command ${command}`);
   }

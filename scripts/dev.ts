@@ -12,7 +12,7 @@
  * this script is stopped, all of them stop. `vp run seed` (scripts/seed.ts)
  * fills the stack with a demo company.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -62,12 +62,22 @@ const start = (
 /** The package builder's port, which its stand-in's config names too. */
 const builderPort = 8789;
 
-const children = [
+interface Command {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * What each one runs, worked out in full before any starts: what fails
+ * here (wrangler not installed, say) leaves nothing running.
+ */
+const commands: Command[] = [
   // Core's workerd builds connectors in-process, a fresh isolate each, for
   // as long as the dev server runs (workerd-v8-flags.ts).
-  start(
-    "vp",
-    [
+  {
+    command: "vp",
+    args: [
       "run",
       "--filter",
       "@grasp-os/core",
@@ -80,31 +90,42 @@ const children = [
           : ""
       ),
     ],
-    {
+    env: {
       ...process.env,
       MINIFLARE_WORKERD_V8_FLAGS: withNoBackgroundCompile(
         process.env.MINIFLARE_WORKERD_V8_FLAGS
       ),
-    }
-  ),
-  start("vp", ["run", "--filter", "@grasp-os/web", "dev"]),
-  start(process.execPath, [
-    packageBin(import.meta.url, "wrangler"),
-    "dev",
-    "-c",
-    "apps/core/test/idp.wrangler.jsonc",
-    "--port",
-    String(localIdpPort),
-  ]),
+    },
+  },
+  { command: "vp", args: ["run", "--filter", "@grasp-os/web", "dev"] },
+  {
+    command: process.execPath,
+    args: [
+      packageBin(import.meta.url, "wrangler"),
+      "dev",
+      "-c",
+      "apps/core/test/idp.wrangler.jsonc",
+      "--port",
+      String(localIdpPort),
+    ],
+  },
   // The package builder, its builds in a fresh folder outside the
   // checkout, its packages from npm's registry.
-  start(process.execPath, ["packages/builder/src/serve.ts"], {
-    ...process.env,
-    PORT: String(builderPort),
-  }),
+  {
+    command: process.execPath,
+    args: ["packages/builder/src/serve.ts"],
+    env: { ...process.env, PORT: String(builderPort) },
+  },
   // Core's dev script builds the compiler once, into these assets.
-  start(process.execPath, ["packages/compiler/watch.ts", "apps/web/dist"]),
+  {
+    command: process.execPath,
+    args: ["packages/compiler/watch.ts", "apps/web/dist"],
+  },
 ];
+
+const children = commands.map(({ command, args, env }) =>
+  start(command, args, env)
+);
 
 /** How long a stopped process group gets to finish before it's killed. */
 const killAfterMs = 5000;
@@ -117,7 +138,9 @@ let running = children.length;
 /**
  * Signals `child`'s group. On Windows it ends `child` and what it started
  * at once, whatever the signal, while it runs: once it has exited, its
- * number may be another process's.
+ * number may be another process's. The taskkill isn't waited for, so every
+ * child's starts before any has ended, and none is passed over for having
+ * exited by then while what it started still runs.
  */
 const stop = (child: ChildProcess, signal: NodeJS.Signals): void => {
   const { pid } = child;
@@ -126,7 +149,7 @@ const stop = (child: ChildProcess, signal: NodeJS.Signals): void => {
   }
   if (windows) {
     if (child.exitCode === null && child.signalCode === null) {
-      spawnSync("taskkill", ["/pid", String(pid), "/t", "/f"], {
+      spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
         stdio: "ignore",
       });
     }
