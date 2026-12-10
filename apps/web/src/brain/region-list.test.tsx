@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { Workspace } from "@grasp-os/shared/brain";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -16,10 +17,12 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { FrameLevels } from "../frame/sidebar.tsx";
 import { Route as indexRoute } from "../routes/_shell.brain.index.tsx";
 import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
 import { untilShown } from "../test-dom.ts";
+import { useBrainSection } from "./brain-section.tsx";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
@@ -51,11 +54,32 @@ const withToolQuestion = (): Workspace => {
   };
 };
 
+const identity: Identity = {
+  userId: "me",
+  email: "me@acme.test",
+  name: "Me",
+  role: "user",
+  teams: [],
+  staff: false,
+  expiresAt: "2099-01-01T00:00:00.000Z",
+};
+
+/** The page the person came to the Brain from, where Back leads. */
+const elsewhere = { href: "/chat", pathname: "/chat", search: {} };
+
+/** The sidebar while the Brain is open: its level, as the frame draws it. */
+const BrainSidebar = () => (
+  <FrameLevels section={useBrainSection(identity, elsewhere)}>
+    {null}
+  </FrameLevels>
+);
+
 /** The Brain's own pages, at `start`, from `workspace`: the whole brain and a part's page. */
 const brainOn = async (start: string, workspace: Workspace) => {
   const top = createRootRoute({
     component: () => (
       <SidebarProvider>
+        <BrainSidebar />
         <Outlet />
       </SidebarProvider>
     ),
@@ -138,11 +162,47 @@ const litRows = (): string[] =>
     ),
   ].map((row) => row.querySelector("a")?.textContent ?? "");
 
-const press = (key: string) => {
+/** A key pressed where focus is, the page itself unless named: whether the page left it to the browser. */
+const press = (key: string, on: Element = document.body): boolean => {
+  let kept = true;
   act(() => {
-    window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    kept = on.dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })
+    );
   });
+  return kept;
 };
+
+/** A listener that takes the key itself, as a widget does. */
+const handled = (event: Event) => {
+  event.preventDefault();
+};
+
+/** How many questions the page says are still open in all, over its list. */
+const totalSaid = (): number =>
+  Number(
+    /(?<count>\d+) questions? (?:is|are) still open/u.exec(
+      document.querySelector("table")?.closest("section")?.firstElementChild
+        ?.textContent ?? ""
+    )?.groups?.count ?? Number.NaN
+  );
+
+/** The sidebar's parts of the brain: each one's name, the count at its end, and whether it is the page open. */
+const sidebarParts = () =>
+  [
+    ...document.querySelectorAll('[role=tree] [role=treeitem][aria-level="1"]'),
+  ].map((item) => {
+    const link = item.querySelector(":scope > [data-slot=tree-label] a");
+    const count = [
+      ...(link?.querySelectorAll('span[aria-hidden="true"]') ?? []),
+    ].find((span) => /^\d+$/u.test(span.textContent));
+    return {
+      name: link?.querySelector(":scope > span:not([aria-hidden])")
+        ?.textContent,
+      open: Number(count?.textContent ?? 0),
+      current: item.hasAttribute("aria-current"),
+    };
+  });
 
 describe("the list beside the brain", () => {
   // The pages' own code, which their components bring in files of their own.
@@ -168,11 +228,12 @@ describe("the list beside the brain", () => {
         ?.firstElementChild?.textContent,
       rows: rowsRead(),
     }).toStrictEqual({
-      // Each question once: the board's own budget, one about a team's work in front and one in the
-      // back, the one about nothing the brain holds with what came in, and the one about a tool.
-      said: "Example Bank5 questions are still open.",
+      // Each question once: on the board the one asked about the budget and the board's own, which
+      // has no answer; one about a team's work in front and one in the back; the one about nothing
+      // the brain holds with what came in; and the one about a tool.
+      said: "Example Bank6 questions are still open.",
       rows: [
-        ["BoardPlans and goals", "4", "0", "1 1 question still open"],
+        ["BoardPlans and goals", "4", "0", "2 2 questions still open"],
         [
           "Front officeCustomer service, Mortgage advice, and Client onboarding",
           "6",
@@ -231,9 +292,12 @@ describe("the list beside the brain", () => {
     });
   });
 
-  it("lights the row the arrow keys chose, until a row with the keys' focus lights its own, and goes into the region a row names", async () => {
+  it("steps through the regions with the arrow keys on the page, leaves them to a row with focus, and goes into the region a row names", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
+    // From none lit, back is the last region, and on round to the first.
+    press("ArrowLeft");
+    const last = litRows();
     press("ArrowRight");
     press("ArrowRight");
     const stepped = litRows();
@@ -243,11 +307,16 @@ describe("the list beside the brain", () => {
     });
     // The row focused lights its region on the brain; the keys' choice is let go.
     const focused = litRows();
-    press("ArrowRight");
-    const steppedAgain = litRows();
+    // On a row the arrows are the browser's: Tab moves between the rows.
+    const onRow = back === undefined ? false : press("ArrowRight", back);
+    const stillFocused = litRows();
     act(() => {
       back?.blur();
     });
+    // An arrow something else already took is not the page's either.
+    document.body.addEventListener("keydown", handled, { once: true });
+    press("ArrowRight");
+    const afterHandled = litRows();
     await act(async () => {
       back?.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
@@ -255,17 +324,85 @@ describe("the list beside the brain", () => {
       await Promise.resolve();
     });
     expect({
+      last,
       stepped,
       focused,
-      steppedAgain,
+      onRow,
+      stillFocused,
+      afterHandled,
       at: router.state.location.pathname,
       region: router.state.location.search.region,
     }).toStrictEqual({
+      last: ["What came in"],
       stepped: ["Front office"],
       focused: [],
-      steppedAgain: ["Board"],
+      onRow: true,
+      stillFocused: [],
+      afterHandled: [],
       at: "/brain",
       region: "occipital",
+    });
+  });
+
+  it("lets go of a region named on the brain once it was gone into", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    const pill = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        "[data-brain-map] button"
+      ),
+    ].find((button) => button.textContent.startsWith("Back office"));
+    act(() => {
+      pill?.focus();
+    });
+    const named = litRows();
+    await act(async () => {
+      pill?.click();
+      await Promise.resolve();
+    });
+    const inside = router.state.location.search.region;
+    // Out again by the keys: the region gone into is no longer named.
+    press("Escape");
+    await untilShown("table");
+    const out = litRows();
+    press("ArrowRight");
+    expect({ named, inside, out, stepped: litRows() }).toStrictEqual({
+      named: ["Back office"],
+      inside: "occipital",
+      out: [],
+      stepped: ["Board"],
+    });
+  });
+
+  it("counts in the sidebar what the page counts, each part once, and marks the tools' row on the list of tools", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    await untilShown("[role=tree]");
+    const whole = sidebarParts();
+    const total = totalSaid();
+    await act(async () => {
+      await router.navigate({
+        to: "/brain/sections/$sectionId",
+        params: { sectionId: "tools" },
+      });
+    });
+    expect({
+      parts: whole.map(({ name, open }) => [name, open]),
+      sum: whole.reduce((sum, part) => sum + part.open, 0),
+      current: sidebarParts()
+        .filter((part) => part.current)
+        .map((part) => part.name),
+    }).toStrictEqual({
+      parts: [
+        ["Board", 2],
+        ["Front office", 1],
+        ["Back office", 1],
+        ["Other teams", 0],
+        ["What came in", 1],
+        ["Tools", 1],
+      ],
+      sum: total,
+      current: ["Tools"],
     });
   });
 

@@ -35,7 +35,12 @@ export interface OpenQuestion {
   holder?: string;
 }
 
-/** The notes a gap is about: a statement stands for its work, its teams and its tools; a drawn workflow for its work and its team. A source is only where something was said, never a subject. */
+/**
+ * The notes a gap is about: a statement stands for its work and its teams; a drawn workflow for its
+ * work and its team. Not a statement's tools: a tool counts only when the question names it, as the
+ * tool's own page lists only those (`openQuestionsOf` in note-page.tsx). A source is only where
+ * something was said, never a subject.
+ */
 const subjectsOf = (
   ws: Workspace,
   notes: ReadonlyMap<string, Note>,
@@ -47,11 +52,7 @@ const subjectsOf = (
     }
     const statement = ws.statements.find((each) => each.id === id);
     if (statement) {
-      return [
-        statement.candidateId,
-        ...statement.teamIds,
-        ...statement.toolIds,
-      ];
+      return [statement.candidateId, ...statement.teamIds];
     }
     const workflow = ws.workflows.find((each) => each.id === id);
     return workflow
@@ -80,29 +81,20 @@ const boardQuestion = (id: string): OpenQuestion => ({
 });
 
 /**
- * The board's own questions still open: the budget for AI and who approves a new tool, each open
- * while it has no answer. A question the brain noticed about the vision that is counted on the
- * board may already ask one of them: nothing links a question to either, so each such question
- * stands for one of them, the budget first, and only the rest are counted again. A question that
- * names the vision but is counted in another region stands for neither.
+ * The board's own questions still open: the budget for AI and who approves a new tool, each one
+ * open while it has no answer, as the vision's page lists them. A question the brain noticed is
+ * counted once where it is placed, whatever it asks: none stands in for these.
  */
 const boardQuestionsOf = (
   ws: Workspace,
-  notes: ReadonlyMap<string, Note>,
-  open: readonly OpenQuestion[]
-): OpenQuestion[] => {
-  if (!notes.has("vision")) {
-    return [];
-  }
-  const unanswered = [
-    ...(ws.vision.budget.length === 0 ? ["vision:budget"] : []),
-    ...(ws.vision.toolApproval.length === 0 ? ["vision:approval"] : []),
-  ];
-  const askedOnTheBoard = open.filter(
-    (item) => item.place === "frontal" && item.subjects.includes("vision")
-  ).length;
-  return unanswered.slice(askedOnTheBoard).map(boardQuestion);
-};
+  notes: ReadonlyMap<string, Note>
+): OpenQuestion[] =>
+  notes.has("vision")
+    ? [
+        ...(ws.vision.budget.length === 0 ? ["vision:budget"] : []),
+        ...(ws.vision.toolApproval.length === 0 ? ["vision:approval"] : []),
+      ].map(boardQuestion)
+    : [];
 
 /**
  * Every question still open, each in the one place it is counted: the region of the first note it
@@ -136,7 +128,7 @@ export const openQuestionsOf = (
         ...(holder === undefined ? {} : { holder }),
       };
     });
-  return [...open, ...boardQuestionsOf(ws, notes, open)];
+  return [...open, ...boardQuestionsOf(ws, notes)];
 };
 
 /** One row of the count: a region, with its notes by state (none at the stem, as sources have no state); or the tools, which have no state either. Its words are the region's own, or the page's for the tools. */

@@ -163,8 +163,9 @@ describe(atlasOf, () => {
       answered: [],
     });
     const rows = countRows(counted);
+    // Each question still open, and the board's budget, which has no answer.
     expect(rows.reduce((sum, row) => sum + row.open, 0)).toBe(
-      named.gaps.filter((gap) => gap.closedAt === undefined).length
+      named.gaps.filter((gap) => gap.closedAt === undefined).length + 1
     );
   });
 
@@ -183,11 +184,12 @@ describe(atlasOf, () => {
       service: openUnder(counted, "team-service"),
       work: openUnder(counted, "cand-email"),
       finance: openUnder(counted, "team-finance"),
+      // The question about the budget, and the board's own one about it, which has no answer.
       vision: openUnder(counted, "vision"),
-    }).toStrictEqual({ service: 2, work: 0, finance: 0, vision: 1 });
+    }).toStrictEqual({ service: 2, work: 0, finance: 0, vision: 2 });
   });
 
-  it("asks each of the board's own questions while it has no answer, unless a question counted on the board asks it already", () => {
+  it("asks each of the board's own questions while it has no answer, beside every question asked about the vision", () => {
     const boardOf = (changed: Partial<Workspace>) => {
       const board: Workspace = { ...ws, ...changed };
       return atlasOf(board, buildBrain(board))
@@ -195,27 +197,21 @@ describe(atlasOf, () => {
         .map((item) => item.id)
         .toSorted();
     };
-    const noVisionGap = ws.gaps.filter((gap) => gap.id !== "gap-budget");
-    const vision = { ...ws.vision, toolApproval: [] };
+    const answer = { text: "Yes", sourceId: "src-vision", date: "2026-08-25" };
     expect({
-      // The budget has no answer, who approves a tool has one: only the budget is asked.
-      none: boardOf({ gaps: noVisionGap }),
-      // A question about the vision on the board stands for the budget: not asked twice.
+      // The budget has no answer, who approves a tool has one: the budget is asked, and so is the
+      // question about the vision, as it stands.
       asked: boardOf({}),
-      // It stands for one of the board's questions, never both.
-      both: boardOf({ vision }),
-      // One that names the vision but is counted in another region stands for neither.
-      elsewhere: boardOf({
-        gaps: [
-          ...noVisionGap,
-          asked("gap-vision-too", ["team-finance", "vision"]),
-        ],
+      none: boardOf({
+        gaps: ws.gaps.filter((gap) => gap.id !== "gap-budget"),
       }),
+      both: boardOf({ vision: { ...ws.vision, toolApproval: [] } }),
+      answered: boardOf({ vision: { ...ws.vision, budget: [answer] } }),
     }).toStrictEqual({
+      asked: ["gap-budget", "vision:budget"],
       none: ["vision:budget"],
-      asked: ["gap-budget"],
-      both: ["gap-budget", "vision:approval"],
-      elsewhere: ["vision:budget"],
+      both: ["gap-budget", "vision:approval", "vision:budget"],
+      answered: ["gap-budget"],
     });
   });
 
@@ -226,6 +222,28 @@ describe(atlasOf, () => {
         ...ws.gaps,
         asked("gap-crm-allowed", ["tool-crm"]),
         asked("gap-crm-for-email", ["tool-crm", "cand-email"]),
+        // About what someone said of a tool, not the tool itself.
+        asked("gap-crm-said", ["st-crm-slow"]),
+        asked("gap-crm-finance-said", ["st-crm-waits"]),
+      ],
+      statements: [
+        ...ws.statements,
+        {
+          id: "st-crm-slow",
+          kind: "blocker",
+          text: "The CRM is slow.",
+          sourceId: "src-service",
+          teamIds: [],
+          toolIds: ["tool-crm"],
+        },
+        {
+          id: "st-crm-waits",
+          kind: "blocker",
+          text: "Finance waits on the CRM.",
+          sourceId: "src-service",
+          teamIds: ["team-finance"],
+          toolIds: ["tool-crm"],
+        },
       ],
     };
     const counted = atlasOf(withTools, buildBrain(withTools));
@@ -240,6 +258,12 @@ describe(atlasOf, () => {
       outlook: openAboutTool(counted, "tool-outlook"),
       front: counted.open.find((item) => item.id === "gap-crm-for-email")
         ?.place,
+      // One about a statement that names a tool falls where its other subjects are, else with
+      // what came in: only a question that names the tool itself is the tool's.
+      said: counted.open.find((item) => item.id === "gap-crm-said")?.place,
+      saidByFinance: counted.open.find(
+        (item) => item.id === "gap-crm-finance-said"
+      )?.place,
       total: Object.values(rows).reduce((sum, open) => sum + (open ?? 0), 0),
     }).toStrictEqual({
       tools: ["gap-crm-allowed"],
@@ -247,6 +271,8 @@ describe(atlasOf, () => {
       crm: 1,
       outlook: 0,
       front: "parietal",
+      said: "stem",
+      saidByFinance: counted.home.get("team-finance"),
       total: counted.open.length,
     });
   });
@@ -303,9 +329,7 @@ describe(atlasOf, () => {
           (id) =>
             brain.notes
               .find((note) => note.id === id)
-              ?.tags.some((tag) =>
-                ["not-interviewed", "never-mentioned"].includes(tag)
-              ) === true
+              ?.tags.includes("not-interviewed") === true
         )
       ).toBeTruthy();
     }

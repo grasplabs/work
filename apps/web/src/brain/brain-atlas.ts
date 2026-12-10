@@ -65,7 +65,7 @@ export interface AtlasRegion extends Region {
   group?: TeamGroup;
   /** Where it stands in the company's order: the board first, its groups of teams as it orders them, what came in last. */
   order: number;
-  /** Notes whose own state says "not yet" (`isWaiting`): seen but never named, invited but not interviewed. */
+  /** Notes whose own state says "not yet" (`isWaiting`): a team invited but not interviewed. */
   waiting: string[];
   /** The questions still open that are counted here (brain-counts.ts). */
   open: OpenQuestion[];
@@ -151,12 +151,12 @@ export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
   );
 };
 
-/** Waiting, from the tags the brain already writes. Not a tool's "reported": a tool has no state (core sends none), and belongs to no region. */
-const WAITING_TAGS = ["not-interviewed", "never-mentioned"];
+/** Waiting, from the one tag the brain writes for it (a team invited but not interviewed). Not a tool's "reported": a tool has no state (core sends none), and belongs to no region. */
+const WAITING_TAG = "not-interviewed";
 
 /** Whether a note's own state says "not yet", else it is known: the one place the Brain's pages read a note's state from. */
 export const isWaiting = (note: Note): boolean =>
-  note.kind !== "gap" && WAITING_TAGS.some((tag) => note.tags.includes(tag));
+  note.kind !== "gap" && note.tags.includes(WAITING_TAG);
 
 /** The notes among `notes` still waiting, by id. */
 const waitingIn = (notes: Note[]): string[] =>

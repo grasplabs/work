@@ -639,6 +639,21 @@ const watchPills = (
 };
 
 /** How large the canvas is shown, as it changes. */
+/**
+ * The name the pointer or the focus is on. It goes with the view it was on: back on the whole
+ * brain, the region's name that was pressed is no longer pointed at, as it never saw the pointer
+ * leave or the focus go.
+ */
+const useNamed = (region: RegionId | undefined) => {
+  const [named, setNamed] = useState<Over>({});
+  const [namedIn, setNamedIn] = useState(region);
+  if (namedIn !== region) {
+    setNamedIn(region);
+    setNamed({});
+  }
+  return [named, setNamed] as const;
+};
+
 const useSize = (box: RefObject<HTMLDivElement | null>) => {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -996,7 +1011,7 @@ export const BrainAtlas = ({
   const size = useSize(box);
   // What the pointer is over on the canvas, and the name it is on.
   const [under, setUnder] = useState<Over>({});
-  const [named, setNamed] = useState<Over>({});
+  const [named, setNamed] = useNamed(view.region);
   const hovered = hoveredOf(named, under);
 
   const cloud = atlasCloud();
@@ -1141,7 +1156,8 @@ export const BrainAtlas = ({
   };
 
   return (
-    <div {...stylex.props(styles.atlas)} ref={box}>
+    // `data-brain-map`: the page steps through regions with the arrow keys only while focus is on it.
+    <div {...stylex.props(styles.atlas)} data-brain-map="" ref={box}>
       <canvas
         aria-hidden="true"
         ref={canvas}

@@ -184,17 +184,38 @@ const stepOut = (view: AtlasView): AtlasView | undefined => {
   return view.region === undefined ? undefined : {};
 };
 
-/** Whether a key was meant for what is typed in, or for the browser. */
 /** Whether two layouts of a region hold the same neurons, in the same order. */
 const sameNeurons = (one: Neuron[], other: Neuron[]): boolean =>
   one.length === other.length &&
   one.every((neuron, index) => neuron.id === other[index]?.id);
 
+/** Whether a key was meant for what is typed in, or for the browser. */
 const keyIsElsewhere = (event: KeyboardEvent): boolean => {
   const typing =
     event.target instanceof Element &&
     event.target.closest('input, textarea, [contenteditable="true"]') !== null;
   return typing || event.metaKey || event.ctrlKey || event.altKey;
+};
+
+const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
+
+/**
+ * The arrows are the map's only while focus is on the page itself or on the map: in the list, the
+ * toolbar, the sidebar or any other widget they are that one's own, as they are once handled.
+ */
+const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
+  const { target } = event;
+  if (event.defaultPrevented) {
+    return true;
+  }
+  if (
+    !(target instanceof Element) ||
+    target === document.body ||
+    target === document.documentElement
+  ) {
+    return false;
+  }
+  return target.closest("[data-brain-map]") === null;
 };
 
 /** Enter on a button or a link is that one's own. */
@@ -327,7 +348,9 @@ const AtlasPage = () => {
 
   const arrow = (forward: boolean) => {
     if (region === undefined) {
-      setCursor((cursor + (forward ? 1 : -1) + order.length) % order.length);
+      // From none lit, forward is the first region and back the last.
+      const from = cursor === -1 && !forward ? order.length : cursor;
+      setCursor((from + (forward ? 1 : -1) + order.length) % order.length);
       return;
     }
     const next = nextNeuron(neurons, view.note, forward);
@@ -348,12 +371,9 @@ const AtlasPage = () => {
       go(out);
     } else if (event.key === "Enter" && !keyOnControl(event)) {
       enter();
-    } else if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+    } else if (ARROWS.has(event.key) && !arrowIsElsewhere(event)) {
       event.preventDefault();
-      arrow(true);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      arrow(false);
+      arrow(event.key === "ArrowRight" || event.key === "ArrowDown");
     }
   };
   useEffect(() => {
