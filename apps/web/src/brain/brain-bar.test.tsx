@@ -55,7 +55,7 @@ const bar = (): string | null => {
  * The Brain, on `start`, beside the app's pages: Sources and Memories,
  * pages of its own that show at once; Opportunities and an App, which read
  * before they show until their gate opens, each with its skeleton
- * (`data-skeleton`); Skills, a link that leads on to Sources; Activity,
+ * (`data-skeleton`); Skills, a link that leads on to Sources; a section
  * whose read fails.
  */
 const brainOn = async (start: string) => {
@@ -111,14 +111,14 @@ const brainOn = async (start: string) => {
       throw redirect({ to: "/brain/sources" });
     },
   });
-  const activity = createRoute({
+  const section = createRoute({
     getParentRoute: () => brain,
-    path: "activity",
+    path: "sections/$sectionId",
     loader: () => {
-      throw new Error("The log couldn't be read");
+      throw new Error("The section couldn't be read");
     },
-    errorComponent: () => <p data-failed="Activity">Not loaded</p>,
-    component: () => <p data-page="Activity">Activity</p>,
+    errorComponent: () => <p data-failed="Section">Not loaded</p>,
+    component: () => <p data-page="Section">Section</p>,
   });
   const app = createRoute({
     getParentRoute: () => shell,
@@ -135,7 +135,7 @@ const brainOn = async (start: string) => {
           page("memories", "Memories"),
           opportunities,
           skills,
-          activity,
+          section,
         ]),
         app,
       ]),
@@ -221,8 +221,8 @@ describe("the Brain's bar", () => {
     await go("/brain/skills");
     await untilShown('[data-page="Sources"]');
     const ledOn = bar();
-    await go("/brain/activity");
-    await untilShown('[data-failed="Activity"]');
+    await go("/brain/sections/$sectionId", { sectionId: "teams" });
+    await untilShown('[data-failed="Section"]');
     const failed = bar();
     // Opportunities, then Sources before Opportunities came.
     const first = go("/brain/opportunities");
@@ -237,7 +237,7 @@ describe("the Brain's bar", () => {
 
     expect({ ledOn, failed, twoInARow: bar() }).toStrictEqual({
       ledOn: "Brain/Sources",
-      failed: "Brain/Activity",
+      failed: "Brain/Teams",
       twoInARow: "Brain/Sources",
     });
   });

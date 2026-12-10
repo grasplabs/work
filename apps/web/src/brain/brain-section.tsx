@@ -6,7 +6,6 @@ import {
   AppWindowIcon,
   BrainIcon,
   BuildingIcon,
-  ChartColumnIcon,
   FolderIcon,
   InboxIcon,
   MessageCircleIcon,
@@ -163,7 +162,6 @@ export const useBrainSection = (
     label: string,
     icon: IconData,
     to:
-      | "/brain/activity"
       | "/brain/interviews"
       | "/brain/memories"
       | "/brain/opportunities"
@@ -247,11 +245,6 @@ export const useBrainSection = (
                   current: noteId === company.id,
                 },
               ]),
-          page(
-            t({ message: "Activity", context: "the brain's log" }),
-            ChartColumnIcon,
-            "/brain/activity"
-          ),
           page(
             t({ message: "Sources", context: "the Brain's sources page" }),
             FolderIcon,

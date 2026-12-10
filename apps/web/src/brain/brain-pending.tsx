@@ -90,7 +90,6 @@ const LINES = [3, 2];
 /** The Brain's page the address names, as the layout lays it out. */
 type BrainPage =
   | "map"
-  | "activity"
   | "memory"
   | "opportunities"
   | "interviews"
@@ -106,9 +105,6 @@ type BrainPage =
 const useBrainPage = (): { page: BrainPage; section: string | undefined } => {
   const opened = useOpenedAt();
   const at = (to: string) => opened({ to }) !== false;
-  if (at("/brain/activity")) {
-    return { page: "activity", section: undefined };
-  }
   // Memories and Skills: each a list of records under its title.
   if (at("/brain/memories") || at("/brain/skills")) {
     return { page: "memory", section: undefined };
@@ -164,10 +160,6 @@ const BrainBody = ({ page }: { page: BrainPage }) => {
   return (
     <div {...stylex.props(styles.pane)}>
       <Container size="lg">
-        {page === "activity" ? (
-          // What came in, as rows.
-          <PageSkeletonList descriptionLines={1} rows={8} />
-        ) : null}
         {page === "memory" || page === "opportunities" ? (
           // Its kinds of record as tabs under the title, its records as Items.
           <PageSkeletonList
@@ -225,10 +217,6 @@ export const BrainPending = () => {
   const shown = brainSections.find((candidate) => candidate.slug === section);
   const crumbsOf: Record<BrainPage, Crumb[]> = {
     map: [{ label: brain }],
-    activity: [
-      { label: brain, to: "/brain" },
-      { label: t({ message: "Activity", context: "the brain's log" }) },
-    ],
     // As the layout says them while they show: the Brain alone.
     memory: [{ label: brain }],
     opportunities: [

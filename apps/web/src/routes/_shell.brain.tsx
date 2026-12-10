@@ -112,8 +112,7 @@ const BrainLayout = () => {
     shown.route === "/brain/sections/$sectionId"
       ? shown.params.sectionId
       : undefined;
-  // The brain's log and its sources, each a page of its own beside the brain.
-  const activity = shown.route === "/brain/activity";
+  // The brain's own pages beside the map.
   const sources = shown.route === "/brain/sources";
   const opportunities = shown.route === "/brain/opportunities";
   const interviews = shown.route === "/brain/interviews";
@@ -137,11 +136,6 @@ const BrainLayout = () => {
     crumbs = [
       { label: brainLabel, to: "/brain" },
       { label: i18n._(groupLabel[section.group]) },
-    ];
-  } else if (activity) {
-    crumbs = [
-      { label: brainLabel, to: "/brain" },
-      { label: t({ message: "Activity", context: "the brain's log" }) },
     ];
   } else if (sources) {
     crumbs = [
