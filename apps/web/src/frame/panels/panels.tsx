@@ -64,16 +64,12 @@ export const PAGE_MIN = 360;
 const PAGE_ROOM = PAGE_MIN + 6;
 
 // The gutter's engraved seam: a shade on the page's side and a catch of light on the panels', so it
-// reads as cut into the window's ground in light and in dark; lit in the accent while the gutter is
-// hovered, held or focused, with the grip on it.
+// reads as cut into the window's ground in light and in dark; lit in the accent only while the
+// gutter is hovered, held or focused, when the grip shows on it.
 const SEAM_SHADE =
   "light-dark(oklch(0.173 0.028 169.36 / 0.1), oklch(0 0 0 / 0.5))";
 const SEAM_CATCH = "light-dark(oklch(1 0 0 / 0.85), oklch(1 0 0 / 0.07))";
 const SEAM_LIT = `color-mix(in oklch, ${colors.mint} 70%, transparent)`;
-const SEAM = `linear-gradient(to right, ${SEAM_SHADE} 0 1px, ${SEAM_CATCH} 1px 2px)`;
-const SEAM_RTL = `linear-gradient(to left, ${SEAM_SHADE} 0 1px, ${SEAM_CATCH} 1px 2px)`;
-const SEAM_HOT = `linear-gradient(to right, ${SEAM_LIT} 0 1px, ${SEAM_CATCH} 1px 2px)`;
-const SEAM_HOT_RTL = `linear-gradient(to left, ${SEAM_LIT} 0 1px, ${SEAM_CATCH} 1px 2px)`;
 // The gutter hovered (by the library's word too, as it widens what catches a pointer), held or
 // focused: the seam and the grip light up.
 const HOT = ":is(:hover, :focus-visible, [data-hovering], [data-dragging])";
@@ -341,26 +337,30 @@ const styles = stylex.create({
     borderRadius: radius.full,
   },
   handleGone: { display: "none" },
-  // The seam: two pixels astride the gutter's end edge, fading out toward the cards' corners.
+  // The seam: two pixels astride the gutter's end edge, fading out toward the cards' corners; the
+  // shade is its start border, so its colour eases into the accent and back.
   seam: {
     position: "absolute",
     insetBlock: SEAM_INSET,
     insetInlineStart: "calc(100% - 1px)",
-    width: "2px",
-    backgroundImage: {
-      default: SEAM,
-      ":dir(rtl)": SEAM_RTL,
-      [stylex.when.ancestor(HOT, gutterMarker)]: {
-        default: SEAM_HOT,
-        ":dir(rtl)": SEAM_HOT_RTL,
-      },
+    boxSizing: "content-box",
+    width: "1px",
+    borderInlineStartWidth: "1px",
+    borderInlineStartStyle: "solid",
+    borderInlineStartColor: {
+      default: SEAM_SHADE,
+      [stylex.when.ancestor(HOT, gutterMarker)]: SEAM_LIT,
     },
+    backgroundColor: SEAM_CATCH,
+    transitionProperty: "border-inline-start-color",
+    transitionDuration: duration.hover,
+    transitionTimingFunction: duration.ease,
     maskImage:
       "linear-gradient(to bottom, transparent, black 12%, black 88%, transparent)",
     pointerEvents: "none",
   },
-  // The grip: a short pill on the seam, quiet at rest, longer and in the accent under a pointer, held
-  // or focused.
+  // The grip: a pill on the seam, out of sight at rest; it fades in, longer and in the accent, only
+  // while the gutter is hovered, held or focused.
   grip: {
     position: "absolute",
     insetBlockStart: "50%",
@@ -380,7 +380,8 @@ const styles = stylex.create({
       default: `inset 0 1px 1.5px ${SEAM_SHADE}, 0 1px 0 ${SEAM_CATCH}`,
       [stylex.when.ancestor(HOT, gutterMarker)]: `0 0 0 1px ${SEAM_CATCH}`,
     },
-    transitionProperty: "height, background-color, box-shadow",
+    opacity: { default: 0, [stylex.when.ancestor(HOT, gutterMarker)]: 1 },
+    transitionProperty: "opacity, height, background-color, box-shadow",
     transitionDuration: motionVars.ui,
     transitionTimingFunction: duration.ease,
     pointerEvents: "none",
