@@ -47,6 +47,7 @@ import { z } from "zod";
 
 import {
   buildCachePrefix,
+  buildSweepKey,
   cacheKeyOf,
   inOrder,
   isHeld,
@@ -735,9 +736,6 @@ const day = 24 * 60 * 60 * 1000;
  * once their time is up.
  */
 export const buildKeepMs = 30 * day;
-
-/** Where the cache's sweep left off: R2's cursor. */
-const buildSweepKey = "build-cache-sweep.json";
 
 /** The most entries one run of the sweep reads. */
 const buildSweepBatch = 500;

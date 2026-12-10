@@ -6,6 +6,7 @@ import {
   CircleUserIcon,
   ClockIcon,
   ContrastIcon,
+  DatabaseIcon,
   FileInvoiceIcon,
   LinkIcon,
   LockIcon,
@@ -35,6 +36,7 @@ type SettingsHref =
   | "/settings/audit"
   | "/settings/webhooks"
   | "/settings/billing"
+  | "/settings/storage"
   | "/settings/profile"
   | "/settings/appearance"
   | "/settings/instructions"
@@ -185,6 +187,16 @@ const settingsSections: readonly SettingsSection[] = [
     group: "workspace",
     icon: FileInvoiceIcon,
     audience: "admins",
+  },
+  {
+    // What the organization stores, and clearing its caches (settings/storage-card.tsx).
+    id: "storage",
+    label: msg`Storage`,
+    href: "/settings/storage",
+    group: "workspace",
+    icon: DatabaseIcon,
+    audience: "admins",
+    roomy: true,
   },
 ];
 

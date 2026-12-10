@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineErrorFamily } from "./errors.ts";
+import type { ClearCachesResult, OrgStorageSummary } from "./org-storage.ts";
 
 // The organization's settings an admin keeps in Grasp (core's
 // org-settings.ts), beside its name and time zone (organization.ts): how
@@ -223,4 +224,15 @@ export interface OrgSettingsApi {
   updateStaffAccess: (
     settings: StaffAccessSettings
   ) => Promise<StaffAccessView>;
+  /**
+   * What the organization keeps, counted now, in its parts
+   * (@grasp-os/shared/org-storage). Admins, Grasp staff included.
+   */
+  storage: () => Promise<OrgStorageSummary>;
+  /**
+   * Deletes the caches Apps and voice make again when they need them, but
+   * what an App's preview runs on, then counts again. Admins, Grasp staff
+   * included; audited when it deleted anything.
+   */
+  clearCaches: () => Promise<ClearCachesResult>;
 }

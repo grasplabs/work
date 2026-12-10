@@ -26,6 +26,36 @@
 }
 
 /*
+ * Settings › Storage's parts, one ink each, in light and dark: the dot
+ * matrix paints with them (settings/storage-paint.ts) and the legend's
+ * marks show them. Damsko's chart inks are one evergreen in steps, too
+ * close together to tell nine parts apart, so the page keeps its own: a
+ * hue apart each, at the lightness that reads on a card of either mode.
+ * The scan's light is the one the matrix sweeps with.
+ */
+:root {
+  --storage-brain-sources: light-dark(
+    oklch(0.58 0.13 158),
+    oklch(0.77 0.14 160)
+  );
+  --storage-brain-index: light-dark(oklch(0.6 0.1 196), oklch(0.79 0.1 194));
+  --storage-app-files: light-dark(oklch(0.57 0.13 250), oklch(0.76 0.11 248));
+  --storage-workflow-files: light-dark(
+    oklch(0.56 0.14 296),
+    oklch(0.76 0.12 296)
+  );
+  --storage-chat-files: light-dark(oklch(0.72 0.14 82), oklch(0.84 0.13 86));
+  --storage-caches: light-dark(oklch(0.66 0.15 56), oklch(0.77 0.14 58));
+  --storage-apps-releases: light-dark(oklch(0.6 0.15 28), oklch(0.73 0.14 26));
+  --storage-audit-archive: light-dark(
+    oklch(0.6 0.025 255),
+    oklch(0.75 0.025 255)
+  );
+  --storage-workspace-db: light-dark(oklch(0.64 0.08 128), oklch(0.8 0.08 128));
+  --storage-scan: light-dark(oklch(0.62 0.12 165), oklch(0.97 0.03 160));
+}
+
+/*
  * Paper is light: in print every colour of Damsko's takes its light side,
  * whatever the mode on screen, so a page printed from dark isn't light
  * text on white.

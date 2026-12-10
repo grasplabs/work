@@ -197,6 +197,10 @@ const words: readonly { action: string; text: MessageDescriptor }[] = [
     action: "org_settings.staff_access",
     text: msg`Changed whether Grasp staff may sign in`,
   },
+  {
+    action: "org_settings.storage_caches.cleared",
+    text: msg`Cleared the organization's caches`,
+  },
   { action: "app.data.read", text: msg`Read records of a sensitive table` },
   { action: "app.call", text: msg`Called another App` },
   { action: "app.called", text: msg`Was called by another App` },
