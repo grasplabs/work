@@ -38,9 +38,9 @@ describe("the storage matrix's blocks", () => {
       80
     );
     expect(blocks).toStrictEqual([
-      { id: "brain_sources", start: 0, end: 68 },
-      { id: "chat_files", start: 68, end: 74 },
-      { id: "workspace_db", start: 74, end: 80 },
+      { id: "brain_sources", start: 0, end: 48 },
+      { id: "chat_files", start: 48, end: 64 },
+      { id: "workspace_db", start: 64, end: 80 },
     ]);
   });
 
@@ -67,13 +67,13 @@ describe("the storage matrix's blocks", () => {
         { id: "caches", bytes: 50 * gigabyte },
       ],
       500 * gigabyte,
-      100
+      500
     );
     expect([
       blockAt(blocks, 0)?.id,
-      blockAt(blocks, 19.5)?.id,
-      blockAt(blocks, 20)?.id,
-      blockAt(blocks, 40)?.id,
+      blockAt(blocks, 99.5)?.id,
+      blockAt(blocks, 100)?.id,
+      blockAt(blocks, 200)?.id,
     ]).toStrictEqual(["app_files", "app_files", "caches", undefined]);
   });
 });

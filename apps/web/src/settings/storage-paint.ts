@@ -4,18 +4,21 @@ import { BAYER_MATRIX } from "@grasp-os/ui/lib/utils";
 import { blockAt, blocksBetween, matrixBlocks } from "./storage-layout.ts";
 import type { MatrixBlock } from "./storage-layout.ts";
 
-// Settings › Storage's dot matrix, painted on a canvas at the screen's own
-// pixels: twenty-four rows of fine dots on a lattice of whole screen
-// pixels (about 3px apart, each dot 2px, on a 2× screen), so every dot is
-// as sharp as the screen can draw it. Each part of the storage is a run of
+// Settings › Storage's dither, painted on a canvas at the screen's own
+// pixels and filling it edge to edge: no room around it, the tray's
+// rounded corners and rim (storage-matrix.tsx) clip and frame it. Its
+// cells are one CSS pixel square (two screen pixels on a 2× screen), a
+// whole number of screen pixels each, touching with no gap between them,
+// so every cell is as sharp as the screen can draw it and the field reads
+// as print rather than a grid. Each part of the storage is a run of
 // columns in its ink (storage-layout.ts), filled by an ordered 8×8 Bayer
-// dither: full dots and faint ones, thinner toward the top and richer
-// toward the bottom, over a slow field so the grain never reads as a
-// grid. A hairline one screen pixel wide sits in the gap where the next
-// part begins, and the room still free is a whisper of dots half the
-// size. Each dot's strength belongs to where it stands and never changes,
-// so the matrix reads as a texture rather than a bar. Nothing moves unless
-// something happens, and only while it does:
+// dither: full cells and faint ones, airier toward the top and richer
+// toward the bottom, over a slow field so the grain never repeats. A
+// hairline one screen pixel wide, as tall as the tray, marks where each
+// part begins and where the free room does; the room still free is a
+// whisper of the same grain. Each cell's strength belongs to where it
+// stands and never changes, so the field reads as a texture rather than a
+// bar. Nothing moves unless something happens, and only while it does:
 //
 // - a scan sweeps a light across, left to right: a pass in Damsko's
 //   `arrive` (600 ms) to reveal what was counted, and while a count is
@@ -25,7 +28,7 @@ import type { MatrixBlock } from "./storage-layout.ts";
 // - pointing at a part (here or in the legend) brightens it and quiets the
 //   rest, in Damsko's `hover` (150 ms);
 // - clearing caches lets the part's clearable columns go, right to left,
-//   each dot drifting up and fading (a sample of them, where a part is
+//   each cell drifting up and fading (a sample of them, where a part is
 //   wide); once core answers, the parts after it close up in Damsko's
 //   `open` (300 ms).
 //
@@ -51,18 +54,16 @@ export interface MatrixData {
   capacity: number;
 }
 
-/** The rows of dots. */
-export const matrixRows = 24;
-/** Room around the dots, in pitches, all told: half a pitch on each side. */
-const edgeRoom = 1;
-/** The gap between dots, as a share of the pitch: a screen pixel at least. */
-const gapShare = 0.34;
-/** How strongly a part's dot prints where its dither leaves it off, on a light card and a dark one. */
-const faintLight = 0.24;
-const faintDark = 0.3;
-/** How strongly the free room's dots print, on a light card and a dark one. */
-const freeLight = 0.22;
-const freeDark = 0.18;
+/** A cell's side, in CSS pixels: rounded to whole screen pixels, one at least. */
+const cellCss = 1;
+/** How strongly a part's cell prints where its dither leaves it off, on a light card and a dark one. */
+const faintLight = 0.22;
+const faintDark = 0.28;
+/** How strongly the free room's grain prints, on a light card and a dark one. */
+const freeLight = 0.13;
+const freeDark = 0.12;
+/** How much of the free room's grain prints. */
+const freeCover = 0.4;
 
 /** A reveal's pass across: Damsko's `arrive`. */
 const revealMs = 600;
@@ -77,7 +78,7 @@ const dissolveSpreadMs = 700;
 const dissolveJitterMs = 250;
 /** How long a dot drifts once it let go. */
 const driftMs = 900;
-/** The most dots drifting at once: a wide clear lets a sample of its dots drift, the rest simply go. */
+/** The most cells drifting at once: a wide clear lets a sample of its cells drift, the rest simply go. */
 const mostMotes = 900;
 /** How far behind the scan's light its trail stays lit, in CSS pixels. */
 const trailPx = 84;
@@ -112,21 +113,40 @@ const bayer8 = (x: number, y: number): number => {
   return (fine * 4 + coarse + 0.5) / 64;
 };
 
+/** A slow field over a cell at `column` and `row`, its sides `side` CSS pixels: -0.5 to 0.5. */
+const fieldAt = (column: number, row: number, side: number): number =>
+  fieldOf((column * side) / 9, (row * side) / 7.2) - 0.5;
+
 /**
- * Whether a part's dot at `column` and `row` prints full rather than
- * faint: a third of them along the top, four in five along the bottom,
- * over a slow field, ordered by the Bayer matrix.
+ * Whether a part's cell at `column` and `row` of `rows` prints full rather
+ * than faint: a third of them along the top, four in five along the
+ * bottom, over a slow field, ordered by the Bayer matrix.
  */
-const isFull = (column: number, row: number): boolean => {
-  const depth = row / (matrixRows - 1);
-  const level =
-    0.3 + 0.5 * depth ** 0.85 + 0.16 * (fieldOf(column / 3, row / 2.4) - 0.5);
+const isFull = (
+  column: number,
+  row: number,
+  rows: number,
+  side: number
+): boolean => {
+  const depth = rows <= 1 ? 1 : row / (rows - 1);
+  const level = 0.3 + 0.5 * depth ** 0.85 + 0.16 * fieldAt(column, row, side);
   return level > bayer8(column, row);
 };
 
-const easeOut = (progress: number): number => 1 - (1 - progress) ** 3;
+/** Whether the free room's grain prints at `column` and `row`: a whisper of the same dither. */
+const isGrain = (column: number, row: number, side: number): boolean =>
+  freeCover + 0.2 * fieldAt(column, row, side) > bayer8(column, row);
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+
+/** A colour as one pixel of an ImageData's 32-bit view: its bytes red, green, blue, alpha, in memory order. */
+const pixelOf = ([red, green, blue]: Rgb, alpha: number): number =>
+  Math.round(clamp01(alpha) * 255) * 16_777_216 +
+  blue * 65_536 +
+  green * 256 +
+  red;
+
+const easeOut = (progress: number): number => 1 - (1 - progress) ** 3;
 
 const css = ([red, green, blue]: Rgb, alpha = 1): string =>
   `rgb(${red} ${green} ${blue} / ${alpha.toFixed(3)})`;
@@ -154,13 +174,13 @@ interface Dissolve {
   id: StorageCategoryId;
   /** How many of its columns go, from its end. */
   columns: number;
-  /** The share of its dots that drift as they go (the rest simply go): 1 for a narrow part. */
+  /** The share of its cells that drift as they go (the rest simply go): 1 for a narrow part. */
   drifting: number;
-  /** The dots already gone, by `column * matrixRows + row`. */
+  /** The cells already gone, by `column * rows + row`. */
   gone: Set<number>;
 }
 
-/** A dot drifting up and fading. */
+/** A cell drifting up and fading. */
 interface Mote {
   x: number;
   y: number;
@@ -180,7 +200,7 @@ interface ColumnLook {
   lit: number;
   /** How strongly its part shows, 0 to 1. */
   shown: number;
-  /** While its part is clearing, the column its dots let go from. */
+  /** While its part is clearing, the column its cells let go from. */
   goesFrom: number | undefined;
 }
 
@@ -192,18 +212,17 @@ export class StoragePaint {
   #height = 0;
   #ratio = 1;
   #columns = 0;
-  /** The lattice, in screen pixels: a dot every `#pitch`, `#dot` wide, a free one `#free`, the first at `#left`, `#top`. */
-  #pitch = 0;
-  #dot = 0;
-  #free = 0;
-  #left = 0;
-  #top = 0;
+  #rows = 0;
+  /** A cell's side, in screen pixels. */
+  #cell = 1;
   /** The columns the scan's light leaves lit behind it. */
   #trail = 1;
-  /** For each row, the columns left out at either end, so the dots keep inside the tray's rounded corners. */
-  #skip: Int16Array = new Int16Array(matrixRows);
-  /** Which part dots print full, by `column * matrixRows + row`. */
+  /** Which part cells print full, and where the free room's grain prints, by `column * #rows + row`. */
   #full = new Uint8Array(0);
+  #grain = new Uint8Array(0);
+  /** The canvas's pixels, painted cell by cell, and their 32-bit view. */
+  #image: ImageData | undefined;
+  #pixels = new Uint32Array(0);
   #data: MatrixData | undefined;
   /** Where the parts stand, and where they moved from since `#movedAt`. */
   #blocks: MatrixBlock[] = [];
@@ -227,40 +246,39 @@ export class StoragePaint {
 
   /**
    * Sizes the matrix to `width` by `height` CSS pixels at `ratio` device
-   * pixels each, inside a tray whose corners are `corner` CSS pixels round.
+   * pixels each: cells from edge to edge, the last ones cut by the edge.
    */
-  resize(width: number, height: number, ratio: number, corner = 0): void {
+  resize(width: number, height: number, ratio: number): void {
     this.#height = height;
     this.#ratio = ratio;
-    const screenWidth = Math.round(width * ratio);
-    const screenHeight = Math.round(height * ratio);
+    const screenWidth = Math.max(1, Math.round(width * ratio));
+    const screenHeight = Math.max(1, Math.round(height * ratio));
     this.#canvas.width = screenWidth;
     this.#canvas.height = screenHeight;
-    // A whole number of screen pixels apart, so every dot lands on them.
-    const pitch = Math.max(
-      2,
-      Math.floor(screenHeight / (matrixRows + edgeRoom))
-    );
-    const gap = Math.max(1, Math.round(pitch * gapShare));
-    this.#pitch = pitch;
-    this.#dot = pitch - gap;
-    this.#free = Math.max(1, Math.round(this.#dot / 2));
-    this.#top = Math.floor((screenHeight - (matrixRows * pitch - gap)) / 2);
-    const columns = Math.max(
-      matrixRows,
-      Math.floor((screenWidth - 2 * Math.max(0, this.#top) + gap) / pitch)
-    );
-    this.#left = Math.floor((screenWidth - (columns * pitch - gap)) / 2);
-    this.#trail = Math.max(6, Math.round((trailPx * ratio) / pitch));
-    this.#skip = this.#cornered(columns, screenWidth, screenHeight, corner);
-    if (columns !== this.#columns) {
-      // Laid out anew for the columns there are now: whatever was on its
+    this.#image = undefined;
+    // A whole number of screen pixels square, so every cell lands on them.
+    const cell = Math.max(1, Math.round(cellCss * ratio));
+    const columns = Math.ceil(screenWidth / cell);
+    const rows = Math.ceil(screenHeight / cell);
+    this.#trail = Math.max(6, Math.round((trailPx * ratio) / cell));
+    if (
+      columns !== this.#columns ||
+      rows !== this.#rows ||
+      cell !== this.#cell
+    ) {
+      // Laid out anew for the cells there are now: whatever was on its
       // way was laid out for the others.
+      this.#cell = cell;
       this.#columns = columns;
-      this.#full = new Uint8Array(columns * matrixRows);
+      this.#rows = rows;
+      const side = cell / ratio;
+      this.#full = new Uint8Array(columns * rows);
+      this.#grain = new Uint8Array(columns * rows);
       for (let column = 0; column < columns; column += 1) {
-        for (let row = 0; row < matrixRows; row += 1) {
-          this.#full[column * matrixRows + row] = isFull(column, row) ? 1 : 0;
+        for (let row = 0; row < rows; row += 1) {
+          const at = column * rows + row;
+          this.#full[at] = isFull(column, row, rows, side) ? 1 : 0;
+          this.#grain[at] = isGrain(column, row, side) ? 1 : 0;
         }
       }
       this.#from = undefined;
@@ -269,53 +287,6 @@ export class StoragePaint {
       this.#blocks = this.#laid();
     }
     this.#wake();
-  }
-
-  /**
-   * For each row, how many columns at either end would put a dot outside
-   * the tray's rounded corners (of `corner` CSS pixels, a CSS pixel in
-   * from its edge), so the field of dots rounds its corners with it.
-   */
-  #cornered(
-    columns: number,
-    screenWidth: number,
-    screenHeight: number,
-    corner: number
-  ): Int16Array {
-    const skip = new Int16Array(matrixRows);
-    const inset = this.#ratio;
-    const round = corner * this.#ratio - inset;
-    if (round <= 0) {
-      return skip;
-    }
-    const middle = inset + round;
-    for (let row = 0; row < matrixRows; row += 1) {
-      const top = this.#top + row * this.#pitch;
-      const above = Math.max(
-        0,
-        middle - top,
-        top + this.#dot - (screenHeight - middle)
-      );
-      if (above >= round) {
-        skip[row] = columns;
-        continue;
-      }
-      const within = middle - Math.sqrt(round ** 2 - above ** 2);
-      let left = 0;
-      while (left < columns && this.#left + left * this.#pitch < within) {
-        left += 1;
-      }
-      let right = 0;
-      while (
-        right < columns &&
-        this.#left + (columns - 1 - right) * this.#pitch + this.#dot >
-          screenWidth - within
-      ) {
-        right += 1;
-      }
-      skip[row] = Math.max(left, right);
-    }
-    return skip;
   }
 
   /** Paints with `inks`: the theme changed. */
@@ -402,7 +373,7 @@ export class StoragePaint {
       startedAt: performance.now(),
       id,
       columns,
-      drifting: Math.min(1, mostMotes / Math.max(1, columns * matrixRows)),
+      drifting: Math.min(1, mostMotes / Math.max(1, columns * this.#rows)),
       gone: new Set(),
     };
     this.#wake();
@@ -429,11 +400,10 @@ export class StoragePaint {
 
   /** The part at `x` CSS pixels from the matrix's left, if one stands there. */
   partAt(x: number): StorageCategoryId | undefined {
-    if (this.#pitch === 0) {
+    if (this.#columns === 0) {
       return undefined;
     }
-    return blockAt(this.#blocks, (x * this.#ratio - this.#left) / this.#pitch)
-      ?.id;
+    return blockAt(this.#blocks, (x * this.#ratio) / this.#cell)?.id;
   }
 
   /** Stops painting: the matrix left the page. */
@@ -481,8 +451,8 @@ export class StoragePaint {
         column < Math.round(block.end);
         column += 1
       ) {
-        for (let row = 0; row < matrixRows; row += 1) {
-          if (!dissolve.gone.has(column * matrixRows + row)) {
+        for (let row = 0; row < this.#rows; row += 1) {
+          if (!dissolve.gone.has(column * this.#rows + row)) {
             this.#release(dissolve, column, row, now);
           }
         }
@@ -512,26 +482,26 @@ export class StoragePaint {
     return across;
   }
 
-  /** A dot of the clearing part at `column`, `row` lets go: a mote drifting up, if it is one of those that drift. */
+  /** A cell of the clearing part at `column`, `row` lets go: a mote drifting up, if it is one of those that drift. */
   #release(dissolve: Dissolve, column: number, row: number, now: number) {
     const ink = this.#inks.parts.get(dissolve.id);
     if (
       ink === undefined ||
-      this.#outside(column, row) ||
       this.#motes.length >= mostMotes ||
       hashOf(column, row, 31) >= dissolve.drifting
     ) {
       return;
     }
     const ratio = this.#ratio;
-    const full = this.#full[column * matrixRows + row] === 1;
+    const cell = this.#cell;
+    const full = this.#full[column * this.#rows + row] === 1;
     this.#motes.push({
-      x: (this.#left + column * this.#pitch + this.#dot / 2) / ratio,
-      y: (this.#top + row * this.#pitch + this.#dot / 2) / ratio,
+      x: (column * cell + cell / 2) / ratio,
+      y: (row * cell + cell / 2) / ratio,
       driftX: (hashOf(column, row, 11) - 0.5) * 22,
       driftY: -(26 + hashOf(column, row, 23) * 40),
       bornAt: now,
-      size: this.#dot / ratio,
+      size: (cell / ratio) * 1.5,
       alpha: full ? 0.9 : 0.5,
       ink,
     });
@@ -592,19 +562,18 @@ export class StoragePaint {
       scan !== undefined && (scan.endedAt ?? now) - scan.startedAt < workMs
         ? aheadDim
         : 1;
-    // The dots and hairlines in screen pixels, the light and motes in CSS ones.
+    // The cells and hairlines in screen pixels, the light and motes in CSS ones.
     context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, this.#canvas.width, this.#canvas.height);
+    this.#paintCells(context, now, blocks, front, scan?.ahead, dim);
     if (front === undefined || scan === undefined) {
       this.#paintEdges(context, blocks, 0, this.#canvas.width, 1);
     } else {
-      const frontX = this.#left + front * this.#pitch;
+      const frontX = front * this.#cell;
       this.#paintEdges(context, blocks, 0, frontX, 1);
       if (scan.ahead !== undefined) {
         this.#paintEdges(context, scan.ahead, frontX, this.#canvas.width, dim);
       }
     }
-    this.#paintDots(context, now, blocks, front, scan?.ahead, dim);
     context.setTransform(this.#ratio, 0, 0, this.#ratio, 0, 0);
     if (front !== undefined) {
       this.#paintLight(context, front);
@@ -633,8 +602,8 @@ export class StoragePaint {
   }
 
   /**
-   * The hairline in the gap where each part begins, and where the free
-   * room does, one screen pixel wide and as tall as the dots, between
+   * The hairline where each part begins, and where the free room does,
+   * one screen pixel wide and as tall as the tray, over the cells, between
    * `fromX` and `toX` screen pixels, at `strength`.
    */
   #paintEdges(
@@ -648,14 +617,11 @@ export class StoragePaint {
       return;
     }
     const { dark } = this.#inks;
-    const gap = this.#pitch - this.#dot;
-    const lead = Math.ceil(gap / 2);
-    const tall = matrixRows * this.#pitch - gap;
-    const lineAt = (column: number): number =>
-      this.#left + Math.round(column) * this.#pitch - lead;
+    const tall = this.#canvas.height;
+    const lineAt = (column: number): number => Math.round(column) * this.#cell;
     context.save();
     context.beginPath();
-    context.rect(fromX, 0, toX - fromX, this.#canvas.height);
+    context.rect(fromX, 0, toX - fromX, tall);
     context.clip();
     let usedEnd = 0;
     let lastInk: Rgb | undefined;
@@ -667,22 +633,25 @@ export class StoragePaint {
       if (block.start > 0.01) {
         context.fillStyle = css(
           ink,
-          (dark ? 0.6 : 0.5) * this.#shown(block.id) * strength
+          clamp01((dark ? 0.9 : 0.8) * this.#shown(block.id) * strength)
         );
-        context.fillRect(lineAt(block.start), this.#top, 1, tall);
+        context.fillRect(lineAt(block.start), 0, 1, tall);
       }
       usedEnd = block.end;
       lastInk = ink;
     }
     if (lastInk !== undefined && usedEnd < this.#columns - 0.5) {
-      context.fillStyle = css(lastInk, (dark ? 0.6 : 0.5) * strength);
-      context.fillRect(lineAt(usedEnd), this.#top, 1, tall);
+      context.fillStyle = css(lastInk, (dark ? 0.75 : 0.65) * strength);
+      context.fillRect(lineAt(usedEnd), 0, 1, tall);
     }
     context.restore();
   }
 
-  /** Every dot: of the part that stands in its column, or of the free room. */
-  #paintDots(
+  /**
+   * Every cell, edge to edge: of the part that stands in its column, or of
+   * the free room, written straight into the canvas's pixels.
+   */
+  #paintCells(
     context: CanvasRenderingContext2D,
     now: number,
     blocks: readonly MatrixBlock[],
@@ -690,17 +659,37 @@ export class StoragePaint {
     ahead: readonly MatrixBlock[] | undefined,
     dim: number
   ): void {
-    const { scan, dark } = this.#inks;
+    const { width } = this.#canvas;
+    const { height } = this.#canvas;
+    if (
+      this.#image === undefined ||
+      this.#image.width !== width ||
+      this.#image.height !== height
+    ) {
+      this.#image = context.createImageData(width, height);
+      this.#pixels = new Uint32Array(this.#image.data.buffer);
+    }
+    const pixels = this.#pixels;
+    pixels.fill(0);
+    const { scan, dark, free } = this.#inks;
     const faint = dark ? faintDark : faintLight;
-    const pitch = this.#pitch;
-    const dot = this.#dot;
-    // One fill style a column, or two, set only when it changes: the free
-    // room's unlit columns all share theirs.
-    let style = "";
-    const fill = (next: string): void => {
-      if (next !== style) {
-        style = next;
-        context.fillStyle = next;
+    const grain = dark ? freeDark : freeLight;
+    const cell = this.#cell;
+    const rows = this.#rows;
+    const fulls = this.#full;
+    const grains = this.#grain;
+    const put = (column: number, row: number, colour: number): void => {
+      if (colour === 0) {
+        return;
+      }
+      const left = column * cell;
+      const right = Math.min(width, left + cell);
+      const bottom = Math.min(height, (row + 1) * cell);
+      for (let y = row * cell; y < bottom; y += 1) {
+        const at = y * width;
+        for (let x = left; x < right; x += 1) {
+          pixels[at + x] = colour;
+        }
       }
     };
     for (let column = 0; column < this.#columns; column += 1) {
@@ -711,44 +700,31 @@ export class StoragePaint {
         ahead,
         dim
       );
-      const x = this.#left + column * pitch;
       if (ink === undefined) {
-        const size = Math.round(this.#free + (dot - this.#free) * lit);
-        const inset = Math.floor((dot - size) / 2);
-        fill(this.#freeInk(lit));
-        for (let row = 0; row < matrixRows; row += 1) {
-          if (this.#outside(column, row)) {
-            continue;
-          }
-          context.fillRect(
-            x + inset,
-            this.#top + row * pitch + inset,
-            size,
-            size
-          );
+        const tint = lit > 0 ? toward(free, scan, lit) : free;
+        const on = pixelOf(tint, grain + lit * 0.5);
+        const off = lit > 0 ? pixelOf(tint, lit * 0.3) : 0;
+        for (let row = 0; row < rows; row += 1) {
+          put(column, row, grains[column * rows + row] === 1 ? on : off);
         }
         continue;
       }
       const tint = lit > 0 ? toward(ink, scan, lit * 0.75) : ink;
-      for (let full = 1; full >= 0; full -= 1) {
-        fill(css(tint, clamp01((full === 1 ? 1 : faint) * shown + lit * 0.6)));
-        for (let row = 0; row < matrixRows; row += 1) {
-          if (
-            this.#full[column * matrixRows + row] === full &&
-            !this.#outside(column, row) &&
-            !this.#letGoAt(column, row, goesFrom, now)
-          ) {
-            context.fillRect(x, this.#top + row * pitch, dot, dot);
-          }
+      const strong = pixelOf(tint, shown + lit * 0.6);
+      const soft = pixelOf(tint, faint * shown + lit * 0.6);
+      for (let row = 0; row < rows; row += 1) {
+        if (!this.#letGoAt(column, row, goesFrom, now)) {
+          put(column, row, fulls[column * rows + row] === 1 ? strong : soft);
         }
       }
     }
+    context.putImageData(this.#image, 0, 0);
   }
 
   /**
    * How `column` looks: the ink of the part standing there (none in the
    * free room), how lit the scan's trail leaves it, how strongly it shows,
-   * and, while its part is clearing, the column its dots let go from.
+   * and, while its part is clearing, the column its cells let go from.
    * Ahead of the light's `front`, the parts stand where they stood before
    * (`ahead`), dimmed by `dim`.
    */
@@ -790,22 +766,7 @@ export class StoragePaint {
     };
   }
 
-  /** Whether the dot at `column`, `row` stands outside the tray's rounded corners. */
-  #outside(column: number, row: number): boolean {
-    const skip = this.#skip[row] ?? 0;
-    return column < skip || column >= this.#columns - skip;
-  }
-
-  /** The free room's ink, `lit` of the way to the scan's. */
-  #freeInk(lit: number): string {
-    const { free, scan, dark } = this.#inks;
-    return css(
-      lit > 0 ? toward(free, scan, lit) : free,
-      (dark ? freeDark : freeLight) + lit * 0.5
-    );
-  }
-
-  /** Whether the dot at `column`, `row` of a clearing part (`goesFrom` set) has let go by `now`. */
+  /** Whether the cell at `column`, `row` of a clearing part (`goesFrom` set) has let go by `now`. */
   #letGoAt(
     column: number,
     row: number,
@@ -821,7 +782,7 @@ export class StoragePaint {
     );
   }
 
-  /** Whether the dot at `column`, `row` has let go by `now`; it drifts off the moment it does. */
+  /** Whether the cell at `column`, `row` has let go by `now`; it drifts off the moment it does. */
   #gone(
     dissolve: Dissolve,
     column: number,
@@ -829,7 +790,7 @@ export class StoragePaint {
     goesFrom: number,
     now: number
   ): boolean {
-    const index = column * matrixRows + row;
+    const index = column * this.#rows + row;
     if (dissolve.gone.has(index)) {
       return true;
     }
@@ -852,8 +813,8 @@ export class StoragePaint {
   #paintLight(context: CanvasRenderingContext2D, front: number): void {
     const { scan, dark } = this.#inks;
     const ratio = this.#ratio;
-    const x = Math.round(this.#left + front * this.#pitch) / ratio;
-    const glowFrom = x - (this.#trail * this.#pitch) / ratio;
+    const x = Math.round(front * this.#cell) / ratio;
+    const glowFrom = x - (this.#trail * this.#cell) / ratio;
     const glow = context.createLinearGradient(glowFrom, 0, x, 0);
     glow.addColorStop(0, css(scan, 0));
     glow.addColorStop(1, css(scan, dark ? 0.18 : 0.12));
