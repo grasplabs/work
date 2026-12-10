@@ -396,17 +396,6 @@ const drawn = { settingUp: false, badge: false, canvas: true, empty: false };
 /** Shown as it is: its empty canvas, which asks for the steps in the chat. */
 const empty = { settingUp: false, badge: false, canvas: false, empty: true };
 
-/** Takes the page down, and lets the chat's watch go, as it does a moment after. */
-const takenDown = async (): Promise<void> => {
-  act(() => {
-    root?.unmount();
-    toast.dismiss();
-  });
-  await act(async () => {
-    await vi.runOnlyPendingTimersAsync();
-  });
-};
-
 describe("a new workflow's page while Grasp builds it", () => {
   // The page's own code is split from its route (the router's
   // autoCodeSplitting) and loads the first time it opens, some 230
@@ -431,17 +420,28 @@ describe("a new workflow's page while Grasp builds it", () => {
     ended = true;
     const last = acting;
     acting = Promise.resolve();
+    // An act that never settles keeps React's act scope open for good, so
+    // no later test in the file could render whatever this did: it waits,
+    // and fails at the hook's timeout, naming the stuck test.
+    await last;
+    // Takes the page down, and lets the chat's watch go, as it does a
+    // moment after: each step runs, whatever the one before it threw.
     try {
-      // An act that never settles keeps React's act scope open for good,
-      // so no later test in the file could render whatever this did: it
-      // waits, and fails at the hook's timeout, naming the stuck test.
-      await last;
-      await takenDown();
+      act(() => {
+        root?.unmount();
+        toast.dismiss();
+      });
     } finally {
       root = undefined;
-      document.body.replaceChildren();
-      vi.useRealTimers();
-      forgetActiveChats();
+      try {
+        await act(async () => {
+          await vi.runOnlyPendingTimersAsync();
+        });
+      } finally {
+        document.body.replaceChildren();
+        vi.useRealTimers();
+        forgetActiveChats();
+      }
     }
   });
 
