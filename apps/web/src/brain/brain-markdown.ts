@@ -135,8 +135,8 @@ export const noteMarkdown = (
     ...(note.kind === "statement" && isTeamClaim(note.id)
       ? [`*${inline(teamClaimBasis(note.id))}*`, ""]
       : []),
-    escapeMarkdown(note.summary),
-    "",
+    // A note may have no summary: the company's, to a reader core tells neither its sector nor its size.
+    ...(note.summary === "" ? [] : [escapeMarkdown(note.summary), ""]),
     ...note.points.map(
       (point) =>
         `- **${inline(labelled(point.label))}** ${point.refs.map(link).join(", ")}`

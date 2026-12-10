@@ -479,11 +479,32 @@ const roleText = (role: string, people: number | null): string =>
   people === null ? t`${role} (unknown)` : `${role} (${formatNumber(people)})`;
 
 /** "Retail banking, 180 people." */
-const companySummary = (sector: string, people: number): string =>
-  plural(people, {
-    one: `${sector}, # person.`,
-    other: `${sector}, # people.`,
-  });
+/**
+ * The company's summary: its sector and how many people it has, as far as
+ * the reader is told them. Core tells a member neither, and an admin
+ * neither before the kickoff and the staff list: then it says nothing.
+ */
+const companySummary = (sector: string, people: number): string => {
+  if (sector !== "" && people > 0) {
+    return plural(people, {
+      one: `${sector}, # person.`,
+      other: `${sector}, # people.`,
+    });
+  }
+  if (sector !== "") {
+    return t({
+      message: `${sector}.`,
+      comment: "A company's summary when only its sector is known",
+    });
+  }
+  if (people > 0) {
+    return t({
+      message: plural(people, { one: "# person.", other: "# people." }),
+      comment: "A company's summary when only how many people it has is known",
+    });
+  }
+  return "";
+};
 
 /** The home's article, kept short so the blocks below show: what the brain holds, and its six parts. */
 const howTheBrainWorks = (company: string): string[] => [
@@ -969,12 +990,14 @@ const interviewRef = (
   stakeholder: Stakeholder | undefined,
   interview: Source | undefined
 ): NoteRef => {
-  if (!stakeholder) {
-    return { label: t`No stakeholder named yet` };
-  }
-  // Whether it was interviewed, never who talked or when: its lead's role alone would say who.
+  // Whether it was interviewed, never who talked or when: its lead's role
+  // alone would say who. First, so a lead interviewed and since taken off
+  // the staff list still counts.
   if (interview) {
     return { label: t({ message: "Yes", context: "a team was interviewed" }) };
+  }
+  if (!stakeholder) {
+    return { label: t`No stakeholder named yet` };
   }
   return {
     label: notInterviewed(
@@ -1886,6 +1909,10 @@ const unlinked = <Entry extends { to?: string }>({
   ...entry
 }: Entry): Omit<Entry, "to"> => entry;
 
+/** `said` tied to no source's note. */
+const sayingNowhere = ({ sourceId: _nowhere, ...said }: NoteQuote): NoteQuote =>
+  said;
+
 /** Links between notes that exist, each connection once, timelines oldest first, and what links to no note named, not linked. */
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
@@ -1902,7 +1929,15 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
       .toSorted((a, b) => a.date.localeCompare(b.date))
-      .map((entry) => (linksUp(entry, ids) ? entry : unlinked(entry)));
+      .map((entry) => ({
+        ...(linksUp(entry, ids) ? entry : unlinked(entry)),
+        // A quote said in a source with no note links to where this note shows it.
+        quotes: entry.quotes.map((said) =>
+          said.sourceId === undefined || ids.has(said.sourceId)
+            ? said
+            : sayingNowhere(said)
+        ),
+      }));
     // A ref to no note is named, not linked; one that would show only the id is left out.
     note.points = note.points
       .map((entry) => ({

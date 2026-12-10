@@ -1332,6 +1332,11 @@ msgstr "{people, plural, one {{sector}, # personne.} other {{sector}, # personne
 msgid "{people, plural, one {{team}: # person} other {{team}: # people}}"
 msgstr "{people, plural, one {{team} : # personne} other {{team} : # personnes}}"
 
+#. A company's summary when only how many people it has is known
+#: src/brain/brain.ts
+msgid "{people, plural, one {# person.} other {# people.}}"
+msgstr "{people, plural, one {# personne.} other {# personnes.}}"
+
 #: src/brain/brain.ts
 #: src/brain/note/team-page.tsx
 #: src/onboarding/plan-story.tsx
@@ -1487,6 +1492,11 @@ msgstr "{seconds, plural, one {A réfléchi # seconde} other {A réfléchi # sec
 #: src/chat/thread.tsx
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # seconde.} other {Votre fournisseur d'IA est surchargé. Grasp réessaie dans # secondes.}}"
+
+#. A company's summary when only its sector is known
+#: src/brain/brain.ts
+msgid "{sector}."
+msgstr "{sector}."
 
 #: src/activity/audit-log.tsx
 msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
@@ -18228,6 +18238,7 @@ msgid "Team size unknown."
 msgstr "Taille de l’équipe inconnue."
 
 #: src/agents/setup/audience-step.tsx
+#: src/brain/brain-source-contents.tsx
 #: src/brain/brain.ts
 #: src/people/people-teams-picker.tsx
 #: src/routes/_shell.settings.profile.tsx

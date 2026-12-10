@@ -35,6 +35,7 @@ import {
 
 import { Route as noteRoute } from "../../routes/_shell.brain.$noteId.tsx";
 import { acted, actsBegin, actsEnded } from "../../test-acts.ts";
+import { wordsOf } from "../../test-words.ts";
 import { buildBrain } from "../brain.ts";
 import { testWorkspace } from "../test-workspace.ts";
 
@@ -411,6 +412,24 @@ const moreVoices = () =>
     (each) => each.textContent === "More people"
   )?.nextElementSibling;
 
+/** Try again in the fact "More people". */
+const tryAgainInMoreVoices = () =>
+  [...(moreVoices()?.querySelectorAll("button") ?? [])].find((each) =>
+    wordsOf(each).includes("Try again")
+  );
+
+/** A frame passes, and what it drew settles: when Try again looks at what its read drew. */
+const framePassed = async (): Promise<void> => {
+  await acted(async () => {
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    requestAnimationFrame(() => {
+      resolve(true);
+    });
+    await promise;
+    await nextTurn();
+  });
+};
+
 /** Which of a team's facts its page tells. */
 const teamTold = () => {
   const names = new Set(
@@ -423,6 +442,14 @@ const teamTold = () => {
     invited: names.has("Invited for interviews"),
   };
 };
+
+/** Whether the staff list's table has a column of roles, and says of any team its roles are not listed. */
+const rolesColumn = () => ({
+  column: [...document.querySelectorAll("th")].some(
+    (each) => each.textContent === "Roles"
+  ),
+  notListed: document.body.textContent.includes("Not listed"),
+});
 
 /** Whether the company's page counts the invited teams interviewed. */
 const countsInvited = () => document.body.textContent.includes("invited team");
@@ -676,16 +703,42 @@ describe("a note's page", () => {
       partOnly: partOnly(),
     };
     refused = false;
-    await press(
-      [...(moreVoices()?.querySelectorAll("button") ?? [])].find((each) =>
-        each.textContent.includes("Try again")
-      )
-    );
+    await press(tryAgainInMoreVoices());
 
     expect({ failed, again: moreVoices()?.textContent }).toStrictEqual({
       failed: { inFact: true, partOnly: true },
       again: "More people are asked about it in the next interviews.",
     });
+  });
+
+  it("says Not loaded when whether more people are asked fails again, and never Loaded", async () => {
+    await notePage("cand-email", "admin", testWorkspace(), {
+      work: async () =>
+        await Promise.reject(
+          Object.assign(new Error("Not now"), { code: "forbidden" })
+        ),
+    });
+    await settled();
+    const shown = new Set<string>();
+    const watch = new MutationObserver(() => {
+      for (const each of moreVoices()?.querySelectorAll("button") ?? []) {
+        shown.add(wordsOf(each));
+      }
+    });
+    watch.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    await press(tryAgainInMoreVoices());
+    await framePassed();
+    watch.disconnect();
+
+    expect({
+      now: [...(moreVoices()?.querySelectorAll("button") ?? [])].map(wordsOf),
+      saidLoaded: shown.has("Loaded"),
+    }).toStrictEqual({ now: ["Not loaded"], saidLoaded: false });
   });
 
   it("says a piece of work still waits without a count of the conversations that told it", async () => {
@@ -722,9 +775,10 @@ const handoverToldOnce = (): Workspace => {
   };
 };
 
-/** `workspace` as core sends it to a member (brain-rpc.ts): no team's lead, roles or invitation, which are the onboarding's and an admin's alone. */
+/** `workspace` as core sends it to a member (brain-rpc.ts): no company sector or size, and no team's lead, roles or invitation, which are the onboarding's and an admin's alone. */
 const asMember = (workspace: Workspace): Workspace => ({
   ...workspace,
+  company: { ...workspace.company, sector: "", people: 0 },
   vision: { ...workspace.vision, inviteTeamIds: [] },
   teams: workspace.teams.map((team) => ({
     ...team,
@@ -750,6 +804,48 @@ describe("a team's page", () => {
       admin: { size: true, roles: true, lead: true, invited: true },
       member: { size: true, roles: false, lead: false, invited: false },
     });
+  });
+
+  it("lists the staff list's roles for an admin, and leaves their column out for a member, whom core tells none, rather than say Not listed for every team", async () => {
+    expect({
+      admin: await readAs(
+        "admin",
+        "src-directory",
+        testWorkspace(),
+        rolesColumn
+      ),
+      member: await readOnPage(
+        "src-directory",
+        asMember(testWorkspace()),
+        rolesColumn
+      ),
+    }).toStrictEqual({
+      // The roster gives some teams no titles: for an admin that is so.
+      admin: { column: true, notListed: true },
+      member: { column: false, notListed: false },
+    });
+  });
+
+  it("says a team's lead was interviewed though the lead is no longer on the staff list", async () => {
+    const workspace = testWorkspace();
+    const leadGone: Workspace = {
+      ...workspace,
+      teams: workspace.teams.map((team) =>
+        team.id === "team-mortgage" ? { ...team, stakeholders: [] } : team
+      ),
+    };
+
+    await expect(
+      readAs(
+        "admin",
+        "team-mortgage",
+        leadGone,
+        () =>
+          [...document.querySelectorAll("dt")].find(
+            (each) => each.textContent === "Lead interviewed"
+          )?.nextElementSibling?.textContent
+      )
+    ).resolves.toBe("Yes");
   });
 
   it("counts on the company's page the invited teams interviewed for an admin, and for a member, whom core tells of no invitation, not as none of none", async () => {

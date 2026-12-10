@@ -193,7 +193,9 @@ export const NoteChip = ({
               ? statementWords(note.id, note.title)
               : note.title}
           </HoverCardTitle>
-          <HoverCardDescription>{note.summary}</HoverCardDescription>
+          {note.summary === "" ? null : (
+            <HoverCardDescription>{note.summary}</HoverCardDescription>
+          )}
           {/* Why the note is linked from where it is shown, where the place says. */}
           {reason === undefined ? null : (
             <div {...stylex.props(styles.reason)}>

@@ -215,15 +215,16 @@ const interviewText = (
   i18n: I18n
 ): string => {
   const team = workspace.teams.find((each) => each.id === teamId);
-  const stakeholder =
-    team === undefined ? undefined : latest(team.stakeholders);
-  if (team === undefined || stakeholder === undefined) {
-    return i18n._(msg`No lead named yet`);
-  }
-  if (interviewsFor(workspace, team).length > 0) {
+  // Its lead's interview first: a lead interviewed and since taken off the staff list still counts.
+  if (team !== undefined && interviewsFor(workspace, team).length > 0) {
     return i18n._(
       msg({ message: "Yes", context: "a team's lead was interviewed" })
     );
+  }
+  const stakeholder =
+    team === undefined ? undefined : latest(team.stakeholders);
+  if (stakeholder === undefined) {
+    return i18n._(msg`No lead named yet`);
   }
   const { role } = stakeholder;
   if (given(stakeholder.invitedAt)) {
