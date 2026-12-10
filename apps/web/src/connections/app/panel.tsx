@@ -155,8 +155,8 @@ const AccountSection = ({
               id: "for-whom",
               label: words.forWhom,
               value:
-                connection.forWhom === "everyone"
-                  ? words.forEveryone
+                connection.forWhom === "company"
+                  ? words.theCompany
                   : words.forYou,
             },
           ]}

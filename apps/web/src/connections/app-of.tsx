@@ -128,7 +128,7 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
       id: each.id,
       account: each.accountName ?? integration.name,
       ...(each.accountName === null ? {} : { signedInAs: each.accountName }),
-      forWhom: each.scope === "shared" ? "everyone" : "you",
+      forWhom: each.scope === "shared" ? "company" : "you",
       by:
         each.connectedBy === identity.userId
           ? t`You`

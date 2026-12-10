@@ -356,7 +356,7 @@ describe("a tool's choice", () => {
     const connection = await connectionTo("sample");
     const owner = connection.person;
     await set(owner, connection.id, "probe.fetch", "never");
-    const tools = await exports.default.connectionToolChoices({
+    const { tools } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });
@@ -508,7 +508,7 @@ describe("a suite's tool an admin blocked", () => {
     const allowAgain = await set(owner, connection.id, "items.list", "write");
     const sent = sentSince(before);
     const offered = await stored(connection.id);
-    const shown = await exports.default.connectionToolChoices({
+    const { tools: shown } = await exports.default.connectionToolChoices({
       person: owner,
       connectionId: connection.id,
     });

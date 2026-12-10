@@ -203,7 +203,7 @@ describe("a connector's tool choice", () => {
       blocked: true,
     });
 
-    const tools = await exports.default.connectionToolChoices({
+    const { tools } = await exports.default.connectionToolChoices({
       person: anna,
       connectionId,
     });
@@ -227,6 +227,49 @@ describe("a connector's tool choice", () => {
       list: { readOnly: true, blocked: false, choice: "read" },
       save: { readOnly: false, blocked: true, choice: null },
       someoneElse: "role.forbidden",
+    });
+  });
+});
+
+describe("a connector's tools Grasp never runs", () => {
+  it("leave nothing to choose once its list was read, and are counted, apart from a list still to be read", async () => {
+    const ada = admin();
+    linear.tools = [
+      "list_invoices",
+      "get_invoice",
+      "create_invoice",
+      "delete_invoice",
+      "share_invoice",
+      "send_payment",
+      "forward_invoice",
+      "update_mail_rules",
+    ].map((name) => ({ name, inputSchema: { type: "object" } }));
+    const connector = await addLinear();
+    const connectionId = await connectLinear(connector, ada, "shared");
+    const anna = someone();
+    const unread = await connectLinear(connector, anna);
+    // Its read at connecting failed: nothing is kept.
+    await env.DB.batch([
+      env.DB.prepare(
+        "DELETE FROM connection_tools WHERE connection_id = ?"
+      ).bind(unread),
+      env.DB.prepare(
+        "UPDATE connections SET tool_list_read_at = NULL, tool_list_fresh_until = NULL WHERE id = ?"
+      ).bind(unread),
+    ]);
+
+    expect({
+      read: await exports.default.connectionToolChoices({
+        person: ada,
+        connectionId,
+      }),
+      unread: await exports.default.connectionToolChoices({
+        person: anna,
+        connectionId: unread,
+      }),
+    }).toStrictEqual({
+      read: { read: true, never: 8, tools: [] },
+      unread: { read: false, never: 0, tools: [] },
     });
   });
 });
@@ -603,7 +646,7 @@ describe("a connector's tool's choice, as its list changes", () => {
     ];
     await listExpires(connectionId);
     await callAsIs(agent, { connectionId, action: "list_issues", input: {} });
-    const shown = await exports.default.connectionToolChoices({
+    const { tools: shown } = await exports.default.connectionToolChoices({
       person: ada,
       connectionId,
     });

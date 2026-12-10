@@ -569,7 +569,7 @@ describe("the classes a company turned on", setUpTime, () => {
     });
     const readOfSend = await choose(admin, id, "users.sendMail", "read");
     const byMember = await choose(member, id, "users.messages.list", "read");
-    const tools = await admin.api.connections.connectionToolChoices(id);
+    const { tools } = await admin.api.connections.connectionToolChoices(id);
 
     expect({
       readOfSend,
@@ -683,7 +683,7 @@ describe("the classes a company turned on", setUpTime, () => {
     const { id } = await connectShared(admin, everyRightGrant);
 
     const { allowed } = await admin.api.connections.allowReadTools(id);
-    const tools = await admin.api.connections.connectionToolChoices(id);
+    const { tools } = await admin.api.connections.connectionToolChoices(id);
     const toolOf = (name: string) => tools.find((tool) => tool.name === name);
     const choiceOf = (name: string) => toolOf(name)?.choice;
 

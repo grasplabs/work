@@ -37,7 +37,13 @@ export interface AppIntegrationWords {
   signedInAs: string;
   forWhom: string;
   forYou: string;
-  forEveryone: string;
+  /**
+   * A company connection, beside "Only you": whose it is, never who may
+   * use it, which is its audience.
+   */
+  forCompany: string;
+  /** The same, as the value after "For". */
+  theCompany: string;
   works: string;
   signedOut: string;
   stopped: string;
@@ -166,7 +172,11 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     signedInAs: t`Signed in as`,
     forWhom: t`For`,
     forYou: t`Only you`,
-    forEveryone: t`Everyone`,
+    forCompany: t`For the company`,
+    theCompany: t({
+      message: "The company",
+      context: "whose a connection is",
+    }),
     works: t({ message: "Connected", context: "state of one app" }),
     signedOut: t({ message: "Signed out", context: "state of one app" }),
     stopped: t({ message: "Stopped working", context: "state of one app" }),

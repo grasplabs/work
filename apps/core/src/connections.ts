@@ -54,7 +54,7 @@ import type {
   ConnectionPerson,
   ConnectionSummary,
   ConnectionsApi,
-  ConnectionToolChoice,
+  ConnectionToolChoices,
   ConnectorToolView,
   ListedConnection,
   RevocationToDo,
@@ -1166,7 +1166,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    */
   async connectionToolChoices(
     connectionId: unknown
-  ): Promise<ConnectionToolChoice[]> {
+  ): Promise<ConnectionToolChoices> {
     const person = await this.#person();
     const parsed = connectionToolChoicesRequestSchema
       .omit({ person: true })
@@ -1174,11 +1174,18 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
     if (!parsed.success) {
       throw connectionErrors.create("connection.invalid");
     }
-    const tools = await this.#env.CONNECT.connectionToolChoices({
+    const choices = await this.#env.CONNECT.connectionToolChoices({
       ...parsed.data,
       person,
     });
-    return await withClassesOff(this.#env, parsed.data.connectionId, tools);
+    return {
+      ...choices,
+      tools: await withClassesOff(
+        this.#env,
+        parsed.data.connectionId,
+        choices.tools
+      ),
+    };
   }
 
   /**

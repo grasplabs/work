@@ -1,5 +1,5 @@
 import type {
-  ConnectionToolChoice,
+  ConnectionToolChoices,
   ConnectorToolView,
   ListedConnection,
 } from "@grasp-os/shared/connect";
@@ -64,7 +64,7 @@ const readChoices = async (
   core: Parameters<typeof loadFromCore>[0],
   connectionId: string,
   signal?: AbortSignal
-): Promise<Loaded<ConnectionToolChoice[]>> =>
+): Promise<Loaded<ConnectionToolChoices>> =>
   await loadFromCore(
     core,
     async (session) =>
@@ -164,17 +164,58 @@ const ConnectionPicker = ({
   );
 };
 
-/** Above the block view: what a block does, and why it may be empty. */
-const BlockNotes = ({ empty }: { empty: boolean }) => {
+/**
+ * How many of `name`'s tools Grasp never runs (`isNeverTool` in
+ * @grasp-os/runtime), and why: all of them where `none` are left to show,
+ * else how many more it offers than are shown. Nothing where it has none.
+ */
+const NeverNote = ({
+  name,
+  never,
+  none,
+}: {
+  name: string;
+  never: number;
+  none: boolean;
+}) => {
   const { t } = useLingui();
+  if (never === 0) {
+    return null;
+  }
+  const count = none
+    ? t`${plural(never, { one: `Grasp doesn't use the one tool ${name} offers.`, other: `Grasp uses none of the # tools ${name} offers.` })}`
+    : t`${plural(never, { one: `${name} offers one more tool that Grasp doesn't use.`, other: `${name} offers # more tools that Grasp doesn't use.` })}`;
+  return (
+    <RowAlert>
+      {count}{" "}
+      {t`Grasp never runs a tool that deletes, shares or forwards anything, changes rules, permissions or settings, or deals with payments.`}
+    </RowAlert>
+  );
+};
+
+/**
+ * Above the block view: what a block does, and why it may be empty: no
+ * list read yet (nobody connected it), or none Grasp runs on the lists read.
+ */
+const BlockNotes = ({
+  name,
+  tools,
+}: {
+  name: string;
+  tools: readonly ConnectorToolView[];
+}) => {
+  const { t } = useLingui();
+  const never = tools.filter((tool) => tool.class === "never").length;
   return (
     <>
       <RowAlert>
         {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
       </RowAlert>
-      {empty ? (
+      {tools.length === 0 ? (
         <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
-      ) : null}
+      ) : (
+        <NeverNote name={name} never={never} none={never === tools.length} />
+      )}
     </>
   );
 };
@@ -216,14 +257,17 @@ const UnreadNote = ({
  * kind of access a tool needs that isn't on.
  */
 const ChoiceNotes = ({
-  choices,
+  name,
+  listed,
   tools,
   closed,
   admin,
   busy,
   onAllowReads,
 }: {
-  choices: readonly ConnectionToolChoice[];
+  /** The app's name, as the page heads it. */
+  name: string;
+  listed: ConnectionToolChoices;
   tools: readonly AppTool[];
   /** A shared connection open to nobody, with something allowed. */
   closed: boolean;
@@ -235,7 +279,7 @@ const ChoiceNotes = ({
   const { t } = useLingui();
   const allowed = tools.filter(isAllowed).length;
   // Only those "Allow" can allow: unchosen, unblocked, their kind on.
-  const reads = choices.filter(
+  const reads = listed.tools.filter(
     ({ readOnly, blocked, classOff, choice }) =>
       readOnly && !blocked && classOff === undefined && choice === null
   ).length;
@@ -265,11 +309,20 @@ const ChoiceNotes = ({
     );
   }
   const off = tools.some(({ unavailable }) => unavailable === "class-off");
+  // Not read yet is said apart from read with nothing Grasp runs: only
+  // what connect holds (`listed.read`) tells them apart.
+  let empty: ReactNode = null;
+  if (!listed.read) {
+    empty = (
+      <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
+    );
+  } else if (tools.length === 0 && listed.never === 0) {
+    empty = <RowAlert>{t`${name} offers no tools.`}</RowAlert>;
+  }
   return (
     <>
-      {tools.length === 0 ? (
-        <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
-      ) : null}
+      {empty}
+      <NeverNote name={name} never={listed.never} none={tools.length === 0} />
       {allowing}
       {closed && allowed > 0 ? (
         <RowAlert>
@@ -417,7 +470,7 @@ export const useConnectionTools = ({
   // What was read of each connection, by its ID: a read that lands late,
   // after another connection was picked, keeps to its own.
   const [read, setRead] = useState<
-    Readonly<Record<string, Loaded<ConnectionToolChoice[]>>>
+    Readonly<Record<string, Loaded<ConnectionToolChoices>>>
   >({});
   // Whether the connection read has a change on its way, in this tab.
   const changing = useChanging(core, reading);
@@ -489,7 +542,7 @@ export const useConnectionTools = ({
       // Each switch holds still while its own block saves; the others stay
       // where a keyboard left them.
       editable: true,
-      notes: <BlockNotes empty={saving.shown.length === 0} />,
+      notes: <BlockNotes name={integration.name} tools={saving.shown} />,
       onBlock: async (tool, blocked) => {
         const done = await change(
           async (session) => {
@@ -544,7 +597,7 @@ export const useConnectionTools = ({
   }
   const { id } = connection;
   const tools = chosenToolsOf(
-    choices.data,
+    choices.data.tools,
     integration.id,
     connection.scope === "personal"
   );
@@ -556,8 +609,9 @@ export const useConnectionTools = ({
       <ChoiceNotes
         admin={isAdmin(identity.role)}
         busy={changing}
-        choices={choices.data}
         closed={openToNobody(connection, audiences)}
+        listed={choices.data}
+        name={integration.name}
         tools={tools}
         onAllowReads={() => {
           changed(async (session) => {

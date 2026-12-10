@@ -502,6 +502,20 @@ export interface ConnectionToolChoice {
   classOff?: CompanyToolClass;
 }
 
+/**
+ * A connection's tools as whoever sets their choices sees them
+ * (`ConnectApi.connectionToolChoices`): whether they were read (a
+ * connector's list once read from its server, none read yet while its
+ * first read is to come; a suite's always, from its release), how many it
+ * offers that Grasp never runs, left out of `tools`, and the others with
+ * their choices.
+ */
+export interface ConnectionToolChoices {
+  read: boolean;
+  never: number;
+  tools: ConnectionToolChoice[];
+}
+
 /** Longest source core generates for a connector made from a URL. */
 const generatedSourceMaxLength = 16 * 1024;
 
@@ -1323,7 +1337,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    */
   connectionToolChoices: (
     connectionId: string
-  ) => Promise<ConnectionToolChoice[]>;
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of such a connection may do in chats, all or
    * none: Never, Read (a tool that only reads) or Write (held for its
@@ -3359,7 +3373,7 @@ export interface ConnectApi
    */
   connectionToolChoices: (
     request: ConnectionToolChoicesRequest
-  ) => Promise<ConnectionToolChoice[]>;
+  ) => Promise<ConnectionToolChoices>;
   /**
    * Sets what some tools of a connection to a connector or a native suite
    * may do when the chat's agent calls them, all or none: an admin for a

@@ -34,7 +34,7 @@ import type {
   ProposedConnectorVersion,
   ConnectionOwner,
   ConnectorToolView,
-  ConnectionToolChoice,
+  ConnectionToolChoices,
   ToolChoice,
   PersonalAccount,
   ConnectionPerson,
@@ -551,7 +551,7 @@ export default class Connect
 
   async connectionToolChoices(
     request: unknown
-  ): Promise<ConnectionToolChoice[]> {
+  ): Promise<ConnectionToolChoices> {
     return await toolChoicesView(this.env, request);
   }
 
