@@ -1,9 +1,15 @@
+import type { BrainConnectedSource } from "@grasp-os/shared/brain-sources";
 import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
+import { Button } from "@grasp-os/ui/components/button";
 import { toast } from "@grasp-os/ui/components/toast";
+import { ArrowLeftIcon, Icon, SparklesIcon } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import type { ReactNode } from "react";
 
@@ -11,10 +17,11 @@ import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useAppActions } from "./app-actions.tsx";
 import { useAppOf } from "./app-of.tsx";
-import type { AppToolChoice } from "./app/model.ts";
+import type { AppState, AppToolChoice } from "./app/model.ts";
 import { AppPage } from "./app/page.tsx";
+import { StateWord } from "./app/parts.tsx";
 import { useAppIntegrationWords } from "./app/words.ts";
-import { waitsForAdmin } from "./connect-dialog.tsx";
+import { membersConnect, waitsForAdmin } from "./connect-dialog.tsx";
 import type { PageAudiences } from "./connection-audience.tsx";
 import {
   AccountActions,
@@ -22,6 +29,11 @@ import {
   stoppedBesideWorking,
 } from "./connection-list.tsx";
 import { useConnectionTools } from "./connection-tools.tsx";
+import { ConnectorHero, useAskAbout } from "./connector-hero.tsx";
+import {
+  ConnectorInformation,
+  useConnectorMeta,
+} from "./connector-information.tsx";
 import { FollowLinks } from "./follow-links.tsx";
 import type { Integration } from "./integrations.ts";
 import {
@@ -32,13 +44,19 @@ import {
 } from "./tool-choices.ts";
 import { useChange } from "./use-change.ts";
 
-// An app's own page, as its app page (app/page.tsx) draws it, in one column:
-// its head in the app's own colour with what can be done to it, a row for
-// each account (who connected it and when, who can use it, where it
-// stands, where one reached through the company network goes, and signing
-// in again and disconnecting from its own buttons),
-// the workflows that use it, what Grasp may do with each group of its
-// tools, and under them what the host adds. An admin changes what Grasp
+// An app's own page, as its app page (app/page.tsx) draws it, in one column
+// and two views. Its overview (no `?tab=`): its head with where it comes
+// from, what it reaches and how it stands, and what can be done to it (Try
+// now starts a question in the chat, its name a mention token); three
+// questions to ask of it on a wash of its colour (connector-hero.tsx); what
+// it is for, the workflows that use it and its facts
+// (connector-information.tsx). The sidebar and the crumbs lead back to
+// Connectors, so the column has no way back of its own. Its settings
+// (`?tab=settings`, from Settings in the head), under the way back to the
+// overview: a row for each account (who connected it and when, who can use it, where
+// it stands, where one reached through the company network goes, and
+// signing in again and disconnecting from its own buttons), what Grasp may
+// do with each group of its tools, and under them what the host adds. An admin changes what Grasp
 // may do in a shared Composio connection (GRA-993): each change goes to
 // core at once with what the page showed (connect refuses it when that
 // changed meanwhile, and the page is read again), and the last tool
@@ -46,18 +64,108 @@ import { useChange } from "./use-change.ts";
 // it. A connector's or a suite's tools are chosen on each connection, and
 // blocked over all of them, in the same card (connection-tools.tsx).
 
+const styles = stylex.create({
+  // The way back, its arrow on the column's start.
+  back: { justifySelf: "start", marginInlineStart: `calc(-1 * ${space["2"]})` },
+});
+
+/** Try now, where it works and the chat is on the page: its name in the chat's box, a token to go on from. */
+const TryNow = ({ integration }: { integration: Integration }) => {
+  const { t } = useLingui();
+  const askAbout = useAskAbout(integration);
+  const works = integration.connections.some(
+    ({ status }) => status === "active"
+  );
+  if (askAbout === undefined || !works) {
+    return null;
+  }
+  return (
+    <Button
+      onClick={() => {
+        askAbout("");
+      }}
+      size="sm"
+    >
+      <Icon icon={SparklesIcon} />
+      {t`Try now`}
+    </Button>
+  );
+};
+
+/** The line under an app's name: its facts, then how its connection stands, dot-separated. */
+const ConnectorMetaLine = ({
+  integration,
+  state,
+}: {
+  integration: Integration;
+  /** How this person's connection stands; none when there is none. */
+  state: AppState | undefined;
+}) => {
+  const words = useAppIntegrationWords();
+  const metaOf = useConnectorMeta();
+  return (
+    <>
+      {metaOf(integration).map((fact, index) => (
+        <Fragment key={fact}>
+          {index > 0 ? <span aria-hidden="true">·</span> : null}
+          <span>{fact}</span>
+        </Fragment>
+      ))}
+      {state === undefined ? null : (
+        <>
+          <span aria-hidden="true">·</span>
+          <StateWord state={state} words={words} />
+        </>
+      )}
+    </>
+  );
+};
+
+/** Settings in the overview's head: the settings view, the rest of the address kept. */
+const settingsLink = (words: ReactNode) => (
+  <Link
+    from="/connectors/$integration"
+    search={(last) => ({ ...last, tab: "settings" as const })}
+    to="."
+  >
+    {words}
+  </Link>
+);
+
+/** Over the settings view: the way back to the app's overview. */
+const BackToOverview = ({ name }: { name: string }) => {
+  const { t } = useLingui();
+  return (
+    <Button asChild size="xs" style={styles.back} variant="ghost">
+      <Link
+        from="/connectors/$integration"
+        search={(last) => ({ ...last, tab: undefined })}
+        to="."
+      >
+        <Icon icon={ArrowLeftIcon} />
+        {t`Back to ${name}`}
+      </Link>
+    </Button>
+  );
+};
+
 /** One app's page, its actions' dialogs beside it. */
 export const IntegrationAppPage = ({
   integration,
   identity,
+  view,
   tools,
   uses,
   blockable,
   audiences,
+  brain,
+  notices,
   children,
 }: {
   integration: Integration;
   identity: Identity;
+  /** Its overview, or its settings alone. */
+  view: "overview" | "settings";
   /** The read of its tools; none for an app the catalog doesn't list. */
   tools: Loaded<CatalogTool[]> | undefined;
   /** A connector's or a suite's tools as its admin blocks them; none for anyone else. */
@@ -66,7 +174,11 @@ export const IntegrationAppPage = ({
   audiences: PageAudiences;
   /** Which workflows use each connection, once read. */
   uses: Loaded<ConnectionWorkflows[]> | undefined;
-  /** What the page shows under its own sections: its notices, each connection's access. */
+  /** What the Brain keeps of the shared connections this person may read, once read; none if it can't be. */
+  brain?: readonly BrainConnectedSource[] | undefined;
+  /** Why the page can't say all it would, in either view. */
+  notices?: ReactNode;
+  /** What the settings view shows under its own sections: each connection's access. */
   children?: ReactNode;
 }) => {
   const { t } = useLingui();
@@ -209,6 +321,34 @@ export const IntegrationAppPage = ({
   return (
     <FollowLinks>
       <AppPage
+        about={
+          <ConnectorInformation
+            brain={brain}
+            identity={identity}
+            integration={integration}
+            tools={shown.tools}
+          />
+        }
+        back={<BackToOverview name={integration.name} />}
+        notices={
+          <>
+            {/* Used by shows only what uses it: a read that failed says so. */}
+            {view === "overview" && uses !== undefined ? (
+              <PartNotLoaded page={uses} what={words.usedBy} />
+            ) : null}
+            {notices}
+          </>
+        }
+        settingsLink={settingsLink}
+        view={view}
+        hero={<ConnectorHero integration={integration} />}
+        meta={
+          <ConnectorMetaLine
+            integration={integration}
+            state={app.connection?.state}
+          />
+        }
+        primary={<TryNow integration={integration} />}
         app={shown}
         editable={
           chosen === undefined ? changeable !== undefined : chosen.editable
@@ -224,13 +364,15 @@ export const IntegrationAppPage = ({
         accountNote={(row) => rowNotes.get(row.id ?? "")}
         member={waitsForAdmin(integration, identity)}
         {...(offers
-          ? { offered: integration.offered, onOfferedChange: changeOffered }
+          ? {
+              offered: integration.offered,
+              onOfferedChange: changeOffered,
+              membersConnect: membersConnect(integration),
+            }
           : {})}
+        // Core keeps at least one tool allowed on a toolkit's connection.
+        requiresOneTool={integration.source === "composio"}
       >
-        {/* Used by shows only what uses it: a read that failed says so. */}
-        {uses === undefined ? null : (
-          <PartNotLoaded page={uses} what={words.usedBy} />
-        )}
         {children}
       </AppPage>
       {dialogs}

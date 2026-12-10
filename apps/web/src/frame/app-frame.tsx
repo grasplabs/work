@@ -292,7 +292,7 @@ export const AppFrame = ({
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
       <PageBannerProvider slot={bannerSlot}>
-        <TopClearanceProvider>
+        <TopClearanceProvider chatCorner={toggles}>
           <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
             <AppShellContent ref={page}>
               <InFrame value>{children}</InFrame>

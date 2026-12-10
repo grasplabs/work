@@ -34,10 +34,6 @@ import {
 import { Input, SecretInput } from "@grasp-os/ui/components/input";
 import { Spinner } from "@grasp-os/ui/components/spinner";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
@@ -52,13 +48,14 @@ import { LoadingLines } from "../frame/page-states.tsx";
 import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
-import { AppLogo } from "./app-logo.tsx";
 import type { Integration } from "./integrations.ts";
 import { sortTools, startingChoice } from "./permissions/model.ts";
 import type { SortedTool } from "./permissions/model.ts";
 import { TrustLine, useTallyWords } from "./permissions/parts.tsx";
 import { PermissionChoice } from "./permissions/permission-choice.tsx";
+import { ProviderMark } from "./provider-mark.tsx";
 import { RedirectAddress } from "./redirect-address.tsx";
+import { ScopeCards } from "./scope-cards.tsx";
 import { SupportDetails, supportOfError } from "./support-details.tsx";
 import type { Support } from "./support-details.tsx";
 import { allowedOf, toolRules } from "./tool-choices.ts";
@@ -105,7 +102,7 @@ export const goTo = (started: { url: string } | undefined): void => {
  */
 export const canConnect = (
   integration: Integration,
-  identity: Identity
+  identity: Pick<Identity, "role">
 ): boolean => {
   if (!integration.offered || integration.auth === "own") {
     return false;
@@ -122,6 +119,14 @@ export const canConnect = (
   }
   return integration.source === "connector" || isAdmin(identity.role);
 };
+
+/**
+ * Whether a member connects an account of their own to `integration` while
+ * it is offered; else only an admin connects it, and members use the
+ * connections admins share.
+ */
+export const membersConnect = (integration: Integration): boolean =>
+  canConnect({ ...integration, offered: true }, { role: "user" });
 
 /** Whether an admin connects it for this person: they can't connect it, and they aren't one of the organization's admins. */
 export const waitsForAdmin = (
@@ -428,7 +433,12 @@ const Parts = ({
   <>
     <DialogHeader>
       <div {...stylex.props(styles.title)}>
-        <AppLogo logo={integration.logo} name={integration.name} size="sm" />
+        <ProviderMark
+          id={integration.id}
+          logo={integration.logo}
+          name={integration.name}
+          size="default"
+        />
         <DialogTitle>{title}</DialogTitle>
       </div>
       <DialogDescription>{description}</DialogDescription>
@@ -457,44 +467,6 @@ const Parts = ({
     </DialogFooter>
   </>
 );
-
-/** An admin's choice: connect for themselves, or for everyone, on one control. */
-const ScopeChoice = ({
-  scope,
-  onScope,
-}: {
-  scope: ConnectionScope;
-  onScope: (scope: ConnectionScope) => void;
-}) => {
-  const { t } = useLingui();
-  return (
-    <div {...stylex.props(styles.part)}>
-      <Text as="span" size="sm" weight="medium">
-        {t`Who uses it`}
-      </Text>
-      <ToggleGroup
-        aria-label={t`Who uses it`}
-        fullWidth
-        onValueChange={(value) => {
-          const [next] = value;
-          if (next === "personal" || next === "shared") {
-            onScope(next);
-          }
-        }}
-        size="sm"
-        value={[scope]}
-      >
-        <ToggleGroupItem value="personal">{t`Just for you`}</ToggleGroupItem>
-        <ToggleGroupItem value="shared">{t`For the company`}</ToggleGroupItem>
-      </ToggleGroup>
-      <Text color="muted" size="xs">
-        {scope === "shared"
-          ? t`Nobody uses it in chat until you choose who may, and Apps and workflows only through the permissions you grant.`
-          : t`Only you can use it.`}
-      </Text>
-    </div>
-  );
-};
 
 /**
  * The key a connector's server or a native app takes, typed in here and
@@ -1086,7 +1058,12 @@ const NativeConnect = ({
       trust={<TrustLine words={trust()} />}
     >
       {again === undefined && mayOwn && isAdmin(identity.role) ? (
-        <ScopeChoice onScope={setScope} scope={scope} />
+        <ScopeCards
+          integration={integration}
+          onScope={setScope}
+          person={identity.name === "" ? identity.email : identity.name}
+          scope={scope}
+        />
       ) : null}
       <EnterClientAgain
         onEnter={() => {

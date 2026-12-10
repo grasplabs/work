@@ -719,6 +719,18 @@ describe("Grasp staff access", () => {
     });
   });
 
+  it("offers staff's way in only while the organization lets them in", async () => {
+    const { api: admin } = await signedInApi(idp, "admin");
+    await keepStaffOut(admin);
+    const { core } = await openRpc();
+    const offered = await core.signInOptions();
+    core[Symbol.dispose]();
+    expect(offered.map(({ providerId }) => providerId)).toStrictEqual([
+      "microsoft",
+      "google",
+    ]);
+  });
+
   it("won't finish a staff sign-in begun before the organization kept staff out", async () => {
     const started = await startSignIn("grasp-staff");
     const callback = idp.authorize(started.authorizationUrl, staffPerson());

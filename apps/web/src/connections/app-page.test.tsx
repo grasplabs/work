@@ -32,7 +32,9 @@ import { integrationsOf } from "./integrations.ts";
 // page showed, a resource rule goes with it, the last tool allowed can't
 // be taken away, a tool no longer offered can still be, and members read
 // what Grasp may do without changing it. A change ends with the page read
-// again at the address it then has.
+// again at the address it then has. Its overview tells (what uses it, its
+// head and its Manage menu); its settings view holds its accounts and what
+// Grasp may do, where each test of them reads.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -114,6 +116,8 @@ const person = (change: Partial<Identity> = {}): Identity => ({
 });
 
 let root: Root | undefined;
+/** Each change of whether the app is offered, as the page sends it to core. */
+let offers: unknown[][] = [];
 let history: ReturnType<typeof createMemoryHistory> | undefined;
 
 /** Lets every pending promise and render settle. */
@@ -147,6 +151,7 @@ const shown = async (
     more = [],
     app = entry,
     uses = { state: "ready", data: [] },
+    view = "settings",
   }: {
     identity?: Identity;
     address?: string;
@@ -157,6 +162,8 @@ const shown = async (
     app?: OfferedCatalog["entries"][number];
     /** Which workflows use each connection, as read. */
     uses?: Loaded<ConnectionWorkflows[]>;
+    /** Which view of the page: its settings, where the tests mostly read. */
+    view?: "overview" | "settings";
   } = {}
 ): Promise<Sent[]> => {
   const sent: Sent[] = [];
@@ -165,6 +172,10 @@ const shown = async (
       sent.push(request);
       await answered;
       return { tools: [] };
+    },
+    setOffered: async (...request: unknown[]): Promise<void> => {
+      offers.push(request);
+      await answered;
     },
   };
   const core = {
@@ -190,6 +201,7 @@ const shown = async (
           },
         }}
         uses={uses}
+        view={view}
       />
     ),
   });
@@ -243,11 +255,35 @@ const choiceOf = (name: string): HTMLElement | null =>
     `[aria-label="What Grasp may do: ${name}"]`
   );
 
-/** Sets what Grasp may do with the group or tool `name` to `choice`, as a person does. */
+/**
+ * What a group stands at, as a reader hears it: its pressed segment, or Custom where none is
+ * (its tools set one by one); a tool's Select, its value.
+ */
+const standing = (name: string): string => {
+  const control = choiceOf(name);
+  if (control === null) {
+    return "";
+  }
+  if (control.getAttribute("role") !== "group") {
+    return wordsOf(control);
+  }
+  const pressed = control.querySelector('[aria-pressed="true"]');
+  return pressed === null ? "Custom" : wordsOf(pressed);
+};
+
+/** Sets what Grasp may do with the group or tool `name` to `choice`, as a person does: a group's segment, or a tool's option. */
 const pick = async (name: string, choice: string): Promise<void> => {
   const control = choiceOf(name);
   if (control === null) {
     throw new TypeError(`No choice for ${name}`);
+  }
+  if (control.getAttribute("role") === "group") {
+    await press(
+      [...control.querySelectorAll("button")].find(
+        (each) => wordsOf(each) === choice
+      )
+    );
+    return;
   }
   await press(control);
   const list = document.querySelector(
@@ -281,18 +317,19 @@ describe("changing what Grasp may do in a connected app", () => {
     });
     root = undefined;
     history = undefined;
+    offers = [];
     document.body.innerHTML = "";
     i18n.loadAndActivate({ locale: "en", messages: {} });
   });
 
   it("sends the whole new choice for a group, with what the page showed", async () => {
     const sent = await shown(connection);
-    const before = wordsOf(choiceOf("Notes") ?? document.body);
-    await pick("Notes", "Write");
+    const before = standing("Notes");
+    await pick("Notes", "Ask first");
 
     expect({ before, sent }).toStrictEqual({
       // One note tool allowed, the other not.
-      before: "Mixed",
+      before: "Custom",
       sent: [
         {
           connectionId: "connection-1",
@@ -330,12 +367,12 @@ describe("changing what Grasp may do in a connected app", () => {
         ],
       },
     });
-    const before = wordsOf(choiceOf("Notes") ?? document.body);
-    await pick("Notes", "Write");
+    const before = standing("Notes");
+    await pick("Notes", "Ask first");
 
     expect({ before, sent }).toStrictEqual({
       // The working connection's: one note tool allowed, the other not.
-      before: "Mixed",
+      before: "Custom",
       sent: [
         {
           connectionId: "connection-1",
@@ -356,6 +393,7 @@ describe("changing what Grasp may do in a connected app", () => {
   it("says which workflows use it couldn't be read, rather than show none", async () => {
     await shown(connection, {
       uses: { state: "refused", message: "Workflows can't be read now." },
+      view: "overview",
     });
 
     const said = [...document.querySelectorAll('[role="alert"]')].map((each) =>
@@ -471,6 +509,7 @@ describe("changing what Grasp may do in a connected app", () => {
           },
         ],
       },
+      view: "overview",
     });
     const usedBy = document.querySelector('[aria-label="Used by"]');
     const row = usedBy?.querySelector("button");
@@ -523,7 +562,7 @@ describe("changing what Grasp may do in a connected app", () => {
       address: "/?q=hub&connection=connection-1",
       answered,
     });
-    await pick("Notes", "Never");
+    await pick("Notes", "Off");
     act(() => {
       history?.push("/?q=notes&show=connected&connection=connection-1");
     });
@@ -648,12 +687,15 @@ describe("changing what Grasp may do in a connected app", () => {
           description: null,
           group: "Files and documents",
         },
+        view: "overview",
       }
     );
     const page = document.querySelector('[data-slot="app-page"]');
+    // The head's mark: the hero's questions draw it again, small.
     const marks = [
-      ...(page?.querySelectorAll<HTMLElement>('[data-slot="brand-icon"]') ??
-        []),
+      ...(page
+        ?.querySelector("header")
+        ?.querySelectorAll<HTMLElement>('[data-slot="brand-icon"]') ?? []),
     ].map((mark) =>
       Object.hasOwn(mark.dataset, "fallback") ? "first letter" : "drawn"
     );
@@ -664,43 +706,48 @@ describe("changing what Grasp may do in a connected app", () => {
   });
 
   it("leaves signing in again and disconnecting to the account's row, not to the head's Manage menu", async () => {
-    await shown(
-      {
-        id: "connection-1",
-        source: "native",
-        provider: "microsoft",
-        suite: true,
-        name: "Microsoft 365",
-        scope: "personal",
-        status: "needs_reauth",
-        ownerUserId: "u1",
-        connectedBy: "u1",
-        connectedByName: "Ada",
-        accountName: "sales@acme.test",
-        createdAt: "2026-10-01T00:00:00.000Z",
-      },
-      {
-        app: {
-          ...entry,
-          source: "native",
-          id: "microsoft",
-          suite: true,
-          name: "Microsoft 365",
-        },
-      }
-    );
+    const lapsed: ListedConnection = {
+      id: "connection-1",
+      source: "native",
+      provider: "microsoft",
+      suite: true,
+      name: "Microsoft 365",
+      scope: "personal",
+      status: "needs_reauth",
+      ownerUserId: "u1",
+      connectedBy: "u1",
+      connectedByName: "Ada",
+      accountName: "sales@acme.test",
+      createdAt: "2026-10-01T00:00:00.000Z",
+    };
+    const app = {
+      ...entry,
+      source: "native" as const,
+      id: "microsoft",
+      suite: true as const,
+      name: "Microsoft 365",
+    };
     const labelOf = (button: HTMLElement): string =>
       button.getAttribute("aria-label") ?? wordsOf(button);
-    const row = document.querySelector('[data-slot="app-account"]');
+    await shown(lapsed, { app, view: "overview" });
     await press(
       [...document.querySelectorAll("button")].find(
         (button) => labelOf(button) === "Manage"
       )
     );
+    const menu = [...document.querySelectorAll('[role="menuitem"]')].map(
+      wordsOf
+    );
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+    await shown(lapsed, { app });
+    const row = document.querySelector('[data-slot="app-account"]');
 
     expect({
       row: [...(row?.querySelectorAll("button") ?? [])].map(labelOf),
-      menu: [...document.querySelectorAll('[role="menuitem"]')].map(wordsOf),
+      menu,
     }).toStrictEqual({
       row: [
         "Sign in to Microsoft 365 (sales@acme.test) again",
@@ -733,7 +780,7 @@ describe("changing what Grasp may do in a connected app", () => {
     const menuOf = async (
       app: OfferedCatalog["entries"][number]
     ): Promise<string[]> => {
-      await shown(adas, { app });
+      await shown(adas, { app, view: "overview" });
       // The connection's state is the menu's trigger, where it has any.
       const trigger = document.querySelector(
         '[data-slot="dropdown-menu-trigger"]'
@@ -822,5 +869,110 @@ describe("changing what Grasp may do in a connected app", () => {
         (dialog) => dialog.querySelector("h2")?.textContent
       )
     ).toStrictEqual(["Sign in to Microsoft 365 again"]);
+  });
+
+  it("sets every tool from a preset in one change, the one they stand at pressed, and says what they add up to", async () => {
+    const sent = await shown(connection);
+    const presets = document.querySelector('[aria-label="Permission presets"]');
+    const shownBefore = {
+      presets: [...(presets?.querySelectorAll("button") ?? [])].map(
+        (each) =>
+          `${wordsOf(each)}${each.getAttribute("aria-pressed") === "true" ? " (on)" : ""}`
+      ),
+      says: wordsOf(
+        document.querySelector('[data-slot="app-presets"] p') ?? document.body
+      ),
+    };
+    const preset = (words: string) =>
+      [...(presets?.querySelectorAll("button") ?? [])].find(
+        (each) => wordsOf(each) === words
+      );
+    await press(preset("Read only (1)"));
+    await press(preset("Read + Ask to change (3)"));
+
+    expect({
+      shownBefore,
+      sent: sent.map(({ tools: chosen }) => chosen),
+    }).toStrictEqual({
+      shownBefore: {
+        // A toolkit's connection keeps one tool: nothing turns them all off.
+        presets: ["Read only (1)", "Read + Ask to change (3)"],
+        says: "Grasp reads automatically and always asks you to confirm before making changes.1 read · 1 ask · 1 off",
+      },
+      sent: [
+        [{ name: "HUBSPOT_LIST_CONTACTS", read: true }],
+        [
+          { name: "HUBSPOT_LIST_CONTACTS", read: true },
+          "HUBSPOT_CREATE_NOTE",
+          "HUBSPOT_DELETE_NOTE",
+        ],
+      ],
+    });
+  });
+
+  it("says a group whose tools are set one by one is Custom, and sets it whole from its pill in one press", async () => {
+    const sent = await shown(connection);
+    const notes = choiceOf("Notes")?.closest('[data-slot="app-group"]');
+    const before = {
+      custom: notes?.textContent.includes("Custom"),
+      segments: [...(choiceOf("Notes")?.querySelectorAll("button") ?? [])].map(
+        (each) => wordsOf(each)
+      ),
+      reads: [...(choiceOf("Other")?.querySelectorAll("button") ?? [])].map(
+        (each) => wordsOf(each)
+      ),
+      other: standing("Other"),
+    };
+    await pick("Notes", "Off");
+
+    expect({
+      before,
+      sent: sent.map(({ tools: chosen }) => chosen),
+    }).toStrictEqual({
+      before: {
+        custom: true,
+        // Notes only change things: they ask first, and have no Read.
+        segments: ["Off", "Ask first"],
+        reads: ["Off", "Read"],
+        other: "Read",
+      },
+      sent: [[{ name: "HUBSPOT_LIST_CONTACTS", read: true }]],
+    });
+  });
+
+  it("shows an admin whether the app is offered to the team, in words of what that means, and changes it from its switch", async () => {
+    await shown(connection);
+    const offer = document.querySelector('[role="switch"]');
+    const said = (offer?.closest("div")?.textContent ?? "").trim();
+    await press(offer);
+    const name = document.querySelector(
+      `[id="${offer?.getAttribute("aria-labelledby") ?? ""}"]`
+    )?.textContent;
+    act(() => {
+      root?.unmount();
+    });
+    document.body.innerHTML = "";
+
+    await shown(connection, {
+      app: { ...entry, offered: false },
+    });
+    const hidden = (
+      document.querySelector('[role="switch"]')?.closest("div")?.textContent ??
+      ""
+    ).trim();
+
+    expect({
+      name,
+      said,
+      hidden,
+      offers,
+    }).toStrictEqual({
+      // Only an admin connects a toolkit: members use what is shared.
+      name: "Show HubSpot to your team",
+      said: "Show HubSpot to your teamVisible to teamEveryone at your company can see HubSpot in Connectors and use the connections you share.",
+      hidden:
+        "Show HubSpot to your teamHidden from teamHidden from team members, and nobody can connect HubSpot. Connections already made keep working.",
+      offers: [["composio", "hubspot", false]],
+    });
   });
 });

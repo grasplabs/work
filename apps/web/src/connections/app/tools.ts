@@ -522,18 +522,35 @@ export const groupTools = (
 /** What a group's tools may do, as one of its presets, or `mixed` when they differ from all three. */
 export type GroupPreset = "off" | "read" | "all" | "mixed";
 
-/** What a tool may do under a group's preset: off, reads only, or reads and asked changes. */
+/**
+ * The choices a tool may take: the host's, else any for a tool that only reads; a tool that changes
+ * something may never run without asking.
+ */
+export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
+  tool.choices ??
+  (tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"]);
+
+/** A preset other than how tools stand when they differ: off, reads only, or reads and asked changes. */
+export type ToolPreset = Exclude<GroupPreset, "mixed">;
+
+/**
+ * What a tool may do under a preset: off, reads only, or reads and asked changes; Never where the
+ * preset's choice isn't one the tool may take (`choicesFor`).
+ */
 export const choiceUnder = (
-  preset: Exclude<GroupPreset, "mixed">,
+  preset: ToolPreset,
   tool: AppTool
 ): AppToolChoice => {
   if (preset === "off") {
     return "never";
   }
+  let wanted: AppToolChoice = "never";
   if (tool.kind === "read") {
-    return "read";
+    wanted = "read";
+  } else if (preset === "all") {
+    wanted = "write";
   }
-  return preset === "all" ? "write" : "never";
+  return choicesFor(tool).includes(wanted) ? wanted : "never";
 };
 
 /** The preset tools stand at now, those that can't be chosen left out. */
@@ -546,18 +563,36 @@ export const presetOf = (tools: readonly AppTool[]): GroupPreset =>
     )
   ) ?? "mixed";
 
-/**
- * The choices a tool may take: the host's, else any for a tool that only reads; a tool that changes
- * something may never run without asking.
- */
-export const choicesFor = (tool: AppTool): readonly AppToolChoice[] =>
-  tool.choices ??
-  (tool.kind === "read" ? ["never", "read", "write"] : ["never", "write"]);
-
 /** Whether a tool may be used in chats as it stands: allowed, and as a Read only where it reads. */
 export const isAllowed = (tool: AppTool) =>
   tool.unavailable === undefined &&
   (tool.choice === "write" || (tool.choice === "read" && tool.kind === "read"));
+
+/**
+ * Every tool counted: how many that can be chosen may read and may change (`openReads`,
+ * `openWrites`), and how many Grasp reads with, uses after asking, and doesn't use now.
+ */
+export const toolTally = (tools: readonly AppTool[]) => {
+  const open = tools.filter((tool) => tool.unavailable === undefined);
+  const reads = open.filter(
+    (tool) => tool.kind === "read" && tool.choice === "read"
+  ).length;
+  // A Read kept of a tool that now changes something runs as a change, after asking.
+  const asks = open.filter(
+    (tool) =>
+      tool.choice === "write" ||
+      (tool.choice === "read" && tool.kind !== "read")
+  ).length;
+  return {
+    openReads: open.filter((tool) => choiceUnder("read", tool) === "read")
+      .length,
+    openWrites: open.filter((tool) => choiceUnder("all", tool) === "write")
+      .length,
+    reads,
+    asks,
+    off: tools.length - reads - asks,
+  };
+};
 
 /** Whether a tool's name or description holds the words searched for. */
 export const matches = (tool: AppTool, query: string) => {

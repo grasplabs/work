@@ -154,6 +154,15 @@ const button = (text: string): HTMLButtonElement | undefined =>
     (each) => each.textContent?.trim() === text
   );
 
+/** The scope card's radio named `title`: its card is its label. */
+const scopeRadio = (title: string): HTMLInputElement | undefined =>
+  [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find(
+    (each) =>
+      document.querySelector(
+        `[id="${each.getAttribute("aria-labelledby") ?? ""}"]`
+      )?.textContent === title
+  );
+
 const press = async (
   element: HTMLElement | null | undefined
 ): Promise<void> => {
@@ -231,10 +240,38 @@ describe("the connect dialog's steps", () => {
       scopes.push(request?.scope);
       return await waitingForever();
     });
-    expect(document.body.textContent).toContain("Who uses it");
-    await press(button("For the company"));
+    const choice = document.querySelector('[role="radiogroup"]');
+    const chosenAtFirst = scopeRadio("Just for you")?.checked;
+    await press(scopeRadio("For the company"));
     await press(button("Sign in to Microsoft 365"));
-    expect(scopes).toStrictEqual(["shared"]);
+    expect({
+      choice: choice?.getAttribute("aria-label"),
+      chosenAtFirst,
+      scopes,
+    }).toStrictEqual({
+      choice: "Who uses it",
+      chosenAtFirst: true,
+      scopes: ["shared"],
+    });
+  });
+
+  it("has an admin who chose the company and then themselves sign in for themselves alone", async () => {
+    const scopes: unknown[] = [];
+    await opened(someone("admin"), async (request?: { scope: string }) => {
+      scopes.push(request?.scope);
+      return await waitingForever();
+    });
+    await press(scopeRadio("For the company"));
+    await press(scopeRadio("Just for you"));
+    const chosen = {
+      personal: scopeRadio("Just for you")?.checked,
+      shared: scopeRadio("For the company")?.checked,
+    };
+    await press(button("Sign in to Microsoft 365"));
+    expect({ chosen, scopes }).toStrictEqual({
+      chosen: { personal: true, shared: false },
+      scopes: ["personal"],
+    });
   });
 
   it("asks anyone else nothing, and signs in for them alone", async () => {
@@ -243,7 +280,7 @@ describe("the connect dialog's steps", () => {
       scopes.push(request?.scope);
       return await waitingForever();
     });
-    expect(document.body.textContent).not.toContain("Who uses it");
+    expect(document.querySelector('[role="radiogroup"]')).toBeNull();
     await press(button("Sign in to Microsoft 365"));
     expect(scopes).toStrictEqual(["personal"]);
   });
@@ -471,7 +508,9 @@ describe("the connect dialog's steps", () => {
     );
     const inputs = [...document.querySelectorAll("input")];
     await type(
-      inputs.find((input) => input.type !== "password"),
+      inputs.find(
+        (input) => input.type !== "password" && input.type !== "radio"
+      ),
       "acme-grasp"
     );
     await type(

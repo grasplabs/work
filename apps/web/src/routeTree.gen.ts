@@ -20,6 +20,7 @@ import { Route as ShellIndexRouteImport } from './routes/_shell.index'
 import { Route as ShellSplatRouteImport } from './routes/_shell.$'
 import { Route as ShellBrainRouteImport } from './routes/_shell.brain'
 import { Route as ShellConnectMicrosoftRouteImport } from './routes/_shell.connect-microsoft'
+import { Route as ShellEmptyPreviewRouteImport } from './routes/_shell.empty-preview'
 import { Route as ShellInboxRouteImport } from './routes/_shell.inbox'
 import { Route as ShellSettingsRouteImport } from './routes/_shell.settings'
 import { Route as DecisionsDecisionRouteImport } from './routes/decisions.$decision'
@@ -116,6 +117,11 @@ const ShellBrainRoute = ShellBrainRouteImport.update({
 const ShellConnectMicrosoftRoute = ShellConnectMicrosoftRouteImport.update({
   id: '/connect-microsoft',
   path: '/connect-microsoft',
+  getParentRoute: () => ShellRoute,
+} as any)
+const ShellEmptyPreviewRoute = ShellEmptyPreviewRouteImport.update({
+  id: '/empty-preview',
+  path: '/empty-preview',
   getParentRoute: () => ShellRoute,
 } as any)
 const ShellInboxRoute = ShellInboxRouteImport.update({
@@ -350,6 +356,7 @@ export interface FileRoutesByFullPath {
   '/$': typeof ShellSplatRoute
   '/brain': typeof ShellBrainRouteWithChildren
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/empty-preview': typeof ShellEmptyPreviewRoute
   '/inbox': typeof ShellInboxRoute
   '/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -403,6 +410,7 @@ export interface FileRoutesByTo {
   '/waiting': typeof WaitingRoute
   '/$': typeof ShellSplatRoute
   '/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/empty-preview': typeof ShellEmptyPreviewRoute
   '/inbox': typeof ShellInboxRoute
   '/decisions/$decision': typeof DecisionsDecisionRoute
   '/': typeof ShellIndexRoute
@@ -459,6 +467,7 @@ export interface FileRoutesById {
   '/_shell/$': typeof ShellSplatRoute
   '/_shell/brain': typeof ShellBrainRouteWithChildren
   '/_shell/connect-microsoft': typeof ShellConnectMicrosoftRoute
+  '/_shell/empty-preview': typeof ShellEmptyPreviewRoute
   '/_shell/inbox': typeof ShellInboxRoute
   '/_shell/settings': typeof ShellSettingsRouteWithChildren
   '/decisions/$decision': typeof DecisionsDecisionRoute
@@ -517,6 +526,7 @@ export interface FileRouteTypes {
     | '/$'
     | '/brain'
     | '/connect-microsoft'
+    | '/empty-preview'
     | '/inbox'
     | '/settings'
     | '/decisions/$decision'
@@ -570,6 +580,7 @@ export interface FileRouteTypes {
     | '/waiting'
     | '/$'
     | '/connect-microsoft'
+    | '/empty-preview'
     | '/inbox'
     | '/decisions/$decision'
     | '/'
@@ -625,6 +636,7 @@ export interface FileRouteTypes {
     | '/_shell/$'
     | '/_shell/brain'
     | '/_shell/connect-microsoft'
+    | '/_shell/empty-preview'
     | '/_shell/inbox'
     | '/_shell/settings'
     | '/decisions/$decision'
@@ -761,6 +773,13 @@ declare module '@tanstack/react-router' {
       path: '/connect-microsoft'
       fullPath: '/connect-microsoft'
       preLoaderRoute: typeof ShellConnectMicrosoftRouteImport
+      parentRoute: typeof ShellRoute
+    }
+    '/_shell/empty-preview': {
+      id: '/_shell/empty-preview'
+      path: '/empty-preview'
+      fullPath: '/empty-preview'
+      preLoaderRoute: typeof ShellEmptyPreviewRouteImport
       parentRoute: typeof ShellRoute
     }
     '/_shell/inbox': {
@@ -1147,6 +1166,7 @@ interface ShellRouteChildren {
   ShellSplatRoute: typeof ShellSplatRoute
   ShellBrainRoute: typeof ShellBrainRouteWithChildren
   ShellConnectMicrosoftRoute: typeof ShellConnectMicrosoftRoute
+  ShellEmptyPreviewRoute: typeof ShellEmptyPreviewRoute
   ShellInboxRoute: typeof ShellInboxRoute
   ShellSettingsRoute: typeof ShellSettingsRouteWithChildren
   ShellIndexRoute: typeof ShellIndexRoute
@@ -1169,6 +1189,7 @@ const ShellRouteChildren: ShellRouteChildren = {
   ShellSplatRoute: ShellSplatRoute,
   ShellBrainRoute: ShellBrainRouteWithChildren,
   ShellConnectMicrosoftRoute: ShellConnectMicrosoftRoute,
+  ShellEmptyPreviewRoute: ShellEmptyPreviewRoute,
   ShellInboxRoute: ShellInboxRoute,
   ShellSettingsRoute: ShellSettingsRouteWithChildren,
   ShellIndexRoute: ShellIndexRoute,

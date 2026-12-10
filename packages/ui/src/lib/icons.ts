@@ -67,6 +67,7 @@ import {
   ComputerTerminal01Icon,
   ContrastIcon as HugeContrastIcon,
   Copy01Icon,
+  CubeIcon as HugeCubeIcon,
   Cursor02Icon,
   DashboardSquare01Icon,
   Database01Icon,
@@ -120,6 +121,8 @@ import {
   PauseIcon as HugePauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
+  PinIcon as HugePinIcon,
+  PinOffIcon as HugePinOffIcon,
   PlayIcon as HugePlayIcon,
   Redo02Icon,
   Refresh01Icon,
@@ -415,6 +418,8 @@ export const CoinsIcon: IconData = Coins01Icon;
 export const ContrastIcon: IconData = HugeContrastIcon;
 /** Copy to the clipboard. Copy01Icon. */
 export const CopyIcon: IconData = Copy01Icon;
+/** An app or modular building block. CubeIcon. */
+export const CubeIcon: IconData = HugeCubeIcon;
 /** A source of records: a table, a database. Database01Icon. */
 export const DatabaseIcon: IconData = Database01Icon;
 /** A column of money. Dollar01Icon. */
@@ -562,6 +567,10 @@ export const PencilIcon: IconData = PencilEdit02Icon;
  * Read only: the person may open and read it, not change it (a document shared to view). Not
  * Lock, which says it cannot be opened at all. Edit's pencil, struck through. EditOff03Icon. */
 export const PencilOffIcon: IconData = EditOff03Icon;
+/** Pin something to the top of a list. PinIcon. */
+export const PinIcon: IconData = HugePinIcon;
+/** Remove something from the top of a list. PinOffIcon. */
+export const PinOffIcon: IconData = HugePinOffIcon;
 /** Play something through once. PlayIcon. */
 export const PlayIcon: IconData = HugePlayIcon;
 /** Add something new. Add01Icon. */

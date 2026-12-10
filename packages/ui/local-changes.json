@@ -1,5 +1,15 @@
 [
   {
+    "path": "src/blocks/app-shell-01/app-shell-01-sidebar.tsx",
+    "reason": "A calmer sidebar: a group's label runs on into a hairline to its end; the rows of a group that folds stand flush with the rest, not in from its label; the way to all of a group's rows takes the rows' weight, in their quieter ink; and no rule over the person at the foot, whose row keeps the standard single-line height and compact avatar when no detail line is given; and a row's one-line name too long for it (a chat's title) is softened where it is cut (a gentle fade of 18px, 20px at its end while it pans), not ended in an ellipsis, and pans to its end at a reading pace while its row is pointed at, gliding back as the pointer leaves (still under reduced motion, where its tooltip shows it whole); and a pinned chat's pin stays while the row's ⋯ shows, stepping just before it.",
+    "since": "2026-12-09"
+  },
+  {
+    "path": "src/components/alert.tsx",
+    "reason": "An alert's × close button does not need a hover tooltip over the banner.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/button-group.tsx",
     "reason": "The line beside a button goes while its menu is open (data-open) too, as it does while it is pressed or held on, now that a ghost Button shows its fill then. And the group's edge is the outline Button's own (bevel-muted-border), not the fainter border-strong, so a group beside a Button (an App preview's controls beside Share) reads as one of a kind.",
     "since": "2026-12-01"
@@ -10,14 +20,19 @@
     "since": "2026-12-01"
   },
   {
+    "path": "src/components/chart.tsx",
+    "reason": "ChartArea takes curve=\"smooth\", a monotone curve through its points that never dips under a zero or overshoots a peak; reach=\"edges\", the line and fill carried on from the first point to the drawing's start (up out of the ground with fade=\"start\") and level from the last to its end, for an area that bleeds off a card while each point stands in its column; fade=\"start\", the line and fill coming out of the ground over that lead-in (else the first third); peak, the highest value said in quiet figures over its point, the chart keeping room above for it; and flagKey, a ringed destructive dot on the line at each row where that key is above zero (a day with failures). Its dot under the pointer stands in a soft glow over a clear cut down through the fill. ChartValue, a series the tooltip and the table say but nothing draws. ChartXAxis takes spread=\"columns\", each point in the middle of an equal share of the width with every name shown, and highlight=\"active\", the name under the pointer lit in the foreground ink. ChartContainer takes onActiveChange, the row under the pointer or the keys, for a readout beside the drawing; ChartTooltip takes panel={false}, the floating panel left out while the hover line, the dot and the live region stay. And the tooltip names its point by the chart's xKey from the row, so a chart with no ChartXAxis says the day, not the row's index.",
+    "since": "2026-12-10"
+  },
+  {
     "path": "src/components/command.tsx",
     "reason": "In a Popover's panel a Command draws no surface of its own, as in CommandDialog's: one surface, not a box in a box. It marks itself data-slot=\"command\", by which the panel leaves out its padding.",
     "since": "2026-11-26"
   },
   {
     "path": "src/components/item.tsx",
-    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through.",
-    "since": "2026-11-28"
+    "reason": "A pressable outline or muted row keeps its solid fill under the hover and press tints, laid over it, so a canvas behind the page never shows through. And a row of a separated ItemGroup stands 4px in from the list's sides as from its top and foot (not in a side panel's card, which stays flush), its corner the card's less 4px and its inline room 4px less, so a pointer's fill floats evenly inside a card's every edge while its words stay 16px from the edge and the hairlines still run edge to edge.",
+    "since": "2026-12-09"
   },
   {
     "path": "src/components/popover.tsx",
@@ -31,12 +46,27 @@
   },
   {
     "path": "src/components/prompt-input.tsx",
-    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X.",
+    "reason": "A product's own drawing of a voice (voiceField), fetched as the first voice starts, in the field's place on a canvas that reaches from the bar's foot to its top (in a compact card, from the card's foot); and of what a dictation hears (heard), over the text, in place of the lighter words after it. And timed={false} on PromptInputVoice leaves the running time out, where the page keeps its own. A voice's mute shows the microphone struck through while it is off, named Unmute, with no held fill; and its close is the words Type instead, not an X. Mention tokens render as soft tinted pills with an optional leading icon or logo mark.",
     "since": "2026-11-25"
+  },
+  {
+    "path": "src/components/sidebar.stylex.ts",
+    "reason": "Markers for the borderless sub-level header so Back expands its label on hover/focus while the level title dims quietly.",
+    "since": "2026-12-09"
+  },
+  {
+    "path": "src/components/sidebar.tsx",
+    "reason": "A calmer sidebar: rows in the sidebar's full neutral ink while icon-only header controls stay quiet until hovered; the page you are on a borderless raised card with a soft shadow; a count its figures alone, no pill; more room between groups with a label's top padding given to that gap; a hover-only row action reserves no end room at rest (unless an end mark is shown) and draws its three dots without a background box on hover; a pinned row keeps its pin's room at rest and room for the pin and ⋯ side by side while ⋯ shows; and a borderless sub-level header at standard row weight with a hover-expanding Back label and no divider rule underneath.",
+    "since": "2026-12-09"
   },
   {
     "path": "src/lib/i18n.tsx",
     "reason": "speechButton.unmute, the name of a voice's mute while it is off; and voice.close as Type instead, for the words button that gives the text back.",
     "since": "2026-11-26"
+  },
+  {
+    "path": "src/lib/icons.ts",
+    "reason": "Export CubeIcon, PinIcon, and PinOffIcon (Hugeicons) for Apps and pinned chats in the product sidebar.",
+    "since": "2026-12-09"
   }
 ]

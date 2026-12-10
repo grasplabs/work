@@ -223,7 +223,7 @@ test("a link to an app, opened signed out, leads through sign-in to the app in t
 }) => {
   await page.goto(`/apps/${app}/pages/home`);
   await expect(
-    page.getByRole("link", { name: "Sign in with a code" })
+    page.getByRole("link", { name: "Invited as a guest? Use a code" })
   ).toBeVisible();
   const returnTo = new URL(page.url()).searchParams.get("returnTo");
   expect(returnTo).toBe(`/apps/${app}/pages/home`);

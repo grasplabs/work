@@ -10,12 +10,23 @@ import type { ReactNode } from "react";
 
 const NeedsTopClearanceContext = createContext(false);
 
-/** Publishes whether the floating top-left sidebar button occupies the corner (inside `SidebarProvider`). */
-export const TopClearanceProvider = ({ children }: { children: ReactNode }) => {
+/** Publishes whether floating corner controls occupy the top-left or top-right of the card. */
+export const TopClearanceProvider = ({
+  chatCorner = false,
+  children,
+}: {
+  chatCorner?: boolean;
+  children: ReactNode;
+}) => {
   const { state, isMobile } = useSidebar();
   return (
     <NeedsTopClearanceContext value={isMobile || state === "collapsed"}>
-      {children}
+      <div
+        data-chat-corner={chatCorner ? "true" : undefined}
+        style={{ display: "contents" }}
+      >
+        {children}
+      </div>
     </NeedsTopClearanceContext>
   );
 };

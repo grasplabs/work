@@ -23,7 +23,8 @@
 // lines of words are words.
 //
 // In an ItemGroup each Item is a list item; an ItemSeparator between two draws the page's hairline,
-// and `separated` draws it between every two.
+// and `separated` draws it between every two, each row then 4px in from the list's sides as from
+// its top and foot, so a pointer's fill floats 4px inside a card's every edge.
 // An ItemGrid lays Items out as tiles, each at least the width its `tileSize` gives. Before its
 // data, `loading` keeps the row's boxes: a part given empty waits as a quiet placeholder of its own
 // size. In a narrow row the actions drop under the words, on the row's end edge, by the row's own
@@ -775,6 +776,15 @@ const styles = stylex.create({
     display: "grid",
     minWidth: 0,
   },
+  // A separated list's row stands 4px in from the list's sides, as it does from a hairline and the
+  // list's top and foot, so a pointer's fill floats 4px inside every edge of the card. The hairlines
+  // between rows still run edge to edge. In a side panel's card the list stays flush.
+  separatedRow: {
+    paddingInline: {
+      default: space["1"],
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: 0,
+    },
+  },
   // In a side panel's card the hairline is the top of the row after it, and takes no height.
   separator: {
     display: "grid",
@@ -843,6 +853,51 @@ const roomOf = {
   default: styles.default,
 } as const;
 
+// A row of a separated list, 4px in from the list's sides (styles.separatedRow): its corner is the
+// card's less that 4px, so the two curves are concentric, and its inline room is 4px less, so its
+// mark and words stay where they stand in a flush list (16px from the card's edge). In a side
+// panel's card, where the list stays flush, each keeps its own size's values.
+const insetRoom = stylex.create({
+  default: {
+    borderRadius: {
+      default: `calc(${radius.xl} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: radius.xl,
+    },
+    paddingInline: {
+      default: `calc(${space["4"]} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: space["4"],
+    },
+  },
+  sm: {
+    borderRadius: {
+      default: `calc(${radius.xl} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: radius.xl,
+    },
+    paddingInline: {
+      default: `calc(${space["4"]} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: space["4"],
+    },
+  },
+  xs: {
+    borderRadius: {
+      default: `calc(${radius.xl} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: radius.xl,
+    },
+    paddingInlineStart: {
+      default: `calc(${space.tableCellInline} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]:
+        space.sidePanelPadding,
+    },
+    paddingInlineEnd: {
+      default: `calc(${space.tableCellInline} - ${space["1"]})`,
+      [stylex.when.ancestor(":is(*)", sidePanelCardMarker)]: {
+        default: space.sidePanelPadding,
+        ":not(:has([data-slot=item-actions]))": `calc(${space.sidePanelPadding} + ${itemVars.actionRoom})`,
+      },
+    },
+  },
+});
+
 // The row's size, for a mark's box and the words' gap.
 const RowSize = createContext<ItemSize>("default");
 // Whether the row waits for its data: an empty part then draws its placeholder.
@@ -888,6 +943,8 @@ const attributesOf = (props: object): Record<string, unknown> =>
 const TitlePress = createContext<Press | undefined>(undefined);
 // Whether the Item stands in an ItemGroup or an ItemGrid: then it is a list item.
 const InList = createContext(false);
+// Whether the Item is a row of a separated ItemGroup: then it stands 4px in from the list's sides.
+const InSeparatedList = createContext(false);
 
 /** Whether the parts hold one of these parts with something in it. */
 const holds = (children: ReactNode, parts: readonly unknown[]) =>
@@ -1178,12 +1235,14 @@ const lookOf = (
     wraps,
     style,
   }: RowShape,
-  pressed: boolean
+  pressed: boolean,
+  inset: boolean
 ) =>
   stylex.props(
     itemMarker,
     styles.item,
     roomOf[size],
+    inset && insetRoom[size],
     looks[variant],
     (variant === "outline" || active || status !== undefined) && styles.edge,
     pressed && [styles.stretched, styles.focusBand],
@@ -1217,7 +1276,9 @@ const Parts = ({
     <RowSize value={size}>
       <RowLoading value={loading}>
         <RowStatus value={status}>
-          <RowStatusWords value={said}>{parts}</RowStatusWords>
+          <RowStatusWords value={said}>
+            <InSeparatedList value={false}>{parts}</InSeparatedList>
+          </RowStatusWords>
         </RowStatus>
       </RowLoading>
     </RowSize>
@@ -1230,6 +1291,7 @@ const PressRow = ({
   ...shape
 }: RowShape & { element: Press["element"] }) => {
   const id = useId();
+  const inset = use(InSeparatedList);
   const {
     href,
     onClick,
@@ -1259,7 +1321,7 @@ const PressRow = ({
       data-slot="item"
       data-status={status}
       aria-busy={loading || undefined}
-      {...lookOf(shape, true)}
+      {...lookOf(shape, true, inset)}
     >
       {/* oxlint-disable-next-line react/jsx-no-constructed-context-values -- compiled */}
       <TitlePress value={press}>
@@ -1283,6 +1345,7 @@ const Row = ({ children, asChild = false, ...props }: ItemProps) => {
     wraps: holds(parts, [ItemActions, ItemHeader, ItemFooter]),
   };
   const { href, onClick, active = false, loading = false, status } = shape;
+  const inset = use(InSeparatedList);
   if (
     element !== undefined ||
     (href !== undefined && href !== "") ||
@@ -1296,7 +1359,7 @@ const Row = ({ children, asChild = false, ...props }: ItemProps) => {
       data-status={status}
       aria-current={active ? "true" : undefined}
       aria-busy={loading || undefined}
-      {...lookOf(shape, false)}
+      {...lookOf(shape, false, inset)}
     >
       <Parts {...shape} toggles={false} />
     </div>
@@ -1305,6 +1368,7 @@ const Row = ({ children, asChild = false, ...props }: ItemProps) => {
 
 /** One row of a list: its name, a line about it, a mark and its actions, or a link or a choice. */
 export const Item = (props: ItemProps) => {
+  const separated = use(InSeparatedList);
   if (!use(InList)) {
     return <Row {...props} />;
   }
@@ -1312,7 +1376,7 @@ export const Item = (props: ItemProps) => {
   // caller's layout is the list item's.
   const { style, ...rest } = props;
   return (
-    <li {...stylex.props(styles.row, style)}>
+    <li {...stylex.props(styles.row, separated && styles.separatedRow, style)}>
       <Row {...rest} />
     </li>
   );
@@ -1386,7 +1450,9 @@ export const ItemGroup = ({
         style
       )}
     >
-      {separated ? separate(children) : children}
+      <InSeparatedList value={separated}>
+        {separated ? separate(children) : children}
+      </InSeparatedList>
     </ul>
   </InList>
 );
@@ -1414,7 +1480,7 @@ export const ItemGrid = ({
         style
       )}
     >
-      {children}
+      <InSeparatedList value={false}>{children}</InSeparatedList>
     </ul>
   </InList>
 );

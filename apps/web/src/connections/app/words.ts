@@ -19,19 +19,12 @@ export interface AppIntegrationWords {
   newClient: string;
   disconnect: string;
   close: string;
-  /** A tile's fact for an app that is not connected: how many tools it has. */
+  /** How many tools an app has, where they aren't read yet. */
   tools: (count: number) => string;
-  /** A tile's fact for a connected app: how many of its tools Grasp may use. */
-  allowed: (allowed: number, of: number) => string;
-  /** Asks for attention on a tile. */
-  needsSignIn: string;
+  /** Asks for attention on a connector's row: it has to be connected again. */
   needsConnect: string;
-  /** An app that works but has an account that needs someone: its tile, its state. */
+  /** An app that works but has an account that needs someone: its row, its state. */
   needsYou: string;
-  /** How many apps need someone, said where the page sums up its apps (`AppsState`). */
-  appsNeedYou: (count: number) => string;
-  /** How many apps are connected, where none needs anyone (`AppsState`). */
-  connectedCount: (count: number) => string;
   account: string;
   connection: string;
   signedInAs: string;
@@ -89,15 +82,41 @@ export interface AppIntegrationWords {
    * read from the tools' ids.
    */
   toolGroup: (key: string) => string | undefined;
-  readsWord: string;
-  changesWord: string;
+  /** A tool's kind, as a small badge before its name: it reads, or it asks before it changes something. */
+  readBadge: string;
+  asksBadge: string;
   /** A description cut at its lines: show it whole, then cut it again. */
   showMore: string;
   showLess: string;
-  /** Whether the app is offered in the organization: the switch's name, and the one line that says what its state means. */
-  offered: string;
-  offeredOn: string;
-  offeredOff: string;
+  /**
+   * Whether the app is offered in the organization: the setting's title (and its switch's name),
+   * its state as a word, and the line that says what that state means. `membersConnect` is
+   * whether a member connects an account of their own, else only an admin connects it.
+   */
+  offerTitle: (app: string, membersConnect: boolean) => string;
+  offeredState: string;
+  hiddenState: string;
+  offeredOn: (app: string, membersConnect: boolean) => string;
+  offeredOff: (app: string) => string;
+  /** The presets over every tool: their group's name, and each preset with how many tools it allows. */
+  presets: string;
+  allOff: string;
+  readOnly: (count: number) => string;
+  readAndAsk: (count: number) => string;
+  askOnly: (count: number) => string;
+  /** What the tools allowed add up to in a chat, in one sentence. */
+  nothingAllowed: (app: string) => string;
+  readsOnly: string;
+  readsAndAsks: string;
+  /** How many tools read, ask first, and are off. */
+  tally: (reads: number, asks: number, off: number) => string;
+  /** A group's choice, as one of three: off, reads only, or reads and asked changes (asked changes alone where it only changes). */
+  groupOff: string;
+  groupRead: string;
+  groupReadAsk: string;
+  groupAsk: string;
+  /** A group whose tools are set one by one, matching none of the three. */
+  custom: string;
 }
 
 /** The app's parts' words, in the page's language. */
@@ -152,15 +171,8 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     close: t`Close`,
     tools: (toolCount) =>
       t`${plural(toolCount, { one: "# tool", other: "# tools" })}`,
-    allowed: (allowed, total) =>
-      t`${plural(total, { one: `${allowed} of # tool allowed`, other: `${allowed} of # tools allowed` })}`,
-    needsSignIn: t`Sign in again`,
     needsConnect: t`Connect again`,
     needsYou: t({ message: "Needs you", context: "state of one app" }),
-    appsNeedYou: (count) =>
-      t`${plural(count, { one: "# app needs you", other: "# apps need you" })}`,
-    connectedCount: (count) =>
-      t`${plural(count, { one: "# connected", other: "# connected" })}`,
     account: t`Account`,
     connection: t`Connection`,
     signedInAs: t`Signed in as`,
@@ -216,12 +228,74 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),
-    readsWord: t`Reads`,
-    changesWord: t`Changes`,
+    readBadge: t({ message: "Read", context: "a tool that only reads" }),
+    asksBadge: t({
+      message: "Asks first",
+      context: "a tool that changes something, and asks before it does",
+    }),
     showMore: t`Show more`,
     showLess: t`Show less`,
-    offered: t`Available in your organization`,
-    offeredOn: t`Members see it in Connectors.`,
-    offeredOff: t`Hidden from members, and no one can connect it.`,
+    offerTitle: (app, membersConnect) =>
+      membersConnect
+        ? t`Allow team members to connect ${app}`
+        : t`Show ${app} to your team`,
+    offeredState: t`Visible to team`,
+    hiddenState: t`Hidden from team`,
+    offeredOn: (app, membersConnect) =>
+      membersConnect
+        ? t`Everyone at your company can see ${app} in Connectors and sign in with their own account.`
+        : t`Everyone at your company can see ${app} in Connectors and use the connections you share.`,
+    offeredOff: (app) =>
+      t`Hidden from team members, and nobody can connect ${app}. Connections already made keep working.`,
+    presets: t`Permission presets`,
+    allOff: t`Turn all off`,
+    readOnly: (count) =>
+      t({
+        message: `Read only (${count})`,
+        comment:
+          "A preset that lets Grasp use every tool that only reads; {count} is how many.",
+      }),
+    readAndAsk: (count) =>
+      t({
+        message: `Read + Ask to change (${count})`,
+        comment:
+          "A preset that lets Grasp read, and change things after asking; {count} is how many tools.",
+      }),
+    askOnly: (count) =>
+      t({
+        message: `Ask to change (${count})`,
+        comment:
+          "A preset that lets Grasp change things after asking; {count} is how many tools.",
+      }),
+    nothingAllowed: (app) =>
+      t`Grasp won't use ${app} in chats until you allow tools below.`,
+    readsOnly: t`Read-only: Grasp looks things up automatically and never sends or changes anything.`,
+    readsAndAsks: t`Grasp reads automatically and always asks you to confirm before making changes.`,
+    tally: (reads, asks, off) =>
+      t({
+        message: `${reads} read · ${asks} ask · ${off} off`,
+        comment:
+          "How many of an app's tools Grasp uses to read, uses after asking, and doesn't use.",
+      }),
+    groupOff: t({
+      message: "Off",
+      context: "what Grasp may do with a group of tools",
+    }),
+    groupRead: t({
+      message: "Read",
+      context: "what Grasp may do with a group of tools",
+    }),
+    groupReadAsk: t({
+      message: "Read & Ask",
+      context: "what Grasp may do with a group of tools",
+    }),
+    groupAsk: t({
+      message: "Ask first",
+      context: "what Grasp may do with a group of tools",
+    }),
+    custom: t({
+      message: "Custom",
+      context: "a group of tools set one by one",
+    }),
   };
 };

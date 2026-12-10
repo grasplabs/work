@@ -9,10 +9,7 @@ import { useEffect, useState } from "react";
 import { formatDate } from "../format.ts";
 import type { App, AppConnection } from "./app/model.ts";
 import { rollUp } from "./app/state.ts";
-import { useAppIntegrationWords } from "./app/words.ts";
-import type { AppIntegrationWords } from "./app/words.ts";
 import { fixOf } from "./fix.ts";
-import { groupLabel } from "./groups.ts";
 import { aboutOf } from "./integration-facts.ts";
 import type { Integration } from "./integrations.ts";
 import { reliedOnLapsed, workflowsOf } from "./integrations.ts";
@@ -192,43 +189,5 @@ export const useAppOf = (identity: Pick<Identity, "role" | "userId">) => {
       ...(rows.length === 0 ? {} : { connections: rows }),
       ...(workflows === undefined ? {} : { workflows }),
     };
-  };
-};
-
-/**
- * A tile's own words, where its one fact says more than the part's: a
- * hidden app is not offered; one without a tool count is of its kind; a
- * Composio app says how many of its tools its admin allowed; and an app
- * that stopped working which this person can't connect again waits for an
- * admin.
- */
-export const useTileWords = (identity: Pick<Identity, "role">) => {
-  const { t, i18n } = useLingui();
-  const words = useAppIntegrationWords();
-  return (
-    integration: Integration,
-    uses?: readonly ConnectionWorkflows[]
-  ): Partial<AppIntegrationWords> => {
-    const primary = primaryOf(integration, uses);
-    if (primary === undefined) {
-      if (integration.listed && !integration.offered) {
-        return { tools: () => t`Not offered` };
-      }
-      return integration.toolCount === undefined
-        ? { tools: () => i18n._(groupLabel[integration.group]) }
-        : {};
-    }
-    if (
-      primary.status === "needs_reauth" &&
-      fixOf(integration, identity) === "none"
-    ) {
-      return { needsConnect: t`Waiting for an admin` };
-    }
-    const allowed = primary.offeredTools ?? primary.tools;
-    return integration.source === "composio" &&
-      allowed !== undefined &&
-      integration.toolCount !== undefined
-      ? { works: words.allowed(allowed.length, integration.toolCount) }
-      : {};
   };
 };

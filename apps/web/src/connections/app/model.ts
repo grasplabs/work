@@ -1,4 +1,4 @@
-// The data an app's tile, panel and page draw (app-integration.tsx): the app, its tools and what
+// The data an app's panel and page draw (panel.tsx, page.tsx): the app, its tools and what
 // Grasp may do with each, and its connection when it has one. The host keeps it all and hands it in;
 // a change of what a tool may do comes back through `onToolsChange`.
 import type { ReactNode } from "react";

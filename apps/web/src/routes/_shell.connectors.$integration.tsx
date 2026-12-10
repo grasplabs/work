@@ -2,7 +2,6 @@ import type { ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { useSettled } from "../connections/app-of.tsx";
@@ -25,7 +24,6 @@ import type { Integration } from "../connections/integrations.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
 import { PageBanner } from "../frame/page-banner.tsx";
-import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
@@ -41,7 +39,8 @@ import type { Loaded } from "../load-from-core.tsx";
 // `connection=<id>` (and `again=1` when it signed in again), and opens the
 // success toast.
 
-type Tab = "overview" | "workflows" | "account";
+/** Which view of the app: its settings alone; its overview where unset. */
+type Tab = "settings";
 
 interface IntegrationSearch {
   tab?: Tab;
@@ -113,24 +112,20 @@ const Notices = ({
   );
 };
 
-const columnStyles = stylex.create({
-  crumbs: {
-    width: "100%",
-    maxWidth: "40rem",
-    marginInline: "auto",
-  },
-});
-
 /** One app's page: the library's app page, with its notices and its connections' access in its column. */
 const IntegrationPage = ({ integration }: { integration: Integration }) => {
-  const { held, tools, catalog, uses, connectorTools } = Route.useLoaderData();
+  const { held, tools, catalog, uses, connectorTools, brain } =
+    Route.useLoaderData();
   const { identity } = Route.useRouteContext();
-  const { connection, again = false } = Route.useSearch();
+  const { tab, connection, again = false } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const { t } = useLingui();
   const read = useSettled(integration.listed ? tools : undefined);
   const used = useSettled(uses);
   const blockable = useSettled(connectorTools);
+  // What the Brain keeps of it, said among its facts once read; a read that
+  // fails leaves the fact out, saying nothing.
+  const kept = useSettled(brain);
   // Read once for the page: the access cards choose them, and the tools
   // card says when a shared connection is open to nobody.
   const audiences = useConnectionAudiences(
@@ -142,9 +137,6 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
   const returned = returnedOf(integration.connections, connection);
   return (
     <CalmPage>
-      <div {...stylex.props(columnStyles.crumbs)}>
-        <PageCrumbs crumbs={[{ label: t`Connectors`, to: "/connectors" }]} />
-      </div>
       <ConnectedToast
         again={again || returned.again}
         app={integration.name}
@@ -163,12 +155,16 @@ const IntegrationPage = ({ integration }: { integration: Integration }) => {
       <IntegrationAppPage
         audiences={audiences}
         blockable={blockable}
+        brain={kept?.state === "ready" ? kept.data : undefined}
         identity={identity}
         integration={integration}
+        notices={
+          <Notices catalog={catalog} integration={integration} tools={read} />
+        }
         tools={read}
         uses={used}
+        view={tab === "settings" ? "settings" : "overview"}
       >
-        <Notices catalog={catalog} integration={integration} tools={read} />
         <HeldNotLoaded held={held} />
         <ConnectionsAccess
           audiences={audiences}
@@ -238,10 +234,7 @@ const IntegrationRoute = () => {
 
 export const Route = createFileRoute("/_shell/connectors/$integration")({
   validateSearch: (search: Record<string, unknown>): IntegrationSearch => ({
-    tab:
-      search.tab === "account" || search.tab === "workflows"
-        ? search.tab
-        : undefined,
+    tab: search.tab === "settings" ? search.tab : undefined,
     connection:
       typeof search.connection === "string" ? search.connection : undefined,
     again: search.again === 1 || search.again === "1" ? true : undefined,
@@ -275,6 +268,12 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
         );
       }
     }
+    // What the Brain keeps of the shared connections this person may read,
+    // not awaited either: a fact on the page, never a reason to wait.
+    const brain = loadFromCore(
+      core,
+      async (session) => await session.brainSources.connections()
+    );
     const read = await loadIntegrations(core, identity, { held: true });
     // A native app's are shown only for a suite, which is what the catalog
     // marks as one (`CatalogEntry.suite`).
@@ -289,7 +288,7 @@ export const Route = createFileRoute("/_shell/connectors/$integration")({
       );
     const connectorTools =
       parsed?.source === "native" && !suite ? undefined : blockable;
-    return { ...read, tools, connectorTools };
+    return { ...read, tools, connectorTools, brain };
   },
   // No `shouldReload`: a tab, or a notice dropped (the search), keeps what
   // was read; opening this app or another reads it again, as does a change

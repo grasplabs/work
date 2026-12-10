@@ -15,16 +15,24 @@ export const PageBannerProvider = ({
   children: ReactNode;
 }) => <BannerSlotContext value={slot}>{children}</BannerSlotContext>;
 
+const dismiss = (): void => {
+  // Handled by Damsko Alert's own closed state until the page mounts again.
+};
+
 /**
  * A page-level notice rendered edge-to-edge in `AppShellCard`'s top banner bar
  * (using Damsko's `Alert appearance="banner"`), above the page content and
- * corner controls. Falls back to rendering in place outside `AppFrame` (tests).
+ * corner controls. Dismissible by default so every page banner shares the same
+ * quiet `×` close button. Falls back to rendering in place outside `AppFrame` (tests).
  */
 export const PageBanner = ({
   appearance: _appearance,
+  dismissible = true,
+  onClose,
   ...props
-}: AlertProps) => {
+}: AlertProps & { dismissible?: boolean }) => {
   const slot = use(BannerSlotContext);
-  const banner = <Alert {...props} appearance="banner" />;
+  const close = dismissible ? (onClose ?? dismiss) : undefined;
+  const banner = <Alert {...props} appearance="banner" onClose={close} />;
   return slot === null ? banner : createPortal(banner, slot);
 };

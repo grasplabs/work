@@ -45,7 +45,7 @@ export const TargetLink = ({
     return (
       <Link
         params={{ integration: destination.integration }}
-        search={{ tab: "account" }}
+        search={{ tab: "settings" }}
         to="/connectors/$integration"
         {...props}
       />

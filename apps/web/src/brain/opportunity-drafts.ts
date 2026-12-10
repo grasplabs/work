@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
 import type { Session } from "../core.ts";
 import { formatDecimal, formatList } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
+import { skillSlugOf } from "./skill-card/parse-skill-doc.ts";
 
 // Drafting from an opportunity an admin picks (GRA-1751), through the
 // paths a builder already has, never one of its own: a workflow or an
@@ -171,18 +172,8 @@ export const briefOf = (
   ].join("\n");
 };
 
-/** Most characters of a skill's name, as the SKILL.md format has it. */
-const skillNameMaxLength = 64;
-
-/** A skill's name from a routine's: lowercase letters, digits and hyphens, as a SKILL.md names it. */
-const skillNameOf = (name: string): string =>
-  name
-    .normalize("NFKD")
-    .replaceAll(/\p{M}/gu, "")
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/gu, "-")
-    .slice(0, skillNameMaxLength)
-    .replaceAll(/^-+|-+$/gu, "") || "routine";
+/** A skill's name from a routine's, as a SKILL.md names it. */
+const skillNameOf = (name: string): string => skillSlugOf(name) || "routine";
 
 /** Control characters, line breaks among them. */
 const controlCharacters = /\p{Cc}/gu;

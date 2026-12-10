@@ -1,6 +1,6 @@
-// An app's state from its accounts', and whether it needs someone: the one rule the tile, the panel,
-// the page's header and a page's summary share.
-import type { App, AppState } from "./model";
+// An app's state from its accounts': the one rule a connector's row, the panel and the page's head
+// share.
+import type { AppState } from "./model";
 
 /**
  * An app's state from its accounts' states: `works` when every one works; when none works, the
@@ -18,7 +18,3 @@ export const rollUp = (states: readonly AppState[]): AppState | undefined => {
   }
   return states.includes("sign-in") ? "sign-in" : "reconnect";
 };
-
-/** Whether an app needs someone: one of its accounts ran out or must be connected again. */
-export const needsYou = (app: App) =>
-  app.connection !== undefined && app.connection.state !== "works";

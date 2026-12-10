@@ -52,6 +52,7 @@ import {
   useActiveTooltipCoordinate,
   useActiveTooltipDataPoints,
   useActiveTooltipLabel,
+  useIsTooltipActive,
   usePlotArea,
   useXAxisScale,
   useYAxisScale,
@@ -180,6 +181,8 @@ interface ChartContextValue {
   setBarCount: Dispatch<SetStateAction<number>>;
   /** The room kept at the drawing's right for the names at the lines' ends, in CSS pixels. */
   setRoom: (room: number) => void;
+  /** The room kept over the drawing for an area's peak said above it, in CSS pixels. */
+  setHeadroom: (room: number) => void;
   /** How each ChartLine is drawn, by its series, so its name at the end matches it. */
   variants: Readonly<Record<string, ChartLineVariant>>;
   setVariant: (dataKey: string, variant: ChartLineVariant) => void;
@@ -216,6 +219,7 @@ const ChartContext = createContext<ChartContextValue>({
   bars: false,
   setBarCount: nothing,
   setRoom: nothing,
+  setHeadroom: nothing,
   variants: {},
   setVariant: nothing,
   valueFormatter: undefined,
@@ -486,6 +490,12 @@ export interface ChartContainerProps {
    * buttons that hold no state. It is a place: when rows come or go before it, the caller moves it.
    */
   selectedIndex?: number | null;
+  /**
+   * Called with the place in `data` of the row under the pointer or the arrow keys as it moves, and
+   * with null as it leaves: for a page that says that row itself, beside the drawing (a readout
+   * that follows the pointer, with ChartTooltip's `panel` off).
+   */
+  onActiveChange?: (index: number | null) => void;
   /** Layout only: its width and where it sits. */
   style?: LayoutStyle;
 }
@@ -795,6 +805,30 @@ const withEntry = <T,>(
   return value === undefined ? rest : { ...rest, [key]: value };
 };
 
+/** Tells the page the place of the row under the pointer or the keys, and null as it leaves. */
+const ActiveWatch = ({
+  onActiveChange,
+}: {
+  onActiveChange: (index: number | null) => void;
+}) => {
+  const { data, xKey } = useChart();
+  const active = useIsTooltipActive();
+  const label = useActiveTooltipLabel();
+  const points = useActiveTooltipDataPoints<Row>();
+  const [row] = points ?? [];
+  // The row itself, else the first with its name along the bottom.
+  const found = row === undefined ? -1 : data.indexOf(row);
+  const index =
+    found === -1 && label !== undefined
+      ? data.findIndex((each) => String(ownValue(each, xKey)) === String(label))
+      : found;
+  const at = active && index !== -1 ? index : null;
+  useEffect(() => {
+    onActiveChange(at);
+  }, [at, onActiveChange]);
+  return null;
+};
+
 /** The drawing, its name and summary, a live region for the point the keys are on, and its numbers as a table. */
 export const ChartContainer = ({
   "aria-label": label,
@@ -807,6 +841,7 @@ export const ChartContainer = ({
   height = 240,
   onRowClick,
   selectedIndex,
+  onActiveChange,
   style,
 }: ChartContainerProps) => {
   const id = useChartId();
@@ -829,6 +864,8 @@ export const ChartContainer = ({
   const [barCount, setBarCount] = useState(0);
   // Set by ChartLabels: the room its names need at the right.
   const [room, setRoom] = useState(0);
+  // Set by a ChartArea that says its peak: the room that needs above the drawing.
+  const [headroom, setHeadroom] = useState(0);
   // Set by each ChartLine: how it is drawn.
   const [variants, setVariants] = useState<
     Readonly<Record<string, ChartLineVariant>>
@@ -851,6 +888,7 @@ export const ChartContainer = ({
     bars: barCount > 0,
     setBarCount,
     setRoom,
+    setHeadroom,
     variants,
     setVariant,
     valueFormatter,
@@ -890,7 +928,7 @@ export const ChartContainer = ({
             // Recharts' wrapper takes a class: it fills the frame by plain CSS sizing.
             className={className(containerStyles.fill)}
             margin={{
-              top: chartInset.top,
+              top: chartInset.top + headroom,
               right: chartInset.right + room,
               bottom: 0,
               left: 0,
@@ -900,6 +938,9 @@ export const ChartContainer = ({
           >
             <ChartPatterns id={id} />
             {onRowClick !== undefined && <ChartPress onRowClick={onRowClick} />}
+            {onActiveChange !== undefined && (
+              <ActiveWatch onActiveChange={onActiveChange} />
+            )}
             {children}
           </ComposedChart>
         </div>
@@ -1242,6 +1283,46 @@ export interface ChartAreaProps {
    * @default "none"
    */
   pattern?: ChartPattern;
+  /**
+   * `straight` from point to point; `smooth` a curve through every point that never swings past
+   * them (monotone), so it never dips under a zero between two days or overshoots a peak.
+   * @default "straight"
+   */
+  curve?: "straight" | "smooth";
+  /**
+   * `start` lets the line and its fill come out of the ground, for an area that starts mid-card:
+   * over the lead-in where it reaches the drawing's edge (`reach="edges"`), so every point stands
+   * whole, else over the first third of its width. The dot under the pointer, the peak and the
+   * flags stay whole.
+   * @default "none"
+   */
+  fade?: "none" | "start";
+  /**
+   * `points` from the first point to the last; `edges` carries the line and its fill on from the
+   * first point to the drawing's start (up out of the ground with `fade="start"`, else level) and
+   * level from the last to its end, for an area that bleeds off a card's edge while each point
+   * stands in its own column (ChartXAxis `spread="columns"`).
+   * @default "points"
+   */
+  reach?: "points" | "edges";
+  /**
+   * Says the highest value in small quiet figures just over its point, the chart keeping room for
+   * it above the drawing: a sense of scale with no y axis.
+   * @default false
+   */
+  peak?: boolean;
+  /**
+   * A key in each row: on the line at each row where its value is above zero, a ringed dot in the
+   * destructive colour, seen before any pointer (the days with failures over an area of the
+   * completed). Its value is said by a ChartValue of the same key.
+   */
+  flagKey?: string;
+}
+
+/** Every prop a ChartValue takes. */
+export interface ChartValueProps {
+  /** The series it says: its key in each row, named in the chart's config. */
+  dataKey: string;
 }
 
 /** Every prop a ChartLine takes. */
@@ -1319,23 +1400,195 @@ const shownPoints = (points: readonly Point[]) =>
       point.x !== null && point.y !== null
   );
 
-// The line through the points, and the same closed down to the floor for the fill, as SVG point lists.
-const areaMarks = (points: readonly Point[], floor: number) => {
-  const shown = shownPoints(points);
-  const first = shown.at(0);
-  const last = shown.at(-1);
-  if (first === undefined || last === undefined) {
+// A smooth line through the points as an SVG path: cubic pieces whose tangents are set so the
+// curve stays monotone between two points (Steffen's method, as d3's curveMonotoneX), never above a
+// peak nor under a zero between them.
+const sign = (value: number) => (value < 0 ? -1 : 1);
+const smoothPath = (shown: readonly { x: number; y: number }[]) => {
+  const count = shown.length;
+  const [first] = shown;
+  if (first === undefined) {
+    return "";
+  }
+  if (count < 3) {
+    return shown
+      .map((point, at) => `${at === 0 ? "M" : "L"}${point.x},${point.y}`)
+      .join(" ");
+  }
+  const slopes = shown.slice(1).map((point, at) => {
+    const was = shown[at] ?? point;
+    const run = point.x - was.x;
+    return run === 0 ? 0 : (point.y - was.y) / run;
+  });
+  const tangents = shown.map((point, at) => {
+    const was = shown[at - 1];
+    const next = shown[at + 1];
+    if (was === undefined || next === undefined) {
+      return 0;
+    }
+    const before = point.x - was.x;
+    const after = next.x - point.x;
+    const into = slopes[at - 1] ?? 0;
+    const out = slopes[at] ?? 0;
+    const mean = (into * after + out * before) / (before + after || 1);
+    return (
+      (sign(into) + sign(out)) *
+        Math.min(Math.abs(into), Math.abs(out), 0.5 * Math.abs(mean)) || 0
+    );
+  });
+  // At the two ends: the slope the line has there, bent by its neighbour's tangent.
+  const end = (at: number, by: number) => {
+    const run = (shown[by]?.x ?? 0) - (shown[at]?.x ?? 0);
+    const slope = slopes[Math.min(at, by)] ?? 0;
+    const near = tangents[by] ?? 0;
+    return run === 0 ? near : (3 * slope - near) / 2;
+  };
+  tangents[0] = end(0, 1);
+  tangents[count - 1] = end(count - 1, count - 2);
+  let path = `M${first.x},${first.y}`;
+  for (let at = 1; at < count; at += 1) {
+    const was = shown[at - 1] ?? first;
+    const point = shown[at] ?? first;
+    const third = (point.x - was.x) / 3;
+    path += ` C${was.x + third},${was.y + third * (tangents[at - 1] ?? 0)} ${
+      point.x - third
+    },${point.y - third * (tangents[at] ?? 0)} ${point.x},${point.y}`;
+  }
+  return path;
+};
+
+// The line through the points, and the same closed down to the floor for the fill, as SVG paths.
+// With `edges` (the drawing's start and end), the line runs on from the first point to the start,
+// level or (`rise`) up out of the floor, and level from the last point to the end: a smooth curve
+// then flattens into each point at the ends.
+const curveMarks = (
+  points: readonly Point[],
+  floor: number,
+  curve: "straight" | "smooth",
+  edges?: { left: number; right: number; rise: boolean }
+) => {
+  const real = shownPoints(points);
+  const firstReal = real.at(0);
+  const lastReal = real.at(-1);
+  if (firstReal === undefined || lastReal === undefined) {
     return null;
   }
-  const line = shown.map((point) => `${point.x},${point.y}`).join(" ");
+  const shown =
+    edges === undefined
+      ? real
+      : [
+          ...(edges.left < firstReal.x - 0.5
+            ? [{ x: edges.left, y: edges.rise ? floor : firstReal.y }]
+            : []),
+          ...real,
+          ...(edges.right > lastReal.x + 0.5
+            ? [{ x: edges.right, y: lastReal.y }]
+            : []),
+        ];
+  const first = shown.at(0) ?? firstReal;
+  const last = shown.at(-1) ?? lastReal;
+  const line =
+    curve === "smooth"
+      ? smoothPath(shown)
+      : shown
+          .map((point, at) => `${at === 0 ? "M" : "L"}${point.x},${point.y}`)
+          .join(" ");
   return {
     line,
-    area: `${line} ${last.x},${floor} ${first.x},${floor}`,
+    area: `${line} L${last.x},${floor} L${first.x},${floor} Z`,
     left: first.x,
     right: last.x,
+    // Where the points themselves start: past a lead-in to the drawing's edge, if there is one.
+    lead: firstReal.x,
     top: Math.min(...shown.map((point) => point.y)),
   };
 };
+
+const fadeStyles = stylex.create({
+  // The fade's ramp, white to black in the mask's own light: drawn through, not a token's colour.
+  clear: { stopColor: "oklch(1 0 none)", stopOpacity: 0 },
+  whole: { stopColor: "oklch(1 0 none)", stopOpacity: 1 },
+  keep: { forcedColorAdjust: "none" },
+});
+
+// The room over the drawing for the peak's figures, its gap over its point, and a flag's size, in
+// CSS pixels: SVG attributes.
+const PEAK_ROOM = 28;
+const PEAK_GAP = 13;
+const FLAG = 3.5;
+const FLAG_RING = 2;
+// The glow round the dot under the pointer.
+const GLOW = 9;
+
+const markLook = stylex.create({
+  // The highest value, in the quiet ink, in figures of one width.
+  peak: {
+    fill: { default: colors.subtleForeground, [FORCED]: "CanvasText" },
+    fontFamily: font.sans,
+    fontSize: font.textXs,
+    fontWeight: font.weightMedium,
+    fontVariantNumeric: "tabular-nums",
+  },
+  // A day with failures: the destructive colour, ringed in the card so it stands off the line.
+  flag: {
+    fill: { default: colors.destructive, [FORCED]: "CanvasText" },
+    stroke: { default: colors.card, [FORCED]: "Canvas" },
+  },
+  // A soft halo of the value colour round the dot under the pointer; none in forced colours.
+  glow: {
+    fill: {
+      default: `color-mix(in oklch, ${colors.chart1} 18%, transparent)`,
+      [FORCED]: "transparent",
+    },
+    stroke: "none",
+  },
+  // From the dot to the floor, a clear cut through the fill, in the card's own ground.
+  cut: {
+    stroke: {
+      default: `color-mix(in oklch, ${colors.card} 72%, transparent)`,
+      [FORCED]: "CanvasText",
+    },
+    strokeWidth: size.hairline,
+    fill: "none",
+  },
+});
+
+interface ActiveDotProps {
+  cx?: number;
+  cy?: number;
+}
+
+/** The point under the pointer: a dot in a soft glow, over a clear cut down through the fill. */
+const GlowDot = ({ cx, cy }: ActiveDotProps) => {
+  const plot = usePlotArea();
+  if (cx === undefined || cy === undefined) {
+    return null;
+  }
+  const floor = plot === undefined ? cy : plot.y + plot.height;
+  return (
+    <g data-slot="chart-active-dot">
+      {floor - cy > 4 + LINE && (
+        <line
+          x1={cx}
+          y1={cy + 4 + LINE}
+          x2={cx}
+          y2={floor}
+          {...stylex.props(markLook.cut)}
+        />
+      )}
+      <circle cx={cx} cy={cy} r={GLOW} {...stylex.props(markLook.glow)} />
+      <circle
+        cx={cx}
+        cy={cy}
+        r={4}
+        strokeWidth={LINE}
+        {...stylex.props(lineStyles.dot)}
+      />
+    </g>
+  );
+};
+
+const glowDot = (props: ActiveDotProps) => <GlowDot {...props} />;
 
 interface AreaShapeProps {
   points?: readonly Point[];
@@ -1343,25 +1596,101 @@ interface AreaShapeProps {
 }
 
 /** A series as a line with the area under it filled. */
-export const ChartArea = ({ dataKey, pattern = "none" }: ChartAreaProps) => {
-  const { config, id } = useChart();
+export const ChartArea = ({
+  dataKey,
+  pattern = "none",
+  curve = "straight",
+  fade = "none",
+  reach = "points",
+  peak = false,
+  flagKey,
+}: ChartAreaProps) => {
+  const { config, id, data, setHeadroom, valueFormatter } = useChart();
   const reduced = useReducedMotion();
+  const plot = usePlotArea();
   const texture = textureOf(pattern);
+  // The peak's figures need room over the drawing while they are said.
+  useEffect(() => {
+    setHeadroom(peak ? PEAK_ROOM : 0);
+    return () => {
+      setHeadroom(0);
+    };
+  }, [peak, setHeadroom]);
+  // Over the marks and outside any fade: the highest value over its point, and the flags.
+  const said = (points: readonly Point[]) => {
+    const values = data.map((row) => ownValue(row, dataKey));
+    const highest = Math.max(
+      0,
+      ...values.filter((value) => typeof value === "number")
+    );
+    const top = peak && highest > 0 ? values.indexOf(highest) : -1;
+    const topPoint = points[top];
+    return (
+      <>
+        {flagKey !== undefined &&
+          data.map((row, index) => {
+            const flagged = ownValue(row, flagKey);
+            const point = points[index];
+            if (
+              typeof flagged !== "number" ||
+              flagged <= 0 ||
+              point?.x === null ||
+              point?.x === undefined ||
+              point.y === null
+            ) {
+              return null;
+            }
+            return (
+              <circle
+                key={index}
+                data-slot="chart-flag"
+                cx={point.x}
+                cy={point.y}
+                r={FLAG + FLAG_RING / 2}
+                strokeWidth={FLAG_RING}
+                {...stylex.props(markLook.flag)}
+              />
+            );
+          })}
+        {topPoint?.x !== null &&
+          topPoint?.x !== undefined &&
+          topPoint.y !== null && (
+            <text
+              data-slot="chart-peak"
+              x={topPoint.x}
+              y={topPoint.y - PEAK_GAP}
+              textAnchor="middle"
+              {...stylex.props(markLook.peak)}
+            >
+              {writtenValue(highest, valueFormatter)}
+            </text>
+          )}
+      </>
+    );
+  };
   const shape = ({ points = [], baseLine }: AreaShapeProps) => {
     const floor =
       typeof baseLine === "number"
         ? baseLine
         : Math.max(...(baseLine ?? []).map((point) => point.y ?? 0));
-    const drawn = areaMarks(points, floor);
+    const drawn = curveMarks(
+      points,
+      floor,
+      curve,
+      reach === "edges" && plot !== undefined
+        ? { left: plot.x, right: plot.x + plot.width, rise: fade === "start" }
+        : undefined
+    );
     if (!drawn) {
       return <g />;
     }
     const clip = `${id}-${dataKey}-area`;
     const gap = `${id}-${dataKey}-gap`;
-    return (
+    const fading = `${id}-${dataKey}-fade`;
+    const marks = (
       <g>
         <clipPath id={clip}>
-          <polygon points={drawn.area} />
+          <path d={drawn.area} />
         </clipPath>
         <mask
           id={gap}
@@ -1378,14 +1707,14 @@ export const ChartArea = ({ dataKey, pattern = "none" }: ChartAreaProps) => {
             height="100%"
             {...stylex.props(maskStyles.keep)}
           />
-          <polyline
-            points={drawn.line}
+          <path
+            d={drawn.line}
             strokeWidth={LINE + 2 * LINE_GAP}
             {...stylex.props(maskStyles.gapStroke)}
           />
         </mask>
         <g mask={`url(#${gap})`}>
-          <polygon points={drawn.area} {...stylex.props(lineStyles.wash)} />
+          <path d={drawn.area} {...stylex.props(lineStyles.wash)} />
           {texture !== null && (
             <g clipPath={`url(#${clip})`} {...stylex.props(maskStyles.dither)}>
               <DitherBands
@@ -1400,11 +1729,59 @@ export const ChartArea = ({ dataKey, pattern = "none" }: ChartAreaProps) => {
             </g>
           )}
         </g>
-        <polyline
-          points={drawn.line}
+        <path
+          d={drawn.line}
           strokeWidth={LINE}
           {...stylex.props(lineStyles.line)}
         />
+      </g>
+    );
+    if (fade === "none") {
+      return (
+        <g>
+          {marks}
+          {said(points)}
+        </g>
+      );
+    }
+    // Out of the ground: clear at the start, whole by the first point where a lead-in reaches the
+    // drawing's edge, else a third of the way along.
+    const ramp =
+      drawn.lead - drawn.left > 1
+        ? drawn.lead
+        : drawn.left + (drawn.right - drawn.left) / 3;
+    return (
+      <g>
+        <linearGradient
+          id={`${fading}-ramp`}
+          gradientUnits="userSpaceOnUse"
+          x1={drawn.left}
+          x2={ramp}
+          y1="0"
+          y2="0"
+        >
+          <stop offset="0" {...stylex.props(fadeStyles.clear)} />
+          <stop offset="1" {...stylex.props(fadeStyles.whole)} />
+        </linearGradient>
+        <mask
+          id={fading}
+          maskUnits="userSpaceOnUse"
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          {...stylex.props(fadeStyles.keep)}
+        >
+          <rect
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            fill={`url(#${fading}-ramp)`}
+          />
+        </mask>
+        <g mask={`url(#${fading})`}>{marks}</g>
+        {said(points)}
       </g>
     );
   };
@@ -1413,13 +1790,31 @@ export const ChartArea = ({ dataKey, pattern = "none" }: ChartAreaProps) => {
       dataKey={dataKey}
       name={config[dataKey]?.label ?? dataKey}
       shape={shape}
-      activeDot={{
-        r: 4,
-        strokeWidth: LINE,
-        className: className(lineStyles.dot),
-      }}
+      activeDot={glowDot}
       dot={false}
       isAnimationActive={!reduced}
+    />
+  );
+};
+
+/** A said series' shape: nothing. */
+const nothingDrawn = () => <g />;
+
+/**
+ * A series said, not drawn: the tooltip and the table say its value beside the drawn ones (the
+ * failed runs beside an area of the completed). A row without its key says nothing for it there.
+ */
+export const ChartValue = ({ dataKey }: ChartValueProps) => {
+  const { config } = useChart();
+  return (
+    <Area
+      dataKey={dataKey}
+      name={config[dataKey]?.label ?? dataKey}
+      shape={nothingDrawn}
+      activeDot={false}
+      dot={false}
+      legendType="none"
+      isAnimationActive={false}
     />
   );
 };
@@ -1488,6 +1883,19 @@ export interface ChartXAxisProps {
    * Left out, the axis names as many as fit.
    */
   ticks?: readonly (string | number)[];
+  /**
+   * `edges` sets the first point on the drawing's start and the last on its end; `columns` stands
+   * each point in the middle of an equal share of the width, so the first and last names stand
+   * whole under their points, and every name is shown, evenly.
+   * @default "edges"
+   */
+  spread?: "edges" | "columns";
+  /**
+   * `active` puts the name of the point under the pointer or the keys in the foreground ink, at
+   * medium weight, the others stepping back to the quiet ink.
+   * @default "none"
+   */
+  highlight?: "none" | "active";
 }
 
 /** Every prop a ChartYAxis takes. */
@@ -1508,6 +1916,12 @@ const axisStyles = stylex.create({
     fontFamily: font.sans,
     fontSize: font.textXs,
     fontVariantNumeric: "tabular-nums",
+  },
+  // With `highlight="active"`: the others in the quiet ink, the one under the pointer lit.
+  rest: { fill: colors.subtleForeground },
+  lit: {
+    fill: { default: colors.foreground, [FORCED]: "Highlight" },
+    fontWeight: font.weightMedium,
   },
 });
 
@@ -1536,11 +1950,49 @@ const Tick = ({ x, y, payload, textAnchor, valueFormatter, dy }: TickProps) => {
   );
 };
 
+/** A name along the bottom that lights while its point is under the pointer or the keys. */
+const LitTick = ({
+  x,
+  y,
+  payload,
+  textAnchor,
+  valueFormatter,
+  dy,
+}: TickProps) => {
+  const active = useIsTooltipActive();
+  const label = useActiveTooltipLabel();
+  const value = payload?.value ?? "";
+  const lit = active && label !== undefined && String(label) === String(value);
+  return (
+    <text
+      x={x}
+      y={y}
+      dy={dy}
+      textAnchor={textAnchor}
+      {...stylex.props(axisStyles.tick, axisStyles.rest, lit && axisStyles.lit)}
+    >
+      {valueFormatter === undefined ? value : valueFormatter(value)}
+    </text>
+  );
+};
+
 /** The names along the bottom. */
-export const ChartXAxis = ({ valueFormatter, ticks }: ChartXAxisProps) => {
-  const { xKey } = useChart();
+export const ChartXAxis = ({
+  valueFormatter,
+  ticks,
+  spread: placing = "edges",
+  highlight = "none",
+}: ChartXAxisProps) => {
+  const { xKey, data } = useChart();
+  const plot = usePlotArea();
+  // In columns, half a column's room at each end: the points stand in their columns' middles.
+  const pad =
+    placing === "columns" && plot !== undefined && data.length > 0
+      ? plot.width / (2 * data.length)
+      : 0;
+  const Name = highlight === "active" ? LitTick : Tick;
   const tick = (props: XAxisTickContentProps) => (
-    <Tick
+    <Name
       x={Number(props.x)}
       y={Number(props.y)}
       payload={props.payload}
@@ -1549,6 +2001,10 @@ export const ChartXAxis = ({ valueFormatter, ticks }: ChartXAxisProps) => {
       dy="0.9em"
     />
   );
+  const named =
+    ticks === undefined && placing === "columns"
+      ? data.map((row) => ownValue(row, xKey) ?? "")
+      : ticks;
   return (
     <XAxis
       dataKey={xKey}
@@ -1557,7 +2013,8 @@ export const ChartXAxis = ({ valueFormatter, ticks }: ChartXAxisProps) => {
       tickMargin={4}
       height={chartAxisRoom.x}
       tick={tick}
-      {...(ticks === undefined ? {} : { ticks: [...ticks], interval: 0 })}
+      padding={{ left: pad, right: pad }}
+      {...(named === undefined ? {} : { ticks: [...named], interval: 0 })}
     />
   );
 };
@@ -1662,6 +2119,13 @@ export interface ChartTooltipProps {
    * @default "none"
    */
   sortOrder?: "descending" | "none";
+  /**
+   * `false` leaves the floating panel out and keeps the rest: the hover line, the dot, and the
+   * point said in the live region as the keys move. For a page that says the point itself beside
+   * the drawing, through ChartContainer's `onActiveChange` (a readout that follows the pointer).
+   * @default true
+   */
+  panel?: boolean;
 }
 
 // The clear room between the tooltip and the crosshair or any hovered mark, in CSS pixels.
@@ -1843,6 +2307,7 @@ const keyStyles = stylex.create({
 export const ChartTooltip = ({
   valueFormatter,
   sortOrder = "none",
+  panel: floating = true,
 }: ChartTooltipProps) => {
   // The tooltip writes the values: the chart's table writes them the same way.
   useTellFormatter(valueFormatter);
@@ -1928,18 +2393,24 @@ export const ChartTooltip = ({
     </div>
   );
   const content = ({ active, label, payload }: TooltipContentProps) => {
-    if (!active || payload.length === 0) {
+    if (!floating || !active || payload.length === 0) {
       return null;
     }
+    // Named by its point's own key, so a chart with no ChartXAxis (where Recharts' label is the
+    // row's place) still says its day, not its index.
+    const [first] = payload;
+    const point = data.find((row) => row === first?.payload);
+    const named = point === undefined ? undefined : ownValue(point, xKey);
     return panel(
-      label,
+      named ?? label,
       payload.map((entry) => ({ key: entryKey(entry), value: entry.value }))
     );
   };
   // The row the keyboard is on, when the bars can be pressed: Recharts' tooltip follows only its own
   // keys, so this panel stands where it would, in the same element, and Recharts' waits. A row gone
   // from the data shows none.
-  const keyed = focused === null ? -1 : rowKeys(data, xKey).indexOf(focused);
+  const keyed =
+    focused === null || !floating ? -1 : rowKeys(data, xKey).indexOf(focused);
   const row = data[keyed];
   const column =
     row === undefined || plot === undefined

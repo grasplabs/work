@@ -1,17 +1,24 @@
-// An app's own page, the library's Settings pattern in one centred column (40rem), all of it in view:
+// An app's own page, in one centred column (46rem), read from the top, in two views: its overview,
+// and its settings on their own (`view`), which Settings in the overview's head opens.
 //
-//   head    a card of its own with the dither in the app's colour inside it: the app's mark, its name,
-//           its description (cut at two lines, Show more) and the one action at the end: Connect, or,
-//           once connected, its state ("Connected") as the menu that manages it
-//   accounts one card, a row for each account it is connected with: the account, who connected it
-//           and when in quiet words, its state, and what can be done to it (sign in again,
-//           disconnect), which wraps under the account on a phone; left out while there is none
-//   used by the workflows and agents that use it, only when something does
-//   tools   "What Grasp may do": one card, its search the first row, then each group of tools a
-//           setting row with a quiet Select at its edge; a group opens in place to its tools, one
-//           line each. The host's picker of which connection it shows at the title's end.
-//           A member sees the words, not the Selects.
-//   host    what the host adds (`children`): its notices, a connection's access, in the same column
+// The overview:
+//   head      on the page's ground: the app's mark, its name and the host's one quiet line under it
+//             (what kind of app it is, how it stands), and its actions at the line's end: connected,
+//             the ⋯ that manages it, Settings and the host's main action (Try now); else Settings
+//             and Connect, or for a member who can't, who does
+//   hero      the host's: what to ask of the app
+//   about     what the app is for, as body copy; the workflows and agents that use it, only when
+//             something does; then the host's facts (Information) and its notices
+//
+// The settings, under the host's way back to the overview and a head of the mark, the name and
+// "Settings" under it:
+//   settings  whether it is offered (an admin), a setting of its own; one card, a row for each account it is connected with (the
+//             account, who connected it and when, its state, and signing in again and disconnecting,
+//             which wrap under the account on a phone); "What Grasp may do", one card, its presets
+//             over every tool the first row (an admin's), its search the next, then each group of
+//             tools a setting row with its three-way pill at its edge, a group opening in place to
+//             its tools, each with a quiet Select (a member sees the words, not the controls); and
+//             what the host adds (`children`): its notices, a connection's access
 import { Button } from "@grasp-os/ui/components/button";
 import {
   InputGroup,
@@ -41,10 +48,11 @@ import {
   Icon,
   PencilIcon,
   SearchIcon,
+  SettingsIcon,
   WandSparklesIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRing, texture, textureTint } from "@grasp-os/ui/lib/styles";
+import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
   colors,
   duration,
@@ -67,16 +75,15 @@ import {
   asksConnect,
   canConnect,
   ChoiceWord,
-  Clamped,
   ConnectAction,
   groupChoice,
-  GroupSelect,
+  GroupPills,
   ManageMenu,
-  OfferSwitch,
+  OfferSetting,
   StateWord,
+  ToolPresets,
   ToolSelect,
   underChoice,
-  useAppTint,
 } from "./parts.tsx";
 import type { AppActions } from "./parts.tsx";
 import { rowFrame, RowFrame, SettingsRows } from "./rows.tsx";
@@ -85,8 +92,8 @@ import type { ToolGroup } from "./tools.ts";
 import { useAppIntegrationWords } from "./words.ts";
 import type { AppIntegrationWords } from "./words.ts";
 
-/** The column's measure: the Settings pattern's centred width. */
-const COLUMN = "40rem";
+/** The column's measure: an editorial width, centred. */
+const COLUMN = "46rem";
 
 const styles = stylex.create({
   // The column stands centred in the page.
@@ -99,12 +106,9 @@ const styles = stylex.create({
     marginInline: "auto",
     minWidth: 0,
   },
-  // The head: a card of its own, the dither inside it, the mark beside the name and the action at
-  // the line's end.
-  headCard: {
-    position: "relative",
-    isolation: "isolate",
-    overflow: "clip",
+  // The head, on the page's ground: the mark, the name and its one quiet line, and the actions at
+  // the line's end, which go under the words on a phone.
+  head: {
     display: "grid",
     gridTemplateColumns: {
       default: "auto minmax(0, 1fr) auto",
@@ -112,40 +116,84 @@ const styles = stylex.create({
     },
     columnGap: space["4"],
     rowGap: space["4"],
-    alignItems: "start",
-    padding: space["6"],
-    borderRadius: radius.base,
-    cornerShape: radius.shape,
-    boxShadow: `inset 0 0 0 ${sizes.hairline} ${colors.border}`,
-    backgroundColor: colors.card,
+    alignItems: "center",
   },
-  headCardTexture: { zIndex: -1 },
-  // On a phone the action goes under the words, at their start.
-  // Centred on the mark and the name beside it, not hung from the card's top.
-  headCardAction: {
-    gridColumn: { default: "auto", [media.maxSm]: "2" },
-    justifySelf: "start",
-    alignSelf: { default: "center", [media.maxSm]: "start" },
-  },
-  // Whether it is offered (an admin): a compact switch and its one line, under the words, at their start.
-  headCardOffer: { gridColumn: "2 / -1", justifySelf: "start", minWidth: 0 },
   headWords: { display: "grid", gap: space["1"], minWidth: 0 },
-  // The description: the library's small muted text.
-  description: {
+  headActions: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: { default: "flex-end", [media.maxSm]: "flex-start" },
+    gap: space["2"],
+    gridColumn: { default: "auto", [media.maxSm]: "1 / -1" },
+  },
+  name: {
     margin: 0,
-    maxWidth: "100%",
+    fontFamily: font.serif,
+    fontSize: font.headingMd,
+    lineHeight: font.headingMdLine,
+    fontWeight: font.weightNormal,
+    color: colors.foreground,
+    overflowWrap: "anywhere",
+  },
+  meta: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: space["2"],
+    rowGap: space["1"],
+    margin: 0,
     fontFamily: font.sans,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
-  nameSm: {
+  // What the app is for, under the hero: body copy, nothing round it.
+  description: {
     margin: 0,
-    fontFamily: font.serif,
-    fontSize: font.headingSm,
-    lineHeight: font.headingSmLine,
-    fontWeight: font.weightNormal,
+    maxWidth: "100%",
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
     color: colors.foreground,
+    textWrap: "pretty",
+  },
+  // A section of the page: its title over a hairline, its count quiet beside it.
+  section: { display: "grid", gap: space["4"], minWidth: 0 },
+  sectionTitle: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: space["2"],
+    margin: 0,
+    paddingBlockEnd: space["3"],
+    borderBlockEnd: `${sizes.hairline} solid ${colors.border}`,
+    fontFamily: font.sans,
+    fontSize: font.textBase,
+    lineHeight: font.textBaseLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+    outline: "none",
+  },
+  count: { color: colors.mutedForeground, fontWeight: font.weightNormal },
+  // Settings, set apart from what the page tells: more room over it, and its own title.
+  // The settings view: its parts with room between them, under the head.
+  settings: { display: "grid", gap: space["6"], minWidth: 0 },
+  // In the settings view's head, under the name: the word that says which view it is.
+  view: {
+    margin: 0,
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.mutedForeground,
+  },
+  // Whether it is offered: a setting of its own, on the card's ground.
+  offerRow: {
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    borderRadius: radius.base,
+    cornerShape: radius.shape,
+    boxShadow: `inset 0 0 0 ${sizes.hairline} ${colors.border}`,
+    backgroundColor: colors.card,
   },
   // The search over the groups it finds in: the card's first row, across it, a hairline under it.
   search: {
@@ -266,12 +314,44 @@ const styles = stylex.create({
     whiteSpace: "nowrap",
     minWidth: 0,
   },
+  // A tool's kind, as a small badge before its name: sage for one that reads, amber for one that
+  // asks before it changes something.
   toolKind: {
     display: "inline-flex",
+    alignItems: "center",
     flexShrink: 0,
-    color: colors.mutedForeground,
-    [iconVars.size]: sizes.iconSm,
+    gap: space["1"],
+    paddingBlock: "1px",
+    paddingInline: space["2"],
+    borderRadius: radius.full,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightMedium,
+    whiteSpace: "nowrap",
+    [iconVars.size]: "0.75rem",
     [iconVars.stroke]: sizes.iconStroke,
+    boxShadow: {
+      default: "none",
+      [media.forcedColors]: "inset 0 0 0 1px CanvasText",
+    },
+  },
+  readKind: {
+    backgroundColor: `color-mix(in oklch, ${colors.pine} 9%, ${colors.muted})`,
+    color: colors.pine,
+  },
+  asksKind: {
+    backgroundColor: `color-mix(in oklch, ${colors.warning} 12%, ${colors.muted})`,
+    color: colors.warning,
+  },
+  // What a tool does, quiet under its name, on one line.
+  toolNote: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    minWidth: 0,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    color: colors.mutedForeground,
   },
   quiet: {
     margin: 0,
@@ -386,12 +466,41 @@ export interface AppPageProps extends AppActions {
   accountActions?: (connection: AppConnection) => ReactNode;
   /** A line of the host's under an account's words: a notice of what can be done to it. */
   accountNote?: (connection: AppConnection) => ReactNode;
-  /** What the host adds under the page's own sections, in the same column: its notices, a connection's access. */
+  /** What the host adds under the settings view's own sections, in the same column: a connection's access. */
   children?: ReactNode;
-  /** Whether the app is offered in the organization. With `onOfferedChange`, a compact switch under the head's action (an admin). */
+  /** Whether the app is offered in the organization. With `onOfferedChange`, a setting of its own at the top of the settings (an admin). */
   offered?: boolean;
   /** A change of whether it is offered: the host keeps it. */
   onOfferedChange?: (offered: boolean) => void;
+  /**
+   * Whether members connect accounts of their own, so the offer's words say they sign in; else they
+   * use the connections an admin shares. @default false
+   */
+  membersConnect?: boolean;
+  /**
+   * A connection keeps at least one tool allowed (a Composio toolkit's): the presets offer no Turn
+   * all off. @default false
+   */
+  requiresOneTool?: boolean;
+  /** Which view the page shows: its overview, or its settings alone. @default "overview" */
+  view?: "overview" | "settings";
+  /**
+   * The host's link to the settings view, drawn as the overview head's Settings button: given the
+   * button's words, it returns the one link that holds them.
+   */
+  settingsLink?: (words: ReactNode) => ReactNode;
+  /** Over the settings view's head: the host's way back to the overview. */
+  back?: ReactNode;
+  /** The host's notices, in either view: why the page can't say all it would. */
+  notices?: ReactNode;
+  /** The one quiet line under the name: what kind of app it is, and how it stands. */
+  meta?: ReactNode;
+  /** The host's main action for a connected app, last at the head's end (Try now). */
+  primary?: ReactNode;
+  /** Under the head: the host's showcase of what to ask of the app. */
+  hero?: ReactNode;
+  /** After what uses it: the host's facts about the app (Information). */
+  about?: ReactNode;
 }
 
 /** Why a tool, or every tool of a group, can't be chosen: blocked, or its kind of access off. */
@@ -472,7 +581,14 @@ const ToolLine = ({
   onChange: (choice: AppToolChoice) => void;
   onBlock: ((blocked: boolean) => Promise<unknown>) | undefined;
 }) => {
-  const kind = tool.kind === "read" ? words.readsWord : words.changesWord;
+  const reads = tool.kind === "read";
+  // What it does, under its name, where its catalogue says more than its name.
+  const note =
+    tool.description === undefined ||
+    tool.description.trim() === "" ||
+    tool.description === tool.name
+      ? undefined
+      : tool.description;
   // A choice kept that it can't take now: said under its name, as its
   // Select shows it.
   const stale =
@@ -488,15 +604,23 @@ const ToolLine = ({
   return (
     <li data-slot="app-tool" {...stylex.props(styles.tool)}>
       <span {...stylex.props(styles.toolWords)}>
-        <span {...stylex.props(styles.toolName)} title={tool.description}>
-          <span {...stylex.props(styles.toolKind)}>
-            <Icon
-              icon={tool.kind === "read" ? EyeIcon : PencilIcon}
-              label={kind}
-            />
+        <span {...stylex.props(styles.toolName)}>
+          <span
+            {...stylex.props(
+              styles.toolKind,
+              reads ? styles.readKind : styles.asksKind
+            )}
+          >
+            <Icon icon={reads ? EyeIcon : PencilIcon} />
+            {reads ? words.readBadge : words.asksBadge}
           </span>
           <span {...stylex.props(styles.toolText)}>{tool.name}</span>
         </span>
+        {note === undefined ? null : (
+          <span {...stylex.props(styles.toolNote)} title={note}>
+            {note}
+          </span>
+        )}
         {stale ? (
           <span {...stylex.props(styles.help)}>{words.staleNote}</span>
         ) : null}
@@ -540,7 +664,7 @@ const GroupLine = ({
 }) => {
   const name = group.name ?? words.other;
   const control = editable ? (
-    <GroupSelect
+    <GroupPills
       group={group}
       label={name}
       words={words}
@@ -597,14 +721,7 @@ const GroupLine = ({
             </span>
           </span>
         </button>
-        <span
-          {...stylex.props(
-            styles.edge,
-            editable && choice === control && styles.pull
-          )}
-        >
-          {choice}
-        </span>
+        <span {...stylex.props(styles.edge)}>{choice}</span>
       </RowFrame>
       {open ? (
         <ul id={toolsId} aria-label={name} {...stylex.props(styles.tools)}>
@@ -712,6 +829,7 @@ const MayDo = ({
   head,
   notes,
   onBlock,
+  requiresOneTool,
 }: {
   app: App;
   editable: boolean;
@@ -720,12 +838,31 @@ const MayDo = ({
   head: ReactNode;
   notes: ReactNode;
   onBlock: AppPageProps["onBlock"];
+  requiresOneTool: boolean;
 }) => {
   const [query, setQuery] = useState("");
   const tools = app.tools ?? [];
+  const connected = app.chosen ?? app.connection !== undefined;
   return (
-    <SectionCard variant="grouped" flush title={words.mayDo} actions={head}>
+    <SectionCard
+      variant="grouped"
+      flush
+      headingLevel={3}
+      title={words.mayDo}
+      actions={head}
+    >
       {notes}
+      {connected && editable && onBlock === undefined && tools.length > 0 ? (
+        <ToolPresets
+          allowsNone={!requiresOneTool}
+          app={app.name}
+          onChange={(changes) => {
+            onToolsChange?.(changes);
+          }}
+          tools={tools}
+          words={words}
+        />
+      ) : null}
       {tools.length === 0 ? null : (
         <div {...stylex.props(styles.search)}>
           <InputGroup size="sm">
@@ -747,7 +884,7 @@ const MayDo = ({
           tools={tools}
           query={query}
           editable={editable}
-          connected={app.chosen ?? app.connection !== undefined}
+          connected={connected}
           words={words}
           onChange={(changes) => {
             onToolsChange?.(changes);
@@ -759,27 +896,59 @@ const MayDo = ({
   );
 };
 
-/** The one action that moves the connection on: Connect (for a member, who can), or Manage. */
-const MainAction = ({
+/**
+ * The head's actions. Connected: the quiet ⋯ that manages it, Settings, and the host's main action
+ * (Try now). Waiting to be connected: Settings where there are any, and Connect (or, for a member who
+ * can't, who does).
+ */
+const HeadActions = ({
   app,
   actions,
   words,
+  settings,
+  primary,
 }: {
   app: App;
   actions: AppActions;
   words: AppIntegrationWords;
+  /** The host's link to the settings view, where the page has any. */
+  settings: ((words: ReactNode) => ReactNode) | undefined;
+  primary: ReactNode;
 }) => {
+  const toThem =
+    settings === undefined ? null : (
+      <Button asChild size="sm" variant="outline">
+        {settings(
+          <>
+            <Icon icon={SettingsIcon} />
+            {words.settings}
+          </>
+        )}
+      </Button>
+    );
   if (!asksConnect(app, actions)) {
     return (
-      <ManageMenu app={app} actions={actions} words={words} size="sm" asState />
+      <>
+        <ManageMenu app={app} actions={actions} words={words} size="sm" icon />
+        {toThem}
+        {primary}
+      </>
     );
   }
+  let connect: ReactNode = null;
   if (actions.member === true) {
-    return <span {...stylex.props(styles.help)}>{words.adminConnects}</span>;
+    connect = <span {...stylex.props(styles.help)}>{words.adminConnects}</span>;
+  } else if (canConnect(actions)) {
+    connect = (
+      <ConnectAction app={app} actions={actions} words={words} size="sm" />
+    );
   }
-  return canConnect(actions) ? (
-    <ConnectAction app={app} actions={actions} words={words} size="sm" />
-  ) : null;
+  return (
+    <>
+      {toThem}
+      {connect}
+    </>
+  );
 };
 
 /** Who can use an account, as a quiet Select: where the person may change it and the host keeps it. */
@@ -979,7 +1148,35 @@ const UsedByRows = ({
   );
 };
 
-/** An app's own page: its head, its connection, what uses it, what Grasp may do, and whether it is offered. */
+/** A section of the page, the host's too (Information): its title over a hairline, with its count where it has one. */
+export const PageSection = ({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count?: number;
+  children: ReactNode;
+}) => {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} {...stylex.props(styles.section)}>
+      <h2 id={id} {...stylex.props(styles.sectionTitle)}>
+        {title}
+        {count === undefined ? null : (
+          <span {...stylex.props(styles.count)}>{count}</span>
+        )}
+      </h2>
+      {children}
+    </section>
+  );
+};
+
+/**
+ * An app's own page. Its overview: its head, the host's hero, what it is for, what uses it, the
+ * host's facts. Its settings, on their own: whether it is offered, its accounts, what Grasp may do,
+ * and the host's own.
+ */
 export const AppPage = ({
   app,
   editable = false,
@@ -992,14 +1189,23 @@ export const AppPage = ({
   accountNote,
   offered,
   onOfferedChange,
+  membersConnect,
+  requiresOneTool,
+  view = "overview",
+  settingsLink,
+  back,
+  notices,
+  meta,
+  primary,
+  hero,
+  about,
   children,
   ...actions
 }: AppPageProps) => {
   const words = useAppIntegrationWords();
-  const tint = useAppTint(app);
   const accounts =
     app.connections ?? (app.connection === undefined ? [] : [app.connection]);
-  const used = (app.workflows ?? []).length > 0;
+  const workflows = app.workflows ?? [];
   const tools =
     (app.tools ?? []).length === 0 && toolsNotes === undefined ? null : (
       <MayDo
@@ -1010,69 +1216,100 @@ export const AppPage = ({
         head={toolsHead}
         notes={toolsNotes}
         onBlock={onBlock}
+        requiresOneTool={requiresOneTool === true}
       />
     );
   const offer =
     offered === undefined || onOfferedChange === undefined ? null : (
-      <OfferSwitch offered={offered} onChange={onOfferedChange} words={words} />
+      <OfferSetting
+        app={app.name}
+        membersConnect={membersConnect === true}
+        offered={offered}
+        onChange={onOfferedChange}
+        words={words}
+      />
     );
+  const hasSettings = offer !== null || accounts.length > 0 || tools !== null;
+  if (view === "settings") {
+    return (
+      <div data-slot="app-page" {...stylex.props(styles.page)}>
+        <div {...stylex.props(styles.column)}>
+          {back}
+          <header {...stylex.props(styles.head)}>
+            <AppMark app={app} size="lg" />
+            <div {...stylex.props(styles.headWords)}>
+              <h1 {...stylex.props(styles.name)}>{app.name}</h1>
+              <p {...stylex.props(styles.view)}>{words.settings}</p>
+            </div>
+          </header>
+          <div {...stylex.props(styles.settings)}>
+            {offer === null ? null : (
+              <div {...stylex.props(styles.offerRow)}>{offer}</div>
+            )}
+            {accounts.length === 0 ? null : (
+              <SectionCard aria-label={words.connection} flush>
+                <div {...stylex.props(styles.accountsBox)}>
+                  <ul
+                    aria-label={words.connection}
+                    {...stylex.props(styles.accounts)}
+                  >
+                    {accounts.map((each) => (
+                      <AccountRow
+                        key={each.id ?? each.signedInAs ?? each.account}
+                        app={app}
+                        connection={each}
+                        // Changed only where the host can keep the change.
+                        onForWhomChange={editable ? onForWhomChange : undefined}
+                        actions={actions}
+                        words={words}
+                        own={accountActions?.(each)}
+                        note={accountNote?.(each)}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              </SectionCard>
+            )}
+            {tools}
+            {notices}
+            {children}
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div data-slot="app-page" {...stylex.props(styles.page)}>
       <div {...stylex.props(styles.column)}>
-        <header {...stylex.props(styles.headCard)}>
-          <span
-            aria-hidden="true"
-            {...stylex.props(
-              texture,
-              tint !== undefined && textureTint(tint),
-              styles.headCardTexture
-            )}
-          />
+        <header {...stylex.props(styles.head)}>
           <AppMark app={app} size="lg" />
           <div {...stylex.props(styles.headWords)}>
-            <h1 {...stylex.props(styles.nameSm)}>{app.name}</h1>
-            <p {...stylex.props(styles.description)}>
-              <Clamped text={app.description} words={words} />
-            </p>
+            <h1 {...stylex.props(styles.name)}>{app.name}</h1>
+            {meta === undefined ? null : (
+              <p {...stylex.props(styles.meta)}>{meta}</p>
+            )}
           </div>
-          <span {...stylex.props(styles.headCardAction)}>
-            <MainAction app={app} actions={actions} words={words} />
-          </span>
-          {offer === null ? null : (
-            <span {...stylex.props(styles.headCardOffer)}>{offer}</span>
-          )}
+          <div {...stylex.props(styles.headActions)}>
+            <HeadActions
+              actions={actions}
+              app={app}
+              primary={primary}
+              settings={hasSettings ? settingsLink : undefined}
+              words={words}
+            />
+          </div>
         </header>
-        {accounts.length === 0 ? null : (
-          <SectionCard aria-label={words.connection} flush>
-            <div {...stylex.props(styles.accountsBox)}>
-              <ul
-                aria-label={words.connection}
-                {...stylex.props(styles.accounts)}
-              >
-                {accounts.map((each) => (
-                  <AccountRow
-                    key={each.id ?? each.signedInAs ?? each.account}
-                    app={app}
-                    connection={each}
-                    // Changed only where the host can keep the change.
-                    onForWhomChange={editable ? onForWhomChange : undefined}
-                    actions={actions}
-                    words={words}
-                    own={accountActions?.(each)}
-                    note={accountNote?.(each)}
-                  />
-                ))}
-              </ul>
-            </div>
-          </SectionCard>
+        {hero}
+        {app.description === "" ? null : (
+          <p {...stylex.props(styles.description)}>{app.description}</p>
         )}
-        {used ? (
-          <SectionCard flush title={words.usedBy} variant="grouped">
+        {workflows.length > 0 ? (
+          <PageSection count={workflows.length} title={words.usedBy}>
             <UsedByRows app={app} words={words} />
-          </SectionCard>
+          </PageSection>
         ) : null}
-        {tools}
-        {children}
+        {about}
+        {notices}
       </div>
     </div>
   );

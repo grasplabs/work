@@ -3,7 +3,7 @@ import type {
   ListedConnection,
   OfferedCatalog,
 } from "@grasp-os/shared/connect";
-import { ItemGrid } from "@grasp-os/ui/components/item";
+import type { Identity } from "@grasp-os/shared/rpc";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -20,18 +20,18 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { IntegrationTile } from "./integration-tile.tsx";
-import { IntegrationsBand } from "./integrations-band.tsx";
+import { ConnectorRow, ConnectorRows } from "./connector-row.tsx";
 import { integrationsOf } from "./integrations.ts";
 import type { Integration } from "./integrations.ts";
 import { RecommendedApps } from "./recommended-apps.tsx";
 import { nothingKnown, recommendedOf } from "./recommended.ts";
 import type { Known } from "./recommended.ts";
 
-// The Integrations overview as people meet it: the slim band says how
-// many apps are connected; Recommended names the apps to connect first,
-// each with its reason; every app is the library's tile, saying where it
-// stands, that opens it over the page.
+// The Connectors overview as people meet it: Recommended names the apps
+// to connect first, each with its reason; every app is one row that opens
+// its own page, saying beside its name only what needs someone, with one
+// control at its end: ⋯ opens a connected one over the page, + connects
+// one, a lock says an admin does.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -76,41 +76,54 @@ const connection = (
   ...change,
 });
 
+const person = (change: Partial<Identity>): Identity => ({
+  userId: "u1",
+  email: "ada@example.com",
+  name: "Ada",
+  role: "admin",
+  teams: [],
+  staff: false,
+  expiresAt: "2026-12-31T00:00:00.000Z",
+  ...change,
+});
+
 let root: Root | undefined;
 
-/** The overview's header and tiles at `/connectors`, and the router, to read where a press went. */
-const admin = { role: "admin", userId: "u1" } as const;
-const member = { role: "user", userId: "u2" } as const;
+const admin = person({ role: "admin", userId: "u1" });
+const member = person({ role: "user", userId: "u2" });
 
-/** The tiles, each opening its app over the page as the overview does (`?app=`). */
-const Tiles = ({
+/** The rows, each opening its app over the page as the overview does (`?app=`). */
+const Rows = ({
   integrations,
   identity,
 }: {
   integrations: readonly Integration[];
-  identity: { role: "admin" | "user"; userId: string };
+  identity: Identity;
 }) => {
   const navigate = useNavigate({ from: "/connectors/" });
   return (
-    <ItemGrid aria-label="Apps">
-      {integrations.map((integration) => (
-        <IntegrationTile
-          identity={identity}
-          integration={integration}
-          key={integration.key}
-          onOpen={(key) => {
-            void navigate({ search: { app: key } });
-          }}
-          open={false}
-        />
-      ))}
-    </ItemGrid>
+    <ConnectorRows
+      label="Apps"
+      rows={integrations.map((integration) => ({
+        key: integration.key,
+        name: integration.name,
+        row: (
+          <ConnectorRow
+            identity={identity}
+            integration={integration}
+            onOpen={(key) => {
+              void navigate({ search: { app: key } });
+            }}
+          />
+        ),
+      }))}
+    />
   );
 };
 
 const opened = async (
   connections: ListedConnection[],
-  identity: { role: "admin" | "user"; userId: string } = admin,
+  identity: Identity = admin,
   known: Known = nothingKnown,
   more: readonly Entry[] = []
 ) => {
@@ -130,16 +143,14 @@ const opened = async (
     path: "/connectors/",
     component: () => (
       <>
-        <IntegrationsBand identity={identity} integrations={integrations} />
         <RecommendedApps
           identity={identity}
           onOpen={() => {
-            // Opening is the tiles' own, tested below.
+            // Opening is the rows' own, tested below.
           }}
-          open={undefined}
           recommended={recommendedOf(integrations, known)}
         />
-        <Tiles identity={identity} integrations={integrations} />
+        <Rows identity={identity} integrations={integrations} />
       </>
     ),
   });
@@ -173,17 +184,39 @@ const heard = (element: HTMLElement): string => {
   return copy.textContent ?? "";
 };
 
-/** Where pressing `control` (a link, or a tile's button) sent the page: the app it opened. */
-const appAfter = async (
+/** Presses `control` (a row, or the control at its end), for where it sent the page. */
+const pressed = async (
   router: Awaited<ReturnType<typeof opened>>["router"],
   control: HTMLElement | null | undefined
-): Promise<string | null> => {
+): Promise<{ path: string; app: string | null }> => {
   await act(async () => {
     control?.click();
     await Promise.resolve();
   });
-  return new URLSearchParams(router.state.location.searchStr).get("app");
+  return {
+    path: router.state.location.pathname,
+    app: new URLSearchParams(router.state.location.searchStr).get("app"),
+  };
 };
+
+/** The rows of the list named `label`, by what a reader hears of each. */
+const rowsOf = (host: HTMLElement, label: string): HTMLElement[] => [
+  ...host.querySelectorAll<HTMLElement>(`ul[aria-label="${label}"] li`),
+];
+
+/** The row of `name` in the list named `label`. */
+const rowOf = (
+  host: HTMLElement,
+  label: string,
+  name: string
+): HTMLElement | undefined =>
+  rowsOf(host, label).find((each) => heard(each).startsWith(name));
+
+/** The name of each control at a row's end, as a reader hears it. */
+const endOf = (row: HTMLElement | undefined): string[] =>
+  [...(row?.querySelectorAll("button, [role=img][aria-label]") ?? [])].map(
+    (each) => each.getAttribute("aria-label") ?? ""
+  );
 
 describe("the Connectors overview", () => {
   afterEach(() => {
@@ -192,19 +225,6 @@ describe("the Connectors overview", () => {
     });
     root = undefined;
     document.body.replaceChildren();
-  });
-
-  it("sums up the connected apps: how many need someone", async () => {
-    const { host } = await opened([
-      connection("microsoft", { scope: "personal", ownerUserId: "u1" }),
-      connection("google", { status: "needs_reauth" }),
-    ]);
-    expect(host.querySelector("h2")?.textContent).toBe(
-      "Connect the apps your work runs on"
-    );
-    expect(host.querySelector("section")?.textContent).toContain(
-      "1 app needs you"
-    );
   });
 
   it("recommends the apps to connect first, each with its one reason", async () => {
@@ -234,10 +254,7 @@ describe("the Connectors overview", () => {
         },
       ],
     });
-    const recommended = [
-      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Recommended"] li'),
-    ];
-    expect(recommended.map((tile) => heard(tile))).toStrictEqual([
+    expect(rowsOf(host, "Recommended").map((row) => heard(row))).toStrictEqual([
       "Microsoft 365You work in Microsoft 365",
       "LedgerIn Finance and Operations documents",
       "Acme CRMAsked for by 2 people",
@@ -253,26 +270,29 @@ describe("the Connectors overview", () => {
       suites: ["microsoft"],
     });
     expect(host.querySelector('ul[aria-label="Recommended"]')).toBeNull();
-    expect(host.querySelector("section")?.textContent).toContain("1 connected");
   });
 
-  it("tells someone who can't sign in again who can, with nothing to press", async () => {
-    const { host } = await opened(
-      [connection("google", { status: "needs_reauth" })],
-      member
-    );
-    const tile = [
-      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li'),
-    ].find((each) => heard(each).startsWith("Google Workspace"));
-    expect(tile === undefined ? "" : heard(tile)).toBe(
-      "Google WorkspaceWaiting for an admin"
-    );
-    expect(host.querySelector("section")?.textContent).toContain(
-      "1 app waits for an admin"
-    );
+  it("says beside a name only what needs someone, and what it is for under it", async () => {
+    const { host } = await opened([
+      connection("microsoft", { id: "c-ms-shared" }),
+      connection("microsoft", {
+        id: "c-ms-spare",
+        scope: "personal",
+        ownerUserId: "u1",
+        status: "needs_reauth",
+      }),
+      connection("google", { id: "c-g-shared", status: "needs_reauth" }),
+    ]);
+    expect(rowsOf(host, "Apps").map((row) => heard(row))).toStrictEqual([
+      // A suite says what it is for in the page's own words.
+      "Microsoft 365Needs youOutlook mail and calendars, and files in OneDrive and SharePoint.",
+      "Google WorkspaceNeeds sign-inGmail, Google Calendar, and files in Google Drive.",
+      "Acme CRMAcme CRM, in a sentence.",
+      "LedgerLedger, in a sentence.",
+    ]);
   });
 
-  it("never tells a member their own lapsed connection waits for an admin", async () => {
+  it("tells someone who can't sign in again who can, and never a member their own lapsed connection waits for an admin", async () => {
     // An app at the company's own name under the vendor's, which takes a
     // key: its owner disconnects it and connects it again.
     const books: Entry = {
@@ -283,6 +303,7 @@ describe("the Connectors overview", () => {
     };
     const { host } = await opened(
       [
+        connection("google", { status: "needs_reauth" }),
         {
           id: "c-books",
           source: "native",
@@ -301,62 +322,89 @@ describe("the Connectors overview", () => {
       nothingKnown,
       [books]
     );
-    const tile = [
-      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li'),
-    ].find((each) => heard(each).startsWith("Books"));
     expect({
-      tile: tile === undefined ? "" : heard(tile),
-      band: host
-        .querySelector("section")
-        ?.textContent.includes("waits for an admin"),
-    }).toStrictEqual({ tile: "BooksConnect again", band: false });
+      google: heard(rowOf(host, "Apps", "Google") ?? host),
+      books: heard(rowOf(host, "Apps", "Books") ?? host),
+    }).toStrictEqual({
+      google:
+        "Google WorkspaceWaiting for an adminGmail, Google Calendar, and files in Google Drive.",
+      books: "BooksConnect againBooks, in a sentence.",
+    });
   });
 
-  it("opens an app over the page from its tile, saying where a connected one stands", async () => {
-    const { host, router } = await opened([
-      connection("google", { status: "needs_reauth" }),
-    ]);
-    const tiles = [
-      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li'),
-    ];
-    expect(tiles.map((tile) => heard(tile))).toStrictEqual([
-      "Microsoft 3653 tools",
-      "Google WorkspaceSign in again",
-      "Acme CRM3 tools",
-      "Ledger3 tools",
-    ]);
+  it("opens a row's own page, and a connected one over the page from its ⋯", async () => {
+    const { host, router } = await opened([connection("google")]);
+    const google = rowOf(host, "Apps", "Google");
     await expect(
-      appAfter(router, tiles[2]?.querySelector("button"))
-    ).resolves.toBe("composio:acme-crm");
+      pressed(router, google?.querySelector("button"))
+    ).resolves.toStrictEqual({ path: "/connectors", app: "native:google" });
+    await expect(
+      pressed(router, rowOf(host, "Apps", "Acme")?.querySelector("a"))
+    ).resolves.toStrictEqual({
+      path: "/connectors/composio%3Aacme-crm",
+      app: null,
+    });
   });
 
-  it("says an app needs someone when a spare account ran out, and how to fix the one relied on", async () => {
-    const { host } = await opened([
-      connection("microsoft", { id: "c-ms-shared" }),
-      connection("microsoft", {
-        id: "c-ms-spare",
-        scope: "personal",
-        ownerUserId: "u1",
-        status: "needs_reauth",
-      }),
-      connection("google", { id: "c-g-shared", status: "needs_reauth" }),
-      connection("google", {
-        id: "c-g-own",
-        scope: "personal",
-        ownerUserId: "u1",
-      }),
-    ]);
-    const tiles = [
-      ...host.querySelectorAll<HTMLElement>('ul[aria-label="Apps"] li'),
-    ];
-    expect(tiles.map((tile) => heard(tile))).toStrictEqual([
-      "Microsoft 365Needs you",
-      "Google WorkspaceSign in again",
-      "Acme CRM3 tools",
-      "Ledger3 tools",
-    ]);
-    expect(host.querySelector("section")?.textContent).toContain(
-      "2 apps need you"
+  it("offers + to connect what this person may connect, and a lock where only an admin connects it", async () => {
+    const { host } = await opened([connection("google")], member);
+    expect({
+      microsoft: endOf(rowOf(host, "Apps", "Microsoft")),
+      google: endOf(rowOf(host, "Apps", "Google")),
+      acme: endOf(rowOf(host, "Apps", "Acme")),
+    }).toStrictEqual({
+      microsoft: ["Connect Microsoft 365"],
+      google: ["Quick view Google Workspace"],
+      acme: ["An admin connects this for the company."],
+    });
+  });
+
+  it("shows a kind's first rows, then one line naming what follows that opens the kind whole", async () => {
+    const names = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+    const integrations = integrationsOf(
+      names.map((name) => entry(name.toLowerCase(), `App ${name}`, "composio")),
+      []
     );
+    const rootRoute = createRootRoute({ component: Outlet });
+    const page = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/connectors/",
+      component: () => (
+        <ConnectorRows
+          group="Chat"
+          label="Chat"
+          rows={integrations.map((integration) => ({
+            key: integration.key,
+            name: integration.name,
+            row: integration.name,
+          }))}
+        />
+      ),
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([page]),
+      history: createMemoryHistory({ initialEntries: ["/connectors/"] }),
+    });
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host);
+      root.render(
+        <I18nProvider i18n={i18n}>
+          <RouterProvider router={router} />
+        </I18nProvider>
+      );
+      await router.load();
+    });
+    const more = [...host.querySelectorAll("a")].at(-1);
+    expect({
+      rows: rowsOf(host, "Chat").length,
+      more: more?.textContent,
+      to: more?.getAttribute("href"),
+    }).toStrictEqual({
+      rows: 6,
+      more: "See App G, App H, and 1 more",
+      to: "/connectors?group=Chat",
+    });
   });
 });

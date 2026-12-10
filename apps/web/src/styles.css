@@ -85,15 +85,6 @@
 }
 
 /*
- * The sign-in page is night in either mode (frame/sign-in/sign-in.tsx).
- * Until it draws, the page's ground is night too (theme.js's `data-night`),
- * so a light theme never shows before it.
- */
-:root[data-night] body:has(> #root:empty) {
-  background-color: var(--damsko-brand-night);
-}
-
-/*
  * The app's frame, empty (index.html's #outline, drawn by the build from
  * src/outline/outline.tsx): from the first paint until the app has drawn
  * in #root, which it does whole, the frame or a page of its own. Not on a
@@ -132,5 +123,28 @@
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation: none;
+  }
+}
+
+/*
+ * Calm pages without a top bar float the chat-panel toggle in the card's
+ * top-right corner. Reserve inline-end room on full-width page headers (and
+ * on centered containers once they narrow close to the edge) so top-right
+ * actions like "Runs" or "+ Make something" never collide with the toggle.
+ */
+[data-chat-corner="true"] [data-slot="app-shell-page"] > [data-slot="page-header"],
+[data-chat-corner="true"]
+  [data-slot="app-shell-page"]
+  > :not([data-slot="container"])
+  > [data-slot="page-header"] {
+  padding-inline-end: calc(var(--damsko-sidebar-icon-button) + var(--damsko-space-3));
+}
+
+@media (max-width: 72rem) {
+  [data-chat-corner="true"]
+    [data-slot="app-shell-page"]
+    > [data-slot="container"]
+    > [data-slot="page-header"] {
+    padding-inline-end: calc(var(--damsko-sidebar-icon-button) + var(--damsko-space-3));
   }
 }

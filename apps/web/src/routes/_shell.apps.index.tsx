@@ -1,9 +1,11 @@
+import { canBuild } from "@grasp-os/shared/roles";
 import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { AppsOverview } from "../apps/apps-overview.tsx";
 import { PageLoading, PageNotLoaded } from "../frame/page-states.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
+import { readFindings } from "../make/brain-first.ts";
 import { noneIfRefused } from "../workflows/reads.ts";
 
 // The Apps page (apps/apps-overview.tsx): the Apps the person can open,
@@ -17,15 +19,27 @@ const AppsPage = () => {
   if (page.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: t`Apps` }]} page={page} />;
   }
-  return <AppsOverview listed={page.data} viewer={identity} />;
+  return (
+    <AppsOverview
+      findings={page.data.findings}
+      listed={page.data.listed}
+      viewer={identity}
+    />
+  );
 };
 
 export const Route = createFileRoute("/_shell/apps/")({
   pendingComponent: PageLoading,
   component: AppsPage,
-  loader: async ({ context: { core } }) =>
-    await loadFromCore(
-      core,
-      async (session) => await noneIfRefused(session.apps.overview())
-    ),
+  loader: async ({ context: { core, identity } }) =>
+    await loadFromCore(core, async (session) => {
+      const listed = await noneIfRefused(session.apps.overview());
+      return {
+        listed,
+        findings:
+          listed.length === 0 && canBuild(identity.role)
+            ? await readFindings(session, identity.role, "app")
+            : [],
+      };
+    }),
 });

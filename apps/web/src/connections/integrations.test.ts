@@ -246,6 +246,36 @@ describe("filters, search and sections", () => {
     ]);
   });
 
+  it("finds a suite by a product it reaches, among the apps found by name", () => {
+    const suites = integrationsOf(
+      [
+        {
+          ...entry("microsoft", ["Email"], { name: "Microsoft 365" }),
+          products: ["Outlook", "OneDrive", "SharePoint"],
+        },
+        {
+          ...entry("google", ["Email"], { name: "Google Workspace" }),
+          products: ["Gmail", "Google Calendar", "Google Drive"],
+        },
+        entry("outlook", ["Email"], { name: "Outlook", source: "composio" }),
+      ],
+      []
+    );
+    expect({
+      outlook: find(suites, "outlook").map(({ key }) => key),
+      calendar: find(suites, "google calendar").map(({ key }) => key),
+      products: suites.map(({ products }) => products),
+    }).toStrictEqual({
+      outlook: ["composio:outlook", "native:microsoft"],
+      calendar: ["native:google"],
+      products: [
+        ["Outlook", "OneDrive", "SharePoint"],
+        ["Gmail", "Google Calendar", "Google Drive"],
+        undefined,
+      ],
+    });
+  });
+
   it("puts the apps most companies look for first when nothing is typed", () => {
     const [linear, zapier] = integrationsOf(
       [entry("zapier", []), entry("linear", [])],

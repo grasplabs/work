@@ -1,7 +1,5 @@
 import type { Identity } from "@grasp-os/shared/rpc";
 import { BrandIcon } from "@grasp-os/ui/components/brand-icon";
-import { ItemGrid } from "@grasp-os/ui/components/item";
-import { SectionHeader } from "@grasp-os/ui/components/section-header";
 import { FileDocIcon, Icon, UsersIcon } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
@@ -10,17 +8,20 @@ import * as stylex from "@stylexjs/stylex";
 
 import { formatList } from "../format.ts";
 import { brands, isBrand } from "./brands.ts";
-import { IntegrationTile } from "./integration-tile.tsx";
-import type { OpenApp } from "./integration-tile.tsx";
+import {
+  ConnectorRow,
+  ConnectorRows,
+  ConnectorSection,
+} from "./connector-row.tsx";
+import type { OpenApp } from "./connector-row.tsx";
 import type { Reason, Recommendation } from "./recommended.ts";
 
-// Recommended, the overview's first run of tiles (Ruben's direction B,
-// RUB-68): each app with the one reason it is there in place of its tool
-// count, a mark before it (the suite's own, a document, people), and one
+// Recommended, the overview's first run of rows (Ruben's direction B,
+// RUB-68): each app with the one reason it is there in place of what it is
+// for, a mark before it (the suite's own, a document, people), and one
 // line under the heading saying where the reasons come from.
 
 const styles = stylex.create({
-  run: { display: "flex", flexDirection: "column", gap: space["4"] },
   why: {
     display: "flex",
     alignItems: "center",
@@ -90,17 +91,21 @@ const useSources = (recommended: readonly Recommendation[]): string => {
     : t`From your ${suite}, your documents and what people asked for.`;
 };
 
-/** The apps to connect first, each saying why; nothing when there are none. */
+/**
+ * The apps to connect first, each saying why, two to a line as every kind's
+ * are; nothing when there are none. A hairline under them where the
+ * catalog follows (`divided`).
+ */
 export const RecommendedApps = ({
   recommended,
   identity,
-  open,
   onOpen,
+  divided = false,
 }: {
   recommended: readonly Recommendation[];
-  identity: Pick<Identity, "role" | "userId">;
-  open: string | undefined;
+  identity: Identity;
   onOpen: OpenApp;
+  divided?: boolean;
 }) => {
   const { t } = useLingui();
   const sources = useSources(recommended);
@@ -109,25 +114,22 @@ export const RecommendedApps = ({
   }
   const title = t({ message: "Recommended", context: "apps to connect first" });
   return (
-    <section {...stylex.props(styles.run)}>
-      <SectionHeader
-        description={sources}
-        headingLevel={2}
-        size="sm"
-        title={title}
+    <ConnectorSection description={sources} divided={divided} title={title}>
+      <ConnectorRows
+        label={title}
+        rows={recommended.map(({ integration, reason }) => ({
+          key: integration.key,
+          name: integration.name,
+          row: (
+            <ConnectorRow
+              fact={<Why name={integration.name} reason={reason} />}
+              identity={identity}
+              integration={integration}
+              onOpen={onOpen}
+            />
+          ),
+        }))}
       />
-      <ItemGrid aria-label={title}>
-        {recommended.map(({ integration, reason }) => (
-          <IntegrationTile
-            fact={<Why name={integration.name} reason={reason} />}
-            identity={identity}
-            integration={integration}
-            key={integration.key}
-            onOpen={onOpen}
-            open={integration.key === open}
-          />
-        ))}
-      </ItemGrid>
-    </section>
+    </ConnectorSection>
   );
 };

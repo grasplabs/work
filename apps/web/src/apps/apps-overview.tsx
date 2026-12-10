@@ -34,13 +34,16 @@ import {
   SettingsIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { changeThenRefresh } from "../change-then-refresh.ts";
+import { CalmPage } from "../frame/calm-page.tsx";
+import type { BrainFinding } from "../make/brain-first.ts";
+import { MakeStart } from "../make/make-start.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { ProcessTile } from "../workflows/business-process.tsx";
 import { AppCard, AppCardGrid } from "./app-card/app-card.tsx";
@@ -73,19 +76,6 @@ const styles = stylex.create({
   // the page gap (24px), as the Apps page's skeleton lays it.
   barRoom: { marginBlockEnd: space[2] },
   search: { width: "100%", maxWidth: "18rem" },
-  // The page as wide as the pane, its sides and top the pane's room and its
-  // foot clear of the chat's bar, as the reference's app shell gives every
-  // page (one width through the product).
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[6],
-    width: "100%",
-    boxSizing: "border-box",
-    paddingInline: space[6],
-    paddingTop: `calc(${size.appShellBar} + ${space[3]})`,
-    paddingBottom: space[24],
-  },
 });
 
 /** Who looks at the Apps: what they may make and change follows from it. */
@@ -266,9 +256,11 @@ const AppsTab = ({
 export const AppsOverview = ({
   listed,
   viewer,
+  findings = [],
 }: {
   listed: readonly AppOverview[];
   viewer: Viewer;
+  findings?: readonly BrainFinding[];
 }) => {
   const { t } = useLingui();
   const [query, setQuery] = useState("");
@@ -293,27 +285,27 @@ export const AppsOverview = ({
   };
   const build = <BuildNewApp />;
   return (
-    <div {...stylex.props(styles.page)}>
+    <CalmPage>
       <PageHeader
         // One Build new app a page: with no Apps yet, the empty state's.
         actions={builds && apps.length > 0 ? build : undefined}
         title={<Trans>Apps</Trans>}
       />
-      {apps.length === 0 ? (
+      {apps.length === 0 && builds ? (
+        <MakeStart findings={findings} kind="app" />
+      ) : null}
+      {apps.length === 0 && !builds ? (
         <Empty size="lg">
           <EmptyHeader>
             <EmptyMedia illustration="nothing" />
             <EmptyTitle>{t`No Apps yet`}</EmptyTitle>
-            {/* Only who builds is told what to do. */}
-            {builds ? (
-              <EmptyDescription>
-                <Trans>Say what you want to build, and Grasp builds it.</Trans>
-              </EmptyDescription>
-            ) : null}
+            <EmptyDescription>
+              <Trans>Apps shared with you or your company show here.</Trans>
+            </EmptyDescription>
           </EmptyHeader>
-          {builds ? <EmptyContent>{build}</EmptyContent> : null}
         </Empty>
-      ) : (
+      ) : null}
+      {apps.length === 0 ? null : (
         <Tabs
           onValueChange={(value) => {
             const chosen = REACHES.find((reach) => reach === value);
@@ -352,6 +344,6 @@ export const AppsOverview = ({
           ))}
         </Tabs>
       )}
-    </div>
+    </CalmPage>
   );
 };
