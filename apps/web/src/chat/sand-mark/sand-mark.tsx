@@ -6,22 +6,21 @@ import { colors } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useRef } from "react";
 
+import { backdrop } from "../backdrop/backdrop.stylex.ts";
 import { nothingDrawn } from "../backdrop/drawing.ts";
 import type { Drawing } from "../backdrop/drawing.ts";
 
 const styles = stylex.create({
-  // The grains in the page's text colour, the light in Grasp's lime on a dark ground and deep
-  // mint on a light one (draw.ts reads both off the canvas), the whole fading out towards its
-  // foot, where the greeting stands over it.
+  // The grains in the sand backdrop's own colour (pine on a light ground, sea on a dark one), the
+  // light in deep mint on a light ground and Grasp's lime on a dark one (draw.ts reads both off
+  // the canvas). The sand thins out by itself towards the canvas's edges, so it needs no mask.
   canvas: {
     display: "block",
     width: "100%",
     height: "100%",
-    color: colors.foreground,
+    color: backdrop.grain,
     outlineStyle: "none",
     outlineColor: `light-dark(${colors.mintDeep}, ${colors.brandLime})`,
-    maskImage:
-      "linear-gradient(to bottom, black 0%, black 48%, transparent 86%)",
   },
 });
 

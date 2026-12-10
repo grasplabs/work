@@ -1,9 +1,12 @@
 // Grasp's mark drawn in sand, over Chat's start (sand-mark.tsx): the grains of the sand backdrop
-// (backdrop/sand.ts), but settling on the mark's lines rather than a plate's, its four parts
-// outlined and the whole mark ringed once more round its outside, as a mark drawn in two lines.
-// They come in from a scatter as the page opens and settle; a light runs along each part's edge,
-// lighting the grains it passes; the pointer parts the sand, which drifts back once it has gone.
-// Loaded only once the mark comes into view; with reduced motion one settled picture, unlit.
+// (backdrop/sand.ts), as fine and as see-through, but settling on the mark's lines rather than a
+// plate's, its four parts outlined and the whole mark ringed once more round its outside, as a mark
+// drawn in two lines. Each grain rests a little off its line, of its own size and shade, so a line
+// is a soft band of stippled sand rather than ink, and loose dust drifts round the mark, thinning
+// out before the canvas's edges. The grains gather slowly from a scatter round the mark as the page
+// opens; a light walks slowly along each part's edge, lighting the grains it passes; the pointer
+// parts the sand, which drifts back once it has gone. Loaded only once the mark comes into view;
+// with reduced motion one settled picture, unlit.
 import { nothingDrawn } from "../backdrop/drawing.ts";
 import type { Drawing } from "../backdrop/drawing.ts";
 
@@ -49,14 +52,21 @@ const markParts: readonly (readonly Point[])[] = [
 const markWidth = 29.1383;
 const markHeight = 24.6524;
 
-/** How tall the mark stands, as a share of the canvas's height. */
-const markShare = 0.56;
-
-/** How far below the canvas's middle the mark's middle stands, as a share of its height. */
-const markDrop = 0.06;
+/** How tall the mark stands, as a share of the canvas's height, in its middle. */
+const markShare = 0.64;
 
 /** How far out the ring round the whole mark runs, as a share of the mark's height. */
 const ringShare = 0.11;
+
+/**
+ * How far the loose sand reaches round the mark, across and down, as a share of the mark's own
+ * half-width and half-height with the ring; never past the canvas.
+ */
+const haloAcross = 1.9;
+const haloDown = 1.35;
+
+/** How far from its edge an edge's grain comes in from at most, as a share of the ring's distance. */
+const scatterReach = 3.5;
 
 /** A grain's part in the drawing: on a part's edge, on the ring round them, or loose dust. */
 type Role = "edge" | "ring" | "dust";
@@ -66,6 +76,10 @@ interface Grain {
   y: number;
   size: number;
   role: Role;
+  /** How far off its line it rests, in CSS pixels: an edge's grain outside it, a ring's either side. */
+  rest: number;
+  /** How dark it is drawn, 0 to 1, its own: grains further off their line paler. */
+  shade: number;
   /** How far from where it rests, in CSS pixels, as last stepped: how settled it is drawn. */
   off: number;
   /** How much the light lights it, 0 to 1, this frame. */
@@ -89,45 +103,66 @@ interface Edge {
   length: number;
 }
 
-/** The mark placed on the canvas: its parts' corners, sides and edges, and the ring's distance. */
+/**
+ * The mark placed on the canvas: its parts' corners, sides and edges, the ring's distance, and the
+ * halo the loose sand keeps to: its middle and its half-width and half-height.
+ */
 interface Placed {
   parts: Point[][];
   sides: Side[];
   edges: Edge[];
   ring: number;
+  halo: { x: number; y: number; across: number; down: number };
 }
 
-/** The fewest and most grains, and how many CSS pixels of canvas each grain has. */
-const fewestGrains = 3600;
-const mostGrains = 7000;
-const pixelsPerGrain = 34;
+/**
+ * How many grains to a CSS pixel of the parts' edges, all told, and the fewest and most: a line
+ * holds about one and a quarter, the sand's own stipple rather than a drawn line.
+ */
+const grainsPerLinePixel = 1.9;
+const fewestGrains = 900;
+const mostGrains = 6000;
 
 /** Of every hundred grains, how many rest on a part's edge, and how many on the ring; the rest drift. */
-const edgeShare = 76;
-const ringShareOfGrains = 20;
+const edgeShare = 66;
+const ringShareOfGrains = 22;
+
+/** How far off its line a grain rests at most, in CSS pixels: the width of the line's band. */
+const restBand = 1.8;
 
 /** How many steps the sand takes to settle, for the still picture. */
-const settleSteps = 160;
+const settleSteps = 320;
 
 /** How far from the pointer the sand parts, and how hard, in CSS pixels a step. */
 const partReach = 90;
-const partPush = 3;
+const partPush = 2;
 
-/** How fast the light runs along an edge, in CSS pixels a second, and how long its tail is. */
-const lightSpeed = 150;
-const tailLength = 70;
-const tailPoints = 12;
+/** How fast the light walks along an edge, in CSS pixels a second, and how long its tail is. */
+const lightSpeed = 55;
+const tailLength = 96;
+const tailPoints = 16;
 /** How far round its edge each part's light starts, so the four never run together. */
 const lightStarts = [0, 0.55, 0.2, 0.8];
 /** How far a lit grain is from the light at most, in CSS pixels (as a Gaussian's spread squared). */
 const lightReach = 200;
+
+/**
+ * How the grains move a step: how fast they go towards their line (a share of how far they are
+ * off it, and at most), how much one off its line shakes and one on it trembles, and how far it
+ * slides along it. Slow, so the sand gathers and breathes rather than buzzes.
+ */
+const pullShare = 0.12;
+const mostPull = 1.1;
+const restTremble = 0.06;
+const moveShake = 0.55;
+const lineSlide = 0.35;
 
 /** The step the sand was tuned at, a thirtieth of a second; a frame is its share of that. */
 const stepMs = 1000 / 30;
 /** The longest a frame counts for (a tab coming back): the sand never jumps. */
 const longestMs = 50;
 /** How fast the pointer's press eases in and out, as a share of what is left each step. */
-const pressEase = 0.15;
+const pressEase = 0.08;
 /** The most canvas pixels to a CSS pixel: a grain is a dot of 1 to 1.5px, crisp at 2. */
 const mostRatio = 2;
 /** How many frames the colours are kept before they are read again. */
@@ -152,7 +187,7 @@ const insidePart = (x: number, y: number, part: readonly Point[]): boolean => {
 const place = (width: number, height: number): Placed => {
   const scale = (height * markShare) / markHeight;
   const left = (width - markWidth * scale) / 2;
-  const top = (height - markHeight * scale) / 2 + height * markDrop;
+  const top = (height - markHeight * scale) / 2;
   const parts = markParts.map((part) =>
     part.map(([x, y]): Point => [left + x * scale, top + y * scale])
   );
@@ -176,7 +211,39 @@ const place = (width: number, height: number): Placed => {
     sides.push(...own);
     return { sides: own, length };
   });
-  return { parts, sides, edges, ring: markHeight * scale * ringShare };
+  const ring = markHeight * scale * ringShare;
+  return {
+    parts,
+    sides,
+    edges,
+    ring,
+    halo: {
+      x: width / 2,
+      y: height / 2,
+      across: Math.min(
+        width / 2,
+        ((markWidth * scale) / 2 + ring) * haloAcross
+      ),
+      down: Math.min(height / 2, ((markHeight * scale) / 2 + ring) * haloDown),
+    },
+  };
+};
+
+/** How far out in the halo a point is: 0 at its middle, 1 at its edge. */
+const haloAt = (placed: Placed, x: number, y: number): number =>
+  Math.hypot(
+    (x - placed.halo.x) / placed.halo.across,
+    (y - placed.halo.y) / placed.halo.down
+  );
+
+/** A point in the halo, anywhere in it alike. */
+const inHalo = (placed: Placed): Point => {
+  const angle = Math.random() * Math.PI * 2;
+  const reach = Math.sqrt(Math.random());
+  return [
+    placed.halo.x + Math.cos(angle) * reach * placed.halo.across,
+    placed.halo.y + Math.sin(angle) * reach * placed.halo.down,
+  ];
 };
 
 /** The point of the mark's edges nearest (x, y), how far it is, and whether (x, y) is inside a part. */
@@ -215,6 +282,32 @@ const pointAlong = (edge: Edge, along: number): Point => {
   }
   const share = (at - side.from) / side.length;
   return [side.x + side.dx * share, side.y + side.dy * share];
+};
+
+/**
+ * Where a grain comes in from: dust and the ring's grains anywhere in the halo, the open sand round
+ * the mark; an edge's grain from a haze round a point of the parts' edges, anywhere along them
+ * alike, so each settles near where it came in and the edges fill evenly, rather than gather at
+ * the corners from all the open sand round them.
+ */
+const scatterFor = (placed: Placed, role: Role): Point => {
+  if (role !== "edge") {
+    return inHalo(placed);
+  }
+  const lines = placed.edges.reduce((sum, edge) => sum + edge.length, 0);
+  let along = Math.random() * lines;
+  const edge =
+    placed.edges.find((each) => {
+      along -= each.length;
+      return along <= 0;
+    }) ?? placed.edges[0];
+  if (edge === undefined) {
+    return inHalo(placed);
+  }
+  const [x, y] = pointAlong(edge, along + edge.length);
+  const angle = Math.random() * Math.PI * 2;
+  const reach = Math.random() ** 2 * placed.ring * scatterReach;
+  return [x + Math.cos(angle) * reach, y + Math.sin(angle) * reach];
 };
 
 /** Each part's light at `time` seconds: its head and the tail behind it, each point with its strength. */
@@ -259,12 +352,10 @@ const luminanceOf = (
 /** The sand for `placed`: its grains, a step of them, and drawing them. */
 const sandFor = (scene: Scene, first: Placed) => {
   let placed = first;
+  const lines = first.edges.reduce((sum, edge) => sum + edge.length, 0);
   const count = Math.max(
     fewestGrains,
-    Math.min(
-      mostGrains,
-      Math.round((scene.width * scene.height) / pixelsPerGrain)
-    )
+    Math.min(mostGrains, Math.round(lines * grainsPerLinePixel))
   );
   const grains: Grain[] = Array.from({ length: count }, (_, index) => {
     const share = index % 100;
@@ -274,11 +365,19 @@ const sandFor = (scene: Scene, first: Placed) => {
     } else if (share < edgeShare + ringShareOfGrains) {
       role = "ring";
     }
+    // Most grains close to their line, a few further out: the band's edge is soft. An edge's
+    // grain rests outside its edge, a ring's either side of the ring.
+    const away = Math.random() ** 1.6;
+    const side = role === "ring" && Math.random() < 0.5 ? -1 : 1;
+    const [x, y] = scatterFor(placed, role);
     return {
-      x: Math.random() * scene.width,
-      y: Math.random() * scene.height,
-      size: index % 3 === 0 ? 1.5 : 1.05,
+      x,
+      y,
+      // Mostly fine, a few coarse.
+      size: 0.8 + Math.random() ** 2 * 0.9,
       role,
+      rest: side * away * restBand,
+      shade: (0.6 + Math.random() * 0.4) * (1 - away * 0.35),
       off: Number.POSITIVE_INFINITY,
       lit: 0,
     };
@@ -293,27 +392,28 @@ const sandFor = (scene: Scene, first: Placed) => {
       // Away from the nearest edge, one pixel long.
       const ux = near.distance > 0 ? (grain.x - near.x) / near.distance : 0;
       const uy = near.distance > 0 ? (grain.y - near.y) / near.distance : 0;
-      // How far to go towards that edge (back from it, below nought): an edge's grain to the
-      // edge; a ring's to the ring outside the mark, or to the edge from within it and the gaps
-      // between its parts; dust nowhere.
+      // How far to go towards that edge (back from it, below nought): an edge's grain to its
+      // place just off the edge; a ring's to its place by the ring outside the mark, or to the
+      // edge from within it and the gaps between its parts; dust nowhere.
       let off = 0;
       if (grain.role === "edge") {
-        off = near.distance;
+        off = near.distance - grain.rest;
       } else if (grain.role === "ring") {
         off =
           !near.inside && near.distance > placed.ring / 2
-            ? near.distance - placed.ring
+            ? near.distance - placed.ring - grain.rest
             : near.distance + 1;
       }
       grain.off = Math.abs(off);
-      const pull = Math.sign(off) * Math.min(Math.abs(off) * 0.35, 2.6) * rate;
-      // The plate's shake: strong for a grain far from its line, a tremble on it; dust drifts.
-      const moving = grain.role === "dust" ? 0.4 : Math.min(1, grain.off / 16);
-      const shake = (0.12 + moving * 1.5) * walk;
+      const pull =
+        Math.sign(off) * Math.min(Math.abs(off) * pullShare, mostPull) * rate;
+      // The plate's shake: more for a grain far from its line, a tremble on it; dust drifts.
+      const moving = grain.role === "dust" ? 0.35 : Math.min(1, grain.off / 16);
+      const shake = (restTremble + moving * moveShake) * walk;
       const angle = Math.random() * Math.PI * 2;
       // Along the line, so the grains spread evenly on it rather than gather in clumps.
       const slide =
-        grain.role === "dust" ? 0 : (Math.random() - 0.5) * 0.9 * walk;
+        grain.role === "dust" ? 0 : (Math.random() - 0.5) * lineSlide * walk;
       grain.x += -ux * pull + Math.cos(angle) * shake - uy * slide;
       grain.y += -uy * pull + Math.sin(angle) * shake + ux * slide;
       if (lamp !== undefined) {
@@ -327,14 +427,12 @@ const sandFor = (scene: Scene, first: Placed) => {
           grain.y += py * push;
         }
       }
-      if (
-        grain.x < 0 ||
-        grain.y < 0 ||
-        grain.x > scene.width ||
-        grain.y > scene.height
-      ) {
-        grain.x = Math.random() * scene.width;
-        grain.y = Math.random() * scene.height;
+      // Out of the halo, a grain comes back somewhere in it: dust as it drifts out, any other as
+      // the pointer pushes it out.
+      if (haloAt(placed, grain.x, grain.y) > 1) {
+        const [x, y] = scatterFor(placed, grain.role);
+        grain.x = x;
+        grain.y = y;
       }
     }
   };
@@ -345,7 +443,8 @@ const sandFor = (scene: Scene, first: Placed) => {
   ): void => {
     ctx.clearRect(0, 0, scene.width, scene.height);
     const lights = time === undefined ? [] : lightsAt(placed, time);
-    // The grains, each as settled as it is: faint on its way, clear on its line.
+    // The grains, each as settled as it is and in its own shade: faint on its way, clearer on its
+    // line; dust fainter still, and fading out towards the halo's edge.
     ctx.fillStyle = colours.grain;
     for (const grain of grains) {
       let lit = 0;
@@ -360,20 +459,24 @@ const sandFor = (scene: Scene, first: Placed) => {
         }
       }
       grain.lit = lit;
-      const settled =
-        grain.role === "dust" ? 0.25 : 1 - Math.min(1, grain.off / 8);
-      ctx.globalAlpha = 0.12 + 0.48 * settled;
+      if (grain.role === "dust") {
+        const out = Math.min(1, haloAt(placed, grain.x, grain.y));
+        ctx.globalAlpha = 0.2 * grain.shade * (1 - out * out);
+      } else {
+        const settled = 1 - Math.min(1, grain.off / 10);
+        ctx.globalAlpha = (0.08 + 0.42 * settled) * grain.shade;
+      }
       ctx.fillRect(grain.x, grain.y, grain.size, grain.size);
     }
     if (lights.length > 0) {
-      // The light: the grains it passes, brighter and a little larger, and its own line along
-      // the edge, its tail fading.
+      // The light: the grains it passes, brighter and a little larger, and its own faint line
+      // along the edge, its tail fading.
       ctx.globalCompositeOperation = colours.glows ? "lighter" : "source-over";
       ctx.fillStyle = colours.light;
       for (const grain of grains) {
         if (grain.lit > 0.05) {
-          ctx.globalAlpha = Math.min(1, grain.lit * 1.2);
-          const size = grain.size + grain.lit * 1.2;
+          ctx.globalAlpha = Math.min(0.7, grain.lit * 0.8);
+          const size = grain.size + grain.lit * 0.5;
           ctx.fillRect(grain.x - 0.3, grain.y - 0.3, size, size);
         }
       }
@@ -383,8 +486,8 @@ const sandFor = (scene: Scene, first: Placed) => {
         for (let point = 0; point < light.length - 1; point += 1) {
           const [x, y, strength] = light[point] ?? [0, 0, 0];
           const [tx, ty] = light[point + 1] ?? [x, y];
-          ctx.globalAlpha = strength * 0.9;
-          ctx.lineWidth = 0.3 + strength * 1.4;
+          ctx.globalAlpha = strength * 0.5;
+          ctx.lineWidth = 0.25 + strength * 0.9;
           ctx.beginPath();
           ctx.moveTo(x, y);
           ctx.lineTo(tx, ty);

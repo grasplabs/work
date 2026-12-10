@@ -60,12 +60,21 @@ import { useAsk } from "./use-ask.ts";
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
 // Plain Chat's start, with nothing to make and no brief, is Grasp's home,
-// in the page's own scheme: Grasp's mark drawn in sand (sand-mark/), a
-// light running along its lines, fading out under the greeting by the
-// time of day and the person's name, which stands over its foot; then the
-// box, and a row of ways to begin under that (Home).
+// in the page's own scheme, on a wide green wash: Grasp's mark drawn in
+// sand (sand-mark/), a light running slowly along its lines, and under it
+// the greeting by the time of day and the person's name; then the box, in
+// the middle of the page, and a row of ways to begin under that (Home).
 
 const NARROW = media.maxSm;
+
+// Home's wash, from the back: sea across the whole width from the top,
+// fading by the page's middle (pine on a dark ground); a mint bloom on the
+// start side and a sea one on the end side, out to the page's edges; and
+// over the mark a little lime in sea, a sage light, never yellow.
+const washWide = `radial-gradient(120% 82% at 50% 0%, light-dark(color-mix(in oklch, ${colors.brandSea} 22%, transparent), color-mix(in oklch, ${colors.brandPine} 26%, transparent)) 0%, transparent 100%)`;
+const washStart = `radial-gradient(56% 70% at 6% 34%, light-dark(color-mix(in oklch, ${colors.brandMint} 8%, transparent), color-mix(in oklch, ${colors.brandPine} 16%, transparent)) 0%, transparent 100%)`;
+const washEnd = `radial-gradient(56% 70% at 94% 26%, light-dark(color-mix(in oklch, ${colors.brandSea} 18%, transparent), color-mix(in oklch, ${colors.brandMint} 5%, transparent)) 0%, transparent 100%)`;
+const washHeart = `radial-gradient(40% 36% at 50% 24%, light-dark(color-mix(in oklch, color-mix(in oklch, ${colors.brandLime} 45%, ${colors.brandSea}) 26%, transparent), color-mix(in oklch, ${colors.brandMint} 8%, transparent)) 0%, transparent 100%)`;
 
 const styles = stylex.create({
   // The whole screen: as tall as the page, its column in the middle.
@@ -117,46 +126,54 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // Home: the page's ground, with a glow where the mark stands: lime on a
-  // light ground, pine on a dark one.
+  // Home: the page's ground, under its green wash.
   home: {
     flexGrow: 1,
     minHeight: "100%",
     display: "flex",
     flexDirection: "column",
     backgroundColor: colors.background,
-    backgroundImage: `radial-gradient(55% 42% at 50% 26%, light-dark(color-mix(in oklch, ${colors.brandLime} 32%, transparent), color-mix(in oklch, ${colors.brandPine} 30%, transparent)) 0%, transparent 100%)`,
+    backgroundImage: `${washHeart}, ${washStart}, ${washEnd}, ${washWide}`,
   },
-  // Home's column, a little closer together than Make something's.
+  // Home's column, as tall as the screen, in three rows: the mark and the
+  // greeting at the foot of the first, the box in the second and what is
+  // under it at the head of the third. The first and last share what room
+  // is left, so the box stands in the middle of the page (a little above
+  // it, by the column's padding at its foot); where the window is too low
+  // for that, the first row keeps the mark and greeting whole and the box
+  // goes only as far down as they need, never past the window.
   homeColumn: {
+    display: "grid",
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "1fr auto 1fr",
+    alignItems: "start",
+    justifyItems: "center",
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 0,
     gap: space["6"],
     maxWidth: "52rem",
   },
-  // The mark and the greeting in one cell: the mark over its whole height,
-  // the greeting at its foot, over the mark where it fades out, centred
-  // also when a long name takes it onto a second line.
+  // The mark, and the greeting under it, centred also when a long name
+  // takes it onto a second line.
   hero: {
     display: "grid",
     justifyItems: "center",
+    alignSelf: "end",
     width: "100%",
     minWidth: 0,
     textAlign: "center",
   },
+  // The mark's room: smaller on a lower window, so the page fits it whole.
   mark: {
-    gridArea: "1 / 1",
     width: "100%",
     maxWidth: "40rem",
-    height: { default: "min(24rem, 40vh)", [NARROW]: "15rem" },
+    height: "clamp(9rem, calc(40vh - 7rem), 17rem)",
   },
-  // The greeting's place over the mark's foot; its type is Heading's.
-  greeting: {
-    gridArea: "1 / 1",
-    alignSelf: "end",
-    zIndex: 1,
-    marginBlockEnd: { default: space["8"], [NARROW]: space["4"] },
-  },
-  // The ways to begin, under the box, from its start edge.
-  begin: { width: "100%" },
+  // The greeting's room over the box; its type is Heading's.
+  greeting: { marginBlockEnd: space["2"] },
+  // The ways to begin, under the box, in the middle.
+  begin: { justifySelf: "center" },
   // With no bar over the page: the sidebar's way back, floating at its
   // top corner, raised: a control of its own that reads over the sand.
   trigger: {
@@ -215,8 +232,8 @@ const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
 
 /**
  * Home's greeting: the part of the day, and the person's first name where
- * they have one, as an opening title (Damsko's serif, as every page's
- * title, at the size of a page that introduces something).
+ * they have one, as a page's title (Damsko's serif, at a page title's
+ * size), so the box under it stays what the page is about.
  */
 const HomeGreeting = ({ fullName }: { fullName: string }) => {
   const { t } = useLingui();
@@ -228,7 +245,7 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
     evening: name === "" ? t`Good evening` : t`Good evening, ${name}`,
   };
   return (
-    <Heading id="new-chat" level={1} size="xl" style={styles.greeting}>
+    <Heading id="new-chat" level={1} size="lg" style={styles.greeting}>
       {greetings[part]}
     </Heading>
   );
