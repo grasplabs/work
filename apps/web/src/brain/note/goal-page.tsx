@@ -6,13 +6,17 @@ import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { RocketIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
+import type { I18n } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { formatDay } from "../../format.ts";
+import { ErrorState, LoadingLines } from "../../frame/page-states.tsx";
+import { loadFromCore, notLoadedText } from "../../load-from-core.tsx";
+import type { Loaded } from "../../load-from-core.tsx";
 import { useCore } from "../../use-core.ts";
 import { listWorkflows } from "../../workflows/reads.ts";
 import { statusLabel } from "../brain.ts";
@@ -52,10 +56,36 @@ const styles = stylex.create({
   },
 });
 
+/** The sentence for the linked workflows the reader has no role in: after those named above it, or on its own. */
+const unnamedText = (unnamed: number, afterNamed: boolean, i18n: I18n) =>
+  afterNamed
+    ? i18n._(
+        msg({
+          message: plural(unnamed, {
+            one: "And # more you have no role in.",
+            other: "And # more you have no role in.",
+          }),
+          comment:
+            "After the workflows serving a goal that the reader may open: how many more serve it",
+        })
+      )
+    : i18n._(
+        msg({
+          message: plural(unnamed, {
+            one: "# workflow you have no role in serves it.",
+            other: "# workflows you have no role in serve it.",
+          }),
+          comment:
+            "The workflows serving a goal, when the reader may open none of them",
+        })
+      );
+
 /**
  * What serves `goal`: the workflows the onboarding drew for it, by name and
  * status, and the company's workflows linked to it, by the names people
- * see, each to its page, read when the page opens.
+ * see, each to its page, read when the page opens. A read that failed says
+ * so, with the way to read again; it never counts them as ones the reader
+ * has no role in.
  */
 const ServingWorkflows = ({
   goal,
@@ -66,23 +96,17 @@ const ServingWorkflows = ({
 }) => {
   const { t, i18n } = useLingui();
   const core = useCore();
-  const [listed, setListed] = useState<readonly WorkflowSummary[]>();
+  const [listed, setListed] = useState<Loaded<WorkflowSummary[]>>();
   const linked = goal.workflows.length;
+  const readListed = async () => await loadFromCore(core, listWorkflows);
   useEffect(() => {
     let left = false;
     // Only the company's workflows linked to it need their names read.
     if (linked > 0) {
       void (async () => {
-        try {
-          const read = await core.withSession(listWorkflows);
-          if (!left) {
-            setListed(read);
-          }
-        } catch {
-          // Without the list, the workflows are counted, not named.
-          if (!left) {
-            setListed([]);
-          }
+        const read = await loadFromCore(core, listWorkflows);
+        if (!left) {
+          setListed(read);
         }
       })();
     }
@@ -97,43 +121,53 @@ const ServingWorkflows = ({
       </Text>
     );
   }
+  const ready = listed?.state === "ready" ? listed.data : undefined;
   const named = goal.workflows.flatMap((id) => {
-    const found = listed?.find(({ workflowId }) => workflowId === id);
+    const found = ready?.find(({ workflowId }) => workflowId === id);
     return found === undefined ? [] : [found];
   });
-  const unnamed = listed === undefined ? 0 : linked - named.length;
+  const unnamed = ready === undefined ? 0 : linked - named.length;
+  const shown = drawn.length + named.length;
   return (
-    <ul {...stylex.props(styles.rows)}>
-      {drawn.map((workflow) => (
-        <li key={workflow.id} {...stylex.props(styles.row)}>
-          {`${workflow.name} · ${i18n._(statusLabel[workflow.status])}`}
-        </li>
-      ))}
-      {named.map((workflow) => (
-        <li key={workflow.workflowId} {...stylex.props(styles.row)}>
-          <TextLink asChild variant="plain">
-            <Link
-              params={{ workflow: workflow.workflowId }}
-              to="/workflows/$workflow"
-            >
-              {workflowLabel(workflow)}
-            </Link>
-          </TextLink>
-        </li>
-      ))}
-      {unnamed > 0 ? (
-        <li {...stylex.props(styles.row)}>
-          {t({
-            message: plural(unnamed, {
-              one: "And # more you have no role in.",
-              other: "And # more you have no role in.",
-            }),
-            comment:
-              "After the workflows serving a goal that the reader may open: how many more serve it",
-          })}
-        </li>
+    <>
+      {shown > 0 ? (
+        <ul {...stylex.props(styles.rows)}>
+          {drawn.map((workflow) => (
+            <li key={workflow.id} {...stylex.props(styles.row)}>
+              {`${workflow.name} · ${i18n._(statusLabel[workflow.status])}`}
+            </li>
+          ))}
+          {named.map((workflow) => (
+            <li key={workflow.workflowId} {...stylex.props(styles.row)}>
+              <TextLink asChild variant="plain">
+                <Link
+                  params={{ workflow: workflow.workflowId }}
+                  to="/workflows/$workflow"
+                >
+                  {workflowLabel(workflow)}
+                </Link>
+              </TextLink>
+            </li>
+          ))}
+        </ul>
       ) : null}
-    </ul>
+      {linked > 0 && listed === undefined ? <LoadingLines lines={1} /> : null}
+      {listed !== undefined && listed.state !== "ready" ? (
+        <ErrorState
+          heading="h3"
+          reason={notLoadedText(listed, i18n)}
+          reread={async () => {
+            setListed(await readListed());
+          }}
+          title={t`The workflows linked to this goal didn't load`}
+        />
+      ) : null}
+      {unnamed > 0 ? (
+        <Text color="muted" size="sm">
+          {unnamedText(unnamed, shown > 0, i18n)}
+        </Text>
+      ) : null}
+    </>
   );
 };
 
@@ -147,7 +181,7 @@ export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
   const before = history.at(-1)?.previous;
   // Where the board set or reworded it, as the brain names that source.
   const whereIn = (sourceId: string) => {
-    const ref = sourceRef(workspace, byId, sourceId, i18n);
+    const ref = sourceRef(workspace, byId, sourceId);
     return ref === undefined ? null : <NoteLinks refs={[ref]} />;
   };
   const facts: NoteFact[] = [

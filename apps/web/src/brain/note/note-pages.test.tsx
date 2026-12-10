@@ -9,6 +9,7 @@ import type {
   Workspace,
 } from "@grasp-os/shared/brain";
 import { companyOpinionsSourceId } from "@grasp-os/shared/brain-records";
+import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -22,9 +23,17 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { Route as noteRoute } from "../../routes/_shell.brain.$noteId.tsx";
+import { acted, actsBegin, actsEnded } from "../../test-acts.ts";
 import { buildBrain } from "../brain.ts";
 import { testWorkspace } from "../test-workspace.ts";
 
@@ -42,6 +51,33 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await noteRoute.options.component?.preload?.();
 
 let root: Root | undefined;
+
+/** Takes the page down, as a test does between two of its pages. */
+const unmounted = async (): Promise<void> => {
+  await acted(async () => {
+    root?.unmount();
+    await Promise.resolve();
+  });
+  root = undefined;
+  document.body.replaceChildren();
+};
+
+/**
+ * After each test, once its last act has settled (test-acts.ts): the page
+ * down, and the clock real again, each step whatever the one before threw.
+ */
+const tornDown = async (): Promise<void> => {
+  await actsEnded();
+  try {
+    act(() => {
+      root?.unmount();
+    });
+  } finally {
+    root = undefined;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  }
+};
 
 /** `workspace` as core sends it while the weekly report's piece of work is below the floor: its statements tied to no source and no team. */
 const reportBelowFloor = (workspace: Workspace): Workspace => ({
@@ -70,9 +106,19 @@ const goes = (target: BrainForgetTarget): BrainForgetPreview => ({
   statements: "statements" in target ? target.statements : [],
 });
 
-/** Core at the session, with what was asked of it to take out. */
-const fakeCore = () => {
+/** The company's workflows as core lists them for the reader. */
+type Overview = () => Promise<WorkflowSummary[]>;
+
+/**
+ * Core at the session over the brain `workspace`: what was asked of it to
+ * take out, and the brain as it holds it now, without what it took out.
+ */
+const fakeCore = (
+  workspace: Workspace,
+  overview: Overview = async () => await Promise.resolve([])
+) => {
   const forgotten: BrainForgetTarget[] = [];
+  let held = workspace;
   const session = {
     brain: {
       forgetPreview: async (
@@ -82,6 +128,11 @@ const fakeCore = () => {
         target: BrainForgetTarget
       ): Promise<BrainForgetPreview> => {
         forgotten.push(target);
+        const gone = new Set("statements" in target ? target.statements : []);
+        held = {
+          ...held,
+          statements: held.statements.filter(({ id }) => !gone.has(id)),
+        };
         return await Promise.resolve(goes(target));
       },
       work: async (id: string) =>
@@ -94,14 +145,14 @@ const fakeCore = () => {
           moreAsked: false,
         }),
     },
-    workflows: { overview: async () => await Promise.resolve([]) },
+    workflows: { overview },
   };
   const core = {
     withSession: async <T,>(
       action: (given: typeof session) => Promise<T>
     ): Promise<T> => await action(session),
   };
-  return { core, forgotten };
+  return { core, forgotten, held: () => held };
 };
 
 /** What `found` finds on the page as drawn now; a test fails at once on what is not there. */
@@ -113,13 +164,14 @@ const drawn = <T,>(found: () => T | null | undefined): T => {
   return value;
 };
 
-/** Note `noteId`'s page for someone of `role`, the brain read from `workspace`. */
+/** Note `noteId`'s page for someone of `role`, the brain read from `workspace`, and the company's workflows from `overview`. */
 const notePage = async (
   noteId: string,
   role: "admin" | "user",
-  workspace: Workspace = testWorkspace()
+  workspace: Workspace = testWorkspace(),
+  overview?: Overview
 ) => {
-  const { core, forgotten } = fakeCore();
+  const { core, forgotten, held } = fakeCore(workspace, overview);
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({
     getParentRoute: () => top,
@@ -127,13 +179,13 @@ const notePage = async (
     beforeLoad: () => ({ identity: { userId: "me", role } }),
     component: Outlet,
   });
-  // The brain as its layout read it.
+  // The brain as its layout reads it: again once something was taken out.
   const brain = createRoute({
     getParentRoute: () => shell,
     path: "brain",
     loader: () => ({
       state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
+      data: { workspace: held(), brain: buildBrain(held()) },
     }),
     component: Outlet,
   });
@@ -154,7 +206,7 @@ const notePage = async (
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  await acted(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
@@ -169,7 +221,7 @@ const notePage = async (
 
 /** Lets what was started settle: core's answers, and what they render. */
 const settled = async (): Promise<void> => {
-  await act(async () => {
+  await acted(async () => {
     await nextTurn();
   });
 };
@@ -179,7 +231,7 @@ const secondsPass = async (seconds: number): Promise<void> => {
   if (seconds === 0) {
     return;
   }
-  await act(async () => {
+  await acted(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
   await settled();
@@ -191,7 +243,7 @@ const press = async (element: Element | null | undefined): Promise<void> => {
   if (!(element instanceof HTMLElement)) {
     throw new TypeError("Nothing to press");
   }
-  await act(async () => {
+  await acted(async () => {
     element.click();
     await Promise.resolve();
   });
@@ -253,6 +305,38 @@ const markerOf = (id: string) => {
   };
 };
 
+/** The company's opinions as core names their one source: in English, whatever the reader's language. */
+const opinions: Source = {
+  id: companyOpinionsSourceId,
+  kind: "interview",
+  title: "Opinions as core worded them",
+  date: "2026-10-20",
+  how: "Interviews",
+};
+
+/** An opinion across the company on the service team's email triage: the company's, so no team's. */
+const opinion: Statement = {
+  id: "onb-opinion-0123456789abcdef",
+  kind: "timeSink",
+  text: "Typing invoices in again by hand costs people a lot of time.",
+  restsOn: "said",
+  week: "2026-W43",
+  sourceId: opinions.id,
+  teamIds: [],
+  toolIds: [],
+  candidateId: "cand-email",
+};
+
+/** The test company with `added` statements, and the opinions' source. */
+const withOpinion = (...added: Statement[]): Workspace => {
+  const workspace = testWorkspace();
+  return {
+    ...workspace,
+    sources: [...workspace.sources, opinions],
+    statements: [...workspace.statements, ...added],
+  };
+};
+
 /** What `read` finds on note `noteId`'s page for a member, the brain read from `workspace`; the page then gone again. */
 const readOnPage = async <T,>(
   noteId: string,
@@ -261,10 +345,7 @@ const readOnPage = async <T,>(
 ): Promise<T> => {
   await notePage(noteId, "user", workspace);
   const found = read();
-  act(() => {
-    root?.unmount();
-  });
-  document.body.replaceChildren();
+  await unmounted();
   return found;
 };
 
@@ -279,22 +360,14 @@ const whoSaid = () => ({
 });
 
 describe("a note's page", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    vi.useRealTimers();
-  });
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
 
   it("offers the company's admins a menu on each statement to remove it, and members none", async () => {
     await notePage("cand-email", "admin");
     const admin = menus();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
+    await unmounted();
     await notePage("cand-email", "user");
 
     expect({ admin, member: menus() }).toStrictEqual({
@@ -337,34 +410,39 @@ describe("a note's page", () => {
     }).toStrictEqual({ conversation: true, source: false });
   });
 
-  it("takes a statement out five seconds after the yes, and not at all when undone", async () => {
+  it("takes a statement out five seconds after the yes, the page then read without it, and not at all when undone", async () => {
     const { forgotten } = await notePage("cand-email", "admin");
+    const shown = () => ({
+      asked: [...forgotten],
+      rows: document.querySelectorAll("[data-statement]").length,
+      inbox: document.querySelector('[data-statement="st-inbox"]') !== null,
+    });
+    const before = shown();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await askToRemove("st-inbox");
     await press(button("Remove it"));
     await press(button("Undo"));
     await secondsPass(6);
-    const undone = {
-      asked: [...forgotten],
-      shown: document.querySelector('[data-statement="st-inbox"]') !== null,
-    };
+    const undone = shown();
     await askToRemove("st-inbox");
     await press(button("Remove it"));
     await secondsPass(6);
 
-    expect({ undone, removed: forgotten }).toStrictEqual({
-      undone: { asked: [], shown: true },
-      removed: [{ statements: ["st-inbox"] }],
+    expect({ before, undone, removed: shown() }).toStrictEqual({
+      before: { asked: [], rows: before.rows, inbox: true },
+      undone: { asked: [], rows: before.rows, inbox: true },
+      removed: {
+        asked: [{ statements: ["st-inbox"] }],
+        rows: before.rows - 1,
+        inbox: false,
+      },
     });
   });
 
   it("shows a statement's team and source once core ties it to them, and neither below the floor", async () => {
     await notePage("cand-email", "user");
     const tied = markerOf("st-inbox");
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
+    await unmounted();
     await notePage("cand-report", "user", reportBelowFloor(testWorkspace()));
     const below = markerOf("st-report");
 
@@ -386,69 +464,50 @@ describe("a note's page", () => {
     });
   });
 
-  it("names the speaker's role only beside their own team, and each source as the brain names it: in the reader's words, or as removed from the brain", async () => {
-    const workspace = testWorkspace();
-    const opinions: Source = {
-      id: companyOpinionsSourceId,
-      kind: "interview",
-      title: "Opinions as core worded them",
-      date: "2026-10-20",
-      how: "Interviews",
-    };
-    const opinion: Statement = {
-      id: "onb-opinion-0123456789abcdef",
+  it("names the speaker's role only beside their own team, and each source as the brain names it: in the reader's words, or by its title alone where the brain keeps no note of it", async () => {
+    const workspace = withOpinion(opinion, {
+      id: "st-run",
       kind: "timeSink",
-      text: "Typing invoices in again by hand costs people a lot of time.",
-      restsOn: "said",
-      week: "2026-W43",
-      sourceId: opinions.id,
+      text: "Each new client's emails are routed by a run.",
+      restsOn: "done",
+      week: "2026-W38",
+      sourceId: "src-runlog",
       teamIds: ["team-service"],
       toolIds: [],
       candidateId: "cand-email",
-    };
+    });
     await notePage("cand-email", "user", {
       ...workspace,
-      sources: [
-        ...workspace.sources.map((each) =>
-          each.id === "src-service"
-            ? { ...each, title: "", removedAt: "2026-11-30" }
-            : each
-        ),
-        opinions,
-      ],
       // Said by someone on the service desk, a role fourteen in customer service hold, of mortgage advice first.
-      statements: [
-        ...workspace.statements.map((each) =>
-          each.id === "st-sorting"
-            ? { ...each, teamIds: ["team-mortgage", "team-service"] }
-            : each
-        ),
-        opinion,
-      ],
+      statements: workspace.statements.map((each) =>
+        each.id === "st-sorting"
+          ? { ...each, teamIds: ["team-mortgage", "team-service"] }
+          : each
+      ),
     });
     const sorting = markerOf("st-sorting");
-    const removed = markerOf("st-inbox");
     const said = markerOf(opinion.id);
+    const run = markerOf("st-run");
 
     expect({
       who: sorting.text.includes(
         "Mortgage advice and Service desk in Customer service"
       ),
-      removed: {
-        named: removed.text.includes("Removed from the brain"),
-        links: removed.links,
-      },
       opinions: {
         named: said.text.includes("What people across the company say"),
         links: said.links,
       },
+      run: {
+        named: run.text.includes("Run log, client onboarding"),
+        links: run.links,
+      },
     }).toStrictEqual({
       who: true,
-      removed: { named: true, links: ["/brain/src-service#st-inbox"] },
       opinions: {
         named: true,
         links: [`/brain/${companyOpinionsSourceId}#${opinion.id}`],
       },
+      run: { named: true, links: [] },
     });
   });
 
@@ -476,11 +535,16 @@ describe("a note's page", () => {
 
     expect({
       all: await readOnPage("cand-email", testWorkspace(), whoSaid),
+      opinion: await readOnPage("cand-email", withOpinion(opinion), whoSaid),
       none: await readOnPage("cand-report", below, whoSaid),
       some: await readOnPage("cand-report", claimed, whoSaid),
     }).toStrictEqual({
       all: {
         fact: "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.",
+        floor: false,
+      },
+      opinion: {
+        fact: "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it.",
         floor: false,
       },
       none: { fact: "Not beside any statement yet.", floor: true },
@@ -529,13 +593,9 @@ const handoverToldOnce = (id: string): Workspace => {
 };
 
 describe("a team's page", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
 
   it("says what was said of each handover, quoted once and a team's claim not at all, and who told it: both teams, or the team whose conversation it was said in", async () => {
     const work =
@@ -634,13 +694,9 @@ const line = (id: string) => ({
 });
 
 describe("what a note's page says of the interviews", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
 
   it("reads a team's claim as how the team works and an opinion as the company's, never quoted, and offers to remove neither", async () => {
     await notePage("cand-email", "admin", withClaims());
@@ -667,6 +723,83 @@ describe("what a note's page says of the interviews", () => {
         team: false,
         company: false,
         menu: true,
+      },
+    });
+  });
+});
+
+/** The test company with goal `goal-numbers` serving the company's workflows `workflows`, and the check-in it was reworded in taken out, as core sends a removed source. */
+const numbersGoal = (workflows: string[]): Workspace => {
+  const workspace = testWorkspace();
+  return {
+    ...workspace,
+    sources: workspace.sources.map((each) =>
+      each.id === "src-board-checkin"
+        ? {
+            id: each.id,
+            kind: each.kind,
+            title: "",
+            date: each.date,
+            removedAt: "2026-11-30",
+          }
+        : each
+    ),
+    goals: workspace.goals.map((goal) =>
+      goal.id === "goal-numbers" ? { ...goal, workflows } : goal
+    ),
+  };
+};
+
+/** What the goal's page says of the workflows that serve it, and the fact of where it was reworded. */
+const serving = () => {
+  const fact = [...document.querySelectorAll("dt")].find(
+    (each) => each.textContent === "Reworded in"
+  )?.nextElementSibling;
+  return {
+    failed: document.body.textContent.includes(
+      "The workflows linked to this goal didn't load"
+    ),
+    noRole: [...document.querySelectorAll("p")]
+      .map((each) => each.textContent)
+      .filter((text) => text.includes("no role in")),
+    reworded: {
+      named: fact?.textContent.includes("Removed from the brain"),
+      links: [...(fact?.querySelectorAll("a") ?? [])].map((link) =>
+        link.getAttribute("href")
+      ),
+    },
+  };
+};
+
+describe("a goal's page", () => {
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
+
+  it("says where a goal was reworded as removed from the brain, and of the workflows serving it how many the reader has no role in, never when they didn't load", async () => {
+    const linked = ["wf-numbers", "wf-reminders"];
+    await notePage("goal-numbers", "user", numbersGoal(linked));
+    await settled();
+    const noneNamed = serving();
+    await unmounted();
+    await notePage(
+      "goal-numbers",
+      "user",
+      numbersGoal(linked),
+      async () => await Promise.reject(new Error("The list was refused."))
+    );
+    await settled();
+
+    expect({ noneNamed, failed: serving() }).toStrictEqual({
+      noneNamed: {
+        failed: false,
+        noRole: ["2 workflows you have no role in serve it."],
+        reworded: { named: true, links: ["/brain/src-board-checkin"] },
+      },
+      failed: {
+        failed: true,
+        noRole: [],
+        reworded: { named: true, links: ["/brain/src-board-checkin"] },
       },
     });
   });

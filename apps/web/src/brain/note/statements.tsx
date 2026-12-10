@@ -245,7 +245,7 @@ const Marker = ({
   const who = markerWho(workspace, statement, i18n);
   const week = weekNumberOf(statement.week);
   const source = given(statement.sourceId)
-    ? sourceRef(workspace, byId, statement.sourceId, i18n)
+    ? sourceRef(workspace, byId, statement.sourceId)
     : undefined;
   return (
     <p {...stylex.props(styles.marker)}>
@@ -295,7 +295,7 @@ const RemovalWords = ({
 }) => {
   const { t, i18n } = useLingui();
   const source = given(statement.sourceId)
-    ? sourceRef(workspace, byId, statement.sourceId, i18n)
+    ? sourceRef(workspace, byId, statement.sourceId)
     : undefined;
   const notes = [...byId.values()].filter(
     (note) => note.kind !== "source" && note.statementIds.includes(statement.id)

@@ -698,11 +698,6 @@ msgstr "{dropped, plural, one {Read what changed at a connection, and left out #
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{each, plural, one {# hour a week} other {# hours a week}}"
 
-#. Shows the older moments of a note's history
-#: src/brain/note/history.tsx
-msgid "{earlier, plural, one {Show # earlier} other {Show # earlier}}"
-msgstr "{earlier, plural, one {Show # earlier} other {Show # earlier}}"
-
 #: src/workflows/trigger-description.ts
 msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
 msgstr "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
@@ -1012,9 +1007,7 @@ msgstr "{more, plural, one {and # more} other {and # more}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {Show # more run} other {Show # more runs}}"
 
-#. Shows the rest of a note's sources
 #. Shows the rest of the notes that mention this one
-#: src/brain/note/facts.tsx
 #: src/brain/note/mentioned-by.tsx
 msgid "{more, plural, one {Show # more} other {Show # more}}"
 msgstr "{more, plural, one {Show # more} other {Show # more}}"
@@ -1724,6 +1717,11 @@ msgstr "{trigger}: {model}"
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {a connection} other {# connections}}"
+
+#. The workflows serving a goal, when the reader may open none of them
+#: src/brain/note/goal-page.tsx
+msgid "{unnamed, plural, one {# workflow you have no role in serves it.} other {# workflows you have no role in serve it.}}"
+msgstr "{unnamed, plural, one {# workflow you have no role in serves it.} other {# workflows you have no role in serve it.}}"
 
 #. After the workflows serving a goal that the reader may open: how many more serve it
 #: src/brain/note/goal-page.tsx
@@ -4035,6 +4033,10 @@ msgstr "Berlin"
 #: src/brain/note/team-page.tsx
 msgid "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
 msgstr "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it."
 
 #: src/brain/note/work-page.tsx
 msgid "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it."
@@ -12342,6 +12344,10 @@ msgstr "No tables yet"
 msgid "No team has a skill of its own yet."
 msgstr "No team has a skill of its own yet."
 
+#: src/brain/note/work-page.tsx
+msgid "No team told these, so none is named beside them."
+msgstr "No team told these, so none is named beside them."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "No teams"
@@ -15332,7 +15338,6 @@ msgstr "Removed from memory"
 
 #: src/brain/brain.ts
 #: src/brain/forget.tsx
-#: src/brain/note/note-props.ts
 msgid "Removed from the brain"
 msgstr "Removed from the brain"
 
@@ -16873,6 +16878,7 @@ msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Show again"
 
+#: src/brain/note/facts.tsx
 #: src/frame/ui-words.tsx
 msgid "Show all"
 msgstr "Show all"
@@ -16897,6 +16903,11 @@ msgstr "Show all the {section}"
 #: src/settings/event-source-activity.tsx
 msgid "Show contents"
 msgstr "Show contents"
+
+#. Shows the older moments of a note's history
+#: src/brain/note/history.tsx
+msgid "Show earlier"
+msgstr "Show earlier"
 
 #: src/activity/audit-log.tsx
 #: src/settings/event-source-activity.tsx
@@ -19361,6 +19372,10 @@ msgstr "The workflow run that asked this has ended, so this decision has closed.
 #: src/error-words.ts
 msgid "The workflow stopped with an error of its own."
 msgstr "The workflow stopped with an error of its own."
+
+#: src/brain/note/goal-page.tsx
+msgid "The workflows linked to this goal didn't load"
+msgstr "The workflows linked to this goal didn't load"
 
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."

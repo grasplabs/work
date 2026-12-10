@@ -698,11 +698,6 @@ msgstr "{dropped, plural, one {Gelesen, was sich bei einer Verbindung geändert 
 msgid "{each, plural, one {# hour a week} other {# hours a week}}"
 msgstr "{each, plural, one {# Stunde pro Woche} other {# Stunden pro Woche}}"
 
-#. Shows the older moments of a note's history
-#: src/brain/note/history.tsx
-msgid "{earlier, plural, one {Show # earlier} other {Show # earlier}}"
-msgstr "{earlier, plural, one {# früheren anzeigen} other {# frühere anzeigen}}"
-
 #: src/workflows/trigger-description.ts
 msgid "{event}, at {where, select, named {{account}} asker {{person}'s own account} someone {someone's own account} disconnected {a connection that was disconnected} other {a connection}}"
 msgstr "{event}, bei {where, select, named {{account}} asker {dem eigenen Konto von {person}} someone {dem eigenen Konto einer Person} disconnected {einer Verbindung, die getrennt wurde} other {einer Verbindung}}"
@@ -1012,9 +1007,7 @@ msgstr "{more, plural, one {und # weiteres} other {und # weitere}}"
 msgid "{more, plural, one {Show # more run} other {Show # more runs}}"
 msgstr "{more, plural, one {# weitere Ausführung zeigen} other {# weitere Ausführungen zeigen}}"
 
-#. Shows the rest of a note's sources
 #. Shows the rest of the notes that mention this one
-#: src/brain/note/facts.tsx
 #: src/brain/note/mentioned-by.tsx
 msgid "{more, plural, one {Show # more} other {Show # more}}"
 msgstr "{more, plural, one {# weiteren anzeigen} other {# weitere anzeigen}}"
@@ -1724,6 +1717,11 @@ msgstr "{trigger}: {model}"
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
+
+#. The workflows serving a goal, when the reader may open none of them
+#: src/brain/note/goal-page.tsx
+msgid "{unnamed, plural, one {# workflow you have no role in serves it.} other {# workflows you have no role in serve it.}}"
+msgstr "{unnamed, plural, one {# Workflow, in dem Sie keine Rolle haben, dient ihm.} other {# Workflows, in denen Sie keine Rolle haben, dienen ihm.}}"
 
 #. After the workflows serving a goal that the reader may open: how many more serve it
 #: src/brain/note/goal-page.tsx
@@ -4035,6 +4033,10 @@ msgstr "Berlin"
 #: src/brain/note/team-page.tsx
 msgid "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
 msgstr "Neben einer Aussage wird ein Team genannt, sobald fünf Gespräche seinen Arbeitsablauf erzählt haben, und eine Rolle nur dort, wo fünf oder mehr Personen im Team sie innehaben."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Neben jeder Aussage, die ein Team gemacht hat: ihre Teams, und die Rolle der Person, die sie gemacht hat, wo fünf oder mehr Personen in deren Team sie innehaben."
 
 #: src/brain/note/work-page.tsx
 msgid "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it."
@@ -12342,6 +12344,10 @@ msgstr "Noch keine Tabellen"
 msgid "No team has a skill of its own yet."
 msgstr "Noch kein Team hat eigene Skills."
 
+#: src/brain/note/work-page.tsx
+msgid "No team told these, so none is named beside them."
+msgstr "Kein Team hat diese gemacht, daher wird neben ihnen keines genannt."
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "Keine Teams"
@@ -15332,7 +15338,6 @@ msgstr "Aus dem Gedächtnis entfernt"
 
 #: src/brain/brain.ts
 #: src/brain/forget.tsx
-#: src/brain/note/note-props.ts
 msgid "Removed from the brain"
 msgstr "Aus dem Gehirn entfernt"
 
@@ -16873,6 +16878,7 @@ msgctxt "shows a hidden opportunity again for every admin"
 msgid "Show again"
 msgstr "Wieder anzeigen"
 
+#: src/brain/note/facts.tsx
 #: src/frame/ui-words.tsx
 msgid "Show all"
 msgstr "Alles anzeigen"
@@ -16897,6 +16903,11 @@ msgstr "Alle {section} anzeigen"
 #: src/settings/event-source-activity.tsx
 msgid "Show contents"
 msgstr "Inhalt anzeigen"
+
+#. Shows the older moments of a note's history
+#: src/brain/note/history.tsx
+msgid "Show earlier"
+msgstr "Frühere anzeigen"
 
 #: src/activity/audit-log.tsx
 #: src/settings/event-source-activity.tsx
@@ -19361,6 +19372,10 @@ msgstr "Die Workflow-Ausführung, die dies gefragt hat, ist beendet, daher ist d
 #: src/error-words.ts
 msgid "The workflow stopped with an error of its own."
 msgstr "Der Workflow wurde mit einem eigenen Fehler gestoppt."
+
+#: src/brain/note/goal-page.tsx
+msgid "The workflows linked to this goal didn't load"
+msgstr "Die mit diesem Ziel verknüpften Workflows wurden nicht geladen"
 
 #: src/error-words.ts
 msgid "Their data is still being erased. Try again in a minute."

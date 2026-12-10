@@ -1,7 +1,8 @@
+import type { Statement, Workspace } from "@grasp-os/shared/brain";
 import type { WorkKnowledge, RestsOn } from "@grasp-os/shared/work-knowledge";
 import { Button } from "@grasp-os/ui/components/button";
 import { WorkflowIcon } from "@grasp-os/ui/lib/icons";
-import type { MessageDescriptor } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
@@ -20,7 +21,7 @@ import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
 import { MentionedBy } from "./mentioned-by.tsx";
 import { NoteLayout } from "./note-layout.tsx";
-import { kindWord, noteParent, weekParts } from "./note-props.ts";
+import { kindWord, noteParent, noteRefs, weekParts } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
 import { markerWho, Statements, statementsOf } from "./statements.tsx";
@@ -146,6 +147,41 @@ export const MoreVoices = ({ work }: { work: string }) => {
   );
 };
 
+/**
+ * "Who said it", as the markers name it, so the fact never says more than
+ * the rows show. "Yet" and "so far" only where a statement is held below
+ * the floor (core ties it to no source); why is said once, above the
+ * statements. A statement no team told, such as the company's opinion,
+ * names nobody and waits on nothing.
+ */
+const whoSaidText = (
+  statements: readonly Statement[],
+  workspace: Workspace,
+  i18n: I18n
+): string => {
+  const named = statements.filter(
+    (statement) => markerWho(workspace, statement, i18n) !== undefined
+  ).length;
+  const below = statements.some(({ sourceId }) => !given(sourceId));
+  if (named === statements.length) {
+    return i18n._(
+      msg`Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.`
+    );
+  }
+  if (below) {
+    return named > 0
+      ? i18n._(
+          msg`Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it.`
+        )
+      : i18n._(msg`Not beside any statement yet.`);
+  }
+  return named > 0
+    ? i18n._(
+        msg`Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it.`
+      )
+    : i18n._(msg`No team told these, so none is named beside them.`);
+};
+
 export const WorkPage = ({ note, workspace, byId, opened }: NotePageProps) => {
   const { t, i18n } = useLingui();
   const statements = statementsOf(note, workspace);
@@ -155,29 +191,24 @@ export const WorkPage = ({ note, workspace, byId, opened }: NotePageProps) => {
     ? workspace.workflows.find(({ id }) => id === candidate.workflowId)
     : undefined;
   const team = teamOfWork(workspace, note);
-  const teams = [...new Set(statements.flatMap(({ teamIds }) => teamIds))];
-  const tools = [...new Set(statements.flatMap(({ toolIds }) => toolIds))];
+  const teams = noteRefs(
+    [...new Set(statements.flatMap(({ teamIds }) => teamIds))],
+    byId,
+    workspace
+  );
+  const tools = noteRefs(
+    [...new Set(statements.flatMap(({ toolIds }) => toolIds))],
+    byId,
+    workspace
+  );
   const restsOn = (["said", "written", "seen", "done"] as const).filter(
     (kind) => statements.some(({ restsOn: rests }) => rests === kind)
   );
-  // As the markers name it, so the fact never says more than the rows show;
-  // why a row names nobody yet is said once, above the statements.
-  const named = statements.filter(
-    (statement) => markerWho(workspace, statement, i18n) !== undefined
-  ).length;
-  let whoSaid = t`Not beside any statement yet.`;
-  if (named > 0) {
-    whoSaid =
-      named === statements.length
-        ? t`Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.`
-        : t`Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it.`;
-  }
+  const whoSaid = whoSaidText(statements, workspace, i18n);
   const newest = statements
     .map(({ week }) => week)
     .toSorted()
     .at(-1);
-  const refsTo = (ids: readonly string[]) =>
-    ids.map((id) => ({ label: byId.get(id)?.title ?? id, to: id }));
   const facts: NoteFact[] = [
     ...(teams.length > 0
       ? [
@@ -186,7 +217,7 @@ export const WorkPage = ({ note, workspace, byId, opened }: NotePageProps) => {
               message: "Team",
               context: "fact: the teams a piece of work is told by",
             }),
-            value: <NoteLinks refs={refsTo(teams)} />,
+            value: <NoteLinks refs={teams} />,
           },
         ]
       : []),
@@ -197,7 +228,7 @@ export const WorkPage = ({ note, workspace, byId, opened }: NotePageProps) => {
               message: "Tools",
               context: "fact: the tools a piece of work runs on",
             }),
-            value: <NoteLinks refs={refsTo(tools)} />,
+            value: <NoteLinks refs={tools} />,
           },
         ]
       : []),

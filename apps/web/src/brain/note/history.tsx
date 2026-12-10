@@ -134,10 +134,7 @@ export const History = ({
           variant="ghost"
         >
           {t({
-            message: plural(earlier, {
-              one: "Show # earlier",
-              other: "Show # earlier",
-            }),
+            message: "Show earlier",
             comment: "Shows the older moments of a note's history",
           })}
         </Button>

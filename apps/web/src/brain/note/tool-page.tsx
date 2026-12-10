@@ -7,7 +7,7 @@ import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
 import { MentionedBy } from "./mentioned-by.tsx";
 import { NoteLayout } from "./note-layout.tsx";
-import { kindWord } from "./note-props.ts";
+import { kindWord, noteRefs } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
 import { Statements, statementsOf } from "./statements.tsx";
@@ -32,21 +32,15 @@ export const ToolPage = ({ note, workspace, byId, opened }: NotePageProps) => {
   const work = [
     ...new Set(statements.map(({ candidateId }) => candidateId).filter(given)),
   ];
-  const refsTo = (ids: readonly string[]) =>
-    ids.map((id) => ({
-      label:
-        byId.get(id)?.title ??
-        workspace.teams.find((team) => team.id === id)?.name ??
-        id,
-      to: id,
-    }));
+  const namedBy = noteRefs(teams, byId, workspace);
+  const pieces = noteRefs(work, byId, workspace);
   const names = [note.title];
   const facts: NoteFact[] = [
-    ...(teams.length > 0
+    ...(namedBy.length > 0
       ? [
           {
             name: t`Named by`,
-            value: <NoteLinks refs={refsTo(teams)} />,
+            value: <NoteLinks refs={namedBy} />,
           },
         ]
       : []),
@@ -56,13 +50,13 @@ export const ToolPage = ({ note, workspace, byId, opened }: NotePageProps) => {
         context: "fact: the pieces of work a tool is part of",
       }),
       value:
-        work.length === 0 ? (
+        pieces.length === 0 ? (
           t({
             message: "None yet",
             context: "no piece of work names this tool yet",
           })
         ) : (
-          <NoteLinks refs={refsTo(work)} />
+          <NoteLinks refs={pieces} />
         ),
     },
     { name: t`Can Grasp reach it?`, value: accessText(workspace, names) },

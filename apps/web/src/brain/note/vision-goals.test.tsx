@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import type { Goal } from "@grasp-os/shared/brain";
 import type {
   BrainRecordInput,
@@ -19,9 +21,17 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { Route as noteRoute } from "../../routes/_shell.brain.$noteId.tsx";
+import { acted, actsBegin, actsEnded } from "../../test-acts.ts";
 import { buildBrain } from "../brain.ts";
 import { testWorkspace } from "../test-workspace.ts";
 
@@ -41,6 +51,33 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 await noteRoute.options.component?.preload?.();
 
 let root: Root | undefined;
+
+/** Takes the page down, as a test does between two of its pages. */
+const unmounted = async (): Promise<void> => {
+  await acted(async () => {
+    root?.unmount();
+    await Promise.resolve();
+  });
+  root = undefined;
+  document.body.replaceChildren();
+};
+
+/**
+ * After each test, once its last act has settled (test-acts.ts): the page
+ * down, and the clock real again, each step whatever the one before threw.
+ */
+const tornDown = async (): Promise<void> => {
+  await actsEnded();
+  try {
+    act(() => {
+      root?.unmount();
+    });
+  } finally {
+    root = undefined;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  }
+};
 
 const goal: Goal = {
   id: "goal-close",
@@ -178,7 +215,7 @@ const visionPage = async (
   });
   const host = document.createElement("div");
   document.body.append(host);
-  await act(async () => {
+  await acted(async () => {
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
@@ -210,9 +247,16 @@ const rows = (): string[] =>
     (each) => each.textContent
   );
 
-/** Presses the button named, or saying, `name`, in `within`. */
+/** Lets what was started settle: core's answers, and what they render. */
+const settled = async (): Promise<void> => {
+  await acted(async () => {
+    await nextTurn();
+  });
+};
+
+/** Presses the button named, or saying, `name`, in `within`, and lets what it started settle. */
 const press = async (name: string, within: ParentNode = document) => {
-  await act(async () => {
+  await acted(async () => {
     [...within.querySelectorAll("button")]
       .find(
         (each) =>
@@ -222,6 +266,7 @@ const press = async (name: string, within: ParentNode = document) => {
       ?.click();
     await Promise.resolve();
   });
+  await settled();
 };
 
 /** The open dialog. */
@@ -244,7 +289,7 @@ const fill = async (label: string, value: string): Promise<void> => {
   )) {
     throw new TypeError(`No ${label} field`);
   }
-  await act(async () => {
+  await acted(async () => {
     Reflect.getOwnPropertyDescriptor(
       Object.getPrototypeOf(field),
       "value"
@@ -267,14 +312,9 @@ const said = (records: BrainRecordInput[]) =>
   });
 
 describe("the board's goals, as an admin changes them", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-    vi.useRealTimers();
-  });
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
 
   it("adds a goal, words one again and links a workflow that serves it, each sent to core as the brain's records of the day, the goals then as core keeps them", async () => {
     vi.useFakeTimers({
@@ -293,10 +333,11 @@ describe("the board's goals, as an admin changes them", () => {
     await press("Save", dialog());
     const reworded = { open: dialogOpen(), rows: rows() };
     await press("Workflows of Close the books in two days");
-    await act(async () => {
+    await acted(async () => {
       dialog().querySelector<HTMLElement>('[role="checkbox"]')?.click();
       await Promise.resolve();
     });
+    await settled();
     await press("Save", dialog());
 
     expect({
@@ -342,13 +383,9 @@ describe("the board's goals, as an admin changes them", () => {
 });
 
 describe("the Vision page's goals", () => {
-  afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
-  });
+  beforeEach(actsBegin);
+
+  afterEach(tornDown);
 
   it("lists the board's goals for everyone, and offers to change them to the company's admins alone", async () => {
     await visionPage("admin");
@@ -357,10 +394,7 @@ describe("the Vision page's goals", () => {
       add: buttonsSaying("Add a goal"),
       reword: buttonsSaying("Reword"),
     };
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
+    await unmounted();
     await visionPage("user");
 
     expect({

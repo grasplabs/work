@@ -12,7 +12,7 @@ import { Facts, NoteLinks, Sources } from "./facts.tsx";
 import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
 import { NoteLayout, NoteSection } from "./note-layout.tsx";
-import { kindWord, regionParent } from "./note-props.ts";
+import { kindWord, noteRefs, regionParent } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
 import { TrustLine } from "./trust-line.tsx";
@@ -30,6 +30,7 @@ export const VisionPage = ({ note, workspace, brain, byId }: NotePageProps) => {
   const { identity } = useRouteContext({ from: "/_shell" });
   const { vision } = workspace;
   const confirmedBy = vision.confirmedBy ?? "";
+  const invited = noteRefs(vision.inviteTeamIds, byId, workspace);
   const answerOf = (answers: Answer[]): string =>
     latest(answers)?.text ??
     t({
@@ -49,21 +50,11 @@ export const VisionPage = ({ note, workspace, brain, byId }: NotePageProps) => {
           })()
         : t({ message: "Not yet", context: "the vision is not confirmed yet" }),
     },
-    ...(vision.inviteTeamIds.length > 0
+    ...(invited.length > 0
       ? [
           {
             name: t`Invited for interviews`,
-            value: (
-              <NoteLinks
-                refs={vision.inviteTeamIds.map((id) => ({
-                  label:
-                    byId.get(id)?.title ??
-                    workspace.teams.find((team) => team.id === id)?.name ??
-                    id,
-                  to: id,
-                }))}
-              />
-            ),
+            value: <NoteLinks refs={invited} />,
           },
         ]
       : []),

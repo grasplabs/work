@@ -22,7 +22,7 @@ import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
 import { MentionedBy } from "./mentioned-by.tsx";
 import { NoteLayout, NoteSection } from "./note-layout.tsx";
-import { kindWord, regionParent } from "./note-props.ts";
+import { kindWord, noteRefs, regionParent } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
 import { StateMark } from "./state-mark.tsx";
@@ -140,15 +140,16 @@ const Handovers = ({
   byId: ReadonlyMap<string, Note>;
 }) => {
   const { t, i18n } = useLingui();
-  const teamName = (id: string) =>
-    byId.get(id)?.title ??
-    workspace.teams.find((each) => each.id === id)?.name ??
-    id;
+  const names = (ids: readonly string[]) =>
+    formatList(noteRefs(ids, byId, workspace).map(({ label }) => label));
+  // Each other team the work passes to, as the brain names it.
   const others = [
     ...new Set(
       links.flatMap((link) => link.teams.filter((id) => id !== team.id))
     ),
-  ];
+  ].flatMap((id) =>
+    noteRefs([id], byId, workspace).map((ref) => ({ id, label: ref.label }))
+  );
   if (links.length === 0) {
     return null;
   }
@@ -158,9 +159,8 @@ const Handovers = ({
       id="team-handovers"
       title={t`Where the work passes on`}
     >
-      {others.map((other) => {
+      {others.map(({ id: other, label: name }) => {
         const otherNote = byId.get(other);
-        const name = teamName(other);
         return (
           <div key={other} {...stylex.props(styles.group)}>
             <h3 {...stylex.props(styles.groupTitle)}>
@@ -180,18 +180,12 @@ const Handovers = ({
                   const first = workspace.statements.find(
                     (each) => each.id === link.statements[0]
                   );
-                  const tellers = formatList(
-                    toldByOf(workspace, link).map(teamName)
-                  );
+                  const tellers = names(toldByOf(workspace, link));
                   return (
                     <li key={link.id} {...stylex.props(styles.row)}>
                       <span {...stylex.props(styles.handover)}>
                         <span>
-                          {work === undefined ? (
-                            link.work
-                          ) : (
-                            <NoteLink note={work} />
-                          )}
+                          {work === undefined ? null : <NoteLink note={work} />}
                         </span>
                         {first === undefined ? null : (
                           <span {...stylex.props(styles.quote)}>
@@ -374,10 +368,6 @@ export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
     ...work.map(({ id }) => id),
   ]);
   const people = team === undefined ? undefined : latest(team.counts)?.people;
-  const teamName = (id: string) =>
-    byId.get(id)?.title ??
-    workspace.teams.find((each) => each.id === id)?.name ??
-    id;
   // Named for the words that count them.
   const pieces = work.length;
   const passed = handovers.length;
@@ -470,14 +460,16 @@ export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
             {pains.map((link) => {
               const workNote = byId.get(link.work);
               const teams = formatList(
-                link.teams.filter((id) => id !== note.id).map(teamName)
+                noteRefs(
+                  link.teams.filter((id) => id !== note.id),
+                  byId,
+                  workspace
+                ).map(({ label }) => label)
               );
               return (
                 <li key={link.id} {...stylex.props(styles.row)}>
                   <span {...stylex.props(styles.grow)}>
-                    {workNote === undefined ? (
-                      link.work
-                    ) : (
+                    {workNote === undefined ? null : (
                       <NoteLink note={workNote} />
                     )}
                   </span>

@@ -1,7 +1,6 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -150,10 +149,7 @@ export const Sources = ({ note }: { note: Note }) => {
           style={styles.more}
           variant="ghost"
         >
-          {t({
-            message: plural(more, { one: "Show # more", other: "Show # more" }),
-            comment: "Shows the rest of a note's sources",
-          })}
+          {t`Show all`}
         </Button>
       ) : null}
     </NoteSection>

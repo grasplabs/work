@@ -22,7 +22,7 @@ const styles = stylex.create({
 });
 
 /** What each state is called. Render with `i18n._(...)`. */
-export const stateWord: Readonly<Record<Confidence, MessageDescriptor>> = {
+const stateWord: Readonly<Record<Confidence, MessageDescriptor>> = {
   heard: msg({
     message: "Known",
     context: "the brain's state of a note: it has heard enough of it",

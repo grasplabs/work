@@ -1,5 +1,5 @@
 import type { Workspace } from "@grasp-os/shared/brain";
-import type { I18n, MessageDescriptor } from "@lingui/core";
+import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { atlasOf } from "../brain-atlas.ts";
@@ -71,28 +71,39 @@ export const kindWord = (kind: NoteKind): MessageDescriptor => {
 
 /**
  * Source `sourceId` as the brain names it: its note's title (in the
- * reader's language, or that it was removed from the brain), linked to
- * its page; a source the brain keeps no note of only by its title, or as
- * removed; nothing for one the reader has not been given.
+ * reader's language, or that it was removed from the brain: a removed
+ * source stays a note), linked to its page; a source the brain keeps no
+ * note of (an import or run log past the kickoff) by its title alone;
+ * nothing for one the reader has not been given.
  */
 export const sourceRef = (
   workspace: Workspace,
   byId: ReadonlyMap<string, Note>,
-  sourceId: string,
-  i18n: I18n
+  sourceId: string
 ): NoteRef | undefined => {
   const note = byId.get(sourceId);
   if (note !== undefined) {
     return { label: note.title, to: note.id };
   }
   const source = workspace.sources.find(({ id }) => id === sourceId);
-  if (source === undefined) {
-    return undefined;
-  }
-  return {
-    label:
-      source.removedAt === undefined
-        ? source.title
-        : i18n._(msg`Removed from the brain`),
-  };
+  return source === undefined ? undefined : { label: source.title };
 };
+
+/**
+ * `ids` as links to their notes, each by its title; a team the brain keeps
+ * no note of by its name alone, unlinked; anything else left out, never
+ * shown by its bare id.
+ */
+export const noteRefs = (
+  ids: readonly string[],
+  byId: ReadonlyMap<string, Note>,
+  workspace: Workspace
+): NoteRef[] =>
+  ids.flatMap((id) => {
+    const note = byId.get(id);
+    if (note !== undefined) {
+      return [{ label: note.title, to: note.id }];
+    }
+    const team = workspace.teams.find((each) => each.id === id);
+    return team === undefined ? [] : [{ label: team.name }];
+  });
