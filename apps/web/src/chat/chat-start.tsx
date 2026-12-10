@@ -58,11 +58,11 @@ import { useAsk } from "./use-ask.ts";
 // and send: nothing is asked until they do. Asking starts a new chat in
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
-// Plain Chat's start, with nothing to make and no brief, is Grasp's home:
-// on night's ground, Grasp's mark drawn in sand (sand-mark/), a light
-// running along its lines, the greeting by the time of day and the
-// person's name under it, then the box, and a row of ways to begin under
-// that (Home).
+// Plain Chat's start, with nothing to make and no brief, is Grasp's home,
+// in the page's own scheme: Grasp's mark drawn in sand (sand-mark/), a
+// light running along its lines, fading out under the greeting by the
+// time of day and the person's name, which stands over its foot; then the
+// box, and a row of ways to begin under that (Home).
 
 const NARROW = media.maxSm;
 
@@ -116,29 +116,40 @@ const styles = stylex.create({
     width: "100%",
     minWidth: 0,
   },
-  // Home: night's ground whatever the page's scheme (`data-mode`), the
-  // text colour set again for it, and a glow of pine where the mark stands.
+  // Home: the page's ground, with a glow where the mark stands: lime on a
+  // light ground, pine on a dark one.
   home: {
     flexGrow: 1,
     minHeight: "100%",
     display: "flex",
     flexDirection: "column",
     backgroundColor: colors.background,
-    color: colors.foreground,
-    backgroundImage: `radial-gradient(55% 42% at 50% 26%, color-mix(in oklch, ${colors.brandPine} 30%, transparent) 0%, transparent 100%)`,
+    backgroundImage: `radial-gradient(55% 42% at 50% 26%, light-dark(color-mix(in oklch, ${colors.brandLime} 32%, transparent), color-mix(in oklch, ${colors.brandPine} 30%, transparent)) 0%, transparent 100%)`,
   },
-  // Home's column: the mark, then the greeting tucked up under its foot.
+  // Home's column, a little closer together than Make something's.
   homeColumn: {
     gap: space["6"],
     maxWidth: "52rem",
   },
+  // The mark and the greeting in one cell: the mark over its whole height,
+  // the greeting at its foot, over the mark where it fades out.
+  hero: {
+    display: "grid",
+    justifyItems: "center",
+    width: "100%",
+    minWidth: 0,
+  },
   mark: {
+    gridArea: "1 / 1",
     width: "100%",
     maxWidth: "40rem",
-    height: { default: "min(20rem, 34vh)", [NARROW]: "12rem" },
-    marginBottom: `calc(-1 * ${space["10"]})`,
+    height: { default: "min(24rem, 40vh)", [NARROW]: "15rem" },
   },
   greeting: {
+    gridArea: "1 / 1",
+    alignSelf: "end",
+    zIndex: 1,
+    marginBottom: { default: space["8"], [NARROW]: space["4"] },
     fontFamily: font.sans,
     fontWeight: font.weightSemibold,
     letterSpacing: font.trackingTitle,
@@ -383,13 +394,9 @@ export const ChatStart = ({
   });
   // The frame's control, outside the backdrop, as #2503's frame draws its
   // menu button over the page: in the page's own mode, never turned dark
-  // with what stands on a scene; on Home, night's, as the whole page is.
-  const home = make === undefined && opportunityId === undefined;
+  // with what stands on a scene.
   const trigger = away ? (
-    <span
-      {...(home ? { "data-mode": "dark" } : {})}
-      {...stylex.props(styles.trigger)}
-    >
+    <span {...stylex.props(styles.trigger)}>
       <SidebarTrigger />
     </span>
   ) : null;
@@ -404,18 +411,20 @@ export const ChatStart = ({
       <ModelsUnavailableNotice onRetry={retry} why={modelsUnavailable} />
     </div>
   );
-  if (home) {
+  if (make === undefined && opportunityId === undefined) {
     return (
       <>
         {trigger}
-        <div data-mode="dark" {...stylex.props(styles.home)}>
+        <div {...stylex.props(styles.home)}>
           <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
             <div
               ref={column}
               {...stylex.props(styles.column, styles.homeColumn)}
             >
-              <SandMark style={styles.mark} />
-              <HomeGreeting fullName={identity.name} />
+              <div {...stylex.props(styles.hero)}>
+                <SandMark style={styles.mark} />
+                <HomeGreeting fullName={identity.name} />
+              </div>
               {box}
               <WaysToBegin
                 builds={canBuild(identity.role)}
