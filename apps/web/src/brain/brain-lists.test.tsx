@@ -433,6 +433,21 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("leaves out the column of who gave a source when no source says who", async () => {
+    const ws = testWorkspace();
+    await listOn("/brain/sections/sources", {
+      ...ws,
+      sources: ws.sources.map(({ who: _who, ...source }) => source),
+    });
+    await untilShown("table");
+    expect(headsRead()).toStrictEqual([
+      "Source",
+      "How it came",
+      "Date",
+      "Statements",
+    ]);
+  });
+
   it("keeps the filter in the address, through a reload and back from a row's page", async () => {
     const router = await listOn("/brain/sections/teams", withWaitingTeam());
     await untilShown("table");

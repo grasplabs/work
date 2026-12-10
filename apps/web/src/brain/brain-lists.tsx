@@ -24,6 +24,7 @@ import {
 import { useBrainData } from "./brain-data.ts";
 import { BrainList } from "./brain-list.tsx";
 import type {
+  ListCell,
   ListColumn,
   ListGroup,
   ListOption,
@@ -626,11 +627,22 @@ export const SourcesList = ({ search, onSearch }: ListProps) => {
       }),
       cell: (row) => ({ kind: "words", words: i18n._(restsOnKind[row.how]) }),
     },
-    {
-      key: "who",
-      head: t({ message: "Who", context: "who gave a source, as a role" }),
-      cell: (row) => ({ kind: "words", words: row.who }),
-    },
+    // Left out when no source says who gave it, so an empty column takes no room.
+    ...(groups.some((group) => group.rows.some((row) => row.who !== ""))
+      ? [
+          {
+            key: "who",
+            head: t({
+              message: "Who",
+              context: "who gave a source, as a role",
+            }),
+            cell: (row: SourceRow): ListCell => ({
+              kind: "words",
+              words: row.who,
+            }),
+          },
+        ]
+      : []),
     {
       key: "date",
       head: t({ message: "Date", context: "the day a source came in" }),

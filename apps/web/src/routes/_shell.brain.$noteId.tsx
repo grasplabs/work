@@ -43,6 +43,7 @@ import {
   useRouteContext,
   useRouter,
 } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { kernOf } from "../brain/article-kern.ts";
@@ -70,7 +71,6 @@ import {
 } from "../brain/brain.ts";
 import type { Note, NoteEvent, NotePoint, NoteRef } from "../brain/brain.ts";
 import { useCanForget, useForget } from "../brain/forget.tsx";
-import { GoalsEditor } from "../brain/goals-editor.tsx";
 import {
   nameableFrom,
   NoteBrainPage,
@@ -85,6 +85,12 @@ import { AppLogo } from "../connections/app-logo.tsx";
 import { ExportMenu } from "../export/export-menu.tsx";
 import { formatDay, formatList, formatMonth } from "../format.ts";
 import { useCore } from "../use-core.ts";
+
+// Only an admin on the Vision page rewords the board's goals, so the editor loads there alone.
+const GoalsEditor = lazy(async () => {
+  const { GoalsEditor: editor } = await import("../brain/goals-editor.tsx");
+  return { default: editor };
+});
 
 // One note, as the prototype has it (`routes/brain/$noteId.tsx`). Where the
 // prototype links out of the brain, to a workflow on its Workflows page, a
@@ -860,7 +866,9 @@ const BrainPageNote = (parts: NoteParts) => {
         <div {...stylex.props(styles.rest)}>
           {/* The Vision page is where the board's goals are listed and, by admins, reworded. */}
           {note.kind === "vision" && isAdmin(identity.role) ? (
-            <GoalsEditor goals={workspace.goals} />
+            <Suspense fallback={null}>
+              <GoalsEditor goals={workspace.goals} />
+            </Suspense>
           ) : null}
           <SourceBody {...parts} />
           {events > 0 || note.open.length > 0 ? (
