@@ -638,7 +638,7 @@ describe(
       // The App that read the mailbox, which `linked` shares a workflow
       // with: what one starts the other's runs with, each may hold.
       const { id: holder } = await builder.api.apps.create({ name: "Mail" });
-      const ownMail = { provider: "mail_own", owner: builder.userId } as const;
+      const ownMail = { name: "mail_own", owner: builder.userId } as const;
       const [mailbox, earlier] = await Promise.all([
         appConnection([], mailWithSearch, ownMail),
         appConnection([], mailWithSearch, ownMail),

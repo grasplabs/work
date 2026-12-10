@@ -87,8 +87,9 @@ const personalMail = async (owner: string) =>
 
 /**
  * A Composio toolkit's mail connection `owner` holds as their personal
- * one: a connector's that is no longer active says its action isn't
- * allowed rather than that it stopped. Goes with Composio.
+ * one. What it shows holds for any connection; a connector's that is no
+ * longer active says its action isn't allowed rather than that it
+ * stopped, so this moves to a connector once a connector says so.
  */
 const composioMail = async (owner: string) => {
   const mail = await mailConnection([], mailWithSearch);

@@ -976,8 +976,9 @@ describe("a press that mustn't run anything", setUpTime, () => {
   });
 
   it("says why a confirmed write failed when it can: its connection stopped working since the card showed it", async () => {
-    // A Composio toolkit's: a connector's that needs signing in again says
-    // its action isn't allowed. Goes with Composio.
+    // A Composio toolkit's. What it shows holds for any connection; a
+    // connector's that needs signing in again says its action isn't
+    // allowed, so this moves to a connector once a connector says so.
     const turn = await heldTurn(idp, [], undefined, mailConnection);
     await connectDb()
       .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")

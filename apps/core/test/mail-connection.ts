@@ -376,12 +376,6 @@ export const mailConnection = async (
   return { id, ...serverControls(name) };
 };
 
-/** A listed tool's hints, as the rules read them. */
-const hintsSchema = z.object({
-  readOnlyHint: z.boolean().optional(),
-  destructiveHint: z.boolean().optional(),
-});
-
 /** Who connects a test's app: its owner, or an admin for a shared one. */
 const connectingPerson = (owner: string | undefined) => ({
   userId: owner ?? "test-admin",
@@ -396,7 +390,10 @@ const connectingPerson = (owner: string | undefined) => ({
  * keeps one an admin added under the name `title`, signing in with a key
  * in a header: its version, the manifest the platform generates for it,
  * and its row, as connect's `addConnector` writes them once core built
- * it. Its ID.
+ * it. Its ID. Written here, not through `addConnector`: that takes code
+ * core's compiler built, loads it in an isolate of its own to read its
+ * manifest and checks the server's name resolves to public addresses,
+ * too slow for each connection a test makes.
  */
 const addedConnector = async (name: string, title: string): Promise<string> => {
   const id = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -446,7 +443,10 @@ const addedConnector = async (name: string, title: string): Promise<string> => {
   return id;
 };
 
-/** Lets the tool list connect kept of connection `id` run out. */
+/**
+ * Lets the tool list connect kept of connection `id` run out, as its time
+ * passing does: connect has no call for it, and its tests keep no clock.
+ */
 const listRunsOut = async (id: string): Promise<void> => {
   await connectDb()
     .prepare("UPDATE connections SET tool_list_fresh_until = NULL WHERE id = ?")
@@ -458,9 +458,7 @@ const listRunsOut = async (id: string): Promise<void> => {
  * A connection to a company app's server of its own, which an admin added
  * as a connector by its URL under the name `name` and connected with a key
  * (shared unless `owner` is given, whose own it is then), allowing in chats
- * `tools` as an admin chooses each on its page (GRA-2383): one marked
- * `read` as Read, any other as what the rules make of it (Write for a
- * change). The server answers its next calls as `plan` says (then sends
+ * `tools` as its admin or owner chooses each on its page (`choose`). The server answers its next calls as `plan` says (then sends
  * mail) and tells what it did. The chat's agent may use it (`agentMayUse`).
  * A shared one is for nobody, as one no admin chose an audience for
  * (connection-audiences.ts), unless `audience` is everyone in the company
@@ -515,50 +513,40 @@ export const appConnection = async (
     scope,
     key: `key-${name}`,
   });
+  const person = connectingPerson(owner);
   /**
-   * Chooses `tools` as an admin does on the connection's page, each by
-   * its class in the list connect kept; any it doesn't list yet, which a
-   * test serves later, by its name alone, unless `listedOnly`.
+   * Chooses each of `tools` its server lists now, through connect's own
+   * path, as its admin (its owner, for a personal one) does on the
+   * connection's page: one marked `read` as Read, else Write; one given by
+   * its name alone as what it is, Read for a tool that only reads. A tool
+   * not listed yet is chosen once a test serves it.
    */
-  const choose = async (listedOnly: boolean): Promise<void> => {
-    const { results: listed } = await connectDb()
-      .prepare(
-        "SELECT name, input_schema, annotations FROM connection_tools WHERE connection_id = ?"
-      )
-      .bind(id)
-      .all<{ name: string; input_schema: string; annotations: string }>();
-    await toolsChosen(
-      id,
-      Object.fromEntries(
-        tools.flatMap((tool): [string, ToolChoice][] => {
-          const toolName = typeof tool === "string" ? tool : tool.name;
-          const row = listed.find((each) => each.name === toolName);
-          if (row === undefined && listedOnly) {
-            return [];
-          }
-          if (typeof tool !== "string") {
-            return [[tool.name, tool.read ? "read" : "write"]];
-          }
-          const toolClass = classByRules(
-            {
-              name: tool,
-              inputSchema:
-                row === undefined
-                  ? { type: "object" }
-                  : z.json().parse(JSON.parse(row.input_schema)),
-              annotations:
-                row === undefined
-                  ? {}
-                  : hintsSchema.parse(JSON.parse(row.annotations)),
-            },
-            scope
-          );
-          return toolClass === "never" ? [] : [[tool, asItIs(toolClass)]];
-        })
-      )
-    );
+  const choose = async (): Promise<void> => {
+    const offered = await env.CONNECT.connectionToolChoices({
+      person,
+      connectionId: id,
+    });
+    const choices = tools.flatMap((tool) => {
+      const found = offered.find(
+        ({ name: listed }) =>
+          listed === (typeof tool === "string" ? tool : tool.name)
+      );
+      if (found === undefined) {
+        return [];
+      }
+      const read = typeof tool === "string" ? found.readOnly : tool.read;
+      return [
+        {
+          tool: found.name,
+          choice: read ? ("read" as const) : ("write" as const),
+        },
+      ];
+    });
+    if (choices.length > 0) {
+      await env.CONNECT.setToolChoices({ person, connectionId: id, choices });
+    }
   };
-  await choose(false);
+  await choose();
   await agentMayUse(id);
   if (owner === undefined && audience !== "nobody") {
     await env.DB.prepare(
@@ -581,7 +569,7 @@ export const appConnection = async (
       listChanged: async () => {
         await listRunsOut(id);
         await env.CONNECT.connectorToolClasses(id);
-        await choose(true);
+        await choose();
       },
       // Connect reads the server's list again at its next need.
       unlisted: async () => {

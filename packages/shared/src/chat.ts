@@ -929,6 +929,9 @@ export interface ChatPlanned extends ChatPlan {
  * met by an active connection of its provider the person can use, a
  * native one's by a native connection, any other's by a connection that
  * isn't. Build it waits until there are none (`agent.plan_needs_connection`).
+ * A `composio` need and a `connector` one of the same provider meet each
+ * other's connections: a stored plan stays met when a built-in replaces a
+ * toolkit under its name.
  */
 export const unmetNeeds = (
   plan: ChatPlan,

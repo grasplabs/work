@@ -52,8 +52,8 @@ export const carriedOn = async (
  * for one to Cleo, with `subjects`, which is refused, as one change of a
  * turn waits at most; on a mail server that answers as `plan` says; and
  * the card that turn sent, of Ben's mail. Through a connector added by
- * its URL, or a Composio toolkit's connection for a test of Composio's
- * own (`connected`: `mailConnection`), which goes with Composio.
+ * its URL, or a Composio toolkit's connection (`connected`:
+ * `mailConnection`) for a test a connector can't carry yet.
  */
 export const heldTurn = async (
   idp: Idp,

@@ -1096,7 +1096,7 @@ const calling = (name: string, action: string, input: unknown) =>
 // A person's own connections, read with no grant in their own chat
 // (GRA-2203, ungranted-reads.ts). The ways it can fail, first: a
 // write goes out with no grant; a turn nobody started, or another
-// person's connection, is read; a tool chosen as a change counts as a read;
+// person's connection, is read; a tool with no class counts as a read;
 // what was read stays in the chat once the connection is no longer theirs.
 describe("a person's own connections in their own chat", setUpTime, () => {
   it("are read with no request, listed by their ID with their reads, and mark the chat", async () => {
@@ -1210,48 +1210,32 @@ describe("a person's own connections in their own chat", setUpTime, () => {
     }).toStrictEqual({ refused: true, did: [] });
   });
 
-  it("read nothing of another person's own, or through a tool chosen as a change", async () => {
+  it("read nothing of another person's own, or through a tool with no class", async () => {
     const [person, other] = await Promise.all([
       signedInApi(idp, "user"),
       signedInApi(idp, "user"),
     ]);
     const [theirs, unclassed] = await Promise.all([
       appConnection([], mailWithSearch, { owner: other.userId }),
-      // `mail.search` chosen as a change: no choice says it only reads.
-      appConnection([], ["mail.send", { name: "mail.search", read: false }], {
-        owner: person.userId,
-      }),
+      // Its server doesn't list `mail.search`: no class says it only reads,
+      // and core refuses it before connect is asked.
+      appConnection([], ["mail.send"], { owner: person.userId }),
     ]);
-    /**
-     * Whether code calling `mail.search` of `connectionId` was refused with
-     * `refusal`, the turn asked by `ask`.
-     */
-    const got = async (
-      connectionId: string,
-      refusal: string,
-      ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<unknown>
-    ) => {
+    /** Whether code calling `mail.search` of `connectionId` was refused as no connection there is. */
+    const refused = async (connectionId: string) => {
       const chat = await chatOf(
         person.userId,
         calling(connectionId, "mail.search", { query: "invoice" }),
         says("Nothing.")
       );
-      await ask(chat);
+      await chat.ask("Find it.");
       const [result] = await codeResults(chat.stub, chat.chat.id);
-      return result?.text.includes(refusal);
+      return result?.text.includes(notFound);
     };
 
     expect({
-      theirs: await got(
-        theirs.id,
-        notFound,
-        async (chat) => await chat.ask("Find it.")
-      ),
-      unclassed: await got(
-        unclassed.id,
-        connectErrors.create("connect.read_only").message,
-        async (chat) => await chat.ask("Find it.")
-      ),
+      theirs: await refused(theirs.id),
+      unclassed: await refused(unclassed.id),
       searched: [...(await theirs.searched()), ...(await unclassed.searched())],
     }).toStrictEqual({
       theirs: true,
