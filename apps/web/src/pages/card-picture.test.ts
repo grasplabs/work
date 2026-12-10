@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { withSessionOn } from "../test-core.ts";
 import { takeCardPicture } from "./card-picture.ts";
 import type { TakePicture } from "./card-picture.ts";
+import { takePicture } from "./page-picture.ts";
 
 // An App's card picture taken in the background (card-picture.ts) on a
 // fake core: one deadline covers the whole run, so a call that never
@@ -13,20 +14,6 @@ import type { TakePicture } from "./card-picture.ts";
 // hidden; a workspace left stops its picture, started or not, and the
 // next open of the App takes it; and a version is asked about again until
 // its picture is saved.
-
-// What the picture's own code imports, loaded cold once: fetched while this
-// file loads, outside any test's time. Its own file, small, stays for the
-// test that leaves while it loads.
-await Promise.all([
-  import("@grasp-os/shared/app-review"),
-  import("@grasp-os/shared/apps"),
-  import("@grasp-os/shared/functions"),
-  import("@grasp-os/shared/pages"),
-  import("../core.ts"),
-  import("./frame-start.ts"),
-  import("./page-bridge.ts"),
-  import("./page-links.ts"),
-]);
 
 const stuck = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000001");
 const next = appIdSchema.parse("0190a6b4-0000-7000-8000-000000000003");
@@ -297,15 +284,25 @@ describe(takeCardPicture, () => {
     });
     watching.observe(document, { childList: true, subtree: true });
 
-    // The picture's own code, loaded only once its capture is answered.
-    const leave = takeCardPicture(core, stuck, 10);
+    // The picture's own code, loaded only once its capture is answered:
+    // held loading until the workspace is left, then run as it came.
+    const loaded = Promise.withResolvers<true>();
+    let loading = false;
+    const loadedLate: TakePicture = async (capture, write, signal) => {
+      loading = true;
+      await loaded.promise;
+      return await takePicture(capture, write, signal);
+    };
+    const leave = takeCardPicture(core, stuck, 10, loadedLate);
     await pass(0);
+    const leftWhileLoading = loading;
     leave();
-    await import("./page-picture.ts");
+    loaded.resolve(true);
     await pass(1000);
     watching.disconnect();
 
-    expect({ frames, asked }).toStrictEqual({
+    expect({ leftWhileLoading, frames, asked }).toStrictEqual({
+      leftWhileLoading: true,
       frames: 0,
       asked: [`capture ${stuck}`],
     });
