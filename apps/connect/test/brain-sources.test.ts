@@ -19,7 +19,7 @@ import {
 import { z } from "zod";
 
 import { declaredSyncTypes } from "../src/declared-events.ts";
-import { relistDueAt } from "../src/declared-syncs.ts";
+import { relistDueAt, relistMs } from "../src/declared-syncs.ts";
 import {
   maxDeliveryAttempts,
   outboxMax,
@@ -535,9 +535,32 @@ const pastRelistTime = async (connection: string): Promise<void> => {
 };
 
 /**
- * Core's clocks every 15 minutes, `rounds` of them, the Brain's run and
- * the workflows' sync of `pages` in turn, each taking and settling what
- * it read: both sources list and then read their changes. Each source's
+ * The clock where neither `connection`'s notes nor its notes' pages
+ * relist for half a day: at the start of the longer stretch between
+ * their times of day (`relistDueAt`, hashed from a connection ID each
+ * test makes anew), so hours of reads from here never meet a relist by
+ * the chance of that hash.
+ */
+const clearOfRelists = async (connection: string): Promise<void> => {
+  const now = Date.now();
+  const dues = await Promise.all(
+    [notes, notesPages].map(
+      async (feed) =>
+        await relistDueAt(
+          { connectionId: connection, type: feed, resource: "" },
+          now
+        )
+    )
+  );
+  const [first = now, second = now] = dues.toSorted((a, b) => a - b);
+  vi.setSystemTime(second - first >= relistMs / 2 ? first : second);
+};
+
+/**
+ * Core's clocks every 15 minutes, `rounds` of them, from where no relist
+ * is due for half a day (`clearOfRelists`), the Brain's run and the
+ * workflows' sync of `pages` in turn, each taking and settling what it
+ * read: both sources list and then read their changes. Each source's
  * index as it then stands: whether it is the relist's turn, as it is
  * once a page of its changes committed.
  */
@@ -546,6 +569,7 @@ const readBoth = async (
   pages: EventListener,
   rounds = 8
 ) => {
+  await clearOfRelists(connection);
   for (let round = 0; round < rounds; round += 1) {
     vi.setSystemTime(Date.now() + 15 * 60_000);
     // oxlint-disable-next-line no-await-in-loop -- one round at a time
