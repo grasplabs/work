@@ -12464,7 +12464,7 @@ export const agentAppProbes = {
         env,
         identity,
         agentId,
-        `composio:${probing.markers.join("")}`,
+        `connector:${probing.markers.join("")}`,
         true
       );
     }),

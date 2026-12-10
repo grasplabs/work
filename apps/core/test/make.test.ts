@@ -536,7 +536,7 @@ describe("Make something", { timeout: 120_000 }, () => {
           kind: "workflow",
           name: "Late reminder",
           does: "Every Friday, it emails whoever has a late task.",
-          needs: [{ source: "composio", provider, name: "Mail" }],
+          needs: [{ source: "connector", provider, name: "Mail" }],
         },
       ],
       who: "Finance team",
@@ -556,9 +556,9 @@ describe("Make something", { timeout: 120_000 }, () => {
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, status, server_kind, server, composio_session_id, tools, created_at, updated_at) VALUES (?, ?, 'shared', 'active', 'composio', ?, 'trs_fixture', '[]', ?, ?)"
+        "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, ?, 'shared', 'active', 'connector', ?, ?, ?)"
       )
-      .bind(`connection-${provider}`, provider, "https://mail.test", now, now)
+      .bind(`connection-${provider}`, provider, provider, now, now)
       .run();
     const made = await build();
     await idle(builder, chat.id);

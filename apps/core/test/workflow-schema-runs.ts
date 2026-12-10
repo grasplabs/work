@@ -7,10 +7,7 @@ import { env } from "cloudflare:workers";
 
 import { buildGeneratedWorkflow } from "../src/pages.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
-import { mailControlUrl } from "./mail-server.ts";
-import { isFetcher } from "./sealed-run-harness.ts";
 import type { Sealed } from "./sealed-run-harness.ts";
-import { testBinding } from "./test-env.ts";
 
 // grasp-workflow/2's generated code, run end to end on the run host
 // (sealed-run.ts) with the sealed table its generator made: a real
@@ -143,16 +140,7 @@ export const guardedRan = (tries: ReadonlyMap<string, number>) => {
 export const unavailable = async ({
   mail,
 }: Pick<Sealed, "mail">): Promise<void> => {
-  const providers = testBinding("CONNECT_PROVIDERS");
-  if (!isFetcher(providers)) {
-    throw new TypeError("Expected the providers Worker as CONNECT_PROVIDERS");
-  }
-  await providers.fetch(mailControlUrl(mail.id.slice("connection-".length)), {
-    method: "POST",
-    body: JSON.stringify({
-      plan: Array.from({ length: 1000 }, () => "unavailable"),
-    }),
-  });
+  await mail.unavailable();
 };
 
 /**

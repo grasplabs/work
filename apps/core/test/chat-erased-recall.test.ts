@@ -77,10 +77,9 @@ import { mockIdp } from "./idp.ts";
 import { greetingOf } from "./json-workflow-apps.ts";
 import {
   keptReadsErasedAtEnd,
-  mailConnection,
+  appConnection,
   mailWithSearch,
 } from "./mail-connection.ts";
-import { mailControlUrl } from "./mail-server.ts";
 import type { ToolkitServer } from "./mail-server.ts";
 import { answeringProvider, fakeProvider } from "./model-provider.ts";
 import type { FakeProvider, ProviderReply } from "./model-provider.ts";
@@ -96,7 +95,6 @@ import {
 } from "./notes-app.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { conversationTurn } from "./teams-door.ts";
-import { testBinding } from "./test-env.ts";
 import { publishDefinition } from "./workflow-publishing.ts";
 
 // What a chat keeps showing of what it read from the Brain (GRA-1807),
@@ -116,9 +114,6 @@ const idp = mockIdp();
 
 /** Signing people in and whole turns take a while on CI. */
 const slow = { timeout: 120_000 };
-
-const isFetcher = (value: unknown): value is Fetcher =>
-  typeof value === "object" && value !== null && "fetch" in value;
 
 const owner = (personId: string): SourceReaders => ({
   kind: "owner",
@@ -594,7 +589,7 @@ const readThenHeld = async (by: "recall" | "step") => {
   const marker = word();
   const person = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
-  const mail = await mailConnection([], mailWithSearch, {
+  const mail = await appConnection([], mailWithSearch, {
     audience: "everyone",
   });
   const asked = { question: depot, budget: { tokens: 800 } };
@@ -1795,7 +1790,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const marker = word();
       const person = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const asked = { question: quoted, budget: { tokens: 800 } };
@@ -1867,7 +1862,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const quoted = word();
       const person = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const asked = { question: quoted, budget: { tokens: 800 } };
@@ -1941,7 +1936,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const quoted = word();
       const person = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const asked = { question: quoted, budget: { tokens: 800 } };
@@ -2420,16 +2415,12 @@ describe("what a chat shows of what it read from the Brain", () => {
       // A mail the turn reads that quotes the source, as a mail the agent
       // sent from it earlier does.
       const read = { messages: [{ id: marker, subject: "Gate code" }] };
-      const mail = await mailConnection(
+      const mail = await appConnection(
         [],
         [{ name: "MAIL_READ", read: true }],
         { audience: "everyone" }
       );
       keptReadsErasedAtEnd(mail.id, await admin.api.whoami());
-      const providers = testBinding("CONNECT_PROVIDERS");
-      if (!isFetcher(providers)) {
-        throw new TypeError("Expected the providers Worker");
-      }
       const tools: ToolkitServer = {
         list: [
           {
@@ -2447,10 +2438,7 @@ describe("what a chat shows of what it read from the Brain", () => {
           },
         },
       };
-      await providers.fetch(
-        mailControlUrl(mail.id.replace("connection-", "")),
-        { method: "POST", body: JSON.stringify(tools) }
-      );
+      await mail.serve(tools);
       await requestGranted(idp, admin, {
         subject: { type: "agent", agentId: chatAgentId },
         object: { type: "connection", connectionId: mail.id },
@@ -2501,7 +2489,7 @@ describe("what a chat shows of what it read from the Brain", () => {
       const visited = `https://invoices.example/${word()}`;
       const person = await signedInApi(idp, "user");
       const admin = await signedInApi(idp, "admin");
-      const mail = await mailConnection([], mailWithSearch, {
+      const mail = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const readers = await theirsAlone(person.userId);

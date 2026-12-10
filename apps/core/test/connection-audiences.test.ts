@@ -42,7 +42,10 @@ const idp = mockIdp();
 /** Signing people in can be slow on CI. */
 const setUpTime = { timeout: 60_000 };
 
-/** A connection in connect's registry: shared unless `owner` is named. */
+/**
+ * A connection in connect's registry to a connector added by its URL:
+ * shared unless `owner` is named.
+ */
 const connection = async ({
   owner = null,
   status = "active",
@@ -50,13 +53,23 @@ const connection = async ({
   owner?: string | null;
   status?: "active" | "disconnected";
 } = {}): Promise<string> => {
-  const id = `connection-hubspot-${unique()}`;
+  const id = `connection-crm-${unique()}`;
+  const connector = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
   const now = Date.now();
   await connectDb()
     .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, created_at, updated_at) VALUES (?, 'hubspot', ?, ?, ?, 'composio', 'hubspot', 'trs_fixture', ?, ?)"
+      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'connector', ?, ?, ?)"
     )
-    .bind(id, owner === null ? "shared" : "personal", owner, status, now, now)
+    .bind(
+      id,
+      connector,
+      owner === null ? "shared" : "personal",
+      owner,
+      status,
+      connector,
+      now,
+      now
+    )
     .run();
   return id;
 };

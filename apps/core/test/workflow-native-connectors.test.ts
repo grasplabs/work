@@ -34,7 +34,7 @@ import {
 } from "./connect-providers.ts";
 import { mockIdp } from "./idp.ts";
 import { objectSchema } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { configuredLimits, withQuotas } from "./quota-limits.ts";
 import { resumed, sleeping, stopped } from "./runs.ts";
 import { acmeTenant } from "./sign-in-config.ts";
@@ -425,10 +425,7 @@ describe("a workflow binding a native connector's operation", () => {
       properties: { attachment: { type: "string", pattern: "^(a+)+$" } },
       required: ["attachment"],
     };
-    const vendor = await mailConnection(
-      [],
-      [{ name: "mail.read", read: true }]
-    );
+    const vendor = await appConnection([], [{ name: "mail.read", read: true }]);
     await vendor.serves([{ name: "mail.read", inputSchema: listed }]);
     await expect(
       servedAction(vendor.id, "mail.read", "composio.mail@1")

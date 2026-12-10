@@ -568,7 +568,7 @@ describe("an independent workflow's triggers over /rpc", () => {
     });
     // The owner's own mailbox, whose account is their address, and the
     // company's shared one.
-    const mailConnection = async (owned: boolean, account: string) => {
+    const appConnection = async (owned: boolean, account: string) => {
       const connectionId = `connection-${unique()}`;
       const now = Date.now();
       await connectDb()
@@ -589,8 +589,8 @@ describe("an independent workflow's triggers over /rpc", () => {
     };
     const ownAccount = `owner-${unique()}@acme.test`;
     const sharedAccount = `sales-${unique()}@acme.test`;
-    const own = await mailConnection(true, ownAccount);
-    const shared = await mailConnection(false, sharedAccount);
+    const own = await appConnection(true, ownAccount);
+    const shared = await appConnection(false, sharedAccount);
     const triggerOn = async (connectionId: string) =>
       await owner.api.workflowResources.triggers.create({
         kind: "connector",

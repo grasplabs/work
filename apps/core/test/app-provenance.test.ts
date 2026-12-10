@@ -10,7 +10,7 @@ import { newTeam } from "./admin-teams.ts";
 import { outlook, published, requestGranted } from "./apps.ts";
 import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { triggerFed } from "./outside-fed.ts";
 import { auditedDuring, outcome, signedInApi } from "./sign-in.ts";
 import { storedGrant, storedTrigger } from "./stored-grants.ts";
@@ -186,7 +186,7 @@ describe("sharing an App", () => {
       shared.map((id) =>
         connectDb()
           .prepare(
-            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'mail', 'shared', 'active', 'composio', 'https://backend.composio.dev/v3/mcp/none', ?, ?)"
+            "INSERT INTO connections (id, provider, scope, status, server_kind, server, created_at, updated_at) VALUES (?, 'mcp_00000000000000000000000000000000', 'shared', 'active', 'connector', 'mcp_00000000000000000000000000000000', ?, ?)"
           )
           .bind(id, now, now)
       )
@@ -224,7 +224,7 @@ describe("sharing an App", () => {
       personApi("admin"),
     ]);
     const app = await newApp(owner);
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "nobody",
     });
     await grantConnection(owner, app, mail.id);
@@ -289,7 +289,7 @@ describe("sharing an App", () => {
       id: anna.userId,
       role: "builder",
     });
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     const shared = await grantConnection(owner, app, mail.id);
@@ -334,7 +334,7 @@ describe("sharing an App", () => {
       personApi("builder"),
     ]);
     const [mail, mailbox] = await Promise.all([
-      mailConnection([], ["mail.send"], { audience: "everyone" }),
+      appConnection([], ["mail.send"], { audience: "everyone" }),
       mailboxOf(owner),
     ]);
     const apps = await Promise.all(
@@ -839,7 +839,7 @@ describe("deciding many Apps at once past the walk's cap", () => {
       personApi("builder"),
       personApi("builder"),
     ]);
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     const shared = await Promise.all(

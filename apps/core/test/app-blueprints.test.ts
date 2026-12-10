@@ -8,7 +8,7 @@ import { createFromBlueprint } from "../src/app-blueprints.ts";
 import { testApp, withFiles } from "./app-definitions.ts";
 import { commitApp, outlook, release, requestGranted } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { racingDb } from "./racing-db.ts";
 import { calledAs } from "./sealed-apps.ts";
 import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
@@ -155,7 +155,7 @@ describe("blueprints", { timeout: 60_000 }, () => {
     ]);
     const source = await notesApp(owner);
     const [mail, mailbox] = await Promise.all([
-      mailConnection([], ["mail.send"], { audience: "everyone" }),
+      appConnection([], ["mail.send"], { audience: "everyone" }),
       mailboxOf(owner),
     ]);
     // Granted, and asked for: what the platform offers is declared, the

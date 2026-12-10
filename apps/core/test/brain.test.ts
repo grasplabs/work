@@ -19,7 +19,7 @@ import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import { adminKickoff } from "./admin-kickoff.ts";
 import { mockIdp } from "./idp.ts";
 import { holdAlarm } from "./interview-link.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { teamsMade } from "./members-teams.ts";
 import { fakeProvider } from "./model-provider.ts";
 import { signedInApi, unique } from "./sign-in.ts";
@@ -328,7 +328,8 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
     // the brain keeps both.
     await bringInKickoff({ pain: "Clients wait weeks for their numbers." });
     await admin.api.onboarding.confirmRoster(await teamsMade(roster));
-    await mailConnection();
+    // Named apart from the catalog's own toolkit "mail", which stays available.
+    await appConnection([], ["mail.send"], { name: "Mailbox" });
 
     const workspace = await admin.api.brain.read();
     const member = await signedInApi(idp, "user");
@@ -342,9 +343,9 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       sources: workspace.sources,
       statements: workspace.statements,
       workflows: workspace.workflows,
-      mail: workspace.connections.filter(({ name }) => name === "mail"),
+      mail: workspace.connections.filter(({ name }) => name === "Mailbox"),
       others: workspace.connections
-        .filter(({ name }) => name !== "mail")
+        .filter(({ name }) => name !== "Mailbox")
         .every(({ status }) => status === "available"),
     }).toStrictEqual({
       company: {
@@ -421,10 +422,10 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       workflows: [],
       mail: [
         {
-          name: "mail",
+          name: "Mailbox",
           status: "connected",
           via: "composio",
-          matches: ["mail"],
+          matches: ["Mailbox"],
           activityGap: true,
         },
       ],
@@ -445,7 +446,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       vision: asMember.vision,
       teams: kickoffAs(asMember.teams),
       sources: asMember.sources,
-      mail: asMember.connections.filter(({ name }) => name === "mail"),
+      mail: asMember.connections.filter(({ name }) => name === "Mailbox"),
     }).toStrictEqual({
       company: { name: "Acme", sector: "", people: 0 },
       vision: { ...workspace.vision, inviteTeamIds: [] },
@@ -463,7 +464,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         kickoffAs(workspace.teams).find(({ name }) => name === "Legal"),
       ],
       sources: companySources,
-      mail: workspace.connections.filter(({ name }) => name === "mail"),
+      mail: workspace.connections.filter(({ name }) => name === "Mailbox"),
     });
   });
 

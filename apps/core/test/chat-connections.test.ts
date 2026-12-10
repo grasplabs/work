@@ -33,7 +33,11 @@ import { grantReviewed, requestGranted } from "./apps.ts";
 import { allEvents } from "./audit-events.ts";
 import { connectionRequestsOf, followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  appConnection,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -78,7 +82,15 @@ const searches = (binding = "MAIL") =>
   );
 
 /** A mail connection `owner` holds as their personal one. */
-const personalMail = async (owner: string) => {
+const personalMail = async (owner: string) =>
+  await appConnection([], mailWithSearch, { owner });
+
+/**
+ * A Composio toolkit's mail connection `owner` holds as their personal
+ * one: a connector's that is no longer active says its action isn't
+ * allowed rather than that it stopped. Goes with Composio.
+ */
+const composioMail = async (owner: string) => {
   const mail = await mailConnection([], mailWithSearch);
   await connectDb()
     .prepare(
@@ -89,19 +101,13 @@ const personalMail = async (owner: string) => {
   return mail;
 };
 
-/** Hides the catalog entry every test mail connection is of. */
-const hideMail = async (admin: string) => {
+/** Hides the catalog entry of the connector `connector`. */
+const hideMail = async (admin: string, connector: string) => {
   await env.DB.prepare(
-    "INSERT OR IGNORE INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('composio', 'mail', ?, ?)"
+    "INSERT OR IGNORE INTO hidden_connectors (source, connector_id, hidden_by, hidden_at) VALUES ('connector', ?, ?, ?)"
   )
-    .bind(admin, Date.now())
+    .bind(connector, admin, Date.now())
     .run();
-};
-
-const offerMail = async () => {
-  await env.DB.prepare(
-    "DELETE FROM hidden_connectors WHERE source = 'composio' AND connector_id = 'mail'"
-  ).run();
 };
 
 type Stub = Awaited<ReturnType<typeof personalChatsOf>>["stub"];
@@ -351,7 +357,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
 
   it("once granted, still holds its writes for the person, and stops with the connection", async () => {
     const person = await signedInApi(idp, "user");
-    const mail = await personalMail(person.userId);
+    const mail = await composioMail(person.userId);
     const invoice = { to: "ben@acme.test", subject: "Invoice INV-7" };
     const chats = await personalChatsOf(
       person.userId,
@@ -505,7 +511,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
 
   it("names a shared connection for what the chat builds or sets up, but never asks for it, as its audience alone decides who uses it", async () => {
     const person = await signedInApi(idp, "user");
-    const shared = await mailConnection([], mailWithSearch);
+    const shared = await appConnection([], mailWithSearch);
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -575,10 +581,10 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
         available: [
           {
             connectionId: mine.id,
-            provider: "mail",
+            provider: mine.connector,
             account: null,
             scope: "personal",
-            actions: ["mail.send", "mail.search"],
+            actions: ["mail.search", "mail.send"],
             decidedBy: "person",
           },
         ],
@@ -611,25 +617,19 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
       says("Hidden.")
     );
     const { chat, ask } = await chats.newChat();
-    try {
-      await ask("Find the invoice.");
-      const [early] = await connectionRequestsOf(person.api.chats, chat.id);
-      await hideMail(admin.userId);
-      await ask("Try again.");
-      expect({
-        grant: await outcome(
-          person.api.chats.grantConnection(chat.id, early?.id ?? "")
-        ),
-        late: await resultAt(chats.stub, chat.id, 1),
-      }).toStrictEqual({
-        grant: "permission.invalid",
-        late: refusedWith(
-          permissionErrors.create("permission.invalid").message
-        ),
-      });
-    } finally {
-      await offerMail();
-    }
+    await ask("Find the invoice.");
+    const [early] = await connectionRequestsOf(person.api.chats, chat.id);
+    await hideMail(admin.userId, mine.connector);
+    await ask("Try again.");
+    expect({
+      grant: await outcome(
+        person.api.chats.grantConnection(chat.id, early?.id ?? "")
+      ),
+      late: await resultAt(chats.stub, chat.id, 1),
+    }).toStrictEqual({
+      grant: "permission.invalid",
+      late: refusedWith(permissionErrors.create("permission.invalid").message),
+    });
   });
 
   it("is denied by its person: nothing granted, the agent told, audited", async () => {
@@ -686,7 +686,7 @@ describe("a connection the chat's agent asks for", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const mine = await personalMail(person.userId);
     // The agent also holds a permission for everywhere, which stays.
-    const everywhere = await mailConnection([], mailWithSearch);
+    const everywhere = await appConnection([], mailWithSearch);
     const chats = await personalChatsOf(
       person.userId,
       asks(mine.id),

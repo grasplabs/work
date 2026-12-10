@@ -14,7 +14,7 @@ import {
   jsonWorkflowAppsOf,
   startedBy,
 } from "./json-workflow-apps.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { seededWorkflows } from "./seeded-workflows.ts";
 import {
   openRpc,
@@ -60,7 +60,7 @@ const requestsOf = async (person: Person, permission: string) => {
 
 /** A chat of `person`'s whose agent, granted mail, holds a mail for them to approve. */
 const heldMail = async (person: Person, admin: Person) => {
-  const mail = await mailConnection([], mailWithSearch, {
+  const mail = await appConnection([], mailWithSearch, {
     audience: "everyone",
   });
   const chat = await chatOf(

@@ -28,7 +28,7 @@ import type { WorkspaceStub } from "./agent-chat.ts";
 import { failingDb, requestGranted } from "./apps.ts";
 import { followedChat } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { outcome, signedInApi, signedInWithRole, unique } from "./sign-in.ts";
 
@@ -360,7 +360,7 @@ describe("a result a chat can no longer read", setUpTime, () => {
     const admin = await signedInApi(idp, "admin");
     const suffix = unique();
     const canary = canaryOf(suffix);
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     const asked = await chatOf(

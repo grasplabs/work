@@ -70,6 +70,46 @@ export interface ToolkitServer {
   answers?: Record<string, unknown>;
 }
 
+/** The mail tools a server lists until a test gives it others. */
+export const mailTools = [
+  {
+    name: "mail.send",
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: "mail.search",
+    inputSchema: { type: "object", properties: { query: { type: "string" } } },
+  },
+  {
+    name: "MAIL_SEND",
+    inputSchema: {
+      type: "object",
+      properties: { to: { type: "string" }, subject: { type: "string" } },
+      required: ["to", "subject"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: { messageId: { type: "string" } },
+      required: ["messageId"],
+    },
+    annotations: { readOnlyHint: false },
+  },
+  {
+    name: "MAIL_SEARCH",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" } },
+      required: ["query"],
+    },
+    outputSchema: {
+      type: "object",
+      properties: { messages: { type: "array", items: { type: "string" } } },
+      required: ["messages"],
+    },
+  },
+];
+
 /** The server, as script for the `connect-providers` Worker. */
 export const mailServerScript = `
 const mailServers = new Map();
@@ -122,23 +162,7 @@ const mailServer = async (request, url) => {
     if (server.list) {
       return rpcResult(id, { tools: server.list });
     }
-    return rpcResult(id, {
-      tools: [
-        { name: "mail.send", inputSchema: { type: "object" }, annotations: { readOnlyHint: false } },
-        { name: "mail.search", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
-        {
-          name: "MAIL_SEND",
-          inputSchema: { type: "object", properties: { to: { type: "string" }, subject: { type: "string" } }, required: ["to", "subject"] },
-          outputSchema: { type: "object", properties: { messageId: { type: "string" } }, required: ["messageId"] },
-          annotations: { readOnlyHint: false },
-        },
-        {
-          name: "MAIL_SEARCH",
-          inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
-          outputSchema: { type: "object", properties: { messages: { type: "array", items: { type: "string" } } }, required: ["messages"] },
-        },
-      ],
-    });
+    return rpcResult(id, { tools: ${JSON.stringify(mailTools)} });
   }
   if (Object.hasOwn(server.answers, params.name)) {
     server.ran.push({ tool: params.name, arguments: params.arguments });

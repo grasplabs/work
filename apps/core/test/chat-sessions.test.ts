@@ -41,7 +41,7 @@ import settledOnPi14 from "./fixtures/pi-1.4/settled.json" with { type: "json" }
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { outcome as codeOf, signedInApi, signedInWithRole } from "./sign-in.ts";
@@ -687,7 +687,7 @@ describe("a chat's ChatSession", () => {
   it("takes a decision told twice, after both objects restarted, as one signal: the change runs once and the agent hears it once", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], ["mail.send"], {
+    const mail = await appConnection([], ["mail.send"], {
       audience: "everyone",
     });
     const sent = { to: "ben@acme.test", subject: "One" };

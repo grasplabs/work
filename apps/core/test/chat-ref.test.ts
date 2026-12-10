@@ -23,7 +23,7 @@ import {
 } from "./agent-chat.ts";
 import { connectionRequestsOf } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { signedInApi } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
 
@@ -329,7 +329,7 @@ describe("a chat outside its Workspace object", () => {
   it("counts and turns down each person's chat's requests apart under one ID", async () => {
     const ann = await person();
     const ben = await person();
-    const mail = await mailConnection([], mailWithSearch);
+    const mail = await appConnection([], mailWithSearch);
     await connectDb()
       .prepare(
         "UPDATE connections SET scope = 'personal', owner_user_id = ? WHERE id = ?"

@@ -23,7 +23,7 @@ import { readAnything } from "../src/workflows/run-evidence.ts";
 import type { HostedSealedRun } from "../src/workflows/sealed-run.ts";
 import { allEvents } from "./audit-events.ts";
 import { endLiveResourceRuns } from "./json-workflow-apps.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { connectModels } from "./model-provider.ts";
 import {
   allowedModel,
@@ -329,7 +329,7 @@ const replyingWorkflow = async () => {
       ],
     })
   );
-  const mail = await mailConnection();
+  const mail = await appConnection();
   const permissionId = await granted(by, admin, {
     subject: { type: "workflow", workflowId: workflow.id },
     object: { type: "connection", connectionId: mail.id },
@@ -954,7 +954,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
 
   it("keeps a step's state once it succeeded, which the next run reads, and nothing of a step its `if` skipped", async () => {
     const kept = await sealedWorkflow();
-    await echoingMail(kept.mail.id, "m-1");
+    await echoingMail(kept.mail, "m-1");
     const { source, sealed: withTable } = await generated(
       [
         remember,
@@ -981,7 +981,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
       engine: retryingEngine(),
       sealed: withTable,
     });
-    await echoingMail(kept.mail.id, "m-2");
+    await echoingMail(kept.mail, "m-2");
     // Started once the first ended: its start reads what that one kept.
     const second = await waitingRun(kept);
     const ranSecond = await ranAs(second, source, {
@@ -1031,7 +1031,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
 
   it("writes a step's state once, whichever activation replays it or runs it again", async () => {
     const kept = await sealedWorkflow();
-    await echoingMail(kept.mail.id, "m-1");
+    await echoingMail(kept.mail, "m-1");
     const { source, sealed: withTable } = await generated(
       [remember],
       readState
@@ -1050,7 +1050,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
       engine: journalingEngine(journal, ran),
       sealed: withTable,
     });
-    await echoingMail(kept.mail.id, "m-2");
+    await echoingMail(kept.mail, "m-2");
     const again = await ranAs(runId, source, {
       engine: retryingEngine(),
       sealed: withTable,
@@ -1081,7 +1081,7 @@ describe("a grasp-workflow/2 workflow's state on the run host", () => {
 
   it("holds each value to its key's declared schema as the step records it, failing the step and keeping nothing of one that doesn't fit", async () => {
     const kept = await sealedWorkflow();
-    await echoingMail(kept.mail.id, "m-1");
+    await echoingMail(kept.mail, "m-1");
     /** What a run of `state`'s step ended with, and what it wrote. */
     const ranKeeping = async (state: Record<string, unknown>) => {
       const { source, sealed: withTable } = await keepingOnly(state);

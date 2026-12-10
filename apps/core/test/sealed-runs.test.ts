@@ -682,7 +682,7 @@ ${greet(greeting, "again")}
 
   it("refuses an answer that echoes the sensitive value, which never reaches the isolate", async () => {
     const echoing = await sealedWorkflow();
-    await echoingMail(echoing.mail.id, `ref-${echoing.secret}`);
+    await echoingMail(echoing.mail, `ref-${echoing.secret}`);
     const runId = await waitingRun(echoing);
     const ran = await ranAs(runId, moduleOf(seenOfCall));
     expect({
@@ -705,7 +705,7 @@ ${greet(greeting, "again")}
     // Connect words each of its errors by code, never with what the tool
     // said, and the isolate gets an error's code and message alone.
     const failing = await sealedWorkflow();
-    await toolAnswers(failing.mail.id, {
+    await toolAnswers(failing.mail, {
       isError: true,
       content: [
         { type: "text", text: `Refused: ${failing.secret} isn't allowed` },

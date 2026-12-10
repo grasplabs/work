@@ -13,7 +13,11 @@ import {
 import { requestGranted } from "./apps.ts";
 import { actingFor } from "./contexts.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import {
+  appConnection,
+  mailConnection,
+  mailWithSearch,
+} from "./mail-connection.ts";
 import { outcome, signedInApi, unique } from "./sign-in.ts";
 import { holding, holdsNothing } from "./stored-skills.ts";
 import { conversationTurn } from "./teams-door.ts";
@@ -123,7 +127,8 @@ describe("what a skill needs", setUpTime, () => {
     );
     await chat.ask("Send the tender.");
     // A shared mailbox everyone may use: the agent holds it with no grant
-    // (GRA-2322), as `tools.connectionsList()` lists it.
+    // (GRA-2322), as `tools.connectionsList()` lists it. A Composio
+    // toolkit's, which a skill names by its slug. Goes with Composio.
     await mailConnection([], mailWithSearch, { audience: "everyone" });
     await chat.ask("Send the tender.");
     const results = await codeResults(chat.stub, chat.chat.id);
@@ -245,7 +250,7 @@ describe("what a skill needs", setUpTime, () => {
       step,
       says("Done.")
     );
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     await requestGranted(idp, admin, {

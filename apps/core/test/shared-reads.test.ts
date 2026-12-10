@@ -33,6 +33,7 @@ import { newTeam } from "./brain-next-leaks-harness.ts";
 import { copyOfStore, restoreStore } from "./brain-next-store-copy.ts";
 import { afterFirstRead, refusingWrites } from "./d1-after-first-read.ts";
 import { mockIdp } from "./idp.ts";
+import { appConnection } from "./mail-connection.ts";
 import { noProducers } from "./no-producers.ts";
 import {
   auditedDuring,
@@ -63,16 +64,12 @@ const setUpTime = { timeout: 60_000 };
 
 type Admin = Awaited<ReturnType<typeof signedInApi>>;
 
-/** A connection in connect's registry: shared unless `owner` is named. */
-const connection = async (owner: string | null = null): Promise<string> => {
-  const id = `connection-hubspot-${unique()}`;
-  const now = Date.now();
-  await connectDb()
-    .prepare(
-      "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, created_at, updated_at) VALUES (?, 'hubspot', ?, ?, 'active', 'composio', 'hubspot', 'trs_fixture', ?, ?)"
-    )
-    .bind(id, owner === null ? "shared" : "personal", owner, now, now)
-    .run();
+/**
+ * A connection to HubSpot's server, which an admin added as a connector by
+ * its URL: shared unless `owner` is named. Its ID.
+ */
+const connection = async (owner?: string): Promise<string> => {
+  const { id } = await appConnection([], [], { name: "HubSpot", owner });
   return id;
 };
 
@@ -822,12 +819,13 @@ describe("what the Brain kept from a shared connection", setUpTime, () => {
   it("keeps a record only under a key the Brain takes: a connection's ID past the bound is refused", async () => {
     const admin = await signedInApi(idp, "admin");
     const longest = `c${"x".repeat(169)}`;
+    const connector = `mcp_${crypto.randomUUID().replaceAll("-", "")}`;
     const now = Date.now();
     await connectDb()
       .prepare(
-        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, composio_session_id, created_at, updated_at) VALUES (?, 'hubspot', 'shared', NULL, 'active', 'composio', 'hubspot', 'trs_fixture', ?, ?)"
+        "INSERT INTO connections (id, provider, scope, owner_user_id, status, server_kind, server, created_at, updated_at) VALUES (?, ?, 'shared', NULL, 'active', 'connector', ?, ?, ?)"
       )
-      .bind(longest, now, now)
+      .bind(longest, connector, connector, now, now)
       .run();
     await chooseAudience(admin.api, longest, {
       kind: "everyone",

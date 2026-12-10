@@ -35,7 +35,7 @@ import {
 import { requestGranted } from "./apps.ts";
 import { heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { turnRecordsOf } from "./model-usage.ts";
 import { outcome, signedInApi } from "./sign-in.ts";
 
@@ -343,7 +343,7 @@ describe("chat agent code run leases", () => {
   it("ends a run that held a change for its person as revoked when a permission it ran on is revoked before it ends: the change declined, nothing waits behind it, and the turn stopped as revoked, as any whose permission went", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await chatOf(
@@ -435,7 +435,7 @@ describe("chat agent code run leases", () => {
   it("stops a run that held a change for its person as revoked when a permission it ran on is revoked before it ends, though connect can't be reached to decline the change as it stops: declined at its next check, never listed or sent", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await chatOf(
@@ -500,7 +500,7 @@ describe("chat agent code run leases", () => {
   it("declines what a run held for its person when its end can't read revocations, and records the run as unchecked", async () => {
     const person = await signedInApi(idp, "user");
     const admin = await signedInApi(idp, "admin");
-    const mail = await mailConnection([], mailWithSearch, {
+    const mail = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     const chat = await chatOf(

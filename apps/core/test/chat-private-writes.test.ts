@@ -52,7 +52,7 @@ import { mockIdp } from "./idp.ts";
 import { saveInstructions } from "./instruction-saves.ts";
 import {
   keptReadsErasedAtEnd,
-  mailConnection,
+  appConnection,
   mailWithSearch,
 } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
@@ -727,8 +727,8 @@ describe("what a chat writes for others once it used something only its person m
         searchesThenWrites(app, release, "MYMAIL", ownTitle),
         says("It waits for you."),
       ]);
-      const mine = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mine = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: own.person.userId,
       });
       await requestGranted(idp, own.admin, {
@@ -742,7 +742,7 @@ describe("what a chat writes for others once it used something only its person m
         searchesThenWrites(app, release, "MAIL", sharedTitle),
         says("Written."),
       ]);
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       // What the Brain keeps of what is read through it is the whole
@@ -887,11 +887,11 @@ describe("what a chat writes for others once it used something only its person m
       const plain = await liveNotes(builder);
       const teamed = await liveNotes(builder);
       const company = await liveNotes(builder);
-      const mine = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mine = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: builder.userId,
       });
-      const everyones = await mailConnection([], mailWithSearch, {
+      const everyones = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       await requestGranted(idp, builder, {
@@ -906,7 +906,7 @@ describe("what a chat writes for others once it used something only its person m
         actions: ["mail.search"],
         binding: "MAIL",
       });
-      const team = await mailConnection([], mailWithSearch);
+      const team = await appConnection([], mailWithSearch);
       await chooseAudience(admin.api, team.id, {
         kind: "team",
         teamId: await newTeam(admin, [builder]),
@@ -1043,8 +1043,8 @@ describe("what a chat writes for others once it used something only its person m
         says("It waits for you."),
       ]);
       const { admin, person, chats, chat, ask, titles } = notes;
-      const mine = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mine = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: person.userId,
       });
       await requestGranted(idp, admin, {
@@ -1591,7 +1591,7 @@ describe("what a chat writes after reading an App that kept what the Brain drew 
     slow,
     async () => {
       const builder = await signedInApi(idp, "builder");
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const connected = await supplierMemory(
@@ -1670,7 +1670,7 @@ describe("what a chat writes after reading an App a workflow wrote what the Brai
         teams: [],
         staff: false,
       };
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       /**
@@ -1842,7 +1842,7 @@ describe("what a chat writes once its recall handed over what the Brain kept of 
         says("This one waits for you too."),
       ]);
       const { person, chats, chat, ask, titles } = notes;
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const { supplier } = await supplierMemory(

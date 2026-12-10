@@ -29,7 +29,7 @@ import {
 } from "./chat-follow.ts";
 import { mockIdp } from "./idp.ts";
 import { objectIn } from "./loaded-object.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { fakeProvider, fakeProviderFor } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { named, plain, publish } from "./npm.ts";
@@ -1151,7 +1151,7 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
       says("I can't ask for that here.")
     );
     const { userId, teams } = await memberAnsweredBy(idp, provider);
-    await mailConnection([], ["mail.search"], { owner: userId });
+    await appConnection([], ["mail.search"], { owner: userId });
 
     await post(messageFrom(teams, { text: "Find the invoice in my mail." }));
 
@@ -1183,9 +1183,11 @@ describe("a conversation with the agent in Teams", setUpTime, () => {
     );
     const { userId, teams } = await memberAnsweredBy(idp, provider);
     // A shared one everyone may use: called with no request, in Teams too.
+    // Each with a tool that changes something, which a person's own
+    // connection's grant asks for.
     const [own, shared] = await Promise.all([
-      mailConnection([], ["mail.search"], { owner: userId }),
-      mailConnection([], ["mail.search"], { audience: "everyone" }),
+      appConnection([], ["mail.send"], { owner: userId }),
+      appConnection([], ["mail.send"], { audience: "everyone" }),
     ]);
 
     await post(messageFrom(teams, { text: "Find the invoice in my mail." }));

@@ -871,11 +871,13 @@ export type ChatStart = z.infer<typeof chatStartSchema>;
 /**
  * A connection a part of a plan needs to do what it says (sending mail
  * through Outlook, say), as the integrations name it: who carries it out
- * (`native` connect, or `composio`), its provider (`microsoft`, a
- * toolkit's slug) and the name the person knows it by.
+ * (`native` connect; a `connector`, one made from its server's URL or a
+ * vendor's MCP built-in; or `composio`, a Composio toolkit, until Composio
+ * goes), its provider (`microsoft`, a connector's ID, a toolkit's slug)
+ * and the name the person knows it by.
  */
 const planNeedSchema = z.strictObject({
-  source: z.enum(["native", "composio"]),
+  source: z.enum(["native", "connector", "composio"]),
   provider: askLine(chatMakeLimits.providerLength),
   name: askLine(chatMakeLimits.needNameLength),
 });
@@ -924,8 +926,9 @@ export interface ChatPlanned extends ChatPlan {
 
 /**
  * The needs of `plan` none of `connections` meets, each once: a need is
- * met by an active connection of its source and provider the person can
- * use. Build it waits until there are none (`agent.plan_needs_connection`).
+ * met by an active connection of its provider the person can use, a
+ * native one's by a native connection, any other's by a connection that
+ * isn't. Build it waits until there are none (`agent.plan_needs_connection`).
  */
 export const unmetNeeds = (
   plan: ChatPlan,
@@ -939,7 +942,7 @@ export const unmetNeeds = (
     connections.some(
       ({ source, provider, status }) =>
         status === "active" &&
-        source === need.source &&
+        (source === "native") === (need.source === "native") &&
         provider === need.provider
     );
   const unmet = new Map<string, ChatPlanNeed>();

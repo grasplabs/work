@@ -63,7 +63,7 @@ import { mockIdp } from "./idp.ts";
 import { askedModel, jsonWorkflowAppsOf } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { makeLive } from "./live-version.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { runDailyTasks } from "./maintenance.ts";
 import { fakeProviderFor } from "./model-provider.ts";
 import { noProducers } from "./no-producers.ts";
@@ -1842,7 +1842,7 @@ describe(
           },
         ],
       });
-      const mail = await mailConnection();
+      const mail = await appConnection();
       const permissionId = await granted(ada, admin, {
         subject: { type: "workflow", workflowId: workflow.id },
         object: { type: "connection", connectionId: mail.id },

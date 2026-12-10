@@ -53,7 +53,7 @@ import {
 } from "./email-triggers.ts";
 import { mockIdpWith } from "./idp.ts";
 import { makeLive } from "./live-version.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import { fakeProvider } from "./model-provider.ts";
 import type { FakeProvider } from "./model-provider.ts";
 import { guardNetwork } from "./network-guard.ts";
@@ -594,8 +594,8 @@ describe(
         liveNotes(builder),
         liveNotes(builder),
       ]);
-      const mailbox = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mailbox = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: builder.userId,
       });
       await requestGranted(idp, builder, {
@@ -640,8 +640,8 @@ describe(
       const { id: holder } = await builder.api.apps.create({ name: "Mail" });
       const ownMail = { provider: "mail_own", owner: builder.userId } as const;
       const [mailbox, earlier] = await Promise.all([
-        mailConnection([], mailWithSearch, ownMail),
-        mailConnection([], mailWithSearch, ownMail),
+        appConnection([], mailWithSearch, ownMail),
+        appConnection([], mailWithSearch, ownMail),
       ]);
       await requestGranted(idp, builder, mailGrantOf(holder, mailbox.id));
       const [shared, haunted] = [workflowId(), workflowId()];
@@ -711,8 +711,8 @@ describe(
     it("names the connection a connector trigger hears for an App its workflow feeds, and marks the chat as having read what only its person may", async () => {
       const builder = await signedInApi(idp, "builder");
       const heard = await liveNotes(builder);
-      const mailbox = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mailbox = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: builder.userId,
       });
       // A connector trigger on the builder's own mailbox starts a workflow
@@ -935,8 +935,8 @@ export const closed = query({
 `,
         })
       );
-      const mailbox = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mailbox = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: builder.userId,
       });
       await requestGranted(idp, builder, {
@@ -1055,8 +1055,8 @@ export const closed = query({
       const mailboxes = await Promise.all(
         people.map(
           async ({ userId }) =>
-            await mailConnection([], mailWithSearch, {
-              provider: "mail_own",
+            await appConnection([], mailWithSearch, {
+              name: "mail_own",
               owner: userId,
             })
         )
@@ -1094,8 +1094,8 @@ export const closed = query({
     it("stops a call to an App before it runs when where its data comes from can't be found, and tells the model so", async () => {
       const builder = await signedInApi(idp, "builder");
       const notes = await liveNotes(builder);
-      const mailbox = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mailbox = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: builder.userId,
       });
       await requestGranted(idp, builder, mailGrantOf(notes.app, mailbox.id));
@@ -1164,8 +1164,8 @@ export const closed = query({
 
     it("names the connection a recalled or searched passage or memory was kept from as outside data, and nothing for an upload found beside it", async () => {
       const person = await signedInApi(idp, "user");
-      const mailbox = await mailConnection([], mailWithSearch, {
-        provider: "mail_own",
+      const mailbox = await appConnection([], mailWithSearch, {
+        name: "mail_own",
         owner: person.userId,
       });
       const topic = word();
@@ -1193,7 +1193,7 @@ export const closed = query({
       // team of the person's alone, so they read nothing of another test's
       // or of an earlier try's: with every passage embedded, the question
       // finds by meaning only what it finds by words.
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: { teamId: await newTeam(person.userId) },
       });
       const owed = `Invoice ${topic} is owed by the supplier`;
@@ -1293,7 +1293,7 @@ export const known = action({
       );
       // What the Brain learned from a shared connection's record, for the
       // whole company: an App reads it by default, granted nothing.
-      const company = await mailConnection([], mailWithSearch, {
+      const company = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const supplier = `Supplier ${word()}`;

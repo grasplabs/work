@@ -14,7 +14,7 @@ import { allEvents } from "./audit-events.ts";
 import { connectionIn } from "./contexts.ts";
 import { inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import {
   letSessionRecheckPass,
   outcome,
@@ -46,7 +46,7 @@ const invoiceMail = { to: "ben@acme.test", subject: "Invoice INV-7" };
 const setUp = async () => {
   const owner = await person();
   const admin = await person("admin");
-  const mail = await mailConnection([], ["mail.send"], {
+  const mail = await appConnection([], ["mail.send"], {
     audience: "everyone",
   });
   const asked = await chatOf(

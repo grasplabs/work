@@ -25,7 +25,7 @@ import { runObjectOf } from "../src/workflows/engine.ts";
 import { resourceRunTrace } from "../src/workflows/resource-run-trace.ts";
 import { resourceRunFor } from "../src/workflows/resource-runs.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection } from "./mail-connection.ts";
+import { appConnection } from "./mail-connection.ts";
 import { person as identityOf } from "./sealed-apps.ts";
 import {
   descriptorOf,
@@ -506,9 +506,8 @@ const unavailableMail = async (
   admin: Identity,
   id: string
 ): Promise<void> => {
-  const mail = await mailConnection(
-    Array.from({ length: 50 }, () => "unavailable" as const)
-  );
+  const mail = await appConnection();
+  await mail.unavailable();
   const asked = await requestPermission(
     env,
     by,

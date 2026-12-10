@@ -51,7 +51,7 @@ import { submitsUnder, withHostedHarness } from "./chat-harness-host.ts";
 import type { HostGates, HostedHarness } from "./chat-harness-host.ts";
 import { declineUnreachable, heldFor, inboxHeld } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
-import { mailConnection, mailWithSearch } from "./mail-connection.ts";
+import { appConnection, mailWithSearch } from "./mail-connection.ts";
 import type { MailAnswer } from "./mail-server.ts";
 import type { ProviderReply } from "./model-provider.ts";
 import { turnRecordsOf } from "./model-usage.ts";
@@ -100,7 +100,7 @@ const setUp = async (plan: MailAnswer[], ...replies: ProviderReply[]) => {
   const person = await signedInApi(idp, "user");
   const admin = await signedInApi(idp, "admin");
   const chat = await chatOf(person.userId, ...replies);
-  const mail = await mailConnection(plan, mailWithSearch, {
+  const mail = await appConnection(plan, mailWithSearch, {
     audience: "everyone",
   });
   await requestGranted(idp, admin, {
@@ -2447,7 +2447,7 @@ describe(
         says("Not sent.")
       );
       const admin = await signedInApi(idp, "admin");
-      const other = await mailConnection([], mailWithSearch, {
+      const other = await appConnection([], mailWithSearch, {
         audience: "everyone",
       });
       const extra = await requestGranted(idp, admin, {
@@ -2695,8 +2695,8 @@ const sendBesideSearch = async (...replies: ProviderReply[]) => {
     ),
     ...replies
   );
-  const a = await mailConnection([], mailWithSearch, { audience: "everyone" });
-  const b = await mailConnection(["slow"], mailWithSearch, {
+  const a = await appConnection([], mailWithSearch, { audience: "everyone" });
+  const b = await appConnection(["slow"], mailWithSearch, {
     audience: "everyone",
   });
   const answer = { messageId: markers.sent };
@@ -3014,8 +3014,8 @@ const readThenSend = async (...replies: ProviderReply[]) => {
     ),
     ...replies
   );
-  const a = await mailConnection([], mailWithSearch, { audience: "everyone" });
-  const mail = await mailConnection([], mailWithSearch, {
+  const a = await appConnection([], mailWithSearch, { audience: "everyone" });
+  const mail = await appConnection([], mailWithSearch, {
     audience: "everyone",
   });
   const readA = await requestGranted(idp, admin, {
@@ -3453,7 +3453,7 @@ describe("a held change whose turn ended", setUpTime, () => {
       says("Not sent.")
     );
     const admin = await signedInApi(idp, "admin");
-    const other = await mailConnection([], mailWithSearch, {
+    const other = await appConnection([], mailWithSearch, {
       audience: "everyone",
     });
     // A permission of its agent the script never reads with.

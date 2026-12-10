@@ -20,7 +20,7 @@ import { chooseAudience } from "./brain-audiences.ts";
 import { mockIdp } from "./idp.ts";
 import {
   connectorConnection,
-  mailConnection,
+  appConnection,
   mailWithSearch,
   nativeMailConnection,
   toolsChosen,
@@ -41,23 +41,24 @@ const idp = mockIdp();
 /** Thousands of tools listed and ranked, on a slow CI machine. */
 const setUpTime = { timeout: 120_000 };
 
-/** A tool of the fake Composio's toolkit `bulk`, each allowed as a read. */
-const bulkTool = (index: number): string => `BULK_TOOL_${index}`;
+/** A tool of a `bulk` server, each a read by its name, allowed as one. */
+const bulkTool = (index: number): string => `BULK_LIST_TOOL_${index}`;
 
-/** Most tools an admin may allow on one Composio connection. */
-const toolsPerConnection = 1000;
+/** Most tools a server may list for connect to read its list. */
+const toolsPerConnection = 500;
 
 /**
- * A `bulk` connection, `owner`'s own or else shared, allowing `tools` as
- * reads, whose server takes an invoice for each, as its session lists
- * them, kept for search as connecting keeps them (a `describe` of one
- * reads and keeps them all). The tests find them by name.
+ * A connection to a `bulk` server added as a connector by its URL,
+ * `owner`'s own or else shared, allowing `tools` as reads, whose server
+ * takes an invoice for each, as it lists them, kept for search as
+ * connecting keeps them (a `describe` of one reads and keeps them all).
+ * The tests find them by name.
  */
 const bulkConnection = async (tools: readonly string[], owner?: string) => {
-  const connection = await mailConnection(
+  const connection = await appConnection(
     [],
     tools.map((name) => ({ name, read: true })),
-    { provider: "bulk", ...(owner === undefined ? {} : { owner }) }
+    { name: "bulk", ...(owner === undefined ? {} : { owner }) }
   );
   await connection.serves(
     tools.map((name) => ({
@@ -99,7 +100,7 @@ describe("a chat's tool search", setUpTime, () => {
     const person = await signedInApi(idp, "user");
     const needle = "BULK_FIND_SHIPMENT";
     const connections = await Promise.all(
-      [0, 1, 2].map(
+      [0, 1, 2, 3, 4, 5].map(
         async (part) =>
           await bulkConnection(
             Array.from({ length: toolsPerConnection }, (_, offset) => {
@@ -110,7 +111,7 @@ describe("a chat's tool search", setUpTime, () => {
           )
       )
     );
-    const [, holder] = connections;
+    const holder = connections.at(3);
     await holder?.answer(needle, {
       content: [{ type: "text", text: '{"shipment":"SHP-7"}' }],
       structuredContent: { shipment: "SHP-7" },
@@ -421,13 +422,13 @@ describe("a chat's tool search", setUpTime, () => {
     // more quokka tools: counted, they would make \`quokka\` the common
     // word, and a wombat tool would rank first.
     const own = await bulkConnection(
-      ["BULK_QUOKKA_READ_0", "BULK_WOMBAT_READ_0", "BULK_WOMBAT_READ_1"],
+      ["BULK_LIST_QUOKKA_0", "BULK_LIST_WOMBAT_0", "BULK_LIST_WOMBAT_1"],
       person.userId
     );
     await bulkConnection(
       Array.from(
         { length: 20 },
-        (_, offset) => `BULK_QUOKKA_READ_${offset + 1}`
+        (_, offset) => `BULK_LIST_QUOKKA_${offset + 1}`
       ),
       other.userId
     );
@@ -447,7 +448,7 @@ describe("a chat's tool search", setUpTime, () => {
       .array(z.object({ connection: z.string(), action: z.string() }))
       .parse(returnedOf(result?.text));
     expect({ first: found[0], all: found.length }).toStrictEqual({
-      first: { connection: own.id, action: "BULK_QUOKKA_READ_0" },
+      first: { connection: own.id, action: "BULK_LIST_QUOKKA_0" },
       all: 3,
     });
   });
@@ -562,7 +563,7 @@ describe("a chat's tool search", setUpTime, () => {
 
   it("finds only the tools that read, or only those that change something, when asked", async () => {
     const person = await signedInApi(idp, "user");
-    const mail = await mailConnection([], mailWithSearch);
+    const mail = await appConnection([], mailWithSearch);
     await openTo(mail.id, person);
     const chat = await chatOf(
       person.userId,
@@ -592,7 +593,7 @@ describe("a chat's tool search", setUpTime, () => {
       signedInApi(idp, "admin"),
     ]);
     const [mail, outlook] = await Promise.all([
-      mailConnection([], mailWithSearch),
+      appConnection([], mailWithSearch),
       nativeMailConnection(),
     ]);
     await Promise.all([openTo(mail.id, person), openTo(outlook.id, person)]);
@@ -615,8 +616,8 @@ describe("a chat's tool search", setUpTime, () => {
     );
     // Reaching others is off for everyone, and so is changing the
     // company's things: sending mail through the native suite is off. A
-    // toolkit's tool allowed as a change follows its admin's list, not
-    // the switches (composio-reach.test.ts): there, and held when called.
+    // connector's tool chosen as Write follows its choice, not the
+    // switches: there, and held when called.
     await admin.api.connections.setToolClass("reach-others", { who: "nobody" });
     await admin.api.connections.setToolClass("change-company", {
       who: "nobody",
@@ -632,10 +633,10 @@ describe("a chat's tool search", setUpTime, () => {
           name: mail.id,
           account: null,
           resource: null,
-          tools: { "read-company": 1, "change-company": 1 },
+          tools: { "read-others": 1, "reach-others": 1 },
         },
       ],
-      // The toolkit's send is found and described beside its search.
+      // The connector's send is found and described beside its search.
       found: ["mail.send", "mail.search"],
       sends: 1,
       declared: ["/**", "/**"],
