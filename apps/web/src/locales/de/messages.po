@@ -1531,14 +1531,6 @@ msgstr "{source} → {target}"
 msgid "{source} to {target}: {value}, {share}"
 msgstr "{source} zu {target}: {value}, {share}"
 
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quelle von {teams}.} other {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quellen von {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quelle, noch von keinem Team.} other {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quellen, noch von keinem Team.}}"
-
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
 msgstr "{spent} in diesem Monat"
@@ -1707,26 +1699,14 @@ msgstr "{trigger}, {chosen}"
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
-#: src/brain/brain-atlas.ts
-msgid "{uninterviewed} of {total} not interviewed yet"
-msgstr "{uninterviewed} von {total} noch nicht interviewt"
-
 #. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
 
-#: src/brain/brain-atlas.ts
-msgid "{unnamed} of {total} seen in use, never named"
-msgstr "{unnamed} von {total} im Einsatz gesehen, nie genannt"
-
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {# weitere Ausführung heute von einem Workflow, den Sie nicht sehen können} other {# weitere Ausführungen heute, von Workflows, die Sie nicht sehen können}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{unseen} of {total} named, not seen in use"
-msgstr "{unseen} von {total} genannt, nicht im Einsatz gesehen"
 
 #: src/frame/ui-words.tsx
 msgid "{used} / {max}"
@@ -1779,6 +1759,10 @@ msgstr "{waiting, plural, one {# Workflow braucht Sie} other {# Workflows brauch
 #: src/drafts/share-with-team.tsx
 msgid "{waiting, plural, one {It uses # new kind of access. An admin approves that once.} other {It uses # new kinds of access. An admin approves those once.}}"
 msgstr "{waiting, plural, one {Es nutzt # neue Art von Zugriff. Ein Admin genehmigt das einmal.} other {Es nutzt # neue Arten von Zugriff. Ein Admin genehmigt diese einmal.}}"
+
+#: src/brain/brain-atlas.ts
+msgid "{waiting} of {total} not known yet"
+msgstr "{waiting} von {total} noch nicht bekannt"
 
 #: src/connections/integrations-band.tsx
 msgid "{waits, plural, one {# app waits for an admin} other {# apps wait for an admin}}"
@@ -12580,10 +12564,6 @@ msgstr "In keinem Team"
 msgid "Not in the directory."
 msgstr "Nicht im Verzeichnis."
 
-#: src/brain/brain.ts
-msgid "Not interviewed yet."
-msgstr "Noch nicht interviewt."
-
 #: src/settings/invitations.tsx
 msgid "not invited"
 msgstr "nicht eingeladen"
@@ -12595,6 +12575,10 @@ msgstr "Nicht eingeladen: {notInvited}."
 #: src/settings/invitations.tsx
 msgid "Not invited: {notInvited}. {sent, plural, one {The other invitation went.} other {The other # invitations went.}}"
 msgstr "Nicht eingeladen: {notInvited}. {sent, plural, one {Die andere Einladung ging raus.} other {Die anderen # Einladungen gingen raus.}}"
+
+#: src/brain/brain.ts
+msgid "Not known yet."
+msgstr "Noch nicht bekannt."
 
 #: src/brain/brain-source-contents.tsx
 msgid "Not listed"
@@ -20576,6 +20560,14 @@ msgstr "Zeitzone"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Zeitzone: {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen von {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated."
+msgstr "Zeitraubende Arbeit, die sich automatisieren ließe."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"

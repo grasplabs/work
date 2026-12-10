@@ -37,6 +37,8 @@ describe(withoutPreviewed, () => {
           id: "st-complaints-again",
           kind: "timeSink" as const,
           text: "Complaints still go into the spreadsheet",
+          restsOn: "said" as const,
+          week: "2026-W40",
           sourceId: "src-procedure",
           teamIds: ["team-compliance"],
           toolIds: [],

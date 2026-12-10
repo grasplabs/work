@@ -106,9 +106,13 @@ export const noteMarkdown = (
     }
     return label;
   };
-  /** A link to where something was said in a source. */
-  const quoteLink = (text: string, sourceId: string, statementId: string) =>
-    `[${inline(statementWords(statementId, text))}](${baseUrl}/brain/${pathPart(sourceId)}#${pathPart(statementId)})${isTeamClaim(statementId) ? ` (${inline(teamClaimBasis(statementId))})` : ""}`;
+  /** A link to where something was said in a source; to this note where the brain ties it to no source (core's floor). */
+  const quoteLink = (
+    text: string,
+    sourceId: string | undefined,
+    statementId: string
+  ) =>
+    `[${inline(statementWords(statementId, text))}](${baseUrl}/brain/${pathPart(sourceId ?? note.id)}#${pathPart(statementId)})${isTeamClaim(statementId) ? ` (${inline(teamClaimBasis(statementId))})` : ""}`;
   const eventLine = (entry: NoteEvent) => [
     `- **${formatDay(entry.date)}** · ${link({ label: entry.title, to: entry.to, workflowId: entry.workflowId })}${given(entry.detail) ? ` · ${inline(entry.detail)}` : ""}`,
     ...entry.quotes.map(

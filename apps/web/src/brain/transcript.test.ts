@@ -15,6 +15,8 @@ const statement = (
   id,
   kind: "timeSink",
   text,
+  restsOn: "said",
+  week: "2026-W40",
   sourceId,
   teamIds: [],
   toolIds: [],

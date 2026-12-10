@@ -139,19 +139,19 @@ describe(atlasOf, () => {
     });
   });
 
-  it("counts as waiting only what the note itself says is not there yet", () => {
-    for (const each of atlas.regions) {
-      expect(
-        each.waiting.every(
-          (id) =>
-            brain.notes
-              .find((note) => note.id === id)
-              ?.tags.some((tag) =>
-                ["not-interviewed", "never-mentioned", "reported"].includes(tag)
-              ) === true
-        )
-      ).toBeTruthy();
-    }
+  it("counts as waiting exactly the teams and work core does not know yet", () => {
+    expect(atlas.regions.map((each) => each.waiting)).toStrictEqual(
+      atlas.regions.map((each) =>
+        each.notes
+          .filter(
+            ({ id }) =>
+              ws.known.teams[id] === "waiting" ||
+              ws.known.work[id] === "waiting"
+          )
+          .map(({ id }) => id)
+      )
+    );
+    expect(atlas.regions.flatMap((each) => each.waiting)).not.toHaveLength(0);
   });
 
   const between = (a: RegionId, b: RegionId) =>

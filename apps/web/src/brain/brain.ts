@@ -94,8 +94,8 @@ export interface NotePoint {
 /** A statement quoted on a timeline. */
 export interface NoteQuote {
   statementId: string;
-  /** The source the statement was said in, where it is highlighted. */
-  sourceId: string;
+  /** The source the statement was said in, where it is highlighted; none where the brain doesn't tie it to one (core's floor). */
+  sourceId?: string;
   text: string;
   /** The statement this note is. */
   own: boolean;
@@ -130,7 +130,7 @@ export interface Note {
    */
   path: string[];
   step: NoteStep;
-  /** Plain English ids such as "time-sink" or "not-interviewed", for search and the export. */
+  /** Plain English ids such as "time-sink" or "waiting", for search and the export. */
   tags: string[];
   /** One sentence that says what this is. */
   summary: string;
@@ -463,18 +463,15 @@ const sizeText = (count: TeamCount | undefined): string => {
     : plural(people, { one: "# person", other: "# people" });
 };
 
-/** "18 people.", with "Not interviewed yet." until anyone in it was heard: never who talked, nor how many. */
-const teamSummary = (
-  count: TeamCount | undefined,
-  interviewed: boolean
-): string => {
+/** "18 people.", with "Not known yet." until the brain knows it (core's `known`): never who talked, nor how many. */
+const teamSummary = (count: TeamCount | undefined, known: boolean): string => {
   const people = count?.people;
-  // Its size, and whether it was interviewed: never how many of its people talked, which is theirs.
+  // Its size, and whether it is known: never how many of its people talked, which is theirs.
   const size =
     people === null || people === undefined
       ? t`Team size unknown.`
       : `${plural(people, { one: "# person", other: "# people" })}.`;
-  return interviewed ? size : `${size} ${t`Not interviewed yet.`}`;
+  return known ? size : `${size} ${t`Not known yet.`}`;
 };
 
 /** "Service desk (14)", or "(unknown)" when the import did not count it. */
@@ -530,18 +527,11 @@ const toolReported = (teams: number): string =>
       "Named by # teams. Not seen in use yet, so its use is reported, not observed.",
   });
 
-/** A candidate process and where it came from. */
-const candidateSummary = (sources: number, teams: string): string =>
+/** A candidate process and the teams that raised it, where the brain may name them: never how many sources. */
+const candidateSummary = (teams: string): string =>
   teams
-    ? plural(sources, {
-        one: `Time-consuming work that could be automated, raised in # source by ${teams}.`,
-        other: `Time-consuming work that could be automated, raised in # sources by ${teams}.`,
-      })
-    : plural(sources, {
-        one: "Time-consuming work that could be automated, raised in # source, by no team yet.",
-        other:
-          "Time-consuming work that could be automated, raised in # sources, by no team yet.",
-      });
+    ? t`Time-consuming work that could be automated, raised by ${teams}.`
+    : t`Time-consuming work that could be automated.`;
 
 /** What a source added: "9 statements: 4 time wasters, 3 blockers". */
 const addedText = (statements: number, breakdown: string): string =>
@@ -879,7 +869,7 @@ const workflowRef = (flow: Workflow, nameShown = false): NoteRef => {
 
 const quote = (statement: Statement, ownId = ""): NoteQuote => ({
   statementId: statement.id,
-  sourceId: statement.sourceId,
+  ...(given(statement.sourceId) ? { sourceId: statement.sourceId } : {}),
   text: statement.text,
   own: statement.id === ownId,
 });
@@ -1046,24 +1036,24 @@ const perSource = (
   title: (source: Source) => string,
   ownId = ""
 ): NoteEvent[] =>
-  unique(statements.map((statement) => statement.sourceId)).flatMap(
-    (sourceId) => {
-      const source = cx.sourceById.get(sourceId);
-      if (!source) {
-        return [];
-      }
-      const said = statements.filter(
-        (statement) => statement.sourceId === sourceId
-      );
-      return [
-        event(source.date, title(source), {
-          detail: whoAndHow(source),
-          to: sourceId,
-          quotes: said.map((statement) => quote(statement, ownId)),
-        }),
-      ];
+  unique(
+    statements.map((statement) => statement.sourceId).filter(given)
+  ).flatMap((sourceId) => {
+    const source = cx.sourceById.get(sourceId);
+    if (!source) {
+      return [];
     }
-  );
+    const said = statements.filter(
+      (statement) => statement.sourceId === sourceId
+    );
+    return [
+      event(source.date, title(source), {
+        detail: whoAndHow(source),
+        to: sourceId,
+        quotes: said.map((statement) => quote(statement, ownId)),
+      }),
+    ];
+  });
 
 /** The company: the root of the vault. */
 const companyDraft = (cx: Context): Draft => {
@@ -1330,8 +1320,11 @@ const teamDraft = (cx: Context, team: Team): Draft => {
   const said = ws.statements.filter((statement) =>
     statement.teamIds.includes(team.id)
   );
-  const heardIn = unique(said.map((statement) => statement.sourceId));
+  const heardIn = unique(
+    said.map((statement) => statement.sourceId).filter(given)
+  );
   const interviews = interviewsFor(ws, team);
+  const known = ws.known.teams[team.id] === "heard";
   const isInvited = ws.vision.inviteTeamIds.includes(team.id);
   const workflows = ws.workflows.filter(
     (workflow) => workflow.teamId === team.id
@@ -1346,9 +1339,9 @@ const teamDraft = (cx: Context, team: Team): Draft => {
     tags: [
       "team",
       ...(isInvited ? ["invited"] : []),
-      interviews.length > 0 ? "interviewed" : "not-interviewed",
+      known ? "known" : "waiting",
     ],
-    summary: teamSummary(latest(team.counts), interviews.length > 0),
+    summary: teamSummary(latest(team.counts), known),
     // What it does, as the company's admin described it: their own words.
     points: points(
       point(
@@ -1423,7 +1416,6 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
     step: 2,
     tags: [
       "tool",
-      "reported",
       ...(namedBy.length > 1 ? ["shared"] : []),
       ...(ai !== undefined && ai !== "none" ? ["ai"] : []),
     ],
@@ -1456,7 +1448,7 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
     links: [...namedBy, tool.sourceId, ...processes],
     sourceIds: unique([
       tool.sourceId,
-      ...about.map((statement) => statement.sourceId),
+      ...about.map((statement) => statement.sourceId).filter(given),
     ]),
     workflowIds: workflows.map((workflow) => workflow.id),
     terms: names,
@@ -1470,7 +1462,9 @@ const candidateDraft = (cx: Context, candidate: Candidate): Draft => {
     (statement) => statement.candidateId === candidate.id
   );
   const teams = unique(said.flatMap((statement) => statement.teamIds));
-  const sources = unique(said.map((statement) => statement.sourceId));
+  const sources = unique(
+    said.map((statement) => statement.sourceId).filter(given)
+  );
   const workflow = given(candidate.workflowId)
     ? cx.workflowById.get(candidate.workflowId)
     : undefined;
@@ -1480,11 +1474,11 @@ const candidateDraft = (cx: Context, candidate: Candidate): Draft => {
     title: candidate.name,
     path: ["2 Inventory", "Candidates"],
     step: 2,
-    tags: ["candidate", workflow ? "drawn" : "not-drawn"],
-    summary: candidateSummary(
-      sources.length,
-      joinNames(teams.map((id) => teamNameIn(ws, id)))
-    ),
+    tags: [
+      "candidate",
+      ws.known.work[candidate.id] === "heard" ? "known" : "waiting",
+    ],
+    summary: candidateSummary(joinNames(teams.map((id) => teamNameIn(ws, id)))),
     points: points(
       point(t`What was said`, saidText(said)),
       point(
@@ -1806,6 +1800,9 @@ const gapPoints = (cx: Context, gap: Gap): NotePoint[] =>
         const statement = cx.ws.statements.find(
           (candidate) => candidate.id === id
         );
+        if (statement && !given(statement.sourceId)) {
+          return { label: statementWords(statement.id, statement.text) };
+        }
         return statement
           ? {
               label: statementWords(statement.id, statement.text),
@@ -1865,7 +1862,9 @@ const isAbout = (
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
   const saidIn = new Map(
-    cx.ws.statements.map((statement) => [statement.id, statement.sourceId])
+    cx.ws.statements.flatMap((statement) =>
+      given(statement.sourceId) ? [[statement.id, statement.sourceId]] : []
+    )
   );
   const edges = new Map<string, [string, string]>();
   for (const note of cx.drafts) {
@@ -1923,15 +1922,15 @@ const finished = (
   const names = unique(
     terms.map((term) => term.toLowerCase()).filter((term) => term.length > 2)
   ).map((term) => new RegExp(String.raw`\b${escape(term)}\b`, "iu"));
-  const sourceDate = (statement: Statement) =>
-    cx.sourceById.get(statement.sourceId)?.date ?? "";
   const statementIds = ws.statements
     .filter((statement) => isAbout(ws, note, statement))
-    .toSorted((a, b) => sourceDate(a).localeCompare(sourceDate(b)))
+    .toSorted((a, b) => a.week.localeCompare(b.week))
     .map((statement) => statement.id);
+  // Each a link to where it was said: only a statement the brain ties to its source.
   const mentions = ws.statements
     .filter(
       (statement) =>
+        given(statement.sourceId) &&
         !statementIds.includes(statement.id) &&
         statement.sourceId !== note.id &&
         names.some((name) => name.test(statement.text))

@@ -45,8 +45,8 @@ export const brainLinks = (ws: Workspace): BrainLink[] => {
       .filter((id) => order.has(id))
       .toSorted((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
   // The team a statement was told from: the team of the conversation it was said in.
-  const toldBy = (statement: Statement) =>
-    speaker(sources.get(statement.sourceId));
+  const toldBy = ({ sourceId }: Statement) =>
+    sourceId === undefined ? undefined : speaker(sources.get(sourceId));
   const links: BrainLink[] = [];
 
   const handovers = new Map<

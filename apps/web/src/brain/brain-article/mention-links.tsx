@@ -33,16 +33,18 @@ export const MentionLinks = ({
   mentions: readonly NoteQuote[];
 }) => (
   <div {...stylex.props(styles.list)}>
-    {mentions.map((mention) => (
-      <Link
-        hash={mention.statementId}
-        key={mention.statementId}
-        params={{ noteId: mention.sourceId }}
-        to="/brain/$noteId"
-        {...stylex.props(styles.mention, focusRingText)}
-      >
-        {statementWords(mention.statementId, mention.text)}
-      </Link>
-    ))}
+    {mentions.map(({ statementId, sourceId, text }) =>
+      sourceId === undefined ? null : (
+        <Link
+          hash={statementId}
+          key={statementId}
+          params={{ noteId: sourceId }}
+          to="/brain/$noteId"
+          {...stylex.props(styles.mention, focusRingText)}
+        >
+          {statementWords(statementId, text)}
+        </Link>
+      )
+    )}
   </div>
 );
