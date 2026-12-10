@@ -365,6 +365,7 @@ const task = await tools.connectionsCall({ connection: "OFFICE", action: "me.tod
       { name: "react-minimal-pie-chart", range: "8.4.0" },
       { name: "lodash", range: "4.18.1" },
       { name: "date-fns", range: "4.4.0" },
+      { name: "@fontsource/inter", range: "5.3.0" },
     ]
   ),
   /**

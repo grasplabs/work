@@ -14,7 +14,8 @@
  * is the same name for every App; a page's imports of the kit's React by
  * its flat name (`kitModuleName`), which the page's import map resolves.
  * A page's stylesheets, and the files they and its modules point at, are
- * named by the SHA-256 of their bytes (assets.ts).
+ * named by the SHA-256 of their bytes (assets.ts), each at the address
+ * of that and its type (`packageAssetAddress`).
  *
  * An entry that turns out not to export a name the App takes is built
  * again without it, for the App's own check to refuse the import. A build
@@ -32,6 +33,7 @@ import {
   isPackageAssetType,
   kitModuleName,
   kitPeers,
+  packageAssetAddress,
   packageBuildFiles,
   packageFileName,
   packageManifestBytes,
@@ -202,18 +204,21 @@ const encoder = new TextEncoder();
 const sha256Of = (bytes: Uint8Array): string =>
   createHash("sha256").update(bytes).digest("hex");
 
-/** Every name of `named` (files of a build no module is) that `text` names, as their bytes' SHA-256. */
-const pointedAt = (text: string, named: readonly string[]): string[] =>
-  named
-    .filter((name) => text.includes(name))
-    .map((name) => name.slice(0, name.indexOf(".")));
+/** The addresses of those of `named` (files of a build no module is, by their names) that `text` names. */
+const pointedAt = (
+  text: string,
+  named: ReadonlyMap<string, string>
+): string[] =>
+  [...named].flatMap(([name, address]) =>
+    text.includes(name) ? [address] : []
+  );
 
-/** A file no module is, `type` by its name's extension: its bytes, and the emitted files it points at. */
-const assetFile = (
+/** A file no module is, `type` by its name's extension: its bytes, and the emitted files it points at, at its address (`packageAssetAddress`). */
+const assetFile = async (
   fileName: string,
   bytes: Uint8Array,
   imports: readonly string[]
-): BuiltFile => {
+): Promise<BuiltFile> => {
   const type = fileName.slice(fileName.indexOf(".") + 1);
   if (!isPackageAssetType(type)) {
     throw new TypeError(`${fileName} is of no type a page loads.`);
@@ -221,7 +226,7 @@ const assetFile = (
   const sha256 = sha256Of(bytes);
   return {
     file: {
-      address: sha256,
+      address: await packageAssetAddress(sha256, type),
       sha256,
       size: bytes.byteLength,
       type,
@@ -254,23 +259,44 @@ const addressed = async (
   );
   const addressOf = (fileName: string): string | undefined =>
     addresses[`./${fileName}`];
-  const emitted = assets.map(({ fileName }) => fileName);
+  const emitted = await Promise.all(
+    assets.map(
+      async (asset) =>
+        await assetFile(
+          asset.fileName,
+          typeof asset.source === "string"
+            ? encoder.encode(asset.source)
+            : asset.source,
+          []
+        )
+    )
+  );
+  // Each by the name what points at it names it by.
+  const named = new Map(
+    assets.map(({ fileName }, at) => [
+      fileName,
+      emitted[at]?.file.address ?? "",
+    ])
+  );
   const stylesheets = new Map(
-    chunks.flatMap((chunk) => {
-      const code = stylesheetOf(chunk.fileName);
-      return code === undefined
-        ? []
-        : [
-            [
-              chunk.fileName,
-              assetFile(
-                stylesheetFileName(code),
-                encoder.encode(code),
-                pointedAt(code, emitted)
-              ),
-            ] as const,
-          ];
-    })
+    await Promise.all(
+      chunks.flatMap((chunk) => {
+        const code = stylesheetOf(chunk.fileName);
+        return code === undefined
+          ? []
+          : [
+              (async () =>
+                [
+                  chunk.fileName,
+                  await assetFile(
+                    stylesheetFileName(code),
+                    encoder.encode(code),
+                    pointedAt(code, named)
+                  ),
+                ] as const)(),
+            ];
+      })
+    )
   );
   const files = chunks.map((chunk): BuiltFile => {
     const bytes = encoder.encode(modules[`./${chunk.fileName}`] ?? "");
@@ -289,7 +315,7 @@ const addressed = async (
               return address === undefined ? [] : [address];
             }),
             ...(stylesheet === undefined ? [] : [stylesheet]),
-            ...pointedAt(chunk.code, emitted),
+            ...pointedAt(chunk.code, named),
           ]),
         ].toSorted(),
         kit: [
@@ -302,17 +328,10 @@ const addressed = async (
   const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
   // One file of each address: a stylesheet two chunks share is one.
   const all = new Map(
-    [
-      ...files,
-      ...stylesheets.values(),
-      ...assets.map((asset) => {
-        const bytes =
-          typeof asset.source === "string"
-            ? encoder.encode(asset.source)
-            : asset.source;
-        return assetFile(asset.fileName, bytes, []);
-      }),
-    ].map((each) => [each.file.address, each])
+    [...files, ...stylesheets.values(), ...emitted].map((each) => [
+      each.file.address,
+      each,
+    ])
   );
   return {
     files: [...all.values()].toSorted(({ file: a }, { file: b }) =>

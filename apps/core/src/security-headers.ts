@@ -263,6 +263,14 @@ export const inertAppPolicy =
   "sandbox; default-src 'none'; frame-ancestors 'none'";
 
 /**
+ * What an SVG of an App's packages is held to, served at its address
+ * (page-frame.ts): `inertAppPolicy`, but for the inline styles an SVG
+ * draws with, which run no script and fetch nothing.
+ */
+export const inertSvgPolicy =
+  "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'";
+
+/**
  * What a save link's attachment at an App's address is held to
  * (app-hosts.ts): `inertAppPolicy`, but framed by Grasp's own address
  * (`host`) alone, as the frame it is saved from is: WebKit saves no

@@ -8,6 +8,7 @@ import type {
 import { sha256Hex, sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { chatIdSchema } from "@grasp-os/shared/ids";
 import {
+  packageAssetAddress,
   packageManifestBytes,
   packageManifestSchema,
   serverPackageBytes,
@@ -2117,6 +2118,68 @@ describe("core's reading of the package builder's answers", () => {
     }).toStrictEqual({
       manifest: { a: { file: sha256, exports: ["x"], commonJs: false } },
       kept: code,
+    });
+  });
+
+  it("takes a page's file that is no module only at the address of its SHA-256 and its type, so the same bytes as two types are two files: one at its SHA-256 alone is unchecked", async () => {
+    const encoder = new TextEncoder();
+    const code = 'import "./style.css";\nexport const x = 1;\n';
+    const css = ".a{color:red}";
+    const [codeSha, cssSha] = await Promise.all([
+      sha256Hex(code),
+      sha256Hex(css),
+    ]);
+    /** The builder's answer of the entry and its stylesheet, at `address`. */
+    const answerAt = (address: string) =>
+      builderOf(
+        async () =>
+          await Promise.resolve(
+            new Response(
+              `${JSON.stringify({
+                files: [
+                  {
+                    address: codeSha,
+                    sha256: codeSha,
+                    size: encoder.encode(code).byteLength,
+                    type: "js",
+                    imports: [address],
+                    kit: [],
+                  },
+                  {
+                    address,
+                    sha256: cssSha,
+                    size: encoder.encode(css).byteLength,
+                    type: "css",
+                    imports: [],
+                    kit: [],
+                  },
+                ],
+                entries: {
+                  a: { file: codeSha, exports: ["x"], commonJs: false },
+                },
+                refused: {},
+              })}\n${code}${css}`,
+              { headers: { "x-builder-version": "now" } }
+            )
+          )
+      );
+    const atItsAddress = await builtByBuilder(
+      answerAt(await packageAssetAddress(cssSha, "css")),
+      entryRequest,
+      "now"
+    );
+
+    expect({
+      atItsAddress:
+        "line" in atItsAddress
+          ? atItsAddress.manifest.files.map(({ type }) => type)
+          : atItsAddress,
+      atItsSha256: await outcome(
+        builtByBuilder(answerAt(cssSha), entryRequest, "now")
+      ),
+    }).toStrictEqual({
+      atItsAddress: ["js", "css"],
+      atItsSha256: "dependency.unchecked",
     });
   });
 

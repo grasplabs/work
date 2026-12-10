@@ -87,6 +87,7 @@ import {
   frameKey,
   deletePreviewModules,
   frameStaged,
+  packageAssetNames,
 } from "./page-frame.ts";
 import type { GoneFile } from "./page-frame.ts";
 import { withinBuildWait } from "./pages.ts";
@@ -1853,6 +1854,7 @@ export class AppPreview extends CoreObject {
         revision,
         artifact: frame.artifact,
         refresh: refreshOf(revision, frame.page, shows, frame),
+        assets: packageAssetNames(frame.page.code.packages),
         graphs: [
           ...new Set(
             [frame.page.code.packageGraph, frame.serverGraph].filter(

@@ -21,6 +21,7 @@ import {
   kitModuleName,
   needsNode,
   npmTarballPath,
+  packageAssetAddress,
   packageAssetOf,
   packageBuildFiles,
   packageBuilderContract,
@@ -35,6 +36,7 @@ import { packTar } from "modern-tar";
 import type { TarEntry } from "modern-tar";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { withUrls } from "../src/assets.ts";
 import { builderServer } from "../src/server.ts";
 import {
   builderLimits,
@@ -385,12 +387,12 @@ const built = async (
 /** `answer`'s files written to a new folder under their names (a module's address, another's SHA-256 and type): the folder. */
 const writtenOut = (answer: Awaited<ReturnType<typeof built>>): string => {
   const dir = mkdtempSync(path.join(work, "run-"));
-  for (const { address, type } of answer.manifest.files) {
+  for (const { address, sha256, type } of answer.manifest.files) {
     writeFileSync(
       path.join(
         dir,
         isPackageAssetType(type)
-          ? packageAssetOf(address, type)
+          ? packageAssetOf(sha256, type)
           : packageFileOf(address)
       ),
       answer.bytesOf.get(address) ?? new Uint8Array()
@@ -448,6 +450,30 @@ const importRefused = async (source: string) => {
     })
   );
   return answer.refused.subject;
+};
+
+/**
+ * What package `subject` is refused for, whose module imports its
+ * stylesheet, which `@import`s `specifier`: beside it an image, a native
+ * addon, a document, and a stylesheet its browser field maps to nothing.
+ */
+const stylesheetImportRefused = async (specifier: string) => {
+  const answer = await built(
+    refusalApp({
+      "index.js": 'import "./style.css"; export const value = 1;',
+      "style.css": `@import ${JSON.stringify(specifier)};\n.a{color:red}`,
+      "pic.png": new Uint8Array([0x89, 0x50]),
+      "addon.node": "x",
+      "page.html": "<p>x</p>",
+      "package.json": JSON.stringify({
+        name: "subject",
+        version: "1.0.0",
+        main: "index.js",
+        browser: { "./gone.css": false },
+      }),
+    })
+  );
+  return answer.refused;
 };
 
 /** A package's files whose `value` loads `count` modules as it runs, each a file of its own. */
@@ -1144,19 +1170,20 @@ describe("the package builder", () => {
         "png",
         "woff2",
       ]);
-      // Each that is no module at the SHA-256 of its bytes, as they are.
-      expect(
-        files
-          .filter(({ type }) => type !== "js")
-          .filter(
-            ({ address, sha256: hash }) =>
-              address !== hash ||
-              sha256Hex(answer.bytesOf.get(address) ?? new Uint8Array()) !==
-                hash
-          )
-      ).toStrictEqual([]);
+      // Each that is no module named by the SHA-256 of its bytes, as they
+      // are, at the address of that and its type.
+      const misaddressed = await Promise.all(
+        files.map(async ({ address, sha256: hash, type }) =>
+          isPackageAssetType(type) &&
+          (address !== (await packageAssetAddress(hash, type)) ||
+            sha256Hex(answer.bytesOf.get(address) ?? new Uint8Array()) !== hash)
+            ? [address]
+            : []
+        )
+      );
+      expect(misaddressed.flat()).toStrictEqual([]);
       expect({
-        size: byAddress.get(sha256Hex(png))?.size,
+        size: files.find(({ sha256: hash }) => hash === sha256Hex(png))?.size,
         subject: stylesheetOf("subject"),
         theme: stylesheetOf("subject/theme.css"),
         // A stylesheet loads what it points at; its module loads it.
@@ -1221,6 +1248,127 @@ describe("the package builder", () => {
           )
           .toSorted()
       ).toStrictEqual(["svg", "wasm"]);
+    });
+
+    it("puts each URL of a bundled stylesheet in place of its placeholder alone, in one pass: never in a class or string of the same letters, never reading a `$` pattern, never reading what it put in place", () => {
+      expect(
+        withUrls(
+          '.BgYpCG{content:"x BgYpCG"}.a{background:url("BgYpCG")}.b{background:image-set("ng3zBa" 1x)}',
+          new Map([
+            ["BgYpCG", "data:,$'$&$$"],
+            ["ng3zBa", 'ng3zBa"BgYpCG'],
+          ])
+        )
+      ).toBe(
+        String.raw`.BgYpCG{content:"x BgYpCG"}.a{background:url("data:,$'$&$$")}.b{background:image-set("ng3zBa\"BgYpCG" 1x)}`
+      );
+    });
+
+    it("keeps a stylesheet's URL as written, `$` patterns and all, drops an `@import` of elsewhere written with spaces and tabs, and loads no stylesheet for a module whose stylesheets minify to nothing", async () => {
+      const dataUrl = "data:image/svg+xml,<svg>$'$&$$$`</svg>";
+      const answer = await built(
+        refusalApp(
+          {
+            "index.js": 'import "./style.css"; export const value = 1;',
+            "style.css": `@import "\t https://elsewhere.example/more.css";\n.a{background:url(${JSON.stringify(dataUrl)})}`,
+            "empty.css": "/* nothing a page draws */",
+          },
+          { imports: { subject: ["value"], "subject/empty.css": [entryLoads] } }
+        )
+      );
+      const { files, entries } = answer.manifest;
+      const importsOf = (entry: string): (string | undefined)[] =>
+        (
+          files.find(({ address }) => address === entries[entry]?.file)
+            ?.imports ?? []
+        ).map((address) => answer.code.get(address));
+
+      expect({
+        refused: answer.refused,
+        subject: importsOf("subject"),
+        empty: importsOf("subject/empty.css"),
+      }).toStrictEqual({
+        refused: {},
+        subject: [`.a{background:url(${JSON.stringify(dataUrl)})}`],
+        empty: [],
+      });
+    });
+
+    it("keeps files of the same bytes as two types apart, a stylesheet and an image of its very bytes each at an address of its own, and loads an image of the same bytes under two extensions", async () => {
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+      // The stylesheet's bytes as Lightning CSS writes them.
+      const sheet = ".a{color:red}";
+      const answer = await built(
+        refusalApp(
+          {
+            "index.js":
+              'import "./style.css"; import icon from "./icon.svg"; export const value = icon;',
+            "style.css": ".a { color: red; }",
+            "icon.svg": sheet,
+            "photos.css":
+              ".b{background:url(./pic.jpg)}.c{background:url(./pic.jpeg)}",
+            "pic.jpg": jpeg,
+            "pic.jpeg": jpeg,
+          },
+          {
+            imports: { subject: ["value"], "subject/photos.css": [entryLoads] },
+          }
+        )
+      );
+      const { files, entries } = answer.manifest;
+      const loadedBy = (entry: string) =>
+        (
+          files.find(({ address }) => address === entries[entry]?.file)
+            ?.imports ?? []
+        ).map((address) => files.find((file) => file.address === address));
+      const photos = answer.code.get(
+        loadedBy("subject/photos.css")[0]?.address ?? ""
+      );
+      const pointedAt = [
+        ...(photos ?? "").matchAll(/url\("\.\/(?<name>[^"]+)"\)/gu),
+      ].map(({ groups }) => groups?.name);
+
+      expect({
+        refused: answer.refused,
+        // The stylesheet and the image of its bytes, both loaded.
+        same: loadedBy("subject")
+          .filter((file) => file?.sha256 === sha256Hex(sheet))
+          .map((file) => file?.type ?? "")
+          .toSorted((a, b) => (a < b ? -1 : 1)),
+        // Each name the stylesheet points at, a file of the build.
+        pointedAt: pointedAt.map((name) =>
+          files.some(
+            ({ sha256: hash, type }) =>
+              isPackageAssetType(type) && packageAssetOf(hash, type) === name
+          )
+        ),
+      }).toStrictEqual({
+        refused: {},
+        same: ["css", "svg"],
+        pointedAt: [true, true],
+      });
+    });
+
+    it("leaves a package's text file that reads as `new URL(…, import.meta.url)` as it is, pointing at nothing", async () => {
+      const text = 'new URL("./mod.wasm", import.meta.url)';
+      const app = refusalApp(
+        {
+          "index.js":
+            'import notes from "./notes.txt"; export const value = notes;',
+          "notes.txt": text,
+          "mod.wasm": new Uint8Array([0x00, 0x61, 0x73, 0x6d]),
+        },
+        {
+          code: 'import { value } from "subject"; export const run = () => value;',
+        }
+      );
+      const answer = await built(app);
+
+      expect({
+        refused: answer.refused,
+        types: answer.manifest.files.map(({ type }) => type),
+      }).toStrictEqual({ refused: {}, types: ["js"] });
+      await expect(runOf(app)).resolves.toBe(text);
     });
   });
 
@@ -1318,6 +1466,32 @@ describe("the package builder", () => {
           ],
         },
       ]);
+    });
+
+    it("refuses a stylesheet's `@import` of anything but a stylesheet, as any import of a native addon or a document is, and takes one a browser field maps to nothing as a stylesheet of nothing", async () => {
+      expect({
+        image: await stylesheetImportRefused("./pic.png"),
+        addon: await stylesheetImportRefused("./addon.node"),
+        document: await stylesheetImportRefused("./page.html"),
+        nothing: await stylesheetImportRefused("./gone.css"),
+      }).toStrictEqual({
+        image: {
+          subject: [
+            "subject/style.css imports ./pic.png, which isn't a stylesheet.",
+          ],
+        },
+        addon: {
+          subject: [
+            "subject/addon.node is a native Node.js addon, which an App can't import from a package.",
+          ],
+        },
+        document: {
+          subject: [
+            "subject/page.html is a .html file, which an App can't import from a package.",
+          ],
+        },
+        nothing: {},
+      });
     });
 
     it.each([
@@ -3222,16 +3396,65 @@ describe("the package builder", () => {
       }).toStrictEqual({
         loose: ["untyped"],
         tooLarge: ["huge"],
-        direct: { small: "1.0.0", untyped: "1.0.0" },
-        files: [
-          "small@1.0.0/package.json",
-          "small@1.0.0/index.d.ts",
-          "untyped@1.0.0/package.json",
-        ],
+        direct: { small: "1.0.0" },
+        files: ["small@1.0.0/package.json", "small@1.0.0/index.d.ts"],
         size: Buffer.concat(object).byteLength,
         written: true,
       });
       expect(head.size).toBeLessThan(1024);
+    });
+
+    it("fits typed packages alone into one check: one typed loosely takes nothing of it, however large its package.json, and is named in no direct entry", async () => {
+      const fixture: FixtureApp = {
+        name: "loose-beside-typed",
+        packages: [
+          {
+            name: "medium",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              // Most of what one check holds (8 MiB), compressing to little.
+              "index.d.ts": `export declare const value: number;\n${" ".repeat(6 * 1024 * 1024)}`,
+            },
+          },
+          {
+            name: "untyped",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              "package.json": JSON.stringify({
+                name: "untyped",
+                version: "1.0.0",
+                main: "index.js",
+                description: " ".repeat(3 * 1024 * 1024),
+              }),
+            },
+          },
+        ],
+        direct: { medium: "1.0.0", untyped: "1.0.0" },
+        imports: { medium: ["value"], untyped: ["value"] },
+        code: "",
+      };
+      const dir = mkdtempSync(path.join(work, "store-"));
+      const lock = await lockOf(fixture);
+      const store = storeAt(dir, registryUrl, builderLimits, "types");
+      await store.fetchedAll(lock);
+      const { head } = await packageTypes(store, lock, {
+        direct: {},
+        packages: {},
+      });
+
+      expect({
+        loose: head.list.loose,
+        tooLarge: head.list.tooLarge,
+        direct: head.list.direct,
+        files: head.list.files.map(([named]) => named),
+      }).toStrictEqual({
+        loose: ["untyped"],
+        tooLarge: undefined,
+        direct: { medium: "1.0.0" },
+        files: ["medium@1.0.0/package.json", "medium@1.0.0/index.d.ts"],
+      });
     });
 
     it("answers the types of a package of more declaration files than one head lists with a head, typing it loosely, saying so, none of its files written, a smaller package's types written beside", async () => {

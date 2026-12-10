@@ -1434,8 +1434,8 @@ const shown = triple("3");`)
         `${shared}@1.5.0`,
         `${untyped}@1.0.0`,
       ].toSorted(),
+      // Typed loosely, the harmful one takes no part of the check.
       direct: {
-        [harmful]: "1.0.0",
         [untyped]: "1.0.0",
         [`@types/${untyped}`]: "1.0.0",
       },

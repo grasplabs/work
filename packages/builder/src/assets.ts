@@ -23,7 +23,8 @@
  * asks for it, as a missing file does anywhere. A URL elsewhere
  * (`https:`, `//`) is left as written too and fetched by nobody: the
  * page's policy loads nothing from elsewhere (core's security-headers.ts),
- * and an `@import` of one is dropped (`nothingElsewhere`). An App's server loads none of
+ * and an `@import` of one is dropped (`nothingElsewhere`). An `@import`
+ * of anything but a stylesheet is refused. An App's server loads none of
  * these: there, a stylesheet or such a file is refused.
  */
 import { createHash } from "node:crypto";
@@ -36,6 +37,7 @@ import { bundleAsync } from "lightningcss";
 import type { Plugin, PluginContext } from "rolldown";
 import { parseSync } from "rolldown/utils";
 
+import { emptyPrefix } from "./plugin.ts";
 import type { graspPlugin } from "./plugin.ts";
 import type { BuildTarget } from "./settings.ts";
 
@@ -106,8 +108,15 @@ export const fileRefusal = (
 const sha256Of = (bytes: Uint8Array | string): string =>
   createHash("sha256").update(bytes).digest("hex");
 
-/** A URL that names no file of the package: one with a scheme, protocol-relative, or a fragment alone. */
-const elsewhere = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu;
+/**
+ * Whether `url` names no file of the package: one with a scheme,
+ * protocol-relative, or a fragment alone, read as a URL parser reads it,
+ * its tabs and line breaks dropped and the space around it trimmed.
+ */
+const isElsewhere = (url: string): boolean =>
+  /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu.test(
+    url.replaceAll(/[\t\n\r]/gu, "").trim()
+  );
 
 /**
  * What an `@import` of a stylesheet elsewhere resolves to: a stylesheet
@@ -118,13 +127,13 @@ const nothingElsewhere = "\0grasp-elsewhere";
 /**
  * The file `url` names, relative to `from`, as a URL is resolved: its
  * escapes read, its query dropped; with its fragment, which names a part
- * of it. None for a URL that names no file of the package (`elsewhere`).
+ * of it. None for a URL that names no file of the package (`isElsewhere`).
  */
 const fileOfUrl = (
   url: string,
   from: string
 ): { file: string; fragment: string } | undefined => {
-  if (elsewhere.test(url)) {
+  if (isElsewhere(url)) {
     return undefined;
   }
   try {
@@ -148,6 +157,25 @@ interface PointedAt {
   file?: { ref: string; fragment: string };
   written: string;
 }
+
+/**
+ * `code`, a stylesheet Lightning CSS bundled, each `url()` placeholder it
+ * left, quoted as it writes one, replaced by its URL in `urls` as a CSS
+ * string (`cssString`): in one pass, so nothing put in place is read
+ * again, and never a placeholder's letters standing elsewhere (a class's
+ * name, a string, a `data:` URL).
+ */
+export const withUrls = (
+  code: string,
+  urls: ReadonlyMap<string, string>
+): string =>
+  code.replaceAll(
+    /"(?<placeholder>[\w-]+)"/gu,
+    (found, placeholder: string) => {
+      const url = urls.get(placeholder);
+      return url === undefined ? found : cssString(url);
+    }
+  );
 
 /** A stylesheet bundled: its code, with a placeholder for each `url()`. */
 interface Bundled {
@@ -295,6 +323,32 @@ export const assetsPlugin = (
       ? undefined
       : { ref: emit(context, found.file, bytes), fragment: found.fragment };
   };
+  /**
+   * `at`, what `specifier`, an `@import` of the stylesheet `from`, names:
+   * a stylesheet, or a file a browser field maps to nothing. Anything else
+   * is refused, kept in `refusals` before it throws (a document or a
+   * native addon as any import of one is, `fileRefusal`), never read as
+   * CSS.
+   */
+  const stylesheetAt = (
+    from: string,
+    specifier: string,
+    at: string
+  ): string => {
+    if (at.startsWith(emptyPrefix)) {
+      return at;
+    }
+    const refusal =
+      fileRefusal(shown(at), at, target) ??
+      (assetTypeOf(at) === "css"
+        ? undefined
+        : `${shown(from)} imports ${specifier}, which isn't a stylesheet.`);
+    if (refusal !== undefined) {
+      refusals.push(refusal);
+      throw new Error(refusal);
+    }
+    return at;
+  };
   /** The stylesheet at `file` bundled, its `@import`s inlined, each `url()` a file emitted or as written. */
   const bundledStylesheet = async (
     context: PluginContext,
@@ -311,7 +365,9 @@ export const assetsPlugin = (
         analyzeDependencies: true,
         resolver: {
           read: (at) => {
-            if (at === nothingElsewhere) {
+            // Dropped, as one elsewhere, or a file a browser field maps
+            // to nothing: a stylesheet of nothing.
+            if (at === nothingElsewhere || at.startsWith(emptyPrefix)) {
               return "";
             }
             const by = seenBy.get(at);
@@ -325,7 +381,7 @@ export const assetsPlugin = (
             return text;
           },
           resolve: async (specifier, from) => {
-            if (elsewhere.test(specifier)) {
+            if (isElsewhere(specifier)) {
               return nothingElsewhere;
             }
             // A path, as a URL is, relative to the stylesheet importing
@@ -336,7 +392,7 @@ export const assetsPlugin = (
               grasp.filesSeenBy(from).text(relative) !== undefined
             ) {
               seenBy.set(relative, from);
-              return relative;
+              return stylesheetAt(from, specifier, relative);
             }
             const resolved = await context.resolve(specifier, from, {
               kind: "import-statement",
@@ -346,7 +402,7 @@ export const assetsPlugin = (
                 `${shown(from)} imports ${specifier}, which isn't in its package or the packages it depends on.`
               );
             }
-            return resolved.id;
+            return stylesheetAt(from, specifier, resolved.id);
           },
         },
       });
@@ -375,19 +431,18 @@ export const assetsPlugin = (
     return { code: bundled.code.toString(), urls };
   };
   /** `sheet`'s code, each `url()` pointing at its file by its name beside it, or as written. */
-  const finished = (context: PluginContext, sheet: Bundled): string => {
-    let { code } = sheet;
-    for (const { placeholder, file, written } of sheet.urls) {
-      const url =
-        file === undefined
-          ? written
-          : `./${context.getFileName(file.ref)}${file.fragment}`;
-      code = code
-        .replaceAll(`"${placeholder}"`, cssString(url))
-        .replaceAll(placeholder, cssString(url));
-    }
-    return code;
-  };
+  const finished = (context: PluginContext, sheet: Bundled): string =>
+    withUrls(
+      sheet.code,
+      new Map(
+        sheet.urls.map(({ placeholder, file, written }) => [
+          placeholder,
+          file === undefined
+            ? written
+            : `./${context.getFileName(file.ref)}${file.fragment}`,
+        ])
+      )
+    );
   const plugin: Plugin = {
     name: "grasp-assets",
     load: {
@@ -420,9 +475,11 @@ export const assetsPlugin = (
     },
     transform: {
       handler(code, id) {
+        // A module of JSON or text holds no code of the package's own.
         if (
           target !== "browser" ||
           !path.isAbsolute(id) ||
+          /\.(?:json|txt)$/u.test(id) ||
           !code.includes("import.meta.url")
         ) {
           return null;
@@ -457,16 +514,17 @@ export const assetsPlugin = (
               }
             }
           }
-          if (sheets.size > 0) {
-            chunkStylesheets.set(
-              output.fileName,
-              [...sheets]
-                .flatMap((id) => {
-                  const sheet = stylesheets.get(id);
-                  return sheet === undefined ? [] : [finished(this, sheet)];
-                })
-                .join("\n")
-            );
+          const code = [...sheets]
+            .flatMap((id) => {
+              const sheet = stylesheets.get(id);
+              return sheet === undefined || sheet.code === ""
+                ? []
+                : [finished(this, sheet)];
+            })
+            .join("\n");
+          // A chunk whose stylesheets minify to nothing loads none.
+          if (code !== "") {
+            chunkStylesheets.set(output.fileName, code);
           }
         }
       }

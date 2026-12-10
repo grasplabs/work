@@ -794,12 +794,13 @@ export const isPackageAssetType = (type: string): type is PackageAssetType =>
  * a file one points at, a page's alone, is named by the SHA-256 of its
  * bytes, `<sha256>.<type>` (`packageAssetOf`), and what points at it does
  * so relative to itself (`./<sha256>.woff2`, `new URL("<sha256>.wasm",
- * import.meta.url)`), so every file of a build sits in one directory. The
- * same file is the same name for every App.
+ * import.meta.url)`), so every file of a build sits in one directory; its
+ * address is of both (`packageAssetAddress`), so the same bytes as two
+ * types are two files. The same file is the same name for every App.
  */
 export const packageFileSchema = z.strictObject({
   address: sha256Schema,
-  /** The SHA-256 of its bytes, which storage and a page check them by: its address, where it is no module. */
+  /** The SHA-256 of its bytes, which storage and a page check them by. */
   sha256: sha256Schema,
   size: z.number().int().min(0).max(pagePackageFileBytes),
   /** What it is, by its extension (`packageFileTypes`). */
@@ -859,6 +860,17 @@ export const packageAssetOf = (
   sha256: string,
   type: PackageAssetType
 ): string => `${sha256}.${type}`;
+
+/**
+ * The address of a package build's file of SHA-256 `sha256` that is no
+ * module, of `type`: the SHA-256 of both (canonical JSON), so the same
+ * bytes as two types (`.jpg`, `.jpeg`) are two files of a build, each
+ * served as its own type. What the build's files load it by (`imports`).
+ */
+export const packageAssetAddress = async (
+  sha256: string,
+  type: PackageAssetType
+): Promise<string> => await sha256Hex(canonicalJson([sha256, type]));
 
 /**
  * A file of an approved package's build that an App's code loads, as its

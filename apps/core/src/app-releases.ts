@@ -385,8 +385,9 @@ const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
 /**
  * Where a release keeps the files of its approved packages its server
  * code loads (`packages/<graph>/<address>.js`), those its pages load
- * (`page-packages/…`, a stylesheet or a file one points at by its type,
- * `<sha256>.css`) and those only its tests load (`test-packages/…`):
+ * (`page-packages/…`, a stylesheet or a file one points at by its
+ * address and its type, `<address>.css`, `packageAssetAddress`) and
+ * those only its tests load (`test-packages/…`):
  * their graph in their path, which the manifest's hash covers.
  */
 const packagePattern = new RegExp(

@@ -10,16 +10,22 @@ import { appIdSchema } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import type { App } from "../src/app.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import {
+  deletePreviewBuilds,
   frameKey,
   frameStaged,
+  packageAssetNames,
   pageModuleResponse,
+  previewFrame,
   stageFrame,
 } from "../src/page-frame.ts";
+import { refreshOf, stagedPreview } from "../src/preview-build.ts";
+import { PreviewResults } from "../src/preview-results.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -38,7 +44,12 @@ import {
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame, ModuleParts } from "./page-frames.ts";
 import { deskDraft, deskFiles } from "./preview-drafts.ts";
-import { chatWithDraft, pushedBuild, refreshed } from "./previews.ts";
+import {
+  chatWithDraft,
+  previewOf,
+  pushedBuild,
+  refreshed,
+} from "./previews.ts";
 import {
   auditedDuring,
   callAuth,
@@ -137,26 +148,38 @@ const withPackageFile = async (app: string, by: string) => {
   return { text, bytes, sha256, code };
 };
 
+/** `bytes` kept as the package builder keeps every file, by their SHA-256: that SHA-256. */
+const keptPackageFile = async (bytes: Uint8Array): Promise<string> => {
+  const sha256 = await sha256HexOfBytes(bytes);
+  await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
+  return sha256;
+};
+
 /**
  * A build of `app` whose package's module imports its stylesheet, which
- * points at an image (the package builder's `assets.ts`): as
- * `withPackageFile`, the stylesheet and the image kept as the builder
+ * points at an image and a drawing (the package builder's `assets.ts`):
+ * as `withPackageFile`, the stylesheet and the images kept as the builder
  * keeps every file, by the SHA-256 of their bytes, and named by it.
  */
 const withPackageAssets = async (app: string, by: string) => {
-  const { code } = await withPackageFile(app, by);
+  const { code, sha256 } = await withPackageFile(app, by);
   // Bytes no text decoder keeps as they are.
   const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]);
-  const pngSha = await sha256HexOfBytes(png);
-  const css = new TextEncoder().encode(
-    `.desk{background:url("./${pngSha}.png")}`
+  const pngSha = await keptPackageFile(png);
+  const svg = new TextEncoder().encode(
+    '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{fill:red}</style><rect/></svg>'
   );
-  const cssSha = await sha256HexOfBytes(css);
-  await env.FILES.put(packageFileKey(pngSha), png, { sha256: pngSha });
-  await env.FILES.put(packageFileKey(cssSha), css, { sha256: cssSha });
+  const svgSha = await keptPackageFile(svg);
+  const css = new TextEncoder().encode(
+    `.desk{background:url("./${pngSha}.png")}.mark{background:url("./${svgSha}.svg")}`
+  );
+  const cssSha = await keptPackageFile(css);
   return {
+    sha256,
     png,
     pngSha,
+    svg,
+    svgSha,
     css,
     cssSha,
     code: {
@@ -165,11 +188,16 @@ const withPackageAssets = async (app: string, by: string) => {
         ...code.packages,
         [cssSha]: { sha256: cssSha, size: css.byteLength, type: "css" },
         [pngSha]: { sha256: pngSha, size: png.byteLength, type: "png" },
+        [svgSha]: { sha256: svgSha, size: svg.byteLength, type: "svg" },
       } as const,
       css: ".page{color:red}",
     },
   };
 };
+
+/** A package's stylesheet of SHA-256 `sha256`, as a build names it. */
+const stylesheetFile = (sha256: string) =>
+  ({ sha256, size: 1, type: "css" }) as const;
 
 /** Whether a preview's build of `artifact` counts as staged `since` from now (`frameStaged`). */
 const trusted = async (artifact: string, since: number): Promise<boolean> =>
@@ -693,10 +721,8 @@ describe(
     it("loads a package's stylesheet before the page's own CSS, from its frame's scope, and the image it points at beside it: each as its type, inert, never sniffed, kept privately, and no import map entry for either", async () => {
       const builder = await signedInApi(idp, "builder");
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
-      const { png, css, cssSha, pngSha, code } = await withPackageAssets(
-        app,
-        builder.userId
-      );
+      const { png, css, cssSha, pngSha, svg, svgSha, code } =
+        await withPackageAssets(app, builder.userId);
       const artifact = `${"d".repeat(59)}efefe`;
       await stageFrame(env, artifact, code, { app, preview: true });
       const frame = await framed(
@@ -737,6 +763,7 @@ describe(
         mapped: Object.keys(frame.packageMap).length,
         stylesheet: await served(`${cssSha}.css`),
         image: await served(`${pngSha}.png`),
+        drawing: await served(`${svgSha}.svg`),
         // Its type is in its name: no other spelling of it is served.
         asOther: await statusOf(`${pngSha}.css`),
         asModule: await statusOf(`${pngSha}.js`),
@@ -750,6 +777,14 @@ describe(
           bytes: [...css],
         },
         image: { ...inert, type: "image/png", bytes: [...png] },
+        // Drawn with its own inline styles alone: no script, nothing fetched.
+        drawing: {
+          ...inert,
+          policy:
+            "sandbox; default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+          type: "image/svg+xml",
+          bytes: [...svg],
+        },
         asOther: 404,
         asModule: 404,
         withQuery: 404,
@@ -797,6 +832,224 @@ describe(
         changed: 404,
         mark: null,
         manifest: null,
+      });
+    });
+
+    it("drops nothing for an ask of a package's file as a type its build doesn't name it as, and names a MAC for its module alone", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { sha256, pngSha, cssSha, code } = await withPackageAssets(
+        app,
+        builder.userId
+      );
+      const artifact = `${"d".repeat(57)}efefefe`;
+      // What the build read of the builder's answer (packages/build.ts).
+      const packagesManifest = `package-manifests/${"8".repeat(64)}.json`;
+      await env.FILES.put(packagesManifest, "{}");
+      await stageFrame(env, artifact, code, {
+        app,
+        preview: true,
+        packagesManifest,
+      });
+      const status = async (name: string): Promise<number | undefined> => {
+        const response = await pageModuleResponse(
+          env,
+          { app, draft: true },
+          new URL(`https://app.example/_app/${artifact}/${name}`)
+        );
+        await response?.body?.cancel();
+        return response?.status;
+      };
+      const askedAs = {
+        imageAsStylesheet: await status(`${pngSha}.css`),
+        stylesheetAsImage: await status(`${cssSha}.png`),
+        moduleAsImage: await status(`${sha256}.png`),
+      };
+      const manifest = await env.FILES.get(frameKey(artifact));
+      const { packages } = z
+        .object({
+          packages: z.record(
+            z.string(),
+            z.object({
+              type: z.string().optional(),
+              mac: z.string().optional(),
+            })
+          ),
+        })
+        .parse(await manifest?.json());
+
+      expect({
+        asked: askedAs,
+        packagesManifest: (await env.FILES.head(packagesManifest)) !== null,
+        named: Object.values(packages)
+          .map(({ type, mac }) => [type ?? "js", mac !== undefined])
+          .toSorted(([a], [b]) => (String(a) < String(b) ? -1 : 1)),
+      }).toStrictEqual({
+        asked: {
+          imageAsStylesheet: 404,
+          stylesheetAsImage: 404,
+          moduleAsImage: 404,
+        },
+        packagesManifest: true,
+        named: [
+          ["css", false],
+          ["js", true],
+          ["png", false],
+          ["svg", false],
+        ],
+      });
+    });
+
+    it("imports its packages' stylesheets in the order its build names them, never by their bytes' hash, the page's own CSS last", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { code } = await withPackageFile(app, builder.userId);
+      const shas = await Promise.all(
+        [".one{color:red}", ".two{color:blue}"].map(
+          async (text) => await keptPackageFile(new TextEncoder().encode(text))
+        )
+      );
+      // Named against the order of their hashes.
+      const [first = "", second = ""] = shas.toSorted().toReversed();
+      const artifact = `${"d".repeat(56)}efefefef`;
+      await stageFrame(
+        env,
+        artifact,
+        {
+          ...code,
+          packages: {
+            ...code.packages,
+            [first]: stylesheetFile(first),
+            [second]: stylesheetFile(second),
+          },
+          css: ".page{color:green}",
+        },
+        { app, preview: true }
+      );
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
+      );
+      const { scope } = modulePartsOf(frame.page.entry);
+
+      expect(frame.page.css).toBe(
+        `@import url("/_app/${scope}/${first}.css");\n@import url("/_app/${scope}/${second}.css");\n.page{color:green}`
+      );
+    });
+
+    it("serves a preview's package file as the build going back to it says, though a build of a graph since revoked staged it in between", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { cssSha, code } = await withPackageAssets(app, builder.userId);
+      // Of a graph no approval stands for: revoked.
+      const revoked = {
+        ...code,
+        modules: { "app~desk": 'export default "later";\n' },
+        addresses: { "app~desk": "8".repeat(64) },
+        packageGraph: "5".repeat(64),
+      };
+      // Both held in the scope of the App's preview (`previewFrame`).
+      const scope = "a".repeat(64);
+      const first = `${"d".repeat(55)}efefefefe`;
+      const later = `${"d".repeat(54)}efefefefef`;
+      await stageFrame(env, first, code, { app, preview: true, scope });
+      await stageFrame(env, later, revoked, { app, preview: true, scope });
+      const stagedAgain = await stageFrame(env, first, code, {
+        app,
+        preview: true,
+        scope,
+      });
+      const response = await pageModuleResponse(
+        env,
+        { app, draft: true },
+        new URL(`https://app.example/_app/${scope}/${cssSha}.css`)
+      );
+      await response?.body?.cancel();
+
+      expect({ stagedAgain, served: response?.status }).toStrictEqual({
+        stagedAgain: false,
+        served: 200,
+      });
+    });
+
+    it("lets go of the marks of a preview's build's package files with its modules once its object lets go of it, but those the build it keeps uses", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id } = await builder.api.apps.create({ name: "Desk" });
+      const app = appIdSchema.parse(id);
+      const { cssSha, pngSha, svgSha, code } = await withPackageAssets(
+        app,
+        builder.userId
+      );
+      // The build kept after it: its stylesheet, none of its images.
+      const keptCode = {
+        ...code,
+        modules: { "app~desk": 'export default "kept";\n' },
+        addresses: { "app~desk": "8".repeat(64) },
+        packages: Object.fromEntries(
+          Object.entries(code.packages).filter(
+            ([address]) => address === packageAddress || address === cssSha
+          )
+        ),
+      };
+      const noted = new Map<string, readonly string[]>();
+      const staging = (artifact: string, names: readonly string[]): void => {
+        noted.set(artifact, names);
+      };
+      const letGo = await stagedPreview(
+        env,
+        app,
+        { code, artifact: "1".repeat(64), packagesManifest: null },
+        { updates: true, staging }
+      );
+      const kept = await stagedPreview(
+        env,
+        app,
+        { code: keptCode, artifact: "2".repeat(64), packagesManifest: null },
+        { updates: true, staging }
+      );
+      // As the App's object keeps the one and lets go of the other, past
+      // the time a frame handed it may load it.
+      const due = await runInDurableObject(
+        previewOf(app),
+        (_instance, state) => {
+          const results = new PreviewResults(state.storage, async () => {
+            await Promise.resolve();
+          });
+          results.keep(
+            {
+              revision: 1,
+              artifact: kept.artifact,
+              refresh: refreshOf(1, { code: keptCode }, undefined, kept),
+              assets: packageAssetNames(keptCode.packages),
+              graphs: [],
+              kitEntries: 0,
+            },
+            results.begin()
+          );
+          results.letGo(letGo.artifact, noted.get(letGo.artifact) ?? [], 0);
+          return results.due(Date.now());
+        }
+      );
+      if (due !== undefined) {
+        await deletePreviewBuilds(env, app, due);
+      }
+      const { scope } = await previewFrame(app, "", { updates: true });
+      const staged = async (name: string): Promise<boolean> =>
+        (await env.FILES.head(`page-modules/${scope}/${name}`)) !== null;
+
+      expect({
+        stylesheet: await staged(`${cssSha}.css`),
+        image: await staged(`${pngSha}.png`),
+        drawing: await staged(`${svgSha}.svg`),
+        keptModule: await staged(`${"8".repeat(64)}.js`),
+        module: await staged(`${"9".repeat(64)}.js`),
+      }).toStrictEqual({
+        stylesheet: true,
+        image: false,
+        drawing: false,
+        keptModule: true,
+        module: false,
       });
     });
 

@@ -34,7 +34,7 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 const missingPrefix = "\0grasp-missing:";
 
 /** The id of the module standing in for a file a browser field maps to nothing. */
-const emptyPrefix = "\0grasp-empty:";
+export const emptyPrefix = "\0grasp-empty:";
 
 /** Whether `specifier` names a package rather than a path or a package's own import map. */
 const isBare = (specifier: string): boolean =>

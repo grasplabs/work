@@ -12,6 +12,7 @@
  */
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -54,15 +55,22 @@ writeFileSync(
   `${JSON.stringify({ type: "module" })}\n`
 );
 
-/** Package `name`'s folder, as `from` finds it. */
-const folderOf = (from: string, name: string): string =>
-  path.dirname(
-    realpathSync(
-      createRequire(path.join(from, "package.json")).resolve(
-        `${name}/package.json`
-      )
-    )
-  );
+/**
+ * Package `name`'s folder, as `from` finds it: in the folders Node looks
+ * in for it, as one whose exports name no package.json (Lightning CSS)
+ * can't be resolved by that.
+ */
+const folderOf = (from: string, name: string): string => {
+  const found = (
+    createRequire(path.join(from, "package.json")).resolve.paths(name) ?? []
+  )
+    .map((folder) => path.join(folder, name))
+    .find((folder) => existsSync(path.join(folder, "package.json")));
+  if (found === undefined) {
+    throw new Error(`${name} isn't installed`);
+  }
+  return realpathSync(found);
+};
 
 const rolldown = folderOf(here, "rolldown");
 const lightningcss = folderOf(here, "lightningcss");

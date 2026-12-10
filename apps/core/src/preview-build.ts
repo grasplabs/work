@@ -7,6 +7,7 @@ import type { PageModules } from "./draft-references.ts";
 import { forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
 import {
+  packageAssetNames,
   packageFileNames,
   pageCss,
   previewFrame,
@@ -115,8 +116,9 @@ export const previewBuild = async (
  * draft as it is now takes updates (`updates`), and only its frame's
  * policy allows them: one opened read-only stays as it was, staged apart
  * from the draft's writes. One that takes them is told to `staging`
- * first, with its App modules' addresses, so the App's object names
- * whatever of it gets staged.
+ * first, with its App modules' addresses and its package files' marks
+ * (`packageAssetNames`), so the App's object names whatever of it gets
+ * staged.
  */
 export const stagedPreview = async (
   env: Env,
@@ -139,12 +141,12 @@ export const stagedPreview = async (
     updates,
   });
   const named = await previewPackageFiles(env, built.code, id, scope);
-  staging?.(
-    artifact,
-    Object.keys(built.code.modules).map(
+  staging?.(artifact, [
+    ...Object.keys(built.code.modules).map(
       (name) => built.code.addresses[name] ?? ""
-    )
-  );
+    ),
+    ...packageAssetNames(built.code.packages),
+  ]);
   const staged = await stageFrame(env, artifact, built.code, {
     app: id,
     preview: true,

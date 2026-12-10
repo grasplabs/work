@@ -6,6 +6,8 @@ import {
 } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { AppId } from "@grasp-os/shared/ids";
+import { packageAssetAddress } from "@grasp-os/shared/packages";
+import type { PackageAssetType } from "@grasp-os/shared/packages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -623,13 +625,17 @@ export const Route = createFileRoute("/")({ component: Desk });
     );
     const svgSha = await sha256Hex(svg);
     const sealed = await loadRelease(env, appIdSchema.parse(app), 1);
-    const sealedAt = (type: string): string[] =>
-      sealed.manifest.artifacts
-        .filter(({ path }) => path.startsWith("page-packages/"))
-        .filter(({ path }) => path.endsWith(`.${type}`))
-        .map(({ path, sha256 }) =>
-          path.endsWith(`/${sha256}.${type}`) ? type : path
-        );
+    const sealedAt = async (type: PackageAssetType): Promise<string[]> =>
+      await Promise.all(
+        sealed.manifest.artifacts
+          .filter(({ path }) => path.startsWith("page-packages/"))
+          .filter(({ path }) => path.endsWith(`.${type}`))
+          .map(async ({ path, sha256 }) =>
+            path.endsWith(`/${await packageAssetAddress(sha256, type)}.${type}`)
+              ? type
+              : path
+          )
+      );
     await packageFilesSwept();
 
     const frame = await loadFrame(await builder.api.pages.open(app));
@@ -647,7 +653,7 @@ export const Route = createFileRoute("/")({ component: Desk });
       };
     };
     expect({
-      sealed: [...sealedAt("css"), ...sealedAt("svg")],
+      sealed: [...(await sealedAt("css")), ...(await sealedAt("svg"))],
       stylesheet: await fetched(stylesheet),
       image: await fetched(
         new URL(`${svgSha}.svg`, new URL(stylesheet, frame?.page.entry)).href

@@ -124,7 +124,8 @@ const weightsOf = async (
       const weight = { bytes: 0, listBytes: 0 };
       const count = (named: string, size: number): void => {
         weight.bytes += size;
-        weight.listBytes += JSON.stringify([named, size]).length + 1;
+        weight.listBytes +=
+          encoder.encode(JSON.stringify([named, size])).byteLength + 1;
       };
       count(
         `${key}/package.json`,
@@ -237,10 +238,11 @@ export const packageTypes = async (
     (entry) => !kitTyped(entryPackage(entry))
   );
   const loose = entries.filter((entry) => !typed(entryPackage(entry)));
-  // What each package's types would take, measured by their sizes before
-  // a file is read: only those that fit in one check are read.
+  // What each typed package's types would take, measured by their sizes
+  // before a file is read: only those that fit in one check are read. One
+  // typed loosely takes nothing of the check.
   const fit = fitting(
-    names,
+    names.filter((name) => typed(name)),
     (name) => reachedOf(name).filter((key) => declared.has(key)),
     await weightsOf([...declared.keys()], declared)
   );
