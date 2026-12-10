@@ -1,4 +1,5 @@
 import type { UnknownOutcomeListing } from "@grasp-os/shared/connect";
+import type { HomeBriefCard, HomeBriefView } from "@grasp-os/shared/home-brief";
 import { dismissibleWaitingKinds } from "@grasp-os/shared/waiting";
 import type {
   HomeItemSource,
@@ -14,12 +15,13 @@ import { itemText } from "./home-item-text.ts";
 
 // Home's items, as core's feed of what waits on the person makes them
 // (`session.waiting.list`), with what the person set aside of them
-// (`feed.itemStates`): open, snoozed until a time ("Later"), or
+// (`feed.itemStates`), and the notices of their Home brief
+// (`session.home.read`), each open, snoozed until a time ("later"), or
 // dismissed. Each is drawn on one of three generic bodies by its kind
 // alone, never by the vendor it is about: something to approve
 // (`action`), something to decide or answer (`decision`), or something
 // to know (`notice`). The sidebar's Home row counts the open ones of the
-// same feed with `countOpenHomeItems`, so the two never disagree. Pure.
+// same reads with `countOpenHomeItems`, so the two never disagree. Pure.
 
 /**
  * Someone else's call of unknown outcome, for an admin to follow up: read
@@ -36,8 +38,17 @@ export interface EveryonesOutcomeItem {
   person: string;
 }
 
+/** A notice the person's Home brief wrote: something to know, theirs alone. */
+export interface BriefNoticeItem {
+  kind: "briefNotice";
+  id: string;
+  at: string;
+  urgent: false;
+  card: HomeBriefCard;
+}
+
 /** What an item on Home was made from. */
-export type HomeSubject = WaitingItem | EveryonesOutcomeItem;
+export type HomeSubject = WaitingItem | EveryonesOutcomeItem | BriefNoticeItem;
 
 /** The body an item is drawn on: to approve, to decide, or to know. */
 export type HomeBodyKind = "action" | "decision" | "notice";
@@ -60,6 +71,7 @@ const bodyKinds: Readonly<Record<HomeSubject["kind"], HomeBodyKind>> = {
   stoppedEvents: "notice",
   droppedEvents: "notice",
   appMessage: "notice",
+  briefNotice: "notice",
 };
 
 export interface HomeItem {
@@ -110,9 +122,34 @@ const backAt = ({ state }: HomeItem): string =>
 export const openWaitingItems = (feed: WaitingFeed): WaitingItem[] =>
   feed.items.filter(({ id }) => feed.itemStates[id] === undefined);
 
-/** How many things wait on the person now: Home's count and the sidebar's. */
-export const countOpenHomeItems = (feed: WaitingFeed): number =>
-  openWaitingItems(feed).length;
+/** The brief's notices still open: a snooze that ran out reads open. */
+const openBriefCards = (brief: HomeBriefView | undefined): HomeBriefCard[] =>
+  (brief?.cards ?? []).filter(({ status }) => status === "open");
+
+/**
+ * How many things wait on the person now, of what waits and of their
+ * brief's notices: Home's count and the sidebar's.
+ */
+export const countOpenHomeItems = (
+  feed: WaitingFeed,
+  brief?: HomeBriefView
+): number => openWaitingItems(feed).length + openBriefCards(brief).length;
+
+/** What the person set a brief's notice aside as, as Home keeps it for any item. */
+export const briefStateOf = (
+  card: HomeBriefCard
+): HomeItemStateEntry | undefined => {
+  if (card.status === "snoozed" && card.snoozeUntil !== null) {
+    return {
+      status: "snoozed",
+      snoozeUntil: card.snoozeUntil,
+      updatedAt: card.updatedAt,
+    };
+  }
+  return card.status === "dismissed"
+    ? { status: "dismissed", updatedAt: card.updatedAt }
+    : undefined;
+};
 
 /** One item on Home, from what it was made of. */
 const homeItemOf = (
@@ -120,6 +157,21 @@ const homeItemOf = (
   directory: Directory,
   feed: WaitingFeed
 ): HomeItem => {
+  if (subject.kind === "briefNotice") {
+    const { card } = subject;
+    return {
+      id: subject.id,
+      subject,
+      body: "notice",
+      ...itemText(subject, directory),
+      at: subject.at,
+      urgent: false,
+      source: card.source,
+      snoozable: true,
+      dismissible: true,
+      state: briefStateOf(card),
+    };
+  }
   const inFeed = subject.kind !== "everyonesOutcome";
   return {
     id: subject.id,
@@ -134,6 +186,16 @@ const homeItemOf = (
     state: feed.itemStates[subject.id],
   };
 };
+
+/** The brief's notices, as Home lists them beside what waits. */
+const briefOf = (brief: HomeBriefView | undefined): BriefNoticeItem[] =>
+  (brief?.cards ?? []).map((card) => ({
+    kind: "briefNotice",
+    id: `briefNotice:${card.id}`,
+    at: card.createdAt,
+    urgent: false,
+    card,
+  }));
 
 /** Everyone's calls of unknown outcome, as Home lists them for an admin. */
 const everyonesOf = ({
@@ -151,11 +213,12 @@ const everyonesOf = ({
 
 /** Home's items from what it read, each in its place. */
 export const homeItemsOf = (
-  read: Pick<WaitingRead, "feed" | "directory" | "everyonesOutcomes">
+  read: Pick<WaitingRead, "feed" | "directory" | "everyonesOutcomes">,
+  brief?: HomeBriefView
 ): HomeItems => {
   const { feed, directory } = read;
-  const items = [...feed.items, ...everyonesOf(read)].map((subject) =>
-    homeItemOf(subject, directory, feed)
+  const items = [...feed.items, ...everyonesOf(read), ...briefOf(brief)].map(
+    (subject) => homeItemOf(subject, directory, feed)
   );
   return {
     openItems: items

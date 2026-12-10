@@ -3,8 +3,8 @@ import { Text } from "@grasp-os/ui/components/text";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import type { Answer } from "./home-answers.tsx";
 import { HomeAnswers } from "./home-answers.tsx";
+import { BriefBody } from "./home-brief-body.tsx";
 import { cardStyles } from "./home-card-styles.ts";
 import type { CardAct, DismissibleKind } from "./home-card.tsx";
 import { itemDetails } from "./home-item-details.ts";
@@ -13,8 +13,9 @@ import type { HomeItem } from "./home-items.ts";
 
 // The body of something to know (a schedule that stopped, a workflow that
 // changed, events that stopped or were dropped, a package's or an App's
-// message): what happened and what to do, its facts, the way to where it
-// is dealt with, and Dismiss, which sets it aside for the person alone.
+// message, a notice of the person's brief): what happened and what to
+// do, its facts, and the way to where it is dealt with. Mark done, which
+// sets it aside for the person alone, is among the card's own tools.
 
 /** What a card says of an item it draws on its generic body: its sentences and facts. */
 export const ItemFacts = ({ subject }: { subject: DetailedItem }) => {
@@ -48,7 +49,7 @@ const useOpenLabel = (kind: DetailedItem["kind"]): string => {
   return t`Open`;
 };
 
-/** A notice's body: what happened, the way there, and Dismiss. */
+/** A notice's body: what happened, and the way there; Mark done is the card's own. */
 const NoticeBody = ({
   act,
   item,
@@ -58,30 +59,23 @@ const NoticeBody = ({
   item: HomeItem;
   subject: Extract<DetailedItem, { kind: DismissibleKind }>;
 }) => {
-  const { t } = useLingui();
   const open = useOpenLabel(subject.kind);
-  const { title } = item;
-  const answers: Answer[] = [
-    {
-      label: t({ message: "Dismiss", context: "sets a notice on Home aside" }),
-      name: t`Dismiss: ${title}`,
-      onPress: () => {
-        act.dismiss(subject.kind);
-      },
-    },
-    ...(item.target === undefined
-      ? []
-      : [{ label: open, primary: true, to: item.target }]),
-  ];
   return (
     <div {...stylex.props(cardStyles.parts)}>
       <ItemFacts subject={subject} />
-      <HomeAnswers answers={answers} busy={act.busy} />
+      <HomeAnswers
+        act={act}
+        answers={
+          item.target === undefined
+            ? []
+            : [{ label: open, primary: true, to: item.target }]
+        }
+      />
     </div>
   );
 };
 
-/** The body of something to know, for the kinds that are notices. */
+/** The body of something to know: a notice of what waits, or of the brief. */
 export const HomeNoticeBody = ({
   act,
   item,
@@ -90,6 +84,9 @@ export const HomeNoticeBody = ({
   item: HomeItem;
 }) => {
   const { subject } = item;
+  if (subject.kind === "briefNotice") {
+    return <BriefBody act={act} card={subject.card} />;
+  }
   const notice =
     subject.kind === "stoppedSchedule" ||
     subject.kind === "workflowChanged" ||

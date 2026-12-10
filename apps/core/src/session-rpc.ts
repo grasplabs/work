@@ -5,6 +5,7 @@ import { RpcPromise } from "capnweb";
 
 import type { BoardReportRpc } from "./board-report.ts";
 import { membersOnly, openToGuests } from "./guest-access.ts";
+import type { HomeBriefRpc } from "./home-brief-rpc.ts";
 import { CoreRpcTarget } from "./rpc-target.ts";
 import { withPerson } from "./session-check.ts";
 import type { SessionCheck } from "./session-check.ts";
@@ -88,6 +89,7 @@ export const sessionAreaNames = [
   "unknownOutcomes",
   "signals",
   "waiting",
+  "home",
   "boardReport",
 ] as const;
 
@@ -323,6 +325,15 @@ export const sessionAreas = (
         skills,
       });
     }),
+    // The person's Home brief, reading what they use through the
+    // connections above, with its checks.
+    home: once(ended, async (): Promise<HomeBriefRpc> => {
+      const [{ HomeBriefRpc }, connections] = await Promise.all([
+        import("./home-brief-rpc.ts"),
+        areas.connections(),
+      ]);
+      return new HomeBriefRpc(env, check, { connections });
+    }),
     // The weekly report, read through the areas above, with their checks.
     boardReport: once(ended, async (): Promise<BoardReportRpc> => {
       const [{ BoardReportRpc }, onboarding, workflows, signals, apps] =
@@ -429,6 +440,7 @@ export class SessionRpc
   declare readonly unknownOutcomes: RpcPromise<SessionArea<"unknownOutcomes">>;
   declare readonly signals: RpcPromise<SessionArea<"signals">>;
   declare readonly waiting: RpcPromise<SessionArea<"waiting">>;
+  declare readonly home: RpcPromise<SessionArea<"home">>;
   declare readonly boardReport: RpcPromise<SessionArea<"boardReport">>;
 
   readonly #env: Env;

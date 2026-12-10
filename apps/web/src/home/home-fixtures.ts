@@ -1,11 +1,17 @@
-import type { PendingAction } from "@grasp-os/shared/connect";
+import type {
+  ListedConnection,
+  OfferedCatalog,
+  PendingAction,
+} from "@grasp-os/shared/connect";
+import type { HomeBriefCard } from "@grasp-os/shared/home-brief";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { WaitingItem } from "@grasp-os/shared/waiting";
 
 // What waits, in Home's tests (home-harness.tsx): a person, an admin, a
 // write held for the person's yes from a connection of no vendor Grasp
-// knows by name, and an App's message.
+// knows by name, and an App's message; a notice of the person's brief, and
+// the connections they use, of no vendor Grasp knows by name either.
 
 export const at = "2026-11-17T09:00:00.000Z";
 
@@ -83,4 +89,69 @@ export const appMessage = (id: string, title: string): WaitingItem => ({
     at,
     read: false,
   },
+});
+
+/** A notice the person's Home brief wrote, from a connector of no vendor Grasp knows by name. */
+export const briefCard = (
+  id: string,
+  title: string,
+  more: Partial<HomeBriefCard> = {}
+): HomeBriefCard => ({
+  id,
+  dayKey: "2026-11-17",
+  kind: "notice",
+  connectionId: "connection-crm",
+  source: {
+    id: "custom-crm-mcp",
+    name: "Custom CRM",
+    logo: null,
+    account: "sales@acme.test",
+  },
+  sourceUrl: "https://crm.example.test/deals/7",
+  title,
+  summary: "The renewal is due on Friday and the contract is unsigned.",
+  payload: { facts: [{ label: "Stage", value: "Negotiation" }] },
+  status: "open",
+  snoozeUntil: null,
+  feedback: null,
+  createdAt: at,
+  updatedAt: at,
+  ...more,
+});
+
+/** A connection the person uses, active, as core lists it. */
+export const connection = (
+  id: string,
+  provider: string,
+  more: Partial<ListedConnection> = {}
+): ListedConnection => ({
+  id,
+  source: "connector",
+  provider,
+  name: provider,
+  scope: "personal",
+  status: "active",
+  ownerUserId: person.userId,
+  connectedBy: person.userId,
+  connectedByName: person.name,
+  accountName: null,
+  createdAt: at,
+  ...more,
+});
+
+/** The catalog's entry for a connector of the company's own, by `id`. */
+export const catalogEntry = (
+  id: string,
+  name: string
+): OfferedCatalog["entries"][number] => ({
+  source: "connector",
+  id,
+  name,
+  categories: [],
+  toolCount: null,
+  logo: null,
+  description: null,
+  group: "Other",
+  auth: "managed",
+  offered: true,
 });

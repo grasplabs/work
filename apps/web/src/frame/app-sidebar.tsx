@@ -30,6 +30,7 @@ import { useRecentChats } from "../chat/sidebar-chats.tsx";
 import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx";
 import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
+import { useHomeBrief } from "../home/home-brief-read.ts";
 import { countOpenHomeItems, openWaitingItems } from "../home/home-items.ts";
 import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
 import { outlineStyles } from "../outline/outline.tsx";
@@ -236,10 +237,13 @@ export const AppSidebar = ({
   const router = useRouter();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  // What waits on the person: the Home row's count, read as Home reads
-  // it (`countOpenHomeItems`), so the two never disagree.
+  // What waits on the person, and their brief's notices: the Home row's
+  // count, read as Home reads it (`countOpenHomeItems`), so the two never
+  // disagree.
   const feed = useWaitingFeed(identity);
-  const waiting = feed === undefined ? undefined : countOpenHomeItems(feed);
+  const brief = useHomeBrief();
+  const waiting =
+    feed === undefined ? undefined : countOpenHomeItems(feed, brief);
   const waitingItems = feed === undefined ? undefined : openWaitingItems(feed);
   const chats = useRecentChats();
   const groups = useGroups({

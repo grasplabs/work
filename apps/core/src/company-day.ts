@@ -57,3 +57,22 @@ export const companyMidnightsBetween = async (
   }
   return { midnights, timeZone };
 };
+
+/** The day `at` falls on in `timeZone`, as `YYYY-MM-DD`. */
+export const dayKeyIn = (timeZone: string, at: Date): string => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((each) => each.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
+
+/** The company's day `at` falls on (`companyDayZone`), as `YYYY-MM-DD`. */
+export const companyDayKey = async (
+  db: D1Database,
+  at: Date
+): Promise<string> => dayKeyIn(await companyDayZone(db), at);
