@@ -619,6 +619,12 @@ interface Applicable {
    * before their content was read (`applyPageItems`): not changed again.
    */
   narrowed?: ReadonlySet<string>;
+  /**
+   * The items whose content was read at another version than the page
+   * names (`whereRead`): nothing of them added, and what the Brain holds of
+   * them left as the page's removals made it.
+   */
+  withheld?: ReadonlySet<string>;
 }
 
 /** What a run holds while it applies a page. */
@@ -1109,6 +1115,12 @@ const changeReaders = async (
       : { narrowOnly: true }),
     readAt,
   });
+  // The Brain holds a version read later than this run read the page,
+  // and wrote nothing: another run took the source since. The page is
+  // read again, by a later run.
+  if (made?.newer === true) {
+    throw new SyncStoppedError("lost");
+  }
   // Not held yet, or an add of it under way (`change` null, its record
   // lost with a stopped run): the page's add records and counts it.
   if (made === null || row.change === null || made.version === row.version) {
@@ -1549,7 +1561,11 @@ const applyAdds = async (
 ): Promise<void> => {
   const { budget, source } = applying;
   for (const item of page.items) {
-    if (item.gone) {
+    // Read at another version: its text isn't the one the page's readers
+    // were given, and what the Brain holds stays, its readers no wider
+    // than the page's (`applyRemovals`), until the page that names the
+    // version read brings it.
+    if (item.gone || page.withheld?.has(item.id) === true) {
       continue;
     }
     const row = rows.get(item.id);
@@ -3809,29 +3825,79 @@ const contentOf = async (
   return ids.some((id) => contents.has(id)) ? contents : undefined;
 };
 
+/** A version of whole digits, as one that only grows is written (`Taken.versions`). */
+const wholeNumber = /^\d+$/u;
+
 /**
- * The content of `record` to store from `read`: only what was read at the
- * record's own version, so text never runs ahead of the readers the page
- * named for it. Content read at another version (the file moved on since
- * the page was read) is none: the change that moved it comes in a later
- * page, with its own readers. A sync routed by readers must say the
- * version it read; one that routes to the owner may not.
+ * Where `read`, `record`'s content, was read: at the record's own
+ * version (`at`), so its text goes to the readers the page named for it;
+ * before it (`behind`), the vendor not caught up yet with its own change
+ * feed, to be read again; or at another (`elsewhere`), past it, as a
+ * file edited since the page was read, and the page naming that version
+ * brings it with its own readers. Content of none readable is at the
+ * version, as is any content of a sync routed to its owner that names no
+ * version; a sync routed by readers must name it. Only a sync whose
+ * versions only grow (`ordered`) tells behind from past.
  */
-const contentAt = (
+const whereRead = (
   record: BrainPage["records"][number],
   read: ContentRead,
-  routes: Routes
-): SyncContent | null =>
-  read.version === record.version ||
-  (read.version === undefined && routes !== "readers")
-    ? read.content
-    : null;
+  routes: Routes,
+  ordered: boolean
+): "at" | "behind" | "elsewhere" => {
+  if (read.version === undefined) {
+    return read.content === null || routes !== "readers" ? "at" : "elsewhere";
+  }
+  if (read.version === record.version) {
+    return "at";
+  }
+  return ordered &&
+    wholeNumber.test(read.version) &&
+    wholeNumber.test(record.version) &&
+    BigInt(read.version) < BigInt(record.version)
+    ? "behind"
+    : "elsewhere";
+};
 
 /** A record of a declared sync's page as an item to apply, with `content`. */
 const recordItem = (
   record: BrainPage["records"][number],
   content: SyncContent | null
 ): Extract<SyncItem, { gone: false }> => ({ ...record, gone: false, content });
+
+/**
+ * Applies one read of content, `contents`, of the records `asked`: each
+ * answered, at the version the page names, with its content; at another,
+ * with none, what the Brain holds of it left as it is (`withheld`). One
+ * read behind the version named isn't applied. Whether any was.
+ */
+const applyRead = async (
+  applying: Applying,
+  asked: BrainPage["records"],
+  contents: ReadonlyMap<string, ContentRead>,
+  { narrowed, ordered }: { narrowed: ReadonlySet<string>; ordered: boolean }
+): Promise<boolean> => {
+  const items: Extract<SyncItem, { gone: false }>[] = [];
+  const withheld = new Set<string>();
+  let behind = false;
+  for (const record of asked) {
+    const read = contents.get(record.id);
+    const at =
+      read === undefined
+        ? undefined
+        : whereRead(record, read, applying.routes, ordered);
+    if (read === undefined || at === "behind") {
+      behind ||= at === "behind";
+      continue;
+    }
+    if (at === "elsewhere") {
+      withheld.add(record.id);
+    }
+    items.push(recordItem(record, at === "at" ? read.content : null));
+  }
+  await apply(applying, { items, more: true, narrowed, withheld });
+  return behind;
+};
 
 /**
  * Applies `page`'s deletions and records through `applying`: first what
@@ -3841,12 +3907,16 @@ const recordItem = (
  * listing), then the rest a read of content at a time (`contentOf`), each
  * applied before the next is read, so a run that dies or runs out of
  * budget keeps what it applied, and the page's next delivery reads only
- * what is left. Whether all of it was applied; false where its content
- * waits.
+ * what is left. Content read behind the version named, the vendor not
+ * caught up with its own change feed yet, isn't read again in this run:
+ * the page waits, and connect hands it again a minute or more later
+ * (its wait after a failed take), when only what is left is read.
+ * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
   applying: Applying,
-  page: BrainPage
+  page: BrainPage,
+  ordered: boolean
 ): Promise<boolean> => {
   const { env, budget, source, routes } = applying;
   const rows = await rowsOf(
@@ -3898,6 +3968,7 @@ const applyPageItems = async (
       more: true,
     });
   }
+  let behind = false;
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -3911,19 +3982,14 @@ const applyPageItems = async (
       return false;
     }
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
-    await apply(applying, {
-      items: asked.flatMap((record) => {
-        const read = contents.get(record.id);
-        return read === undefined
-          ? []
-          : [recordItem(record, contentAt(record, read, routes))];
-      }),
-      more: true,
+    const late = await applyRead(applying, asked, contents, {
       narrowed: narrowedIds,
+      ordered,
     });
+    behind ||= late;
     left = left.filter(({ id }) => !contents.has(id));
   }
-  return true;
+  return !behind;
 };
 
 /** What became of a page core took: applied (or applied already), waiting, or refused. */
@@ -3952,7 +4018,7 @@ const applyBrainPage = async (
   db: Database,
   budget: Budget,
   page: BrainPage,
-  { kind, routes }: Taken,
+  { kind, routes, versions }: Taken,
   taken: Source,
   leaseId: string
 ): Promise<PageOutcome> => {
@@ -4011,7 +4077,7 @@ const applyBrainPage = async (
     replay: source.added + source.changed + source.removed > 0,
   };
   await finishOwedLeaves(applying);
-  if (!(await applyPageItems(applying, page))) {
+  if (!(await applyPageItems(applying, page, versions === "ordered"))) {
     return "waits";
   }
   const swept =
@@ -4118,6 +4184,12 @@ interface Taken {
   kind: Kind;
   listed: boolean;
   routes: Routes;
+  /**
+   * Its versions are whole numbers that only grow (`ordered`), so a read
+   * of content behind the version a page names is told from one past it
+   * (`whereRead`).
+   */
+  versions?: "ordered";
 }
 
 /**
@@ -4136,7 +4208,14 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
     listed: false,
     routes: "owner",
   },
-  "google-workspace/drive": { kind: "file", listed: false, routes: "readers" },
+  // Drive's `version`: "A monotonically increasing version number for the
+  // file", an int64 (https://developers.google.com/workspace/drive/api/reference/rest/v3/files).
+  "google-workspace/drive": {
+    kind: "file",
+    listed: false,
+    routes: "readers",
+    versions: "ordered",
+  },
   "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };
 

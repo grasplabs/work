@@ -1445,7 +1445,7 @@ describe("a person's own Drive's content", () => {
     });
   });
 
-  it("answers each file's content with Drive's version it read it at, and none for a file shared, edited or given away while its bytes came", async () => {
+  it("answers each file's content with Drive's version it read it at, none with the version it moved to for a file shared or edited while its bytes came, and none for one given away meanwhile", async () => {
     const { id: connectionId } = await connected();
     google.files = [own("given"), own("shared"), own("kept")];
     google.contents = { given: "given", shared: "shared", kept: "kept" };
@@ -1462,7 +1462,7 @@ describe("a person's own Drive's content", () => {
     });
     expect(read.contents).toStrictEqual([
       { id: "given", content: null },
-      { id: "shared", content: null },
+      { id: "shared", content: null, version: "v-shared-2" },
       { id: "kept", content: pdfOf("kept"), version: "v-kept" },
     ]);
   });

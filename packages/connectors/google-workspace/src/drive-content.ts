@@ -231,12 +231,13 @@ const stateOf = async (
  * `maxFileBytes` as Drive says or as its bytes are, content past a whole
  * read, text that isn't UTF-8, one whose download Drive refuses for the
  * file itself, or one that changed or left the scope while its bytes were
- * read, whose newer version the change feed brings); "later" where it
- * would take the read past `room` bytes or past `deadline`; the version
- * of the file the content is of (Drive's `version`, which moves with its
- * content and its sharing alike), so the Brain keeps it only for the
- * version its page named and content never runs ahead of the readers
- * that page gave; and the requests it took. A refusal of
+ * read); "later" where it would take the read past `room` bytes or past
+ * `deadline`; the version of the file it read, wherever Drive still has
+ * it in the scope (Drive's `version`, which moves with its content and
+ * its sharing alike): of a file that changed while its bytes came, the
+ * version it changed to, with none. So the Brain keeps content only for
+ * the version its page named, and content never runs ahead of the
+ * readers that page gave; and the requests it took. A refusal of
  * the file's metadata fails the read: the SDK can't tell a 401 (the token
  * revoked) from a 403, and the metadata is the change feed's, which the
  * account reads; a file blocked for download alone is refused at its
@@ -260,9 +261,10 @@ const contentOf = async (
   if (found === null || !isReadableIn(scope, id, found)) {
     return { content: null, requests: 1 };
   }
+  const { version } = found;
   const how = howToRead(found);
   if (how === null) {
-    return { content: null, requests: 1 };
+    return { content: null, version, requests: 1 };
   }
   if (
     ("media" in how &&
@@ -273,7 +275,7 @@ const contentOf = async (
   }
   const bytes = await downloadOf(api, id, how);
   if (bytes === null || bytes.byteLength > maxFileBytes) {
-    return { content: null, requests: 2 };
+    return { content: null, version, requests: 2 };
   }
   // Larger than Drive said, or an export, whose size only its bytes tell:
   // past what is left of the read, it is left for a read with room for
@@ -288,16 +290,15 @@ const contentOf = async (
   // that changed, or left the scope, while its bytes came gives none, and
   // its bytes are dropped.
   const now = await stateOf(api, scope, id);
-  if (
-    now === null ||
-    !isReadableIn(scope, id, now) ||
-    now.version !== found.version
-  ) {
+  if (now === null || !isReadableIn(scope, id, now)) {
     return { content: null, requests: 3 };
+  }
+  if (now.version !== version) {
+    return { content: null, version: now.version, requests: 3 };
   }
   return {
     content: size > maxReadBytes ? null : content,
-    version: found.version,
+    version,
     requests: 3,
   };
 };

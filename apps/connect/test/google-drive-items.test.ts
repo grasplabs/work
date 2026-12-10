@@ -1104,7 +1104,7 @@ describe("the picked shared drives' content", () => {
     });
   });
 
-  it("gives none for a file that changed, left the drive or went to the bin while its bytes came, the rest at the version read, and reads it once it holds still", async () => {
+  it("gives none for a file that changed, with the version it changed to, or that left the drive or went to the bin while its bytes came, the rest at the version read, and reads it once it holds still", async () => {
     const { connectionId } = await sharedConnection();
     salesOf(["first", "edited", "moved", "binned", "last"]);
     google.changesOnDownload = {
@@ -1142,7 +1142,7 @@ describe("the picked shared drives' content", () => {
     expect({ during, still }).toStrictEqual({
       during: [
         ["first", "file", "3"],
-        ["edited", null, undefined],
+        ["edited", null, "4"],
         ["moved", null, undefined],
         ["binned", null, undefined],
         ["last", "file", "3"],
