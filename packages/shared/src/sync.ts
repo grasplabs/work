@@ -246,6 +246,15 @@ export const syncContentRequestSchema = z.strictObject({
 export type SyncContentRequest = z.input<typeof syncContentRequestSchema>;
 
 /**
+ * Core's word that it gave up on reading the content of `ids` of the page
+ * of `sequence` it holds taken (connect's `withholdSyncRecords`).
+ */
+export const syncWithholdRequestSchema = syncContentRequestSchema.extend({
+  sequence: z.number().int().nonnegative(),
+});
+export type SyncWithholdRequest = z.input<typeof syncWithholdRequestSchema>;
+
+/**
  * A sync's places of a shared connection, for its admin to pick from: as
  * its connector lists them, each with whether it is picked.
  */
@@ -379,7 +388,7 @@ export const syncErrors = defineErrorFamily({
  * items' readers: the connection's person (null for a shared one, which
  * has none), provider and tenant, and its own account as its items'
  * readers name it (`account`, as `PersonalConnection`'s; null when its
- * connector doesn't say how, or the provider didn't give it).
+ * connector doesn't say how, or the provider didn't give or confirm it).
  */
 export interface SyncSource {
   connectionId: string;
@@ -409,16 +418,17 @@ export const syncSourcesRequestSchema = z.strictObject({
  * syncs its connector has: active, of a connector of the release for its
  * provider, its person's erasure not begun. With what core names its
  * items' readers by: its tenant, and its own account as its connector
- * says its items' readers name it (`ownReader`: the address its sign-in
- * verified, or its stable ID). One whose connector doesn't say, or whose
- * account the provider didn't give, is none.
+ * says its items' readers name it (`ownReader`: the address the provider
+ * confirmed for it at its last renewal, or its stable ID; null where the
+ * provider didn't give or confirm it). One whose connector doesn't say is
+ * none.
  */
 export interface PersonalConnection {
   connectionId: string;
   ownerUserId: string;
   provider: string;
   tenant: string | null;
-  account: string;
+  account: string | null;
 }
 
 /** A page of the personal connections, and where the next page starts. */

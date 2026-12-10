@@ -144,7 +144,7 @@ import {
   nativeOperation,
 } from "./contracts.ts";
 import { requireDecision } from "./decisions.ts";
-import { readSyncContent } from "./declared-syncs.ts";
+import { readSyncContent, withholdSyncRecords } from "./declared-syncs.ts";
 import type { SyncContents } from "./declared-syncs.ts";
 import {
   readDirectoryGroup,
@@ -859,6 +859,10 @@ export default class Connect
 
   async readSyncContent(request: unknown): Promise<SyncContents> {
     return await readSyncContent(this.env, request);
+  }
+
+  async withholdSyncRecords(request: unknown): Promise<void> {
+    await withholdSyncRecords(this.env, request);
   }
 
   async readSyncPage(request: unknown): Promise<SyncPage> {

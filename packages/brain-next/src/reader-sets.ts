@@ -111,6 +111,32 @@ export const addsReaders = (before: string, access: Access): boolean => {
 };
 
 /**
+ * The readers of `access` the set keyed `before` has too: the access a
+ * change that may only take readers away gives (contract.ts
+ * `changeReaders`, `narrowOnly`). None when they share none, or when
+ * `before` isn't a key: a key it can't read gives nobody anything.
+ */
+export const narrowedAccess = (before: string, access: Access): Access => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(before);
+  } catch {
+    return { kind: "none" };
+  }
+  const held = new Set(
+    (keyPrincipalsSchema.safeParse(parsed).data ?? []).map((principal) =>
+      JSON.stringify(principal)
+    )
+  );
+  const kept = principalsOf(access).flatMap(({ kind, principal }) =>
+    held.has(JSON.stringify([kind, principal]))
+      ? [[kind, principal] as const]
+      : []
+  );
+  return accessOfPrincipals(kept) ?? { kind: "none" };
+};
+
+/**
  * The access a set of readers' key names: the inverse of
  * {@link readerSetKeyOf}, the one way the Brain reads a key back. Undefined
  * for anything `readerSetKeyOf` doesn't write, so a key it can't name is

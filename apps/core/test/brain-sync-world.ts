@@ -19,9 +19,11 @@ import type { signedInApi } from "./sign-in.ts";
 import { routed, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
 
-// Native sync's run (src/brain-sync.ts, GRA-1758), through the real
-// connect and its Google Workspace connector, with Google Drive mocked at
-// its host (test/drive-sync-fake.ts). The ways it can fail come first
+// The Brain's sync runs (src/brain-sync.ts, GRA-1758), through the real
+// connect and its connectors: a person's own Google Drive by the Google
+// Workspace connector's declared sync, Google Drive mocked at its host
+// (test/drive-sync-fake.ts), and native syncs by connect's sample sync
+// connector (test/sample-sync-fake.ts). The ways it can fail come first
 // (the threat model on GRA-1758): a page's adds landing before what it
 // took away; a sharing change, which moves no timestamp, lost; a file
 // deleted while the cursor was lost kept after a relist; a stopped or
@@ -173,6 +175,14 @@ export const connectSampleFeed = async (
     );
     return z.number().parse(await answer.json());
   };
+  /** How many times the `files` feed was read. */
+  const changesOf = async (): Promise<number> => {
+    const asked = new URLSearchParams({ subject, changes: "" });
+    const answer = await providers.fetch(
+      `${sampleSyncControlUrl}?${asked.toString()}`
+    );
+    return z.number().parse(await answer.json());
+  };
   /** The items requests that reached `folder`, each its IDs. */
   const fetchedOf = async (folder: string): Promise<unknown> => {
     const asked = new URLSearchParams({ subject, folder });
@@ -182,7 +192,14 @@ export const connectSampleFeed = async (
     return await answer.json();
   };
   ours.add(connection.id);
-  return { connectionId: connection.id, post, world, fetchedOf, listsOf };
+  return {
+    connectionId: connection.id,
+    post,
+    world,
+    fetchedOf,
+    listsOf,
+    changesOf,
+  };
 };
 
 /**
@@ -471,8 +488,8 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
   return { connectionId: connection.id, subject, email };
 };
 
-/** How many requests `subject`'s Drive was sent so far. */
-export const driveReads = async (subject: string): Promise<number> => {
+/** How many times a file's content was read from `subject`'s Drive so far. */
+export const driveContentReads = async (subject: string): Promise<number> => {
   const providers = testBinding("CONNECT_PROVIDERS");
   if (!isFetcher(providers)) {
     throw new TypeError("Expected the providers Worker");
@@ -480,7 +497,10 @@ export const driveReads = async (subject: string): Promise<number> => {
   const answer = await providers.fetch(
     `${driveSyncControlUrl}?${new URLSearchParams({ subject }).toString()}`
   );
-  return z.object({ reads: z.number() }).parse(await answer.json()).reads;
+  const { contentReads } = z
+    .object({ contentReads: z.number() })
+    .parse(await answer.json());
+  return contentReads;
 };
 
 /**
@@ -654,4 +674,21 @@ export const sync = async (): Promise<void> => {
   } finally {
     vi.useRealTimers();
   }
+};
+
+/**
+ * One run of the sync as the clock runs it a poll after the last, with
+ * connect's own sources of the test's connections due as its minute
+ * passes: connect reads each person's own Drive (its declared sync) in
+ * the run, and core takes the pages it read.
+ */
+export const syncDrives = async (): Promise<void> => {
+  await connectDb()
+    .prepare(
+      "UPDATE event_sources SET poll_at = 0 WHERE connection_id IN (SELECT value FROM json_each(?))"
+    )
+    .bind(JSON.stringify([...ours]))
+    .run();
+  later(pollMs);
+  await sync();
 };

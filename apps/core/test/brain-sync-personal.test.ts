@@ -119,6 +119,12 @@ const pageEvent = (
   triggered: false,
 });
 
+/** A page's records, each read for its ID and version alone. */
+const offeredSchema = z.object({
+  payload: z.object({ records: z.array(z.unknown()) }),
+});
+const offeredRecordSchema = z.object({ id: z.string(), version: z.string() });
+
 const ackSchema = z.object({
   done: z.array(z.string()),
   failed: z.array(z.string()),
@@ -146,6 +152,15 @@ const outbox = (texts: Record<string, string>) => {
   let afterAnswer: (() => Promise<void>) | undefined;
   let nativeSyncs = true;
   let afterListing: (() => Promise<void>) | undefined;
+  /** The version the pages offered name `id` at: what connect's read answers it read. */
+  const versionOf = (id: string): string | undefined =>
+    [...offered.values()]
+      .flatMap(
+        ({ event }) =>
+          offeredSchema.safeParse(JSON.parse(event)).data?.payload.records ?? []
+      )
+      .flatMap((record) => offeredRecordSchema.safeParse(record).data ?? [])
+      .findLast((record) => record.id === id)?.version;
   const given = connectWith({
     syncSources: async (request) =>
       nativeSyncs
@@ -185,9 +200,16 @@ const outbox = (texts: Record<string, string>) => {
       return await Promise.resolve({
         contents: ids.flatMap((id) => {
           const text = texts[id];
+          const version = versionOf(id);
           return text === undefined
             ? []
-            : [{ id, content: { type: "text", text } }];
+            : [
+                {
+                  id,
+                  content: { type: "text", text },
+                  ...(version === undefined ? {} : { version }),
+                },
+              ];
         }),
         notHeld: [],
       });
@@ -1552,7 +1574,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   );
 
   it(
-    "still names a person's own Google connection to connect without the native mailbox, by its native Drive",
+    "names a person's own Google connection to connect, though no native sync of it is left",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
@@ -2192,6 +2214,194 @@ describe("a person's own Outlook mailbox in the Brain", () => {
             row.itemId === at.message.id || row.itemId === at.attachment.id
         ),
         contentReads: 0,
+      });
+    }
+  );
+});
+
+// Who a person's own items reach, sync by sync: only the files of their
+// own Google Drive go where their readers say (a file shared with a
+// colleague to the company's store, for exactly its readers); a message
+// of Gmail or Outlook and an event of either calendar stay their owner's
+// own, whoever else they name.
+/** The store item `id` of `connectionId` is in. */
+const storeOf = async (connectionId: string, id: string) =>
+  await env.DB.prepare(
+    "SELECT store FROM brain_sync_items WHERE connection_id = ? AND item_id = ?"
+  )
+    .bind(connectionId, id)
+    .first("store");
+
+describe("who what a person's own syncs bring reaches", () => {
+  beforeAll(parkWorkerSources, setUpTime.timeout);
+  beforeEach(ownSourcesOnly);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(
+    "routes a Drive file by its readers, and keeps a Gmail or Outlook message and a Google or Microsoft calendar event naming the same colleague for their owner alone",
+    setUpTime,
+    async () => {
+      const [owner, calendarOwner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      // The colleague proves their account by their own connection.
+      await personal(colleague);
+      const mine = await personal(owner);
+      // A Google calendar of another person's: a connection has one
+      // calendar sync.
+      const googleCalendars = await personal(calendarOwner);
+      const syncs = [
+        {
+          name: "drive",
+          owner,
+          connectionId: mine.connectionId,
+          sync: {
+            type: "google-workspace/drive",
+            action: "drive.changes.list",
+          },
+          kind: "file",
+        },
+        {
+          name: "gmail",
+          owner,
+          connectionId: mine.connectionId,
+          sync: gmail,
+          kind: "mail",
+        },
+        {
+          name: "outlook",
+          owner,
+          connectionId: mine.connectionId,
+          sync: outlook,
+          kind: "mail",
+          place: "inbox",
+        },
+        {
+          name: "microsoftCalendar",
+          owner,
+          connectionId: mine.connectionId,
+          sync: { type, action: "me.calendarView.list" },
+          kind: "event",
+        },
+        {
+          name: "googleCalendar",
+          owner: calendarOwner,
+          connectionId: googleCalendars.connectionId,
+          sync: {
+            type: "google-workspace/calendar",
+            action: "calendar.calendars.primary.events.list",
+          },
+          kind: "event",
+        },
+      ] as const;
+      const items = syncs.map((each) => ({
+        ...each,
+        id: `${each.name}-${unique()}`,
+        marker: markerOf(),
+        // A file the sync hands over on its own, part of nothing, naming
+        // the colleague as well: only the Drive's goes by its readers.
+        file: { id: `${each.name}-file-${unique()}`, marker: markerOf() },
+      }));
+      type Item = (typeof items)[number];
+      const box = outbox(
+        Object.fromEntries(
+          items.flatMap(({ id, name, marker, file }) => [
+            [id, `${name} ${marker}`],
+            [file.id, `${name} file ${file.marker}`],
+          ])
+        )
+      );
+      box.lists([foldersOf(mine, 1, ["inbox"])]);
+      box.offer(
+        ...items.map((item) =>
+          pageEvent(
+            {
+              connectionId: item.connectionId,
+              sync: item.sync,
+              ...("place" in item ? { place: item.place } : {}),
+              sequence: 1,
+              source: crypto.randomUUID(),
+            },
+            { owner: item.owner.userId },
+            [item.id, item.file.id].map((id, index) => ({
+              id,
+              kind: index === 0 ? item.kind : "file",
+              version: "1",
+              changedAt: "2026-11-10T09:00:00Z",
+              title: item.name,
+              // Its owner and the colleague.
+              readers: [
+                { kind: "account", id: String(item.owner.person.oid) },
+                { kind: "account", id: String(colleague.person.oid) },
+              ],
+              changedBy: null,
+              partOf: null,
+            }))
+          )
+        )
+      );
+      await run(box);
+      const reached = async (personOf: (item: Item) => Person) =>
+        Object.fromEntries(
+          await Promise.all(
+            items.map(
+              async (item) =>
+                [
+                  item.name,
+                  [
+                    await finds(personOf(item).userId, item.marker),
+                    await finds(personOf(item).userId, item.file.marker),
+                  ],
+                ] as const
+            )
+          )
+        );
+
+      expect({
+        stores: Object.fromEntries(
+          await Promise.all(
+            items.map(
+              async ({ name, connectionId, id, file }) =>
+                [
+                  name,
+                  [
+                    await storeOf(connectionId, id),
+                    await storeOf(connectionId, file.id),
+                  ],
+                ] as const
+            )
+          )
+        ),
+        owner: await reached((item) => item.owner),
+        colleague: await reached(() => colleague),
+        rejected: box.acks.rejected,
+      }).toStrictEqual({
+        stores: {
+          drive: ["shared", "shared"],
+          gmail: ["own", "own"],
+          outlook: ["own", "own"],
+          microsoftCalendar: ["own", "own"],
+          googleCalendar: ["own", "own"],
+        },
+        owner: {
+          drive: [true, true],
+          gmail: [true, true],
+          outlook: [true, true],
+          microsoftCalendar: [true, true],
+          googleCalendar: [true, true],
+        },
+        colleague: {
+          drive: [true, true],
+          gmail: [false, false],
+          outlook: [false, false],
+          microsoftCalendar: [false, false],
+          googleCalendar: [false, false],
+        },
+        rejected: [],
       });
     }
   );

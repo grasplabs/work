@@ -6,7 +6,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncPage } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -63,9 +62,8 @@ import { callTool, outputOf } from "./tool-calls.ts";
 // for the tenant, or "anyone with the link" for anyone; a page whose
 // folders don't fit in its requests giving readers it couldn't work out;
 // and a change of its sharing alone, or an un-share, never reaching core.
-// The native sync (drive-sync.ts) says who each file is shared with on
-// the same fake Drive, case by case, and the declared one says the same
-// but where it differs on purpose (own-drive-items.ts).
+// What it says of each case is pinned to what the native sync it replaced
+// said of it, but where it differs on purpose (own-drive-items.ts).
 //
 // Drive answers only a token that holds a scope its reference pages list
 // for the call (google-scopes.ts), so a sync that needs more than Read
@@ -93,15 +91,14 @@ const ownerPermission = () => ({
   permissionDetails: [{ inherited: false }],
 });
 
-/** A file the person owns in their own My Drive, its bytes a revision of its own. */
+/** A file the person owns in their own My Drive, at Drive's version of it. */
 const own = (id: string, fields: Record<string, unknown> = {}): DriveFile => ({
   id,
   name: `${id}.pdf`,
   mimeType: pdf,
   size: "8",
   modifiedTime: "2026-11-10T09:00:00.000Z",
-  version: "5",
-  headRevisionId: `rev-${id}`,
+  version: `v-${id}`,
   ownedByMe: true,
   lastModifyingUser: { emailAddress: "Colleague@Acme.test" },
   parents: [google.root],
@@ -419,7 +416,6 @@ describe("a person's own Drive as the Brain's items", () => {
       name: "Plan",
       mimeType: docType,
       size: undefined,
-      headRevisionId: undefined,
       modifiedTime: "2026-11-11T10:00:00.000Z",
     });
     // Drive's answers hold what its query leaves out, too: the code holds
@@ -442,19 +438,23 @@ describe("a person's own Drive as the Brain's items", () => {
       changes: [
         changeOf(
           own("file-000", {
-            headRevisionId: "rev-file-000-2",
+            version: "v-file-000-2",
             modifiedTime: "2026-11-12T08:00:00.000Z",
             lastModifyingUser: { emailAddress: "Anna@Acme.test" },
           })
         ),
-        // Renamed: its content, and so its version, is the same.
         changeOf(
           own("file-001", {
             name: "Renamed.pdf",
+            version: "v-file-001-2",
             modifiedTime: "2026-11-12T08:00:00.000Z",
           })
         ),
-        changeOf({ ...doc, modifiedTime: "2026-11-12T09:00:00.000Z" }),
+        changeOf({
+          ...doc,
+          modifiedTime: "2026-11-12T09:00:00.000Z",
+          version: "v-doc-2",
+        }),
         changeOf(own("file-002", { trashed: true })),
         { fileId: "file-003", removed: true, time: "2026-11-12T08:00:01.000Z" },
         changeOf(own("file-004", { ownedByMe: false })),
@@ -498,7 +498,7 @@ describe("a person's own Drive as the Brain's items", () => {
       listedFile: {
         id: "file-149",
         kind: "file",
-        version: "rev-file-149",
+        version: "v-file-149",
         changedAt: "2026-11-10T09:00:00.000Z",
         title: "file-149.pdf",
         readers: [{ kind: "account", id: reader }],
@@ -517,7 +517,7 @@ describe("a person's own Drive as the Brain's items", () => {
       edited: {
         id: "file-000",
         kind: "file",
-        version: "rev-file-000-2",
+        version: "v-file-000-2",
         changedAt: "2026-11-12T08:00:00.000Z",
         title: "file-000.pdf",
         readers: [{ kind: "account", id: reader }],
@@ -527,19 +527,17 @@ describe("a person's own Drive as the Brain's items", () => {
       renamed: {
         id: "file-001",
         kind: "file",
-        version: "rev-file-001",
+        version: "v-file-001-2",
         changedAt: "2026-11-12T08:00:00.000Z",
         title: "Renamed.pdf",
         readers: [{ kind: "account", id: reader }],
         changedBy: "colleague@acme.test",
         partOf: null,
       },
-      // Google's own formats have no revision of their bytes: when it
-      // last changed is its version.
       doc: {
         id: "doc",
         kind: "file",
-        version: "2026-11-12T09:00:00.000Z",
+        version: "v-doc-2",
         changedAt: "2026-11-12T09:00:00.000Z",
         title: "Plan",
         readers: [{ kind: "account", id: reader }],
@@ -782,31 +780,6 @@ const folderOf = (
   ...fields,
 });
 
-/** What the native sync on `connectionId` says each file's readers are, read from the start until it says no more. */
-const nativeReaders = async (connectionId: string) => {
-  const readers: Record<string, unknown> = {};
-  let cursor: string | null = null;
-  for (let read = 0; read < 10; read += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- one read after another
-    const answered: SyncPage = await exports.default.readSyncPage({
-      connectionId,
-      feed: "drive",
-      place: "own",
-      cursor,
-    });
-    for (const item of answered.items) {
-      if (!item.gone) {
-        readers[item.id] = item.readers;
-      }
-    }
-    ({ cursor } = answered);
-    if (!answered.more) {
-      break;
-    }
-  }
-  return readers;
-};
-
 /** What the declared sync on `connectionId` says each file's readers are, through a listing. */
 const declaredReaders = async (connectionId: string) => {
   const kept = fresh();
@@ -825,9 +798,6 @@ const folderReadsSince = (before: number): number =>
       return q.includes(" in parents") || q.startsWith("mimeType = ");
     }).length;
 
-/** The same readers, as both syncs name them. */
-const both = (readers: unknown) => ({ native: readers, declared: readers });
-
 /** Each record's version and readers, by ID. */
 const versionsAndReaders = (records: readonly KeptRecord[] = []) =>
   Object.fromEntries(
@@ -835,7 +805,7 @@ const versionsAndReaders = (records: readonly KeptRecord[] = []) =>
   );
 
 describe("who each file of a person's own Drive is shared with", () => {
-  it("names the readers the native sync names, case by case, but where it works them out where the native sync can't, or leaves out what it can't list", async () => {
+  it("names the readers the native sync named, case by case, but where it works them out where the native sync couldn't, or leaves out what it can't list", async () => {
     const { id: connectionId, reader } = await connected();
     const colleague = "colleague@acme.test";
     const me = { kind: "account", id: reader };
@@ -918,6 +888,11 @@ describe("who each file of a person's own Drive is shared with", () => {
       },
       "in-no-folder": {
         parents: undefined,
+        permissions: [ownerPermission(), inherited(colleague)],
+      },
+      // A folder named "" is none: never the root.
+      "in-unnamed-folder": {
+        parents: [""],
         permissions: [ownerPermission(), inherited(colleague)],
       },
       "no-permissions": { permissions: undefined },
@@ -1027,54 +1002,51 @@ describe("who each file of a person's own Drive is shared with", () => {
     }
     google.changes["own-1"] = { newStartPageToken: "own-1", changes: [] };
 
-    const native = await nativeReaders(connectionId);
     const declared = await declaredReaders(connectionId);
     expect(
-      Object.fromEntries(
-        Object.keys(cases).map((id) => [
-          id,
-          { native: native[id], declared: declared[id] },
-        ])
-      )
+      Object.fromEntries(Object.keys(cases).map((id) => [id, declared[id]]))
     ).toStrictEqual({
-      "at-top": both([me, them]),
-      "in-open-folder": both([me, them]),
+      "at-top": [me, them],
+      "in-open-folder": [me, them],
       // Under limited access, only the owner and who it was shared with on
       // the file itself, as near as the folder or two above.
-      "in-limited": both([me, { kind: "account", id: "hr@acme.test" }]),
-      "two-below-limited": both([me]),
-      "in-their-limited": both([me, them]),
+      "in-limited": [me, { kind: "account", id: "hr@acme.test" }],
+      "two-below-limited": [me],
+      "in-their-limited": [me, them],
       // A chain that doesn't reach the root, a folder the account can't
-      // see, one that comes back on itself, a file in no folder, and no
-      // permissions at all: no readers either sync could work out.
-      "under-their-top": both(null),
-      "in-hidden": both(null),
-      // Shared on itself, it is the colleague's under any folder: the
-      // declared sync reads none for it.
-      "shared-on-itself-in-hidden": { native: null, declared: [me, them] },
-      // A folder its listing leaves out: none rather than a guess.
-      "in-unlisted": { native: [me, them], declared: null },
-      "in-a-loop": both(null),
-      "in-two-folders": both(null),
-      "in-a-folder-in-two": both(null),
-      "in-no-folder": both(null),
-      "no-permissions": both(null),
-      "share-deleted": both([me]),
+      // see, one that comes back on itself, a file in no folder or in one
+      // named "", and no permissions at all: no readers, as the native
+      // sync gave none.
+      "under-their-top": null,
+      "in-hidden": null,
+      // Shared on itself, it is the colleague's under any folder, where
+      // the native sync gave none for a folder it couldn't read.
+      "shared-on-itself-in-hidden": [me, them],
+      // A folder its listing leaves out: none rather than a guess, where
+      // the native sync read it by its ID.
+      "in-unlisted": null,
+      "in-a-loop": null,
+      "in-two-folders": null,
+      "in-a-folder-in-two": null,
+      "in-no-folder": null,
+      "in-unnamed-folder": null,
+      "no-permissions": null,
+      "share-deleted": [me],
       // A domain that finds it in its own search is its tenant; one that
       // only has its link, and anyone with the link, are links: nobody.
-      "every-kind": both([
+      "every-kind": [
         me,
         { kind: "group", id: "sales@acme.test" },
         { kind: "tenant", id: "acme.test" },
         { kind: "link" },
         { kind: "link" },
-      ]),
-      "also-on-itself-under-limited": both([me, them]),
-      "link-under-limited": both([me]),
-      "details-unsaid-under-limited": both([me]),
-      "owner-details-unsaid-under-limited": both([me]),
-      "discovery-unsaid": both([me, { kind: "link" }]),
-      "nobody-named": both([me]),
+      ],
+      "also-on-itself-under-limited": [me, them],
+      "link-under-limited": [me],
+      "details-unsaid-under-limited": [me],
+      "owner-details-unsaid-under-limited": [me],
+      "discovery-unsaid": [me, { kind: "link" }],
+      "nobody-named": [me],
     });
   });
 
@@ -1263,6 +1235,29 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
+  it("takes where the change feed stands before it asks for any file, so a file edited once its listing was answered comes in the changes after it", async () => {
+    const { id: connectionId } = await connected();
+    google.files = [own("plan")];
+    google.changes["own-1"] = {
+      newStartPageToken: "own-2",
+      changes: [changeOf(own("plan", { version: "v-plan-2" }))],
+    };
+    google.changes["own-2"] = { newStartPageToken: "own-2", changes: [] };
+    // Edited as soon as Drive answered the listing: the feed stands past
+    // the edit from then on.
+    google.listed = () => {
+      google.start = "own-2";
+    };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    const listed = kept.items.get("plan")?.version;
+    await readOn(connectionId, kept);
+    expect({
+      listed,
+      changed: kept.items.get("plan")?.version,
+    }).toStrictEqual({ listed: "v-plan", changed: "v-plan-2" });
+  });
+
   it("sends who the person is beside where the change feed stands, then the page of files, then the root beside the first page of folders, and who the person is beside a page of changes", async () => {
     const { id: connectionId, reader } = await connected();
     const plan = own("plan", {
@@ -1299,25 +1294,45 @@ describe("who each file of a person's own Drive is shared with", () => {
     });
   });
 
-  it("refuses a page where Drive names an empty folder: a file's, a folder's above it, or the root a child of it names", async () => {
-    const { id: connectionId } = await connected();
-    const refusals: Record<string, string> = {};
-    google.files = [inheritingIn([""])];
-    refusals.file = await refusalOf(connectionId, "listing", null);
+  it("gives no readers to what may inherit where Drive names an empty folder, a file's, a folder's above it, or the root a child of it names, and goes on with the rest of the page", async () => {
+    const { id: connectionId, reader } = await connected();
+    const me = { kind: "account", id: reader };
+    const readersOf = async () => {
+      const kept = fresh();
+      await readOn(connectionId, kept);
+      return [...kept.items.values()].map(({ id, readers }) => ({
+        id,
+        readers,
+      }));
+    };
+    const onItself = own("on-itself", {
+      permissions: [ownerPermission(), sharedOn("colleague@acme.test")],
+    });
+    const said: Record<string, unknown> = {};
+    google.files = [inheritingIn([""]), onItself];
+    said.file = await readersOf();
     google.files = [
       folderOf("team", { parents: [""] }),
       inheritingIn(["team"]),
+      onItself,
     ];
-    refusals.folder = await refusalOf(connectionId, "listing", null);
+    said.folder = await readersOf();
     // The root's child names "" as the root: a folder at "" would seem at
     // the top of the person's My Drive.
     google.root = "";
-    google.files = [folderOf("team"), inheritingIn(["team"])];
-    refusals.root = await refusalOf(connectionId, "listing", null);
-    expect(refusals).toStrictEqual({
-      file: "failed",
-      folder: "failed",
-      root: "failed",
+    google.files = [inheritingIn([""]), onItself];
+    said.root = await readersOf();
+    const answered = [
+      { id: "inherits", readers: null },
+      {
+        id: "on-itself",
+        readers: [me, { kind: "account", id: "colleague@acme.test" }],
+      },
+    ];
+    expect(said).toStrictEqual({
+      file: answered,
+      folder: answered,
+      root: answered,
     });
   });
 
@@ -1375,17 +1390,17 @@ describe("who each file of a person's own Drive is shared with", () => {
     }).toStrictEqual({
       listing: ["brief", "notes", "plan", "still"],
       listed: {
-        plan: { version: "rev-plan", readers: [me] },
-        notes: { version: "rev-notes", readers: [me, them] },
-        brief: { version: "rev-brief", readers: [me, them] },
-        still: { version: "rev-still", readers: [me] },
+        plan: { version: "v-plan", readers: [me] },
+        notes: { version: "v-notes", readers: [me, them] },
+        brief: { version: "v-brief", readers: [me, them] },
+        still: { version: "v-still", readers: [me] },
       },
       told: ["brief", "notes", "plan"],
       changed: {
-        plan: { version: "rev-plan", readers: [me, them] },
-        notes: { version: "rev-notes", readers: [me] },
-        brief: { version: "rev-brief", readers: [me] },
-        still: { version: "rev-still", readers: [me] },
+        plan: { version: "v-plan", readers: [me, them] },
+        notes: { version: "v-notes", readers: [me] },
+        brief: { version: "v-brief", readers: [me] },
+        still: { version: "v-still", readers: [me] },
       },
     });
   });
@@ -1430,19 +1445,26 @@ describe("a person's own Drive's content", () => {
     });
   });
 
-  it("leaves out a file given away while its bytes came, and reads it once it holds still", async () => {
+  it("answers each file's content with Drive's version it read it at, none with the version it moved to for a file shared or edited while its bytes came, and none for one given away meanwhile", async () => {
     const { id: connectionId } = await connected();
-    google.files = [own("given"), own("kept")];
-    google.contents = { given: "given", kept: "kept" };
-    google.changesOnDownload = { given: { ownedByMe: false, version: "6" } };
-    const first = await contentOf(connectionId, ["given", "kept"]);
-    google.changesOnDownload = {};
-    google.files = [own("given", { ownedByMe: true, version: "6" })];
-    const again = await contentOf(connectionId, ["given"]);
-    expect({ first, again }).toStrictEqual({
-      first: { kept: pdfOf("kept") },
-      again: { given: pdfOf("given") },
+    google.files = [own("given"), own("shared"), own("kept")];
+    google.contents = { given: "given", shared: "shared", kept: "kept" };
+    google.changesOnDownload = {
+      given: { ownedByMe: false, version: "v-given-2" },
+      shared: { version: "v-shared-2" },
+    };
+    await held(connectionId, ["given", "shared", "kept"]);
+    const read = await exports.default.readSyncContent({
+      connectionId,
+      type: declaredType,
+      place: "",
+      ids: ["given", "shared", "kept"],
     });
+    expect(read.contents).toStrictEqual([
+      { id: "given", content: null },
+      { id: "shared", content: null, version: "v-shared-2", moved: true },
+      { id: "kept", content: pdfOf("kept"), version: "v-kept" },
+    ]);
   });
 
   // A stub, as the deadline is the isolate's own: no test through connect can pass it.

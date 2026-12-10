@@ -159,6 +159,10 @@ export interface Google {
   gone: Record<string, number>;
   /** How Google answers the next `changes.getStartPageToken`: its status. */
   startFails?: number;
+  /** Where the change feed of the account's own files stands, where a test says: else `own-1`. */
+  start?: string;
+  /** What happens at Google once it answered a listing of the account's own files. */
+  listed?: () => void;
   /** Whether files.list says its search was incomplete. */
   incomplete: boolean;
   /** How files.list refuses one query (`q`), where a test says: its status and reason. */
@@ -302,6 +306,8 @@ export const reset = (): void => {
   google.throttledDownloads = 0;
   google.gone = {};
   google.startFails = undefined;
+  google.start = undefined;
+  google.listed = undefined;
   google.incomplete = false;
   google.refusedQuery = undefined;
   google.listingPage = 100;
@@ -433,6 +439,15 @@ const listing = (url: URL): Response => {
   });
 };
 
+/** files.list, then what happens at Google once a listing of the account's own files was answered. */
+const listingThen = (url: URL): Response => {
+  const answer = listing(url);
+  if ((url.searchParams.get("q") ?? "").includes("'me' in owners")) {
+    google.listed?.();
+  }
+  return answer;
+};
+
 /** Why `url` asks for a query option its method's page doesn't list, if it does. */
 const undocumented = (url: URL): Response | undefined => {
   const method = documented.find((each) => each.path.test(url.pathname));
@@ -477,9 +492,13 @@ const changesCall = (url: URL): Response => {
     }
     const fails = google.startFails;
     google.startFails = undefined;
-    return fails === undefined
-      ? Response.json({ startPageToken: `${driveId ?? "own"}-1` })
-      : failure(fails);
+    if (fails !== undefined) {
+      return failure(fails);
+    }
+    return Response.json({
+      startPageToken:
+        driveId === null ? (google.start ?? "own-1") : `${driveId}-1`,
+    });
   }
   if (google.throttledChanges > 0) {
     google.throttledChanges -= 1;
@@ -599,7 +618,7 @@ export const googleDrive = (providers: ReturnType<typeof fakeProviders>) => {
     if (path.startsWith("/drive/v3/changes")) {
       return changesCall(url);
     }
-    return path === "/drive/v3/files" ? listing(url) : fileCall(url);
+    return path === "/drive/v3/files" ? listingThen(url) : fileCall(url);
   });
   /** What reached Google, as paths with their query. */
   const sentToGoogle = () =>

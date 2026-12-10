@@ -83,10 +83,19 @@ const siteChoices = {
   },
 };
 
-/** A page of the account's notes, as the app answers them, and where the next begins. */
+/**
+ * A page of the account's notes, as the app answers them, and where the
+ * next begins: a note shared with others names the accounts that may read
+ * it (`sharedWith`).
+ */
 const NotePage = v.object({
   notes: v.array(
-    v.object({ id: v.string(), version: v.string(), title: v.string() })
+    v.object({
+      id: v.string(),
+      version: v.string(),
+      title: v.string(),
+      sharedWith: v.array(v.string()).optional(),
+    })
   ),
   next: v.string().nullable(),
 });
@@ -94,14 +103,25 @@ const NotePage = v.object({
 /** A note's text, as the app answers it. */
 const NoteText = v.object({ text: v.string() });
 
-/** An item of the app's as the Brain's syncs read it. */
-const brainRecord = (id: string, title: string, version = "v1") => ({
+/** An item of the app's as the Brain's syncs read it, its readers the accounts of `sharedWith`, else unsaid. */
+const brainRecord = (
+  id: string,
+  title: string,
+  version = "v1",
+  sharedWith?: string[]
+) => ({
   id,
   kind: "file" as const,
   version,
   changedAt: "2026-12-01T09:00:00Z",
   title,
-  readers: null,
+  readers:
+    sharedWith === undefined
+      ? null
+      : sharedWith.map((account) => ({
+          kind: "account" as const,
+          id: account,
+        })),
   changedBy: null,
   partOf: null,
 });
@@ -299,8 +319,8 @@ export default defineConnector({
           returns: NotePage,
         });
         return {
-          records: notes.map(({ id, version, title }) =>
-            brainRecord(id, title, version)
+          records: notes.map(({ id, version, title, sharedWith }) =>
+            brainRecord(id, title, version, sharedWith)
           ),
           checkpoint: next ?? "end",
           hasMore: next !== null,
