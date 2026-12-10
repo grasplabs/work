@@ -2,7 +2,6 @@ import {
   AppWindowIcon,
   CircleHelpIcon,
   FileDocIcon,
-  RocketIcon,
   UsersIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
@@ -24,12 +23,6 @@ export interface BrainSection {
 }
 
 export const brainSections: BrainSection[] = [
-  {
-    slug: "vision",
-    key: "1 Vision",
-    group: "vision",
-    icon: RocketIcon,
-  },
   {
     slug: "teams",
     key: "2 Inventory/Teams",
@@ -126,9 +119,6 @@ export const noteGroups = (folder: Folder): NoteGroup[] => {
   );
 };
 
-/** How many notes a part's page shows, which is the count the home and the navigation give it too. */
+/** How many notes a part's list shows as rows, which is the count the home gives it too: a group's own page heads its rows and is not one. */
 export const shownCount = (folder: Folder): number =>
-  noteGroups(folder).reduce(
-    (sum, group) => sum + group.notes.length + (group.page ? 1 : 0),
-    0
-  );
+  noteGroups(folder).reduce((sum, group) => sum + group.notes.length, 0);

@@ -231,7 +231,7 @@ export const statementKindLabel: Record<StatementKind, MessageDescriptor> = {
 };
 
 /** A workflow's status, on a note's timeline. */
-const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
+export const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
   drawn: msg({ message: "Drawn", context: "workflow status" }),
   designed: msg({ message: "Designed", context: "workflow status" }),
   testing: msg({ message: "Testing", context: "workflow status" }),
@@ -764,7 +764,7 @@ const workflowsUsing = (ws: Workspace, names: string[]): Workflow[] => {
 };
 
 /** The connector for a system, found by its name or any name a workflow step uses for it. */
-const connectionFor = (ws: Workspace, names: string[]) => {
+export const connectionFor = (ws: Workspace, names: string[]) => {
   const wanted = new Set(names.map((name) => name.toLowerCase()));
   return ws.connections.find(
     (candidate) =>

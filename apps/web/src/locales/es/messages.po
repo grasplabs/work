@@ -258,6 +258,11 @@ msgstr "Antes {before}, después {after}"
 msgid "{blocks, plural, one {Show all # paragraph} other {Show all # paragraphs}}"
 msgstr "{blocks, plural, one {Mostrar # párrafo} other {Mostrar los # párrafos}}"
 
+#: src/brain/brain-lists.tsx
+msgctxt "the Brain's list of questions: where the board's own are"
+msgid "{board, plural, one {One more question, for the board, is on the Vision page.} other {# more questions, for the board, are on the Vision page.}}"
+msgstr "{board, plural, one {Una pregunta más, para la dirección, está en la página de visión.} other {# preguntas más, para la dirección, están en la página de visión.}}"
+
 #: src/routes/_shell.settings.security.tsx
 msgid "{browser} on {system}"
 msgstr "{browser} en {system}"
@@ -1276,6 +1281,11 @@ msgstr "Han salido {out} de {all} enlaces. Los demás salen en su día, o en cua
 msgid "{owed, plural, one {Every link is out. # still needs you.} other {Every link is out. # still need you.}}"
 msgstr "{owed, plural, one {Todos los enlaces están enviados. # aún te necesita.} other {Todos los enlaces están enviados. # aún te necesitan.}}"
 
+#: src/brain/brain-lists.tsx
+msgctxt "a group of questions, under who can answer them"
+msgid "{owner} can answer"
+msgstr "{owner} puede responder"
+
 #: src/brain/activity-page.tsx
 msgid "{owner}: “{answer}”"
 msgstr "{owner}: «{answer}»"
@@ -1614,6 +1624,11 @@ msgstr "{team}, versión {version}; se está retirando"
 #: src/brain/thinking/use-thinking.ts
 msgid "{team}: “{words}”"
 msgstr "{team}: «{words}»"
+
+#: src/brain/brain-lists.tsx
+msgctxt "how many teams named a tool"
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# equipo} other {# equipos}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
@@ -2155,6 +2170,11 @@ msgstr "Sobre {aboutShown}"
 #: src/settings/ai-spend.tsx
 msgid "About {ending} by the end of the month"
 msgstr "Unos {ending} a final de mes"
+
+#: src/brain/brain-lists.tsx
+msgctxt "what a question is about"
+msgid "About {subjects}"
+msgstr "Sobre {subjects}"
 
 #: src/brain/brain.ts
 msgid "About teams"
@@ -2751,6 +2771,11 @@ msgstr "Herramienta de IA"
 msgid "All"
 msgstr "Todo"
 
+#: src/brain/brain-list.tsx
+msgctxt "a Brain list's filter: every row"
+msgid "All"
+msgstr "Todo"
+
 #: src/settings/interview-links.tsx
 msgctxt "every link that is out"
 msgid "All"
@@ -3170,6 +3195,11 @@ msgstr "Responder con fuentes"
 #: src/brain/brain.ts
 msgid "Answered"
 msgstr "Respuesta"
+
+#: src/brain/brain-lists.tsx
+msgctxt "a question's step, on the Brain's list of questions"
+msgid "Answered"
+msgstr "Respondida"
 
 #: src/brain/brain.ts
 msgid "Answered by"
@@ -4168,6 +4198,11 @@ msgstr "Recibida"
 msgid "Came up in {source}"
 msgstr "Surgió en {source}"
 
+#: src/brain/brain-lists.tsx
+msgctxt "a tool Grasp can reach once connected"
+msgid "Can be connected"
+msgstr "Se puede conectar"
+
 #: src/agents/setup/review-step.tsx
 msgid "Can do"
 msgstr "Puede hacer"
@@ -4821,6 +4856,7 @@ msgid "Clear"
 msgstr "Borrar"
 
 #: src/agents/setup/apps-picker.tsx
+#: src/brain/brain-list.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -4912,6 +4948,11 @@ msgstr "¿Cerrar esta pregunta sin respuesta?"
 #: src/chat/brain-questions.tsx
 msgid "Close without an answer"
 msgstr "Cerrar sin respuesta"
+
+#: src/brain/brain-lists.tsx
+msgctxt "a question's step, on the Brain's list of questions"
+msgid "Closed"
+msgstr "Cerrada"
 
 #: src/settings/interviews.tsx
 msgid "Closed {close}"
@@ -5198,6 +5239,11 @@ msgstr "conectado"
 #: src/agents/setup/apps-step.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/ai-providers.tsx
+msgid "Connected"
+msgstr "Conectado"
+
+#: src/brain/brain-lists.tsx
+msgctxt "a tool Grasp can reach"
 msgid "Connected"
 msgstr "Conectado"
 
@@ -5829,6 +5875,11 @@ msgstr "Modelo de datos"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Date"
+msgstr "Fecha"
+
+#: src/brain/brain-lists.tsx
+msgctxt "the day a source came in"
 msgid "Date"
 msgstr "Fecha"
 
@@ -8423,6 +8474,7 @@ msgstr "Concedió un permiso"
 msgid "Grasp"
 msgstr "Grasp"
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "Grasp access"
 msgstr "Acceso de Grasp"
@@ -8450,6 +8502,10 @@ msgstr "Grasp está disponible"
 #: src/error-words.ts
 msgid "Grasp can no longer read your company directory. An admin needs to connect it again."
 msgstr "Grasp ya no puede leer el directorio de tu empresa. Un administrador tiene que volver a conectarlo."
+
+#: src/brain/brain-lists.tsx
+msgid "Grasp can reach it"
+msgstr "Grasp puede acceder"
 
 #: src/core-dropped-error.ts
 #: src/core.ts
@@ -9163,6 +9219,11 @@ msgstr "Cuánto piensa"
 msgid "How hard should {name} think?"
 msgstr "¿Cuánto debe pensar {name}?"
 
+#: src/brain/brain-lists.tsx
+msgctxt "a source: said, written, seen in use or done in a run"
+msgid "How it came"
+msgstr "Cómo llegó"
+
 #: src/connections/add-connector.tsx
 msgid "How it signs in"
 msgstr "Cómo se inicia sesión"
@@ -9487,6 +9548,7 @@ msgstr "En la zona horaria de la empresa"
 msgid "In this chat only, until you delete it. Anything it sends or changes still waits for you to confirm."
 msgstr "Solo en este chat, hasta que lo borres. Todo lo que envíe o cambie sigue esperando a que lo confirmes."
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgctxt "note property: the drawn version of this workflow on the Workflows page"
 msgid "In Workflows"
@@ -10302,6 +10364,8 @@ msgid "Knowledge"
 msgstr "Conocimiento"
 
 #: src/brain/atlas-overlays.tsx
+#: src/brain/brain-list.tsx
+#: src/brain/brain-lists.tsx
 #: src/brain/region-list.tsx
 msgid "Known"
 msgstr "Conocido"
@@ -11083,6 +11147,11 @@ msgstr "Creando {name}…"
 msgid "Manage"
 msgstr "Gestionar"
 
+#: src/brain/brain-lists.tsx
+msgctxt "a tool's connection, on the Brain's list of tools"
+msgid "Manage"
+msgstr "Gestionar"
+
 #: src/connections/integration-item.tsx
 msgid "Manage {app}"
 msgstr "Gestionar {app}"
@@ -11542,6 +11611,7 @@ msgstr "Indica de dónde sale la respuesta."
 msgid "name@company.com"
 msgstr "nombre@empresa.com"
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "Named by"
 msgstr "Mencionada por"
@@ -11553,6 +11623,10 @@ msgstr "Nombradas por los equipos, en ninguna región"
 #: src/brain/brain.ts
 msgid "Named in {source}"
 msgstr "Se mencionó en {source}"
+
+#: src/brain/brain-lists.tsx
+msgid "Named in a question still open"
+msgstr "Mencionada en una pregunta pendiente"
 
 #: src/brain/brain-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -11919,6 +11993,7 @@ msgstr "Sin conexión"
 msgid "No connection. What you said is kept, and the conversation goes on by itself once you're back online."
 msgstr "Sin conexión. Lo que has dicho está guardado y la conversación seguirá sola en cuanto vuelvas a estar en línea."
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "No connector yet"
 msgstr "Aún sin conector"
@@ -12169,6 +12244,11 @@ msgstr "Aún no hay tablas"
 msgid "No team has a skill of its own yet."
 msgstr "Ningún equipo tiene aún skills propias."
 
+#: src/brain/brain-lists.tsx
+msgctxt "the pieces of work no team is named for"
+msgid "No team yet"
+msgstr "Aún sin equipo"
+
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
 msgstr "Ningún equipo"
@@ -12371,6 +12451,8 @@ msgstr "Ninguna de tus ejecuciones recientes de este flujo de trabajo se puede v
 
 #: src/agents/setup/review-step.tsx
 #: src/apps/app-settings.tsx
+#: src/brain/brain-list.tsx
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 #: src/drafts/share-with-team.tsx
 #: src/routes/_shell.settings.billing.tsx
@@ -12496,6 +12578,7 @@ msgctxt "a task in a list"
 msgid "Not done"
 msgstr "Sin hacer"
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "Not drawn yet"
 msgstr "Aún sin trazar"
@@ -12778,9 +12861,17 @@ msgstr "Aquí no hay nada"
 msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
 msgstr "Todavía no se puede usar nada de esto en los chats: cada herramienta sigue en Nunca hasta que la permitas."
 
+#: src/brain/brain-list.tsx
+msgid "Nothing here yet."
+msgstr "Aquí aún no hay nada."
+
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
 msgstr "Aún no hay nada en el cerebro que puedas leer"
+
+#: src/brain/brain-list.tsx
+msgid "Nothing in this list matches."
+msgstr "Nada de esta lista coincide."
 
 #: src/workflows/workflow-flow.tsx
 msgid "Nothing is drawn yet. Tell Grasp in the chat how this work runs and its steps come here."
@@ -16079,6 +16170,10 @@ msgstr "Buscar en el cerebro"
 msgid "Search the web"
 msgstr "Buscar en internet"
 
+#: src/brain/brain-list.tsx
+msgid "Search this list"
+msgstr "Buscar en esta lista"
+
 #: src/settings/time-zone-field.tsx
 msgid "Search time zones"
 msgstr "Buscar zonas horarias"
@@ -16637,6 +16732,10 @@ msgstr "Mostrar contenido"
 msgid "Show events"
 msgstr "Mostrar eventos"
 
+#: src/brain/brain-list.tsx
+msgid "Show every row"
+msgstr "Mostrar todas las filas"
+
 #: src/chat/held-writes.tsx
 msgid "Show exactly what was sent"
 msgstr "Mostrar exactamente lo que se envió"
@@ -16911,6 +17010,11 @@ msgstr "Firma electrónica"
 
 #: src/inbox/items.ts
 #: src/routes/_shell.settings.members.tsx
+msgid "Since"
+msgstr "Desde"
+
+#: src/brain/brain-lists.tsx
+msgctxt "since when a question stands where it is"
 msgid "Since"
 msgstr "Desde"
 
@@ -17447,10 +17551,16 @@ msgstr "Inicia la versión {version} en tu nombre, con la entrada que le des."
 msgid "Starts when a new message or file arrives in a connected account."
 msgstr "Se inicia cuando llega un mensaje o archivo nuevo a una cuenta conectada."
 
+#: src/brain/brain-lists.tsx
+msgctxt "a Brain list's column: Known or Still waiting"
+msgid "State"
+msgstr "Estado"
+
 #: src/brain/brain.ts
 msgid "Statement"
 msgstr "Afirmación"
 
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 msgid "Statements"
 msgstr "Afirmaciones"
@@ -17493,6 +17603,11 @@ msgstr "Paso"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
+msgid "Step"
+msgstr "Paso"
+
+#: src/brain/brain-lists.tsx
+msgctxt "where a question stands: still open, answered or closed"
 msgid "Step"
 msgstr "Paso"
 
@@ -17553,6 +17668,7 @@ msgstr "aún pendiente"
 
 #: src/brain/atlas-map.ts
 #: src/brain/atlas-overlays.tsx
+#: src/brain/brain-lists.tsx
 #: src/brain/brain.ts
 #: src/brain/region-list.tsx
 msgid "Still open"
@@ -17567,6 +17683,8 @@ msgid "Still trying · {tries} tries"
 msgstr "Aún intentándolo · {tries} intentos"
 
 #: src/brain/atlas-overlays.tsx
+#: src/brain/brain-list.tsx
+#: src/brain/brain-lists.tsx
 #: src/brain/region-list.tsx
 msgid "Still waiting"
 msgstr "Aún en espera"
@@ -22452,15 +22570,40 @@ msgstr "¿Qué colores debe tener?"
 msgid "Which links to show"
 msgstr "Qué enlaces mostrar"
 
+#: src/brain/brain-lists.tsx
+msgid "Which questions to show"
+msgstr "Qué preguntas ver"
+
+#: src/brain/brain-lists.tsx
+msgid "Which sources to show"
+msgstr "Qué fuentes ver"
+
+#: src/brain/brain-lists.tsx
+msgid "Which teams to show"
+msgstr "Qué equipos ver"
+
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Which tools are blocked"
 msgstr "Qué herramientas están bloqueadas"
+
+#: src/brain/brain-lists.tsx
+msgid "Which tools to show"
+msgstr "Qué herramientas ver"
+
+#: src/brain/brain-lists.tsx
+msgid "Which workflows to show"
+msgstr "Qué flujos de trabajo ver"
 
 #: src/workflows/workflow-flow.tsx
 msgid "While"
 msgstr "Mientras"
 
 #: src/activity/audit-event.tsx
+msgid "Who"
+msgstr "Quién"
+
+#: src/brain/brain-lists.tsx
+msgctxt "who gave a source, as a role"
 msgid "Who"
 msgstr "Quién"
 
@@ -22621,6 +22764,10 @@ msgstr "Con {parts}"
 #: src/brain/brain.ts
 msgid "With {person}"
 msgstr "Con {person}"
+
+#: src/brain/brain-lists.tsx
+msgid "With a question still open"
+msgstr "Con una pregunta pendiente"
 
 #: src/apps/app-data.tsx
 msgctxt "a change's source: deleted with a record it pointed at"

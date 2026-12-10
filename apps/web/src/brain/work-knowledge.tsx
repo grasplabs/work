@@ -35,6 +35,7 @@ import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
+import { restsOnKind } from "./rests-on.ts";
 
 // A piece of work's Knowledge tab (prototype `inside-knowledge.tsx`, at
 // `30e1e9f0`): what Grasp knows about it in its own sentences
@@ -69,25 +70,6 @@ const restsOnText: Readonly<Record<RestsOn, MessageDescriptor>> = {
   written: msg`Written in a document`,
   seen: msg`Seen in use`,
   done: msg`Done in a run`,
-};
-
-const restsOnKind: Readonly<Record<RestsOn, MessageDescriptor>> = {
-  said: msg({
-    message: "Said",
-    context: "what something known rests on: people said it",
-  }),
-  written: msg({
-    message: "Written",
-    context: "what something known rests on: a document says it",
-  }),
-  seen: msg({
-    message: "Seen",
-    context: "what something known rests on: Grasp saw it in use",
-  }),
-  done: msg({
-    message: "Done",
-    context: "what something known rests on: it happened in a run",
-  }),
 };
 
 /** Where the page has room for what Grasp is sure of beside the story. */

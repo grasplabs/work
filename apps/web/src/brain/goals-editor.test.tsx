@@ -21,7 +21,7 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
+import { Route as noteRoute } from "../routes/_shell.brain.$noteId.tsx";
 import { buildBrain } from "./brain.ts";
 import { GoalsEditor } from "./goals-editor.tsx";
 import { testWorkspace } from "./test-workspace.ts";
@@ -38,7 +38,7 @@ Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 // (the router plugin's code splitting): fetched while this file loads, before
 // any hook or test runs, so none of the time one is given goes to it, however
 // busy the machine is.
-await sectionRoute.options.component?.preload?.();
+await noteRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -308,7 +308,7 @@ describe("the board's goals, as an admin changes them", () => {
   });
 });
 
-/** The Brain's Vision part for someone of `role`, as its route draws it. */
+/** The Brain's Vision page for someone of `role`, as its route draws it. */
 const visionFor = async (role: "admin" | "user"): Promise<void> => {
   const workspace = testWorkspace();
   const top = createRootRoute({ component: Outlet });
@@ -329,20 +329,20 @@ const visionFor = async (role: "admin" | "user"): Promise<void> => {
     component: Outlet,
   });
   const placedAt = {
-    id: "/sections/$sectionId",
-    path: "sections/$sectionId",
+    id: "/$noteId",
+    path: "$noteId",
     getParentRoute: () => brain,
   };
   // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const placed = placedAt as Parameters<typeof sectionRoute.update>[0];
-  const section = sectionRoute.update(placed);
+  const placed = placedAt as Parameters<typeof noteRoute.update>[0];
+  const note = noteRoute.update(placed);
   const router = createRouter({
     routeTree: top.addChildren([
-      shell.addChildren([brain.addChildren([section])]),
+      shell.addChildren([brain.addChildren([note])]),
     ]),
     history: createMemoryHistory({
-      initialEntries: ["/brain/sections/vision"],
+      initialEntries: ["/brain/vision"],
     }),
     context: { core: {} },
   });
@@ -359,7 +359,7 @@ const visionFor = async (role: "admin" | "user"): Promise<void> => {
   });
 };
 
-describe("the Brain's Vision part", () => {
+describe("the Brain's Vision page", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -389,7 +389,7 @@ describe("the Brain's Vision part", () => {
       },
     }).toStrictEqual({
       admin: { editor: true, add: 1 },
-      member: { heading: "Vision", editor: false, add: 0 },
+      member: { heading: "Vision page", editor: false, add: 0 },
     });
   });
 });

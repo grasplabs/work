@@ -70,6 +70,7 @@ import {
 } from "../brain/brain.ts";
 import type { Note, NoteEvent, NotePoint, NoteRef } from "../brain/brain.ts";
 import { useCanForget, useForget } from "../brain/forget.tsx";
+import { GoalsEditor } from "../brain/goals-editor.tsx";
 import {
   nameableFrom,
   NoteBrainPage,
@@ -857,6 +858,10 @@ const BrainPageNote = (parts: NoteParts) => {
       />
       {company ? null : (
         <div {...stylex.props(styles.rest)}>
+          {/* The Vision page is where the board's goals are listed and, by admins, reworded. */}
+          {note.kind === "vision" && isAdmin(identity.role) ? (
+            <GoalsEditor goals={workspace.goals} />
+          ) : null}
           <SourceBody {...parts} />
           {events > 0 || note.open.length > 0 ? (
             <Fold count={events} title={t`Timeline`}>

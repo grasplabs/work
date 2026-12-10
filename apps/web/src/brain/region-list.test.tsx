@@ -630,13 +630,12 @@ describe("the list beside the brain", () => {
 
   it("leads from the tools' row to the list of tools, which marks the tool a question still open names", async () => {
     await brainOn("/brain/sections/tools", withToolQuestion());
-    // Each tool's card title, under the group of tools mentioned.
-    const marked = [...document.querySelectorAll("h3")]
-      .filter(
-        (title) =>
-          title.parentElement?.textContent.includes("still open") === true
-      )
-      .map((title) => title.textContent);
+    // Each tool's row, by its name.
+    const marked = [
+      ...document.querySelectorAll<HTMLTableRowElement>("table tbody tr"),
+    ]
+      .filter((row) => row.textContent.includes("question still open"))
+      .map((row) => row.querySelector("a[data-row-target]")?.textContent);
     expect(marked).toStrictEqual(["CRM"]);
   });
 

@@ -1,4 +1,4 @@
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -110,7 +110,7 @@ interface Tone {
 }
 
 /** Each group's colours: a pale ground, the grid on it, the drawing's lines and fills, and an icon's ink. */
-export const tone: Record<Group, Tone> = {
+const tone: Record<Group, Tone> = {
   company: {
     ground: hues.companyGround,
     grid: hues.companyGrid,
@@ -197,35 +197,7 @@ const styles = stylex.create({
   },
   drawing: { height: `calc(2 * ${space["16"]})` },
   drawingSmall: { height: space["24"] },
-  // The home: a block for each part of the brain.
-  blocks: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [media.sm]: "repeat(2, minmax(0, 1fr))",
-      [media.xl]: "repeat(3, minmax(0, 1fr))",
-    },
-    columnGap: space["6"],
-    rowGap: space["8"],
-  },
-  // A block's name, with how many it holds at the far end.
-  nameRow: {
-    display: "flex",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    gap: space["3"],
-    minWidth: 0,
-    marginTop: space["2"],
-  },
-  count: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
 });
-
-/** The grid of blocks and a block's name row, for a part's own page. */
-export const blockStyles = {
-  nameRow: styles.nameRow,
-  count: styles.count,
-  blocks: styles.blocks,
-} as const;
 
 /** A pale field with a dashed grid, the drawing in the middle. A note's block uses a shorter one. */
 export const Panel = ({
