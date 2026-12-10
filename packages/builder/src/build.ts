@@ -21,34 +21,14 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import {
-  graspLockSchema,
-  packageBuilderContract,
-  packageEntrySchema,
-  packageTypesLockSchema,
-} from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import { bundled } from "./bundle.ts";
+import { buildRequestSchema, typesRequestSchema } from "./protocol.ts";
 import { tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
 import { codeOf, isSystemError, StoreError, storeAt } from "./store.ts";
 import { packageTypes } from "./types.ts";
-
-/** A build request (`POST /build`): the contract it speaks, a lock, a target and what the App imports of it. */
-export const buildRequestSchema = z.strictObject({
-  contract: z.literal(packageBuilderContract),
-  lock: graspLockSchema,
-  target: z.enum(["browser", "worker"]),
-  imports: z.record(packageEntrySchema, z.array(z.string().min(1))),
-});
-
-/** A types request (`POST /types`): the contract it speaks, a lock and its types-only part. */
-export const typesRequestSchema = z.strictObject({
-  contract: z.literal(packageBuilderContract),
-  lock: graspLockSchema,
-  types: packageTypesLockSchema,
-});
 
 /** What the server hands a build's process: the request, its folder, where packages come from, its limits. */
 export const buildTaskSchema = z.strictObject({

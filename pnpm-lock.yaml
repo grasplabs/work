@@ -1001,6 +1001,9 @@ importers:
 
   apps/gateway:
     dependencies:
+      '@grasp-os/builder':
+        specifier: workspace:*
+        version: link:../../packages/builder
       '@grasp-os/mail':
         specifier: workspace:*
         version: link:../../packages/mail

@@ -1,7 +1,9 @@
+import { logHeader } from "@grasp-os/builder/protocol";
 import { log } from "@grasp-os/shared/log";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { builderMachine } from "./builder-machine.ts";
 import { packagesHost } from "./package-store.ts";
 
 // One build of the package builder (builder.ts): an object of its own,
@@ -15,26 +17,30 @@ import { packagesHost } from "./package-store.ts";
 // end, failed, or cancelled by its reader once the answer has begun (the
 // builder sends it only when the build is done). A container that is lost
 // is destroyed as it is answered unavailable. That is one call (the
-// Container API's `destroy()`), with no timer: if it fails, or the object
-// is reset before it is made, Cloudflare stops the container shortly
-// after its object becomes inactive (measured: about 26 s), as it would
-// with no call. A build that doesn't answer is bounded by the builder's
-// own `buildMs` (five minutes), behind it by the platform's own cap on an
-// object's pending work (15 minutes).
+// Container API's `destroy()`), with no timer, made as soon as the
+// answer settles and waited for by the object (`waitUntil`): if it
+// fails, or the object is reset before it is made, Cloudflare stops the
+// container shortly after its object becomes inactive (measured: about
+// 26 s), as it would with no call. A build that doesn't answer is bounded
+// by the builder's own `buildMs` (five minutes), behind it by the
+// platform's own cap on an object's pending work (15 minutes).
+//
+// A 200 of a build the builder says was built whole (its log record's
+// `outcome`) is marked cacheable (`cacheableHeader`): the same request
+// makes the same answer under the same builder, which the gateway keeps
+// for the next to ask it (builder.ts). Anything else (a refusal, a build
+// with an entry too large, a failure) is never kept.
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
 
-/**
- * One container: what every graph measured builds in, with room (findings:
- * package-builds-container-test). A change of memory or disk changes no
- * `BUILDER_VERSION` (builder.ts), so a "too large to build" kept from the
- * smaller machine would stand: whoever raises it changes the image too, or
- * what the version is the hash of (deploy-platform).
- */
-const instance = { vcpu: 1, memoryMib: 2048, diskMb: 4000 };
+/** The header the object marks an answer the gateway may keep with (builder.ts takes it off). */
+export const cacheableHeader = "x-builder-cacheable";
 
-/** The builder's log record, as its answer's `x-builder-log` header carries it (packages/builder's `logHeader`). */
+/** The waits between health checks as the container starts: short at first, as most start fast, then every 100 ms. */
+const healthWaitMs = (tries: number): number => Math.min(25 * 2 ** tries, 100);
+
+/** The builder's log record, as its answer's `logHeader` carries it. */
 const recordSchema = z
   .object({ level: z.enum(["info", "warn", "error"]), event: z.string() })
   .catchall(z.union([z.string(), z.number()]));
@@ -77,7 +83,7 @@ export class BuilderInstance extends DurableObject {
       );
       container.start({
         image: container.images.builder ?? "",
-        instance,
+        instance: builderMachine,
         enableInternet: false,
         env: { PACKAGES_URL: `http://${packagesHost}` },
       });
@@ -90,7 +96,7 @@ export class BuilderInstance extends DurableObject {
           throw new Error("The builder's container didn't start serving.");
         }
         // oxlint-disable-next-line no-await-in-loop -- until it serves
-        await scheduler.wait(100);
+        await scheduler.wait(healthWaitMs(tries));
       }
       step = "request";
       const answer = await port.fetch(
@@ -104,7 +110,7 @@ export class BuilderInstance extends DurableObject {
       );
       let header: unknown = null;
       try {
-        header = JSON.parse(answer.headers.get("x-builder-log") ?? "null");
+        header = JSON.parse(answer.headers.get(logHeader) ?? "null");
       } catch {
         // No record: nothing to log.
       }
@@ -122,17 +128,23 @@ export class BuilderInstance extends DurableObject {
       // been cancelled.
       const { readable, writable } = new TransformStream<Uint8Array>();
       const passed = new Response(readable, answer);
-      passed.headers.delete("x-builder-log");
-      void (async () => {
-        try {
-          await (answer.body === null
-            ? writable.close()
-            : answer.body.pipeTo(writable));
-        } catch {
-          // Failed or cancelled: the reader sees it.
-        }
-        await destroyed(container);
-      })();
+      passed.headers.delete(logHeader);
+      passed.headers.delete(cacheableHeader);
+      if (answer.status === 200 && record.data?.outcome === "built") {
+        passed.headers.set(cacheableHeader, "true");
+      }
+      this.ctx.waitUntil(
+        (async () => {
+          try {
+            await (answer.body === null
+              ? writable.close()
+              : answer.body.pipeTo(writable));
+          } catch {
+            // Failed or cancelled: the reader sees it.
+          }
+          await destroyed(container);
+        })()
+      );
       return passed;
     } catch {
       log.error("gateway.builder_lost", {
@@ -140,7 +152,7 @@ export class BuilderInstance extends DurableObject {
         ms: Date.now() - asked,
         organization,
       });
-      void destroyed(container);
+      this.ctx.waitUntil(destroyed(container));
       return Response.json({ unavailable: true }, { status: 503 });
     }
   }

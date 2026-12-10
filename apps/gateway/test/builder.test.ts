@@ -1,4 +1,10 @@
-import { createExecutionContext, runInDurableObject } from "cloudflare:test";
+import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
+import { packageBuilderContract } from "@grasp-os/shared/packages";
+import {
+  createExecutionContext,
+  runInDurableObject,
+  waitOnExecutionContext,
+} from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -29,6 +35,14 @@ import { rateLimiter } from "./rate-limiter.ts";
 //    rather than the builder unavailable, or its log names no organization.
 // 6. A container outlives its answer, or is stopped before its answer has
 //    been read from it to its end.
+// 7. A kept build is served for another request, another path or another
+//    builder's version; or a build is kept that isn't the same every time
+//    (a refusal, a build with an entry too large, a failure), or kept cut
+//    short (its answer cancelled or shorter than it said), so every
+//    organization asking the same is answered wrong for good; or the
+//    gateway's own marks reach core.
+// 8. A request too large, or one that isn't a build, starts a container
+//    or counts towards an organization's builds.
 
 /** A tarball's bytes and their integrity, as a lock names it. */
 const tarball = async (text: string) => {
@@ -111,14 +125,15 @@ const standIn = (build: () => Promise<Response>) => {
  * The entrypoint as a core's binding naming `organization` reaches it,
  * held to `limiter`, its builder objects answering at once, the
  * organization of each request they take listed in `reached`, deployed
- * with `version`, each answer `answer`.
+ * with `version`, each answer `answer`, what it waits for in `ctx`.
  */
 const builderFor = (
   organization: string,
   limiter: ReturnType<typeof rateLimiter>,
   reached: string[],
   version = "the builder's version",
-  answer = (): Response => new Response("built")
+  answer = (): Response => new Response("built"),
+  ctx = createExecutionContext()
 ): Builder => {
   const answering = new Proxy(env.BUILDERS, {
     get: (target, key): unknown => {
@@ -134,19 +149,61 @@ const builderFor = (
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  const ctx = createExecutionContext();
   Object.defineProperty(ctx, "props", { value: { organization } });
   return new Builder(ctx, {
     BUILDERS: answering,
     BUILD_LIMIT: limiter,
+    PACKAGES: env.PACKAGES,
     BUILDER_VERSION: version,
     DURABLE_OBJECT_JURISDICTION: "none",
   });
 };
 
+/** A lock of no packages, its ranges naming `asked` (which tells one request from another). */
+const lockAsking = (asked: string) => ({
+  lockfileVersion: 2,
+  registry: npmRegistryOrigin,
+  requested: { [asked]: "^1.0.0" },
+  direct: {},
+  entries: [],
+  packages: {},
+});
+
+/** A build (`/build`) or types request (`/types`) as core sends it, its lock asking for `asked`. */
+const requestBody = (pathname: string, asked: string): object =>
+  pathname === "/types"
+    ? {
+        contract: packageBuilderContract,
+        lock: lockAsking(asked),
+        types: { direct: {}, packages: {} },
+      }
+    : {
+        contract: packageBuilderContract,
+        lock: lockAsking(asked),
+        target: "browser",
+        imports: {},
+      };
+
+/** `requestBody` as JSON. */
+const bodyOf = (pathname: string, asked: string): string =>
+  JSON.stringify(requestBody(pathname, asked));
+
 /** One build (`/build`) or types request (`/types`), as core sends it. */
-const buildRequest = (pathname = "/build"): Request =>
-  new Request(`http://builder${pathname}`, { method: "POST", body: "{}" });
+const buildRequest = (pathname = "/build", asked = "something"): Request =>
+  new Request(`http://builder${pathname}`, {
+    method: "POST",
+    body: bodyOf(pathname, asked),
+  });
+
+/** A builder object's answer of a build made whole: `text`, marked one the gateway may keep, its length stated. */
+const builtWhole = (text: string) => (): Response =>
+  new Response(text, {
+    headers: {
+      "content-type": "application/octet-stream",
+      "x-builder-cacheable": "true",
+      "x-answer-length": String(new TextEncoder().encode(text).byteLength),
+    },
+  });
 
 /** `container` as builder object `name`'s, asked one build: its answer's status, body as `read` reads it, and log header. */
 const askedWith = async (
@@ -168,6 +225,7 @@ const askedWith = async (
       status: answer.status,
       body: await read(answer),
       header: answer.headers.get("x-builder-log"),
+      cacheable: answer.headers.get("x-builder-cacheable"),
     };
   });
 };
@@ -231,6 +289,7 @@ const goneWhile = async (
   const builder = new Builder(ctx, {
     BUILDERS: objects,
     BUILD_LIMIT: rateLimiter(20),
+    PACKAGES: env.PACKAGES,
     BUILDER_VERSION: "the builder's version",
     DURABLE_OBJECT_JURISDICTION: "none",
   });
@@ -238,7 +297,7 @@ const goneWhile = async (
   const answering = builder.fetch(
     new Request("http://builder/build", {
       method: "POST",
-      body: "{}",
+      body: bodyOf("/build", name),
       signal: asker.signal,
     })
   );
@@ -247,6 +306,48 @@ const goneWhile = async (
   const { status } = await answering;
   return status;
 };
+
+/** A container whose builder answers `status`, its log saying `outcome`, the answer marked by the container itself as one to keep. */
+const answeringWith = (status: number, outcome: string) =>
+  standIn(
+    async () =>
+      await Promise.resolve(
+        new Response(outcome, {
+          status,
+          headers: {
+            "x-builder-cacheable": "true",
+            "x-builder-log": JSON.stringify({
+              level: "info",
+              event: "builder.built",
+              outcome,
+            }),
+          },
+        })
+      )
+  );
+
+/** The number of promises builder object `name`, its container `container`, has its runtime wait for, each settled, once its answer is read. */
+const waitedOn = async (name: string, container: object) =>
+  await runInDurableObject(
+    env.BUILDERS.get(env.BUILDERS.idFromName(name)),
+    async (instance, state) => {
+      Object.defineProperty(state, "container", { value: container });
+      const waited: Promise<unknown>[] = [];
+      vi.spyOn(state, "waitUntil").mockImplementation((promise) => {
+        waited.push(promise);
+      });
+      const answer = await instance.fetch(
+        new Request("http://builder/build", {
+          method: "POST",
+          headers: { "x-grasp-organization": "acme" },
+          body: "{}",
+        })
+      );
+      await answer.text();
+      await Promise.all(waited);
+      return waited.length;
+    }
+  );
 
 describe("the gateway's package builder", () => {
   afterEach(() => {
@@ -272,7 +373,7 @@ describe("the gateway's package builder", () => {
 
     it("takes them only from an organization the deployer bound", async () => {
       const unbound = exports.Builder({ props: {} });
-      const build = { method: "POST", body: "{}" };
+      const build = { method: "POST", body: bodyOf("/build", "bound") };
 
       // Bound, it reaches a builder: none starts in the tests, so it is
       // unavailable, never a failure of the gateway's.
@@ -460,15 +561,331 @@ describe("the gateway's package builder", () => {
       const entry = new Builder(ctx, {
         BUILDERS: failing,
         BUILD_LIMIT: rateLimiter(20),
+        PACKAGES: env.PACKAGES,
         BUILDER_VERSION: "the builder's version",
         DURABLE_OBJECT_JURISDICTION: "none",
       });
-      const answer = await entry.fetch(
-        new Request("http://builder/build", { method: "POST", body: "{}" })
-      );
+      const answer = await entry.fetch(buildRequest("/build", "reset"));
 
       expect(answer.status).toBe(503);
       await expect(answer.json()).resolves.toStrictEqual({ unavailable: true });
+    });
+  });
+
+  describe("its kept builds", () => {
+    it("keeps a build's answer once it has passed whole, and answers the same request from any organization from it, starting no builder and counting no build", async () => {
+      const reached: string[] = [];
+      const ctx = createExecutionContext();
+      const first = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        builtWhole("the built answer"),
+        ctx
+      ).fetch(buildRequest("/build", "kept"));
+      const firstRead = {
+        status: first.status,
+        body: await first.text(),
+        marks: [
+          first.headers.get("x-builder-cacheable"),
+          first.headers.get("x-answer-length"),
+        ],
+        version: first.headers.get("x-builder-version"),
+      };
+      await waitOnExecutionContext(ctx);
+      // Another organization, every build of its minute spent, its
+      // request's keys in another order: the same request.
+      const again = await builderFor(
+        "globex",
+        rateLimiter(0),
+        reached,
+        "the builder's version",
+        builtWhole("never asked for")
+      ).fetch(
+        new Request("http://builder/build", {
+          method: "POST",
+          body: JSON.stringify(
+            Object.fromEntries(
+              Object.entries(requestBody("/build", "kept")).toReversed()
+            )
+          ),
+        })
+      );
+
+      expect({
+        first: firstRead,
+        again: {
+          status: again.status,
+          body: await again.text(),
+          type: again.headers.get("content-type"),
+          version: again.headers.get("x-builder-version"),
+        },
+        reached,
+      }).toStrictEqual({
+        first: {
+          status: 200,
+          body: "the built answer",
+          marks: [null, null],
+          version: "the builder's version",
+        },
+        again: {
+          status: 200,
+          body: "the built answer",
+          type: "application/octet-stream",
+          version: "the builder's version",
+        },
+        reached: ["acme"],
+      });
+    });
+
+    it("serves a kept build for nothing but the same request, path and builder's version", async () => {
+      const reached: string[] = [];
+      const ctx = createExecutionContext();
+      const keeping = builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        builtWhole("kept"),
+        ctx
+      );
+      const kept = await keeping.fetch(buildRequest("/build", "first"));
+      await kept.text();
+      await waitOnExecutionContext(ctx);
+      const answers = await Promise.all(
+        [
+          builderFor(
+            "acme",
+            rateLimiter(20),
+            reached,
+            "the builder's version",
+            builtWhole("another request")
+          ).fetch(buildRequest("/build", "second")),
+          builderFor(
+            "acme",
+            rateLimiter(20),
+            reached,
+            "the builder's version",
+            builtWhole("another path")
+          ).fetch(buildRequest("/types", "first")),
+          builderFor(
+            "acme",
+            rateLimiter(20),
+            reached,
+            "the next builder's version",
+            builtWhole("another builder")
+          ).fetch(buildRequest("/build", "first")),
+        ].map(async (answering) => {
+          const answer = await answering;
+          return await answer.text();
+        })
+      );
+
+      expect({ answers, reached: reached.length }).toStrictEqual({
+        answers: ["another request", "another path", "another builder"],
+        reached: 4,
+      });
+    });
+
+    it("never keeps a refusal, a build with an entry too large, an answer of no stated length or one shorter than it said", async () => {
+      const encoder = new TextEncoder();
+      const answers: Record<string, () => Response> = {
+        // Marked by the builder's container itself: the gateway's own
+        // check of the status holds.
+        refusal: () =>
+          Response.json(
+            { refusal: "too large", final: true },
+            {
+              status: 422,
+              headers: {
+                "x-builder-cacheable": "true",
+                "x-answer-length": "38",
+              },
+            }
+          ),
+        "too large": () =>
+          new Response("an entry refused", {
+            headers: { "x-answer-length": "16" },
+          }),
+        "no length": () =>
+          new Response("built", {
+            headers: { "x-builder-cacheable": "true" },
+          }),
+        short: () =>
+          new Response(encoder.encode("half"), {
+            headers: {
+              "x-builder-cacheable": "true",
+              "x-answer-length": "8",
+            },
+          }),
+      };
+      const seen: Record<string, unknown> = {};
+      for (const [asked, answer] of Object.entries(answers)) {
+        const reached: string[] = [];
+        const ctx = createExecutionContext();
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time
+        const first = await builderFor(
+          "acme",
+          rateLimiter(20),
+          reached,
+          "the builder's version",
+          answer,
+          ctx
+        ).fetch(buildRequest("/build", asked.replace(" ", "-")));
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const read = await first.text().catch((error: unknown) => {
+          if (error instanceof Error) {
+            return error.message;
+          }
+          throw error;
+        });
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await waitOnExecutionContext(ctx);
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        const again = await builderFor(
+          "acme",
+          rateLimiter(20),
+          reached,
+          "the builder's version",
+          builtWhole("built again")
+        ).fetch(buildRequest("/build", asked.replace(" ", "-")));
+        seen[asked] = {
+          status: first.status,
+          read,
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          again: await again.text(),
+          reached: reached.length,
+        };
+      }
+
+      expect(seen).toStrictEqual({
+        refusal: {
+          status: 422,
+          read: JSON.stringify({ refusal: "too large", final: true }),
+          again: "built again",
+          reached: 2,
+        },
+        "too large": {
+          status: 200,
+          read: "an entry refused",
+          again: "built again",
+          reached: 2,
+        },
+        "no length": {
+          status: 200,
+          read: "built",
+          again: "built again",
+          reached: 2,
+        },
+        short: {
+          status: 200,
+          read: "The builder sent 4 of 8 bytes.",
+          again: "built again",
+          reached: 2,
+        },
+      });
+    });
+
+    it("keeps nothing of an answer its reader cancels part-way", async () => {
+      const { readable, writable } = new TransformStream<Uint8Array>();
+      const sending = writable.getWriter();
+      const reached: string[] = [];
+      const ctx = createExecutionContext();
+      const answer = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        () =>
+          new Response(readable, {
+            headers: {
+              "x-builder-cacheable": "true",
+              "x-answer-length": "8",
+            },
+          }),
+        ctx
+      ).fetch(buildRequest("/build", "cancelled"));
+      const reader = answer.body?.getReader();
+      const sent = sending.write(new TextEncoder().encode("half"));
+      const half = await reader?.read();
+      await sent;
+      await reader?.cancel();
+      await waitOnExecutionContext(ctx);
+      const again = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        builtWhole("built again")
+      ).fetch(buildRequest("/build", "cancelled"));
+
+      expect({
+        half:
+          half?.value instanceof Uint8Array
+            ? new TextDecoder().decode(half.value)
+            : undefined,
+        again: await again.text(),
+        reached: reached.length,
+      }).toStrictEqual({ half: "half", again: "built again", reached: 2 });
+    });
+
+    it("answers a build from its builder when the bucket fails to give a kept one: the bucket is only a cache", async () => {
+      vi.spyOn(env.PACKAGES, "get").mockRejectedValue(
+        new Error("R2 is unavailable.")
+      );
+      const reached: string[] = [];
+      const answer = await builderFor(
+        "acme",
+        rateLimiter(20),
+        reached,
+        "the builder's version",
+        builtWhole("built")
+      ).fetch(buildRequest("/build", "bucket-down"));
+
+      expect({
+        status: answer.status,
+        body: await answer.text(),
+        reached,
+      }).toStrictEqual({ status: 200, body: "built", reached: ["acme"] });
+    });
+
+    it("refuses a request past the builder's size, or one that isn't a build or types request, before a builder starts or a build counts", async () => {
+      const reached: string[] = [];
+      // One build a minute: what is refused must not spend it.
+      const builder = builderFor("acme", rateLimiter(1), reached);
+      const post = async (pathname: string, body: string) =>
+        await builder.fetch(
+          new Request(`http://builder${pathname}`, { method: "POST", body })
+        );
+      const refusals = await Promise.all(
+        [
+          post("/build", "x".repeat(4 * 1024 * 1024 + 1)),
+          post("/build", "not JSON"),
+          post("/build", "{}"),
+          post("/types", bodyOf("/build", "a build sent as types")),
+        ].map(async (answering) => {
+          const answer = await answering;
+          const body: unknown = await answer.json();
+          const error =
+            typeof body === "object" && body !== null
+              ? String(Reflect.get(body, "error"))
+              : "";
+          return [answer.status, error.split(":")[0]];
+        })
+      );
+      const build = await post("/build", bodyOf("/build", "fits"));
+
+      expect({ refusals, build: build.status, reached }).toStrictEqual({
+        refusals: [
+          [413, "The request is too large."],
+          [400, "The request isn't JSON."],
+          [400, "The request isn't a build"],
+          [400, "The request isn't a types request"],
+        ],
+        build: 200,
+        reached: ["acme"],
+      });
     });
   });
 
@@ -877,6 +1294,7 @@ describe("the gateway's package builder", () => {
         status: 200,
         body: JSON.stringify({ ok: true }),
         header: null,
+        cacheable: "true",
       });
       await container.destroyed;
       expect(container.calls).toStrictEqual([
@@ -910,6 +1328,7 @@ describe("the gateway's package builder", () => {
         status: 503,
         body: JSON.stringify({ unavailable: true }),
         header: null,
+        cacheable: null,
       });
       expect(logged.mock.calls).toStrictEqual([
         [
@@ -968,6 +1387,46 @@ describe("the gateway's package builder", () => {
         "build",
         "destroy",
       ]);
+    });
+
+    it("marks as one the gateway may keep only a 200 its builder says was built whole, never its container's own mark", async () => {
+      const marks = await Promise.all(
+        [
+          ["built-whole", 200, "built"],
+          ["too-large", 200, "too large"],
+          ["refused", 422, "refused"],
+        ].map(async ([name, status, outcome]) => {
+          const { cacheable } = await askedWith(
+            String(name),
+            answeringWith(Number(status), String(outcome))
+          );
+          return cacheable;
+        })
+      );
+
+      expect(marks).toStrictEqual(["true", null, null]);
+    });
+
+    it("has its object wait for the container's teardown, made once the answer is read, and for a lost one's", async () => {
+      const answered = standIn(
+        async () => await Promise.resolve(new Response("built"))
+      );
+      const lost = standIn(async () => {
+        await Promise.resolve();
+        throw new Error("Container port connection closed unexpectedly.");
+      });
+
+      expect({
+        answered: await waitedOn("waited-answered", answered),
+        answeredCalls: answered.calls,
+        lost: await waitedOn("waited-lost", lost),
+        lostCalls: lost.calls,
+      }).toStrictEqual({
+        answered: 1,
+        answeredCalls: ["start", "health", "build", "destroy"],
+        lost: 1,
+        lostCalls: ["start", "health", "build", "destroy"],
+      });
     });
 
     it("destroys the container once when its answer's reader cancels it part-way", async () => {

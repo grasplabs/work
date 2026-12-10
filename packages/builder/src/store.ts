@@ -507,21 +507,16 @@ export const storeAt = (
       }
     );
   };
-  /** Links `name` in `modules` to version `version`'s folder of the layout. */
-  const edge = async (
-    modules: string,
-    name: string,
-    version: string
-  ): Promise<void> => {
+  /** The link `name` makes in `modules` to version `version`'s folder of the layout: where it is, and where it leads. */
+  const edge = (modules: string, name: string, version: string) => {
+    const from = path.join(modules, name);
     const target = path.join(
       tree,
       versionFolder(name, version),
       "node_modules",
       name
     );
-    const from = path.join(modules, name);
-    await mkdir(path.dirname(from), { recursive: true });
-    await symlink(path.relative(path.dirname(from), target), from, "dir");
+    return { from, to: path.relative(path.dirname(from), target) };
   };
   return {
     downloads,
@@ -535,29 +530,42 @@ export const storeAt = (
      */
     laidOut: async (lock: GraspLock): Promise<string> => {
       await fetchedAll(lock);
-      for (const locked of Object.values(lock.packages)) {
-        for (const [name, version] of Object.entries(locked.dependencies)) {
-          // A package depending on its own name reaches itself.
-          if (name !== locked.name) {
-            // oxlint-disable-next-line no-await-in-loop -- one link after another
-            await edge(
-              path.join(
-                tree,
-                versionFolder(locked.name, locked.version),
-                "node_modules"
-              ),
-              name,
-              version
-            );
-          }
-        }
-      }
       const app = path.join(tree, "app");
-      await mkdir(path.join(app, "node_modules"), { recursive: true });
-      for (const [name, version] of Object.entries(lock.direct)) {
-        // oxlint-disable-next-line no-await-in-loop -- as above
-        await edge(path.join(app, "node_modules"), name, version);
-      }
+      const links = [
+        ...Object.values(lock.packages).flatMap((locked) => {
+          const modules = path.join(
+            tree,
+            versionFolder(locked.name, locked.version),
+            "node_modules"
+          );
+          return (
+            Object.entries(locked.dependencies)
+              // A package depending on its own name reaches itself.
+              .filter(([name]) => name !== locked.name)
+              .map(([name, version]) => edge(modules, name, version))
+          );
+        }),
+        ...Object.entries(lock.direct).map(([name, version]) =>
+          edge(path.join(app, "node_modules"), name, version)
+        ),
+      ];
+      // Every folder the links go in first (the App's own, and a scope's
+      // shared by its packages', each made once), then every link at
+      // once: each is a path of its own, so none waits on another.
+      const folders = new Set([
+        path.join(app, "node_modules"),
+        ...links.map(({ from }) => path.dirname(from)),
+      ]);
+      await Promise.all(
+        [...folders].map(async (folder) => {
+          await mkdir(folder, { recursive: true });
+        })
+      );
+      await Promise.all(
+        links.map(async ({ from, to }) => {
+          await symlink(to, from, "dir");
+        })
+      );
       return app;
     },
   };

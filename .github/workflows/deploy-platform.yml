@@ -269,14 +269,17 @@ jobs:
       # build wrote (packages/builder/image.ts), pushes it to the account's
       # registry and pins it by digest; an unchanged builder makes the same
       # layers. With it, the builder's version, which the gateway answers
-      # (`BUILDER_VERSION`, src/builder.ts): the hash of what the image is
-      # built from, its Dockerfile and context, each file by its path, so
-      # it changes only when the builder does.
+      # and keeps each build's answer under (`BUILDER_VERSION`,
+      # src/builder.ts): the hash of what the image is built from, its
+      # Dockerfile and context, and of the machine it runs on
+      # (src/builder-machine.ts), as a build too large for a smaller one
+      # may fit a larger; each file by its path, so it changes only when
+      # the builder or its machine does.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: |
           set -euo pipefail
-          version=$(cd ../../packages/builder && find Dockerfile image -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          version=$(cd ../../packages/builder && find Dockerfile image ../../apps/gateway/src/builder-machine.ts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
           node ../../scripts/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
       # Each database's migrations, applied right before the deploy that
       # ships their code, so the Worker still running serves on the new

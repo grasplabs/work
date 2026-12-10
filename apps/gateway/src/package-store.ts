@@ -8,6 +8,8 @@ import { log } from "@grasp-os/shared/log";
 import { npmTarballPath } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
 
+import { savedAsPassed } from "./saved-stream.ts";
+
 // The package builder's one way out of its container (builder.ts): npm
 // tarballs by their name, version and integrity, from the `PACKAGES`
 // bucket, a missing one fetched from the npm registry. Public package
@@ -107,99 +109,34 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
       log.warn("gateway.package_refused", { ...who, why: "no length" });
       return new Response(null, { status: 502 });
     }
-    // Passed on to the builder as it arrives, each part written to the
-    // bucket first while the bucket takes them, so both move at the pace
-    // of the slower and nothing waits whole: the builder's progress rule
-    // sees the bytes from the first. The bucket is only a cache: a save
-    // that fails stops the copy into it, never the builder's, and R2 keeps
-    // the object only if its own SHA-512 check matches. The builder's own
-    // check of the integrity, before it unpacks a byte, is the gate. A
-    // body shorter than the registry said ends the builder's copy with an
-    // error (the registry's, now), never as a short download it would
-    // refuse for good. A builder that stops reading stops the registry and
-    // leaves the save short, so nothing is kept.
-    const { readable, writable } = new FixedLengthStream(length);
-    const toBucket = writable.getWriter();
-    let saving = true;
-    const putting = async (): Promise<void> => {
-      try {
-        await this.env.PACKAGES.put(key, readable, { sha512 });
-      } catch (error) {
-        // R2's own SHA-512 check failing is its error code 10037, which its
-        // binding gives only at the end of the message.
-        log.warn("gateway.package_refused", {
-          ...who,
-          why: String(error).endsWith("(10037)") ? "integrity" : "store",
-        });
-        saving = false;
+    // Passed on to the builder as it arrives and saved at the same pace
+    // (saved-stream.ts): the builder's progress rule sees the bytes from
+    // the first. R2 keeps the object only if its own SHA-512 check
+    // matches; the builder's own check of the integrity, before it
+    // unpacks a byte, is the gate. A body shorter than the registry said
+    // ends the builder's copy with an error (the registry's, now), never
+    // as a short download it would refuse for good.
+    const passed = savedAsPassed({
+      source: fetched.body,
+      length,
+      who: "The registry",
+      save: async (copy) => {
         try {
-          await toBucket.abort(error);
-        } catch {
-          // Ended already.
-        }
-      }
-    };
-    this.ctx.waitUntil(putting());
-    /** `step` on the bucket's copy, while it still takes them. */
-    const saved = async (step: () => Promise<void>): Promise<void> => {
-      if (saving) {
-        try {
-          await step();
-        } catch {
-          saving = false;
-        }
-      }
-    };
-    const source = fetched.body.getReader();
-    let passedOn = 0;
-    const passed = new ReadableStream<Uint8Array>(
-      {
-        pull: async (controller) => {
-          let next: ReadableStreamReadResult<unknown>;
-          try {
-            next = await source.read();
-          } catch (error) {
-            await saved(async () => {
-              await toBucket.abort(error);
-            });
-            throw error;
-          }
-          if (next.done) {
-            if (passedOn !== length) {
-              const short = new Error(
-                `The registry sent ${passedOn} of ${length} bytes.`
-              );
-              await saved(async () => {
-                await toBucket.abort(short);
-              });
-              controller.error(short);
-              return;
-            }
-            await saved(async () => {
-              await toBucket.close();
-            });
-            controller.close();
-            return;
-          }
-          const part: unknown = next.value;
-          if (part instanceof Uint8Array) {
-            passedOn += part.byteLength;
-            await saved(async () => {
-              await toBucket.write(part);
-            });
-            controller.enqueue(part);
-          }
-        },
-        // The builder stopped reading: the save is left short, nothing kept.
-        cancel: async (reason) => {
-          await source.cancel(reason);
-          await saved(async () => {
-            await toBucket.abort(reason);
+          await this.env.PACKAGES.put(key, copy, { sha512 });
+        } catch (error) {
+          // R2's own SHA-512 check failing is its error code 10037, which
+          // its binding gives only at the end of the message.
+          log.warn("gateway.package_refused", {
+            ...who,
+            why: String(error).endsWith("(10037)") ? "integrity" : "store",
           });
-        },
+          throw error;
+        }
       },
-      { highWaterMark: 0 }
-    );
+      waitUntil: (promise) => {
+        this.ctx.waitUntil(promise);
+      },
+    });
     return new Response(passed, { headers: { "x-length": String(length) } });
   }
 }
