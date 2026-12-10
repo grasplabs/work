@@ -213,7 +213,11 @@ export const ChatMoreMenu = (props: {
   const { actions, dialog } = useChatMenu(props);
   return (
     <>
-      <DropdownMenuMore aria-label={t`More for this chat`} items={actions} />
+      <DropdownMenuMore
+        aria-label={t`More for this chat`}
+        items={actions}
+        size="icon-xs"
+      />
       {dialog}
     </>
   );

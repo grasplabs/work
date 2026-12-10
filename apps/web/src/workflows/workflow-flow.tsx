@@ -316,7 +316,7 @@ const StepPanel = ({
       <Button
         aria-label={t`Close`}
         onClick={onClose}
-        size="icon-sm"
+        size="icon-xs"
         variant="ghost"
       >
         <Icon icon={XIcon} />

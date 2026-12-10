@@ -108,11 +108,14 @@ const styles = stylex.create({
     minWidth: 0,
   },
   // With no bar over the page: the sidebar's way back, floating at its
-  // top corner, raised: a control of its own that reads over the sand.
+  // top corner, raised: a control of its own that reads over the sand. It
+  // stands where a page bar's fold stands (AppShellHeader's trigger, and
+  // the frame's own on a phone, frame/app-frame.tsx): in the middle of the
+  // bar's height, its glyph where the page's words begin.
   trigger: {
     position: "absolute",
-    insetBlockStart: space["2"],
-    insetInlineStart: space["2"],
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineStart: `calc(${size.appShellPageInline} + (${size.sidebarIcon} - ${size.sidebarIconButton}) / 2)`,
     zIndex: 1,
     display: "flex",
     borderRadius: `min(${radius.base}, calc(${size.controlXs} / 2))`,
