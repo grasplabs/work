@@ -23,6 +23,7 @@ import {
 } from "../apps/core/test/sign-in-config.ts";
 import { withNoBackgroundCompile } from "../apps/core/workerd-v8-flags.ts";
 import { coreDevVarArgs, coreDevVarsPath } from "./core-dev-vars.ts";
+import { packageBin } from "./package-bin.ts";
 
 const frontend = "http://localhost:5173";
 
@@ -39,25 +40,44 @@ const signInVars = Object.entries({
 ]);
 
 /**
+ * Windows has no process groups, and no signal one process can send
+ * another to catch: there a command and what it started are ended with
+ * taskkill (`stop`). Ctrl+C reaches every process of the console itself.
+ */
+const windows = process.platform === "win32";
+
+/**
  * Each command runs in a process group of its own, so stopping it stops
- * what it started too (wrangler's workerd, Vite's esbuild).
+ * what it started too (wrangler's workerd, Vite's esbuild). On Windows it
+ * shares this console, as a group of its own would get a console of its
+ * own.
  */
 const start = (
   command: string,
   args: string[],
   env: NodeJS.ProcessEnv = process.env
 ): ChildProcess =>
-  spawn(command, args, { stdio: "inherit", detached: true, env });
+  spawn(command, args, { stdio: "inherit", detached: !windows, env });
 
 /** The package builder's port, which its stand-in's config names too. */
 const builderPort = 8789;
 
-const children = [
+interface Command {
+  command: string;
+  args: string[];
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * What each one runs, worked out in full before any starts: what fails
+ * here (wrangler not installed, say) leaves nothing running.
+ */
+const commands: Command[] = [
   // Core's workerd builds connectors in-process, a fresh isolate each, for
   // as long as the dev server runs (workerd-v8-flags.ts).
-  start(
-    "vp",
-    [
+  {
+    command: "vp",
+    args: [
       "run",
       "--filter",
       "@grasp-os/core",
@@ -70,30 +90,42 @@ const children = [
           : ""
       ),
     ],
-    {
+    env: {
       ...process.env,
       MINIFLARE_WORKERD_V8_FLAGS: withNoBackgroundCompile(
         process.env.MINIFLARE_WORKERD_V8_FLAGS
       ),
-    }
-  ),
-  start("vp", ["run", "--filter", "@grasp-os/web", "dev"]),
-  start("wrangler", [
-    "dev",
-    "-c",
-    "apps/core/test/idp.wrangler.jsonc",
-    "--port",
-    String(localIdpPort),
-  ]),
+    },
+  },
+  { command: "vp", args: ["run", "--filter", "@grasp-os/web", "dev"] },
+  {
+    command: process.execPath,
+    args: [
+      packageBin(import.meta.url, "wrangler"),
+      "dev",
+      "-c",
+      "apps/core/test/idp.wrangler.jsonc",
+      "--port",
+      String(localIdpPort),
+    ],
+  },
   // The package builder, its builds in a fresh folder outside the
   // checkout, its packages from npm's registry.
-  start(process.execPath, ["packages/builder/src/serve.ts"], {
-    ...process.env,
-    PORT: String(builderPort),
-  }),
+  {
+    command: process.execPath,
+    args: ["packages/builder/src/serve.ts"],
+    env: { ...process.env, PORT: String(builderPort) },
+  },
   // Core's dev script builds the compiler once, into these assets.
-  start(process.execPath, ["packages/compiler/watch.ts", "apps/web/dist"]),
+  {
+    command: process.execPath,
+    args: ["packages/compiler/watch.ts", "apps/web/dist"],
+  },
 ];
+
+const children = commands.map(({ command, args, env }) =>
+  start(command, args, env)
+);
 
 /** How long a stopped process group gets to finish before it's killed. */
 const killAfterMs = 5000;
@@ -103,15 +135,38 @@ let stopping = false;
 let killTimer: NodeJS.Timeout | undefined;
 let running = children.length;
 
-const signalAll = (signal: NodeJS.Signals): void => {
-  for (const { pid } of children) {
-    if (pid !== undefined) {
-      try {
-        process.kill(-pid, signal);
-      } catch {
-        // The group is already gone.
-      }
+/**
+ * Signals `child`'s group. On Windows it ends `child` and what it started
+ * at once, whatever the signal, while it runs: once it has exited, its
+ * number may be another process's. The taskkill isn't waited for, so every
+ * child's starts before any has ended, and none is passed over for having
+ * exited by then while what it started still runs.
+ */
+const stop = (child: ChildProcess, signal: NodeJS.Signals): void => {
+  const { pid } = child;
+  if (pid === undefined) {
+    return;
+  }
+  if (windows) {
+    if (child.exitCode === null && child.signalCode === null) {
+      spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
+        stdio: "ignore",
+      }).on("error", () => {
+        // No taskkill to ask: nothing more to do here than on POSIX below.
+      });
     }
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // The group is already gone.
+  }
+};
+
+const signalAll = (signal: NodeJS.Signals): void => {
+  for (const child of children) {
+    stop(child, signal);
   }
 };
 
