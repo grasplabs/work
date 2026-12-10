@@ -1,0 +1,497 @@
+// Grasp's mark drawn in sand, over Chat's start (sand-mark.tsx): the grains of the sand backdrop
+// (backdrop/sand.ts), but settling on the mark's lines rather than a plate's, its four parts
+// outlined and the whole mark ringed once more round its outside, as a mark drawn in two lines.
+// They come in from a scatter as the page opens and settle; a light runs along each part's edge,
+// lighting the grains it passes; the pointer parts the sand, which drifts back once it has gone.
+// Loaded only once the mark comes into view; with reduced motion one settled picture, unlit.
+import { nothingDrawn } from "../backdrop/drawing.ts";
+import type { Drawing } from "../backdrop/drawing.ts";
+
+type Point = readonly [number, number];
+
+/**
+ * Grasp's mark (public/brand/grasp-mark-ink.svg, connections/brand-logos.ts' GraspLogo): its four
+ * parts as the corners of each, on its own 29.14 by 24.65 grid.
+ */
+const markParts: readonly (readonly Point[])[] = [
+  [
+    [5.73655, 0],
+    [4.92188, 4.55021],
+    [26.6572, 4.55021],
+    [27.4668, 0],
+  ],
+  [
+    [15.1424, 6.70117],
+    [2.0083, 6.70117],
+    [1.19531, 11.2497],
+    [14.3277, 11.2497],
+  ],
+  [
+    [13.9454, 13.4023],
+    [0.812992, 13.4023],
+    [0, 17.9509],
+    [13.1324, 17.9509],
+  ],
+  [
+    [17.5191, 6.70117],
+    [15.5077, 17.9794],
+    [20.1365, 17.9794],
+    [21.3366, 11.2497],
+    [23.6982, 11.2497],
+    [22.1193, 20.1056],
+    [2.148, 20.1056],
+    [1.33838, 24.6524],
+    [25.9352, 24.6524],
+    [29.1383, 6.70117],
+  ],
+];
+
+const markWidth = 29.1383;
+const markHeight = 24.6524;
+
+/** How tall the mark stands, as a share of the canvas's height. */
+const markShare = 0.56;
+
+/** How far out the ring round the whole mark runs, as a share of the mark's height. */
+const ringShare = 0.11;
+
+/** A grain's part in the drawing: on a part's edge, on the ring round them, or loose dust. */
+type Role = "edge" | "ring" | "dust";
+
+interface Grain {
+  x: number;
+  y: number;
+  size: number;
+  role: Role;
+  /** How far from where it rests, in CSS pixels, as last stepped: how settled it is drawn. */
+  off: number;
+  /** How much the light lights it, 0 to 1, this frame. */
+  lit: number;
+}
+
+/** One straight side of a part: where it starts and how far it goes. */
+interface Side {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  length: number;
+  /** How far round its part's edge it starts. */
+  from: number;
+}
+
+/** A part's edge, all the way round: its sides and its length. */
+interface Edge {
+  sides: Side[];
+  length: number;
+}
+
+/** The mark placed on the canvas: its parts' corners, sides and edges, and the ring's distance. */
+interface Placed {
+  parts: Point[][];
+  sides: Side[];
+  edges: Edge[];
+  ring: number;
+}
+
+/** The fewest and most grains, and how many CSS pixels of canvas each grain has. */
+const fewestGrains = 3600;
+const mostGrains = 7000;
+const pixelsPerGrain = 34;
+
+/** Of every hundred grains, how many rest on a part's edge, and how many on the ring; the rest drift. */
+const edgeShare = 76;
+const ringShareOfGrains = 20;
+
+/** How many steps the sand takes to settle, for the still picture. */
+const settleSteps = 160;
+
+/** How far from the pointer the sand parts, and how hard, in CSS pixels a step. */
+const partReach = 90;
+const partPush = 3;
+
+/** How fast the light runs along an edge, in CSS pixels a second, and how long its tail is. */
+const lightSpeed = 150;
+const tailLength = 70;
+const tailPoints = 12;
+/** How far round its edge each part's light starts, so the four never run together. */
+const lightStarts = [0, 0.55, 0.2, 0.8];
+/** How far a lit grain is from the light at most, in CSS pixels (as a Gaussian's spread squared). */
+const lightReach = 200;
+
+/** The step the sand was tuned at, a thirtieth of a second; a frame is its share of that. */
+const stepMs = 1000 / 30;
+/** The longest a frame counts for (a tab coming back): the sand never jumps. */
+const longestMs = 50;
+/** How fast the pointer's press eases in and out, as a share of what is left each step. */
+const pressEase = 0.15;
+/** The most canvas pixels to a CSS pixel: a grain is a dot of 1 to 1.5px, crisp at 2. */
+const mostRatio = 2;
+/** How many frames the colours are kept before they are read again. */
+const colourFrames = 30;
+
+/** Whether a point is inside a part: the even-odd rule along a ray to the right. */
+const insidePart = (x: number, y: number, part: readonly Point[]): boolean => {
+  let inside = false;
+  for (let index = 0, last = part.length - 1; index < part.length;) {
+    const [xi, yi] = part[index] ?? [0, 0];
+    const [xj, yj] = part[last] ?? [0, 0];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+    last = index;
+    index += 1;
+  }
+  return inside;
+};
+
+/** Places the mark in the middle of a canvas `width` by `height`, its parts' sides measured. */
+const place = (width: number, height: number): Placed => {
+  const scale = (height * markShare) / markHeight;
+  const left = (width - markWidth * scale) / 2;
+  const top = (height - markHeight * scale) / 2;
+  const parts = markParts.map((part) =>
+    part.map(([x, y]): Point => [left + x * scale, top + y * scale])
+  );
+  const sides: Side[] = [];
+  const edges = parts.map((part): Edge => {
+    const own: Side[] = [];
+    let length = 0;
+    for (const [index, [x, y]] of part.entries()) {
+      const [nx, ny] = part[(index + 1) % part.length] ?? [x, y];
+      const side = {
+        x,
+        y,
+        dx: nx - x,
+        dy: ny - y,
+        length: Math.hypot(nx - x, ny - y),
+        from: length,
+      };
+      own.push(side);
+      length += side.length;
+    }
+    sides.push(...own);
+    return { sides: own, length };
+  });
+  return { parts, sides, edges, ring: markHeight * scale * ringShare };
+};
+
+/** The point of the mark's edges nearest (x, y), how far it is, and whether (x, y) is inside a part. */
+const nearest = (placed: Placed, x: number, y: number) => {
+  let best = Number.POSITIVE_INFINITY;
+  let nx = x;
+  let ny = y;
+  for (const side of placed.sides) {
+    const along =
+      ((x - side.x) * side.dx + (y - side.y) * side.dy) / side.length ** 2;
+    const share = Math.min(1, Math.max(0, along));
+    const cx = side.x + side.dx * share;
+    const cy = side.y + side.dy * share;
+    const away = (cx - x) ** 2 + (cy - y) ** 2;
+    if (away < best) {
+      best = away;
+      nx = cx;
+      ny = cy;
+    }
+  }
+  return {
+    distance: Math.sqrt(best),
+    x: nx,
+    y: ny,
+    inside: placed.parts.some((part) => insidePart(x, y, part)),
+  };
+};
+
+/** The point `along` CSS pixels round an edge, from where it starts. */
+const pointAlong = (edge: Edge, along: number): Point => {
+  const at = ((along % edge.length) + edge.length) % edge.length;
+  const side =
+    edge.sides.find((each) => at <= each.from + each.length) ?? edge.sides[0];
+  if (side === undefined) {
+    return [0, 0];
+  }
+  const share = (at - side.from) / side.length;
+  return [side.x + side.dx * share, side.y + side.dy * share];
+};
+
+/** Each part's light at `time` seconds: its head and the tail behind it, each point with its strength. */
+const lightsAt = (
+  placed: Placed,
+  time: number
+): (readonly [number, number, number])[][] =>
+  placed.edges.map((edge, index) => {
+    const head = time * lightSpeed + edge.length * (lightStarts[index] ?? 0);
+    return Array.from({ length: tailPoints }, (_, point) => {
+      const [x, y] = pointAlong(edge, head - (point * tailLength) / tailPoints);
+      return [x, y, 1 - point / tailPoints] as const;
+    });
+  });
+
+interface Scene {
+  width: number;
+  height: number;
+  pointer: { x: number; y: number } | undefined;
+  press: number;
+}
+
+interface Colours {
+  grain: string;
+  light: string;
+}
+
+/** The sand for `placed`: its grains, a step of them, and drawing them. */
+const sandFor = (scene: Scene, first: Placed) => {
+  let placed = first;
+  const count = Math.max(
+    fewestGrains,
+    Math.min(
+      mostGrains,
+      Math.round((scene.width * scene.height) / pixelsPerGrain)
+    )
+  );
+  const grains: Grain[] = Array.from({ length: count }, (_, index) => {
+    const share = index % 100;
+    let role: Role = "dust";
+    if (share < edgeShare) {
+      role = "edge";
+    } else if (share < edgeShare + ringShareOfGrains) {
+      role = "ring";
+    }
+    return {
+      x: Math.random() * scene.width,
+      y: Math.random() * scene.height,
+      size: index % 3 === 0 ? 1.5 : 1.05,
+      role,
+      off: Number.POSITIVE_INFINITY,
+      lit: 0,
+    };
+  });
+  // `rate` is how much of a step this frame is: 1 at thirty frames a second, a half at sixty. The
+  // slide towards the line goes with it; the shake is a random walk, so it goes with its root.
+  const step = (rate = 1): void => {
+    const walk = Math.sqrt(rate);
+    const lamp = scene.press > 0.01 ? scene.pointer : undefined;
+    for (const grain of grains) {
+      const near = nearest(placed, grain.x, grain.y);
+      // Away from the nearest edge, one pixel long.
+      const ux = near.distance > 0 ? (grain.x - near.x) / near.distance : 0;
+      const uy = near.distance > 0 ? (grain.y - near.y) / near.distance : 0;
+      // How far to go towards that edge (back from it, below nought): an edge's grain to the
+      // edge; a ring's to the ring outside the mark, or to the edge from within it and the gaps
+      // between its parts; dust nowhere.
+      let off = 0;
+      if (grain.role === "edge") {
+        off = near.distance;
+      } else if (grain.role === "ring") {
+        off =
+          !near.inside && near.distance > placed.ring / 2
+            ? near.distance - placed.ring
+            : near.distance + 1;
+      }
+      grain.off = Math.abs(off);
+      const pull = Math.sign(off) * Math.min(Math.abs(off) * 0.35, 2.6) * rate;
+      // The plate's shake: strong for a grain far from its line, a tremble on it; dust drifts.
+      const moving = grain.role === "dust" ? 0.4 : Math.min(1, grain.off / 16);
+      const shake = (0.12 + moving * 1.5) * walk;
+      const angle = Math.random() * Math.PI * 2;
+      // Along the line, so the grains spread evenly on it rather than gather in clumps.
+      const slide =
+        grain.role === "dust" ? 0 : (Math.random() - 0.5) * 0.9 * walk;
+      grain.x += -ux * pull + Math.cos(angle) * shake - uy * slide;
+      grain.y += -uy * pull + Math.sin(angle) * shake + ux * slide;
+      if (lamp !== undefined) {
+        const px = grain.x - lamp.x;
+        const py = grain.y - lamp.y;
+        const away = Math.hypot(px, py);
+        if (away < partReach && away > 0) {
+          const close = 1 - away / partReach;
+          const push = (close * close * partPush * scene.press * rate) / away;
+          grain.x += px * push;
+          grain.y += py * push;
+        }
+      }
+      if (
+        grain.x < 0 ||
+        grain.y < 0 ||
+        grain.x > scene.width ||
+        grain.y > scene.height
+      ) {
+        grain.x = Math.random() * scene.width;
+        grain.y = Math.random() * scene.height;
+      }
+    }
+  };
+  const draw = (
+    ctx: CanvasRenderingContext2D,
+    colours: Colours,
+    time: number | undefined
+  ): void => {
+    ctx.clearRect(0, 0, scene.width, scene.height);
+    const lights = time === undefined ? [] : lightsAt(placed, time);
+    // The grains, each as settled as it is: faint on its way, clear on its line.
+    ctx.fillStyle = colours.grain;
+    for (const grain of grains) {
+      let lit = 0;
+      for (const light of lights) {
+        for (const [x, y, strength] of light) {
+          const dx = grain.x - x;
+          const dy = grain.y - y;
+          lit = Math.max(
+            lit,
+            Math.exp(-(dx * dx + dy * dy) / lightReach) * strength
+          );
+        }
+      }
+      grain.lit = lit;
+      const settled =
+        grain.role === "dust" ? 0.25 : 1 - Math.min(1, grain.off / 8);
+      ctx.globalAlpha = 0.12 + 0.48 * settled;
+      ctx.fillRect(grain.x, grain.y, grain.size, grain.size);
+    }
+    if (lights.length > 0) {
+      // The light: the grains it passes, brighter and a little larger, and its own line along
+      // the edge, its tail fading.
+      ctx.globalCompositeOperation = "lighter";
+      ctx.fillStyle = colours.light;
+      for (const grain of grains) {
+        if (grain.lit > 0.05) {
+          ctx.globalAlpha = Math.min(1, grain.lit * 1.2);
+          const size = grain.size + grain.lit * 1.2;
+          ctx.fillRect(grain.x - 0.3, grain.y - 0.3, size, size);
+        }
+      }
+      ctx.strokeStyle = colours.light;
+      ctx.lineCap = "round";
+      for (const light of lights) {
+        for (let point = 0; point < light.length - 1; point += 1) {
+          const [x, y, strength] = light[point] ?? [0, 0, 0];
+          const [tx, ty] = light[point + 1] ?? [x, y];
+          ctx.globalAlpha = strength * 0.9;
+          ctx.lineWidth = 0.3 + strength * 1.4;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+        }
+      }
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.globalAlpha = 1;
+  };
+  /** Places the mark again for a canvas resized, the grains moved with it, so it stays whole. */
+  const resize = (width: number, height: number): void => {
+    const across = width / scene.width;
+    const down = height / scene.height;
+    for (const grain of grains) {
+      grain.x *= across;
+      grain.y *= down;
+    }
+    scene.width = width;
+    scene.height = height;
+    placed = place(width, height);
+  };
+  return { step, draw, resize };
+};
+
+/** Draws Grasp's mark in sand on `element`, run and held by SandMark (sand-mark.tsx). */
+export const startSandMark = (
+  element: HTMLCanvasElement,
+  /** Reduced motion: one settled picture, unlit, no loop. */
+  still: boolean
+): Drawing => {
+  const ctx = element.getContext("2d");
+  if (ctx === null) {
+    return nothingDrawn;
+  }
+  const box = element.getBoundingClientRect();
+  const scene: Scene = {
+    width: Math.max(1, box.width),
+    height: Math.max(1, box.height),
+    pointer: undefined,
+    press: 0,
+  };
+  const sand = sandFor(scene, place(scene.width, scene.height));
+  // With reduced motion, the settled mark at once: nothing gathers, nothing runs.
+  if (still) {
+    for (let index = 0; index < settleSteps; index += 1) {
+      sand.step();
+    }
+  }
+  // The canvas takes its colours from its own style, so they follow the theme: its text colour
+  // for the grains, its outline's for the light. Read every `colourFrames` frames, not each one.
+  let read: Colours | undefined;
+  let readFor = 0;
+  const colours = (): Colours => {
+    if (read === undefined || readFor <= 0) {
+      const style = getComputedStyle(element);
+      read = { grain: style.color, light: style.outlineColor };
+      readFor = colourFrames;
+    }
+    readFor -= 1;
+    return read;
+  };
+  const begun = performance.now();
+  let last = begun;
+  let frame = 0;
+  let running = false;
+  let pointing = false;
+  const paint = (now: number): void => {
+    sand.draw(ctx, colours(), still ? undefined : (now - begun) / 1000);
+  };
+  const fit = (): void => {
+    const size = element.getBoundingClientRect();
+    const ratio = Math.min(devicePixelRatio, mostRatio);
+    element.width = Math.max(1, Math.round(size.width * ratio));
+    element.height = Math.max(1, Math.round(size.height * ratio));
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    sand.resize(Math.max(1, size.width), Math.max(1, size.height));
+    // Sizing the canvas clears it: drawn again at once, so no frame is bare.
+    paint(performance.now());
+  };
+  const loop = (now: number): void => {
+    frame = requestAnimationFrame(loop);
+    const rate = Math.max(0, Math.min(now - last, longestMs)) / stepMs;
+    last = now;
+    const ease = 1 - (1 - pressEase) ** rate;
+    scene.press += ((pointing ? 1 : 0) - scene.press) * ease;
+    sand.step(rate);
+    paint(now);
+  };
+  const point = (event: PointerEvent): void => {
+    const size = element.getBoundingClientRect();
+    scene.pointer = {
+      x: event.clientX - size.left,
+      y: event.clientY - size.top,
+    };
+    pointing = true;
+  };
+  const leave = (): void => {
+    pointing = false;
+  };
+  const resized = new ResizeObserver(fit);
+  resized.observe(element);
+  fit();
+  const run = (on: boolean): void => {
+    if (still || on === running) {
+      return;
+    }
+    running = on;
+    if (on) {
+      last = performance.now();
+      frame = requestAnimationFrame(loop);
+      window.addEventListener("pointermove", point);
+      document.documentElement.addEventListener("pointerleave", leave);
+    } else {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointermove", point);
+      document.documentElement.removeEventListener("pointerleave", leave);
+    }
+  };
+  return {
+    run,
+    stop: () => {
+      run(false);
+      resized.disconnect();
+    },
+  };
+};
