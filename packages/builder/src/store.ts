@@ -33,7 +33,7 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, symlink } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
@@ -580,9 +580,14 @@ export const storeAt = (
       // The packages it bundles, read again once its own package.json
       // says which: npm's own tarballs hold them in `node_modules`.
       if (await unpack(tarball, into, who)) {
-        const manifest = await readFile(path.join(into, "package.json"), {
-          encoding: "utf-8",
-        }).catch(() => "");
+        const manifestPath = path.join(into, "package.json");
+        const manifestInfo = await stat(manifestPath).catch(() => null);
+        const manifest =
+          manifestInfo !== null && manifestInfo.size <= 4 * 1024 * 1024
+            ? await readFile(manifestPath, { encoding: "utf-8" }).catch(
+                () => ""
+              )
+            : "";
         const bundled = bundledBy(manifest);
         if (bundled.size > 0) {
           await unpack(tarball, into, who, bundled);

@@ -506,6 +506,7 @@ const reactFamily = (mode: "production" | "development"): Plugin => ({
     );
     return `${reactSpecifiers.map((specifier, index) => `import m${index} from "${specifier}";`).join("\n")}
 const m = Object.assign({}, ${reactSpecifiers.map((_, index) => `m${index}`).join(", ")});
+if (m.jsxDEV === undefined) m.jsxDEV = m.jsx;
 export const { ${names.join(", ")} } = m;
 export default m;`;
   },
@@ -529,33 +530,48 @@ const reactServerModule: Plugin = {
       return null;
     }
     const facade = require.resolve(`${reactServer}.browser`);
-    const names = parseSync(facade, readText(facade)).program.body.flatMap(
-      (statement) => {
-        const assigned: unknown =
-          statement.type === "ExpressionStatement"
-            ? statement.expression
-            : undefined;
-        const target: unknown =
-          typeof assigned === "object" && assigned !== null
-            ? Reflect.get(assigned, "left")
-            : undefined;
-        const object: unknown =
-          typeof target === "object" && target !== null
-            ? Reflect.get(target, "object")
-            : undefined;
-        const name: unknown =
-          typeof target === "object" && target !== null
-            ? Reflect.get(Reflect.get(target, "property") ?? {}, "name")
-            : undefined;
-        return typeof object === "object" &&
-          object !== null &&
-          Reflect.get(object, "name") === "exports" &&
-          typeof name === "string" &&
-          identifier.test(name)
-          ? [name]
-          : [];
-      }
-    );
+    const names = [
+      ...new Set(
+        parseSync(facade, readText(facade)).program.body.flatMap(
+          (statement) => {
+            const assigned: unknown =
+              statement.type === "ExpressionStatement"
+                ? statement.expression
+                : undefined;
+            if (
+              typeof assigned !== "object" ||
+              assigned === null ||
+              Reflect.get(assigned, "type") !== "AssignmentExpression"
+            ) {
+              return [];
+            }
+            const target: unknown = Reflect.get(assigned, "left");
+            if (
+              typeof target !== "object" ||
+              target === null ||
+              Reflect.get(target, "type") !== "MemberExpression" ||
+              Reflect.get(target, "computed") !== false
+            ) {
+              return [];
+            }
+            const object: unknown = Reflect.get(target, "object");
+            const property: unknown = Reflect.get(target, "property");
+            const name: unknown =
+              typeof property === "object" && property !== null
+                ? Reflect.get(property, "name")
+                : undefined;
+            return typeof object === "object" &&
+              object !== null &&
+              Reflect.get(object, "name") === "exports" &&
+              typeof name === "string" &&
+              name !== "default" &&
+              identifier.test(name)
+              ? [name]
+              : [];
+          }
+        )
+      ),
+    ];
     if (!names.includes("renderToString")) {
       throw new Error(`${facade} no longer assigns its exports one by one`);
     }

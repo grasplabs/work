@@ -5,12 +5,21 @@
  * immediate as a timer of no delay.
  */
 
+const callable = <T extends unknown[]>(
+  task: (...args: T) => void
+): ((...args: T) => void) => {
+  if (typeof task !== "function") {
+    throw new TypeError('The "callback" argument must be of type function.');
+  }
+  return task;
+};
+
 export const setTimeout = <T extends unknown[]>(
   task: (...args: T) => void,
   delay?: number,
   ...args: T
 ): ReturnType<typeof globalThis.setTimeout> =>
-  globalThis.setTimeout(task, delay, ...args);
+  globalThis.setTimeout(callable(task), delay, ...args);
 
 export const clearTimeout = (
   timer: ReturnType<typeof globalThis.setTimeout> | undefined
@@ -23,7 +32,7 @@ export const setInterval = <T extends unknown[]>(
   delay?: number,
   ...args: T
 ): ReturnType<typeof globalThis.setInterval> =>
-  globalThis.setInterval(task, delay, ...args);
+  globalThis.setInterval(callable(task), delay, ...args);
 
 export const clearInterval = (
   timer: ReturnType<typeof globalThis.setInterval> | undefined
@@ -35,7 +44,7 @@ export const setImmediate = <T extends unknown[]>(
   task: (...args: T) => void,
   ...args: T
 ): ReturnType<typeof globalThis.setTimeout> =>
-  globalThis.setTimeout(task, 0, ...args);
+  globalThis.setTimeout(callable(task), 0, ...args);
 
 export const clearImmediate = clearTimeout;
 

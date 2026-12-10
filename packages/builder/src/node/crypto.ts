@@ -36,6 +36,11 @@ export function randomBytes(
   // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Node.js's own signature
   callback?: (error: Error | null, bytes: Buffer) => void
 ): Buffer | undefined {
+  if (!Number.isSafeInteger(size) || size < 0 || size > 0x7f_ff_ff_ff) {
+    throw new RangeError(
+      'The value of "size" is out of range. It must be >= 0 && <= 2147483647.'
+    );
+  }
   const bytes = Buffer.alloc(size);
   for (let at = 0; at < size; at += randomChunk) {
     globalThis.crypto.getRandomValues(
@@ -63,9 +68,9 @@ export const timingSafeEqual = (
   const left = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   const right = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
   let differ = 0;
-  for (const [at, byte] of left.entries()) {
+  for (let at = 0; at < left.length; at += 1) {
     // oxlint-disable-next-line no-bitwise -- in constant time
-    differ |= byte ^ (right[at] ?? 0);
+    differ |= (left[at] ?? 0) ^ (right[at] ?? 0);
   }
   return differ === 0;
 };
@@ -85,16 +90,42 @@ const digestOf = (algorithm: string): Digest => {
   return digests[name as keyof typeof digests];
 };
 
-type Encoding = "utf-8" | "hex" | "base64" | "base64url" | "latin1";
+type InputEncoding =
+  | "utf-8"
+  | "hex"
+  | "base64"
+  | "base64url"
+  | "latin1"
+  | "binary"
+  | "ascii";
+
+type OutputEncoding = InputEncoding | "buffer";
+
+const fromBase64Url = (text: string): Buffer => {
+  const normalized = text.replaceAll("-", "+").replaceAll("_", "/");
+  const pad = (4 - (normalized.length % 4)) % 4;
+  return Buffer.from(`${normalized}${"=".repeat(pad)}`, "base64");
+};
+
+const toBase64Url = (bytes: Buffer): string =>
+  bytes
+    .toString("base64")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/[=]+$/u, "");
 
 /** `data` as bytes: a string in `encoding` (UTF-8 unless said), or a view's bytes. */
 const bytesOf = (
   data: string | ArrayBufferView,
-  encoding?: Encoding
-): Uint8Array =>
-  typeof data === "string"
-    ? Buffer.from(data, encoding)
-    : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  encoding?: InputEncoding
+): Uint8Array => {
+  if (typeof data !== "string") {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  }
+  return encoding === "base64url"
+    ? fromBase64Url(data)
+    : Buffer.from(data, encoding);
+};
 
 /** What a digest or an HMAC is under way, as @noble/hashes keeps it. */
 interface State {
@@ -111,16 +142,21 @@ export class Hash {
     this.#state = state;
   }
 
-  update(data: string | ArrayBufferView, encoding?: Encoding): this {
+  update(data: string | ArrayBufferView, encoding?: InputEncoding): this {
     this.#state.update(bytesOf(data, encoding));
     return this;
   }
 
-  digest(): Buffer;
-  digest(encoding: Encoding): string;
-  digest(encoding?: Encoding): Buffer | string {
+  digest(encoding?: "buffer"): Buffer;
+  digest(encoding: InputEncoding): string;
+  digest(encoding?: OutputEncoding): Buffer | string {
     const bytes = Buffer.from(this.#state.digest());
-    return encoding === undefined ? bytes : bytes.toString(encoding);
+    if (encoding === undefined || encoding === "buffer") {
+      return bytes;
+    }
+    return encoding === "base64url"
+      ? toBase64Url(bytes)
+      : bytes.toString(encoding);
   }
 
   copy(): Hash {
@@ -137,11 +173,26 @@ export const createHmac = (
 ): Hash => new Hash(hmac.create(digestOf(algorithm), bytesOf(key)));
 
 /** `data`'s digest at once, in `encoding` (hex unless said). */
-export const hash = (
+export function hash(
   algorithm: string,
   data: string | ArrayBufferView,
-  encoding: Encoding = "hex"
-): string => createHash(algorithm).update(data).digest(encoding);
+  encoding: "buffer"
+): Buffer;
+export function hash(
+  algorithm: string,
+  data: string | ArrayBufferView,
+  encoding?: InputEncoding
+): string;
+export function hash(
+  algorithm: string,
+  data: string | ArrayBufferView,
+  encoding: OutputEncoding = "hex"
+): Buffer | string {
+  const digest = createHash(algorithm).update(data);
+  return encoding === "buffer"
+    ? digest.digest("buffer")
+    : digest.digest(encoding);
+}
 
 export const getHashes = (): string[] => Object.keys(digests);
 

@@ -14,6 +14,7 @@
  * words.
  */
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
 import {
@@ -71,6 +72,44 @@ const ownShims: ReadonlyMap<string, string> = new Map([
 export const shimFolderName = "node";
 
 const shimFolder = path.join(import.meta.dirname, shimFolderName);
+
+const builderRequire = createRequire(import.meta.url);
+
+/** Folders the builder's Node.js shims and their own runtime deps may resolve from. */
+const allowedShimRoots: readonly string[] = [
+  realpathSync(shimFolder),
+  ...["@jspm/core/nodelibs/buffer", "@noble/hashes/sha2.js"].flatMap(
+    (specifier) => {
+      try {
+        const file = realpathSync(builderRequire.resolve(specifier));
+        const marker = `${path.sep}node_modules${path.sep}`;
+        const at = file.lastIndexOf(marker);
+        if (at === -1) {
+          return [];
+        }
+        const rest = file.slice(at + marker.length);
+        const parts = rest.split(path.sep);
+        const pkg = rest.startsWith("@")
+          ? parts.slice(0, 2).join(path.sep)
+          : (parts[0] ?? "");
+        return pkg === "" ? [] : [file.slice(0, at + marker.length) + pkg];
+      } catch {
+        return [];
+      }
+    }
+  ),
+];
+
+const isWithinShimRoot = (id: string): boolean => {
+  try {
+    const real = realpathSync(id);
+    return allowedShimRoots.some(
+      (root) => real === root || real.startsWith(root + path.sep)
+    );
+  } catch {
+    return false;
+  }
+};
 
 /**
  * What stands in for Node.js's module `module` (one of `safeNodeModules`),
@@ -263,7 +302,8 @@ export const graspPlugin = (
     if (
       resolved === null ||
       resolved.external !== false ||
-      resolved.id.startsWith(lockDir + path.sep)
+      resolved.id.startsWith(lockDir + path.sep) ||
+      !isWithinShimRoot(resolved.id)
     ) {
       throw new Error(
         `${String(resolved?.id)} is no file of the builder's own.`
