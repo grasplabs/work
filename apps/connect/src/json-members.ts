@@ -97,6 +97,9 @@ const escapes: ReadonlySet<number> = new Set([
 /** The character at `at` of `text`, as a number: one of the string's UTF-16 code units, or a code point where it starts a pair. */
 const codeAt = (text: string, at: number): number => text.codePointAt(at) ?? -1;
 
+/** Maximum container nesting depth allowed (RFC 8259 §9); bounds `#open` against OOM. */
+const maxDepth = 128;
+
 /** Where a number is after its first digit. */
 const firstDigit = (code: number): number =>
   code === zero ? afterZero : inInteger;
@@ -151,6 +154,9 @@ export class JsonMembers {
   /** Reads `piece`, the text that follows what was read before. */
   write(piece: string): void {
     const { length } = piece;
+    if (length === 0) {
+      return;
+    }
     let at = 0;
     while (at < length) {
       at = this.#step(piece, at);
@@ -382,6 +388,9 @@ export class JsonMembers {
     }
     this.#select(at, code);
     if (code === openObject || code === openArray) {
+      if (this.#open.length >= maxDepth) {
+        throw notJson("nested too deep");
+      }
       this.#open.push(code);
       this.#state = code === openObject ? expectKeyOrClose : expectValueOrClose;
       return at + 1;

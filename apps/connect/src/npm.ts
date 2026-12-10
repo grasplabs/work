@@ -539,15 +539,20 @@ const versionCharacters = 512 * 1024;
 
 /** What is taken of a package's metadata, each at most so many characters. */
 const packumentMembers: Members = {
-  whole: new Map([
-    ["name", 1024],
-    ["dist-tags", 64 * 1024],
-  ]),
+  whole: new Map([["name", 1024]]),
   each: new Map([
+    ["dist-tags", 256],
     ["versions", versionCharacters],
     ["time", 64],
   ]),
 };
+
+/**
+ * Most entries processed across `versions` and `time` in one packument:
+ * bounds worst-case CPU on hostile 128 MiB responses packed with millions
+ * of invalid entries (~24x Next.js's ~4,100 versions).
+ */
+const maxMemberEntries = 100_000;
 
 /**
  * What reading one package's metadata takes of this isolate's budget
@@ -578,8 +583,6 @@ const keptBytes = (version: NpmVersion): number =>
 const keptTimeBytes = (key: string, at: string): number =>
   2 * (key.length + at.length) + 64;
 
-const distTagsSchema = z.looseObject({ latest: lenient(exactVersionSchema) });
-
 /**
  * `name`'s metadata from `response`, within `reservation`: read as it
  * arrives (`JsonMembers`), each version pared to what is passed on as it
@@ -598,6 +601,7 @@ const parsedMetadata = async (
   let listed = false;
   const versions = new Map<string, NpmVersion>();
   let dropped = 0;
+  let seenEntries = 0;
   const times = new Map<string, string>();
   let kept = 0;
   const keep = (bytes: number): void => {
@@ -610,40 +614,68 @@ const parsedMetadata = async (
     }
     reservation.grow(metadataReadBytes + kept);
   };
+  const countEntry = (): void => {
+    seenEntries += 1;
+    if (seenEntries > maxMemberEntries) {
+      log.warn("npm.too_large", { package: name });
+      throw packageErrors.create("package.too_large", {
+        limit: maxMemberEntries,
+      });
+    }
+  };
+  const takeVersion = (member: string, text: string | undefined): void => {
+    countEntry();
+    if (text === undefined || !text.startsWith("{")) {
+      versions.delete(member);
+      dropped += 1;
+      return;
+    }
+    const entry = registryVersionSchema.safeParse(JSON.parse(text));
+    const version =
+      entry.success && entry.data.name === name && entry.data.version === member
+        ? toVersion(entry.data)
+        : null;
+    if (version === null) {
+      versions.delete(member);
+      dropped += 1;
+      return;
+    }
+    versions.set(member, version);
+    keep(keptBytes(version));
+  };
+  const takeTime = (member: string, text: string | undefined): void => {
+    countEntry();
+    const at =
+      text !== undefined && text.startsWith('"')
+        ? publicationTime(JSON.parse(text))
+        : null;
+    if (at === null) {
+      times.delete(member);
+      return;
+    }
+    times.set(member, at);
+    keep(keptTimeBytes(member, at));
+  };
   const taken = (
     top: string,
     member: string | undefined,
     text: string | undefined
   ): void => {
-    // Text already read as JSON: it parses.
-    const value: unknown = text === undefined ? undefined : JSON.parse(text);
     if (top === "name") {
-      named = value;
-    } else if (top === "dist-tags") {
-      latest = distTagsSchema.safeParse(value).data?.latest ?? null;
+      named =
+        text !== undefined && text.startsWith('"')
+          ? JSON.parse(text)
+          : undefined;
+    } else if (top === "dist-tags" && member === "latest") {
+      const parsed =
+        text !== undefined && text.startsWith('"')
+          ? exactVersionSchema.safeParse(JSON.parse(text))
+          : undefined;
+      latest = parsed?.success === true ? parsed.data : null;
     } else if (top === "versions" && member !== undefined) {
-      const entry = registryVersionSchema.safeParse(value);
-      const version =
-        entry.success &&
-        entry.data.name === name &&
-        entry.data.version === member
-          ? toVersion(entry.data)
-          : null;
-      if (version === null) {
-        versions.delete(member);
-        dropped += 1;
-      } else {
-        versions.set(member, version);
-        keep(keptBytes(version));
-      }
+      takeVersion(member, text);
     } else if (top === "time" && member !== undefined) {
-      const at = publicationTime(value);
-      if (at === null) {
-        times.delete(member);
-      } else {
-        times.set(member, at);
-        keep(keptTimeBytes(member, at));
-      }
+      takeTime(member, text);
     }
   };
   const started = (top: string, object: boolean): void => {

@@ -866,6 +866,86 @@ describe("reading large metadata", () => {
       versionsSent: true,
     });
   });
+
+  it("refuses deeply nested packuments as unreadable instead of growing the parser stack", async () => {
+    registry.override(
+      "/nested",
+      () =>
+        new Response(
+          `{"name":"nested","x":${"[".repeat(500)}${"]".repeat(500)},"versions":{}}`
+        )
+    );
+    await expect(outcome(connect.npmMetadata("nested"))).resolves.toBe(
+      "package.registry_unavailable"
+    );
+  });
+
+  it("refuses packuments packed with more than 100,000 invalid version entries as too large", async () => {
+    const encoder = new TextEncoder();
+    const total = 100_005;
+    let sent = 0;
+    let cancelled = false;
+    registry.override("/flood", () => {
+      let at = 0;
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => {
+            if (at === 0) {
+              controller.enqueue(
+                encoder.encode('{"name":"flood","versions":{')
+              );
+            }
+            if (at >= total) {
+              controller.enqueue(encoder.encode("}}"));
+              controller.close();
+              return;
+            }
+            const end = Math.min(at + 2000, total);
+            let piece = "";
+            for (let i = at; i < end; i += 1) {
+              piece += `${i === 0 ? "" : ","}"${i}":{}`;
+            }
+            at = end;
+            sent = at;
+            controller.enqueue(encoder.encode(piece));
+          },
+          cancel: () => {
+            cancelled = true;
+          },
+        })
+      );
+    });
+    const said = await outcome(connect.npmMetadata("flood"));
+    expect({ said, cancelled, stoppedEarly: sent <= total }).toStrictEqual({
+      said: "package.too_large",
+      cancelled: true,
+      stoppedEarly: true,
+    });
+  });
+
+  it("reads dist-tags.latest even when dist-tags exceeds 64 KiB of other tags", async () => {
+    await registry.publish(leftPad);
+    const own = await fetch(`${registry.origin}/left-pad`);
+    const packument: unknown = await own.json();
+    const tags: Record<string, string> = {};
+    for (let i = 0; i < 3000; i += 1) {
+      tags[`canary-pr-${i}-${"a".repeat(20)}`] = "1.3.0";
+    }
+    tags.latest = "1.3.0";
+    const text = JSON.stringify({
+      ...(typeof packument === "object" && packument !== null ? packument : {}),
+      "dist-tags": tags,
+    });
+    registry.override("/left-pad", () => new Response(text));
+    const metadata = await connect.npmMetadata("left-pad");
+    expect({
+      tagsPast64KiB: JSON.stringify(tags).length > 64 * 1024,
+      latest: metadata.latest,
+    }).toStrictEqual({
+      tagsPast64KiB: true,
+      latest: "1.3.0",
+    });
+  });
 });
 
 describe("refusing metadata as busy", () => {

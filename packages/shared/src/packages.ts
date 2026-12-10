@@ -223,8 +223,6 @@ export const packageErrors = defineErrorFamily({
     "Grasp couldn't check these code packages for harmful code just now. Try again in a minute.",
   "package.advisories_unchecked":
     "Advisories can't be checked for constructor: the npm registry refuses to answer for a package of that name.",
-  "package.integrity_mismatch":
-    "The registry sent other bytes than the package's integrity hash names.",
   "package.unsupported_source":
     "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
   "package.unresolvable":
@@ -321,7 +319,7 @@ export const checkTypesBytes = 8 * 1024 * 1024;
  * entry loosely, saying so (`tooLarge`). About 6,000 declaration files at
  * their usual path's length, where a check of 8 MiB of them holds a few
  * thousand; the head's other parts (its entries, and how its at most
- * 1,000 packages link) take about 350 KiB at most, so the head stays
+ * 2,000 packages link) take about 700 KiB at most, so the head stays
  * under what core reads of it (`packageManifestBytes`). An icon set's
  * types (21,500 files) pass it alone.
  */
