@@ -1,7 +1,7 @@
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 
-// Where keyboard focus goes when what had it goes: an answered item in the
-// Inbox (inbox/inbox-page.tsx), an answered card in a workflow's runs panel
+// Where keyboard focus goes when what had it goes: an answered item on
+// Home (home/home-card.tsx), an answered card in a workflow's runs panel
 // (workflows/runs-panel.tsx). It moves in the same commit that took its
 // element away, in a layout effect, so it never rests on the page: a moment
 // after a dialog closes, the design kit looks once more and, finding focus

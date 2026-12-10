@@ -1,0 +1,270 @@
+import type { Identity } from "@grasp-os/shared/rpc";
+import type {
+  HomeItemStateEntry,
+  WaitingFeed,
+  WaitingItem,
+  WaitingVerdict,
+} from "@grasp-os/shared/waiting";
+import { waitingErrors } from "@grasp-os/shared/waiting";
+import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import type { AnyRoute } from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+
+import { useWaitingFeed } from "../inbox/sidebar-inbox.tsx";
+import { Route as homeRoute } from "../routes/_shell.inbox.tsx";
+import { tabOn } from "../test-core.ts";
+import { untilShown } from "../test-dom.ts";
+import { at, person } from "./home-fixtures.ts";
+import { countOpenHomeItems } from "./home-items.ts";
+
+// Home at its address in tests, under a frame that counts what waits as
+// the sidebar's Home row does (`useWaitingFeed`), over the tab's
+// connection to a fake core at its RPC session: core's feed of what waits,
+// which keeps what each verdict settles, and what the person snoozes,
+// dismisses and reopens, as core does. Nothing of Home's own is faked.
+
+/** Whether `verdict` settles `item`, as core takes it by its kind's own ID. */
+const settles = (item: WaitingItem, verdict: WaitingVerdict): boolean => {
+  if (verdict.kind === "unknownOutcome") {
+    return (
+      item.kind === "unknownOutcome" &&
+      item.outcome.key.idempotencyKey === verdict.key.idempotencyKey
+    );
+  }
+  return item.id === `${verdict.kind}:${verdict.id}`;
+};
+
+let root: Root | undefined;
+
+/** Takes Home down after a test. */
+export const closeHome = () => {
+  act(() => {
+    root?.unmount();
+  });
+  root = undefined;
+  document.body.replaceChildren();
+};
+
+/** The frame's count of what waits, as the sidebar's Home row shows it. */
+const Frame = ({ who }: { who: Identity }) => {
+  const feed = useWaitingFeed(who);
+  return (
+    <>
+      {feed === undefined ? null : (
+        <span data-sidebar-count="">{countOpenHomeItems(feed)}</span>
+      )}
+      <Outlet />
+    </>
+  );
+};
+
+/**
+ * Home for `who`, with `items` waiting: what core was asked, and the
+ * sidebar's count. `refuse` names the call core refuses, once.
+ */
+export const openHome = async ({
+  items,
+  who = person,
+  refuse,
+  item,
+  setAside = {},
+}: {
+  items: WaitingItem[];
+  /** What the person set aside already, by item ID. */
+  setAside?: Record<string, HomeItemStateEntry>;
+  who?: Identity;
+  refuse?: "settle" | "approveBinding";
+  /** The card picked by the address (`?item=`). */
+  item?: string;
+}) => {
+  let listed = items;
+  const states = new Map<string, HomeItemStateEntry>(Object.entries(setAside));
+  let refusing = refuse;
+  let reads = 0;
+  const settled: WaitingVerdict[] = [];
+  const snoozed: unknown[] = [];
+  const dismissed: unknown[] = [];
+  const reopened: unknown[] = [];
+  const approved: { id: string; input: unknown }[] = [];
+  const asked = {
+    settle: settled,
+    snooze: snoozed,
+    dismiss: dismissed,
+    reopen: reopened,
+    approveBinding: approved,
+    markRead: 0,
+  };
+  const feed = (): WaitingFeed => ({
+    readAt: `2026-11-17T09:${String((reads += 1) % 60).padStart(2, "0")}:00.000Z`,
+    items: listed,
+    itemStates: Object.fromEntries(states),
+    unread: [],
+    unreadNotifications: 0,
+  });
+  /** Keeps what the person set aside, as core answers it. */
+  const keep = async (id: string, state: HomeItemStateEntry) => {
+    states.set(id, state);
+    return await Promise.resolve(state);
+  };
+  const core = tabOn({
+    whoami: async () => await Promise.resolve(who),
+    waiting: {
+      list: async () => await Promise.resolve(feed()),
+      settle: async (verdict: WaitingVerdict) => {
+        asked.settle.push(verdict);
+        await Promise.resolve();
+        if (refusing === "settle") {
+          refusing = undefined;
+          throw waitingErrors.create("waiting.invalid_item");
+        }
+        listed = listed.filter((each) => !settles(each, verdict));
+        return { kind: verdict.kind };
+      },
+      snooze: async (input: { itemId: string; snoozeUntil: string }) => {
+        asked.snooze.push(input);
+        const { itemId, snoozeUntil } = input;
+        return await keep(itemId, {
+          status: "snoozed",
+          snoozeUntil,
+          updatedAt: at,
+        });
+      },
+      dismiss: async (input: { itemId: string }) => {
+        asked.dismiss.push(input);
+        return await keep(input.itemId, { status: "dismissed", updatedAt: at });
+      },
+      reopen: async (input: { itemId: string }) => {
+        asked.reopen.push(input);
+        states.delete(input.itemId);
+        await Promise.resolve();
+      },
+    },
+    workflowResources: {
+      approveBinding: async (id: string, input: { alias: string }) => {
+        asked.approveBinding.push({ id, input });
+        await Promise.resolve();
+        if (refusing === "approveBinding") {
+          refusing = undefined;
+          throw workflowResourceErrors.create("workflow.binding_conflict");
+        }
+        // The binding approved waits no more; the version, while one does.
+        listed = listed.flatMap((each): WaitingItem[] => {
+          if (each.kind !== "bindingApproval") {
+            return [each];
+          }
+          const bindings = each.pending.bindings.filter(
+            ({ alias }) => alias !== input.alias
+          );
+          return bindings.length === 0
+            ? []
+            : [{ ...each, pending: { ...each.pending, bindings } }];
+        });
+        return {};
+      },
+    },
+    notifications: {
+      markRead: async () => {
+        asked.markRead += 1;
+        await Promise.resolve();
+      },
+    },
+    unknownOutcomes: { listAll: async () => await Promise.resolve([]) },
+    onboarding: { programme: async () => await Promise.resolve(null) },
+    apps: { list: async () => await Promise.resolve([]) },
+    members: {
+      list: async () => await Promise.resolve([]),
+      teams: async () => await Promise.resolve([]),
+    },
+    workflows: { overview: async () => await Promise.resolve([]) },
+  });
+  const top = createRootRoute({ component: () => <Frame who={who} /> });
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: who }),
+  });
+  // SAFETY: Home's place in the tree, as routeTree.gen.ts gives it.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const home = homeRoute.update({
+    id: "/inbox",
+    path: "/inbox",
+    getParentRoute: () => shell,
+  } as never) as AnyRoute;
+  const router = createRouter({
+    routeTree: top.addChildren([shell.addChildren([home])]),
+    history: createMemoryHistory({
+      initialEntries: [item === undefined ? "/inbox" : `/inbox?item=${item}`],
+    }),
+    context: { core },
+  });
+  await router.loadRouteChunk(home);
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  await untilShown("[data-sidebar-count]");
+  return { asked };
+};
+
+/** The button in `within` whose name is `name`: its label, else its words. */
+export const buttonIn = (
+  within: ParentNode,
+  name: string
+): HTMLButtonElement | undefined =>
+  [...within.querySelectorAll("button")].find(
+    (each) =>
+      (each.getAttribute("aria-label") ?? each.textContent.trim()) === name
+  );
+
+/** Presses `button` as a person does, and lets what it starts settle. */
+export const press = async (button: HTMLElement | undefined) => {
+  if (button === undefined) {
+    throw new Error("Nothing to press");
+  }
+  await act(async () => {
+    button.click();
+    await Promise.resolve();
+  });
+};
+
+/** What Home's greeting says waits, and the sidebar's count. */
+export const counts = () => {
+  const text = document.body.textContent;
+  const many = /(?<count>\d+) things are waiting for you\./u.exec(text);
+  let home: number | undefined;
+  if (many?.groups?.count !== undefined) {
+    home = Number(many.groups.count);
+  } else if (text.includes("One thing is waiting for you.")) {
+    home = 1;
+  } else if (text.includes("There are no open tasks at the moment.")) {
+    home = 0;
+  }
+  const sidebar = document.querySelector("[data-sidebar-count]")?.textContent;
+  return { home, sidebar: sidebar === undefined ? undefined : Number(sidebar) };
+};
+
+/** What Home said was done, for a screen reader. */
+export const said = (): string =>
+  document.querySelector("output[aria-live]")?.textContent ?? "";

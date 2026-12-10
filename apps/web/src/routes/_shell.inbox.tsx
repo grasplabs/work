@@ -1,37 +1,41 @@
+import { useLingui } from "@lingui/react/macro";
 import { createFileRoute } from "@tanstack/react-router";
 
-import { InboxPage } from "../inbox/inbox-page.tsx";
-import { InboxPending } from "../inbox/inbox-pending.tsx";
-import { inboxItems, unread } from "../inbox/items.ts";
+import { keepRead } from "../frame/frame-read.ts";
+import { PageNotLoaded } from "../frame/page-states.tsx";
+import { HomePage } from "../home/home-page.tsx";
+import { HomePending } from "../home/home-pending.tsx";
 import { readWaiting } from "../inbox/read-waiting.ts";
 import { ReportItem } from "../inbox/report-row.tsx";
+import { waitingFor } from "../inbox/sidebar-inbox.tsx";
 import { loadFromCore } from "../load-from-core.tsx";
 
-// The Inbox at its address: what waits on the person, each item with its
-// actions (inbox-page.tsx), and, while the company has a programme with
-// Grasp, the weekly report: a row at the head once it is ready, a quiet
-// row at the foot on every other day. The sidebar's Inbox leads here, with
-// how many wait; the open item (`?item=`) is the address.
+// Home at its address, the same for every person: what waits on them,
+// each with its card to act on in place (home/home-page.tsx), and, while
+// the company has a programme with Grasp, the weekly report: a row at the
+// head of the list once it is ready, under it on every other day. The
+// sidebar's Home row leads here, with how many wait; the card a row
+// picked (`?item=`) is the address.
 
-const Inbox = () => {
-  const { waiting, readAt, programme, report } = Route.useLoaderData();
+const Home = () => {
+  const { t } = useLingui();
+  const { waiting, programme, report } = Route.useLoaderData();
   const { identity } = Route.useRouteContext();
   const { item } = Route.useSearch();
-  const reportItem =
-    programme === null || report === undefined ? undefined : (
-      <ReportItem programme={programme} report={report} />
-    );
-  // Ready: the row at the head of the list; on other days, quiet at its foot.
-  const ready = programme?.nextReport.inDays === 0;
+  if (waiting.state !== "ready") {
+    return <PageNotLoaded crumbs={[{ label: t`Home` }]} page={waiting} />;
+  }
   return (
-    // The page draws its own bar, so the panel beside the list stands
-    // beside the bar too.
-    <InboxPage
+    <HomePage
       chosen={item}
-      foot={ready ? reportItem : undefined}
-      items={inboxItems(waiting, identity, readAt)}
-      notLoaded={unread(waiting)}
-      tail={ready ? undefined : reportItem}
+      name={identity.name}
+      read={waiting.data}
+      report={
+        programme === null || report === undefined ? undefined : (
+          <ReportItem programme={programme} report={report} />
+        )
+      }
+      reportReady={programme?.nextReport.inDays === 0}
     />
   );
 };
@@ -40,29 +44,28 @@ export const Route = createFileRoute("/_shell/inbox")({
   // Its loader reads with what waits (inbox/read-waiting.ts), which only this page's
   // own file holds: they come in that file together (vite.config.ts).
   codeSplitGroupings: [["loader", "component"]],
-  // The open item. A value it doesn't know (an edited address) is left
+  // The card picked. A value it doesn't know (an edited address) is left
   // out, as every other page's address does, rather than an error page.
   validateSearch: (search: Record<string, unknown>): { item?: string } =>
     typeof search.item === "string" ? { item: search.item } : {},
-  pendingComponent: InboxPending,
+  pendingComponent: HomePending,
   // Read only once opened, never as its link is pointed at
   // (navigation.ts): its read marks what it shows read, and lists
   // everyone's unknown outcomes for an admin, which core audits.
   preload: false,
   loader: async ({ abortController, context: { core, identity } }) => {
     const [waiting, read] = await Promise.all([
-      // Everyone's unknown outcomes too, for an admin to follow up: here
-      // alone, never in the sidebar's count.
-      readWaiting(core, identity, {
-        everyonesOutcomes: true,
-        left: abortController.signal,
-      }),
+      readWaiting(core, identity, { left: abortController.signal }),
       // The programme with Grasp, for the weekly report; none without a plan.
       loadFromCore(
         core,
         async (session) => await session.onboarding.programme()
       ),
     ]);
+    // The sidebar's Home row counts this very read, so the two agree.
+    if (waiting.state === "ready") {
+      keepRead(core, waitingFor(identity.role), waiting.data.feed);
+    }
     const programme = read.state === "ready" ? read.data : null;
     // The report on the week, ready or so far, not awaited: its sheet
     // waits for it.
@@ -73,12 +76,7 @@ export const Route = createFileRoute("/_shell/inbox")({
             core,
             async (session) => await session.boardReport.read()
           );
-    return {
-      waiting,
-      readAt: new Date().toISOString(),
-      programme,
-      report,
-    };
+    return { waiting, programme, report };
   },
-  component: Inbox,
+  component: Home,
 });
