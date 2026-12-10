@@ -1062,8 +1062,8 @@ msgid "{name} hasn’t been read yet."
 msgstr "{name} n’a pas encore été lu."
 
 #: src/routes/_shell.brain.index.tsx
-msgid "{name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all."
-msgstr "{name} contient plus de sources que le dessin n’a de place, il en dessine donc un échantillon. Sources les liste toutes."
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
+msgstr "{name} contient plus que le dessin n’a de place, il en dessine donc un échantillon. Sources liste chaque source, et la liste des régions compte ses questions encore ouvertes."
 
 #: src/routes/_shell.brain.index.tsx
 msgid "{name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all."
@@ -1548,14 +1548,6 @@ msgstr "De {source} à {target} : {value}, {share}"
 #: src/brain/region-view.tsx
 msgid "{sources, plural, one {# source} other {# sources}}"
 msgstr "{sources, plural, one {# source} other {# sources}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Un travail chronophage qui pourrait être automatisé, soulevé dans # source par {teams}.} other {Un travail chronophage qui pourrait être automatisé, soulevé dans # sources par {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Un travail chronophage qui pourrait être automatisé, soulevé dans # source, encore par aucune équipe.} other {Un travail chronophage qui pourrait être automatisé, soulevé dans # sources, encore par aucune équipe.}}"
 
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
@@ -19159,10 +19151,6 @@ msgstr "Les exécutions n’ont pas pu être chargées. Rechargez la page pour r
 msgid "The runs, in figures"
 msgstr "Les exécutions, en chiffres"
 
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "La même difficulté dans plusieurs équipes"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "La même difficulté dans d’autres équipes"
@@ -20799,6 +20787,14 @@ msgstr "Fuseau horaire"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Fuseau horaire : {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Un travail chronophage qui pourrait être automatisé, soulevé par {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by no team yet."
+msgstr "Un travail chronophage qui pourrait être automatisé, encore soulevé par aucune équipe."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"
@@ -22665,10 +22661,6 @@ msgstr "Là où les sources divergent"
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "D’où viennent les données de l’application. Les sources demandées par son code apparaissent automatiquement ; ajoutez toute autre source dont elle a besoin. En ajouter une ne connecte rien."
-
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Où passent les heures"
 
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"

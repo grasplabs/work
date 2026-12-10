@@ -1,10 +1,4 @@
-import type {
-  ThinkingMove,
-  ThinkingShape,
-  ThinkingStep,
-} from "@grasp-os/shared/thinking";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import type { ThinkingMove, ThinkingStep } from "@grasp-os/shared/thinking";
 
 import type { Atlas, RegionId } from "../brain-atlas.ts";
 import { beatsEnd, readFor } from "./beats.ts";
@@ -38,20 +32,6 @@ export interface Thought {
   /** The beat the step is at: what lights up, the thread it runs and when it began. */
   beat?: { lit: string[]; thread?: [string, string]; since: number };
 }
-
-/** What a picture of each shape is of, as the way back from it names it. */
-const TITLES: Record<ThinkingShape, MessageDescriptor> = {
-  "same-pain": msg`The same pain in more than one team`,
-  hours: msg`Where the hours go`,
-};
-
-/** What the picture of a thinking is of, by its first step's shape. */
-export const thinkingTitle = (
-  steps: readonly ThinkingStep[]
-): MessageDescriptor | undefined => {
-  const [first] = steps;
-  return first === undefined ? undefined : TITLES[first.shape];
-};
 
 /**
  * How long each move is shown at the least, however few its beats:

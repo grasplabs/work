@@ -1062,12 +1062,12 @@ msgid "{name} hasn’t been read yet."
 msgstr "{name} is nog niet uitgelezen."
 
 #: src/routes/_shell.brain.index.tsx
-msgid "{name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all."
-msgstr "{name} bevat meer bronnen dan de tekening ruimte heeft, dus tekent ze er een steekproef van. Bronnen toont ze allemaal."
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
+msgstr "{name} bevat meer dan de tekening ruimte heeft, dus tekent ze er een steekproef van. Bronnen toont elke bron, en de lijst van regio's telt de vragen die er nog open staan."
 
 #: src/routes/_shell.brain.index.tsx
 msgid "{name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all."
-msgstr "{name} bevat meer dan de tekening ruimte heeft, dus tekent ze er een steekproef van. De lijst van gebieden telt alles."
+msgstr "{name} bevat meer dan de tekening ruimte heeft, dus tekent ze er een steekproef van. De lijst van regio's telt alles."
 
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -1549,14 +1549,6 @@ msgstr "{source} naar {target}: {value}, {share}"
 msgid "{sources, plural, one {# source} other {# sources}}"
 msgstr "{sources, plural, one {# bron} other {# bronnen}}"
 
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bron door {teams}.} other {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bronnen door {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bron, nog door geen team.} other {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bronnen, nog door geen team.}}"
-
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
 msgstr "{spent} deze maand"
@@ -1968,7 +1960,7 @@ msgstr "Een document of een afbeelding"
 
 #: src/routes/_shell.brain.index.tsx
 msgid "A drawing of the brain's regions, one mark for each note in them. The list beside it counts them."
-msgstr "Een tekening van de gebieden van het brein, één teken voor elke notitie erin. De lijst ernaast telt ze."
+msgstr "Een tekening van de regio's van het brein, één teken voor elke notitie erin. De lijst ernaast telt ze."
 
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
@@ -4837,7 +4829,7 @@ msgstr "Kies een afbeelding van hooguit 512 KB."
 
 #: src/brain/note-preview.tsx
 msgid "Choose anything in this region to see it here."
-msgstr "Kies iets in dit gebied om het hier te zien."
+msgstr "Kies iets in deze regio om het hier te zien."
 
 #: src/frame/ui-words.tsx
 msgid "Choose date"
@@ -10790,7 +10782,7 @@ msgstr "Gekoppelde chataccounts"
 
 #: src/brain/note-preview.tsx
 msgid "Linked in other regions"
-msgstr "Gekoppeld in andere gebieden"
+msgstr "Gekoppeld in andere regio's"
 
 #: src/brain/note-preview.tsx
 msgid "Linked to {name}, in {region}"
@@ -19159,10 +19151,6 @@ msgstr "De runs konden niet worden geladen. Laad de pagina opnieuw om het nog ee
 msgid "The runs, in figures"
 msgstr "De runs, in cijfers"
 
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "Dezelfde pijn in meer dan één team"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "Dezelfde pijn in andere teams"
@@ -20799,6 +20787,14 @@ msgstr "Tijdzone"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Tijdzone: {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Tijdrovend werk dat geautomatiseerd kan worden, genoemd door {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by no team yet."
+msgstr "Tijdrovend werk dat geautomatiseerd kan worden, nog door geen team genoemd."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"
@@ -22665,10 +22661,6 @@ msgstr "Waar bronnen elkaar tegenspreken"
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Waar de gegevens van de app vandaan komen. Die waar zijn code om vraagt, staan hier vanzelf; voeg elke andere toe die hij nodig heeft. Toevoegen verbindt niets."
-
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Waar de uren naartoe gaan"
 
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"

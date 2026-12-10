@@ -9,6 +9,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
+import { Fragment } from "react";
 import type { MouseEvent } from "react";
 
 import type { Atlas, RegionId } from "./brain-atlas.ts";
@@ -355,32 +356,32 @@ export const BrainDrawing = ({
           viewBox={`${BOX.x} ${BOX.y} ${BOX.width} ${BOX.height}`}
           {...stylex.props(styles.svg)}
         >
-          {atlas.regions.map((region) =>
-            named.has(region.id) ? (
+          {atlas.regions.map((region) => {
+            const outline = (
+              <path
+                d={outlinePath(region.id)}
+                data-region={region.id}
+                {...stylex.props(
+                  styles.region,
+                  !named.has(region.id) && styles.regionEmpty,
+                  lit === region.id && styles.regionLit
+                )}
+              />
+            );
+            // A region the company fills is a way into it; on the plate, the region shown is not.
+            return named.has(region.id) && !(plate && lit === region.id) ? (
               <a
                 key={region.id}
                 tabIndex={-1}
                 {...wayIn(region.id)}
                 {...stylex.props(styles.way)}
               >
-                <path
-                  d={outlinePath(region.id)}
-                  data-region={region.id}
-                  {...stylex.props(
-                    styles.region,
-                    lit === region.id && styles.regionLit
-                  )}
-                />
+                {outline}
               </a>
             ) : (
-              <path
-                d={outlinePath(region.id)}
-                data-region={region.id}
-                key={region.id}
-                {...stylex.props(styles.region, styles.regionEmpty)}
-              />
-            )
-          )}
+              <Fragment key={region.id}>{outline}</Fragment>
+            );
+          })}
           {plate
             ? null
             : atlas.regions

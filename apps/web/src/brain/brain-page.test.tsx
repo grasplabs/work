@@ -555,6 +555,11 @@ const previewRead = (): string | undefined =>
     ? "none chosen"
     : undefined);
 
+/** What the preview says the note chosen is, and of which team: its first line. */
+const previewKind = (): string | undefined =>
+  document.querySelector('section[aria-label="The note chosen"] p')
+    ?.textContent ?? undefined;
+
 /** Where focus is, as its element and its name: a tile's, its title. */
 const focusRead = (): string => {
   const at = document.activeElement;
@@ -693,10 +698,16 @@ describe("the drawing, and a region from inside", () => {
   it("moves focus through the region's notes by the arrows, the note with focus the one chosen and shown under the plate, and steps out by Escape", async () => {
     const router = await brainOn("/brain?region=occipital", withToolQuestion());
     await untilShown("h1");
+    const entries = router.history.length;
     const before = {
       focus: focusRead(),
       preview: previewRead(),
       inTabOrder: noteLinksInTabOrder(),
+      // On the plate the region shown is drawn, not a way into itself.
+      plateLink:
+        document
+          .querySelector('[data-brain-map] path[data-region="occipital"]')
+          ?.closest("a") ?? null,
     };
     await pressedHere("ArrowRight");
     const first = {
@@ -710,14 +721,29 @@ describe("the drawing, and a region from inside", () => {
     const second = {
       focus: focusRead(),
       note: router.state.location.search.note,
+      kind: previewKind(),
       inTabOrder: noteLinksInTabOrder(),
     };
     await pressedHere("ArrowLeft");
     const back = focusRead();
+    await pressedHere("End");
+    const end = focusRead();
+    await pressedHere("Home");
+    const home = focusRead();
+    // In the preview the arrows are the browser's, to scroll it.
+    const preview = document.querySelector(
+      'section[aria-label="The note chosen"]'
+    );
+    const inPreview = {
+      left: preview === null ? undefined : press("ArrowDown", preview),
+      focus: focusRead(),
+    };
     await pressedHere("Escape");
     const outOfNote = {
       search: router.state.location.searchStr,
       focus: focusRead(),
+      // Letting go of the note takes its place in the history, as choosing it did.
+      entries: router.history.length - entries,
     };
     await pressedHere("Escape");
     await untilShown("table");
@@ -726,8 +752,15 @@ describe("the drawing, and a region from inside", () => {
       first,
       second,
       back,
+      end,
+      home,
+      inPreview,
       outOfNote,
-      whole: router.state.location.searchStr,
+      // Out of the region the history has one step more: Back from the whole brain is the region.
+      whole: {
+        search: router.state.location.searchStr,
+        entries: router.history.length - entries,
+      },
       crumbs: crumbsRead(),
     }).toStrictEqual({
       // Coming in, focus is on the region's name; its first note is the one Tab reaches.
@@ -735,6 +768,7 @@ describe("the drawing, and a region from inside", () => {
         focus: "H1 Back office",
         preview: "none chosen",
         inTabOrder: ["team-finance"],
+        plateLink: null,
       },
       first: {
         focus: "A Finance",
@@ -746,12 +780,72 @@ describe("the drawing, and a region from inside", () => {
       second: {
         focus: "A Supplier invoice approval",
         note: "cand-invoices",
+        // A piece of work says its team.
+        kind: "Piece of work · Finance",
         inTabOrder: ["cand-invoices"],
       },
       back: "A Finance",
-      outOfNote: { search: "?region=occipital", focus: "H1 Back office" },
-      whole: "",
+      end: "A Complaint registration",
+      home: "A Finance",
+      inPreview: { left: true, focus: "A Finance" },
+      outOfNote: {
+        search: "?region=occipital",
+        focus: "H1 Back office",
+        entries: 0,
+      },
+      whole: { search: "", entries: 1 },
       crumbs: ["Brain"],
+    });
+  });
+
+  it("leaves Escape and Enter to a dialog or the chat over the page, and to what in it took them already", async () => {
+    const router = await brainOn(
+      "/brain?region=occipital&note=cand-invoices",
+      withToolQuestion()
+    );
+    await untilShown("[data-region-view] h1");
+    // A dialog, as the frame opens one over the page and outside it, with focus in it.
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    const inDialog = document.createElement("button");
+    dialog.append(inDialog);
+    document.body.append(dialog);
+    focusOn(inDialog);
+    const dialogEscape = press("Escape", inDialog);
+    const dialogEnter = press("Enter", inDialog);
+    dialog.remove();
+    // A widget in the page that takes Escape itself, as a menu does to close.
+    const tile = noteLink("cand-invoices");
+    tile?.addEventListener("keydown", handled, { once: true });
+    focusOn(tile);
+    press("Escape", tile ?? document.body);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({
+      dialogEscape,
+      dialogEnter,
+      search: router.state.location.searchStr,
+      path: router.state.location.pathname,
+    }).toStrictEqual({
+      dialogEscape: true,
+      dialogEnter: true,
+      search: "?region=occipital&note=cand-invoices",
+      path: "/brain",
+    });
+  });
+
+  it("says a note in the preview once it is chosen, not the one the page opened with", async () => {
+    await brainOn(
+      "/brain?region=occipital&note=cand-invoices",
+      withToolQuestion()
+    );
+    await untilShown("[data-region-view] h1");
+    const opened = { focus: focusRead(), said: saidRead() };
+    await pressedHere("ArrowLeft");
+    expect({ opened, chosen: saidRead() }).toStrictEqual({
+      opened: { focus: "A Supplier invoice approval", said: "" },
+      chosen: "In the preview: Finance",
     });
   });
 
@@ -844,7 +938,7 @@ describe("the drawing, and a region from inside", () => {
         .filter((line) => line.includes("sample"))
     ).toStrictEqual([
       "Front office holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all.",
-      "What came in holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all.",
+      "What came in holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open.",
     ]);
   });
 

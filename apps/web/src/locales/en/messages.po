@@ -1062,8 +1062,8 @@ msgid "{name} hasn’t been read yet."
 msgstr "{name} hasn’t been read yet."
 
 #: src/routes/_shell.brain.index.tsx
-msgid "{name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all."
-msgstr "{name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all."
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
+msgstr "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
 
 #: src/routes/_shell.brain.index.tsx
 msgid "{name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all."
@@ -1548,14 +1548,6 @@ msgstr "{source} to {target}: {value}, {share}"
 #: src/brain/region-view.tsx
 msgid "{sources, plural, one {# source} other {# sources}}"
 msgstr "{sources, plural, one {# source} other {# sources}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
 
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
@@ -19159,10 +19151,6 @@ msgstr "The runs couldn't be loaded. Reload the page to try again."
 msgid "The runs, in figures"
 msgstr "The runs, in figures"
 
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "The same pain in more than one team"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "The same pain in other teams"
@@ -20799,6 +20787,14 @@ msgstr "Time zone"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Time zone: {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Time-consuming work that could be automated, raised by {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by no team yet."
+msgstr "Time-consuming work that could be automated, raised by no team yet."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"
@@ -22665,10 +22661,6 @@ msgstr "Where sources disagree"
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
-
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Where the hours go"
 
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"

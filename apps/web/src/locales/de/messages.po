@@ -1062,12 +1062,12 @@ msgid "{name} hasn’t been read yet."
 msgstr "{name} wurde noch nicht abgeglichen."
 
 #: src/routes/_shell.brain.index.tsx
-msgid "{name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all."
-msgstr "{name} enthält mehr Quellen, als die Zeichnung Platz hat, daher zeigt sie eine Auswahl davon. Unter Quellen stehen alle."
+msgid "{name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open."
+msgstr "{name} enthält mehr, als die Zeichnung Platz hat, daher zeigt sie eine Auswahl davon. Quellen listet jede Quelle auf, und die Liste der Regionen zählt ihre noch offenen Fragen."
 
 #: src/routes/_shell.brain.index.tsx
 msgid "{name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all."
-msgstr "{name} enthält mehr, als die Zeichnung Platz hat, daher zeigt sie eine Auswahl davon. Die Liste der Bereiche zählt alles."
+msgstr "{name} enthält mehr, als die Zeichnung Platz hat, daher zeigt sie eine Auswahl davon. Die Liste der Regionen zählt alles."
 
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -1548,14 +1548,6 @@ msgstr "{source} zu {target}: {value}, {share}"
 #: src/brain/region-view.tsx
 msgid "{sources, plural, one {# source} other {# sources}}"
 msgstr "{sources, plural, one {# Quelle} other {# Quellen}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
-msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quelle von {teams}.} other {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quellen von {teams}.}}"
-
-#: src/brain/brain.ts
-msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source, by no team yet.} other {Time-consuming work that could be automated, raised in # sources, by no team yet.}}"
-msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quelle, noch von keinem Team.} other {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quellen, noch von keinem Team.}}"
 
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
@@ -4837,7 +4829,7 @@ msgstr "Wählen Sie ein Bild mit höchstens 512 KB."
 
 #: src/brain/note-preview.tsx
 msgid "Choose anything in this region to see it here."
-msgstr "Wählen Sie etwas in diesem Bereich, um es hier zu sehen."
+msgstr "Wählen Sie etwas in dieser Region, um es hier zu sehen."
 
 #: src/frame/ui-words.tsx
 msgid "Choose date"
@@ -19159,10 +19151,6 @@ msgstr "Die Ausführungen konnten nicht geladen werden. Laden Sie die Seite neu,
 msgid "The runs, in figures"
 msgstr "Die Ausführungen in Zahlen"
 
-#: src/brain/thinking/shapes.ts
-msgid "The same pain in more than one team"
-msgstr "Derselbe Schmerz in mehr als einem Team"
-
 #: src/brain/brain-article/team-work.tsx
 msgid "The same pain in other teams"
 msgstr "Derselbe Schmerz in anderen Teams"
@@ -20799,6 +20787,14 @@ msgstr "Zeitzone"
 #: src/chat/draft-card.tsx
 msgid "Time zone: {zone}"
 msgstr "Zeitzone: {zone}"
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by {teams}."
+msgstr "Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen von {teams}."
+
+#: src/brain/brain.ts
+msgid "Time-consuming work that could be automated, raised by no team yet."
+msgstr "Zeitraubende Arbeit, die sich automatisieren ließe, noch von keinem Team angesprochen."
 
 #: src/interview/countdown.tsx
 msgid "Time’s up"
@@ -22665,10 +22661,6 @@ msgstr "Wo sich Quellen widersprechen"
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Woher die Daten der App kommen. Die, nach denen ihr Code fragt, stehen von selbst hier; fügen Sie jede weitere hinzu, die sie braucht. Hinzufügen verbindet nichts."
-
-#: src/brain/thinking/shapes.ts
-msgid "Where the hours go"
-msgstr "Wohin die Stunden gehen"
 
 #: src/brain/work-knowledge.tsx
 msgid "Where the time goes"

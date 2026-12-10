@@ -30,7 +30,7 @@ export type RegionId =
   | "stem";
 
 /** The regions in the order the brain's dots draw them: front to back and top to bottom, as the brain is seen from its side. */
-export const REGION_IDS: RegionId[] = [
+const REGION_IDS: RegionId[] = [
   "frontal",
   "parietal",
   "temporal",

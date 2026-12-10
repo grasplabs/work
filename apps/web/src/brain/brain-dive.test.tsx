@@ -4,6 +4,7 @@ import {
   errorReportSchema,
 } from "@grasp-os/shared/error-reports";
 import type { ErrorReport } from "@grasp-os/shared/error-reports";
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { untilShown } from "../test-dom.ts";
@@ -22,33 +23,66 @@ describe("the dive over the brain", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps the brain standing, without the dive, when the dive fails", async () => {
+  it("keeps the brain standing, without the dive, when the dive fails during a thought: reported once, its keys the page's again", async () => {
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
       () => {
         throw new Error("No canvas to draw on");
       }
     );
-    // The report core is sent of it: the one call to the outside the page makes here.
-    const reported = Promise.withResolvers<ErrorReport>();
+    // The reports core is sent: the one call to the outside the page makes here.
+    const reports: ErrorReport[] = [];
+    const reported = Promise.withResolvers<true>();
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url === errorReportPath && typeof init?.body === "string") {
-        reported.resolve(errorReportSchema.parse(JSON.parse(init.body)));
+        reports.push(errorReportSchema.parse(JSON.parse(init.body)));
+        reported.resolve(true);
       }
       return await Promise.resolve(new Response(null, { status: 204 }));
     });
-    await brainOn("/brain?think=chat-1:1", testWorkspace(), coreWithThinking());
-    const report = await reported.promise;
+    const router = await brainOn(
+      "/brain?think=chat-1:1",
+      testWorkspace(),
+      coreWithThinking()
+    );
+    await reported.promise;
     await untilShown("table");
-    expect({
+    const standing = {
       drawing: document.querySelector("[data-brain-map]") !== null,
       list: document.querySelector("table") !== null,
       dive: document.querySelector("canvas"),
-      report: { kind: report.kind, message: report.message },
+    };
+    // The thought it failed to show holds no key back: the arrows light the regions.
+    let kept = true;
+    act(() => {
+      kept = document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowRight",
+          bubbles: true,
+          cancelable: true,
+        })
+      );
+    });
+    const lit = document.querySelectorAll(
+      'tbody tr[data-state="selected"]'
+    ).length;
+    // Into a region and back out, the dive is not tried again.
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { region: "occipital" } });
+    });
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: {} });
+    });
+    await untilShown("table");
+    expect({
+      standing,
+      arrowTaken: !kept,
+      lit,
+      reports: reports.map(({ kind, message }) => ({ kind, message })),
     }).toStrictEqual({
-      drawing: true,
-      list: true,
-      dive: null,
-      report: { kind: "render", message: "No canvas to draw on" },
+      standing: { drawing: true, list: true, dive: null },
+      arrowTaken: true,
+      lit: 1,
+      reports: [{ kind: "render", message: "No canvas to draw on" }],
     });
   });
 });

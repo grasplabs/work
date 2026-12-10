@@ -18,7 +18,7 @@ import type { Note } from "./brain.ts";
 // the note it is about. Within each, a stable hash of the id orders them.
 
 /** What a mark stands for, which its shape says; its state is said by fill alone. */
-export type MarkKind = "vision" | "goal" | "team" | "work" | "source";
+type MarkKind = "vision" | "goal" | "team" | "work" | "source";
 
 export interface PlacedMark {
   noteId: string;
@@ -29,7 +29,7 @@ export interface PlacedMark {
   y: number;
 }
 
-export interface PlacedQuestion {
+interface PlacedQuestion {
   id: string;
   /** The note it opens: the question itself, or the vision for the board's own. */
   noteId: string;
@@ -139,22 +139,34 @@ type Item = NoteItem | QuestionItem;
 
 /** A lobe's notes: each team in the company's order, then its work. */
 const lobeNotes = (region: AtlasRegion): { note: Note; kind: MarkKind }[] => {
-  const teams = region.group?.teamIds ?? [];
-  return teams.flatMap((teamId) => {
-    const team = region.notes.find(
-      (note) => note.kind === "team" && note.id === teamId
-    );
-    const work = byKey(
-      region.notes.filter(
-        (note) =>
-          note.kind === "candidate" &&
-          note.path[0] === TEAM_FOLDER &&
-          note.path[1] === teamId
-      )
-    );
+  // The region's notes by team, read once.
+  const teams = new Map<string, Note>();
+  const work = new Map<string, Note[]>();
+  for (const note of region.notes) {
+    const [, teamId] = note.path;
+    if (note.kind === "team") {
+      teams.set(note.id, note);
+    } else if (
+      note.kind === "candidate" &&
+      note.path[0] === TEAM_FOLDER &&
+      teamId !== undefined
+    ) {
+      const its = work.get(teamId);
+      if (its === undefined) {
+        work.set(teamId, [note]);
+      } else {
+        its.push(note);
+      }
+    }
+  }
+  return (region.group?.teamIds ?? []).flatMap((teamId) => {
+    const team = teams.get(teamId);
     return [
       ...(team === undefined ? [] : [{ note: team, kind: "team" as const }]),
-      ...work.map((note) => ({ note, kind: "work" as const })),
+      ...byKey(work.get(teamId) ?? []).map((note) => ({
+        note,
+        kind: "work" as const,
+      })),
     ];
   });
 };
@@ -208,10 +220,13 @@ const itemsOf = (region: AtlasRegion): Item[] => {
   const loose: OpenQuestion[] = [];
   for (const question of byKey(region.open)) {
     const beside = besideOf(question, ids);
+    const its = beside === undefined ? undefined : after.get(beside);
     if (beside === undefined) {
       loose.push(question);
+    } else if (its === undefined) {
+      after.set(beside, [question]);
     } else {
-      after.set(beside, [...(after.get(beside) ?? []), question]);
+      its.push(question);
     }
   }
   return [

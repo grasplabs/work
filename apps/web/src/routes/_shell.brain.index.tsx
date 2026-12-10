@@ -14,6 +14,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { ComponentProps } from "react";
 
 import { atlasOf, isWaiting } from "../brain/brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "../brain/brain-atlas.ts";
@@ -29,6 +30,7 @@ import { isRegion } from "../brain/region-id.ts";
 import { RegionList } from "../brain/region-list.tsx";
 import { noteLinkIn, RegionView, shownInOrder } from "../brain/region-view.tsx";
 import { useBrainThinking } from "../brain/thinking/brain-thinking.ts";
+import type { Thought } from "../brain/thinking/shapes.ts";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
 import { reportError } from "../error-reports.ts";
@@ -149,6 +151,8 @@ const keyIsElsewhere = (event: KeyboardEvent): boolean => {
 type LitBy = "keys" | "pointer" | "focus";
 
 const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
+/** Inside a region, Home and End go to its first and last note. */
+const ENDS = new Set(["Home", "End"]);
 
 /** Enter on a button or a link is that one's own. */
 const keyOnControl = (event: KeyboardEvent): boolean =>
@@ -167,18 +171,36 @@ const onPage = (target: EventTarget | null): boolean =>
   target === document.documentElement;
 
 /**
- * The arrows are the page's only while focus is on the page itself or on the drawing, and on no
- * control (a link, the thinking's): in the list, the sidebar or any other widget, and on a control,
- * they are that one's own, as they are once handled. Inside a region they are also the page's on
- * the region's name and on its notes' links, which they move focus between.
+ * Whether a key is the Brain page's own: pressed on the page itself or in the page (`page`), not
+ * handled already, and neither typed nor a shortcut. Escape that closes a dialog or a menu over the
+ * page, or Enter on a menu's item, is that one's, never the brain's.
+ */
+const keyIsOurs = (event: KeyboardEvent, page: Element | null): boolean => {
+  const { target } = event;
+  const inPage =
+    onPage(target) ||
+    (target instanceof Node && page?.contains(target) === true);
+  return inPage && !event.defaultPrevented && !keyIsElsewhere(event);
+};
+
+/** Whether a key moves through what the page holds: the arrows; inside a region also Home and End. */
+const isMove = (key: string, inRegion: boolean): boolean =>
+  ARROWS.has(key) || (inRegion && ENDS.has(key));
+
+/**
+ * Seen whole, the arrows are the page's only while focus is on the page itself or on the drawing,
+ * and on no control: in the list or on a control they are that one's own. Inside a region they are
+ * the page's only in the column of its notes, on its name and its notes' links, which they move
+ * focus between; anywhere else, in the preview say, they scroll.
  */
 const arrowIsElsewhere = (event: KeyboardEvent, inRegion: boolean): boolean => {
   const { target } = event;
-  if (event.defaultPrevented) {
-    return true;
-  }
-  if (inRegion && noteLinkOf(event) !== undefined) {
-    return false;
+  if (inRegion) {
+    return !(
+      target instanceof Element &&
+      target.closest("[data-region-notes]") !== null &&
+      (noteLinkOf(event) !== undefined || !keyOnControl(event))
+    );
   }
   if (keyOnControl(event)) {
     return true;
@@ -186,10 +208,7 @@ const arrowIsElsewhere = (event: KeyboardEvent, inRegion: boolean): boolean => {
   if (!(target instanceof Element) || onPage(target)) {
     return false;
   }
-  return (
-    target.closest(inRegion ? "[data-region-view]" : "[data-brain-map]") ===
-    null
-  );
+  return target.closest("[data-brain-map]") === null;
 };
 
 /**
@@ -205,11 +224,54 @@ const ThinkingDive = lazy(async () => {
   return { default: dive };
 });
 
+/**
+ * Grasp's thinking as a dive over the page. One that fails to load or draw is reported once, by
+ * `onFail`, and the page leaves it out from then on.
+ */
+const DiveOver = ({
+  onFail,
+  ...dive
+}: ComponentProps<typeof ThinkingDive> & {
+  onFail: (error: unknown) => void;
+}) => (
+  <CatchBoundary
+    errorComponent={() => null}
+    getResetKey={() => "dive"}
+    onCatch={onFail}
+  >
+    <Suspense fallback={null}>
+      <ThinkingDive {...dive} />
+    </Suspense>
+  </CatchBoundary>
+);
+
+/**
+ * The thinking the dive shows, none once it failed; whether it is fetched and drawn, from the first
+ * thought on (before that nothing of it is); and its failing, reported once.
+ */
+const useDive = ({ thought }: { thought?: Thought }) => {
+  const [failed, setFailed] = useState(false);
+  const [dove, setDove] = useState(false);
+  const shown = failed ? undefined : thought;
+  if (!dove && shown !== undefined) {
+    setDove(true);
+  }
+  return {
+    thought: shown,
+    dove,
+    failed,
+    fail: (error: unknown) => {
+      setFailed(true);
+      void reportError("render", error);
+    },
+  };
+};
+
 /** Narrower than this, the list stands under the brain rather than beside it. */
 const NARROW = "@container brain-whole (width < 60rem)";
 
 const page = stylex.create({
-  // The page; inside a region, the dive is drawn over it while Grasp thinks.
+  // The page; the dive is drawn over it while Grasp thinks.
   whole: {
     containerName: "brain-whole",
     containerType: "inline-size",
@@ -232,10 +294,8 @@ const page = stylex.create({
     minWidth: 0,
     minHeight: 0,
   },
-  // The legend, the drawing filling the rest, and what it could not draw one by one; the dive over
-  // them while Grasp thinks.
+  // The legend, the drawing filling the rest, and what it could not draw one by one.
   column: {
-    position: "relative",
     display: "flex",
     flexDirection: "column",
     gap: space["3"],
@@ -313,11 +373,12 @@ const Sampled = ({ marks, atlas }: { marks: RegionMarks[]; atlas: Atlas }) => {
   return sampled.map((each) => {
     const name =
       atlas.regions.find((region) => region.id === each.region)?.name ?? "";
-    // What came in has no counts in the list: its sources are all on the Sources page.
+    // What came in counts no sources in the list, only its questions still open: its sources are
+    // all on the Sources page. What it draws a sample of may be either.
     return (
       <Text color="muted" key={each.region} size="xs">
         {each.region === "stem"
-          ? t`${name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all.`
+          ? t`${name} holds more than the drawing has room for, so it draws a sample of it. Sources lists every source, and the list of regions counts its questions still open.`
           : t`${name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all.`}
       </Text>
     );
@@ -340,7 +401,7 @@ const BrainPage = () => {
   const navigate = useNavigate({ from: "/brain/" });
   const router = useRouter();
   const reduce = useLessMotion();
-  // Grasp's thinking, played over the page.
+  // Grasp's thinking, played over the page; none once the dive failed to load or draw.
   const atlas = atlasOf(ws, brain);
   const thinking = useBrainThinking({
     ws,
@@ -349,6 +410,7 @@ const BrainPage = () => {
     think: search.think,
     still: reduce,
   });
+  const { thought, dove, failed: diveFailed, fail } = useDive(thinking);
   const marks = brainMarks(atlas);
   const { region, note } = viewOf(search, atlas);
   const view: BrainView = { region: region?.id, note };
@@ -373,16 +435,12 @@ const BrainPage = () => {
       return before?.place === place && before.by === by ? undefined : before;
     });
   };
-  // The dive is fetched and drawn from the first thought on; before that, nothing of it is.
-  const [dove, setDove] = useState(false);
-  if (!dove && thinking.thought !== undefined) {
-    setDove(true);
-  }
 
-  // Going anywhere in the brain puts the picture of an answer's thinking away.
-  const go = (next: BrainView) => {
+  // Going anywhere in the brain puts the picture of an answer's thinking away. A step that only lets
+  // go of the note chosen takes its place in the history, as choosing one does.
+  const go = (next: BrainView, replace = false) => {
     thinking.putAway();
-    void navigate({ search: searchOf(next) });
+    void navigate({ search: searchOf(next), replace });
   };
   const goInto = (id: RegionId) => {
     go({ region: id });
@@ -429,6 +487,8 @@ const BrainPage = () => {
     }
   };
 
+  // Right and Down both mean the next note and Left and Up the one before, in the page's order: a
+  // grid of tiles is gone through row by row, not by where a tile stands above another.
   const arrow = (forward: boolean, onNote: string | undefined) => {
     if (region === undefined) {
       // From none lit (or the tools), forward is the first region and back the last.
@@ -449,32 +509,58 @@ const BrainPage = () => {
       noteLinkIn(document, next)?.focus();
     }
   };
-
-  const onKey = (event: KeyboardEvent) => {
-    if (keyIsElsewhere(event)) {
-      return;
+  // Home and End inside a region: its first note and its last.
+  const toEnd = (last: boolean) => {
+    const notesInOrder = region === undefined ? [] : shownInOrder(region);
+    const to = last ? notesInOrder.at(-1) : notesInOrder[0];
+    if (to !== undefined) {
+      noteLinkIn(document, to)?.focus();
     }
+  };
+  const move = (key: string, onNote: string | undefined) => {
+    if (ENDS.has(key)) {
+      toEnd(key === "End");
+    } else {
+      arrow(key === "ArrowRight" || key === "ArrowDown", onNote);
+    }
+  };
+  // Escape steps out: of a thinking to what it is about, of a note to its region, of a region to
+  // the whole brain.
+  const escape = () => {
     const out =
-      thinking.thought === undefined
-        ? stepOut(view)
-        : aboutView(thinking.about);
-    const onNote =
-      region === undefined ? undefined : noteLinkOf(event)?.dataset.noteLink;
-    if (event.key === "Escape" && out) {
-      go(out);
-    } else if (event.key === "Enter" && onNote !== undefined) {
-      // Enter on a note's link opens the note, which the link has chosen already.
+      thought === undefined ? stepOut(view) : aboutView(thinking.about);
+    if (out !== undefined) {
+      go(out, thought === undefined && view.note !== undefined);
+    }
+  };
+  // Enter on a note's link opens the note, which the link has chosen already.
+  const enterOn = (event: KeyboardEvent, onNote: string | undefined) => {
+    if (onNote !== undefined) {
       event.preventDefault();
       open(onNote);
-    } else if (event.key === "Enter" && !keyOnControl(event)) {
+    } else if (!keyOnControl(event)) {
       enter();
+    }
+  };
+
+  const own = useRef<HTMLDivElement>(null);
+  const onKey = (event: KeyboardEvent) => {
+    if (!keyIsOurs(event, own.current)) {
+      return;
+    }
+    const within = region !== undefined;
+    const onNote = within ? noteLinkOf(event)?.dataset.noteLink : undefined;
+    if (event.key === "Escape") {
+      escape();
+    } else if (event.key === "Enter") {
+      enterOn(event, onNote);
     } else if (
-      ARROWS.has(event.key) &&
-      thinking.thought === undefined &&
-      !arrowIsElsewhere(event, region !== undefined)
+      isMove(event.key, within) &&
+      thought === undefined &&
+      !arrowIsElsewhere(event, within)
     ) {
       event.preventDefault();
-      arrow(event.key === "ArrowRight" || event.key === "ArrowDown", onNote);
+      move(event.key, onNote);
     }
   };
   useEffect(() => {
@@ -487,28 +573,8 @@ const BrainPage = () => {
   const company = brain.notes.find((each) => each.kind === "company");
   const teams = brain.notes.filter((each) => each.kind === "team");
   const heard = teams.some((each) => !isWaiting(each));
-  // Grasp's thinking: a dive into the brain over the drawing, or over the region, which rests under it.
-  // A dive that fails to load or draw leaves the page as it is, without the dive.
-  const dive = dove ? (
-    <CatchBoundary
-      errorComponent={() => null}
-      getResetKey={() => "dive"}
-      onCatch={(error) => {
-        void reportError("render", error);
-      }}
-    >
-      <Suspense fallback={null}>
-        <ThinkingDive
-          clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
-          onOpen={open}
-          still={reduce}
-          thought={thinking.thought}
-        />
-      </Suspense>
-    </CatchBoundary>
-  ) : null;
   return (
-    <div {...stylex.props(page.whole)}>
+    <div ref={own} {...stylex.props(page.whole)}>
       {region === undefined ? (
         <div {...stylex.props(page.parts)}>
           <div {...stylex.props(page.column)}>
@@ -525,7 +591,6 @@ const BrainPage = () => {
                 : { lit: litPlace })}
             />
             <Sampled atlas={atlas} marks={marks} />
-            {dive}
           </div>
           {/* The regions counted, beside the brain or under it. */}
           <div {...stylex.props(page.list)}>
@@ -539,22 +604,34 @@ const BrainPage = () => {
           </div>
         </div>
       ) : (
-        <>
-          <RegionView
-            admin={admin}
-            atlas={atlas}
-            chosen={note === undefined ? undefined : notes.get(note)}
-            hrefOf={hrefOf}
-            key={region.id}
-            marks={marks}
-            notes={notes}
-            onChoose={choose}
-            onGo={goInto}
-            region={region}
-          />
-          {dive}
-        </>
+        <RegionView
+          admin={admin}
+          atlas={atlas}
+          chosen={region.notes.find((each) => each.id === note)}
+          hrefOf={hrefOf}
+          key={region.id}
+          marks={marks}
+          notes={notes}
+          onChoose={choose}
+          onGo={goInto}
+          region={region}
+        />
       )}
+      {/*
+        Grasp's thinking: a dive into the brain over the page, in one place whether the page shows
+        the whole brain or a region, from the first thought on. One that fails to load or draw is
+        reported once and not tried again until the page is loaded anew; the page stays as it is,
+        its keys its own again.
+      */}
+      {dove && !diveFailed ? (
+        <DiveOver
+          clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
+          onFail={fail}
+          onOpen={open}
+          still={reduce}
+          thought={thought}
+        />
+      ) : null}
     </div>
   );
 };

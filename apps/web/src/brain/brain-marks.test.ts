@@ -251,4 +251,34 @@ describe(brainMarks, () => {
       }))
     );
   });
+
+  it("draws a sample of the questions alone when thousands are about one note, each in a place of its own", () => {
+    const atlas = atlasFrom(testWorkspace());
+    const region = atlas.regions.find(
+      (each) => each.group !== undefined && each.notes.length > 0
+    );
+    const work = region?.notes.find((note) => note.kind === "candidate");
+    if (region === undefined || work === undefined) {
+      throw new Error("The test company has a lobe with work in it");
+    }
+    const shared = Array.from({ length: 20_000 }, (_, at) => ({
+      id: `gap-shared-${String(at)}`,
+      noteId: `gap-shared-${String(at)}`,
+      subjects: [work.id],
+      place: region.id,
+    }));
+    const marks = regionMarks({ ...region, open: [...region.open, ...shared] });
+    const where = spots(marks);
+    expect({
+      notes: marks.marks.length,
+      questions: marks.questions.length === marks.drawn,
+      ownPlaces: new Set(where.map(({ x, y }) => `${x},${y}`)).size,
+      total: marks.total,
+    }).toStrictEqual({
+      notes: 0,
+      questions: true,
+      ownPlaces: marks.drawn,
+      total: region.notes.length + region.open.length + shared.length,
+    });
+  });
 });

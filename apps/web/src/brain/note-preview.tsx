@@ -7,7 +7,9 @@ import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
+import { TEAM_FOLDER } from "./brain-atlas.ts";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Note } from "./brain.ts";
@@ -100,8 +102,11 @@ const Preview = ({
       ((note.kind === "team" || note.kind === "vision") &&
         question.holder === note.id)
   );
+  // A piece of work as its region places it, in its team's folder (`AtlasRegion.notes`).
   const team =
-    note.kind === "candidate" && note.path[1] !== undefined
+    note.kind === "candidate" &&
+    note.path[0] === TEAM_FOLDER &&
+    note.path[1] !== undefined
       ? notes.get(note.path[1])
       : undefined;
   const regionOf = (id: string) =>
@@ -169,18 +174,27 @@ const Preview = ({
   );
 };
 
-/** Said to a screen reader when the note chosen changes; always there, so a change is heard. */
+/**
+ * Said to a screen reader when the note chosen changes; always there, so a change is heard. Empty
+ * while the note is the one the page opened with: its link's focus says that one already.
+ */
 const Said = ({ note }: { note: Note | undefined }) => {
   const { t } = useLingui();
+  const [shown, setShown] = useState(note?.id);
+  const [changed, setChanged] = useState(false);
+  if (note?.id !== shown) {
+    setShown(note?.id);
+    setChanged(true);
+  }
   const title = note?.title ?? "";
   return (
     <p aria-live="polite" {...stylex.props(visuallyHidden)}>
-      {note === undefined ? "" : t`In the preview: ${title}`}
+      {changed && note !== undefined ? t`In the preview: ${title}` : ""}
     </p>
   );
 };
 
-/** The note chosen, under the plate; and what it is said as. */
+/** The note chosen, under the plate, as its region places it; and what it is said as. */
 export const NotePreview = (props: {
   note: Note | undefined;
   atlas: Atlas;

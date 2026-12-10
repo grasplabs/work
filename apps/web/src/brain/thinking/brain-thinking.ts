@@ -10,7 +10,7 @@ import type { Brain } from "../brain.ts";
 import { groundOf } from "./ground.ts";
 import { noteArrivals, putThinkingAway, useThinkingLog } from "./log.ts";
 import { liveThinking, parseThink, thinkingIn } from "./play.ts";
-import { aboutRegion, thinkingTitle } from "./shapes.ts";
+import { aboutRegion } from "./shapes.ts";
 import type { Thought } from "./shapes.ts";
 import { usePlayedThinking } from "./use-thinking.ts";
 import type { PlayedThinking } from "./use-thinking.ts";
@@ -53,10 +53,9 @@ const thoughtOf = (
 /** Grasp's thinking as the brain page shows it. */
 interface BrainThinking {
   thought?: Thought;
-  /** What the picture is of, and the part of the brain it is about, where the way back leads. */
-  title?: string;
+  /** The part of the brain it is about, where the way back leads. */
   about?: RegionId;
-  /** The person leaves the picture: what it found grows in. */
+  /** The person leaves the picture: it is not shown again. */
   putAway: () => void;
 }
 
@@ -109,10 +108,8 @@ export const useBrainThinking = ({
     steps.findIndex((each) => isFinding(each))
   );
   const about = key === undefined ? undefined : aboutRegion(steps, atlas);
-  const title = key === undefined ? undefined : thinkingTitle(steps);
   return {
     ...(thought === undefined ? {} : { thought }),
-    ...(title === undefined ? {} : { title: i18n._(title) }),
     ...(about === undefined ? {} : { about }),
     putAway: () => {
       if (live !== undefined) {

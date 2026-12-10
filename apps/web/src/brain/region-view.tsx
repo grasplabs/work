@@ -40,7 +40,9 @@ import { Mark, OpenCount, StateLine } from "./region-marks.tsx";
 // focus is the truth: the note links take focus one at a time (a roving
 // focus: only the chosen one, or the first, is in the Tab order), the one
 // with focus is the one chosen, the arrows move focus from one to the next
-// in the page's order (`shownInOrder`), and Enter on one opens its note.
+// in the page's order (`shownInOrder`), Home and End to the first and the
+// last, and Enter on one opens its note. These keys are the region's only
+// in its column (`data-region-notes`): in the preview the arrows scroll.
 // Coming into a region, or stepping out of a note, focus goes to the
 // region's name; the plate never holds it.
 
@@ -194,7 +196,7 @@ export const shownInOrder = (region: AtlasRegion): string[] => {
 };
 
 /** The region's notes as its headings and tiles link them: which one is chosen, which takes focus from Tab, and choosing one. */
-export interface NoteWays {
+interface NoteWays {
   region: RegionId;
   chosen: string | undefined;
   /** The one note link in the Tab order: the chosen, or the first. */
@@ -634,7 +636,7 @@ export const RegionView = ({
             notes={notes}
           />
         </div>
-        <div ref={column} {...stylex.props(styles.region)}>
+        <div data-region-notes="" ref={column} {...stylex.props(styles.region)}>
           <div {...stylex.props(styles.intro)}>
             <Heading level={1} ref={heading} size="lg" tabIndex={-1}>
               {region.name}

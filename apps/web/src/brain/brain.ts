@@ -540,18 +540,15 @@ const toolReported = (teams: number): string =>
       "Named by # teams. Not seen in use yet, so its use is reported, not observed.",
   });
 
-/** A candidate process and where it came from. */
-const candidateSummary = (sources: number, teams: string): string =>
+/**
+ * A candidate process and the teams that raised it. Never how many sources:
+ * a source can be one conversation, so their number counts the people who
+ * talked, which the threat list in `@grasp-os/shared/work-knowledge` keeps out.
+ */
+const candidateSummary = (teams: string): string =>
   teams
-    ? plural(sources, {
-        one: `Time-consuming work that could be automated, raised in # source by ${teams}.`,
-        other: `Time-consuming work that could be automated, raised in # sources by ${teams}.`,
-      })
-    : plural(sources, {
-        one: "Time-consuming work that could be automated, raised in # source, by no team yet.",
-        other:
-          "Time-consuming work that could be automated, raised in # sources, by no team yet.",
-      });
+    ? t`Time-consuming work that could be automated, raised by ${teams}.`
+    : t`Time-consuming work that could be automated, raised by no team yet.`;
 
 /** What a source added: "9 statements: 4 time wasters, 3 blockers". */
 const addedText = (statements: number, breakdown: string): string =>
@@ -1503,10 +1500,7 @@ const candidateDraft = (cx: Context, candidate: Candidate): Draft => {
     path: ["2 Inventory", "Candidates"],
     step: 2,
     tags: ["candidate", workflow ? "drawn" : "not-drawn"],
-    summary: candidateSummary(
-      sources.length,
-      joinNames(teams.map((id) => teamNameIn(ws, id)))
-    ),
+    summary: candidateSummary(joinNames(teams.map((id) => teamNameIn(ws, id)))),
     points: points(
       point(t`What was said`, saidText(said)),
       point(

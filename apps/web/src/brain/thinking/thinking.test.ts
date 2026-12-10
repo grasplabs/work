@@ -21,13 +21,7 @@ import type { FigureWork, HoursFigure } from "./hours.ts";
 import { liveThinking, thinkingIn, thinkingSchedule } from "./play.ts";
 import { markShared, samePainBeats } from "./same-pain.ts";
 import type { SamePainFigure } from "./same-pain.ts";
-import {
-  aboutRegion,
-  figureAt,
-  paceOf,
-  thinkingMap,
-  thinkingTitle,
-} from "./shapes.ts";
+import { aboutRegion, figureAt, paceOf, thinkingMap } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
 
 // Grasp's thinking in the brain, as pure numbers: the same-pain shape
@@ -240,7 +234,6 @@ describe("where the hours go", () => {
     expect({
       figure: hoursAt(steps, 0, ground),
       none: hoursAt([{ ...reading, notes: ["made-up"] }], 0, ground),
-      title: thinkingTitle(steps)?.message,
       about: aboutRegion(steps, atlas),
     }).toStrictEqual({
       figure: {
@@ -264,7 +257,6 @@ describe("where the hours go", () => {
         lit: ["email-triage", "client-onboarding"],
       },
       none: undefined,
-      title: "Where the hours go",
       about: undefined,
     });
   });
