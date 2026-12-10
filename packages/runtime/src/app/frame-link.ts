@@ -282,14 +282,22 @@ export const frameLink = (
     return await current;
   };
 
-  const again = (): void => {
+  const close = (forAgain: boolean): void => {
     // A connection still renewing opens no socket now (`connect`).
     generation += 1;
     current = undefined;
     for (const [socket, closing] of sockets) {
-      closing.again = true;
+      if (forAgain) {
+        closing.again = true;
+      }
       socket.close();
     }
+  };
+  const dropped = (): void => {
+    close(false);
+  };
+  const again = (): void => {
+    close(true);
   };
 
   /** How many calls wait on the socket now (`hold`). */
@@ -298,12 +306,15 @@ export const frameLink = (
   return {
     live,
     failure: (on, error) => closedFor.get(on)?.why ?? error,
-    closedAgain: (on) => closedFor.get(on)?.again === true,
+    closedAgain: (on) => {
+      const closed = closedFor.get(on);
+      return closed?.again === true && closed.why === undefined;
+    },
     hold: () => {
       waiting += 1;
       if (waiting === 1) {
         void quietly(async () => {
-          await page().keepAlive(again);
+          await page().keepAlive(dropped);
         });
       }
       let held = true;

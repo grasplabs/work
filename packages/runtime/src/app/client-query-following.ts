@@ -110,15 +110,19 @@ export class QueryFollower {
       const settled = readRejection(error);
       if (settled.kind === "failed") {
         if (fences(settled.error.code)) {
+          stop(live);
           this.#fence.fence(settled.error);
           return;
         }
         if (!nothingRanCodes.has(settled.error.code)) {
-          live.stopped = true;
+          stop(live);
           entry.live = undefined;
           show(entry, { value: undefined, error: settled.error });
           return;
         }
+      }
+      if (settled.kind !== "failed" && live.retry !== undefined) {
+        return;
       }
       // A refusal for the request budget says how long to wait: never
       // less than that, whatever the backoff would allow.
@@ -180,6 +184,7 @@ export class QueryFollower {
     live: Live,
     { atLeastMs = 0, again = false }: { atLeastMs?: number; again?: boolean }
   ): void {
+    clearTimeout(live.retry);
     live.release = undefined;
     let { failures } = live;
     if (!again) {

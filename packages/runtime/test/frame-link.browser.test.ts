@@ -109,16 +109,17 @@ const closingSockets = (
   });
   let keys = 0;
   let registered: (() => Promise<void>) | undefined;
+  let onDropped: (() => void) | undefined;
   const bridge: Pick<
     PageBridge,
     "words" | "keepAlive" | "letGo" | "renew" | "save" | "renewal"
   > = {
     words: async (_code, message) => await Promise.resolve(message),
-    keepAlive: () => {
-      // Nothing to keep: no call here waits on a socket that stays open.
+    keepAlive: (dropped) => {
+      onDropped = dropped;
     },
     letGo: () => {
-      // As above.
+      onDropped = undefined;
     },
     renew: async () => {
       keys += 1;
@@ -142,6 +143,9 @@ const closingSockets = (
     transport: frameTransport(link, page),
     asked,
     offered,
+    drop: () => {
+      onDropped?.();
+    },
   };
 };
 
@@ -476,8 +480,8 @@ describe("a frame's own link to its App", () => {
     });
   });
 
-  it("tells a query followed over a socket the frame closed to take new code to follow again at once, and one whose socket core closed that it was lost", async () => {
-    const { link, transport } = closingSockets([held, held]);
+  it("tells a query to follow again at once only when the frame closed its socket to take new code, not on a heartbeat drop, a rate limit or a core close", async () => {
+    const { link, transport, drop } = closingSockets([held, held, held, held]);
     const told: (boolean | undefined)[] = [];
     const follow = (): void => {
       void failure(
@@ -501,16 +505,41 @@ describe("a frame's own link to its App", () => {
     await vi.waitFor(() => {
       expect(told).toHaveLength(1);
     });
+
+    // Heartbeat finds core unreachable while a call holds it: real loss.
+    const release = link.hold();
     follow();
     await vi.waitFor(() => {
       expect(core.open).toHaveLength(2);
     });
-    // Core goes away under the next.
-    core.open[1]?.closeWith(1006);
+    drop();
+    core.open[1]?.closeWith(1000);
     await vi.waitFor(() => {
       expect(told).toHaveLength(2);
     });
+    release();
 
-    expect(told).toStrictEqual([true, false]);
+    // `again` races with core's 4429 close: the refusal wins.
+    follow();
+    await vi.waitFor(() => {
+      expect(core.open).toHaveLength(3);
+    });
+    link.again();
+    core.open[2]?.closeWith(frameSocketClosed.rateLimited);
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(3);
+    });
+
+    // Core goes away under the next.
+    follow();
+    await vi.waitFor(() => {
+      expect(core.open).toHaveLength(4);
+    });
+    core.open[3]?.closeWith(1006);
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(4);
+    });
+
+    expect(told).toStrictEqual([true, false, false, false]);
   });
 });

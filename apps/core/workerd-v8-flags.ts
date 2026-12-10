@@ -9,9 +9,9 @@
  * a whole test worker, or the dev server's. A Maglev or concurrent
  * Sparkplug job of such an isolate that needs a garbage collection waits
  * on a V8 worker thread for the isolate's main thread to run it, which
- * workerd only does when it runs code in that isolate again: never. On CI's 4-vCPU runners workerd has three worker
- * threads; once three jobs wait like that, the runtime stops, and Vitest
- * never times its test out (GRA-554: the stalls of package-builds and
+ * workerd only does when it runs code in that isolate again: never. On
+ * CI's 4-vCPU runners workerd has three worker threads; once three jobs
+ * wait like that, the runtime stops, and Vitest never times its test out (GRA-554: the stalls of package-builds and
  * package-artifacts, each runtime's three worker threads parked in
  * `CollectionBarrier::AwaitCollectionBackground`). The dev server builds
  * in-process the same way (`SANDBOX_IN_PROCESS`), so enough builds stop it

@@ -1322,6 +1322,70 @@ describe("the session client following a query", () => {
       vi.useRealTimers();
     }
   });
+
+  it("handles an in-flight watch disconnect without double-retrying, and clears its retry on a refusal", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const errors: Record<string, Error> = {
+      lost: new Error("Lost."),
+      budgeted: Object.assign(new Error("Too much at once."), {
+        code: "page.rate_limited",
+        details: { retryAfterMs: 5000 },
+      }),
+      permanent: Object.assign(new Error("Bad input."), {
+        code: "request.invalid",
+      }),
+    };
+    const outcomes: Record<
+      string,
+      { atOnce: number; soon: number; later: number }
+    > = {};
+
+    try {
+      for (const [label, firstError] of Object.entries(errors)) {
+        let follows = 0;
+        const transport: ClientTransport = {
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            follows += 1;
+            if (follows === 1) {
+              onLost(true);
+              await Promise.resolve();
+              throw firstError;
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        };
+        const internals = clientInternals(new GraspClient(transport));
+        const stop = internals.subscribe(
+          internals.entry(api.notes.get, { id: noteId }),
+          unheard
+        );
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(0);
+          const atOnce = follows;
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(100);
+          const soon = follows;
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(30_000);
+          outcomes[label] = { atOnce, soon, later: follows };
+        } finally {
+          stop();
+        }
+      }
+
+      expect(outcomes).toStrictEqual({
+        lost: { atOnce: 2, soon: 2, later: 2 },
+        budgeted: { atOnce: 1, soon: 1, later: 2 },
+        permanent: { atOnce: 1, soon: 1, later: 1 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the session client and a streaming action's cancel", () => {

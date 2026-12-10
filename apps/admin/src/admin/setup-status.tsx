@@ -238,7 +238,6 @@ export const needsOf = (setup: ClientSetup): PlatformNeed[] => {
   return active ? [...needs, ...chatNeedsOf(setup)] : needs;
 };
 
-/** A need in a sentence. */
 /** What a stop's code means, in a sentence (`stopWordsOf`). */
 type StopWords = (code: string) => string;
 
@@ -252,10 +251,13 @@ type StopWords = (code: string) => string;
 const stopWordsOf =
   (progress: ProvisioningProgress | null | undefined): StopWords =>
   (code) =>
-    progress?.code === code && progress.notice !== null
+    progress?.code === code &&
+    progress.notice !== null &&
+    progress.notice !== ""
       ? progress.notice
       : operationErrorWords(code);
 
+/** A need in a sentence. */
 const needWords = (need: PlatformNeed, stopWords: StopWords): ReactNode => {
   if (need.kind === "attention") {
     const { attention, view } = need;
