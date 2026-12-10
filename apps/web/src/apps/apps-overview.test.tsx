@@ -25,11 +25,13 @@ import { AppsOverview } from "./apps-overview.tsx";
 
 // The Apps page as people read it, from the Apps core lists
 // (`apps.overview`), faked at the RPC boundary: each App one card that
-// opens the App, the newest first, with where it stands; its window runs
-// no App; its menu opens
+// opens the App, the newest first, with where it stands as a pill and the
+// process it serves; its window runs no App; its menu opens
 // it, leads to its settings and lets its builders archive and restore it;
 // the Apps in three tabs by how core says the person reaches each, their
-// own, shared with them by name and the company's, read in one call; a search over their names; Build new app for who builds.
+// own, shared with them by name and the company's, read in one call; a
+// search over their names; for who builds, New app as the gallery's first
+// card, and Build new app before there is any App.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -45,9 +47,11 @@ const overview = (
     role = "builder",
     owner = "user-1",
     picture = null,
+    process = null,
     reach = "mine",
   }: {
     archived?: boolean;
+    process?: App["process"];
     role?: "user" | "builder";
     owner?: string;
     picture?: string | null;
@@ -61,7 +65,7 @@ const overview = (
     owner,
     responsible: owner,
     audience: null,
-    process: null,
+    process,
     blueprint: null,
     currentVersion: pages ? 1 : null,
     liveLabel: pages ? "26.11.1" : null,
@@ -184,7 +188,7 @@ const places = (): Element[] => [
   ...document.querySelectorAll('[role="tabpanel"] article'),
 ];
 
-/** What describes the card's link last: where its App stands. */
+/** What describes the card's link last: where its App stands, its pill. */
 const statusOf = (place: Element): string | undefined => {
   const ids =
     place.querySelector("a")?.getAttribute("aria-describedby")?.split(" ") ??
@@ -216,7 +220,7 @@ const showTab = async (label: string): Promise<void> => {
   });
 };
 
-/** Each card's name, where it leads and the status it shows. */
+/** Each card's name, where it leads and the status its pill shows. */
 const cards = () =>
   places().map((place) => ({
     name: place.querySelector("a")?.textContent,
@@ -235,7 +239,7 @@ const placeOf = (name: string): Element => {
   return found;
 };
 
-/** The window of `name`: the frame's first part, under its drawn ground. */
+/** The window of `name`: the stage's first part, over its drawn ground. */
 const windowIn = (name: string): Element | null =>
   placeOf(name).querySelector("article > div > div");
 
@@ -314,10 +318,25 @@ const search = async (value: string): Promise<void> => {
   });
 };
 
+/** Where Build new app leads, before there is any App; none if it isn't there. */
 const makeLink = (): string | null | undefined =>
   [...document.querySelectorAll("a")]
     .find((link) => link.textContent === "Build new app")
     ?.getAttribute("href");
+
+/** The gallery's New app card in the tab shown: what it says and where it leads; null if none. */
+const newAppCard = () => {
+  const card = document.querySelector(
+    '[role="tabpanel"] [data-slot="app-card-new"]'
+  );
+  return card === null
+    ? null
+    : {
+        says: card.textContent,
+        to: card.getAttribute("href"),
+        first: card.parentElement?.firstElementChild === card,
+      };
+};
 
 describe(AppsOverview, () => {
   afterEach(() => {
@@ -336,22 +355,19 @@ describe(AppsOverview, () => {
     });
     await shown([invoices, old, holidays]);
 
-    expect({ cards: cards(), makeLink: makeLink() }).toStrictEqual({
-      cards: [
-        {
-          name: "Holidays",
-          href: `/apps/${holidays.app.id}`,
-          status: "Only you see this",
-        },
-        {
-          name: "Invoices",
-          href: `/apps/${invoices.app.id}`,
-          status: "Your team uses it",
-        },
-        { name: "Old desk", href: `/apps/${old.app.id}`, status: "Archived" },
-      ],
-      makeLink: "/?make=app",
-    });
+    expect(cards()).toStrictEqual([
+      {
+        name: "Holidays",
+        href: `/apps/${holidays.app.id}`,
+        status: "Draft",
+      },
+      {
+        name: "Invoices",
+        href: `/apps/${invoices.app.id}`,
+        status: "Published",
+      },
+      { name: "Old desk", href: `/apps/${old.app.id}`, status: "Archived" },
+    ]);
   });
 
   it("starts reading an App as its card is touched, before it is opened, and stays on the Apps", async () => {
@@ -470,7 +486,7 @@ describe(AppsOverview, () => {
         {
           name: "Invoices",
           href: `/apps/${invoices.app.id}`,
-          status: "Your team uses it",
+          status: "Published",
         },
       ],
     });
@@ -624,6 +640,86 @@ describe(AppsOverview, () => {
     expect({ builder, user }).toStrictEqual({
       builder: { makeLink: "/?make=app", said: true, told: true },
       user: { makeLink: undefined, said: true, told: false },
+    });
+  });
+
+  it("names the business process an App serves at its card's foot, beside where it stands", async () => {
+    await shown([
+      overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+        process: "p2p",
+      }),
+      overview("Holidays", "2026-10-20T08:00:00.000Z", false),
+    ]);
+
+    expect(
+      places().map((place) => ({
+        name: place.querySelector("a")?.textContent,
+        foot: place.querySelector("article > div:last-child > div:last-child")
+          ?.textContent,
+      }))
+    ).toStrictEqual([
+      { name: "Holidays", foot: "Draft" },
+      { name: "Invoices", foot: "PublishedPurchase-to-Pay" },
+    ]);
+  });
+
+  it("puts nothing at the header's end, and offers New app as the gallery's first card to who builds, on their own and the company's Apps, not while searching", async () => {
+    await shown([
+      overview("Invoices", "2026-10-01T08:00:00.000Z", true),
+      overview("Expenses", "2026-10-02T08:00:00.000Z", true, {
+        owner: "user-2",
+        role: "user",
+        reach: "shared",
+      }),
+    ]);
+    const card = {
+      says: "New appDescribe it and Grasp builds it.",
+      to: "/?make=app",
+      first: true,
+    };
+    const header = {
+      buttons: document.querySelectorAll("header button, header a").length,
+      says: document.body.textContent.includes(
+        "Tools your company built with Grasp, ready to open."
+      ),
+    };
+    const mine = newAppCard();
+    await showTab("Shared apps");
+    const shared = newAppCard();
+    await showTab("Company apps");
+    const company = {
+      card: newAppCard(),
+      said: document.body.textContent.includes(
+        "Your company has no other Apps yet."
+      ),
+    };
+    await showTab("My apps");
+    await search("invoice");
+    const searching = newAppCard();
+
+    expect({ header, mine, shared, company, searching }).toStrictEqual({
+      header: { buttons: 0, says: true },
+      mine: card,
+      shared: null,
+      company: { card, said: true },
+      searching: null,
+    });
+  });
+
+  it("offers New app to no one who doesn't build", async () => {
+    await shown(
+      [
+        overview("Invoices", "2026-10-01T08:00:00.000Z", true, {
+          owner: "user-2",
+          role: "user",
+        }),
+      ],
+      "user"
+    );
+
+    expect({ card: newAppCard(), cards: cards().length }).toStrictEqual({
+      card: null,
+      cards: 1,
     });
   });
 });
