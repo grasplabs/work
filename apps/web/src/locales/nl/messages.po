@@ -681,6 +681,10 @@ msgstr "{days, plural, one {runs vandaag gestart} other {runs gestart in de afge
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {Geen gesprekken om te verwijderen.} one {# gesprek verwijderd.} other {# gesprekken verwijderd.}}"
 
+#: src/brain/memory-document.tsx
+msgid "{disputes, plural, one {# disagreement} other {# disagreements}}"
+msgstr "{disputes, plural, one {# tegenstrijdigheid} other {# tegenstrijdigheden}}"
+
 #: src/brain/brain-atlas.ts
 msgid "{documents, plural, one {# document} other {# documents}}"
 msgstr "{documents, plural, one {# document} other {# documenten}}"
@@ -1859,10 +1863,6 @@ msgstr "**Jij:**"
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
 
-#: src/brain/memories-page.tsx
-msgid "<0><1><2/></1></0>: {label}"
-msgstr "<0><1><2/></1></0>: {label}"
-
 #: src/interview/countdown.tsx
 msgid "1 minute left"
 msgstr "Nog 1 minuut"
@@ -2376,6 +2376,11 @@ msgctxt "a panel section's action"
 msgid "Add"
 msgstr "Toevoegen"
 
+#: src/brain/memory-document.tsx
+msgctxt "add a memory"
+msgid "Add"
+msgstr "Toevoegen"
+
 #: src/agents/agent-apps-card.tsx
 #: src/agents/setup/apps-step.tsx
 msgid "Add {appName}"
@@ -2824,6 +2829,11 @@ msgstr "Alles"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
+
+#: src/brain/memories-page.tsx
+msgctxt "every memory on the shelf"
+msgid "All"
+msgstr "Alles"
 
 #: src/inbox/sidebar-inbox.tsx
 msgctxt "inbox filter, short"
@@ -5865,6 +5875,11 @@ msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Klant"
 
+#: src/brain/memories-page.tsx
+msgctxt "memories of a kind"
+msgid "Customers"
+msgstr "Klanten"
+
 #: src/frame/ui-words.tsx
 msgctxt "cells cut out"
 msgid "Cut"
@@ -6468,6 +6483,11 @@ msgstr "Werkte niet"
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
+
+#: src/brain/memories-page.tsx
+msgctxt "sources disagree on something, on a card"
+msgid "Disagreement"
+msgstr "Tegenstrijdig"
 
 #: src/brain/memories-page.tsx
 msgid "Disagreements to settle"
@@ -10389,6 +10409,10 @@ msgstr "Soorten apps"
 msgid "Kinds of field"
 msgstr "Soorten velden"
 
+#: src/brain/memories-page.tsx
+msgid "Kinds of memories"
+msgstr "Soorten herinneringen"
+
 #: src/routes/_shell.brain.$noteId.tsx
 msgctxt "tab: what Grasp knows about a piece of work"
 msgid "Knowledge"
@@ -13458,6 +13482,7 @@ msgstr "Alleen wie hem maakte"
 msgid "Only you"
 msgstr "Alleen jij"
 
+#: src/brain/memories-page.tsx
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgctxt "a memory nobody else may read"
@@ -14098,6 +14123,11 @@ msgctxt "column: how many people"
 msgid "People"
 msgstr "Mensen"
 
+#: src/brain/memories-page.tsx
+msgctxt "memories of a kind"
+msgid "People"
+msgstr "Mensen"
+
 #: src/settings/stephen-settings.tsx
 msgid "People can start these by asking him. A workflow's owner opens it to asking on its page."
 msgstr "Mensen kunnen deze starten door het hem te vragen. De eigenaar van een workflow zet dat open op de pagina ervan."
@@ -14429,6 +14459,11 @@ msgstr "Problemen"
 msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Product"
 msgstr "Product"
+
+#: src/brain/memories-page.tsx
+msgctxt "memories of a kind"
+msgid "Products & terms"
+msgstr "Producten & begrippen"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/sections.ts
@@ -15627,6 +15662,11 @@ msgstr "Het geheim van {name} vernieuwen?"
 msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Routine"
 msgstr "Routine"
+
+#: src/brain/memories-page.tsx
+msgctxt "memories of a kind"
+msgid "Routines"
+msgstr "Routines"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table's row, one"

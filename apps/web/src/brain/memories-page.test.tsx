@@ -260,6 +260,12 @@ const uuid = /^[\da-f-]{36}$/u;
 const cards = (): string[] =>
   [...document.querySelectorAll("li > a")].map((each) => each.textContent);
 
+/** The shelf's kinds, as their tabs read. */
+const tabs = (): string[] =>
+  [...document.querySelectorAll('[role="tab"]')].map(
+    (each) => each.textContent
+  );
+
 /** Whether the footnote of the memory saying `statement` is open. */
 const expanded = (statement: string): string | null | undefined =>
   sentence(statement)?.getAttribute("aria-expanded");
@@ -295,7 +301,7 @@ describe(MemoriesPage, () => {
       first: [
         "YouKeep answers shortOnly you·1 memory",
         "GlobexGlobex pays monthlyOnly you·1 memory",
-        "AcmeSources disagree on something hereAcme is Renewing Acme is ChurnedCustomer·4 memories",
+        "AcmeDisagreementSources disagree on something hereAcme is Renewing Acme is ChurnedCustomer·4 memories",
       ],
       more: [
         "Without a nameCustomer·1 memory",
@@ -324,6 +330,25 @@ describe(MemoriesPage, () => {
     });
   });
 
+  it("sorts the shelf by kind, offering only the kinds it holds, and shows all again once a search leaves one kind", async () => {
+    const { api } = faked();
+    await showPage(api);
+    const offered = tabs();
+    await press(buttons("Only you")[0]);
+    const own = cards();
+    await sendIn("Search memories", "acme");
+
+    expect({ offered, own, found: cards(), after: tabs() }).toStrictEqual({
+      offered: ["All", "Only you", "People", "Customers"],
+      own: [
+        "YouKeep answers shortOnly you·1 memory",
+        "GlobexGlobex pays monthlyOnly you·1 memory",
+      ],
+      found: ["AcmeCustomer·4 memories"],
+      after: [],
+    });
+  });
+
   it("whispers the disagreements nobody settled, each a link to its document, and nothing once settled", async () => {
     const { api } = faked();
     await showPage(api);
@@ -343,7 +368,7 @@ describe(MemoriesPage, () => {
       after: pageText().includes("to settle"),
     }).toStrictEqual({
       whisper: true,
-      fact: "Acme: Status",
+      fact: "AcmeStatus",
       shared: false,
       after: false,
     });

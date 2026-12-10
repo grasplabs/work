@@ -1,10 +1,27 @@
 import type {
   BrainEntityKind,
+  BrainEntityRef,
   BrainEntityListed,
   BrainMemoryAttribute,
   BrainMemoryShown,
 } from "@grasp-os/shared/brain-memories";
 import { Text } from "@grasp-os/ui/components/text";
+import {
+  AppWindowIcon,
+  BuildingIcon,
+  CableIcon,
+  CircleUserIcon,
+  FolderKanbanIcon,
+  InboxIcon,
+  LockIcon,
+  RepeatIcon,
+  TagIcon,
+  TextIcon,
+  UsersIcon,
+  WorkflowIcon,
+  WrenchIcon,
+} from "@grasp-os/ui/lib/icons";
+import type { IconData } from "@grasp-os/ui/lib/icons";
 import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
@@ -82,6 +99,28 @@ export const useKindName = (): ((kind: BrainEntityKind) => string) => {
   };
   return (kind) => names[kind];
 };
+
+/** The icon of each kind of thing the Brain remembers, for its tile. */
+const kindIcons: Record<BrainEntityKind, IconData> = {
+  person: CircleUserIcon,
+  team: UsersIcon,
+  customer: BuildingIcon,
+  supplier: InboxIcon,
+  project: FolderKanbanIcon,
+  product: TagIcon,
+  tool: WrenchIcon,
+  routine: RepeatIcon,
+  app: AppWindowIcon,
+  workflow: WorkflowIcon,
+  connection: CableIcon,
+  term: TextIcon,
+};
+
+/** An entity's icon: a lock for what is the person's alone, else its kind's. */
+export const entityIcon = (
+  entity: BrainEntityRef,
+  kind: BrainEntityKind
+): IconData => (entity.store === "own" ? LockIcon : kindIcons[kind]);
 
 /** How many memories, as a card or a document counts them. */
 export const memoryCount = (count: number): string =>

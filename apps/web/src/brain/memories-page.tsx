@@ -1,12 +1,13 @@
 import type {
   BrainContestedFact,
+  BrainEntityKind,
   BrainEntityRef,
   BrainMemoryPageNext,
   BrainMemoryShown,
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
 import { brainShelfSearchMaxLength } from "@grasp-os/shared/brain-memories";
-import { CardLink } from "@grasp-os/ui/components/card";
+import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Collapsible,
   CollapsibleContent,
@@ -20,18 +21,39 @@ import {
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupClear,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
-import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, LockIcon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import {
+  ChevronRightIcon,
+  Icon,
+  SearchIcon,
+  TriangleAlertIcon,
+} from "@grasp-os/ui/lib/icons";
 import { visuallyHidden } from "@grasp-os/ui/lib/styles";
-import { colors, media, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  shadow,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -48,33 +70,56 @@ import { ShareDialog, SharedDisclosure, useShared } from "./memory-share.tsx";
 import type { Team } from "./memory-share.tsx";
 import {
   EntityName,
+  entityIcon,
   memoryCount,
   MetaLine,
   useAttributeLabel,
   useKindName,
   useOnlyYou,
 } from "./memory-words.tsx";
+import { shelfCardMarker } from "./shelf-card.stylex.ts";
 
-// The Brain's memories (GRA-1746), as a shelf: a card for each thing the
-// Brain remembers that the person may read, of every kind, the person
-// themselves first, each with the first of what it holds, how many
-// memories and whether sources disagree on something nobody settled;
-// searched by name and by what memories say. A card opens its document
-// (memory-document.tsx). Core answers each from what they may read alone;
-// what is theirs alone is marked with a lock. Quietly under the shelf,
-// only when there is any: the disagreements waiting to be settled, and
-// what they shared with others (GRA-1815). Texts are shown as text, never
-// markup.
+// The Brain's memories (GRA-1746), as a shelf: a paper card for each thing
+// the Brain remembers that the person may read, of every kind, the person
+// themselves first, each with its kind's tile, the first of what it holds,
+// how many memories and whether sources disagree on something nobody
+// settled; searched by name and by what memories say, and sorted by kind
+// with the tabs over it. A card opens its document (memory-document.tsx).
+// Core answers each from what they may read alone; what is theirs alone is
+// marked with a lock. Over the shelf, only when there is any: the
+// disagreements waiting to be settled; under it, what they shared with
+// others (GRA-1815). Texts are shown as text, never markup.
 
 /** How long typing rests before the shelf is searched for it. */
 const searchRest = 250;
+
+const ring = `${size.ringWidth} solid ${colors.ring}`;
+/** The warning colour, washed into a ground or an edge. */
+const warmEdge = `color-mix(in oklab, ${colors.warning} 34%, ${colors.border})`;
+const hairline = `color-mix(in oklab, ${colors.border} 70%, transparent)`;
 
 const styles = stylex.create({
   // A page of the brain: its own pane that scrolls, round the library's page column.
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   page: { display: "flex", flexDirection: "column", gap: space["6"] },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
-  search: { maxWidth: "28rem" },
+  body: { display: "flex", flexDirection: "column", gap: space["5"] },
+  // The kinds at the start, the search at the end, on one line where there
+  // is room; the search under them on a phone.
+  toolbar: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
+    columnGap: space["4"],
+    rowGap: space["3"],
+    minWidth: 0,
+  },
+  kinds: { flexGrow: 1, minWidth: 0, maxWidth: "100%" },
+  search: {
+    width: "100%",
+    maxWidth: { default: "18rem", [media.maxSm]: "none" },
+    marginInlineStart: "auto",
+  },
   // Three cards a row on a wide page, two on a tablet, one on a phone.
   grid: {
     display: "grid",
@@ -88,15 +133,61 @@ const styles = stylex.create({
     padding: 0,
     listStyle: "none",
   },
-  card: { display: "flex", flexDirection: "column", gap: space["2"] },
-  titleRow: { display: "flex", alignItems: "center", gap: space["2"] },
-  // A small dot in the warning colour: sources disagree on something.
-  dot: {
-    flexShrink: 0,
-    width: space["2"],
-    height: space["2"],
-    borderRadius: radius.full,
-    backgroundColor: colors.warning,
+  item: { display: "flex", minWidth: 0 },
+  // A paper card: white, a hairline edge and a soft lift that rises a
+  // little under the pointer; still with reduced motion.
+  card: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    flexGrow: 1,
+    boxSizing: "border-box",
+    minWidth: 0,
+    height: "100%",
+    padding: space["5"],
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: colors.border,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    color: colors.foreground,
+    textDecorationLine: "none",
+    boxShadow: {
+      default: shadow.sm,
+      ":hover": { default: shadow.sm, [media.hover]: shadow.md },
+    },
+    transform: {
+      default: "none",
+      ":hover": {
+        default: "none",
+        [media.hover]: "translateY(-2px)",
+        [media.reducedMotion]: "none",
+      },
+      ":active": "none",
+    },
+    transitionProperty: "transform, box-shadow, border-color",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+    outline: {
+      default: "none",
+      ":focus-visible": {
+        default: ring,
+        [media.forcedColors]: "2px solid Highlight",
+      },
+    },
+    outlineOffset: size.ringOffset,
+  },
+  // Sources disagree on something here: a warm edge.
+  contested: { borderColor: warmEdge },
+  // The tile and the mark at the card's head, drawn above its name, which
+  // comes first to a screen reader.
+  top: {
+    order: -1,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
   },
   // The first few things it holds, three lines at most.
   preview: {
@@ -105,16 +196,149 @@ const styles = stylex.create({
     WebkitBoxOrient: "vertical",
     WebkitLineClamp: 3,
     overflowWrap: "anywhere",
+    lineHeight: 1.55,
   },
-  quiet: {
+  foot: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    marginBlockStart: "auto",
+    paddingBlockStart: space["3"],
+    borderBlockStartWidth: 1,
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: hairline,
+  },
+  // The arrow at the card's foot: brighter, a step on, under the pointer.
+  arrow: {
+    display: "inline-flex",
+    flexShrink: 0,
+    color: {
+      default: colors.mutedForeground,
+      [stylex.when.ancestor(":hover", shelfCardMarker)]: colors.foreground,
+    },
+    transform: {
+      default: "none",
+      [stylex.when.ancestor(":hover", shelfCardMarker)]: {
+        default: "none",
+        [media.hover]: "translateX(2px)",
+        [media.reducedMotion]: "none",
+      },
+    },
+    transitionProperty: "transform, color",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // What waits to be settled: a calm, warm note over the shelf.
+  callout: {
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    backgroundColor: `color-mix(in oklab, ${colors.warning} 7%, ${colors.card})`,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: `color-mix(in oklab, ${colors.warning} 32%, ${colors.border})`,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+  },
+  warm: { display: "inline-flex", color: colors.warning },
+  trigger: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  facts: {
     display: "flex",
     flexDirection: "column",
-    gap: space["2"],
     margin: 0,
+    marginBlockStart: space["2"],
     padding: 0,
     listStyle: "none",
   },
+  // One fact to settle: the whole row opens its document.
+  fact: {
+    position: "relative",
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    paddingBlock: space["2"],
+    borderBlockStartWidth: { default: 1, ":first-child": 0 },
+    borderBlockStartStyle: "solid",
+    borderBlockStartColor: `color-mix(in oklab, ${colors.warning} 18%, ${colors.border})`,
+  },
+  factName: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
+  factLink: {
+    color: colors.foreground,
+    fontWeight: font.weightMedium,
+    textDecorationLine: {
+      default: "none",
+      ":hover": { default: "none", [media.hover]: "underline" },
+    },
+    textUnderlineOffset: size.linkUnderlineOffset,
+    borderRadius: radius.sm,
+    outline: { default: "none", ":focus-visible": ring },
+    outlineOffset: size.ringOffset,
+    // The link's press reaches over its whole row.
+    "::after": {
+      content: "''",
+      position: "absolute",
+      inset: 0,
+    },
+  },
 });
+
+/** A card's or a fact's link, styled as one. */
+type Look = stylex.StyleXStyles;
+
+/** The kinds the shelf sorts by, after all of it. */
+type Filter = "all" | "own" | "routines" | "people" | "customers" | "things";
+
+const filters: readonly Exclude<Filter, "all">[] = [
+  "own",
+  "routines",
+  "people",
+  "customers",
+  "things",
+];
+
+/** The kinds each tab shows, after the one of what is theirs alone. */
+const filterKinds: Record<
+  Exclude<Filter, "all" | "own">,
+  readonly BrainEntityKind[]
+> = {
+  routines: ["routine"],
+  people: ["person", "team"],
+  customers: ["customer", "supplier"],
+  things: [
+    "product",
+    "term",
+    "project",
+    "tool",
+    "app",
+    "workflow",
+    "connection",
+  ],
+};
+
+/** Whether `entity` is of the kind `filter` shows. */
+const inFilter = (filter: Filter, entity: BrainShelfEntity): boolean => {
+  if (filter === "all") {
+    return true;
+  }
+  if (filter === "own") {
+    return entity.entity.store === "own";
+  }
+  return filterKinds[filter].includes(entity.kind);
+};
+
+/** What each kind's tab says. */
+const useFilterName = (): ((filter: Filter) => string) => {
+  const { t } = useLingui();
+  const names: Record<Filter, string> = {
+    all: t({ message: "All", context: "every memory on the shelf" }),
+    own: t({ message: "Only you", context: "a memory nobody else may read" }),
+    routines: t({ message: "Routines", context: "memories of a kind" }),
+    people: t({ message: "People", context: "memories of a kind" }),
+    customers: t({ message: "Customers", context: "memories of a kind" }),
+    things: t({ message: "Products & terms", context: "memories of a kind" }),
+  };
+  return (filter) => names[filter];
+};
 
 /** An entity's key, for React and for `usePaged`. */
 const keyOf = ({ store, id }: BrainEntityRef): string => `${store}:${id}`;
@@ -150,71 +374,99 @@ const useContested = (changes: number) =>
 /** The link that opens an entity's document. */
 const DocumentLink = ({
   entity,
+  look,
   children,
 }: {
   entity: BrainEntityRef;
+  look: Look;
   children: ReactNode;
 }) => (
   <Link
     search={{ store: entity.store, entity: entity.id }}
     to="/brain/memories"
+    {...stylex.props(look)}
   >
     {children}
   </Link>
 );
 
-/** One entity's card: its name, a lock if it is theirs alone, a dot if something waits to be settled, what it holds. */
+/**
+ * One entity's card: its kind's tile (a lock if it is theirs alone), its
+ * name, a warm badge if something waits to be settled, what it holds, and
+ * a quiet line of whose it is and how many memories.
+ */
 const ShelfCard = ({ entity }: { entity: BrainShelfEntity }) => {
   const { t } = useLingui();
   const kindName = useKindName();
   const onlyYou = useOnlyYou();
   const own = entity.entity.store === "own";
   return (
-    <li>
-      <CardLink asChild>
-        <DocumentLink entity={entity.entity}>
-          <span {...stylex.props(styles.card)}>
-            <span {...stylex.props(styles.titleRow)}>
-              <Heading level={2} size="sm">
-                <EntityName entity={entity} you={entity.you} />
-              </Heading>
-              {own ? <Icon icon={LockIcon} label={onlyYou} /> : null}
-              {entity.contested ? (
-                <>
-                  <span aria-hidden="true" {...stylex.props(styles.dot)} />
-                  <span {...stylex.props(visuallyHidden)}>
-                    {t`Sources disagree on something here`}
-                  </span>
-                </>
-              ) : null}
+    <li {...stylex.props(styles.item)}>
+      <DocumentLink
+        entity={entity.entity}
+        look={[
+          shelfCardMarker,
+          styles.card,
+          entity.contested && styles.contested,
+        ]}
+      >
+        <Heading level={2} size="sm">
+          <EntityName entity={entity} you={entity.you} />
+        </Heading>
+        <span {...stylex.props(styles.top)}>
+          <IconTile
+            icon={entityIcon(entity.entity, entity.kind)}
+            size="sm"
+            variant={own ? "default" : "tinted"}
+          />
+          {entity.contested ? (
+            <>
+              <span aria-hidden="true">
+                <Badge icon={TriangleAlertIcon} size="sm" variant="warning">
+                  {t({
+                    message: "Disagreement",
+                    context: "sources disagree on something, on a card",
+                  })}
+                </Badge>
+              </span>
+              <span {...stylex.props(visuallyHidden)}>
+                {t`Sources disagree on something here`}
+              </span>
+            </>
+          ) : null}
+        </span>
+        {entity.preview.length === 0 ? null : (
+          <Text as="span" color="secondary" size="sm">
+            <span {...stylex.props(styles.preview)}>
+              {entity.preview.join(" ")}
             </span>
-            {entity.preview.length === 0 ? null : (
-              <Text as="span" color="secondary" size="sm">
-                <span {...stylex.props(styles.preview)}>
-                  {entity.preview.join(" ")}
-                </span>
-              </Text>
-            )}
-            <MetaLine
-              facts={[
-                own ? onlyYou : kindName(entity.kind),
-                memoryCount(entity.count),
-              ]}
-            />
+          </Text>
+        )}
+        <span {...stylex.props(styles.foot)}>
+          <MetaLine
+            facts={[
+              own ? onlyYou : kindName(entity.kind),
+              memoryCount(entity.count),
+            ]}
+          />
+          <span {...stylex.props(styles.arrow)}>
+            <Icon icon={ChevronRightIcon} />
           </span>
-        </DocumentLink>
-      </CardLink>
+        </span>
+      </DocumentLink>
     </li>
   );
 };
 
-/** The shelf: every card matching the search, a page at a time. */
+/** The shelf: every card matching the search and the kind, a page at a time. */
 const Shelf = ({
   shelf,
   search,
+  filter,
 }: {
   shelf: ReturnType<typeof useShelf>;
   search: string | null;
+  filter: Filter;
 }) => {
   const { first, items, next } = shelf;
   if (first === undefined) {
@@ -258,9 +510,11 @@ const Shelf = ({
   return (
     <div {...stylex.props(styles.stack)}>
       <ul {...stylex.props(styles.grid)}>
-        {items.map((entity) => (
-          <ShelfCard entity={entity} key={keyOf(entity.entity)} />
-        ))}
+        {items
+          .filter((entity) => inFilter(filter, entity))
+          .map((entity) => (
+            <ShelfCard entity={entity} key={keyOf(entity.entity)} />
+          ))}
       </ul>
       <ShowMore listing={shelf} />
     </div>
@@ -268,9 +522,9 @@ const Shelf = ({
 };
 
 /**
- * The facts sources disagree on that nobody settled yet, as a quiet
- * whisper under the shelf, each a link to where it is settled: none while
- * there are none.
+ * The facts sources disagree on that nobody settled yet, as a calm, warm
+ * note over the shelf that opens to them, each a row to where it is
+ * settled: none while there are none.
  */
 const Disagreements = ({
   contested,
@@ -296,54 +550,64 @@ const Disagreements = ({
   }
   const count = unsettled.length;
   return (
-    <Collapsible fitContent variant="plain">
-      <CollapsibleTrigger weight="normal">
-        {next === null ? (
-          plural(count, {
-            one: "# disagreement to settle",
-            other: "# disagreements to settle",
-          })
-        ) : (
-          <Trans>Disagreements to settle</Trans>
-        )}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div {...stylex.props(styles.stack)}>
-          <ul {...stylex.props(styles.quiet)}>
-            {unsettled.map((fact) => {
-              const label = attributeLabel(fact.attribute);
-              return (
-                <li key={keyOfFact(fact)}>
+    <div {...stylex.props(styles.callout)}>
+      <Collapsible fitContent variant="plain">
+        <CollapsibleTrigger weight="normal">
+          <span {...stylex.props(styles.trigger)}>
+            {next === null ? (
+              plural(count, {
+                one: "# disagreement to settle",
+                other: "# disagreements to settle",
+              })
+            ) : (
+              <Trans>Disagreements to settle</Trans>
+            )}
+            <span {...stylex.props(styles.warm)}>
+              <Icon icon={TriangleAlertIcon} />
+            </span>
+          </span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div {...stylex.props(styles.stack)}>
+            <ul {...stylex.props(styles.facts)}>
+              {unsettled.map((fact) => (
+                <li key={keyOfFact(fact)} {...stylex.props(styles.fact)}>
                   <Text as="span" size="sm">
-                    <Trans>
-                      <TextLink asChild variant="plain">
-                        <DocumentLink entity={fact.about.entity}>
-                          <EntityName
-                            entity={fact.about}
-                            you={
-                              fact.about.entity.store === "own" &&
-                              fact.about.entity.id === own
-                            }
-                          />
-                        </DocumentLink>
-                      </TextLink>
-                      : {label}
-                    </Trans>
+                    <span {...stylex.props(styles.factName)}>
+                      <DocumentLink
+                        entity={fact.about.entity}
+                        look={styles.factLink}
+                      >
+                        <EntityName
+                          entity={fact.about}
+                          you={
+                            fact.about.entity.store === "own" &&
+                            fact.about.entity.id === own
+                          }
+                        />
+                      </DocumentLink>
+                    </span>
                   </Text>
+                  <Badge size="sm" variant="secondary">
+                    {attributeLabel(fact.attribute)}
+                  </Badge>
+                  <span {...stylex.props(styles.arrow)}>
+                    <Icon icon={ChevronRightIcon} />
+                  </span>
                 </li>
-              );
-            })}
-          </ul>
-          <ShowMore listing={contested} />
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+              ))}
+            </ul>
+            <ShowMore listing={contested} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   );
 };
 
 /**
- * The shelf, under the page's title and its search: the cards, then,
- * quietly, what waits to be settled and what the person shared.
+ * The shelf, under the page's title: the kinds and the search on one line,
+ * what waits to be settled, the cards, then what the person shared.
  */
 const ShelfView = ({
   typed,
@@ -367,9 +631,21 @@ const ShelfView = ({
   own: string | null;
 }) => {
   const { t } = useLingui();
+  const filterName = useFilterName();
   const shelf = useShelf(search, changes);
   const contested = useContested(changes);
   const shared = useShared(changes);
+  const [chosen, setChosen] = useState<Filter>("all");
+  // A kind's tab shows only while some card of the shelf as read is of it
+  // and not every card is; a chosen kind that has none left shows all.
+  const present = filters.filter((each) => {
+    const of = shelf.items.filter((entity) => inFilter(each, entity)).length;
+    return of > 0 && of < shelf.items.length;
+  });
+  const filter: Filter =
+    chosen !== "all" && present.includes(chosen) ? chosen : "all";
+  const tabbed = present.length > 0;
+  const cards = <Shelf filter={filter} search={search} shelf={shelf} />;
   return (
     <div {...stylex.props(styles.page)}>
       <PageHeader
@@ -378,35 +654,61 @@ const ShelfView = ({
         }
         title={<Trans context="the Brain's memories page">Memories</Trans>}
       />
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          onSearch();
+      <Tabs
+        onValueChange={(value) => {
+          const next = filters.find((each) => each === value);
+          setChosen(next ?? "all");
         }}
+        value={filter}
       >
-        <InputGroup style={styles.search}>
-          <InputGroupAddon>
-            <Icon icon={SearchIcon} />
-          </InputGroupAddon>
-          <InputGroupInput
-            aria-label={t`Search memories`}
-            maxLength={brainShelfSearchMaxLength}
-            onValueChange={onTyped}
-            placeholder={t`Search names and what they hold`}
-            type="search"
-            value={typed}
+        <div {...stylex.props(styles.body)}>
+          <div {...stylex.props(styles.toolbar)}>
+            {tabbed ? (
+              <TabsList
+                aria-label={t`Kinds of memories`}
+                style={styles.kinds}
+                variant="line"
+              >
+                {(["all", ...present] as const).map((each) => (
+                  <TabsTrigger key={each} value={each}>
+                    {filterName(each)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            ) : null}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                onSearch();
+              }}
+              {...stylex.props(styles.search)}
+            >
+              <InputGroup>
+                <InputGroupAddon>
+                  <Icon icon={SearchIcon} />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label={t`Search memories`}
+                  maxLength={brainShelfSearchMaxLength}
+                  onValueChange={onTyped}
+                  placeholder={t`Search names and what they hold`}
+                  type="search"
+                  value={typed}
+                />
+                <InputGroupClear aria-label={t`Clear search`} />
+              </InputGroup>
+            </form>
+          </div>
+          <Disagreements contested={contested} own={own} />
+          {tabbed ? <TabsContent value={filter}>{cards}</TabsContent> : cards}
+          <SharedDisclosure
+            onChanged={onChanged}
+            read={changes}
+            shared={shared}
+            teams={teams}
           />
-          <InputGroupClear aria-label={t`Clear search`} />
-        </InputGroup>
-      </form>
-      <Shelf search={search} shelf={shelf} />
-      <Disagreements contested={contested} own={own} />
-      <SharedDisclosure
-        onChanged={onChanged}
-        read={changes}
-        shared={shared}
-        teams={teams}
-      />
+        </div>
+      </Tabs>
     </div>
   );
 };

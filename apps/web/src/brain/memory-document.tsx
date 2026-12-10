@@ -1,4 +1,5 @@
 import type {
+  BrainEntityListed,
   BrainEntityRef,
   BrainMemoryAttribute,
   BrainMemoryShown,
@@ -8,6 +9,7 @@ import {
   brainCorrectionMaxLength,
   brainMemoryStatementMaxLength,
 } from "@grasp-os/shared/brain-memories";
+import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Collapsible,
@@ -15,23 +17,46 @@ import {
   CollapsibleTrigger,
 } from "@grasp-os/ui/components/collapsible";
 import { Heading } from "@grasp-os/ui/components/heading";
+import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   InputGroup,
   InputGroupAddon,
+  InputGroupButton,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
-import { ChevronLeftIcon, Icon, PlusIcon } from "@grasp-os/ui/lib/icons";
-import { focusRingText } from "@grasp-os/ui/lib/styles";
-import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  Icon,
+  LockIcon,
+  PencilIcon,
+  PlusIcon,
+  ShareIcon,
+  TrashIcon,
+  TriangleAlertIcon,
+  UndoIcon,
+} from "@grasp-os/ui/lib/icons";
+import {
+  colors,
+  duration,
+  font,
+  media,
+  radius,
+  shadow,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
 import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
@@ -47,6 +72,7 @@ import {
 } from "./memory-share.tsx";
 import {
   EntityName,
+  entityIcon,
   memoryCount,
   MemoryOrigin,
   MetaLine,
@@ -65,73 +91,214 @@ import {
 // add something of their own, and the history, closed, while there is
 // any. Texts are shown as text, never markup.
 
+const ring = `${size.ringWidth} solid ${colors.ring}`;
+const hairline = `1px solid ${colors.border}`;
+const softRule = `1px solid color-mix(in oklab, ${colors.border} 70%, transparent)`;
+const warmEdge = `1px solid color-mix(in oklab, ${colors.warning} 32%, ${colors.border})`;
+
 const styles = stylex.create({
-  page: { display: "flex", flexDirection: "column", gap: space["6"] },
-  head: { display: "flex", flexDirection: "column", gap: space["2"] },
-  back: { display: "inline-flex", alignItems: "center", gap: space["1"] },
-  titleRow: {
+  // An editorial reading measure, in the page column's middle.
+  page: {
     display: "flex",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    gap: space["3"],
+    flexDirection: "column",
+    gap: space["8"],
+    width: "100%",
+    maxWidth: "48rem",
+    marginInline: "auto",
+    paddingBlockEnd: space["12"],
   },
+  head: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["5"],
+    paddingBlockEnd: space["6"],
+    borderBlockEnd: softRule,
+  },
+  back: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    alignSelf: "flex-start",
+    color: {
+      default: colors.mutedForeground,
+      ":hover": {
+        default: colors.mutedForeground,
+        [media.hover]: colors.foreground,
+      },
+    },
+    fontFamily: font.sans,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    textDecorationLine: "none",
+    borderRadius: radius.sm,
+    outline: { default: "none", ":focus-visible": ring },
+    outlineOffset: size.ringOffset,
+    transitionProperty: "color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
+  },
+  // The entity: its tile beside its name, what it is and how much under it.
+  hero: { display: "flex", alignItems: "flex-start", gap: space["4"] },
+  title: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["2"],
+    flexGrow: 1,
+    minWidth: 0,
+  },
+  heroMark: { flexShrink: 0, alignSelf: "center" },
   lines: {
     display: "flex",
     flexDirection: "column",
-    gap: space["1"],
     margin: 0,
     padding: 0,
     listStyle: "none",
   },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
-  // A fact sources disagree on: its sides, set off by a quiet rule.
+  // The current memories: one paper card, a hairline between its lines.
+  paper: {
+    overflow: "clip",
+    backgroundColor: colors.card,
+    border: hairline,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+    boxShadow: shadow.sm,
+  },
+  // The history: the same paper, quieter.
+  faded: {
+    backgroundColor: `color-mix(in oklab, ${colors.muted} 30%, ${colors.card})`,
+    boxShadow: "none",
+    opacity: 0.85,
+  },
+  divided: { borderBlockStart: { default: hairline, ":first-child": "none" } },
+  // A fact sources disagree on: a calm, warm card of its sides.
   dispute: {
     display: "flex",
     flexDirection: "column",
+    gap: space["4"],
+    padding: space["5"],
+    backgroundColor: `color-mix(in oklab, ${colors.warning} 6%, ${colors.card})`,
+    border: warmEdge,
+    borderRadius: radius.xl,
+    cornerShape: radius.shape,
+  },
+  disputeHead: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
     gap: space["2"],
-    paddingInlineStart: space["3"],
-    borderInlineStartWidth: 2,
-    borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.warning,
+  },
+  warm: { display: "inline-flex", color: colors.warning },
+  sides: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  // One side: its own paper card.
+  side: {
+    overflow: "clip",
+    backgroundColor: colors.card,
+    border: hairline,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+    boxShadow: shadow.sm,
+  },
+  sideFoot: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space["2"],
+    paddingBlock: space["3"],
+    paddingInline: space["4"],
+    borderBlockStart: softRule,
   },
   // A sentence, as a button that opens its footnote: the words read as
-  // the page's, its date at the end of the line.
+  // the page's, its date and a chevron at the end of the line.
   sentence: {
     display: "flex",
     alignItems: "baseline",
     justifyContent: "space-between",
-    gap: space["3"],
+    gap: space["4"],
     width: "100%",
     margin: 0,
-    paddingBlock: space["1"],
-    paddingInline: 0,
+    paddingBlock: space["4"],
+    paddingInline: space["5"],
     borderWidth: 0,
-    backgroundColor: "transparent",
-    color: "inherit",
+    backgroundColor: {
+      default: "transparent",
+      ":hover": {
+        default: "transparent",
+        [media.hover]: `color-mix(in oklab, ${colors.muted} 50%, transparent)`,
+      },
+      ":is([aria-expanded='true'])": `color-mix(in oklab, ${colors.muted} 35%, transparent)`,
+    },
+    color: colors.foreground,
     font: "inherit",
     textAlign: "start",
     cursor: "pointer",
+    outline: { default: "none", ":focus-visible": ring },
+    outlineOffset: `calc(-1 * ${size.ringWidth})`,
+    transitionProperty: "background-color",
+    transitionDuration: motionVars.hover,
+    transitionTimingFunction: duration.ease,
   },
-  words: { minWidth: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
-  // The date beside a sentence, shown while it is hovered, focused or open.
+  sideSentence: { paddingInline: space["4"] },
+  words: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    minWidth: 0,
+    whiteSpace: "pre-wrap",
+    overflowWrap: "anywhere",
+    lineHeight: 1.55,
+  },
+  // The date and the chevron beside a sentence: quiet, brighter under the
+  // pointer or while open, never hidden.
   aside: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
     flexShrink: 0,
     opacity: {
-      default: 0,
+      default: 0.72,
       [stylex.when.ancestor(":hover", memoryLineMarker)]: 1,
       [stylex.when.ancestor(":has(:focus-visible)", memoryLineMarker)]: 1,
-      [stylex.when.ancestor("[data-open]", memoryLineMarker)]: 1,
-      [media.pointerCoarse]: 1,
+      [stylex.when.ancestor("[aria-expanded='true']")]: 1,
     },
     transitionProperty: "opacity",
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
+  chevron: {
+    display: "inline-flex",
+    alignSelf: "center",
+    color: colors.mutedForeground,
+    transform: {
+      default: "none",
+      [stylex.when.ancestor("[aria-expanded='true']")]: "rotate(180deg)",
+    },
+    transitionProperty: "transform",
+    transitionDuration: motionVars.ui,
+    transitionTimingFunction: duration.ease,
+  },
+  // The footnote: recessed under its sentence.
   footnote: {
     display: "flex",
     flexDirection: "column",
-    gap: space["2"],
-    paddingBlock: space["2"],
+    gap: space["3"],
+    paddingBlock: space["3"],
+    paddingInline: space["5"],
+    backgroundColor: `color-mix(in oklab, ${colors.muted} 42%, transparent)`,
+    borderBlockStart: softRule,
+  },
+  sideFootnote: { paddingInline: space["4"] },
+  quote: {
+    paddingInlineStart: space["3"],
+    borderInlineStart: `2px solid ${colors.border}`,
   },
   row: {
     display: "flex",
@@ -140,8 +307,43 @@ const styles = stylex.create({
     gap: space["2"],
   },
   form: { display: "flex", flexDirection: "column", gap: space["2"] },
+  // A correction, framed in the footnote it corrects.
+  correcting: {
+    padding: space["3"],
+    backgroundColor: colors.card,
+    border: hairline,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+  },
   plain: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
   note: { display: "block" },
+  // A memory just forgotten, with Undo at its end.
+  forgotten: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space["2"],
+    paddingBlock: space["2"],
+    paddingInline: space["4"],
+    backgroundColor: colors.muted,
+    borderRadius: radius.lg,
+    cornerShape: radius.shape,
+  },
+  forgottenList: { gap: space["2"] },
+  // The history, under a rule of its own.
+  history: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["3"],
+    paddingBlockStart: space["6"],
+    borderBlockStart: softRule,
+  },
+  historyTrigger: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["2"],
+  },
 });
 
 /** A memory's key, for React, for `usePaged`, and for the open footnote. */
@@ -197,6 +399,7 @@ const ConfirmButton = ({
         type="button"
         variant="outline"
       >
+        <Icon icon={CheckIcon} />
         {t`This one is right`}
       </Button>
       <ErrorText>{failure}</ErrorText>
@@ -262,7 +465,7 @@ const CorrectInline = ({
           void correct();
         }
       }}
-      {...stylex.props(styles.form)}
+      {...stylex.props(styles.form, styles.correcting)}
     >
       <Textarea
         aria-describedby={hint}
@@ -366,6 +569,7 @@ const ForgetButton = ({
         type="button"
         variant="ghost"
       >
+        <Icon icon={TrashIcon} />
         {t`Forget`}
       </Button>
       <ErrorText>{failure}</ErrorText>
@@ -390,7 +594,7 @@ const ForgottenLine = ({
   const { busy, failure, ask } = useAsk(`undo#${change}`);
   const { statement } = memory;
   return (
-    <li {...stylex.props(styles.row)}>
+    <li {...stylex.props(styles.forgotten)}>
       <Text as="span" color="muted" size="sm">
         <Trans>Forgotten: {statement}</Trans>
       </Text>
@@ -422,8 +626,9 @@ const ForgottenLine = ({
         }}
         size="sm"
         type="button"
-        variant="link"
+        variant="ghost"
       >
+        <Icon icon={UndoIcon} />
         {t`Undo`}
       </Button>
       <ErrorText>{failure}</ErrorText>
@@ -515,6 +720,7 @@ const LineActions = ({
           type="button"
           variant="outline"
         >
+          <Icon icon={PencilIcon} />
           {t`Correct`}
         </Button>
       ) : null}
@@ -528,6 +734,7 @@ const LineActions = ({
           type="button"
           variant="outline"
         >
+          <Icon icon={ShareIcon} />
           {t`Share…`}
         </Button>
       ) : null}
@@ -586,8 +793,13 @@ const MemoryLine = ({
   const facts = useMemoryFacts(memory);
   const { statement, quote } = memory;
   const current = memory.endedAt === null;
+  // A side of a fact nobody settled: its own card, its origin and date
+  // under its words so the sides compare before either is opened.
+  const side = onSettled !== undefined;
   return (
-    <li {...stylex.props(memoryLineMarker)}>
+    <li
+      {...stylex.props(memoryLineMarker, side ? styles.side : styles.divided)}
+    >
       <Collapsible
         onOpenChange={(next) => {
           if (!next) {
@@ -601,57 +813,81 @@ const MemoryLine = ({
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            {...stylex.props(styles.sentence, focusRingText)}
+            {...stylex.props(
+              stylex.defaultMarker(),
+              styles.sentence,
+              side && styles.sideSentence
+            )}
           >
             <span {...stylex.props(styles.words)}>
               <Text as="span">{statement}</Text>
+              {side ? (
+                <MetaLine
+                  facts={[
+                    <MemoryOrigin key="origin" memory={memory} />,
+                    <MemoryWhen key="when" memory={memory} />,
+                  ]}
+                />
+              ) : null}
             </span>
             <span {...stylex.props(styles.aside)}>
-              <Text as="span" color="muted" size="xs">
-                <MemoryWhen memory={memory} />
-              </Text>
+              {side ? null : (
+                <Text as="span" color="muted" size="xs">
+                  <MemoryWhen memory={memory} />
+                </Text>
+              )}
+              <span {...stylex.props(styles.chevron)}>
+                <Icon icon={ChevronDownIcon} />
+              </span>
             </span>
           </button>
         </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div {...stylex.props(styles.footnote)}>
-            {quote === null || quote === statement ? null : (
-              <Text color="secondary" size="sm">
-                <span {...stylex.props(styles.plain)}>
-                  <Trans>“{quote}”</Trans>
+        {/* The panel clips while it opens; the footnote's room is inside it. */}
+        <CollapsibleContent asChild>
+          <div>
+            <div
+              {...stylex.props(styles.footnote, side && styles.sideFootnote)}
+            >
+              {quote === null || quote === statement ? null : (
+                <span {...stylex.props(styles.quote)}>
+                  <Text color="secondary" size="sm">
+                    <span {...stylex.props(styles.plain)}>
+                      <Trans>“{quote}”</Trans>
+                    </span>
+                  </Text>
                 </span>
-              </Text>
-            )}
-            <MetaLine facts={facts} />
-            {current && correcting ? (
-              <CorrectInline
-                memory={memory}
-                onCancel={() => {
-                  setCorrecting(false);
-                }}
-                onCorrected={() => {
-                  setCorrecting(false);
-                  onChanged();
-                }}
-              />
-            ) : null}
-            {current && !correcting ? (
-              <LineActions
-                memory={memory}
-                onChanged={onChanged}
-                onCorrect={() => {
-                  setCorrecting(true);
-                }}
-                onForgotten={onForgotten}
-                onShare={onShare}
-                read={read}
-              />
-            ) : null}
+              )}
+              <MetaLine facts={facts} />
+              {current && correcting ? (
+                <CorrectInline
+                  memory={memory}
+                  onCancel={() => {
+                    setCorrecting(false);
+                  }}
+                  onCorrected={() => {
+                    setCorrecting(false);
+                    onChanged();
+                  }}
+                />
+              ) : null}
+              {current && !correcting ? (
+                <LineActions
+                  memory={memory}
+                  onChanged={onChanged}
+                  onCorrect={() => {
+                    setCorrecting(true);
+                  }}
+                  onForgotten={onForgotten}
+                  onShare={onShare}
+                  read={read}
+                />
+              ) : null}
+            </div>
           </div>
         </CollapsibleContent>
       </Collapsible>
       {onSettled === undefined ? null : (
-        <span {...stylex.props(styles.row)}>
+        <span {...stylex.props(styles.sideFoot)}>
           <ConfirmButton memory={memory} onConfirmed={onSettled} read={read} />
         </span>
       )}
@@ -712,7 +948,7 @@ const AddLine = ({
       }}
       {...stylex.props(styles.form)}
     >
-      <InputGroup>
+      <InputGroup size="lg">
         <InputGroupAddon>
           <Icon icon={PlusIcon} />
         </InputGroupAddon>
@@ -731,6 +967,13 @@ const AddLine = ({
           placeholder={t`Add something to remember…`}
           value={text}
         />
+        {ready ? (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton disabled={busy} type="submit" variant="default">
+              {t({ message: "Add", context: "add a memory" })}
+            </InputGroupButton>
+          </InputGroupAddon>
+        ) : null}
       </InputGroup>
       <ErrorText>{failure}</ErrorText>
       {keptAt === undefined ? null : (
@@ -793,11 +1036,101 @@ const DisputeSection = ({
       aria-label={t`Sources disagree on: ${label}`}
       {...stylex.props(styles.dispute)}
     >
-      <Text as="span" size="sm" weight="medium">
-        <Trans>Sources disagree — which one is right?</Trans>
-      </Text>
-      <ul {...stylex.props(styles.lines)}>{children}</ul>
+      <span {...stylex.props(styles.disputeHead)}>
+        <span {...stylex.props(styles.warm)}>
+          <Icon icon={TriangleAlertIcon} />
+        </span>
+        <Text as="span" size="sm" weight="medium">
+          <Trans>Sources disagree — which one is right?</Trans>
+        </Text>
+        <Badge size="sm" variant="secondary">
+          {label}
+        </Badge>
+      </span>
+      <ul {...stylex.props(styles.sides)}>{children}</ul>
     </section>
+  );
+};
+
+/**
+ * The document's head: the way back, the entity's tile beside its name,
+ * what it is and how many memories, and how many disagreements wait.
+ */
+const DocumentHead = ({
+  opened: ref,
+  entity,
+  named,
+  heading,
+  title,
+  count,
+  disputes,
+}: {
+  opened: BrainEntityRef;
+  /** The entity as read: null when there is none to read, undefined while read. */
+  entity: BrainEntityListed | null | undefined;
+  named: ReactNode;
+  heading: string;
+  title: RefObject<HTMLHeadingElement | null>;
+  /** How many current memories. */
+  count: number;
+  /** How many facts wait to be settled. */
+  disputes: number;
+}) => {
+  const kindName = useKindName();
+  const onlyYou = useOnlyYou();
+  return (
+    <header {...stylex.props(styles.head)}>
+      <Link to="/brain/memories" {...stylex.props(styles.back)}>
+        <Icon icon={ChevronLeftIcon} />
+        <Trans context="the Brain's memories page">Memories</Trans>
+      </Link>
+      <div {...stylex.props(styles.hero)}>
+        {entity === undefined || entity === null ? null : (
+          <IconTile
+            icon={entityIcon(ref, entity.kind)}
+            variant={ref.store === "own" ? "default" : "tinted"}
+          />
+        )}
+        <div {...stylex.props(styles.title)}>
+          {/* Named by its own read, as the person may read it now: one they
+            may no longer read is named as one there isn't. One whose
+            every memory they may read was forgotten names nothing, and
+            its memories still come as history: said so. */}
+          <Heading id={heading} level={1} ref={title} size="lg" tabIndex={-1}>
+            {named}
+          </Heading>
+          {entity === undefined || entity === null ? null : (
+            <MetaLine
+              facts={[
+                ref.store === "own" ? (
+                  <Badge icon={LockIcon} size="sm" variant="secondary">
+                    {onlyYou}
+                  </Badge>
+                ) : (
+                  <Badge size="sm" variant="secondary">
+                    {kindName(entity.kind)}
+                  </Badge>
+                ),
+                memoryCount(count),
+              ]}
+            />
+          )}
+        </div>
+        {disputes === 0 ? null : (
+          <Badge
+            icon={TriangleAlertIcon}
+            size="sm"
+            style={styles.heroMark}
+            variant="warning"
+          >
+            {plural(disputes, {
+              one: "# disagreement",
+              other: "# disagreements",
+            })}
+          </Badge>
+        )}
+      </div>
+    </header>
   );
 };
 
@@ -819,8 +1152,6 @@ export const MemoryDocument = ({
   /** Opens the share of `memory`, about what the page names `about`. */
   onShare: (memory: BrainMemoryShown, about: string) => void;
 }) => {
-  const kindName = useKindName();
-  const onlyYou = useOnlyYou();
   const opened = `${ref.store}:${ref.id}`;
   const memories = usePaged(
     `memories#${opened}#${changes}`,
@@ -891,31 +1222,15 @@ export const MemoryDocument = ({
   }
   return (
     <article aria-labelledby={heading} {...stylex.props(styles.page)}>
-      <div {...stylex.props(styles.head)}>
-        <TextLink asChild variant="plain">
-          <Link to="/brain/memories">
-            <span {...stylex.props(styles.back)}>
-              <Icon icon={ChevronLeftIcon} />
-              <Trans context="the Brain's memories page">Memories</Trans>
-            </span>
-          </Link>
-        </TextLink>
-        {/* Named by its own read, as the person may read it now: one they
-            may no longer read is named as one there isn't. One whose
-            every memory they may read was forgotten names nothing, and
-            its memories still come as history: said so. */}
-        <Heading id={heading} level={1} ref={title} size="lg" tabIndex={-1}>
-          {named}
-        </Heading>
-        {entity === undefined || entity === null ? null : (
-          <MetaLine
-            facts={[
-              ref.store === "own" ? onlyYou : kindName(entity.kind),
-              memoryCount(current.length),
-            ]}
-          />
-        )}
-      </div>
+      <DocumentHead
+        count={current.length}
+        disputes={disputes.length}
+        entity={entity}
+        heading={heading}
+        named={named}
+        opened={ref}
+        title={title}
+      />
       {first !== undefined && first.state !== "ready" ? (
         <NotLoadedState again={memories.again} heading="h2" page={first} />
       ) : null}
@@ -932,14 +1247,14 @@ export const MemoryDocument = ({
         </DisputeSection>
       ))}
       {current.some((memory) => !disputed.has(memoryKeyOf(memory))) ? (
-        <ul {...stylex.props(styles.lines)}>
+        <ul {...stylex.props(styles.lines, styles.paper)}>
           {current
             .filter((memory) => !disputed.has(memoryKeyOf(memory)))
             .map((memory) => line(memory, false))}
         </ul>
       ) : null}
       {forgotten.length === 0 ? null : (
-        <ul {...stylex.props(styles.lines)}>
+        <ul {...stylex.props(styles.lines, styles.forgottenList)}>
           {forgotten.map((gone) => (
             <ForgottenLine
               about={ref}
@@ -960,16 +1275,23 @@ export const MemoryDocument = ({
       )}
       <ShowMore listing={memories} />
       {history.length === 0 ? null : (
-        <Collapsible fitContent variant="plain">
-          <CollapsibleTrigger weight="normal">
-            <Trans>History</Trans>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <ul {...stylex.props(styles.lines)}>
-              {history.map((memory) => line(memory, false))}
-            </ul>
-          </CollapsibleContent>
-        </Collapsible>
+        <section {...stylex.props(styles.history)}>
+          <Collapsible fitContent variant="plain">
+            <CollapsibleTrigger weight="normal">
+              <span {...stylex.props(styles.historyTrigger)}>
+                <Trans>History</Trans>
+                <Badge size="sm" variant="outline">
+                  {history.length}
+                </Badge>
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul {...stylex.props(styles.lines, styles.paper, styles.faded)}>
+                {history.map((memory) => line(memory, false))}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
+        </section>
       )}
     </article>
   );
