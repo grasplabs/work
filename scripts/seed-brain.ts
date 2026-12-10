@@ -23,15 +23,17 @@
  * - the kickoff's reading, which Stephen makes from a transcript through
  *   the model gateway, and from which the Brain has the vision;
  * - when links went out and who finished an interview, weeks ago, with
- *   one person per team who agreed to one line shared as how their team
- *   works: what makes a team's results show at all;
+ *   one person per team who approved two lines: one shared as how their
+ *   team works, what makes a team's results show at all, and one counted
+ *   only anonymously, marked as already put into the company's opinions;
  * - the teams' claims, the drawings of their work and the company's
  *   opinions, which the onboarding makes from interviews with a model;
  * - the groups of teams, which Grasp alone arranges, with a model.
  *
- * Those claims, drawings and opinions stand until something recounts
- * them: saving the staff list again, or an interview saved, withdrawn or
- * deleted, takes down the ones the interviews here don't back. A drawing
+ * Those claims, drawings and opinions rest on those interviews, as the
+ * onboarding's own do: saving the staff list unchanged keeps every one.
+ * Changing, withdrawing or deleting an interview, moving or removing a
+ * teller, or switching a team off takes down what rested on it. A drawing
  * is of a piece of work the onboarding found itself, which the Brain
  * shows on its team's page: none of the pieces of work the admin adds
  * carries one, as a record can't name a drawn workflow (`candidate` in
@@ -68,7 +70,9 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import {
   factRevision,
   interviewProgressSchema,
+  onlyForAsking,
   participationNotice,
+  readBackOrder,
 } from "@grasp-os/shared/interview-links";
 import type { InterviewProgress } from "@grasp-os/shared/interview-links";
 import { canonicalJson } from "@grasp-os/shared/json";
@@ -194,6 +198,7 @@ const finishedInterview = (startedAt: string): InterviewProgress =>
     wants: "end",
     startedAt: Date.parse(startedAt),
     confirmed: tellerLines.length,
+    readBack: readBackOrder,
     adding: false,
     addedAt: 0,
   });
@@ -268,10 +273,10 @@ const writeInterviews = async (
       tellers.set(team.key, teller);
     }
   }
-  // What each teller left only counted anonymously, as core marks it
-  // (onboarding/store.ts, `linesMark`).
-  const anonymous = tellerLines.flatMap(({ share, record }) =>
-    share === "team" ? [] : [record]
+  // What each teller left only counted anonymously, as core reads and
+  // marks it (onboarding/store.ts, `#anonymousLines`, `linesMark`).
+  const anonymous = tellerLines.flatMap(({ tag, share, record }) =>
+    share === "team" || onlyForAsking(tag, "own") ? [] : [record]
   );
   const marks = new Map<string, string>();
   for (const teller of tellers.values()) {

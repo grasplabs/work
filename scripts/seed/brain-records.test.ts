@@ -5,7 +5,10 @@ import {
   onboardingSourceIds,
 } from "@grasp-os/shared/brain-records";
 import type { BrainRecord } from "@grasp-os/shared/brain-records";
-import { onlyForAsking } from "@grasp-os/shared/interview-links";
+import {
+  onlyForAsking,
+  sharedWithTeam,
+} from "@grasp-os/shared/interview-links";
 import { minTeamShown, rosterSchema } from "@grasp-os/shared/onboarding";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -296,7 +299,7 @@ describe(roster, () => {
     const anonymous = tellerLines.filter(
       ({ tag, share }) => share !== "team" && !onlyForAsking(tag, "own")
     );
-    const shared = tellerLines.filter(({ share }) => share === "team");
+    const shared = tellerLines.filter((line) => sharedWithTeam(line, "own"));
 
     expect(anonymous.length).toBeGreaterThan(0);
     expect(shared.length).toBeGreaterThan(0);
