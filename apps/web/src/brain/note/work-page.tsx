@@ -1,0 +1,274 @@
+import type { WorkKnowledge, RestsOn } from "@grasp-os/shared/work-knowledge";
+import { Button } from "@grasp-os/ui/components/button";
+import { WorkflowIcon } from "@grasp-os/ui/lib/icons";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useEffect, useState } from "react";
+
+import { ErrorText } from "../../error-text.tsx";
+import { formatList } from "../../format.ts";
+import { NotLoadedState } from "../../frame/page-states.tsx";
+import { loadFromCore } from "../../load-from-core.tsx";
+import type { Loaded } from "../../load-from-core.tsx";
+import { useCoreAction } from "../../use-core-action.ts";
+import { useCore } from "../../use-core.ts";
+import { teamOfWork } from "../brain-atlas.ts";
+import { given, statusLabel } from "../brain.ts";
+import { FactRow, Facts, NoteLinks, Sources } from "./facts.tsx";
+import type { NoteFact } from "./facts.tsx";
+import { History } from "./history.tsx";
+import { MentionedBy } from "./mentioned-by.tsx";
+import { NoteLayout } from "./note-layout.tsx";
+import { kindWord, noteParent, weekParts } from "./note-props.ts";
+import type { NotePageProps } from "./note-props.ts";
+import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
+import { Statements, statementsOf } from "./statements.tsx";
+import { TrustLine } from "./trust-line.tsx";
+
+// A piece of work's page (GRA-2531): its Note and what Grasp knows of it as
+// one page. Its state is core's (`known.work`), said with the rule behind
+// it, never how many conversations told it; its statements are the body,
+// each with the marker core allows. `brain.work` is still read for the one
+// thing `brain.read` doesn't give: whether more people are asked about it
+// in the next interviews, and the admins' way to ask.
+
+/** What a statement rests on, as the facts list them. */
+const restsOnFact: Readonly<Record<RestsOn, MessageDescriptor>> = {
+  said: msg({
+    message: "Said",
+    context: "a piece of work rests on: people said it",
+  }),
+  written: msg({
+    message: "Written",
+    context: "a piece of work rests on: a document says it",
+  }),
+  seen: msg({
+    message: "Seen",
+    context: "a piece of work rests on: Grasp saw it in use",
+  }),
+  done: msg({
+    message: "Done",
+    context: "a piece of work rests on: it happened in a run",
+  }),
+};
+
+/** Whether more people are asked about the piece of work, and for an admin the way to ask: read from core when the page opens. */
+export const MoreVoices = ({ work }: { work: string }) => {
+  const { t } = useLingui();
+  const core = useCore();
+  const { busy, failure, run } = useCoreAction();
+  const [loaded, setLoaded] = useState<Loaded<WorkKnowledge>>();
+  const readWork = async (): Promise<Loaded<WorkKnowledge>> =>
+    await loadFromCore(core, async (session) => await session.brain.work(work));
+  useEffect(() => {
+    let left = false;
+    void (async () => {
+      const read = await loadFromCore(
+        core,
+        async (session) => await session.brain.work(work)
+      );
+      if (!left) {
+        setLoaded(read);
+      }
+    })();
+    return () => {
+      left = true;
+    };
+  }, [core, work]);
+  const name = t({
+    message: "More people",
+    context: "fact: whether more people are asked about a piece of work",
+  });
+  if (loaded === undefined) {
+    return null;
+  }
+  if (loaded.state !== "ready") {
+    return (
+      <FactRow
+        name={name}
+        value={
+          <NotLoadedState
+            page={loaded}
+            reread={async () => {
+              // What was read stays until the new read lands.
+              setLoaded(await readWork());
+            }}
+          />
+        }
+      />
+    );
+  }
+  const known = loaded.data;
+  if (known.moreAsked) {
+    return (
+      <FactRow
+        name={name}
+        value={
+          <Trans>More people are asked about it in the next interviews.</Trans>
+        }
+      />
+    );
+  }
+  if (!known.canAskMore) {
+    return null;
+  }
+  return (
+    <FactRow
+      name={name}
+      value={
+        <>
+          <Trans>
+            You can ask for more people to be heard about it in the next
+            interviews.
+          </Trans>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              void (async () => {
+                const changed = await run(
+                  async (session) => await session.brain.askMorePeople(known.id)
+                );
+                if (changed !== undefined) {
+                  setLoaded({ state: "ready", data: changed });
+                }
+              })();
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t`Ask more people`}
+          </Button>
+          <ErrorText>{failure}</ErrorText>
+        </>
+      }
+    />
+  );
+};
+
+export const WorkPage = ({
+  note,
+  workspace,
+  brain,
+  byId,
+  opened,
+}: NotePageProps) => {
+  const { t, i18n } = useLingui();
+  const statements = statementsOf(note, workspace);
+  const state = workspace.known.work[note.id] ?? "waiting";
+  const candidate = workspace.candidates.find(({ id }) => id === note.id);
+  const workflow = given(candidate?.workflowId)
+    ? workspace.workflows.find(({ id }) => id === candidate.workflowId)
+    : undefined;
+  const team = teamOfWork(workspace, note);
+  const teams = [...new Set(statements.flatMap(({ teamIds }) => teamIds))];
+  const tools = [...new Set(statements.flatMap(({ toolIds }) => toolIds))];
+  const restsOn = (["said", "written", "seen", "done"] as const).filter(
+    (kind) => statements.some(({ restsOn: rests }) => rests === kind)
+  );
+  const tied = statements.some(({ sourceId }) => given(sourceId));
+  const newest = statements
+    .map(({ week }) => week)
+    .toSorted()
+    .at(-1);
+  const refsTo = (ids: readonly string[]) =>
+    ids.map((id) => ({ label: byId.get(id)?.title ?? id, to: id }));
+  const facts: NoteFact[] = [
+    ...(teams.length > 0
+      ? [
+          {
+            name: t({
+              message: "Team",
+              context: "fact: the teams a piece of work is told by",
+            }),
+            value: <NoteLinks refs={refsTo(teams)} />,
+          },
+        ]
+      : []),
+    ...(tools.length > 0
+      ? [
+          {
+            name: t({
+              message: "Tools",
+              context: "fact: the tools a piece of work runs on",
+            }),
+            value: <NoteLinks refs={refsTo(tools)} />,
+          },
+        ]
+      : []),
+    ...(restsOn.length > 0
+      ? [
+          {
+            name: t({
+              message: "Rests on",
+              context:
+                "fact: what a piece of work's statements rest on: said, written, seen or done",
+            }),
+            value: formatList(restsOn.map((kind) => i18n._(restsOnFact[kind]))),
+          },
+        ]
+      : []),
+    {
+      name: t`Drawn as a workflow`,
+      value:
+        workflow === undefined
+          ? t({
+              message: "Not yet",
+              context: "a piece of work is not drawn as a workflow yet",
+            })
+          : `${workflow.name} · ${i18n._(statusLabel[workflow.status])}`,
+    },
+    ...(statements.length > 0
+      ? [
+          {
+            name: t`Who said it`,
+            value: tied
+              ? t`Shown beside each statement as a team, and a role where five or more people in the team hold it.`
+              : t`Not shown yet. A team is named beside a statement once five conversations have told this piece of work, so that nobody can be picked out.`,
+          },
+        ]
+      : []),
+    ...(newest === undefined
+      ? []
+      : (() => {
+          const { week, year } = weekParts(newest);
+          return [{ name: t`Last heard`, value: t`Week ${week}, ${year}` }];
+        })()),
+  ];
+  return (
+    <NoteLayout
+      facts={
+        <>
+          <Facts facts={facts}>
+            <MoreVoices work={note.id} />
+          </Facts>
+          <Sources note={note} />
+        </>
+      }
+      icon={WorkflowIcon}
+      kind={i18n._(kindWord("candidate"))}
+      parent={noteParent(team === undefined ? undefined : byId.get(team))}
+      title={note.title}
+      trust={
+        <TrustLine
+          open={openQuestionsAbout(workspace, [note.id]).length}
+          state={state}
+        >
+          {state === "heard"
+            ? t`Drawn as a workflow, or told in five or more conversations.`
+            : t`Known once five conversations have told it, or once it is drawn as a workflow.`}
+        </TrustLine>
+      }
+    >
+      <OpenQuestions byId={byId} note={note} workspace={workspace} />
+      <Statements
+        brain={brain}
+        opened={opened}
+        statements={statements}
+        workspace={workspace}
+      />
+      <MentionedBy byId={byId} note={note} workspace={workspace} />
+      <History note={note} />
+    </NoteLayout>
+  );
+};

@@ -46,7 +46,7 @@ const NoteName = ({
   children,
 }: {
   id: string;
-  byId: Map<string, Note>;
+  byId: ReadonlyMap<string, Note>;
   /** The team's name. */
   children: string;
 }) => {
@@ -67,7 +67,7 @@ const TeamTable = ({
   byId,
 }: {
   rows: TeamRow[];
-  byId: Map<string, Note>;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const { t } = useLingui();
   const unknown = t({ message: "Unknown", context: "number of people" });
@@ -142,7 +142,7 @@ export const SourceContentsTable = ({
   byId,
 }: {
   contents: SourceContents;
-  byId: Map<string, Note>;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const [open, setOpen] = useState(false);
   const rows = contents.rows.length;

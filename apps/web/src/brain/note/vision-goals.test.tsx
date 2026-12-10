@@ -21,16 +21,16 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
-import { buildBrain } from "./brain.ts";
-import { GoalsEditor } from "./goals-editor.tsx";
-import { testWorkspace } from "./test-workspace.ts";
+import { Route as noteRoute } from "../../routes/_shell.brain.$noteId.tsx";
+import { buildBrain } from "../brain.ts";
+import { testWorkspace } from "../test-workspace.ts";
 
-// The board's goals as an admin changes them on the Vision page: a new
-// goal, a goal worded again, and the workflows that serve one, each sent
-// to core as the brain's records (goal-records.ts), against core faked at
-// the session. Only admins are offered it, and core takes it from them
-// alone (apps/core/test/brain-goals.test.ts).
+// The board's goals as an admin changes them on the Vision page, the
+// brain's note route drawing it: a new goal, a goal worded again, and the
+// workflows that serve one, each sent to core as the brain's records
+// (goal-records.ts), against core faked at the session. Only admins are
+// offered it, and core takes it from them alone
+// (apps/core/test/brain-goals.test.ts).
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -106,8 +106,13 @@ const withRecord = (
   return [...goals];
 };
 
-/** The editor on `goal`, the brain read again after each change: each batch of records core was sent. */
-const shown = async (): Promise<BrainRecordInput[][]> => {
+/**
+ * The Vision page for someone of `role`, the brain read again after each
+ * change, starting from `goal` alone: each batch of records core was sent.
+ */
+const visionPage = async (
+  role: "admin" | "user"
+): Promise<BrainRecordInput[][]> => {
   const sent: BrainRecordInput[][] = [];
   let goals: Goal[] = [goal];
   const session = {
@@ -130,13 +135,39 @@ const shown = async (): Promise<BrainRecordInput[][]> => {
       action: (given: typeof session) => Promise<T>
     ): Promise<T> => await action(session),
   };
-  const page = createRootRoute({
-    loader: () => goals,
-    component: () => <GoalsEditor goals={page.useLoaderData()} />,
+  const top = createRootRoute({ component: Outlet });
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role } }),
+    component: Outlet,
   });
+  // The brain as its layout reads it, again on each change.
+  const brain = createRoute({
+    getParentRoute: () => shell,
+    path: "brain",
+    loader: () => {
+      const workspace = { ...testWorkspace(), goals };
+      return {
+        state: "ready" as const,
+        data: { workspace, brain: buildBrain(workspace) },
+      };
+    },
+    component: Outlet,
+  });
+  const placedAt = {
+    id: "/$noteId",
+    path: "$noteId",
+    getParentRoute: () => brain,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const placed = placedAt as Parameters<typeof noteRoute.update>[0];
   const router = createRouter({
-    routeTree: page,
-    history: createMemoryHistory(),
+    routeTree: top.addChildren([
+      shell.addChildren([brain.addChildren([noteRoute.update(placed)])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/brain/vision"] }),
     context: { core },
   });
   const host = document.createElement("div");
@@ -165,11 +196,9 @@ const dialogOpen = (): boolean =>
 
 /** The board goals as listed, each row's words. */
 const rows = (): string[] =>
-  [
-    ...document.querySelectorAll(
-      '[aria-label="Board goals"] [data-slot="item"]'
-    ),
-  ].map((each) => each.textContent);
+  [...document.querySelectorAll('[aria-label="Board goals"] > li')].map(
+    (each) => each.textContent
+  );
 
 /** Presses the button named, or saying, `name`, in `within`. */
 const press = async (name: string, within: ParentNode = document) => {
@@ -242,7 +271,7 @@ describe("the board's goals, as an admin changes them", () => {
       now: new Date("2026-11-27T10:00:00Z"),
       toFake: ["Date"],
     });
-    const sent = await shown();
+    const sent = await visionPage("admin");
 
     await press("Add a goal");
     await fill("Goal", "Answer within a day");
@@ -295,65 +324,14 @@ describe("the board's goals, as an admin changes them", () => {
         open: false,
         rows: [
           expect.stringContaining("1 workflow serves it"),
-          expect.not.stringContaining("serves it"),
+          expect.stringContaining("No workflow serves it yet"),
         ],
       },
     });
   });
 });
 
-/** The Brain's Vision part for someone of `role`, as its route draws it. */
-const visionFor = async (role: "admin" | "user"): Promise<void> => {
-  const workspace = testWorkspace();
-  const top = createRootRoute({ component: Outlet });
-  const shell = createRoute({
-    getParentRoute: () => top,
-    id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role } }),
-    component: Outlet,
-  });
-  // The brain as its layout read it.
-  const brain = createRoute({
-    getParentRoute: () => shell,
-    path: "brain",
-    loader: () => ({
-      state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
-    }),
-    component: Outlet,
-  });
-  const placedAt = {
-    id: "/sections/$sectionId",
-    path: "sections/$sectionId",
-    getParentRoute: () => brain,
-  };
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const placed = placedAt as Parameters<typeof sectionRoute.update>[0];
-  const section = sectionRoute.update(placed);
-  const router = createRouter({
-    routeTree: top.addChildren([
-      shell.addChildren([brain.addChildren([section])]),
-    ]),
-    history: createMemoryHistory({
-      initialEntries: ["/brain/sections/vision"],
-    }),
-    context: { core: {} },
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
-  });
-};
-
-describe("the Brain's Vision part", () => {
+describe("the Vision page's goals", () => {
   afterEach(() => {
     act(() => {
       root?.unmount();
@@ -362,28 +340,29 @@ describe("the Brain's Vision part", () => {
     document.body.replaceChildren();
   });
 
-  it("offers the board's goals to change to the company's admins, and to nobody else", async () => {
-    await visionFor("admin");
+  it("lists the board's goals for everyone, and offers to change them to the company's admins alone", async () => {
+    await visionPage("admin");
     const admin = {
-      editor: document.body.textContent.includes("Board goals"),
+      goals: rows().length,
       add: buttonsSaying("Add a goal"),
+      reword: buttonsSaying("Reword"),
     };
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await visionFor("user");
+    await visionPage("user");
 
     expect({
       admin,
       member: {
-        heading: document.querySelector("h1")?.textContent,
-        editor: document.body.textContent.includes("Board goals"),
+        goals: rows().length,
         add: buttonsSaying("Add a goal"),
+        reword: buttonsSaying("Reword"),
       },
     }).toStrictEqual({
-      admin: { editor: true, add: 1 },
-      member: { heading: "Vision", editor: false, add: 0 },
+      admin: { goals: 1, add: 1, reword: 1 },
+      member: { goals: 1, add: 0, reword: 0 },
     });
   });
 });

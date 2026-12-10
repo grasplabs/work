@@ -1,0 +1,241 @@
+import type { Goal, Workflow } from "@grasp-os/shared/brain";
+import { isAdmin } from "@grasp-os/shared/roles";
+import { workflowLabel } from "@grasp-os/shared/workflow-resources";
+import type { WorkflowSummary } from "@grasp-os/shared/workflows";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
+import { Text } from "@grasp-os/ui/components/text";
+import { RocketIcon } from "@grasp-os/ui/lib/icons";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
+import { Link, useRouteContext } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+
+import { formatDay } from "../../format.ts";
+import { useCore } from "../../use-core.ts";
+import { listWorkflows } from "../../workflows/reads.ts";
+import { statusLabel } from "../brain.ts";
+import { changes } from "../history.ts";
+import { Facts, NoteLinks, Sources } from "./facts.tsx";
+import type { NoteFact } from "./facts.tsx";
+import { History } from "./history.tsx";
+import { NoteLayout, NoteSection } from "./note-layout.tsx";
+import { kindWord, noteParent } from "./note-props.ts";
+import type { NotePageProps } from "./note-props.ts";
+import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
+import { TrustLine } from "./trust-line.tsx";
+
+// A board goal's page (GRA-2531): how the board would notice it, the
+// workflows linked to it, and its wordings over time. The workflows are
+// the company's own, read from the Workflows page's list for their names;
+// with none linked, one line says so. A goal is reworded on the Vision
+// page, which the page points to for the company's admins. Core gives a
+// goal no state of its own, so its trust line says where it was set.
+
+const styles = stylex.create({
+  rows: {
+    display: "flex",
+    flexDirection: "column",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  row: {
+    paddingBlock: space["3"],
+    borderTopWidth: { default: size.hairline, ":first-child": 0 },
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    color: colors.foreground,
+  },
+});
+
+/**
+ * What serves `goal`: the workflows the onboarding drew for it, by name and
+ * status, and the company's workflows linked to it, by the names people
+ * see, each to its page, read when the page opens.
+ */
+const ServingWorkflows = ({
+  goal,
+  drawn,
+}: {
+  goal: Goal;
+  drawn: readonly Workflow[];
+}) => {
+  const { t, i18n } = useLingui();
+  const core = useCore();
+  const [listed, setListed] = useState<readonly WorkflowSummary[]>();
+  const linked = goal.workflows.length;
+  useEffect(() => {
+    let left = false;
+    // Only the company's workflows linked to it need their names read.
+    if (linked > 0) {
+      void (async () => {
+        try {
+          const read = await core.withSession(listWorkflows);
+          if (!left) {
+            setListed(read);
+          }
+        } catch {
+          // Without the list, the workflows are counted, not named.
+          if (!left) {
+            setListed([]);
+          }
+        }
+      })();
+    }
+    return () => {
+      left = true;
+    };
+  }, [core, linked]);
+  if (linked === 0 && drawn.length === 0) {
+    return (
+      <Text color="muted" size="sm">
+        {t`No workflow is linked to this goal yet.`}
+      </Text>
+    );
+  }
+  const named = goal.workflows.flatMap((id) => {
+    const found = listed?.find(({ workflowId }) => workflowId === id);
+    return found === undefined ? [] : [found];
+  });
+  const unnamed = listed === undefined ? 0 : linked - named.length;
+  return (
+    <ul {...stylex.props(styles.rows)}>
+      {drawn.map((workflow) => (
+        <li key={workflow.id} {...stylex.props(styles.row)}>
+          {`${workflow.name} · ${i18n._(statusLabel[workflow.status])}`}
+        </li>
+      ))}
+      {named.map((workflow) => (
+        <li key={workflow.workflowId} {...stylex.props(styles.row)}>
+          <TextLink asChild variant="plain">
+            <Link
+              params={{ workflow: workflow.workflowId }}
+              to="/workflows/$workflow"
+            >
+              {workflowLabel(workflow)}
+            </Link>
+          </TextLink>
+        </li>
+      ))}
+      {unnamed > 0 ? (
+        <li {...stylex.props(styles.row)}>
+          {t`And ${unnamed} more you have no role in.`}
+        </li>
+      ) : null}
+    </ul>
+  );
+};
+
+export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
+  const { t, i18n } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
+  const goal = workspace.goals.find(({ id }) => id === note.id);
+  const history = goal === undefined ? [] : changes(goal.versions);
+  const set = history[0]?.value;
+  const now = history.at(-1)?.value;
+  const before = history.at(-1)?.previous;
+  const sourceTitle = (id: string) =>
+    workspace.sources.find((source) => source.id === id)?.title ?? id;
+  const facts: NoteFact[] = [
+    ...(set === undefined
+      ? []
+      : [
+          {
+            name: t({
+              message: "Set in",
+              context: "fact: where a goal was set",
+            }),
+            value: (
+              <>
+                <NoteLinks
+                  refs={[
+                    { label: sourceTitle(set.sourceId), to: set.sourceId },
+                  ]}
+                />
+                {formatDay(set.date)}
+              </>
+            ),
+          },
+        ]),
+    ...(now === undefined || before === undefined
+      ? []
+      : [
+          {
+            name: t({
+              message: "Reworded in",
+              context: "fact: where a goal was last reworded",
+            }),
+            value: (
+              <>
+                <NoteLinks
+                  refs={[
+                    { label: sourceTitle(now.sourceId), to: now.sourceId },
+                  ]}
+                />
+                {formatDay(now.date)}
+              </>
+            ),
+          },
+          {
+            name: t({
+              message: "Before",
+              context: "fact: a goal's wording before the last",
+            }),
+            value: before.title,
+          },
+        ]),
+  ];
+  const where = set === undefined ? "" : sourceTitle(set.sourceId);
+  let setWords = t`Not set by the board yet.`;
+  if (set !== undefined) {
+    setWords =
+      history.length > 1
+        ? t`Set by the board in ${where}, and reworded since.`
+        : t`Set by the board in ${where}.`;
+  }
+  const vision = byId.get("vision");
+  const drawn = workspace.workflows.filter(({ goalId }) => goalId === note.id);
+  return (
+    <NoteLayout
+      facts={
+        <>
+          <Facts facts={facts} />
+          <Sources note={note} />
+        </>
+      }
+      icon={RocketIcon}
+      kind={i18n._(kindWord("goal"))}
+      lead={now?.howWeNotice}
+      parent={noteParent(vision)}
+      title={note.title}
+      trust={
+        <TrustLine open={openQuestionsAbout(workspace, [note.id]).length}>
+          {setWords}
+        </TrustLine>
+      }
+    >
+      <OpenQuestions byId={byId} note={note} workspace={workspace} />
+      <NoteSection
+        count={(goal?.workflows.length ?? 0) + drawn.length}
+        title={t`Workflows that serve it`}
+      >
+        {goal === undefined ? null : (
+          <ServingWorkflows drawn={drawn} goal={goal} />
+        )}
+        {isAdmin(identity.role) && vision !== undefined ? (
+          <Text color="muted" size="sm">
+            <TextLink asChild>
+              <Link params={{ noteId: vision.id }} to="/brain/$noteId">
+                {t`Reword this goal or link workflows on the Vision page`}
+              </Link>
+            </TextLink>
+          </Text>
+        ) : null}
+      </NoteSection>
+      <History note={note} />
+    </NoteLayout>
+  );
+};

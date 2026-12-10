@@ -578,6 +578,31 @@ describe("a living brain", () => {
     ).toMatchObject({ date: "2026-09-23", to: "src-board-checkin" });
   });
 
+  /** What goal-answer's page says of how the board notices it, had they said `howWeNotice`. */
+  const noticeOf = (howWeNotice: string): string =>
+    noteIn(
+      {
+        ...ws,
+        goals: ws.goals.map((goal) => ({
+          ...goal,
+          versions: goal.versions.map((version) => ({
+            ...version,
+            howWeNotice,
+          })),
+        })),
+      },
+      "goal-answer"
+    ).summary;
+
+  it("says how the board would notice a goal is met in one sentence, ending once however they ended it", () => {
+    expect([noticeOf("Nobody waits."), noticeOf("Nobody waits")]).toStrictEqual(
+      [
+        "How they would notice: nobody waits.",
+        "How they would notice: nobody waits.",
+      ]
+    );
+  });
+
   it("keeps a statement said again later as its own highlight in its own source", () => {
     const invoices = noteIn(ws, "cand-invoices");
     expect(invoices.statementIds.indexOf("st-approvals")).toBeLessThan(

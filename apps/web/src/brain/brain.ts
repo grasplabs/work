@@ -230,8 +230,8 @@ export const statementKindLabel: Record<StatementKind, MessageDescriptor> = {
   wish: msg`Wish`,
 };
 
-/** A workflow's status, on a note's timeline. */
-const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
+/** A workflow's status, on a note's timeline and its facts. Render with `i18n._(...)`. */
+export const statusLabel: Record<WorkflowStatus, MessageDescriptor> = {
   drawn: msg({ message: "Drawn", context: "workflow status" }),
   designed: msg({ message: "Designed", context: "workflow status" }),
   testing: msg({ message: "Testing", context: "workflow status" }),
@@ -444,7 +444,7 @@ const escape = (text: string): string =>
   text.replaceAll(special, String.raw`\$&`);
 
 /** Whether a tool has AI, as the team said it. */
-const aiText = (ai: AiKind | undefined): string => {
+export const aiText = (ai: AiKind | undefined): string => {
   if (!ai) {
     return t({ message: "Unknown", context: "whether a tool has AI" });
   }
@@ -600,7 +600,8 @@ const howTheyNotice = (said: string | undefined): string => {
   if (!given(said)) {
     return t`How they would notice: not said yet.`;
   }
-  const notice = lowerFirst(said);
+  // The sentence ends it once: what they said loses its own closing mark.
+  const notice = lowerFirst(said.trim().replace(/[.!?]+$/u, ""));
   return t`How they would notice: ${notice}.`;
 };
 
@@ -770,7 +771,7 @@ const logoOf = (ws: Workspace, names: string[]): string | undefined => {
 };
 
 /** Whether Grasp can reach a system, in a few words. */
-const accessText = (ws: Workspace, names: string[]): string => {
+export const accessText = (ws: Workspace, names: string[]): string => {
   const connection = connectionFor(ws, names);
   if (!connection) {
     return t`No connector yet`;

@@ -27,7 +27,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { WorkKnowledgeTab } from "../brain/work-knowledge.tsx";
+import { MoreVoices } from "../brain/note/work-page.tsx";
 import { CoreConnection } from "../core-connection.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
@@ -389,7 +389,7 @@ const tabOnCore = (attempts: Attempt[], refusal?: string) => {
               sentences: [],
               confidence: "heard",
               canAskMore: false,
-              moreAsked: false,
+              moreAsked: true,
             });
           },
         },
@@ -478,7 +478,7 @@ const render = async (
   await settled();
 };
 
-/** A page that reads for itself: a piece of work's Knowledge tab. */
+/** A part that reads for itself: whether more people are asked about a piece of work. */
 const workPage = async (core: CoreConnection) => {
   const rootRoute = createRootRoute({ component: Outlet });
   await render(
@@ -487,7 +487,11 @@ const workPage = async (core: CoreConnection) => {
       createRoute({
         getParentRoute: () => rootRoute,
         path: "/",
-        component: () => <WorkKnowledgeTab work="invoicing" />,
+        component: () => (
+          <dl>
+            <MoreVoices work="invoicing" />
+          </dl>
+        ),
       }),
     ])
   );
@@ -629,7 +633,7 @@ describe("a page that found Grasp out of reach", () => {
       dropped,
       back: {
         shown: document.body.textContent?.includes(
-          "Grasp knows nothing about this work in its own words yet."
+          "More people are asked about it in the next interviews."
         ),
         reads: reads.work,
       },

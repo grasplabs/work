@@ -15,16 +15,7 @@ import {
 } from "@grasp-os/ui/components/dialog";
 import { Field, FieldLabel } from "@grasp-os/ui/components/field";
 import { Input } from "@grasp-os/ui/components/input";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemDetail,
-  ItemGroup,
-  ItemSeparator,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
@@ -33,35 +24,67 @@ import {
   PlusIcon,
   WorkflowIcon,
 } from "@grasp-os/ui/lib/icons";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useRouter } from "@tanstack/react-router";
-import { Fragment, useId, useState } from "react";
+import { Link, useRouter } from "@tanstack/react-router";
+import { useId, useState } from "react";
 
-import { ErrorText } from "../error-text.tsx";
-import { useCoreAction } from "../use-core-action.ts";
-import { listWorkflows } from "../workflows/reads.ts";
-import { SectionCard } from "../workflows/section-card.tsx";
+import { ErrorText } from "../../error-text.tsx";
+import { useCoreAction } from "../../use-core-action.ts";
+import { listWorkflows } from "../../workflows/reads.ts";
 import {
   newGoalRecords,
   relinkedRecords,
   rewordedRecords,
-} from "./goal-records.ts";
-import type { GoalWording } from "./goal-records.ts";
+} from "../goal-records.ts";
+import type { GoalWording } from "../goal-records.ts";
 
-// The board's goals as an admin changes them, on the Vision page: a new
+// The board's goals on the Vision page (decision 10 of the redesign): each
+// goal, how the board would notice it, and how many of the company's
+// workflows serve it, for everyone; for the company's admins also a new
 // goal, a goal worded again (a new version: the old one stays in its
-// history), and the company's workflows that serve each, linked and taken
-// off. Each change is the brain's records (goal-records.ts), which core
-// takes from admins alone and audits; the brain is read again after it.
-// Members see the goals as notes, and nothing here.
+// history), and the workflows that serve each, linked and taken off. Each
+// change is the brain's records (goal-records.ts), which core takes from
+// admins alone and audits; the brain is read again after it.
 
 const styles = stylex.create({
   form: { display: "flex", flexDirection: "column", gap: space["5"] },
   list: { display: "flex", flexDirection: "column", gap: space["1"] },
-  actions: { display: "flex", gap: space["2"] },
+  actions: { display: "flex", flexWrap: "wrap", gap: space["2"] },
+  rows: {
+    display: "flex",
+    flexDirection: "column",
+    margin: 0,
+    padding: 0,
+    listStyle: "none",
+  },
+  row: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "flex-start",
+    columnGap: space["4"],
+    rowGap: space["2"],
+    paddingBlock: space["3"],
+    borderTopWidth: { default: size.hairline, ":first-child": 0 },
+    borderTopStyle: "solid",
+    borderTopColor: colors.border,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+  },
+  goal: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["1"],
+    flexGrow: 1,
+    flexBasis: `calc(4 * ${space["16"]})`,
+    minWidth: 0,
+    overflowWrap: "break-word",
+  },
+  title: { fontWeight: font.weightMedium, color: colors.foreground },
+  muted: { color: colors.mutedForeground },
+  add: { alignSelf: "flex-start" },
 });
 
 /** Today in UTC, as the brain's records date a change: `YYYY-MM-DD`. */
@@ -317,7 +340,7 @@ const WorkflowsDialog = ({
 /** What an admin changes of one goal, from its row. */
 type Change = { goal: Goal; what: "wording" | "workflows" } | "new";
 
-/** One goal's row: its newest wording, how many workflows serve it, and the ways to change it. */
+/** One goal's row: its newest wording, how many workflows serve it, and for an admin the ways to change it. */
 const GoalRow = ({
   goal,
   busy,
@@ -325,29 +348,39 @@ const GoalRow = ({
 }: {
   goal: Goal;
   busy: boolean;
-  onChange: (change: Change) => void;
+  /** For an admin: opens a change of the goal. */
+  onChange: ((change: Change) => void) | undefined;
 }) => {
   const { t } = useLingui();
   const { title, howWeNotice } = wordingOf(goal);
   const count = goal.workflows.length;
   return (
-    <Item>
-      <ItemContent>
-        <ItemTitle>
-          {title}
-          <ItemDetail>
-            {plural(count, {
-              one: "# workflow serves it",
-              other: "# workflows serve it",
-            })}
-          </ItemDetail>
-        </ItemTitle>
+    <li {...stylex.props(styles.row)}>
+      <span {...stylex.props(styles.goal)}>
+        <span {...stylex.props(styles.title)}>
+          <TextLink asChild variant="plain">
+            <Link params={{ noteId: goal.id }} to="/brain/$noteId">
+              {title}
+            </Link>
+          </TextLink>
+        </span>
         {howWeNotice === "" ? null : (
-          <ItemDescription>{howWeNotice}</ItemDescription>
+          <span {...stylex.props(styles.muted)}>{howWeNotice}</span>
         )}
-      </ItemContent>
-      <ItemActions>
-        <div {...stylex.props(styles.actions)}>
+        <span {...stylex.props(styles.muted)}>
+          {count === 0
+            ? t`No workflow serves it yet`
+            : t({
+                message: plural(count, {
+                  one: "# workflow serves it",
+                  other: "# workflows serve it",
+                }),
+                comment: "How many workflows serve a board goal",
+              })}
+        </span>
+      </span>
+      {onChange === undefined ? null : (
+        <span {...stylex.props(styles.actions)}>
           <Button
             aria-label={t`Reword ${title}`}
             onClick={() => {
@@ -371,9 +404,9 @@ const GoalRow = ({
             <Icon icon={WorkflowIcon} />
             {t`Workflows`}
           </Button>
-        </div>
-      </ItemActions>
-    </Item>
+        </span>
+      )}
+    </li>
   );
 };
 
@@ -387,10 +420,16 @@ const changeOf = (
     : undefined;
 
 /**
- * The board's goals as an admin changes them: each goal's row, and a new
- * goal. For admins only: core refuses anyone else's change.
+ * The board's goals, each a row, and for an admin (`canChange`) the ways
+ * to change them and to add one: core refuses anyone else's change.
  */
-export const GoalsEditor = ({ goals }: { goals: readonly Goal[] }) => {
+export const VisionGoals = ({
+  goals,
+  canChange,
+}: {
+  goals: readonly Goal[];
+  canChange: boolean;
+}) => {
   const { t } = useLingui();
   const [change, setChange] = useState<Change>();
   const [workflows, setWorkflows] = useState<readonly WorkflowSummary[]>();
@@ -419,40 +458,42 @@ export const GoalsEditor = ({ goals }: { goals: readonly Goal[] }) => {
   const rewording = changeOf(change, "wording");
   const linking = changeOf(change, "workflows");
   return (
-    <SectionCard
-      actions={
+    <>
+      {goals.length === 0 ? (
+        <Text color="muted" size="sm">
+          {t`The board has set no goals yet.`}
+        </Text>
+      ) : (
+        <ul aria-label={t`Board goals`} {...stylex.props(styles.rows)}>
+          {goals.map((goal) => (
+            <GoalRow
+              busy={busy}
+              goal={goal}
+              key={goal.id}
+              onChange={
+                canChange
+                  ? (next) => {
+                      void open(next);
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </ul>
+      )}
+      {canChange ? (
         <Button
           onClick={() => {
             void open("new");
           }}
           size="sm"
-          variant="default"
+          style={styles.add}
+          variant="outline"
         >
           <Icon icon={PlusIcon} />
           {t`Add a goal`}
         </Button>
-      }
-      flush={goals.length > 0}
-      title={t`Board goals`}
-    >
-      {goals.length === 0 ? (
-        <Text color="muted">{t`No goals yet.`}</Text>
-      ) : (
-        <ItemGroup aria-label={t`Board goals`}>
-          {goals.map((goal, index) => (
-            <Fragment key={goal.id}>
-              {index > 0 ? <ItemSeparator /> : null}
-              <GoalRow
-                busy={busy}
-                goal={goal}
-                onChange={(next) => {
-                  void open(next);
-                }}
-              />
-            </Fragment>
-          ))}
-        </ItemGroup>
-      )}
+      ) : null}
       <ErrorText>{failure}</ErrorText>
       {change === "new" ? <WordingDialog onOpenChange={close} open /> : null}
       {rewording === undefined ? null : (
@@ -472,6 +513,6 @@ export const GoalsEditor = ({ goals }: { goals: readonly Goal[] }) => {
           workflows={workflows}
         />
       )}
-    </SectionCard>
+    </>
   );
 };

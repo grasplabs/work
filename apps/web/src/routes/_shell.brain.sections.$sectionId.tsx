@@ -1,4 +1,3 @@
-import { isAdmin } from "@grasp-os/shared/roles";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   CardDescription,
@@ -20,7 +19,7 @@ import {
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { BackButton } from "../brain/back-button.tsx";
 import { useBrainData } from "../brain/brain-data.ts";
@@ -35,13 +34,12 @@ import {
 import type { BrainSection } from "../brain/brain-sections.ts";
 import { folderTree, groupLabel } from "../brain/brain.ts";
 import type { Note } from "../brain/brain.ts";
-import { GoalsEditor } from "../brain/goals-editor.tsx";
 import { SectionTitle } from "../brain/section-title.tsx";
 import { AppLogo } from "../connections/app-logo.tsx";
 
 // One part of the brain on its own page, as the prototype has it
-// (`routes/brain/sections.$sectionId.tsx`). On the Vision page, admins
-// also change the board's goals (goals-editor.tsx).
+// (`routes/brain/sections.$sectionId.tsx`). The board's goals are changed
+// on the Vision page itself (brain/note/vision-goals.tsx).
 
 const styles = stylex.create({
   scroll: { flex: 1, minHeight: 0, overflowY: "auto" },
@@ -112,8 +110,7 @@ const NoteBlock = ({
 const SectionPage = () => {
   const { t, i18n } = useLingui();
   const { sectionId } = Route.useParams();
-  const { brain, workspace } = useBrainData();
-  const { identity } = useRouteContext({ from: "/_shell" });
+  const { brain } = useBrainData();
   const section = brainSections.find(
     (candidate) => candidate.slug === sectionId
   );
@@ -133,9 +130,6 @@ const SectionPage = () => {
           breadcrumb={<BackButton />}
           title={i18n._(groupLabel[section.group])}
         />
-        {section.group === "vision" && isAdmin(identity.role) ? (
-          <GoalsEditor goals={workspace.goals} />
-        ) : null}
         {noteGroups(folder).map((group) => (
           <section key={group.key} {...stylex.props(styles.group)}>
             {group.name === undefined ? null : (

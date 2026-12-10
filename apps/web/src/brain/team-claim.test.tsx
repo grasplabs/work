@@ -17,11 +17,11 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { MentionLinks } from "./brain-article/mention-links.tsx";
 import { NoteChip } from "./brain-chips.tsx";
 import { buildBrain } from "./brain.ts";
 import type { Note } from "./brain.ts";
 import { NoteBrainPage } from "./note-page.tsx";
+import { MentionedBy } from "./note/mentioned-by.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
 // A team's claim from the interviews (GRA-1084, GRA-1987) is how the
@@ -155,27 +155,49 @@ describe("a team's claim, wherever the Brain names it", () => {
     }).toStrictEqual({ open: true, title: claimText });
   });
 
-  it("lists it among the statements naming a note in plain words, beside someone's quoted words", async () => {
+  it("lists it among the statements mentioning a note in plain words, beside someone's quoted words", async () => {
+    const source = (id: string, title: string): Note => ({
+      ...base,
+      id,
+      kind: "source",
+      title,
+    });
+    const named: Note = {
+      ...base,
+      id: "tool-zendesk",
+      mentions: [
+        {
+          statementId: claimId,
+          sourceId: "onb-src-ops",
+          text: claimText,
+          own: false,
+        },
+        {
+          statementId: ownId,
+          sourceId: "src-service",
+          text: ownText,
+          own: false,
+        },
+      ],
+    };
     const host = await shown(
-      <MentionLinks
-        mentions={[
-          {
-            statementId: claimId,
-            sourceId: "onb-src-ops",
-            text: claimText,
-            own: false,
-          },
-          {
-            statementId: ownId,
-            sourceId: "src-service",
-            text: ownText,
-            own: false,
-          },
-        ]}
+      <MentionedBy
+        byId={
+          new Map(
+            [
+              source("onb-src-ops", "Interviews with Ops"),
+              source("src-service", "Service notes"),
+            ].map((each) => [each.id, each])
+          )
+        }
+        note={named}
+        workspace={testWorkspace()}
       />
     );
     expect(
-      [...host.querySelectorAll("a")].map((link) => link.textContent)
-    ).toStrictEqual([claimText, `“${ownText}”`]);
+      [...host.querySelectorAll("li")].map(
+        (row) => row.lastElementChild?.textContent
+      )
+    ).toStrictEqual([`Source · ${claimText}`, `Source · “${ownText}”`]);
   });
 });

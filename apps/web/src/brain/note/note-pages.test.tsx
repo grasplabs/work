@@ -1,0 +1,497 @@
+// @vitest-environment happy-dom
+import { setImmediate as nextTurn } from "node:timers/promises";
+
+import type {
+  BrainForgetPreview,
+  BrainForgetTarget,
+  Source,
+  Statement,
+  Workspace,
+} from "@grasp-os/shared/brain";
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import type { Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { Route as noteRoute } from "../../routes/_shell.brain.$noteId.tsx";
+import { buildBrain } from "../brain.ts";
+import { testWorkspace } from "../test-workspace.ts";
+
+// A note's page as the brain's route draws it, for a member or an admin
+// of the company, against core faked at the session: what each row of
+// what was said shows, as far as core ties it to its source, and how an
+// admin takes a statement out of the brain (forget.tsx).
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+let root: Root | undefined;
+
+/** `workspace` as core sends it while the weekly report's piece of work is below the floor: its statements tied to no source and no team. */
+const reportBelowFloor = (workspace: Workspace): Workspace => ({
+  ...workspace,
+  statements: workspace.statements.map((each): Statement => {
+    if (each.candidateId !== "cand-report") {
+      return each;
+    }
+    const { sourceId: _withheld, ...rest } = each;
+    return { ...rest, teamIds: [] };
+  }),
+});
+
+/** What goes with `target`, as core says it: the statements asked about, no source. */
+const goes = (target: BrainForgetTarget): BrainForgetPreview => ({
+  source: null,
+  statements: "statements" in target ? target.statements : [],
+});
+
+/** Core at the session, with what was asked of it to take out. */
+const fakeCore = () => {
+  const forgotten: BrainForgetTarget[] = [];
+  const session = {
+    brain: {
+      forgetPreview: async (
+        target: BrainForgetTarget
+      ): Promise<BrainForgetPreview> => await Promise.resolve(goes(target)),
+      forget: async (
+        target: BrainForgetTarget
+      ): Promise<BrainForgetPreview> => {
+        forgotten.push(target);
+        return await Promise.resolve(goes(target));
+      },
+      work: async (id: string) =>
+        await Promise.resolve({
+          id,
+          name: id,
+          sentences: [],
+          confidence: "heard" as const,
+          canAskMore: false,
+          moreAsked: false,
+        }),
+    },
+    workflows: { overview: async () => await Promise.resolve([]) },
+  };
+  const core = {
+    withSession: async <T,>(
+      action: (given: typeof session) => Promise<T>
+    ): Promise<T> => await action(session),
+  };
+  return { core, forgotten };
+};
+
+/** Note `noteId`'s page for someone of `role`, the brain read from `workspace`. */
+const notePage = async (
+  noteId: string,
+  role: "admin" | "user",
+  workspace: Workspace = testWorkspace()
+) => {
+  const { core, forgotten } = fakeCore();
+  const top = createRootRoute({ component: Outlet });
+  const shell = createRoute({
+    getParentRoute: () => top,
+    id: "_shell",
+    beforeLoad: () => ({ identity: { userId: "me", role } }),
+    component: Outlet,
+  });
+  // The brain as its layout read it.
+  const brain = createRoute({
+    getParentRoute: () => shell,
+    path: "brain",
+    loader: () => ({
+      state: "ready" as const,
+      data: { workspace, brain: buildBrain(workspace) },
+    }),
+    component: Outlet,
+  });
+  const placedAt = {
+    id: "/$noteId",
+    path: "$noteId",
+    getParentRoute: () => brain,
+  };
+  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
+  const placed = placedAt as Parameters<typeof noteRoute.update>[0];
+  const router = createRouter({
+    routeTree: top.addChildren([
+      shell.addChildren([brain.addChildren([noteRoute.update(placed)])]),
+    ]),
+    history: createMemoryHistory({ initialEntries: [`/brain/${noteId}`] }),
+    context: { core },
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  await act(async () => {
+    root = createRoot(host);
+    root.render(
+      <I18nProvider i18n={i18n}>
+        <RouterProvider router={router} />
+      </I18nProvider>
+    );
+    await router.load();
+  });
+  return { forgotten };
+};
+
+/** Lets what was started settle: core's answers, and what they render. */
+const settled = async (): Promise<void> => {
+  await act(async () => {
+    await nextTurn();
+  });
+};
+
+/** `seconds` pass, one at a time: the countdown sets its next second once the last one rendered. */
+const secondsPass = async (seconds: number): Promise<void> => {
+  if (seconds === 0) {
+    return;
+  }
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  await settled();
+  await secondsPass(seconds - 1);
+};
+
+/** Clicks `element`, as a press does. */
+const press = async (element: Element | null | undefined): Promise<void> => {
+  if (!(element instanceof HTMLElement)) {
+    throw new TypeError("Nothing to press");
+  }
+  await act(async () => {
+    element.click();
+    await Promise.resolve();
+  });
+  await settled();
+};
+
+/** The row of statement `id`. */
+const row = (id: string): HTMLElement => {
+  const found = document.querySelector<HTMLElement>(`[data-statement="${id}"]`);
+  if (found === null) {
+    throw new Error(`No row for ${id}`);
+  }
+  return found;
+};
+
+/** Each statement's row: whether it has the menu to remove it. */
+const menus = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-statement]")].map(
+    (line) =>
+      line.querySelector('button[aria-label="More for this statement"]') !==
+      null
+  );
+
+/** The button saying `words`. */
+const button = (words: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("button")].find(
+    (each) => each.textContent.trim() === words
+  );
+
+/** Opens statement `id`'s menu and asks to remove it: the question, once core said what goes. */
+const askToRemove = async (id: string): Promise<Element> => {
+  await press(
+    row(id).querySelector('button[aria-label="More for this statement"]')
+  );
+  await press(
+    [...document.querySelectorAll('[role="menuitem"]')].find(
+      (each) => each.textContent.trim() === "Remove from the brain"
+    )
+  );
+  const question = document.querySelector('[role="alertdialog"]');
+  if (question === null) {
+    throw new Error("No question");
+  }
+  return question;
+};
+
+/** What the marker under statement `id` says, and where its links go. */
+const markerOf = (id: string) => {
+  const marker = row(id).querySelector("p:last-of-type");
+  return {
+    text: marker?.textContent ?? "",
+    links: [...(marker?.querySelectorAll("a") ?? [])].map((link) =>
+      link.getAttribute("href")
+    ),
+  };
+};
+
+describe("a note's page", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.useRealTimers();
+  });
+
+  it("offers the company's admins a menu on each statement to remove it, and members none", async () => {
+    await notePage("cand-email", "admin");
+    const admin = menus();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await notePage("cand-email", "user");
+
+    expect({ admin, member: menus() }).toStrictEqual({
+      admin: [true, true, true, true],
+      member: [false, false, false, false],
+    });
+  });
+
+  it("asks before removing a statement, quoting it and naming its source and every note it is shown on", async () => {
+    await notePage("cand-email", "admin");
+    const question = await askToRemove("st-inbox");
+    const text = question.textContent;
+
+    expect({
+      title: question.querySelector("h2")?.textContent,
+      quoted: text.includes(
+        "“About 600 emails a week land in one shared inbox, and every one is routed by hand”"
+      ),
+      named: [
+        "Interview with customer service",
+        "Email triage",
+        "Customer service",
+        "Outlook",
+      ].filter((title) => !text.includes(title)),
+    }).toStrictEqual({
+      title: "Remove this statement from the brain?",
+      quoted: true,
+      named: [],
+    });
+  });
+
+  it("names no source in the question below the floor, only that it came from a conversation", async () => {
+    await notePage("cand-report", "admin", reportBelowFloor(testWorkspace()));
+    const question = await askToRemove("st-report");
+    const text = question.textContent;
+
+    expect({
+      conversation: text.includes("A conversation"),
+      source: text.includes("Interview with finance"),
+    }).toStrictEqual({ conversation: true, source: false });
+  });
+
+  it("takes a statement out five seconds after the yes, and not at all when undone", async () => {
+    const { forgotten } = await notePage("cand-email", "admin");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await askToRemove("st-inbox");
+    await press(button("Remove it"));
+    await press(button("Undo"));
+    await secondsPass(6);
+    const undone = {
+      asked: [...forgotten],
+      shown: document.querySelector('[data-statement="st-inbox"]') !== null,
+    };
+    await askToRemove("st-inbox");
+    await press(button("Remove it"));
+    await secondsPass(6);
+
+    expect({ undone, removed: forgotten }).toStrictEqual({
+      undone: { asked: [], shown: true },
+      removed: [{ statements: ["st-inbox"] }],
+    });
+  });
+
+  it("shows a statement's team and source once core ties it to them, and neither below the floor", async () => {
+    await notePage("cand-email", "user");
+    const tied = markerOf("st-inbox");
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await notePage("cand-report", "user", reportBelowFloor(testWorkspace()));
+    const below = markerOf("st-report");
+
+    expect({
+      tied: {
+        team: tied.text.includes("Customer service"),
+        links: tied.links,
+      },
+      below: {
+        team: below.text.includes("Finance"),
+        links: below.links,
+        floor: document.body.textContent.includes(
+          "Some of these show no team and no source yet."
+        ),
+      },
+    }).toStrictEqual({
+      tied: { team: true, links: ["/brain/src-service#st-inbox"] },
+      below: { team: false, links: [], floor: true },
+    });
+  });
+
+  it("says a piece of work still waits without a count of the conversations that told it", async () => {
+    await notePage("cand-report", "user", reportBelowFloor(testWorkspace()));
+    const trust = [...document.querySelectorAll("article header p")].find(
+      (each) => each.textContent.includes("Still waiting")
+    );
+
+    expect({
+      shown: trust !== undefined,
+      numbers: trust?.textContent.match(/\d/gu) ?? [],
+    }).toStrictEqual({ shown: true, numbers: [] });
+  });
+});
+
+/** Each handover on the page: the piece of work, and who told it. */
+const handovers = () =>
+  [...document.querySelectorAll<HTMLElement>("#team-handovers li")].map(
+    (each) => ({
+      work: each.querySelector("a")?.textContent,
+      told: each.lastElementChild?.textContent,
+    })
+  );
+
+describe("a team's page", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("says who told each handover: both teams, or the team whose conversation it was said in", async () => {
+    await notePage("team-mortgage", "user");
+    const both = handovers();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    const workspace = testWorkspace();
+    await notePage("team-mortgage", "user", {
+      ...workspace,
+      statements: workspace.statements.filter(
+        ({ id }) => id !== "st-handover-onboarding"
+      ),
+    });
+
+    expect({ both, one: handovers() }).toStrictEqual({
+      both: [
+        {
+          work: "Handing a signed mortgage file from advice to client onboarding without retyping it",
+          told: "Told by both teams",
+        },
+      ],
+      one: [
+        {
+          work: "Handing a signed mortgage file from advice to client onboarding without retyping it",
+          told: "Told by Mortgage advice",
+        },
+      ],
+    });
+  });
+});
+
+/** A source as the onboarding names one, for a team's claims. */
+const interviews: Source = {
+  id: "onb-src-ops",
+  kind: "interview",
+  title: "Interviews with Ops",
+  date: "2026-10-20",
+  how: "7 people",
+};
+
+/** The service team's email triage, with a team's claim, a company's opinion and an admin's own statement added. */
+const withClaims = (): Workspace => {
+  const workspace = testWorkspace();
+  const said = (
+    id: string,
+    kind: Statement["kind"],
+    text: string
+  ): Statement => ({
+    id,
+    kind,
+    text,
+    restsOn: "said",
+    week: "2026-W43",
+    sourceId: interviews.id,
+    teamIds: ["team-service"],
+    toolIds: [],
+    candidateId: "cand-email",
+  });
+  return {
+    ...workspace,
+    sources: [...workspace.sources, interviews],
+    statements: [
+      ...workspace.statements,
+      said(
+        "onb-st-0123456789abcdef0123456789abcdef",
+        "tool",
+        "Tickets come in through Zendesk."
+      ),
+      {
+        ...said(
+          "onb-opinion-0123456789abcdef",
+          "timeSink",
+          "Typing invoices in again by hand costs people a lot of time."
+        ),
+        teamIds: [],
+      },
+    ],
+  };
+};
+
+/** What the row of statement `id` says: its words, its basis, and whether it has the menu to remove it. */
+const line = (id: string) => ({
+  words: row(id).querySelector("p")?.textContent,
+  team: row(id).textContent.includes(
+    "How the team works, as its people told it"
+  ),
+  company: row(id).textContent.includes(
+    "Said by five or more people across the company"
+  ),
+  menu:
+    row(id).querySelector('button[aria-label="More for this statement"]') !==
+    null,
+});
+
+describe("what a note's page says of the interviews", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("reads a team's claim as how the team works and an opinion as the company's, never quoted, and offers to remove neither", async () => {
+    await notePage("cand-email", "admin", withClaims());
+    expect({
+      claim: line("onb-st-0123456789abcdef0123456789abcdef"),
+      opinion: line("onb-opinion-0123456789abcdef"),
+      own: line("st-inbox"),
+    }).toStrictEqual({
+      claim: {
+        words: "Tickets come in through Zendesk.",
+        team: true,
+        company: false,
+        menu: false,
+      },
+      opinion: {
+        words: "Typing invoices in again by hand costs people a lot of time.",
+        team: false,
+        company: true,
+        menu: false,
+      },
+      own: {
+        words:
+          "“About 600 emails a week land in one shared inbox, and every one is routed by hand”",
+        team: false,
+        company: false,
+        menu: true,
+      },
+    });
+  });
+});
