@@ -38,9 +38,9 @@ describe("the storage matrix's blocks", () => {
       80
     );
     expect(blocks).toStrictEqual([
-      { id: "brain_sources", start: 0, end: 76 },
-      { id: "chat_files", start: 76, end: 78 },
-      { id: "workspace_db", start: 78, end: 80 },
+      { id: "brain_sources", start: 0, end: 68 },
+      { id: "chat_files", start: 68, end: 74 },
+      { id: "workspace_db", start: 74, end: 80 },
     ]);
   });
 

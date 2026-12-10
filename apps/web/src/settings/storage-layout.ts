@@ -15,8 +15,8 @@ export interface MatrixBlock {
   end: number;
 }
 
-/** The fewest columns a part that holds anything takes. */
-export const leastColumns = 2;
+/** The fewest columns a part that holds anything takes: about 18px of fine dots, enough to see and point at. */
+export const leastColumns = 6;
 
 /** `values` added up. */
 const sumOf = (values: readonly number[]): number =>

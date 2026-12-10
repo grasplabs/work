@@ -30,7 +30,7 @@ const styles = stylex.create({
   canvas: {
     display: "block",
     width: "100%",
-    height: { default: "6rem", [media.maxSm]: "5rem" },
+    height: { default: "5rem", [media.maxSm]: "4.5rem" },
   },
 });
 
@@ -69,7 +69,14 @@ const paintOn = (
   paintRef.current = paint;
   const measure = (): void => {
     const { width, height } = canvas.getBoundingClientRect();
-    paint.resize(width, height, window.devicePixelRatio || 1);
+    const tray = canvas.parentElement;
+    const corner =
+      tray === null
+        ? 0
+        : Number(
+            getComputedStyle(tray).borderTopLeftRadius.replace(/px$/u, "")
+          ) || 0;
+    paint.resize(width, height, window.devicePixelRatio || 1, corner);
   };
   measure();
   const resized = new ResizeObserver(measure);
