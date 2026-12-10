@@ -93,11 +93,21 @@ const parkOthers = async (): Promise<void> => {
     .run();
 };
 
+/** The time the clock's next run of the sync is at, `ms` from the last. */
+let at = Date.now();
+
 /**
- * Before a file's tests (`beforeAll`): the sources of every connection the
- * worker holds so far listed once, by a run, then parked.
+ * Before a file's tests (`beforeAll`): the fake clock started again from
+ * now, and the sources of every connection the worker holds so far listed
+ * once, by a run, then parked. A worker's files share this module
+ * (`isolate: false`), but each starts from empty storage
+ * (start-each-file.ts), so the clock starts again with it: carried over,
+ * it ran ahead of connect's own by every earlier file's polls, and a page
+ * connect wrote moments ago looked to core as if it had waited half an
+ * hour (brain-sync.ts `behindWaitMs`).
  */
 export const parkWorkerSources = async (): Promise<void> => {
+  at = Date.now();
   await runSync(env);
   await parkOthers();
 };
@@ -655,9 +665,6 @@ export const syncEvents = async (connectionId: string) => {
     )
     .map(({ action, detail }) => ({ action, detail }));
 };
-
-/** The time the clock's next run of the sync is at, `ms` from the last. */
-let at = Date.now();
 
 /** The fake clock's time now, as the last `later` set it. */
 export const clockAt = (): number => at;
