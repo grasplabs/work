@@ -309,7 +309,7 @@ export const sessionAreas = (
         areas.workflowResources(),
         areas.skills(),
       ]);
-      return new WaitingRpc(check, {
+      return new WaitingRpc(env, check, {
         held: async (person) => await heldInGrasp(env, person),
         pendingActions,
         unknownOutcomes,

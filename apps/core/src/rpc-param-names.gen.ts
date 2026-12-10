@@ -492,8 +492,11 @@ export const rpcParamNames: ParamNames = {
     "restore": ["subject","version","revision"],
   },
   "WaitingRpc": {
+    "dismiss": ["input"],
     "list": [],
+    "reopen": ["input"],
     "settle": ["verdict"],
+    "snooze": ["input"],
   },
   "WorkflowMembersRpc": {
     "add": ["id","member"],

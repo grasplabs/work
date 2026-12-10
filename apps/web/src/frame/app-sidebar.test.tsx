@@ -311,6 +311,7 @@ const sidebarOn = async (start: string) => {
     routeTree: top.addChildren([
       shell.addChildren([
         page(shell, "/", "Chat"),
+        page(shell, "inbox", "Home"),
         page(shell, "chats/$chatId", "A chat"),
         slow(shell, "apps", "Apps", gates.apps.promise),
         slow(shell, "workflows", "Workflows", gates.workflows.promise),
@@ -650,7 +651,7 @@ describe("the sidebar's rows", () => {
 
   it("lead home from Grasp's mark, which is never said to be the page", async () => {
     await sidebarOn("/settings/profile");
-    const mark = reachable('a[href="/"]').find(
+    const mark = reachable('a[href="/inbox"]').find(
       (link) => link.querySelector('[aria-label="Grasp"], title') !== null
     );
     const said = mark?.getAttribute("aria-current") ?? null;
@@ -659,12 +660,12 @@ describe("the sidebar's rows", () => {
         new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
       );
     });
-    await untilShown('[data-page="Chat"]');
+    await untilShown('[data-page="Home"]');
 
     expect({ found: mark !== undefined, said, home: marked() }).toStrictEqual({
       found: true,
       said: null,
-      home: { active: ["Chat"], current: ["Chat"] },
+      home: { active: ["Home"], current: ["Home"] },
     });
   });
 });

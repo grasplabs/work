@@ -39,6 +39,7 @@ import { skillErrors } from "@grasp-os/shared/skills";
 import { syncErrors } from "@grasp-os/shared/sync";
 import { uploadErrors } from "@grasp-os/shared/uploads";
 import { speechErrors, transcriptionErrors } from "@grasp-os/shared/voice";
+import { waitingErrors } from "@grasp-os/shared/waiting";
 import { i18n } from "@lingui/core";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -232,6 +233,13 @@ const areaCodes: [string, string][] = [
     "skills.name_erased": true,
     "skills.not_in_team": true,
     "skills.name_taken": true,
+  }),
+  ...personCodes(waitingErrors, {
+    "waiting.invalid_verdict": false,
+    "waiting.invalid_item": true,
+    "waiting.invalid_snooze": true,
+    "waiting.not_dismissible": true,
+    "waiting.state_limit_reached": true,
   }),
   ...personCodes(brainSourceErrors, {
     "brain.source_erased": true,

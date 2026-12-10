@@ -40,6 +40,13 @@ import type { PendingWorkflowBindings } from "./workflow-resources.ts";
 export const waitingErrors = defineErrorFamily({
   "waiting.invalid_verdict":
     "That isn't a verdict one of the kinds of what waits takes.",
+  "waiting.invalid_item": "That isn't an item of what waits.",
+  "waiting.invalid_snooze":
+    "Snooze time must be between one minute and thirty days from now.",
+  "waiting.not_dismissible":
+    "This item requires a decision and cannot be dismissed.",
+  "waiting.state_limit_reached":
+    "Too many snoozed or dismissed items. Reopen or settle some items first.",
 });
 
 /** Who an item waits on: the person themself, or an admin. */
@@ -53,6 +60,12 @@ interface ItemBase {
   /** Something stops until it is settled: a run, a call, a connection. */
   urgent: boolean;
   waitsOn: WaitsOn;
+  /**
+   * The connection it is about, by its catalog entry and account, while
+   * the person may see it: set on a connector's items alone (`heldWrite`,
+   * `unknownOutcome`, `signInAgain`, `stoppedEvents`, `droppedEvents`).
+   */
+  source?: HomeItemSource;
 }
 
 /** A change an agent, App or run wants to make, held until the person approves it. */
@@ -229,12 +242,92 @@ export const waitingParts = [
 ] as const;
 export type WaitingPart = (typeof waitingParts)[number];
 
+/** The bounds of what a person sets aside of what waits on them. */
+export const homeItemLimits = {
+  maxItemIdLength: 256,
+  /** One minute. */
+  minSnoozeMs: 60_000,
+  /** Thirty days. */
+  maxSnoozeMs: 30 * 24 * 3_600_000,
+  maxStoredStatesPerUser: 500,
+} as const;
+
+/**
+ * The connection an item is about, as its catalog names it: drawn by its
+ * catalog entry's mark, never by a list of vendors.
+ */
+export interface HomeItemSource {
+  /** Its catalog entry's ID: a native provider, a toolkit's slug, or a connector's ID. */
+  id: string;
+  /** Its catalog entry's name, or the connection's own while the catalog lists none. */
+  name: string;
+  /** Its catalog entry's logo, served by core, or null. */
+  logo: string | null;
+  /** The account at the provider, while there is one. */
+  account?: string | null;
+}
+
+/**
+ * The kinds of item a person may dismiss: notices, which settle nothing.
+ * Every other kind waits on a decision, given here or on its own page,
+ * and may only be snoozed.
+ */
+const dismissibleKinds = [
+  "stoppedSchedule",
+  "workflowChanged",
+  "packageNotice",
+  "stoppedEvents",
+  "droppedEvents",
+  "appMessage",
+] as const satisfies readonly WaitingKind[];
+export const dismissibleWaitingKinds: ReadonlySet<WaitingKind> = new Set(
+  dismissibleKinds
+);
+
+/** What the person set an item aside as, while it lasts. */
+export type HomeItemStateEntry =
+  | { status: "snoozed"; snoozeUntil: string; updatedAt: string }
+  | { status: "dismissed"; updatedAt: string };
+
+/**
+ * An item's ID in the feed (`ItemBase.id`): any printable text, as some
+ * hold JSON (an unknown outcome's key and claim).
+ */
+export const homeItemIdSchema = z
+  .string()
+  .min(1)
+  .max(homeItemLimits.maxItemIdLength)
+  .regex(/^[^\p{Cc}\p{Cs}]+$/u);
+
+/** Sets an item aside until a time, between one minute and thirty days on. */
+export const snoozeItemSchema = z.strictObject({
+  itemId: homeItemIdSchema,
+  /** ISO 8601; core checks it is between one minute and thirty days from now. */
+  snoozeUntil: z.iso.datetime({ offset: true }),
+});
+
+/** Dismisses a notice, named with its kind, which its ID starts with. */
+export const dismissItemSchema = z.strictObject({
+  itemId: homeItemIdSchema,
+  kind: z.enum(dismissibleKinds),
+});
+
+/** Puts an item set aside back among what waits. */
+export const reopenItemSchema = z.strictObject({
+  itemId: homeItemIdSchema,
+});
+
 /** Everything that waits on the person now. */
 export interface WaitingFeed {
   /** When core read it (ISO 8601): what an item without a date of its own waits as of. */
   readAt: string;
   /** Urgent first, then the newest, an item without a date as of `readAt`. */
   items: WaitingItem[];
+  /**
+   * What the person set aside of them, by item ID: a snooze that ran out
+   * is gone. May name items no longer in `items`.
+   */
+  itemStates: Record<string, HomeItemStateEntry>;
   /** The parts that couldn't be read, with why: the feed may be missing their items. */
   unread: { part: WaitingPart; code: string }[];
   /** How many of the person's notifications are unread, of all they can see. */
@@ -307,4 +400,21 @@ export interface WaitingApi {
    * always does. Refused as that call refuses it.
    */
   settle: (verdict: WaitingVerdict) => Promise<WaitingSettled>;
+  /**
+   * Sets an item aside for the person alone until `snoozeUntil`, in place
+   * of whatever it was set aside as. Refused past the bounds of
+   * `homeItemLimits` (`waiting.invalid_snooze`, `waiting.state_limit_reached`).
+   */
+  snooze: (
+    input: z.input<typeof snoozeItemSchema>
+  ) => Promise<HomeItemStateEntry>;
+  /**
+   * Dismisses a notice for the person alone, and marks it read. Refused
+   * for any kind that waits on a decision (`waiting.not_dismissible`).
+   */
+  dismiss: (
+    input: z.input<typeof dismissItemSchema>
+  ) => Promise<HomeItemStateEntry>;
+  /** Puts an item back among what waits; done already when it was never set aside. */
+  reopen: (input: z.input<typeof reopenItemSchema>) => Promise<void>;
 }

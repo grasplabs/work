@@ -1,41 +1,20 @@
 // @vitest-environment happy-dom
-import { setTimeout as sleep } from "node:timers/promises";
-
 import type { BindingApprovalItem } from "@grasp-os/shared/waiting";
-import { workflowResourceErrors } from "@grasp-os/shared/workflow-resources";
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ItemDetail } from "./item-detail.tsx";
-import { inboxItems } from "./items.ts";
-import type { Waiting } from "./waiting.ts";
+import { admin } from "../home/home-fixtures.ts";
+import { closeHome, openHome, press, said } from "../home/home-harness.tsx";
 
-// A workflow's bindings that wait on an admin, in the inbox, against core's
+// A workflow's bindings that wait on an admin, on Home, against core's
 // workflowResources as the page reaches them over RPC, faked: each binding
 // core offers targets for is approved with exactly the chosen target, for
 // the version shown; a connector it offers none for leads to the
 // workflow's page, where such kinds are offered targets, and a binding
 // nothing serves says it needs a grant; neither offers anything to press.
-// Opened in place of an item just answered, Approve waits a moment; once
-// an approval is through or refused, the inbox is told it landed.
+// One approval core refuses is said on the card, as an alert; one it takes
+// is said, and the card stays while another binding of it still waits.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
-let root: Root | undefined;
-
-const readAt = "2026-10-30T12:00:00.000Z";
 
 const item: BindingApprovalItem = {
   kind: "bindingApproval",
@@ -79,139 +58,47 @@ const item: BindingApprovalItem = {
   },
 };
 
-/**
- * The item's detail, with what core was asked to approve: `arriving` in
- * place of an item just answered; `refused`, core refuses each approval.
- */
-const shown = async ({
-  arriving = false,
-  refused = false,
-}: { arriving?: boolean; refused?: boolean } = {}) => {
-  const approved: { id: string; input: unknown }[] = [];
-  const workflowResources = {
-    approveBinding: async (id: string, input: unknown) => {
-      await Promise.resolve();
-      approved.push({ id, input });
-      if (refused) {
-        throw workflowResourceErrors.create("workflow.binding_conflict");
-      }
-      return {};
-    },
-  };
-  const core = {
-    withSession: async <T,>(
-      action: (session: {
-        workflowResources: typeof workflowResources;
-      }) => Promise<T>
-    ): Promise<T> => await action({ workflowResources }),
-  };
-  const waiting = {
-    held: { state: "ready", data: [] },
-    outcomes: { state: "ready", data: [] },
-    notifications: {
-      state: "ready",
-      data: { page: { notifications: [], unread: 0 } },
-    },
-    reconnect: { state: "ready", data: [] },
-    requests: undefined,
-    decisions: { state: "ready", data: [] },
-    heldStarts: { state: "ready", data: [] },
-    bindings: { state: "ready", data: [item] },
-  } satisfies Waiting;
-  const [shownItem] = inboxItems(
-    waiting,
-    { role: "admin", name: "Ada Admin" },
-    readAt
-  );
-  if (shownItem === undefined) {
-    throw new Error("No item");
-  }
-  const said: string[] = [];
-  const told = { landed: 0, refused: 0 };
-  const rootRoute = createRootRoute({ component: Outlet });
-  const page = createRoute({
-    getParentRoute: () => rootRoute,
-    path: "/",
-    component: () => (
-      <ItemDetail
-        arriving={arriving}
-        gone={false}
-        item={shownItem}
-        onLanded={() => {
-          told.landed += 1;
-        }}
-        onRefused={() => {
-          told.refused += 1;
-        }}
-        onSaid={(line) => {
-          said.push(line);
-        }}
-      />
-    ),
-  });
-  const router = createRouter({
-    routeTree: rootRoute.addChildren([page]),
-    history: createMemoryHistory(),
-    context: { core },
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
-  });
-  return { approved, said, told, title: shownItem.title };
-};
-
-/** Lets an approval and the read after it settle. */
-const settle = async () => {
-  await act(async () => {
-    await sleep(0);
-  });
-};
-
 /** The button named `name`. */
 const button = (name: string): HTMLButtonElement | undefined =>
   [...document.querySelectorAll("button")].find(
     (each) => each.getAttribute("aria-label") === name
   );
 
-describe("a workflow's bindings in the inbox", () => {
+/** Chooses `target` for the summary binding, as a person does: the list opened, its option pressed. */
+const choose = async (target: string) => {
+  await press(
+    document.querySelector<HTMLElement>(
+      '[aria-label="What summary reaches"]'
+    ) ?? undefined
+  );
+  await press(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (each) => each.textContent.trim() === target
+    )
+  );
+};
+
+describe("a workflow's bindings on Home", () => {
   afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
+    closeHome();
   });
 
-  it("approves a binding with exactly the target chosen, for the version shown", async () => {
-    const { approved, said, title } = await shown();
-    // The target is chosen as a person does: the list opened, its option pressed.
-    await act(async () => {
-      document
-        .querySelector<HTMLElement>('[aria-label="What summary reaches"]')
-        ?.click();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-        .find((each) => each.textContent?.trim() === "anthropic/claude")
-        ?.click();
-      await Promise.resolve();
-    });
-    await act(async () => {
-      button("Approve summary")?.click();
-      await Promise.resolve();
+  it("approves a binding with exactly the target chosen, for the version shown, and keeps the card while another waits", async () => {
+    const { asked } = await openHome({ items: [item], who: admin });
+    await choose("anthropic/claude");
+    await press(button("Approve summary"));
+    await vi.waitFor(() => {
+      expect(said()).toBe("Approved: summary of Quotes.");
     });
 
-    expect({ title, approved, said }).toStrictEqual({
-      title: "Approve what Quotes reaches",
+    expect({
+      approved: asked.approveBinding,
+      kept:
+        document.querySelector(
+          '[data-home-item="bindingApproval:workflow-quotes:2"]'
+        ) !== null,
+      done: document.body.textContent.includes("Approve what Quotes reaches"),
+    }).toStrictEqual({
       approved: [
         {
           id: "workflow-quotes",
@@ -222,12 +109,13 @@ describe("a workflow's bindings in the inbox", () => {
           },
         },
       ],
-      said: ["Approved: summary of Quotes."],
+      kept: true,
+      done: true,
     });
   });
 
   it("leads to the workflow's page for a connector it offers no target for, and says a binding nothing serves needs a grant, with nothing to press", async () => {
-    await shown();
+    await openHome({ items: [item], who: admin });
 
     expect({
       approve: [button("Approve crm"), button("Approve docs")],
@@ -247,53 +135,15 @@ describe("a workflow's bindings in the inbox", () => {
     });
   });
 
-  it("holds Approve a moment when it opens in place of an item just answered, and says why", async () => {
-    const { approved } = await shown({ arriving: true });
-    const arrived = {
-      disabled: button("Approve summary")?.disabled,
-      pause: document.body.textContent.includes(
-        "You can answer this in a moment"
-      ),
-    };
-    await act(async () => {
-      button("Approve summary")?.click();
-      await Promise.resolve();
-    });
-    const pressedEarly = approved.length;
-    // Longer than the pause the arriving item's answers hold for.
-    await act(async () => {
-      await sleep(1100);
+  it("says why core refused an approval on the card, as an alert", async () => {
+    await openHome({ items: [item], who: admin, refuse: "approveBinding" });
+    await press(button("Approve summary"));
+    await vi.waitFor(() => {
+      expect(
+        document.querySelectorAll("[data-home-item] [role='alert']")
+      ).toHaveLength(1);
     });
 
-    expect({
-      arrived,
-      pressedEarly,
-      later: button("Approve summary")?.disabled,
-    }).toStrictEqual({
-      arrived: { disabled: true, pause: true },
-      pressedEarly: 0,
-      later: false,
-    });
+    expect(said()).toBe("");
   });
-
-  it.each([
-    { refused: false, landed: 1, kept: 0, alerts: 0 },
-    { refused: true, landed: 1, kept: 1, alerts: 1 },
-  ])(
-    "tells the inbox an approval landed, so focus that fell goes to the item's heading (refused: $refused)",
-    async ({ refused, ...expected }) => {
-      const { told } = await shown({ refused });
-      await act(async () => {
-        button("Approve summary")?.click();
-        await Promise.resolve();
-      });
-      await settle();
-
-      expect({
-        landed: told.landed,
-        kept: told.refused,
-        alerts: document.querySelectorAll("[role='alert']").length,
-      }).toStrictEqual(expected);
-    }
-  );
 });
