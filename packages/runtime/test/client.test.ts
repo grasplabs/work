@@ -1334,10 +1334,13 @@ describe("the session client following a query", () => {
       permanent: Object.assign(new Error("Bad input."), {
         code: "request.invalid",
       }),
+      fenced: Object.assign(new Error("Access gone."), {
+        code: "request.forbidden",
+      }),
     };
     const outcomes: Record<
       string,
-      { atOnce: number; soon: number; later: number }
+      { atOnce: number; beforeWait: number; later: number }
     > = {};
 
     try {
@@ -1367,20 +1370,102 @@ describe("the session client following a query", () => {
           await vi.advanceTimersByTimeAsync(0);
           const atOnce = follows;
           // oxlint-disable-next-line no-await-in-loop -- one case after another
-          await vi.advanceTimersByTimeAsync(100);
-          const soon = follows;
+          await vi.advanceTimersByTimeAsync(4999);
+          const beforeWait = follows;
           // oxlint-disable-next-line no-await-in-loop -- one case after another
           await vi.advanceTimersByTimeAsync(30_000);
-          outcomes[label] = { atOnce, soon, later: follows };
+          outcomes[label] = { atOnce, beforeWait, later: follows };
         } finally {
           stop();
         }
       }
 
-      expect(outcomes).toStrictEqual({
-        lost: { atOnce: 2, soon: 2, later: 2 },
-        budgeted: { atOnce: 1, soon: 1, later: 2 },
-        permanent: { atOnce: 1, soon: 1, later: 1 },
+      // Late `onLost` after a rate-limited `watch` rejection never shortens
+      // the refusal's `retryAfterMs` wait.
+      let lateFollows = 0;
+      let lateLost: ((again?: boolean) => void) | undefined;
+      const lateClient = clientInternals(
+        new GraspClient({
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            lateFollows += 1;
+            if (lateFollows === 1) {
+              lateLost = onLost;
+              await Promise.resolve();
+              throw Object.assign(new Error("Too much at once."), {
+                code: "page.rate_limited",
+                details: { retryAfterMs: 5000 },
+              });
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        })
+      );
+      const stopLate = lateClient.subscribe(
+        lateClient.entry(api.notes.get, { id: noteId }),
+        unheard
+      );
+      let lateBudgeted: { beforeWait: number; later: number };
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        lateLost?.(true);
+        await vi.advanceTimersByTimeAsync(4999);
+        const beforeWait = lateFollows;
+        await vi.advanceTimersByTimeAsync(30_000);
+        lateBudgeted = { beforeWait, later: lateFollows };
+      } finally {
+        stopLate();
+      }
+
+      // A `watch` that resolves after `onLost` already fired releases its
+      // stale handle instead of keeping it past the retry.
+      let staleReleased = 0;
+      let staleFollows = 0;
+      const staleClient = clientInternals(
+        new GraspClient({
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            staleFollows += 1;
+            if (staleFollows === 1) {
+              onLost(true);
+              await Promise.resolve();
+              return {
+                release: () => {
+                  staleReleased += 1;
+                },
+              };
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        })
+      );
+      const stopStale = staleClient.subscribe(
+        staleClient.entry(api.notes.get, { id: noteId }),
+        unheard
+      );
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+      } finally {
+        stopStale();
+      }
+
+      expect({
+        outcomes,
+        lateBudgeted,
+        stale: { released: staleReleased, follows: staleFollows },
+      }).toStrictEqual({
+        outcomes: {
+          lost: { atOnce: 2, beforeWait: 2, later: 2 },
+          budgeted: { atOnce: 1, beforeWait: 1, later: 2 },
+          permanent: { atOnce: 1, beforeWait: 1, later: 1 },
+          fenced: { atOnce: 1, beforeWait: 1, later: 1 },
+        },
+        lateBudgeted: { beforeWait: 1, later: 2 },
+        stale: { released: 1, follows: 2 },
       });
     } finally {
       vi.useRealTimers();

@@ -93,12 +93,12 @@ export class QueryFollower {
       handle = await this.#transport.watch(
         entry.request,
         (push) => {
-          if (isCurrent(entry, live)) {
+          if (isCurrent(entry, live) && live.retry === undefined) {
             this.#pushed(entry, live, push);
           }
         },
         (again) => {
-          if (isCurrent(entry, live)) {
+          if (isCurrent(entry, live) && live.retry === undefined) {
             this.#lost(entry, live, { again });
           }
         }
@@ -131,7 +131,7 @@ export class QueryFollower {
       });
       return;
     }
-    if (isCurrent(entry, live)) {
+    if (isCurrent(entry, live) && live.retry === undefined) {
       live.release = handle.release;
     } else {
       handle.release();
