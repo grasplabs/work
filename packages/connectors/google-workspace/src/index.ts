@@ -1,4 +1,3 @@
-import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { auth, defineConnector, v } from "@grasp-os/sdk/connector";
 
 import { calendarItems } from "./calendar-items.ts";
@@ -17,7 +16,6 @@ import {
   userinfoHost,
 } from "./google.ts";
 import { ownDriveItems } from "./own-drive-items.ts";
-import { sharedDriveSync } from "./shared-drive-sync.ts";
 import { sheetsTools } from "./sheets.ts";
 
 /** The addresses the signed-in account may send as. */
@@ -255,45 +253,42 @@ const googleAuth = auth.oauth2({
  * It syncs the person's own Drive on its declared sync
  * (own-drive-items.ts, carried by `drive.changes.list`), on
  * `drive.readonly`, for the Brain; and, on a shared connection, the
- * shared drives an admin picked (shared-drive-sync.ts), on
- * `drive.readonly`. Their mailbox, on `gmail.readonly`, and primary
- * calendar are the Brain's items on their declared syncs (gmail-items.ts,
- * calendar-items.ts).
+ * shared drives an admin picked (drive-items.ts, carried by
+ * `drive.files.list`), on `drive.readonly`. Their mailbox, on
+ * `gmail.readonly`, and primary calendar are the Brain's items on their
+ * declared syncs (gmail-items.ts, calendar-items.ts).
  */
-export default withNativeSyncs(
-  defineConnector({
-    name: "google-workspace",
-    provider: "google",
-    title: "Google Workspace",
-    // First mail and calendar to the people connecting it, whatever its
-    // category would say.
-    catalog: {
-      group: "Email and calendar",
-      categories: ["Productivity"],
-      products: ["Gmail", "Google Calendar", "Google Drive"],
-    },
-    auth: googleAuth,
-    hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
-    errors: googleErrors,
-    tools: {
-      ...gmailTools,
-      ...calendarTools,
-      ...driveTools,
-      ...sheetsTools,
-      ...draftTools,
-    },
-    events: {
-      // The person's own calendar as the Brain's items (calendar-items.ts).
-      calendar: calendarItems,
-      // The person's own mailbox as the Brain's items (gmail-items.ts).
-      gmail: gmailItems,
-      // The files the person owns in their own Drive, each with who it is
-      // shared with (own-drive-items.ts).
-      drive: ownDriveItems,
-      // The picked shared drives on the declared sync, beside their native
-      // sync until GRA-2311's cutover (drive-items.ts).
-      "shared-drives-declared": sharedDriveItems,
-    },
-  }),
-  [sharedDriveSync]
-);
+export default defineConnector({
+  name: "google-workspace",
+  provider: "google",
+  title: "Google Workspace",
+  // First mail and calendar to the people connecting it, whatever its
+  // category would say.
+  catalog: {
+    group: "Email and calendar",
+    categories: ["Productivity"],
+    products: ["Gmail", "Google Calendar", "Google Drive"],
+  },
+  auth: googleAuth,
+  hosts: [gmailHost, apisHost, sheetsHost, userinfoHost],
+  errors: googleErrors,
+  tools: {
+    ...gmailTools,
+    ...calendarTools,
+    ...driveTools,
+    ...sheetsTools,
+    ...draftTools,
+  },
+  events: {
+    // The person's own calendar as the Brain's items (calendar-items.ts).
+    calendar: calendarItems,
+    // The person's own mailbox as the Brain's items (gmail-items.ts).
+    gmail: gmailItems,
+    // The files the person owns in their own Drive, each with who it is
+    // shared with (own-drive-items.ts).
+    drive: ownDriveItems,
+    // The picked shared drives as the Brain's items, under the name the
+    // admins' picks are kept by (drive-items.ts).
+    "shared-drives": sharedDriveItems,
+  },
+});

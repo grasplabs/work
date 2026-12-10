@@ -33,14 +33,12 @@ import { apisHost, nextOf } from "./google.ts";
 // its own change feed. It reads nothing of the connected account's own
 // Drive: the person's own Drive waits for its own decision.
 //
-// It replaces shared-drive-sync.ts, and keeps what that sync says of each
-// item exactly (its ID, Drive's `version`, its title, when it changed,
-// who changed it, no readers), so the cutover neither adds the Brain's
-// items again nor leaves old ones behind. Until that cutover (GRA-2311,
-// which deletes shared-drive-sync.ts) it is named `shared-drives-declared`,
-// as no declared sync that lists places may share a native sync's name;
-// GRA-2311 renames it to `shared-drives`, the name the admins' picks are
-// kept by. The listing of places below is a copy of shared-drive-sync.ts's.
+// It replaced the native sync of the same name, `shared-drives`, the name
+// the admins' picks are kept by, and says of each item what that sync
+// said (its ID, Drive's `version`, its title, when it changed, who
+// changed it, no readers), so core kept the Brain's items under the same
+// keys and markers through the cut-over
+// (`*_shared_drives_cut_over.sql`).
 //
 // Where it is held. Drive has no path per drive: it takes a shared drive
 // in the query (`corpora=drive&driveId=…`) and a file by its ID alone, so
@@ -202,7 +200,7 @@ export const driveContent = async (
     { ids, deadline }
   );
 
-/** A place the engine takes, as shared-drive-sync.ts's choices were (`syncPlaceSchema`). */
+/** A place connect takes (`syncPlaceSchema`): one path segment, never `own`. */
 const placePattern = /^[^/\\?#%;:\p{Cc}]+$/u;
 
 const isPlace = (id: string): boolean => {

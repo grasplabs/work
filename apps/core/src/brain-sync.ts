@@ -3964,7 +3964,8 @@ const before = (a: string, b: string): boolean =>
  * file edited since the page was read, and the page naming that version
  * brings it with its own readers. Content of none readable is at the
  * version, as is any content of a sync routed to its owner that names no
- * version; a sync routed by readers must name it. Only a sync whose
+ * version; a sync routed by readers, or whose versions only grow, must
+ * name it. Only a sync whose
  * versions only grow (`ordered`) tells behind from past. An item that
  * changed while it was read (`moved`) is past only where it changed to a
  * version after the one named, and else read again: it may have changed
@@ -3984,7 +3985,9 @@ const whereRead = (
       : "behind";
   }
   if (read.version === undefined) {
-    return read.content === null || routes !== "readers" ? "at" : "elsewhere";
+    return read.content === null || (routes !== "readers" && !ordered)
+      ? "at"
+      : "elsewhere";
   }
   if (read.version === record.version) {
     return "at";
@@ -4426,6 +4429,14 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
     versions: "ordered",
   },
   "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
+  // A shared drive's files, read by its place's group alone (`planOf`),
+  // at Drive's `version`, as a person's own Drive's.
+  "google-workspace/shared-drives": {
+    kind: "file",
+    listed: false,
+    routes: "owner",
+    versions: "ordered",
+  },
 };
 
 /**

@@ -13,9 +13,7 @@
     "./own-drive-items": "./src/own-drive-items.ts"
   },
   "dependencies": {
-    "@grasp-os/runtime": "workspace:*",
-    "@grasp-os/sdk": "workspace:*",
-    "zod": "catalog:"
+    "@grasp-os/sdk": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:"

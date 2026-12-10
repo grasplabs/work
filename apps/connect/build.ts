@@ -577,12 +577,6 @@ export interface OldKit {
  */
 const theOldKit: OldKit = {
   files: [
-    ...[
-      "index.ts",
-      "drive-sync.ts",
-      "google-sync.ts",
-      "shared-drive-sync.ts",
-    ].map((file) => path.join(packages, "google-workspace/src", file)),
     ...["index.ts", "graph-sync.ts", "onedrive-sync.ts"].map((file) =>
       path.join(packages, "microsoft-365/src", file)
     ),
@@ -593,9 +587,7 @@ const theOldKit: OldKit = {
       "composio-named-connector.ts",
     ].map((file) => path.join(root, "test/fixtures", file)),
   ],
-  declared: ["google-workspace", "microsoft-365"].map((name) =>
-    path.join(packages, name, "src/index.ts")
-  ),
+  declared: [path.join(packages, "microsoft-365/src/index.ts")],
 };
 
 /**
