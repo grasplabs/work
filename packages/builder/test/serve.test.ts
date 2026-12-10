@@ -45,12 +45,14 @@ describe("the builder's version outside its container", () => {
     expect(versionOfAStart()).toBe(versionOfAStart());
   });
 
-  it("covers the shared modules the builder reaches through their own imports, and only files", () => {
+  it("covers the shared modules the builder reaches through their own imports, the modules standing in for Node.js's, and only files", () => {
     const names = ownSources().map(([name]) => name);
 
     expect(names).toStrictEqual(
       expect.arrayContaining([
         "builder/store.ts",
+        // What stands in for Node.js's modules, which no import reaches.
+        "builder/node/crypto.ts",
         "shared/packages.ts",
         // Reached from packages.ts alone.
         "shared/encoding.ts",

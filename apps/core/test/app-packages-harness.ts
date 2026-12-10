@@ -58,7 +58,8 @@ export const chart = async (): Promise<string> => {
       "index.js":
         'import { createElement } from "react";\nexport const Bars = () => createElement("svg", { "aria-label": "bars" });',
       // What a package might do to bring a React of its own.
-      "server.js": 'export { renderToString } from "react-dom/server";',
+      "server.js":
+        'export { prerender as renderToString } from "react-dom/static";',
     },
   });
   return name;

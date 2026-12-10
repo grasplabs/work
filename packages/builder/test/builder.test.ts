@@ -515,6 +515,10 @@ const manifest = (name: string, main: string, type?: string): string =>
     ...(type === undefined ? {} : { type }),
   });
 
+/** A package.json of ES module `name`, its `main` index.js. */
+const esmManifest = (name: string): string =>
+  manifest(name, "index.js", "module");
+
 /** File `index.js` of a tarball `depth` folders deep, its folders its own (`at`). */
 const nested = (at: number, depth: number): string =>
   `${Array.from({ length: depth }, (_, level) => `d${at}-${level}`).join("/")}/index.js`;
@@ -1370,6 +1374,178 @@ describe("the package builder", () => {
       }).toStrictEqual({ refused: {}, types: ["js"] });
       await expect(runOf(app)).resolves.toBe(text);
     });
+
+    it.each(["browser", "worker"] as const)(
+      "bundles Node.js's modules that need no host into a %s's code, imported and required, by `node:` and bare names alike",
+      async (target) => {
+        const app = refusalApp(
+          {
+            "package.json": manifest("subject", "index.js", "module"),
+            "index.js": [
+              'import { Buffer } from "node:buffer";',
+              'import { EventEmitter, once } from "events";',
+              'import { Readable } from "node:stream";',
+              'import { pipeline } from "stream/promises";',
+              'import { ReadableStream } from "node:stream/web";',
+              'import path from "node:path";',
+              'import { posix } from "path/posix";',
+              'import { format, inherits } from "node:util";',
+              'import { isDate } from "util/types";',
+              'import { fileURLToPath } from "node:url";',
+              'import { gunzipSync, gzipSync } from "zlib";',
+              'import { createHash, createHmac, hash, randomBytes, randomUUID } from "node:crypto";',
+              'import { StringDecoder } from "string_decoder";',
+              'import assert from "node:assert";',
+              'import { strictEqual } from "assert/strict";',
+              'import { stringify } from "node:querystring";',
+              'import { toASCII } from "punycode";',
+              'import process, { env, nextTick } from "node:process";',
+              'import { setImmediate, setInterval as repeat, setTimeout as delay } from "timers";',
+              'import { setTimeout as later } from "node:timers/promises";',
+              'import { required } from "./required.cjs";',
+              "export const value = async () => {",
+              "  const emitter = new EventEmitter();",
+              '  const heard = once(emitter, "said");',
+              '  emitter.emit("said", "heard");',
+              "  const chunks = [];",
+              '  await pipeline(Readable.from(["a", "b"]), async (source) => { for await (const chunk of source) chunks.push(chunk); });',
+              "  function Child() {}",
+              "  inherits(Child, EventEmitter);",
+              "  assert.deepStrictEqual({ a: [1] }, { a: [1] });",
+              '  strictEqual(path.join("/a", "..", "b"), "/b");',
+              '  const ticked = await new Promise((resolve) => nextTick(resolve, "ticked"));',
+              '  const immediate = await new Promise((resolve) => setImmediate(resolve, "immediate"));',
+              "  return {",
+              '    buffer: Buffer.from("hi").toString("base64"),',
+              "    events: (await heard)[0],",
+              '    stream: chunks.join(""),',
+              "    web: typeof ReadableStream,",
+              '    path: posix.basename("/x/y.js", ".js"),',
+              '    util: [format("%s=%d", "n", 1), new Child() instanceof EventEmitter, isDate(new Date(0))],',
+              '    url: fileURLToPath("file:///a/b"),',
+              '    zlib: gunzipSync(gzipSync("zipped")).toString(),',
+              "    crypto: [",
+              '      createHash("sha256").update("abc").digest("hex"),',
+              '      createHash("sha256").update("YWJj", "base64url").digest("base64url"),',
+              '      hash("sha256", "abc", "buffer").length,',
+              '      createHash("sha256").update("abc").digest("buffer").length,',
+              '      createHmac("SHA-1", "key").update("abc").digest("base64"),',
+              "      randomBytes(70000).length,",
+              "      randomUUID().length,",
+              "      [Number.NaN, -1, 1.5].map((size) => { try { randomBytes(size); return null; } catch (error) { return error.name; } }),",
+              "    ],",
+              '    decoder: new StringDecoder("utf8").write(Buffer.from([0xe2, 0x82, 0xac])),',
+              '    querystring: stringify({ a: 1, b: "x y" }),',
+              '    punycode: toASCII("mañana.com"),',
+              "    process: [env, process.env, process.argv, process.version, process.platform, process.cwd(), typeof process.exit],",
+              '    timers: [ticked, immediate, await later(1, "later"), [delay, repeat, setImmediate].map((fn) => { try { fn("1+1", 0); return null; } catch (error) { return error.name; } })],',
+              "    required,",
+              "  };",
+              "};",
+            ].join("\n"),
+            "required.cjs": [
+              'const { Buffer } = require("buffer");',
+              'const EventEmitter = require("node:events");',
+              'const { inspect } = require("util");',
+              'const { createHash } = require("crypto");',
+              'const { env } = require("process");',
+              "exports.required = [",
+              '  Buffer.from("required").toString("hex"),',
+              "  typeof EventEmitter,",
+              "  inspect({ a: 1 }),",
+              '  createHash("md5").update("").digest("hex"),',
+              "  env,",
+              "];",
+            ].join("\n"),
+          },
+          {
+            code: 'import { value } from "subject"; export const run = () => value();',
+          }
+        );
+
+        await expect(runOf(app, target)).resolves.toStrictEqual({
+          buffer: "aGk=",
+          events: "heard",
+          stream: "ab",
+          web: "function",
+          path: "y",
+          util: ["n=1", true, true],
+          url: "/a/b",
+          zlib: "zipped",
+          crypto: [
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0",
+            32,
+            32,
+            "T9CyFSdu8S8rPkyOysKBFJi2Vvw=",
+            70_000,
+            36,
+            ["RangeError", "RangeError", "RangeError"],
+          ],
+          decoder: "€",
+          querystring: "a=1&b=x%20y",
+          punycode: "xn--maana-pta.com",
+          process: [{}, {}, [], "", "browser", "/", "undefined"],
+          timers: [
+            "ticked",
+            "immediate",
+            "later",
+            ["TypeError", "TypeError", "TypeError"],
+          ],
+          required: [
+            "7265717569726564",
+            "function",
+            "{ a: 1 }",
+            "d41d8cd98f00b204e9800998ecf8427e",
+            {},
+          ],
+        });
+      }
+    );
+
+    it("gives a bare name of one of Node.js's modules the package's own locked package of that name, and a `node:` one always the builder's", async () => {
+      const app: FixtureApp = {
+        name: "own events",
+        packages: [
+          {
+            name: "subject",
+            version: "1.0.0",
+            files: {
+              "package.json": manifest("subject", "index.js", "module"),
+              "index.js":
+                'import { marker } from "events";\nimport { EventEmitter } from "node:events";\nexport const value = [marker, typeof EventEmitter];',
+            },
+            dependencies: { events: "3.3.0" },
+          },
+          {
+            name: "events",
+            version: "3.3.0",
+            files: { "index.js": 'exports.marker = "npm\'s events";' },
+          },
+        ],
+        direct: { subject: "1.0.0" },
+        imports: { subject: ["value"] },
+        code: 'import { value } from "subject"; export const run = () => value;',
+      };
+
+      await expect(runOf(app)).resolves.toStrictEqual([
+        "npm's events",
+        "function",
+      ]);
+    });
+
+    it("bundles none of Node.js's modules a package doesn't import: the same bytes as before", async () => {
+      const answer = await built(
+        refusalApp({
+          "package.json": manifest("subject", "index.js", "module"),
+          "index.js": 'export const value = "plain";',
+        })
+      );
+
+      expect(
+        [...answer.code.values()].filter((code) => code.includes("Buffer"))
+      ).toStrictEqual([]);
+    });
   });
 
   describe("its refusals", () => {
@@ -1615,17 +1791,61 @@ describe("the package builder", () => {
       await expect(runOf(app)).resolves.toBe("module");
     });
 
-    it("refuses an entry that needs a Node.js module, in the package's words", async () => {
-      const answer = await built(
-        refusalApp({
-          "index.js": 'import fs from "fs"; export const value = fs;',
-        })
-      );
+    it.each(["browser", "worker"] as const)(
+      "refuses a %s's entry that needs one of Node.js's modules that reaches the host, by either name, in the package's words",
+      async (target) => {
+        const sources = [
+          "fs",
+          "node:fs/promises",
+          "child_process",
+          "node:net",
+          "vm",
+          "node:os",
+          "http",
+          "node:worker_threads",
+          "node:path/win32",
+          "node:sqlite",
+        ];
+        const names = sources.map((_, at) => `host-${at}`);
+        const answer = await built(
+          {
+            name: "host modules",
+            packages: sources.map((source, at) => ({
+              name: `host-${at}`,
+              version: "1.0.0",
+              files: {
+                "index.js": `import * as node from ${JSON.stringify(source)}; export const value = node;`,
+              },
+            })),
+            direct: Object.fromEntries(names.map((name) => [name, "1.0.0"])),
+            imports: Object.fromEntries(names.map((name) => [name, ["value"]])),
+            code: "",
+          },
+          builder(),
+          target
+        );
 
-      expect(answer.refused.subject).toStrictEqual([
-        needsNode("subject@1.0.0", "fs"),
-      ]);
-    });
+        expect(answer.refused).toStrictEqual(
+          Object.fromEntries(
+            [
+              "fs",
+              "fs",
+              "child_process",
+              "net",
+              "vm",
+              "os",
+              "http",
+              "worker_threads",
+              "path",
+              "sqlite",
+            ].map((module, at) => [
+              `host-${at}`,
+              [needsNode(`host-${at}@1.0.0`, module)],
+            ])
+          )
+        );
+      }
+    );
 
     it("quotes what Rolldown says of a package it can't build naming its file in the package, never where the builder works", async () => {
       const answer = await built(
@@ -1679,14 +1899,36 @@ describe("the package builder", () => {
     it("refuses a page any React but the kit's", async () => {
       const answer = await built(
         refusalApp({
-          "index.js":
-            'export { renderToString as value } from "react-dom/server";',
+          "index.js": 'export { prerender as value } from "react-dom/static";',
         })
       );
 
       expect(answer.refused.subject).toStrictEqual([
-        "subject@1.0.0 imports react-dom/server, which the kit's React doesn't have.",
+        "subject@1.0.0 imports react-dom/static, which the kit's React doesn't have.",
       ]);
+    });
+
+    it("imports React DOM's server rendering and React's development JSX runtime on a page from the kit, by their flat names", async () => {
+      const answer = await built(
+        refusalApp({
+          "package.json": manifest("subject", "index.js", "module"),
+          "index.js":
+            'import { renderToStaticMarkup } from "react-dom/server";\nimport { jsxDEV } from "react/jsx-dev-runtime";\nexport const value = [renderToStaticMarkup, jsxDEV];',
+        })
+      );
+      const imported = [
+        ...(answer.modules.subject ?? "").matchAll(/from\s*"(?<name>[^"]+)"/gu),
+      ].map((found) => found.groups?.name ?? "");
+
+      expect({
+        refused: answer.refused,
+        imported: imported.toSorted(byCode),
+        kit: answer.manifest.files.map(({ kit }) => kit),
+      }).toStrictEqual({
+        refused: {},
+        imported: ["react-dom~server.js", "react~jsx-dev-runtime.js"],
+        kit: [["react-dom~server.js", "react~jsx-dev-runtime.js"]],
+      });
     });
 
     it("lets a CommonJS package require the kit's React on a page, as an import of it by the kit's flat name", async () => {
@@ -2749,6 +2991,192 @@ describe("the package builder", () => {
           ).isSymbolicLink()
         )
       ).toStrictEqual([]);
+    });
+
+    it.each(["browser", "worker"] as const)(
+      "builds a %s's package with the packages its tarball bundles, scoped and nested ones too, which it alone reaches by name",
+      async (target) => {
+        const app: FixtureApp = {
+          name: "bundling",
+          packages: [
+            {
+              name: "subject",
+              version: "1.0.0",
+              files: {
+                "package.json": JSON.stringify({
+                  name: "subject",
+                  version: "1.0.0",
+                  type: "module",
+                  main: "index.js",
+                  dependencies: { helper: "1.0.0", "@scope/helper": "1.0.0" },
+                  bundledDependencies: ["helper", "@scope/helper"],
+                }),
+                "index.js":
+                  'import { a } from "helper";\nimport { b } from "@scope/helper";\nexport const value = a + b;',
+                "node_modules/helper/package.json": esmManifest("helper"),
+                "node_modules/helper/index.js":
+                  'import { c } from "deep";\nexport const a = "a" + c;',
+                "node_modules/helper/node_modules/deep/package.json":
+                  esmManifest("deep"),
+                "node_modules/helper/node_modules/deep/index.js":
+                  'export const c = "c";',
+                "node_modules/@scope/helper/package.json":
+                  esmManifest("@scope/helper"),
+                "node_modules/@scope/helper/index.js": 'export const b = "b";',
+              },
+            },
+            {
+              name: "other",
+              version: "1.0.0",
+              files: {
+                "package.json": esmManifest("other"),
+                "index.js": 'export { a as value } from "helper";',
+              },
+              dependencies: { subject: "1.0.0" },
+            },
+          ],
+          direct: { subject: "1.0.0", other: "1.0.0" },
+          imports: { subject: ["value"], other: ["value"] },
+          code: 'import { value } from "subject"; export const run = () => value;',
+        };
+        const answer = await built(app, builder(), target);
+
+        expect(answer.refused).toStrictEqual({
+          other: [
+            "other@1.0.0 imports helper, which it doesn't depend on in the lock.",
+          ],
+        });
+        await expect(
+          runOf({ ...app, imports: { subject: ["value"] } }, target)
+        ).resolves.toBe("acb");
+      }
+    );
+
+    it("unpacks of a tarball's `node_modules` only the packages its own package.json says it bundles, never the kit's React or the platform's own, and nothing else", async () => {
+      const dir = mkdtempSync(path.join(work, "store-"));
+      const lock = subjectLock(
+        await tarballOf([
+          fileEntry(
+            "package.json",
+            JSON.stringify({
+              name: "subject",
+              version: "1.0.0",
+              main: "index.js",
+              dependencies: { helper: "1.0.0", listed: "1.0.0" },
+              bundleDependencies: true,
+            })
+          ),
+          fileEntry("index.js", "export const value = 1;"),
+          fileEntry("lib/node_modules/stray/index.js", "x"),
+          fileEntry("node_modules/helper/index.js", "x"),
+          fileEntry("node_modules/helper/lib/more.js", "x"),
+          fileEntry("node_modules/helper/index.d.ts", "x"),
+          fileEntry("node_modules/helper/node_modules/inner/index.js", "x"),
+          fileEntry("node_modules/helper/node_modules/react/index.js", "x"),
+          fileEntry(
+            "node_modules/helper/node_modules/@grasp-os/sdk/index.js",
+            "x"
+          ),
+          fileEntry("node_modules/helper/node_modules/Bad Name/index.js", "x"),
+          fileEntry("node_modules/helper/../evil/index.js", "x"),
+          fileEntry("node_modules/evil/index.js", "x"),
+          fileEntry("node_modules/react/index.js", "x"),
+          fileEntry("node_modules/@grasp-os/sdk/index.js", "x"),
+          {
+            header: {
+              name: "package/node_modules/helper/linked.js",
+              size: 0,
+              type: "symlink",
+              linkname: "/etc/passwd",
+              mtime: new Date(0),
+            },
+          },
+        ])
+      );
+      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
+      const into = path.join(
+        dir,
+        "tree",
+        "subject@1.0.0",
+        "node_modules",
+        "subject"
+      );
+
+      expect(
+        pathsUnder(into)
+          .filter((at) => !lstatSync(path.join(into, at)).isDirectory())
+          .map((at) => at.split(path.sep).join("/"))
+          .toSorted(byCode)
+      ).toStrictEqual([
+        "index.js",
+        "node_modules/helper/index.js",
+        "node_modules/helper/lib/more.js",
+        "node_modules/helper/node_modules/inner/index.js",
+        "package.json",
+      ]);
+    });
+
+    it("unpacks none of a tarball's `node_modules` its package.json lists in no bundled dependencies, nor the kit's React it lists", async () => {
+      const dir = mkdtempSync(path.join(work, "store-"));
+      const lock = subjectLock(
+        await tarballOf([
+          fileEntry(
+            "package.json",
+            JSON.stringify({
+              name: "subject",
+              version: "1.0.0",
+              main: "index.js",
+              bundledDependencies: ["react", "react-dom", "@grasp-os/sdk"],
+            })
+          ),
+          fileEntry("index.js", "export const value = 1;"),
+          fileEntry("node_modules/react/index.js", "x"),
+          fileEntry("node_modules/react-dom/index.js", "x"),
+          fileEntry("node_modules/@grasp-os/sdk/index.js", "x"),
+          fileEntry("node_modules/evil/index.js", "x"),
+        ])
+      );
+      await storeAt(dir, registryUrl, builderLimits, "build").laidOut(lock);
+      const into = path.join(
+        dir,
+        "tree",
+        "subject@1.0.0",
+        "node_modules",
+        "subject"
+      );
+
+      expect(pathsUnder(into).toSorted(byCode)).toStrictEqual([
+        "index.js",
+        "package.json",
+      ]);
+    });
+
+    it("counts the files a tarball bundles against what a build may hold, as its own", async () => {
+      const files = [
+        fileEntry(
+          "package.json",
+          JSON.stringify({
+            name: "subject",
+            version: "1.0.0",
+            main: "index.js",
+            bundledDependencies: ["helper"],
+          })
+        ),
+        fileEntry("index.js", "export const value = 1;"),
+        fileEntry("node_modules/helper/index.js", "x"),
+        fileEntry("node_modules/helper/zeros", new Uint8Array(2 * 1024 * 1024)),
+      ];
+      const tarball = await tarballOf(files);
+      // Its four files and the two folders the bundled one is in.
+      const answers = [
+        await build(tarball, { unpackedBytes: 1024 * 1024 }),
+        await build(tarball, { entries: 5 }),
+        await build(tarball, { entries: 6 }),
+      ];
+
+      await expect(
+        Promise.all(answers.map(async (answer) => await statusOf(answer)))
+      ).resolves.toStrictEqual([422, 422, 200]);
     });
   });
 
