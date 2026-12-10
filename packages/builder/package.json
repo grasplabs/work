@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
+    "@jspm/core": "catalog:",
+    "@noble/hashes": "catalog:",
     "enhanced-resolve": "catalog:",
     "lightningcss": "catalog:",
     "modern-tar": "catalog:",

@@ -3,7 +3,9 @@
  * builder bundled (src/main.ts and the process each build runs in,
  * src/process.ts) with every dependency but Rolldown and Lightning CSS,
  * and those two with their Linux x64 bindings, copied from the pinned
- * install, as the gateway's
+ * install; beside it, its modules standing in for Node.js's (src/node, as
+ * `node/`) and the packages a build bundles from (@jspm/core,
+ * @noble/hashes), as files a build reads, as the gateway's
  * deploy builds the image from it (apps/gateway/wrangler.jsonc,
  * `containers`). Run on Linux x64 (glibc), the container's platform, after
  * `vp install`: `node image.ts`. Every file's time is set to 0, so the same
@@ -25,6 +27,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { build } from "rolldown";
+
+import { shimFolderName } from "./src/plugin.ts";
 
 const here = import.meta.dirname;
 const out = path.join(here, "image");
@@ -77,6 +81,8 @@ const lightningcss = folderOf(here, "lightningcss");
 const copied = new Map<string, string>([
   ["rolldown", rolldown],
   ["lightningcss", lightningcss],
+  ["@jspm/core", folderOf(here, "@jspm/core")],
+  ["@noble/hashes", folderOf(here, "@noble/hashes")],
 ]);
 for (const [from, name] of [
   [rolldown, "@rolldown/pluginutils"],
@@ -99,6 +105,10 @@ for (const [name, from] of copied) {
     dereference: true,
   });
 }
+// Beside the bundled builder, where its plugin.ts finds them.
+cpSync(path.join(here, "src", shimFolderName), path.join(out, shimFolderName), {
+  recursive: true,
+});
 
 /** Every file and folder under `dir`, its time set to 0. */
 const timeless = (dir: string): void => {

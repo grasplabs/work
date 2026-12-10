@@ -388,24 +388,56 @@ export const tooLargeSentence = (name: string): string =>
   `${name} is too large for an App right now. ${smallerPackage}`;
 
 /**
- * Node.js's own modules (`builtinModules` of `node:module`, Node 24), by
- * their bare names: what a package imports of Node rather than of npm,
- * which no page or App server has.
+ * The modules of Node.js's own that need nothing of a host, by
+ * specifier: data and computation alone (bytes, events, streams, paths,
+ * URLs, compression, hashes), never a file, a socket, a process or the
+ * machine. The package builder bundles a pure-JavaScript build of each
+ * into the page or App server code whose package imports it (its
+ * `src/node`), so no App isolate needs Node.js's compatibility layer: a
+ * `node:` import of one is always that build; a bare one is the
+ * package's lock's own package of that name first (npm's `buffer`,
+ * `events`, `punycode`), else that build. `process` is a sandboxed
+ * stand-in that tells nothing of the machine.
  */
-const nodeModules = new Set([
+export const safeNodeModules: ReadonlySet<string> = new Set([
   "assert",
-  "async_hooks",
+  "assert/strict",
   "buffer",
+  "crypto",
+  "events",
+  "path",
+  "path/posix",
+  "process",
+  "punycode",
+  "querystring",
+  "stream",
+  "stream/promises",
+  "stream/web",
+  "string_decoder",
+  "timers",
+  "timers/promises",
+  "url",
+  "util",
+  "util/types",
+  "zlib",
+]);
+
+/**
+ * Node.js's other modules (`builtinModules` of `node:module`, Node 24), by
+ * their bare names: what a package imports of Node rather than of npm
+ * that reaches the host (files, sockets, processes, the machine), which
+ * no page or App server has.
+ */
+const hostNodeModules = new Set([
+  "async_hooks",
   "child_process",
   "cluster",
   "console",
   "constants",
-  "crypto",
   "dgram",
   "diagnostics_channel",
   "dns",
   "domain",
-  "events",
   "fs",
   "http",
   "http2",
@@ -414,34 +446,38 @@ const nodeModules = new Set([
   "module",
   "net",
   "os",
-  "path",
   "perf_hooks",
-  "process",
-  "punycode",
-  "querystring",
   "readline",
   "repl",
-  "stream",
-  "string_decoder",
   "sys",
-  "timers",
   "tls",
   "trace_events",
   "tty",
-  "url",
-  "util",
   "v8",
   "vm",
   "wasi",
   "worker_threads",
-  "zlib",
 ]);
 
 /** The Node.js module `specifier` names (`node:fs/promises`, `stream`), if it names one. */
 export const nodeModuleOf = (specifier: string): string | undefined => {
   const prefixed = specifier.startsWith("node:");
   const [name = ""] = (prefixed ? specifier.slice(5) : specifier).split("/");
-  return prefixed || nodeModules.has(name) ? name : undefined;
+  return prefixed || hostNodeModules.has(name) || safeNodeModules.has(name)
+    ? name
+    : undefined;
+};
+
+/**
+ * The module of {@link safeNodeModules} `specifier` names (`node:buffer`,
+ * `stream/promises`), if it names one: any other of Node.js's, a subpath
+ * of one none lists (`path/win32`) among them, needs Node.js.
+ */
+export const safeNodeModuleOf = (specifier: string): string | undefined => {
+  const module = specifier.startsWith("node:")
+    ? specifier.slice("node:".length)
+    : specifier;
+  return safeNodeModules.has(module) ? module : undefined;
 };
 
 /** What to try instead of a package made for Node.js. */
@@ -494,8 +530,10 @@ export const kitPeers: readonly string[] = [
   "react",
   "react/jsx-runtime",
   "react/compiler-runtime",
+  "react/jsx-dev-runtime",
   "react-dom",
   "react-dom/client",
+  "react-dom/server",
 ];
 
 /** The package names whose versions the kit fixes in App pages, derived from {@link kitPeers}. */

@@ -7,7 +7,9 @@
  *
  * - `tree/<name@version>/node_modules/<name>/`: the version's files, with
  *   its own lock edges beside it as links (`tree/<name@version>/
- *   node_modules/<dependency>`);
+ *   node_modules/<dependency>`), and inside it the packages its tarball
+ *   bundles (`bundledDependencies`), in its own `node_modules`, which only
+ *   it reaches by name;
  * - `tree/app/node_modules/`: the App's own packages, as links.
  *
  * A bare import then reaches only what the importing version depends on
@@ -31,17 +33,20 @@
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, open, rm, symlink } from "node:fs/promises";
+import { mkdir, open, readFile, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream";
 import { createGunzip } from "node:zlib";
 
-import { npmTarballPath } from "@grasp-os/shared/packages";
+import { packageNameSchema } from "@grasp-os/shared/dependencies";
+import { kitPeerPackages, npmTarballPath } from "@grasp-os/shared/packages";
 import type { GraspLock, LockedPackage } from "@grasp-os/shared/packages";
 import { createTarDecoder } from "modern-tar";
+import { z } from "zod";
 
 import { tooLargeToBuild } from "./settings.ts";
 import type { BuilderLimits } from "./settings.ts";
+import { jsonOf } from "./view.ts";
 
 /**
  * Why a package can't be used: `refused`, the same every time;
@@ -101,11 +106,10 @@ export const sha512Of = (integrity: string): string | undefined =>
     ?.slice("sha512-".length);
 
 /**
- * `path` inside a package, its `..` and `.` resolved, or undefined where it
- * would leave the package or reach into a nested `node_modules`, which a
- * package's own files never are.
+ * The segments of `inner`, a path inside a package, its `..` and `.`
+ * resolved; undefined where it would leave the package.
  */
-const withinPackage = (inner: string): string | undefined => {
+const segmentsWithin = (inner: string): string[] | undefined => {
   if (inner.startsWith("/") || inner.includes("\\")) {
     return undefined;
   }
@@ -119,7 +123,80 @@ const withinPackage = (inner: string): string | undefined => {
       segments.push(segment);
     }
   }
-  return segments.includes("node_modules") ? undefined : segments.join("/");
+  return segments;
+};
+
+/**
+ * Whether package `name` may be bundled inside another's tarball: an npm
+ * name, never one of the kit's React or the platform's own packages, which
+ * a bundled copy must never stand in for.
+ */
+const bundlable = (name: string): boolean =>
+  packageNameSchema.safeParse(name).success &&
+  !kitPeerPackages.has(name) &&
+  !name.startsWith("@grasp-os/");
+
+/** What a package.json says it bundles, as npm reads it: the names it lists, or `true` for every one of its dependencies. */
+const bundlingSchema = z.object({
+  dependencies: z.record(z.string(), z.unknown()).optional(),
+  bundleDependencies: z
+    .union([z.literal(true), z.array(z.string())])
+    .optional(),
+  bundledDependencies: z
+    .union([z.literal(true), z.array(z.string())])
+    .optional(),
+});
+
+/**
+ * The packages the package.json `text` says its tarball bundles in its
+ * own `node_modules` (`bundleDependencies`, or `bundledDependencies`), of
+ * those that may be (`bundlable`); none where it isn't JSON of that shape.
+ */
+export const bundledBy = (text: string): ReadonlySet<string> => {
+  const parsed = bundlingSchema.safeParse(jsonOf(text));
+  if (!parsed.success) {
+    return new Set();
+  }
+  const {
+    dependencies = {},
+    bundleDependencies,
+    bundledDependencies,
+  } = parsed.data;
+  const listed = bundleDependencies ?? bundledDependencies ?? [];
+  return new Set(
+    (listed === true ? Object.keys(dependencies) : listed).filter(bundlable)
+  );
+};
+
+/**
+ * The path, inside the package it is of, of the file at `segments` of a
+ * package whose tarball bundles `bundled`: a file under
+ * `node_modules/<one of bundled>/`, whose own `node_modules` hold only
+ * packages that may be bundled (`bundlable`), however deep. Undefined for
+ * any other: one of the package's own files, a package it doesn't say it
+ * bundles, or a folder.
+ */
+const bundledPath = (
+  segments: readonly string[],
+  bundled: ReadonlySet<string>
+): string | undefined => {
+  let own: readonly string[] = [];
+  for (
+    let at = 0, first = true;
+    segments[at] === "node_modules";
+    first = false
+  ) {
+    const length = segments[at + 1]?.startsWith("@") === true ? 2 : 1;
+    const name = segments.slice(at + 1, at + 1 + length).join("/");
+    if (!(first ? bundled.has(name) : bundlable(name))) {
+      return undefined;
+    }
+    const start = at + 1 + length;
+    const next = segments.indexOf("node_modules", start);
+    own = segments.slice(start, next === -1 ? undefined : next);
+    at = next;
+  }
+  return own.length === 0 ? undefined : own.join("/");
 };
 
 /** An error's system code, if it has one. */
@@ -214,6 +291,29 @@ export const storeAt = (
     purpose === "build"
       ? !isDeclaration(inner)
       : isDeclaration(inner) || inner === "package.json";
+  /**
+   * Where the archive's entry at `name` (`package/` taken off) is written
+   * inside its package, if it is: one of the package's own files, never one
+   * in a `node_modules`; or, given the packages it bundles (`bundled`),
+   * only a file of those (`bundledPath`); either only where the store's
+   * purpose wants it (`wanted`, by its path in the package it is of).
+   */
+  const placed = (
+    name: string,
+    bundled: ReadonlySet<string> | undefined
+  ): string | undefined => {
+    const segments = segmentsWithin(name);
+    if (segments === undefined || segments.length === 0) {
+      return undefined;
+    }
+    let own: string | undefined;
+    if (bundled !== undefined) {
+      own = bundledPath(segments, bundled);
+    } else if (!segments.includes("node_modules")) {
+      own = segments.join("/");
+    }
+    return own !== undefined && wanted(own) ? segments.join("/") : undefined;
+  };
   const tree = path.join(dir, "tree");
   /**
    * What the build's versions came to so far, together, against `limits`:
@@ -255,13 +355,20 @@ export const storeAt = (
    * purpose wants (`wanted`), `package/` taken off, written under `into` as
    * it streams; the whole tarball was checked against its integrity before.
    * Links, devices, other non-files and paths that would leave the package
-   * are read past.
+   * are read past. The package's own files, never one in a `node_modules`;
+   * or, given the packages it bundles (`bundled`, read from its own
+   * package.json once its files are), only the files of those
+   * (`bundledPath`), the archive's bytes and entries counted once already.
+   * Whether it has a top-level `node_modules` at all, which only a package
+   * that bundles others needs read again.
    */
   const unpack = async (
     tarball: string,
     into: string,
-    who: string
-  ): Promise<void> => {
+    who: string,
+    bundled?: ReadonlySet<string>
+  ): Promise<boolean> => {
+    let bundles = false;
     const cannot = (): StoreError => refusal(`${who} can't be unpacked.`);
     // Node's own gunzip, fed to the tar decoder a chunk at a time as it
     // takes them: Node's web stream adapter for zlib (DecompressionStream)
@@ -276,7 +383,9 @@ export const storeAt = (
       try {
         for await (const chunk of gunzip.iterator()) {
           if (Buffer.isBuffer(chunk)) {
-            count("unpacked", chunk.byteLength, limits.unpackedBytes);
+            if (bundled === undefined) {
+              count("unpacked", chunk.byteLength, limits.unpackedBytes);
+            }
             await writer.write(new Uint8Array(chunk));
           }
         }
@@ -313,16 +422,13 @@ export const storeAt = (
     };
     try {
       for await (const { header, body } of decoder.readable) {
-        count("entries", 1, limits.entries);
-        const inner = withinPackage(
-          header.name.split("/").filter(Boolean).slice(1).join("/")
-        );
-        if (
-          (header.type ?? "file") !== "file" ||
-          inner === undefined ||
-          inner === "" ||
-          !wanted(inner)
-        ) {
+        if (bundled === undefined) {
+          count("entries", 1, limits.entries);
+        }
+        const name = header.name.split("/").filter(Boolean).slice(1).join("/");
+        bundles ||= segmentsWithin(name)?.[0] === "node_modules";
+        const inner = placed(name, bundled);
+        if ((header.type ?? "file") !== "file" || inner === undefined) {
           // Read past, to its end: the decoder moves on only once it is.
           await body.pipeTo(new WritableStream());
           continue;
@@ -353,6 +459,7 @@ export const storeAt = (
       gunzip.destroy();
       await fed;
     }
+    return bundles;
   };
   /** Version `locked` fetched, checked and unpacked into its folder. */
   const fetched = async (locked: LockedPackage): Promise<void> => {
@@ -470,7 +577,17 @@ export const storeAt = (
           throw notApproved();
         }
       }
-      await unpack(tarball, into, who);
+      // The packages it bundles, read again once its own package.json
+      // says which: npm's own tarballs hold them in `node_modules`.
+      if (await unpack(tarball, into, who)) {
+        const manifest = await readFile(path.join(into, "package.json"), {
+          encoding: "utf-8",
+        }).catch(() => "");
+        const bundled = bundledBy(manifest);
+        if (bundled.size > 0) {
+          await unpack(tarball, into, who, bundled);
+        }
+      }
     } finally {
       clearInterval(meter);
       // Unpacked, refused or cut: its disk is free again for the others.

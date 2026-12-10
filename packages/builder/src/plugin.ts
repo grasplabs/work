@@ -5,13 +5,15 @@
  * answered as a file that isn't there; every file loaded through the
  * layout's view. Beyond that, as the earlier isolate builder did: a URL
  * is never fetched; a page's React is the kit's, whose modules alone it
- * may name; Node.js's modules are refused by name; and an optional
+ * may name; Node.js's modules are refused by name, but for those that
+ * need no host, each bundled from the builder's own pure-JavaScript build
+ * of it (`nodeShimOf`); and an optional
  * dependency the lock lacks fails where the code loads it, as it would
  * where it isn't installed. Each refusal is kept (`refusals`) before the
  * build is stopped with it, so the builder says why in the package's own
  * words.
  */
-import { readdirSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -20,11 +22,17 @@ import {
   kitPeers,
   needsNode,
   nodeModuleOf,
+  safeNodeModuleOf,
 } from "@grasp-os/shared/packages";
-import type { Plugin, ResolvedId } from "rolldown";
+import type {
+  Plugin,
+  PluginContext,
+  PluginContextResolveOptions,
+  ResolvedId,
+} from "rolldown";
 
 import type { BuildTarget } from "./settings.ts";
-import { viewedResolver } from "./view.ts";
+import { jsonOf, viewedResolver } from "./view.ts";
 import type { ViewedResolver } from "./view.ts";
 
 /** A URL rather than a path: anything with a scheme, or protocol-relative. */
@@ -33,8 +41,50 @@ const remote = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu;
 /** The id of the module standing in for an optional dependency the lock lacks. */
 const missingPrefix = "\0grasp-missing:";
 
+/**
+ * The id of the module a CommonJS `require` of one of Node.js's modules
+ * that need no host gets: its stand-in's default, which is what Node.js's
+ * own `require` returns (`EventEmitter` itself for `events`), never the
+ * namespace an ES module is required as.
+ */
+const requiredPrefix = "\0grasp-node-required:";
+
 /** The id of the module standing in for a file a browser field maps to nothing. */
 export const emptyPrefix = "\0grasp-empty:";
+
+/**
+ * The builder's own modules standing in for Node.js's that need no host
+ * (`safeNodeModules`), beside this file wherever it runs (src/node, and
+ * the image's node/, image.ts): those whose build in @jspm/core reaches
+ * past what it may (`process`'s tells a made-up machine's environment,
+ * `timers` runs a string as code), or which it has none of a size a page
+ * takes (`crypto`, whose build is 3.6 MB).
+ */
+const ownShims: ReadonlyMap<string, string> = new Map([
+  ["crypto", "crypto.ts"],
+  ["process", "process.ts"],
+  ["timers", "timers.ts"],
+  ["timers/promises", "timers-promises.ts"],
+]);
+
+/** The folder beside this file the builder's own modules standing in for Node.js's are in. */
+export const shimFolderName = "node";
+
+const shimFolder = path.join(import.meta.dirname, shimFolderName);
+
+/**
+ * What stands in for Node.js's module `module` (one of `safeNodeModules`),
+ * resolved from the builder's own folder of them: its own (`ownShims`),
+ * else @jspm/core's pure-JavaScript build, the browser polyfills bundlers
+ * have long shipped (buffer, events, readable-stream, util, assert, url,
+ * browserify-zlib and the rest), prebuilt as ES modules.
+ */
+const nodeShimOf = (module: string): string => {
+  const own = ownShims.get(module);
+  return own === undefined
+    ? `@jspm/core/nodelibs/${module}`
+    : path.join(shimFolder, own);
+};
 
 /** Whether `specifier` names a package rather than a path or a package's own import map. */
 const isBare = (specifier: string): boolean =>
@@ -187,6 +237,89 @@ export const graspPlugin = (
     }
     return manifests.get(from.root);
   };
+  /**
+   * The files of the modules standing in for Node.js's (`nodeShimOf`),
+   * and every file they import: the builder's own, never of the lock.
+   */
+  const shims = new Set<string>();
+  /**
+   * `found` as a file standing in for one of Node.js's modules: the
+   * module standing in for it by name (`nodeShimOf`), imported the way
+   * `kind` says, or a file one of them imports. Read from the builder's
+   * own install, never through a view, and never a file of the lock.
+   */
+  const shim = async (
+    context: Pick<PluginContext, "resolve">,
+    found: ResolvedId | string | null,
+    kind: PluginContextResolveOptions["kind"]
+  ): Promise<ResolvedId> => {
+    const resolved =
+      typeof found === "string"
+        ? await context.resolve(found, path.join(shimFolder, "process.ts"), {
+            kind,
+            skipSelf: true,
+          })
+        : found;
+    if (
+      resolved === null ||
+      resolved.external !== false ||
+      resolved.id.startsWith(lockDir + path.sep)
+    ) {
+      throw new Error(
+        `${String(resolved?.id)} is no file of the builder's own.`
+      );
+    }
+    const { id } = resolved;
+    shims.add(id);
+    resolvedFiles.set(id, {
+      file: id,
+      text: () => readFileSync(id, "utf-8"),
+      manifest: () =>
+        resolved.packageJsonPath === undefined
+          ? undefined
+          : jsonOf(readFileSync(resolved.packageJsonPath, "utf-8")),
+    });
+    return resolved;
+  };
+  /** The module standing in for Node.js's `module`, imported the way `kind` says. */
+  const nodeModule = async (
+    context: Pick<PluginContext, "resolve">,
+    module: string,
+    kind: PluginContextResolveOptions["kind"]
+  ): Promise<ResolvedId | string> => {
+    if (kind !== "require-call") {
+      return await shim(context, nodeShimOf(module), kind);
+    }
+    const id = `${requiredPrefix}${module}`;
+    shims.add(id);
+    return id;
+  };
+  /**
+   * What `importer` gets for `source`, imported the way `kind` says, where
+   * it is the builder's own: anything a file standing in for one of
+   * Node.js's modules imports (its own files, the others, @noble/hashes),
+   * and a `node:` import of one of those that need no host.
+   */
+  const ownModule = async (
+    context: Pick<PluginContext, "resolve">,
+    source: string,
+    importer: string | undefined,
+    kind: PluginContextResolveOptions["kind"]
+  ): Promise<ResolvedId | string | undefined> => {
+    const safe = safeNodeModuleOf(source);
+    if (importer !== undefined && shims.has(importer)) {
+      return await shim(
+        context,
+        safe === undefined
+          ? await context.resolve(source, importer, { kind, skipSelf: true })
+          : nodeShimOf(safe),
+        kind
+      );
+    }
+    return safe !== undefined && source.startsWith("node:")
+      ? await nodeModule(context, safe, kind)
+      : undefined;
+  };
   /** Why `who` may not import `source` at all, before it is resolved. */
   const refusedOutright = (source: string, who: string): string | undefined => {
     const node = nodeModuleOf(source);
@@ -203,13 +336,20 @@ export const graspPlugin = (
       ? `${who} imports ${source}, which the kit's React doesn't have.`
       : undefined;
   };
-  /** What `from` gets for a `source` that resolves to no file it may reach: an optional dependency fails where it loads, anything else is refused. */
-  const unresolved = (
+  /** What `from` gets for a `source` that resolves to no file it may reach: one of Node.js's modules that need no host its stand-in, an optional dependency fails where it loads, anything else is refused. */
+  const unresolved = async (
+    context: Pick<PluginContext, "resolve">,
     source: string,
     from: ReturnType<typeof versionOf>,
     who: string,
-    kind: string
-  ): { refusal: string } | { id: string } => {
+    kind: PluginContextResolveOptions["kind"]
+  ): Promise<{ refusal: string } | { id: ResolvedId | string }> => {
+    // A bare name of one of Node.js's modules that need no host, which
+    // the lock doesn't give it: the builder's build of it.
+    const safe = safeNodeModuleOf(source);
+    if (safe !== undefined) {
+      return { id: await nodeModule(context, safe, kind) };
+    }
     const node = nodeModuleOf(source);
     if (node !== undefined) {
       return { refusal: needsNode(who, node) };
@@ -263,6 +403,10 @@ export const graspPlugin = (
             `${who} imports ${JSON.stringify(source)}, which has a null character no import may have.`
           );
         }
+        const own = await ownModule(this, source, importer, extra.kind);
+        if (own !== undefined) {
+          return own;
+        }
         const outright = refusedOutright(source, who);
         if (outright !== undefined) {
           return refuse(outright);
@@ -309,7 +453,7 @@ export const graspPlugin = (
         }
         // Outside the view is as no file: one answer whether it is there
         // or not.
-        const answer = unresolved(source, from, who, extra.kind);
+        const answer = await unresolved(this, source, from, who, extra.kind);
         return "refusal" in answer ? refuse(answer.refusal) : answer.id;
       },
     },
@@ -319,6 +463,9 @@ export const graspPlugin = (
       }
       if (id.startsWith(emptyPrefix)) {
         return "";
+      }
+      if (id.startsWith(requiredPrefix)) {
+        return `module.exports = require(${JSON.stringify(`node:${id.slice(requiredPrefix.length)}`)}).default;`;
       }
       if (!path.isAbsolute(id)) {
         // Another plugin's: an entry's stand-in, the kit's React.

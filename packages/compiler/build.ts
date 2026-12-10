@@ -124,8 +124,16 @@ const ownPackages: Readonly<Record<string, string>> = {
 };
 const require = createRequire(path.join(root, "package.json"));
 
-/** The modules of React and React DOM the kit provides, by specifier. */
-const reactSpecifiers = kitPeers;
+/**
+ * React DOM's server rendering, which the kit provides as a file of its
+ * own (`kitChunks`): only a page whose packages render to a string loads
+ * it, never every page as the rest of React.
+ */
+const reactServer = "react-dom/server";
+/** The modules of React and React DOM the kit provides but its server rendering, by specifier. */
+const reactSpecifiers = kitPeers.filter(
+  (specifier) => specifier !== reactServer
+);
 /** What App code may import besides `@grasp-os/app-kit` and lucide-react icons. */
 const reactImports = ["react", "react/jsx-runtime"];
 
@@ -503,6 +511,60 @@ export default m;`;
   },
 });
 
+/** The module `reactServer` is built from (`reactServerModule`). */
+const reactServerId = "\0kit-react-server";
+
+/**
+ * React DOM's server rendering as an ES module: its browser build, which
+ * renders to a string or a web stream and needs nothing of Node.js. Its
+ * names are those its facade, a CommonJS module, assigns to `exports`,
+ * read from its syntax: loaded, it opens a MessageChannel that would
+ * keep this build's process running.
+ */
+const reactServerModule: Plugin = {
+  name: "kit-react-server",
+  resolveId: (id) => (id === reactServerId ? id : null),
+  load: (id) => {
+    if (id !== reactServerId) {
+      return null;
+    }
+    const facade = require.resolve(`${reactServer}.browser`);
+    const names = parseSync(facade, readText(facade)).program.body.flatMap(
+      (statement) => {
+        const assigned: unknown =
+          statement.type === "ExpressionStatement"
+            ? statement.expression
+            : undefined;
+        const target: unknown =
+          typeof assigned === "object" && assigned !== null
+            ? Reflect.get(assigned, "left")
+            : undefined;
+        const object: unknown =
+          typeof target === "object" && target !== null
+            ? Reflect.get(target, "object")
+            : undefined;
+        const name: unknown =
+          typeof target === "object" && target !== null
+            ? Reflect.get(Reflect.get(target, "property") ?? {}, "name")
+            : undefined;
+        return typeof object === "object" &&
+          object !== null &&
+          Reflect.get(object, "name") === "exports" &&
+          typeof name === "string" &&
+          identifier.test(name)
+          ? [name]
+          : [];
+      }
+    );
+    if (!names.includes("renderToString")) {
+      throw new Error(`${facade} no longer assigns its exports one by one`);
+    }
+    return `import m from "${reactServer}.browser";
+export const { ${names.join(", ")} } = m;
+export default m;`;
+  },
+};
+
 /**
  * Packages whose `browser` build touches the DOM, by the build without it.
  * Markdown's entity decoder (`decode-named-character-reference`, under
@@ -755,6 +817,7 @@ const kitChunks: Readonly<Record<string, readonly string[]>> = {
   // they share (`previewFirst`). The page runtime it loads by `import()`.
   preview: [previewRuntime, previewRefresh],
   react: reactSpecifiers,
+  "react-server": [reactServer],
   runtime: [pageRuntime, routerSpecifier, pageSdk],
   base: [
     "@grasp-os/app-kit/lib/utils",
@@ -1064,6 +1127,7 @@ const buildKitModules = async (
     oxc: false,
     plugins: [
       reactFamily(preview ? "development" : "production"),
+      reactServerModule,
       reactCompiler,
       withoutDomAtLoad,
       iconFactoryModule,
@@ -2599,10 +2663,13 @@ const buildAppCompiler = async (
   // The kit's sources compile on oxc.wasm, as App code does.
   startOxc(await oxcWasmModule());
   const components = appKitEntries();
-  const react = reactSpecifiers.map((specifier) => ({
-    specifier,
-    id: reactFamilyId,
-  }));
+  const react = [
+    ...reactSpecifiers.map((specifier) => ({
+      specifier,
+      id: reactFamilyId,
+    })),
+    { specifier: reactServer, id: reactServerId },
+  ];
   const router = {
     specifier: routerSpecifier,
     // Its ES module build, as the kit bundles every entry: its exports named.
