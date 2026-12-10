@@ -1,7 +1,7 @@
 import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
@@ -123,11 +123,30 @@ const noteBarStyles = stylex.create({
   },
 });
 
+/** Whether `/brain/`'s search asks for the full-bleed 3D map rather than the overview or a space. */
+const isBrainMapSearch = (search: unknown): boolean =>
+  typeof search === "object" &&
+  search !== null &&
+  (("view" in search && search.view === "map") ||
+    ("think" in search && search.think !== undefined) ||
+    ("note" in search && search.note !== undefined));
+
+/** Whether the Brain's 3D map fills the card edge to edge. */
+const useBrainMapShown = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      return leaf?.fullPath === "/brain/" && isBrainMapSearch(leaf.search);
+    },
+    structuralSharing: true,
+  });
+
 const BrainLayout = () => {
   const { t } = useLingui();
   const chatBar = useChatBarShown();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
+  const isMap = useBrainMapShown();
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
   const brainLabel = t`Brain`;
@@ -140,7 +159,6 @@ const BrainLayout = () => {
     noteId === undefined
       ? undefined
       : brain.notes.find((candidate) => candidate.id === noteId);
-  const isMap = shown.route === "/brain/";
   const noteCrumbs = note
     ? crumbsTo(note, folderTree(brain.notes), atlas, brainLabel).slice(0, -1)
     : undefined;

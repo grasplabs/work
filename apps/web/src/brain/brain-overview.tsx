@@ -47,7 +47,6 @@ import * as stylex from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 
 import { formatDay } from "../format.ts";
-import { CalmPage } from "../frame/calm-page.tsx";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
@@ -92,7 +91,6 @@ const NARROW = "@container (width < 40rem)";
 const hairline = `linear-gradient(${colors.border}, ${colors.border})`;
 
 const styles = stylex.create({
-  pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
   // The row under the title, measured on itself.
   barFrame: { containerType: "inline-size", width: "100%", minWidth: 0 },
   // The spaces' tabs at its start and the search and map at its end, on one hairline: the tabs
@@ -642,37 +640,33 @@ export const BrainOverview = ({
   );
 
   return (
-    <div {...stylex.props(styles.pane)}>
-      <CalmPage>
-        <Container size="lg">
-          {tabbed ? (
-            // The spaces are tabs, and the shelf is the chosen tab's panel: one panel a space, of
-            // which only the chosen one is drawn.
-            <Tabs
-              onValueChange={(value) => {
-                if (value !== null) {
-                  setChosen(value);
-                }
-              }}
-              value={narrowed?.id ?? ALL}
-            >
-              {header}
-              {[ALL, ...shelves.map((each) => each.id)].map((value) => (
-                <TabsContent key={value} value={value}>
-                  {shelf(true)}
-                </TabsContent>
-              ))}
-            </Tabs>
-          ) : (
-            <>
-              {header}
-              {shelf(false)}
-            </>
-          )}
+    <Container size="lg">
+      {tabbed ? (
+        // The spaces are tabs, and the shelf is the chosen tab's panel: one panel a space, of
+        // which only the chosen one is drawn.
+        <Tabs
+          onValueChange={(value) => {
+            if (value !== null) {
+              setChosen(value);
+            }
+          }}
+          value={narrowed?.id ?? ALL}
+        >
+          {header}
+          {[ALL, ...shelves.map((each) => each.id)].map((value) => (
+            <TabsContent key={value} value={value}>
+              {shelf(true)}
+            </TabsContent>
+          ))}
+        </Tabs>
+      ) : (
+        <>
+          {header}
+          {shelf(false)}
+        </>
+      )}
 
-          <Library admin={admin} sources={sources} />
-        </Container>
-      </CalmPage>
-    </div>
+      <Library admin={admin} sources={sources} />
+    </Container>
   );
 };
