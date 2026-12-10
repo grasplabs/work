@@ -23,6 +23,8 @@ import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 
 import { BackButton } from "../brain/back-button.tsx";
+import { atlasOf } from "../brain/brain-atlas.ts";
+import { openAboutTool } from "../brain/brain-counts.ts";
 import { useBrainData } from "../brain/brain-data.ts";
 import { blockStyles, Panel, tone } from "../brain/brain-home.tsx";
 import { BrainNotFound } from "../brain/brain-not-found.tsx";
@@ -36,6 +38,7 @@ import type { BrainSection } from "../brain/brain-sections.ts";
 import { folderTree, groupLabel } from "../brain/brain.ts";
 import type { Note } from "../brain/brain.ts";
 import { GoalsEditor } from "../brain/goals-editor.tsx";
+import { OpenCount } from "../brain/region-marks.tsx";
 import { SectionTitle } from "../brain/section-title.tsx";
 import { AppLogo } from "../connections/app-logo.tsx";
 
@@ -70,17 +73,21 @@ const styles = stylex.create({
 
 /**
  * A note as a block, in the home's style: its part's pale grid with the note's logo or the part's
- * icon on a tile in the middle, then its name and its one sentence.
+ * icon on a tile in the middle, then its name, with the questions still open about it, and its
+ * one sentence.
  */
 const NoteBlock = ({
   note,
   section,
   headingLevel,
+  open,
 }: {
   note: Note;
   section: BrainSection;
   /** Its title's level: under the page's title, or under a group's heading. */
   headingLevel: 2 | 3;
+  /** The questions still open about it that the brain counts under its part. */
+  open: number;
 }) => (
   <CardLink asChild>
     <Link params={{ noteId: note.id }} to="/brain/$noteId">
@@ -97,6 +104,7 @@ const NoteBlock = ({
       </CardMedia>
       <div {...stylex.props(blockStyles.nameRow)}>
         <CardTitle level={headingLevel}>{note.title}</CardTitle>
+        <OpenCount count={open} />
       </div>
       <CardDescription>
         <span {...stylex.props(styles.summary)}>{note.summary}</span>
@@ -124,6 +132,10 @@ const SectionPage = () => {
   if (!section || !folder) {
     return <BrainNotFound title={t`Part of the brain not found`} />;
   }
+  // The questions about tools alone, counted under Tools beside the brain: on the tools they name,
+  // whose own pages list them.
+  const atlas =
+    section.group === "tools" ? atlasOf(workspace, brain) : undefined;
 
   return (
     <div {...stylex.props(styles.scroll)}>
@@ -160,6 +172,7 @@ const SectionPage = () => {
                   headingLevel={group.name === undefined ? 2 : 3}
                   key={note.id}
                   note={note}
+                  open={atlas === undefined ? 0 : openAboutTool(atlas, note.id)}
                   section={section}
                 />
               ))}

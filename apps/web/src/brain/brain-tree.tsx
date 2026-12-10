@@ -444,15 +444,16 @@ export const BrainTree = ({
   items,
   current,
   defaultExpanded,
-  "aria-label": label,
+  "aria-labelledby": labelledBy,
 }: {
   items: TreeNode[];
   current: string | null;
   defaultExpanded: string[];
-  "aria-label": string;
+  /** The id of the label that names it. */
+  "aria-labelledby": string;
 }) => (
   <TreePrimitive
-    aria-label={label}
+    aria-labelledby={labelledBy}
     current={current}
     defaultExpanded={defaultExpanded}
     expandOnPress={false}

@@ -131,7 +131,7 @@ describe(neuronMap, () => {
     ]);
   });
 
-  it("puts an open question against what it is about, with a synapse between them", () => {
+  it("puts an open question against what it is about, named by what it asks, with a synapse between them", () => {
     const back = neuronMap("occipital", atlas, brain, MAP_ROOM);
     const complaints = back.neurons.findIndex(
       (neuron) => neuron.id === "gap-complaints-volume"
@@ -140,6 +140,9 @@ describe(neuronMap, () => {
       (neuron) => neuron.id === "cand-complaints"
     );
     expect(back.neurons[complaints]?.state).toBe("open");
+    expect(back.neurons[complaints]?.label).toBe(
+      "How many complaints come in each month?"
+    );
     expect(back.neurons[complaints]?.beside).toBe(work);
     expect(back.synapses).toContainEqual([
       Math.min(complaints, work),

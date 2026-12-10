@@ -986,7 +986,7 @@ const addOpen = (
       id: item.noteId,
       noteIds: [item.noteId],
       kind: "gap",
-      label: item.question,
+      label: note.title,
       state: "open",
       group: beside === undefined ? loose : (neurons[beside]?.group ?? loose),
       beside,
