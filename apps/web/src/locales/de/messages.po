@@ -386,10 +386,6 @@ msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt:
 msgid "{count, plural, one {# delivery told to try again in the last seven days: a workflow it starts or a run waiting for it couldn't take it then.} other {# deliveries told to try again in the last seven days: a workflow they start or a run waiting for them couldn't take them then.}}"
 msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie startet, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.} other {# Zustellungen in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie starten, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.}}"
 
-#: src/brain/brain.ts
-msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
-msgstr "{count, plural, one {# Mitarbeitende interviewt} other {# Mitarbeitende interviewt}}"
-
 #: src/workflows/listed-count.tsx
 msgid "{count, plural, one {# entry} other {# entries}}"
 msgstr "{count, plural, one {# Eintrag} other {# Einträge}}"
@@ -1633,6 +1629,10 @@ msgstr "{teams, plural, one {# Team} other {# Teams}}"
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
 msgstr "{teams, plural, one {# Team} other {# Teams}}, {statements, plural, one {# Aussage} other {# Aussagen}}, {candidates, plural, one {# Tätigkeit} other {# Tätigkeiten}}"
+
+#: src/brain/brain.ts
+msgid "{teams, plural, one {Employee interviews from # team} other {Employee interviews from # teams}}"
+msgstr "{teams, plural, one {Interviews mit Mitarbeitenden aus # Team} other {Interviews mit Mitarbeitenden aus # Teams}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
