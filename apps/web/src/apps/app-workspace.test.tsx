@@ -48,6 +48,7 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { RpcSession, RpcTarget } from "capnweb";
 import { act } from "react";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
@@ -65,7 +66,7 @@ import {
   forgetActiveChats,
   setActiveChat,
 } from "../chat/active-chat.ts";
-import { ChatPanel } from "../chat/chat-panel.tsx";
+import { useChatPanels } from "../chat/chat-panel.tsx";
 import { slotOf } from "../chat/chat-subject.ts";
 import { GlobalChatProvider } from "../chat/global-chat.tsx";
 import { typeInPrompt } from "../chat/test-typing.ts";
@@ -352,6 +353,12 @@ const watching = () => ({
   [Symbol.dispose]: () => {},
 });
 
+/** Renders the docked chat only while open, as the shell's panels do. */
+const Docked = (): ReactNode => {
+  const { open, panels } = useChatPanels();
+  return open ? panels : null;
+};
+
 const opened = async (
   apps: ReturnType<typeof fakeApps>["apps"],
   identity: Identity = builder,
@@ -464,7 +471,7 @@ const opened = async (
       <SidebarProvider>
         <GlobalChatProvider>
           <Outlet />
-          <ChatPanel />
+          <Docked />
         </GlobalChatProvider>
         <Toaster />
       </SidebarProvider>
@@ -571,6 +578,12 @@ const nameOf = (element: HTMLElement): string => {
   const text = wordsOf(element);
   return text === "" ? (element.getAttribute("aria-label") ?? "") : text;
 };
+
+/** The open chat panel's Close button, when reachable. */
+const closeButton = () =>
+  [
+    ...document.querySelectorAll<HTMLButtonElement>("button:not([inert] *)"),
+  ].find((each) => nameOf(each) === "Close");
 
 const button = (name: string): HTMLButtonElement => {
   const found = [...document.querySelectorAll("button")].find(
@@ -2031,11 +2044,20 @@ describe(AppWorkspace, () => {
     });
   });
 
-  it("keeps Grasp's chat open beside it, about the App, with no way to close it", async () => {
+  it("opens Grasp's chat beside it about the App, and lets the person close and reopen it", async () => {
     await opened(fakeApps().apps, builder, "chat-kept-open");
     await settled();
     const shown = askable();
-    // Its shortcut, which closes it elsewhere.
+    const close = closeButton() !== undefined;
+    // Its shortcut closes the docked panel, and pressed again opens it back.
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true })
+      );
+      await Promise.resolve();
+    });
+    await settled();
+    const afterClose = closeButton() !== undefined;
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true })
@@ -2046,11 +2068,15 @@ describe(AppWorkspace, () => {
 
     expect({
       shown,
-      after: askable(),
-      close: [...document.querySelectorAll("button")].some(
-        (each) => nameOf(each) === "Close"
-      ),
-    }).toStrictEqual({ shown: true, after: true, close: false });
+      close,
+      afterClose,
+      afterReopen: closeButton() !== undefined,
+    }).toStrictEqual({
+      shown: true,
+      close: true,
+      afterClose: false,
+      afterReopen: true,
+    });
   });
 
   it("asks about the App: each question carries it, named on the band above the box", async () => {
