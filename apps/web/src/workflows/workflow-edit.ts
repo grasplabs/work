@@ -924,7 +924,9 @@ export const stepFor = (source: string, choice: ActionChoice): NewStep => {
         type: "generate",
         instructions: "",
         input: {},
-        returns: { kind: "string" },
+        // Named fields, so later steps read each by its name and its
+        // panel edits them; one to start with.
+        returns: { kind: "object", fields: { answer: { kind: "string" } } },
       };
     }
     case "if": {
