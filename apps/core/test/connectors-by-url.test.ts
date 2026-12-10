@@ -512,11 +512,13 @@ describe("a connector made from a URL", slow, () => {
     expect(listed.some((connection) => connection.provider === id)).toBeFalsy();
   });
 
-  it("is used by its person's chat once they granted their chat their connection, and named by its name where the chat says what it read", async () => {
+  it("is used by its person's chat once they granted their chat their connection, named by its name where the chat says what it read, and said to need connecting again once it does", async () => {
     const id = await linear();
     const person = await signedInApi(idp, "user");
     const connectionId = await connect(person, id);
     await readsAllowed(person, connectionId);
+    const tried =
+      'try { await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return "done"; } catch (error) { return error.message; }';
     const chats = await personalChatsOf(
       person.userId,
       codeStep(
@@ -526,7 +528,11 @@ describe("a connector made from a URL", slow, () => {
       codeStep(
         'const { output } = await tools.connectionsCall({ connection: "LINEAR", action: "list_issues", input: { limit: 1 } }); return output;'
       ),
-      says("Found them.")
+      says("Found them."),
+      codeStep(tried),
+      says("It needs signing in again."),
+      codeStep(tried),
+      says("It isn't connected.")
     );
     const chat = await chats.newChat();
     await chat.ask("Which issues are open in Linear?");
@@ -550,6 +556,30 @@ describe("a connector made from a URL", slow, () => {
         .filter(({ id: source }) => provenance.sources.includes(source))
         .map(({ id: source, name }) => ({ source, name }))
     ).toStrictEqual([{ source: connectionId, name: "Linear" }]);
+
+    // Its access ran out at Linear, as connect leaves it once Linear
+    // refuses its refresh; then its person disconnects it. Each call says
+    // so, as connect would, not that Grasp doesn't allow the tool.
+    const db = connectDb();
+    await db.batch([
+      db
+        .prepare("UPDATE connections SET status = 'needs_reauth' WHERE id = ?")
+        .bind(connectionId),
+      db
+        .prepare("DELETE FROM connection_tokens WHERE connection_id = ?")
+        .bind(connectionId),
+    ]);
+    await chat.ask("Look again.");
+    await person.api.connections.disconnect(connectionId);
+    await chat.ask("And now?");
+    const later = await codeResults(chats.stub, chat.chat.id);
+    const [needsSignIn, disconnected] = later.slice(2).map(({ text }) => text);
+    const inactive =
+      "This connection stopped working and needs to be connected again.";
+    expect({ needsSignIn, disconnected }).toStrictEqual({
+      needsSignIn: returnedText(inactive),
+      disconnected: returnedText(inactive),
+    });
   });
 
   it("shared, is used by the chats of those its audience holds for the tools its admin allowed alone, as they chose them (GRA-2383)", async () => {
