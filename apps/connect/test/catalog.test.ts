@@ -475,7 +475,7 @@ describe("the catalog", () => {
     }
     expect(
       results.map(({ composio: state, entries }) => [state, entries.length])
-    ).toStrictEqual(failures.map(() => ["unavailable", 21]));
+    ).toStrictEqual(failures.map(() => ["unavailable", 27]));
   });
 
   it("reads no more of an answer than its size cap, however valid it is", async () => {
@@ -488,7 +488,7 @@ describe("the catalog", () => {
       readAll: composio.hugeSent.bytes >= hugeAnswerBytes,
     }).toStrictEqual({
       state: "unavailable",
-      entries: 21,
+      entries: 27,
       readPastCap: false,
       readAll: false,
     });
