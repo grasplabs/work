@@ -1335,17 +1335,18 @@ describe("the session client following a query", () => {
         code: "request.invalid",
       }),
       fenced: Object.assign(new Error("Access gone."), {
-        code: "request.forbidden",
+        code: "role.forbidden",
       }),
     };
     const outcomes: Record<
       string,
-      { atOnce: number; beforeWait: number; later: number }
+      { atOnce: number; beforeWait: number; later: number; fenced: boolean }
     > = {};
 
     try {
       for (const [label, firstError] of Object.entries(errors)) {
         let follows = 0;
+        let fenced = false;
         const transport: ClientTransport = {
           call: async () => await Promise.resolve(answered(null)),
           watch: async (_request, onSnapshot, onLost) => {
@@ -1361,6 +1362,9 @@ describe("the session client following a query", () => {
           },
         };
         const internals = clientInternals(new GraspClient(transport));
+        const unwatchFence = internals.onFence(() => {
+          fenced = true;
+        });
         const stop = internals.subscribe(
           internals.entry(api.notes.get, { id: noteId }),
           unheard
@@ -1374,9 +1378,10 @@ describe("the session client following a query", () => {
           const beforeWait = follows;
           // oxlint-disable-next-line no-await-in-loop -- one case after another
           await vi.advanceTimersByTimeAsync(30_000);
-          outcomes[label] = { atOnce, beforeWait, later: follows };
+          outcomes[label] = { atOnce, beforeWait, later: follows, fenced };
         } finally {
           stop();
+          unwatchFence();
         }
       }
 
@@ -1459,10 +1464,10 @@ describe("the session client following a query", () => {
         stale: { released: staleReleased, follows: staleFollows },
       }).toStrictEqual({
         outcomes: {
-          lost: { atOnce: 2, beforeWait: 2, later: 2 },
-          budgeted: { atOnce: 1, beforeWait: 1, later: 2 },
-          permanent: { atOnce: 1, beforeWait: 1, later: 1 },
-          fenced: { atOnce: 1, beforeWait: 1, later: 1 },
+          lost: { atOnce: 2, beforeWait: 2, later: 2, fenced: false },
+          budgeted: { atOnce: 1, beforeWait: 1, later: 2, fenced: false },
+          permanent: { atOnce: 1, beforeWait: 1, later: 1, fenced: false },
+          fenced: { atOnce: 1, beforeWait: 1, later: 1, fenced: true },
         },
         lateBudgeted: { beforeWait: 1, later: 2 },
         stale: { released: 1, follows: 2 },
