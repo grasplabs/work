@@ -3931,8 +3931,8 @@ msgstr "Schlecht"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
-msgid "Balanced"
-msgstr "Ausgewogen"
+msgid "Balanced for most work"
+msgstr "Ausgewogen für die meisten Aufgaben"
 
 #: src/settings/backdrop-settings.tsx
 msgid "Bayer"
@@ -11499,8 +11499,8 @@ msgstr "Meistens sind es die kleinen Dinge, die sich anhäufen und am Ende den g
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
-msgid "Most thorough"
-msgstr "Am gründlichsten"
+msgid "Most thorough, slowest"
+msgstr "Am gründlichsten, am langsamsten"
 
 #: src/apps/field-editor.tsx
 #: src/settings/ai-providers.tsx
@@ -14608,8 +14608,8 @@ msgstr "Schnell und sorgfältig. Gut für die meisten Aufgaben."
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
-msgid "Quickest"
-msgstr "Am schnellsten"
+msgid "Quickest answer"
+msgstr "Schnellste Antwort"
 
 #: src/settings/interview-teams.tsx
 msgid "Quiet"
@@ -19430,13 +19430,13 @@ msgstr "Denken"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
-msgid "Thinks it through"
-msgstr "Denkt es durch"
+msgid "Thinks it through first"
+msgstr "Denkt es erst durch"
 
 #: src/chat/composer.tsx
 msgctxt "thinking effort"
-msgid "Thinks longer"
-msgstr "Denkt länger nach"
+msgid "Thinks longer, slower"
+msgstr "Denkt länger nach, langsamer"
 
 #: src/agents/setup/thinking-step.tsx
 msgid "Thinks longer. For tricky questions."

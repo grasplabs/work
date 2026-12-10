@@ -104,6 +104,14 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     fontWeight: font.weightNormal,
   },
+  // A thinking level: its name, and what it means on a quiet line under it.
+  level: { display: "grid", gap: "1px" },
+  levelWords: {
+    color: colors.mutedForeground,
+    fontSize: font.textXs,
+    lineHeight: font.textXsLine,
+    fontWeight: font.weightNormal,
+  },
 });
 
 /**
@@ -167,13 +175,16 @@ const effortNames = {
   max: msg({ message: "Max", context: "thinking effort" }),
 } as const;
 
-/** What each effort means, said after its name in the Thinking menu. */
+/** What each effort means, on a quiet line under its name in the Thinking menu. */
 const effortWords = {
-  low: msg({ message: "Quickest", context: "thinking effort" }),
-  medium: msg({ message: "Balanced", context: "thinking effort" }),
-  high: msg({ message: "Thinks it through", context: "thinking effort" }),
-  xhigh: msg({ message: "Thinks longer", context: "thinking effort" }),
-  max: msg({ message: "Most thorough", context: "thinking effort" }),
+  low: msg({ message: "Quickest answer", context: "thinking effort" }),
+  medium: msg({
+    message: "Balanced for most work",
+    context: "thinking effort",
+  }),
+  high: msg({ message: "Thinks it through first", context: "thinking effort" }),
+  xhigh: msg({ message: "Thinks longer, slower", context: "thinking effort" }),
+  max: msg({ message: "Most thorough, slowest", context: "thinking effort" }),
 } as const;
 
 /**
@@ -271,9 +282,11 @@ const ModelPicker = ({
                       label={t(effortNames[each])}
                       value={each}
                     >
-                      {t(effortNames[each])}
-                      <span {...stylex.props(styles.aside)}>
-                        {t(effortWords[each])}
+                      <span {...stylex.props(styles.level)}>
+                        <span>{t(effortNames[each])}</span>
+                        <span {...stylex.props(styles.levelWords)}>
+                          {t(effortWords[each])}
+                        </span>
                       </span>
                     </DropdownMenuRadioItem>
                   ))}

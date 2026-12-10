@@ -454,9 +454,9 @@ const levelItems = (): Element[] =>
     )
   );
 
-/** A level's name, without what it means after it. */
+/** A level's name, without what it means under it. */
 const levelName = (item: Element): string | null | undefined =>
-  item.querySelector("span")?.firstChild?.textContent;
+  item.querySelector("span span span")?.textContent;
 
 /** What the box's one ink circle is now: Dictate, or Send (or Stop), by its name. */
 const ink = (): string[] =>
@@ -1246,12 +1246,12 @@ describe("Chat's page from Make something", () => {
       trigger: "Mistral Large",
       levelsOfDefault: null,
       closedOnPick: true,
-      // Each level says what it means after its name.
+      // Each level says what it means under its name.
       levels: [
-        ["Low", "LowQuickest"],
-        ["Medium", "MediumBalanced"],
-        ["High", "HighThinks it through"],
-        ["Max", "MaxMost thorough"],
+        ["Low", "LowQuickest answer"],
+        ["Medium", "MediumBalanced for most work"],
+        ["High", "HighThinks it through first"],
+        ["Max", "MaxMost thorough, slowest"],
       ],
       chosen: "Model: Claude, thinking max. Change model or thinking",
       sent: [{ model: "anthropic/claude", effort: "max" }],
