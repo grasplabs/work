@@ -68,6 +68,26 @@ describe("audit event types", () => {
     expect(typeOf("audit.something_new")).toBeNull();
   });
 
+  it("files any other action of a connector, a connection or a workflow as a change to it, after every closer rule", () => {
+    expect(
+      [
+        "connector.something_new",
+        "connection.something_new",
+        "workflow.something_new",
+        "connection.call",
+        "workflow.run.started",
+        "workflow.decision.asked",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual([
+      "config",
+      "config",
+      "config",
+      "read",
+      "action",
+      "decision",
+    ]);
+  });
+
   it("files an admin's past word on an App's pages as a decision, code refused its data as an action, and the rest of an App as configuration", () => {
     expect(
       [
@@ -152,14 +172,14 @@ describe("audit event types", () => {
     ]).toStrictEqual(["read", "action", "action", "read", "action", "config"]);
   });
 
-  it("files code selecting and reading the Brain's skills as reads, and leaves a release's install of skills unfiled", () => {
+  it("files code selecting and reading the Brain's skills as reads, and a release's install of skills as a platform update", () => {
     expect(
       [
         "brain.skills.select",
         "brain.skills.read",
         "brain.skills.installed",
       ].map((action) => typeOf(action))
-    ).toStrictEqual(["read", "read", null]);
+    ).toStrictEqual(["read", "read", "platform_update"]);
   });
 
   it("files code reading the Brain's entities as reads", () => {
@@ -307,6 +327,124 @@ describe("audit event types", () => {
       "config",
       "config",
       "action",
+    ]);
+  });
+
+  it("files the organization's AI and its settings as configuration, and testing a provider's key as an action", () => {
+    expect(
+      [
+        "ai_provider.source_set",
+        "ai_provider.models_set",
+        "ai_provider.small_model_set",
+        "ai_provider.added",
+        "ai_provider.removed",
+        "ai_provider.tested",
+        "org_settings.staff_access.updated",
+        "org_settings.own_agents.updated",
+        "instructions.saved",
+        "directory.group_mapped",
+        "directory.department_linked",
+        "directory.people_read",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual([
+      "config",
+      "config",
+      "config",
+      "config",
+      "config",
+      "action",
+      "config",
+      "config",
+      "config",
+      "config",
+      "config",
+      "read",
+    ]);
+  });
+
+  it("files an admin blocking a connector's tool, and its versions, as configuration", () => {
+    expect(
+      [
+        "connector.tool.blocked",
+        "connector.tool.unblocked",
+        "connector.version.approved",
+        "connection.http_removed",
+        "connection.revocations.viewed",
+        "connection.revoked",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual([
+      "config",
+      "config",
+      "config",
+      "platform_update",
+      "read",
+      "action",
+    ]);
+  });
+
+  it("files an independent workflow's settings as configuration, its bindings as permissions, and its held starts by who decides", () => {
+    expect(
+      [
+        "workflow.created",
+        "workflow.title_set",
+        "workflow.params.set",
+        "workflow.paused",
+        "workflow.name.released",
+        "workflow.deleted",
+        "workflow.binding.approved",
+        "workflow.app_binding.bound",
+        "workflow.call.checked",
+        "workflow.start.held",
+        "workflow.start.confirmed",
+        "workflow.start.declined",
+        "workflow.event.sent",
+        "workflow.email.dropped",
+        "workflow.email.read",
+        "workflow.file.downloaded",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual([
+      "config",
+      "config",
+      "config",
+      "config",
+      "config",
+      "config",
+      "permission",
+      "config",
+      "permission",
+      "action",
+      "decision",
+      "decision",
+      "action",
+      "action",
+      "read",
+      "read",
+    ]);
+  });
+
+  it("files signing out a device under permissions, files and stores by what they do, and opportunities as decisions", () => {
+    expect(
+      [
+        "session.ended",
+        "file.downloaded",
+        "file.previewed",
+        "file.sent_to_run",
+        "store.created",
+        "store.deleted",
+        "opportunity.dismissed",
+        "brain.team_groups.arranged",
+        "brain.export.downloaded",
+      ].map((action) => typeOf(action))
+    ).toStrictEqual([
+      "permission",
+      "read",
+      "read",
+      "action",
+      "config",
+      "config",
+      "decision",
+      "config",
+      "read",
     ]);
   });
 });

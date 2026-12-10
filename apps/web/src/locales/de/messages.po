@@ -23845,3 +23845,1242 @@ msgstr "Auf Größe einpassen"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zürich"
+
+msgid "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+msgstr "{0, plural, one {{readers} liest, was er zurückgibt: Löschst du ihn, ist dieser Schritt fehlerhaft, bis er geändert wird.} other {{readers} lesen, was er zurückgibt: Löschst du ihn, sind sie fehlerhaft, bis sie geändert werden.}}"
+
+msgid "{conversations, plural, one {# conversation} other {# conversations}}"
+msgstr "{conversations, plural, one {# Gespräch} other {# Gespräche}}"
+
+msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+msgstr "{count, plural, one {# Mitarbeitende interviewt} other {# Mitarbeitende interviewt}}"
+
+msgid "{count, plural, one {# step} other {# steps}}"
+msgstr "{count, plural, one {# Schritt} other {# Schritte}}"
+
+msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+msgstr "{count, plural, one {Zähle die Stunden von # Workflow zusammen} other {Zähle die Stunden von # Workflows zusammen}}"
+
+msgid "{count, plural, one {Once more} other {Up to # more times}}"
+msgstr "{count, plural, one {Noch einmal} other {Bis zu # weitere Male}}"
+
+msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+msgstr "{count, plural, one {Lese # Workflow} other {Lese # Workflows}}"
+
+msgid "{documents, plural, one {# document} other {# documents}}"
+msgstr "{documents, plural, one {# Dokument} other {# Dokumente}}"
+
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# Lücke} other {# Lücken}}"
+
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# Ziel} other {# Ziele}}"
+
+msgctxt "an action a connected app can take, after the app's name"
+msgid "{holder}: {member}"
+msgstr "{holder}: {member}"
+
+msgid "{name} is invited but not interviewed yet."
+msgstr "{name} ist eingeladen, aber noch nicht interviewt."
+
+msgid "{name} is named, but not seen in use yet."
+msgstr "{name} wird genannt, ist aber noch nicht im Einsatz gesehen."
+
+msgid "{open, plural, one {# open question} other {# open questions}}"
+msgstr "{open, plural, one {# offene Frage} other {# offene Fragen}}"
+
+msgid "{open} still open"
+msgstr "{open} noch offen"
+
+msgid "{start} to {end}"
+msgstr "{start} bis {end}"
+
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# Team} other {# Teams}}"
+
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgstr "{teams, plural, one {# Team} other {# Teams}}, {statements, plural, one {# Aussage} other {# Aussagen}}, {candidates, plural, one {# Workflow} other {# Workflows}}"
+
+msgid "{uninterviewed} of {total} not interviewed yet"
+msgstr "{uninterviewed} von {total} noch nicht interviewt"
+
+msgid "{unnamed} of {total} seen in use, never named"
+msgstr "{unnamed} von {total} im Einsatz gesehen, nie genannt"
+
+msgid "{unseen} of {total} named, not seen in use"
+msgstr "{unseen} von {total} genannt, nicht im Einsatz gesehen"
+
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# Arbeit} other {# Arbeiten}}"
+
+msgid "A connection's account changed at its provider"
+msgstr "Das Konto einer Verbindung hat sich bei ihrem Anbieter geändert"
+
+msgid "A connector's server changed its tools"
+msgstr "Der Server eines Connectors hat seine Werkzeuge geändert"
+
+msgid "A held action expired before anyone confirmed it"
+msgstr "Eine zurückgehaltene Aktion ist abgelaufen, bevor jemand sie bestätigt hat"
+
+msgid "A later decision replaced a skill's retirement"
+msgstr "Eine spätere Entscheidung hat die Außerdienststellung eines Skills ersetzt"
+
+msgid "A later decision replaced a skill's share"
+msgstr "Eine spätere Entscheidung hat das Teilen eines Skills ersetzt"
+
+msgid "A little longer each time"
+msgstr "Jedes Mal etwas länger"
+
+msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
+msgstr "Eine Zeile pro Ereignis: wann, was, wer für wen, worum es ging, und seine Stelle und sein Hash in der Kette."
+
+msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
+msgstr "Ein kurzes Fehlerkennzeichen, etwa invoice.rejected. Leer lassen, um jeden Fehler abzufangen."
+
+msgid "About: {target}"
+msgstr "Betrifft: {target}"
+
+msgid "Acted on the Brain's report"
+msgstr "Auf den Bericht des Brain reagiert"
+
+msgid "Actor"
+msgstr "Akteur"
+
+msgid "Actor ID"
+msgstr "Akteur-ID"
+
+msgid "Add a step after {after}"
+msgstr "Schritt nach {after} hinzufügen"
+
+msgid "Add a step after {name}"
+msgstr "Schritt nach {name} hinzufügen"
+
+msgid "Add a step before {name}"
+msgstr "Schritt vor {name} hinzufügen"
+
+msgid "Add a step to {way}"
+msgstr "Schritt zu {way} hinzufügen"
+
+msgid "Add a way to {name}"
+msgstr "Zweig zu {name} hinzufügen"
+
+msgid "Add branch"
+msgstr "Zweig hinzufügen"
+
+msgid "Add step"
+msgstr "Schritt hinzufügen"
+
+msgid "Add the first step"
+msgstr "Ersten Schritt hinzufügen"
+
+msgid "Added a connector by its server's address"
+msgstr "Einen Connector über die Adresse seines Servers hinzugefügt"
+
+msgid "Added a shared skill to the company's skills"
+msgstr "Einen geteilten Skill zu den Skills des Unternehmens hinzugefügt"
+
+msgid "Added an integration to an App"
+msgstr "Einer App eine Integration hinzugefügt"
+
+msgid "Advanced"
+msgstr "Erweitert"
+
+msgid "AI and logic"
+msgstr "KI und Logik"
+
+msgid "Allowed more tools of a connected app"
+msgstr "Weitere Werkzeuge einer verbundenen App erlaubt"
+
+msgid "An App read the organization's people"
+msgstr "Eine App hat die Personen der Organisation gelesen"
+
+msgid "An expression for the list: the steps inside run once for each item."
+msgstr "Ein Ausdruck für die Liste: Die Schritte darin laufen einmal für jeden Eintrag."
+
+msgid "An expression for the moment it goes on."
+msgstr "Ein Ausdruck für den Moment, in dem es weitergeht."
+
+msgid "An expression for the people who decide."
+msgstr "Ein Ausdruck für die Personen, die entscheiden."
+
+msgid "An expression: the step runs only when it holds. Leave it empty to always run."
+msgstr "Ein Ausdruck: Der Schritt läuft nur, wenn er zutrifft. Leer lassen, damit er immer läuft."
+
+msgid "An expression: the Yes way runs when it holds, the No way when it doesn't."
+msgstr "Ein Ausdruck: Der Ja-Weg läuft, wenn er zutrifft, der Nein-Weg, wenn nicht."
+
+msgid "Answered one of the Brain's questions"
+msgstr "Eine der Fragen des Brain beantwortet"
+
+msgid "Any event"
+msgstr "Jedes Ereignis"
+
+msgid "Any time"
+msgstr "Gesamter Zeitraum"
+
+msgctxt "a kind of value"
+msgid "Any value"
+msgstr "Beliebiger Wert"
+
+msgid "Anyone"
+msgstr "Alle"
+
+msgid "Approved a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens genehmigt"
+
+msgid "Approved sharing a skill with the company"
+msgstr "Das Teilen eines Skills mit dem Unternehmen genehmigt"
+
+msgid "Approved what a workflow may reach"
+msgstr "Genehmigt, worauf ein Workflow zugreifen darf"
+
+msgid "Archived a chat"
+msgstr "Einen Chat archiviert"
+
+msgid "As an export holds it"
+msgstr "So, wie ein Export es enthält"
+
+msgid "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "Als JSON: Ein aus dem Lauf ermittelter Wert ist {\"$expr\": \"…\"}."
+
+msgid "Ask Grasp in the chat to give back a result."
+msgstr "Bitte Grasp im Chat, ein Ergebnis zurückzugeben."
+
+msgid "Ask Grasp in the chat to give this workflow AI first."
+msgstr "Bitte Grasp zuerst im Chat, diesem Workflow KI zu geben."
+
+msgid "Ask Grasp in the chat to set up an event first."
+msgstr "Bitte Grasp zuerst im Chat, ein Ereignis einzurichten."
+
+msgid "Ask Grasp in the chat to set up who decides first."
+msgstr "Bitte Grasp zuerst im Chat, festzulegen, wer entscheidet."
+
+msgid "Asked for an action on the Brain's report"
+msgstr "Eine Aktion zum Bericht des Brain angefragt"
+
+msgid "Asked for an app that isn't offered yet"
+msgstr "Eine App angefragt, die noch nicht angeboten wird"
+
+msgid "Asked to share a skill with the company"
+msgstr "Darum gebeten, einen Skill mit dem Unternehmen zu teilen"
+
+msgid "Attaches files from"
+msgstr "Hängt Dateien an aus"
+
+msgid "Automatic retries"
+msgstr "Automatische Wiederholungen"
+
+msgid "Between tries"
+msgstr "Zwischen Versuchen"
+
+msgid "Blocked a connector's tool"
+msgstr "Ein Werkzeug eines Connectors gesperrt"
+
+msgid "Bound a workflow to an App"
+msgstr "Einen Workflow an eine App gebunden"
+
+msgctxt "a workflow step that goes one way or another"
+msgid "Branch"
+msgstr "Verzweigung"
+
+msgid "Branch (If)"
+msgstr "Verzweigung (If)"
+
+msgctxt "the ways a workflow step goes on, on its canvas"
+msgid "Branches"
+msgstr "Zweige"
+
+msgid "Brought back an archived chat"
+msgstr "Einen archivierten Chat zurückgeholt"
+
+msgid "Built a version of a workflow"
+msgstr "Eine Version eines Workflows gebaut"
+
+msgid "Built a version of an App"
+msgstr "Eine Version einer App gebaut"
+
+msgid "Called an App outside Grasp"
+msgstr "Eine App von außerhalb von Grasp aufgerufen"
+
+msgid "Carried out an action asked on the Brain's report, or failed to"
+msgstr "Eine zum Bericht des Brain angefragte Aktion ausgeführt oder dabei gescheitert"
+
+msgid "Catches"
+msgstr "Fängt ab"
+
+msgid "Changed a connector"
+msgstr "Einen Connector geändert"
+
+msgid "Changed a draft"
+msgstr "Einen Entwurf geändert"
+
+msgid "Changed a memory in the Brain"
+msgstr "Eine Erinnerung im Brain geändert"
+
+msgid "Changed a team's details"
+msgstr "Die Angaben eines Teams geändert"
+
+msgid "Changed a version"
+msgstr "Eine Version geändert"
+
+msgid "Changed a webhook source"
+msgstr "Eine Webhook-Quelle geändert"
+
+msgid "Changed a workflow's parameters"
+msgstr "Die Parameter eines Workflows geändert"
+
+msgid "Changed a workflow's process"
+msgstr "Den Prozess eines Workflows geändert"
+
+msgid "Changed an App's settings"
+msgstr "Die Einstellungen einer App geändert"
+
+msgid "Changed an organization setting"
+msgstr "Eine Einstellung der Organisation geändert"
+
+msgid "Changed one of the Brain's questions"
+msgstr "Eine der Fragen des Brain geändert"
+
+msgid "Changed the Brain's records"
+msgstr "Die Einträge des Brain geändert"
+
+msgid "Changed the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens geändert"
+
+msgid "Changed the onboarding"
+msgstr "Das Onboarding geändert"
+
+msgid "Changed the organization"
+msgstr "Die Organisation geändert"
+
+msgid "Changed the organization's billing settings"
+msgstr "Die Abrechnungseinstellungen der Organisation geändert"
+
+msgid "Changed their name"
+msgstr "Den eigenen Namen geändert"
+
+msgid "Changed what the Brain is given"
+msgstr "Geändert, was das Brain bekommt"
+
+msgid "Changed what the Brain kept from a connection"
+msgstr "Geändert, was das Brain aus einer Verbindung behalten hat"
+
+msgid "Changed whether members may make their own agents"
+msgstr "Geändert, ob Mitglieder eigene Agenten erstellen dürfen"
+
+msgid "Changed which tools a connected app allows"
+msgstr "Geändert, welche Werkzeuge eine verbundene App erlaubt"
+
+msgid "Changed who may ask for a workflow"
+msgstr "Geändert, wer einen Workflow anfragen darf"
+
+msgid "Checked a run's call against its review"
+msgstr "Den Aufruf einer Ausführung mit ihrer Prüfung abgeglichen"
+
+msgid "Chose a skill for a task"
+msgstr "Einen Skill für eine Aufgabe gewählt"
+
+msgid "Chose what a connection's tool may do in chats"
+msgstr "Gewählt, was ein Werkzeug einer Verbindung in Chats tun darf"
+
+msgid "Chose which places of a shared connection sync into the Brain"
+msgstr "Gewählt, welche Orte einer geteilten Verbindung ins Brain synchronisiert werden"
+
+msgid "Clear all"
+msgstr "Alle entfernen"
+
+msgid "Closed one of the Brain's questions"
+msgstr "Eine der Fragen des Brain geschlossen"
+
+msgid "Confirmed a held action"
+msgstr "Eine zurückgehaltene Aktion bestätigt"
+
+msgid "Confirmed a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung bestätigt"
+
+msgid "Connected app"
+msgstr "Verbundene App"
+
+msgid "Connected apps"
+msgstr "Verbundene Apps"
+
+msgid "Connections service"
+msgstr "Verbindungsdienst"
+
+msgid "Copy the event as JSON"
+msgstr "Das Ereignis als JSON kopieren"
+
+msgid "Couldn't read a notification an App asked to send"
+msgstr "Eine Benachrichtigung, die eine App senden wollte, war nicht lesbar"
+
+msgid "Created a workflow"
+msgstr "Einen Workflow erstellt"
+
+msgid "Created an App"
+msgstr "Eine App erstellt"
+
+msgid "Created the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens erstellt"
+
+msgid "CSV, for a spreadsheet"
+msgstr "CSV, für eine Tabellenkalkulation"
+
+msgid "Custom range"
+msgstr "Eigener Zeitraum"
+
+msgctxt "a kind of value"
+msgid "Date and time"
+msgstr "Datum und Uhrzeit"
+
+msgid "Dates"
+msgstr "Zeitraum"
+
+msgid "Decided on sharing a skill"
+msgstr "Über das Teilen eines Skills entschieden"
+
+msgid "Decided whether two records are the same thing"
+msgstr "Entschieden, ob zwei Einträge dasselbe sind"
+
+msgid "Declined a held action"
+msgstr "Eine zurückgehaltene Aktion abgelehnt"
+
+msgid "Declined a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung abgelehnt"
+
+msgid "Declined sharing a skill with the company"
+msgstr "Das Teilen eines Skills mit dem Unternehmen abgelehnt"
+
+msgid "Delete anyway"
+msgstr "Trotzdem löschen"
+
+msgid "Deleted a batch of the records a deletion reached"
+msgstr "Einen Teil der Einträge gelöscht, die eine Löschung erfasst hat"
+
+msgid "Deleted a chat"
+msgstr "Einen Chat gelöscht"
+
+msgid "Deleted a file"
+msgstr "Eine Datei gelöscht"
+
+msgid "Deleted a workflow"
+msgstr "Einen Workflow gelöscht"
+
+msgid "Deleted an old release of an App"
+msgstr "Ein altes Release einer App gelöscht"
+
+msgid "Deleted the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens gelöscht"
+
+msgid "Details shown"
+msgstr "Angezeigte Details"
+
+msgid "Didn't keep what an agent read through a connection, and recorded why"
+msgstr "Nicht behalten, was ein Agent über eine Verbindung gelesen hat, und den Grund festgehalten"
+
+msgid "Didn't start a workflow from an email"
+msgstr "Einen Workflow nicht aus einer E-Mail gestartet"
+
+msgid "Discard"
+msgstr "Verwerfen"
+
+msgid "Discarded a draft"
+msgstr "Einen Entwurf verworfen"
+
+msgid "Don't retry"
+msgstr "Nicht wiederholen"
+
+msgid "Done by"
+msgstr "Ausgeführt von"
+
+msgid "Done by: {kind}"
+msgstr "Ausgeführt von: {kind}"
+
+msgid "Dotted words, like invoice.paid; more than one with a comma between."
+msgstr "Wörter mit Punkten, etwa invoice.paid; mehrere durch Kommas getrennt."
+
+msgid "Download"
+msgstr "Herunterladen"
+
+msgid "Downloaded a run's file"
+msgstr "Eine Datei einer Ausführung heruntergeladen"
+
+msgid "Downloaded the export of their own Brain"
+msgstr "Den Export des eigenen Brain heruntergeladen"
+
+msgid "Dropped an email for a workflow"
+msgstr "Eine E-Mail für einen Workflow verworfen"
+
+msgid "Dropped an event for a workflow"
+msgstr "Ein Ereignis für einen Workflow verworfen"
+
+msgid "Duplicate"
+msgstr "Duplizieren"
+
+msgctxt "a kind of value"
+msgid "Duration"
+msgstr "Dauer"
+
+msgid "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
+msgstr "Jedes Ereignis genau so, wie es gespeichert und gehasht wurde, mit dem Kopf der Kette, einer Prüfung jedes Eintrags und der letzten vollständigen Verifizierung."
+
+msgid "Email addresses or groups, comma between."
+msgstr "E-Mail-Adressen oder Gruppen, durch Kommas getrennt."
+
+msgctxt "where a workflow's run ends"
+msgid "End"
+msgstr "Ende"
+
+msgid "Ends the run and says why."
+msgstr "Beendet den Lauf und sagt, warum."
+
+msgid "Entered the company's own sign-in client for a connector"
+msgstr "Den eigenen Anmelde-Client des Unternehmens für einen Connector eingegeben"
+
+msgid "Erased an App's data"
+msgstr "Die Daten einer App gelöscht"
+
+msgid "Erased an erased member's own connections"
+msgstr "Die eigenen Verbindungen eines gelöschten Mitglieds gelöscht"
+
+msgid "Erased memories from the Brain"
+msgstr "Erinnerungen aus dem Brain gelöscht"
+
+msgid "Event: {event}"
+msgstr "Ereignis: {event}"
+
+msgid "Events about this"
+msgstr "Ereignisse hierzu"
+
+msgid "Every event in the trail."
+msgstr "Jedes Ereignis im Audit-Trail."
+
+msgid "Every event the filters match, oldest first, to keep as evidence for an audit or an investigation."
+msgstr "Jedes Ereignis, das zu den Filtern passt, das älteste zuerst, als Nachweis für ein Audit oder eine Untersuchung."
+
+msgid "Every event, the archived ones included."
+msgstr "Jedes Ereignis, die archivierten eingeschlossen."
+
+msgid "Expires after"
+msgstr "Läuft ab nach"
+
+msgid "Export the audit trail"
+msgstr "Den Audit-Trail exportieren"
+
+msgid "Exported a table of an App"
+msgstr "Eine Tabelle einer App exportiert"
+
+msgid "Exported an App's definition"
+msgstr "Die Definition einer App exportiert"
+
+msgid "Fallback"
+msgstr "Ausweichweg"
+
+msgctxt "a kind of value"
+msgid "Fields"
+msgstr "Felder"
+
+msgctxt "a kind of value"
+msgid "File"
+msgstr "Datei"
+
+msgid "Filled in a field on an App's records"
+msgstr "Ein Feld in den Datensätzen einer App ausgefüllt"
+
+msgid "Finished deleting the records a deletion reached"
+msgstr "Das Löschen der Einträge abgeschlossen, die eine Löschung erfasst hat"
+
+msgid "Finished retiring a company skill"
+msgstr "Die Außerdienststellung eines Unternehmens-Skills abgeschlossen"
+
+msgid "Finishes cleanly: the run ends here and gives nothing back."
+msgstr "Endet sauber: Der Lauf endet hier und gibt nichts zurück."
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Gap"
+msgstr "Lücke"
+
+msgid "Gap noticed: {question}"
+msgstr "Lücke bemerkt: {question}"
+
+msgid "Gaps"
+msgstr "Lücken"
+
+msgid "Gave up sending a notification from an App"
+msgstr "Das Senden einer Benachrichtigung aus einer App aufgegeben"
+
+msgid "Gave up sending an event a run sent"
+msgstr "Das Zustellen eines Ereignisses, das eine Ausführung gesendet hat, aufgegeben"
+
+msgid "Give up after"
+msgstr "Aufgeben nach"
+
+msgid "Gives back a list"
+msgstr "Gibt eine Liste zurück"
+
+msgid "Gives back a number"
+msgstr "Gibt eine Zahl zurück"
+
+msgid "Gives back a result"
+msgstr "Gibt ein Ergebnis zurück"
+
+msgid "Gives back fields"
+msgstr "Gibt Felder zurück"
+
+msgid "Gives back text"
+msgstr "Gibt Text zurück"
+
+msgid "Gives back yes or no"
+msgstr "Gibt Ja oder Nein zurück"
+
+msgid "Goes on to each next item only while this holds. Leave it empty for every item."
+msgstr "Geht nur zum nächsten Eintrag weiter, solange dies zutrifft. Leer lassen für jeden Eintrag."
+
+msgid "Grasp App"
+msgstr "Grasp-App"
+
+msgid "Grasp is updating the draft…"
+msgstr "Grasp aktualisiert den Entwurf…"
+
+msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
+msgstr "Grasp oder jemand anderes hat gleichzeitig daran geschrieben, dein Rückgängigmachen würde also deren Änderung rückgängig machen. Aktualisiere, um den Entwurf so zu sehen, wie er jetzt ist."
+
+msgid "Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs."
+msgstr "Grasp oder jemand anderes hat ihn gleichzeitig geändert. Deine Änderung bleibt erhalten: Wende sie erneut auf den aktuellen Entwurf an oder aktualisiere, um die andere Änderung zu sehen."
+
+msgid "Grasp's admin"
+msgstr "Grasps Verwaltung"
+
+msgid "Handed something over to the Brain"
+msgstr "Dem Brain etwas übergeben"
+
+msgid "Hash format"
+msgstr "Hash-Format"
+
+msgid "Held a release of an App"
+msgstr "Ein Release einer App zurückgehalten"
+
+msgid "Held a run's start for someone to confirm"
+msgstr "Den Start einer Ausführung zur Bestätigung zurückgehalten"
+
+msgid "Holds up to {most} events. Grasp records each export in the audit trail."
+msgstr "Enthält bis zu {most} Ereignisse. Grasp hält jeden Export im Audit-Trail fest."
+
+msgid "Hours"
+msgstr "Stunden"
+
+msgid "How many"
+msgstr "Wie viele"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Imported rows into a table of an App"
+msgstr "Zeilen in eine Tabelle einer App importiert"
+
+msgid "In the archive"
+msgstr "Im Archiv"
+
+msgid "Input fields"
+msgstr "Eingabefelder"
+
+msgid "Inputs"
+msgstr "Eingaben"
+
+msgid "Issued a token to an App"
+msgstr "Einer App ein Token ausgestellt"
+
+msgid "JSON, as evidence"
+msgstr "JSON, als Nachweis"
+
+msgid "Keeping what an agent read through a connection failed"
+msgstr "Das Behalten dessen, was ein Agent über eine Verbindung gelesen hat, ist fehlgeschlagen"
+
+msgid "Keeps the file in"
+msgstr "Speichert die Datei in"
+
+msgid "Kept a table or field a new version of an App left out"
+msgstr "Eine Tabelle oder ein Feld behalten, die eine neue Version einer App weggelassen hat"
+
+msgid "Kept what an agent read through a connection in the Brain"
+msgstr "Im Brain behalten, was ein Agent über eine Verbindung gelesen hat"
+
+msgid "Last 24 hours"
+msgstr "Letzte 24 Stunden"
+
+msgid "Last 90 days"
+msgstr "Letzte 90 Tage"
+
+msgid "Leave it empty for the usual limit."
+msgstr "Leer lassen für das übliche Limit."
+
+msgid "Leave it empty to wait until someone answers."
+msgstr "Leer lassen, um zu warten, bis jemand antwortet."
+
+msgid "Let a connector's blocked tool through again"
+msgstr "Ein gesperrtes Werkzeug eines Connectors wieder durchgelassen"
+
+msgid "Let a held release of an App go out"
+msgstr "Ein zurückgehaltenes Release einer App freigegeben"
+
+msgid "Let an App reach a resource"
+msgstr "Einer App Zugriff auf eine Ressource gegeben"
+
+msgid "Linked a directory department to a team"
+msgstr "Eine Verzeichnisabteilung mit einem Team verknüpft"
+
+msgctxt "a kind of value"
+msgid "List"
+msgstr "Liste"
+
+msgid "List to loop over"
+msgstr "Liste zum Durchlaufen"
+
+msgid "Logged, in UTC"
+msgstr "Protokolliert, in UTC"
+
+msgctxt "a workflow step that repeats"
+msgid "Loop"
+msgstr "Schleife"
+
+msgid "Loop (For each)"
+msgstr "Schleife (For each)"
+
+msgid "Match field"
+msgstr "Abgleichsfeld"
+
+msgid "Match value"
+msgstr "Abgleichswert"
+
+msgid "Minutes"
+msgstr "Minuten"
+
+msgctxt "a kind of value"
+msgid "Money"
+msgstr "Geldbetrag"
+
+msgid "Moved a built-in connector to another server"
+msgstr "Einen integrierten Connector auf einen anderen Server verschoben"
+
+msgid "Name at least one person."
+msgstr "Nenne mindestens eine Person."
+
+msgid "Name the event it waits for."
+msgstr "Nenne das Ereignis, auf das er wartet."
+
+msgid "Narrowed a kind of tool for one app"
+msgstr "Eine Art Werkzeug für eine App eingeschränkt"
+
+msgid "Newer event"
+msgstr "Neueres Ereignis"
+
+msgid "Nobody is named yet to approve a new tool."
+msgstr "Noch niemand ist benannt, der ein neues Tool freigibt."
+
+msgid "Not confirmed by the board yet"
+msgstr "Noch nicht von der Geschäftsleitung bestätigt"
+
+msgid "Noted a question asked in a chat app, to keep in its person's own Brain"
+msgstr "Eine in einer Chat-App gestellte Frage notiert, um sie im eigenen Brain der Person zu behalten"
+
+msgctxt "a kind of value"
+msgid "Number"
+msgstr "Zahl"
+
+msgid "Older event"
+msgstr "Älteres Ereignis"
+
+msgid "On behalf of"
+msgstr "Im Auftrag von"
+
+msgid "On behalf of, by ID"
+msgstr "Im Auftrag von, nach ID"
+
+msgctxt "a kind of value"
+msgid "One of a set"
+msgstr "Auswahl"
+
+msgid "Only run when…"
+msgstr "Nur ausführen, wenn…"
+
+msgid "Opened a link from an App's page"
+msgstr "Einen Link von der Seite einer App geöffnet"
+
+msgid "Organization default"
+msgstr "Standard der Organisation"
+
+msgid "Other steps read this one"
+msgstr "Andere Schritte lesen diesen"
+
+msgid "Outcome"
+msgstr "Ergebnis"
+
+msgid "Paused a workflow"
+msgstr "Einen Workflow pausiert"
+
+msgid "People and timing"
+msgstr "Personen und Timing"
+
+msgctxt "a kind of value"
+msgid "Person"
+msgstr "Person"
+
+msgid "Person or ID: {name}"
+msgstr "Person oder ID: {name}"
+
+msgid "Platform"
+msgstr "Plattform"
+
+msgid "Pointed Stephen at a company app"
+msgstr "Stephen auf eine App des Unternehmens ausgerichtet"
+
+msgid "Pointed Stephen at a shared mailbox"
+msgstr "Stephen auf ein geteiltes Postfach ausgerichtet"
+
+msgid "Proposed a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens vorgeschlagen"
+
+msgid "Published a file"
+msgstr "Eine Datei veröffentlicht"
+
+msgid "Published a template"
+msgstr "Eine Vorlage veröffentlicht"
+
+msgid "Published a version of an App only in part"
+msgstr "Eine Version einer App nur teilweise veröffentlicht"
+
+msgid "Published a workflow's contract"
+msgstr "Den Vertrag eines Workflows veröffentlicht"
+
+msgid "Publishing a version of an App failed"
+msgstr "Das Veröffentlichen einer Version einer App ist fehlgeschlagen"
+
+msgid "Rated an answer"
+msgstr "Eine Antwort bewertet"
+
+msgid "Read a published template"
+msgstr "Eine veröffentlichte Vorlage gelesen"
+
+msgid "Read the directory's people"
+msgstr "Die Personen des Verzeichnisses gelesen"
+
+msgid "Read the organization's people for a workflow's start form"
+msgstr "Die Personen der Organisation für das Startformular eines Workflows gelesen"
+
+msgid "Reads info from"
+msgstr "Liest Infos aus"
+
+msgid "Reason"
+msgstr "Grund"
+
+msgid "Recorded by"
+msgstr "Erfasst von"
+
+msgid "Recorded what a connected tool's call read from"
+msgstr "Festgehalten, woraus der Aufruf eines verbundenen Werkzeugs gelesen hat"
+
+msgid "Redo"
+msgstr "Wiederholen"
+
+msgid "Refresh"
+msgstr "Aktualisieren"
+
+msgid "Refused a notification from an App"
+msgstr "Eine Benachrichtigung aus einer App abgelehnt"
+
+msgid "Refused a run's call its review doesn't show"
+msgstr "Einen Aufruf einer Ausführung abgelehnt, den ihre Prüfung nicht zeigt"
+
+msgid "Refused an App reading the organization's people"
+msgstr "Einer App das Lesen der Personen der Organisation verweigert"
+
+msgid "Refused an App's code something its manifest doesn't allow"
+msgstr "Dem Code einer App etwas verweigert, das ihr Manifest nicht erlaubt"
+
+msgid "Refused an event a run sent"
+msgstr "Ein Ereignis abgelehnt, das eine Ausführung gesendet hat"
+
+msgid "Refused an event for a workflow"
+msgstr "Ein Ereignis für einen Workflow abgelehnt"
+
+msgid "Refused to start a run"
+msgstr "Den Start einer Ausführung abgelehnt"
+
+msgid "Released a workflow's name"
+msgstr "Den Namen eines Workflows freigegeben"
+
+msgid "Removed a member from an App"
+msgstr "Ein Mitglied aus einer App entfernt"
+
+msgid "Removed an App"
+msgstr "Eine App entfernt"
+
+msgid "Removed an integration from an App"
+msgstr "Eine Integration aus einer App entfernt"
+
+msgid "Renamed a chat"
+msgstr "Einen Chat umbenannt"
+
+msgid "Renamed a table or field of an App's data"
+msgstr "Eine Tabelle oder ein Feld in den Daten einer App umbenannt"
+
+msgid "Renamed a workflow"
+msgstr "Einen Workflow umbenannt"
+
+msgid "Request ID"
+msgstr "Anfrage-ID"
+
+msgid "Reset an App's data"
+msgstr "Die Daten einer App zurückgesetzt"
+
+msgid "Reset an App's preview"
+msgstr "Die Vorschau einer App zurückgesetzt"
+
+msgid "Reset what a workflow keeps between its runs"
+msgstr "Zurückgesetzt, was ein Workflow zwischen seinen Ausführungen behält"
+
+msgid "Restored a draft"
+msgstr "Einen Entwurf wiederhergestellt"
+
+msgid "Restored an App"
+msgstr "Eine App wiederhergestellt"
+
+msgid "Result"
+msgstr "Ergebnis"
+
+msgid "Resumed a workflow"
+msgstr "Einen Workflow fortgesetzt"
+
+msgid "Retired a company skill"
+msgstr "Einen Unternehmens-Skill außer Dienst gestellt"
+
+msgid "Retired a memory in the Brain"
+msgstr "Eine Erinnerung im Brain ausgemustert"
+
+msgid "Retired an approval of packages a later one replaced"
+msgstr "Eine Freigabe von Paketen ausgemustert, die eine spätere ersetzt hat"
+
+msgid "Revoked a release of an App"
+msgstr "Ein Release einer App widerrufen"
+
+msgid "Revoked what a workflow may reach"
+msgstr "Widerrufen, worauf ein Workflow zugreifen darf"
+
+msgid "Rewrote an App's records with its version's migration"
+msgstr "Die Datensätze einer App mit der Migration ihrer Version neu geschrieben"
+
+msgid "Run ID"
+msgstr "Ausführungs-ID"
+
+msgid "Runs steps, with a way for when they fail."
+msgstr "Führt Schritte aus, mit einem Weg für den Fall, dass sie fehlschlagen."
+
+msgid "Said what became of a call of unknown outcome"
+msgstr "Angegeben, was aus einem Aufruf mit unbekanntem Ergebnis wurde"
+
+msgid "Saved a draft"
+msgstr "Einen Entwurf gespeichert"
+
+msgid "Saved a memory in the Brain"
+msgstr "Eine Erinnerung im Brain gespeichert"
+
+msgid "Saved an App as a blueprint"
+msgstr "Eine App als Blueprint gespeichert"
+
+msgid "Saved changes to an App"
+msgstr "Änderungen an einer App gespeichert"
+
+msgid "Say why the run stops."
+msgstr "Sag, warum der Lauf stoppt."
+
+msgid "Sealed a release of an App"
+msgstr "Ein Release einer App versiegelt"
+
+msgid "Search actions…"
+msgstr "Aktionen suchen…"
+
+msgid "Seconds"
+msgstr "Sekunden"
+
+msgid "Sent a notification from an App"
+msgstr "Eine Benachrichtigung aus einer App gesendet"
+
+msgid "Sent a workflow an event"
+msgstr "Einem Workflow ein Ereignis gesendet"
+
+msgid "Set a link of an App's own"
+msgstr "Einen eigenen Link einer App festgelegt"
+
+msgid "Set aside deleting the records a deletion reached, as it kept failing"
+msgstr "Das Löschen der Einträge, die eine Löschung erfasst hat, zurückgestellt, weil es immer wieder fehlschlug"
+
+msgid "Set its triggers"
+msgstr "Auslöser festlegen"
+
+msgid "Short error label"
+msgstr "Kurzes Fehlerkennzeichen"
+
+msgid "Show the events"
+msgstr "Ereignisse anzeigen"
+
+msgid "Signed a member out of every device"
+msgstr "Ein Mitglied auf allen Geräten abgemeldet"
+
+msgid "Started a run"
+msgstr "Eine Ausführung gestartet"
+
+msgid "Started a test run of a workflow"
+msgstr "Einen Testlauf eines Workflows gestartet"
+
+msgid "Started by run"
+msgstr "Gestartet von Ausführung"
+
+msgid "Started deleting the records a deletion reached"
+msgstr "Mit dem Löschen der Einträge begonnen, die eine Löschung erfasst hat"
+
+msgid "Started testing a workflow on one item"
+msgstr "Begonnen, einen Workflow an einem Element zu testen"
+
+msgid "Step ID"
+msgstr "Schritt-ID"
+
+msgid "Steps inside"
+msgstr "Schritte darin"
+
+msgid "Steps it tries"
+msgstr "Schritte, die er versucht"
+
+msgctxt "a workflow step that ends it"
+msgid "Stop"
+msgstr "Stopp"
+
+msgid "Stop · Ends the run and says why"
+msgstr "Stopp · Beendet den Lauf und sagt, warum"
+
+msgid "Stop with an error"
+msgstr "Mit einem Fehler stoppen"
+
+msgid "Stopped a test run of a workflow"
+msgstr "Einen Testlauf eines Workflows gestoppt"
+
+msgid "Stopped offering an App as a blueprint"
+msgstr "Eine App nicht mehr als Blueprint angeboten"
+
+msgid "Stops the run"
+msgstr "Stoppt den Lauf"
+
+msgid "Succeeded"
+msgstr "Erfolgreich"
+
+msgid "Synced a connected system into the Brain"
+msgstr "Ein verbundenes System ins Brain synchronisiert"
+
+msgctxt "a kind of value"
+msgid "Text"
+msgstr "Text"
+
+msgid "The archived events that match are included."
+msgstr "Die passenden archivierten Ereignisse sind enthalten."
+
+msgid "The board"
+msgstr "Die Geschäftsleitung"
+
+msgid "The Brain refused something handed over to it"
+msgstr "Das Brain hat etwas abgelehnt, das ihm übergeben wurde"
+
+msgid "The draft changed meanwhile"
+msgstr "Der Entwurf hat sich inzwischen geändert"
+
+msgid "The model is set for the whole workflow, or by your organization."
+msgstr "Das Modell wird für den ganzen Workflow oder von deiner Organisation festgelegt."
+
+msgid "The monthly budget for AI is not set yet."
+msgstr "Das Monatsbudget für KI ist noch nicht festgelegt."
+
+msgid "The new name wasn't saved."
+msgstr "Der neue Name wurde nicht gespeichert."
+
+msgid "The record as JSON"
+msgstr "Der Eintrag als JSON"
+
+msgid "The same wait each time"
+msgstr "Jedes Mal gleich lange warten"
+
+msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
+msgstr "Der Schritt, den du geändert hast, ist nicht mehr im Entwurf: Grasp oder jemand anderes hat ihn entfernt. Aktualisiere, um den Entwurf so zu sehen, wie er jetzt ist."
+
+msgid "the workflow's result"
+msgstr "das Ergebnis des Workflows"
+
+msgid "This doesn't pass yet"
+msgstr "Das besteht die Prüfung noch nicht"
+
+msgid "This event recorded nothing more."
+msgstr "Dieses Ereignis hat nichts weiter erfasst."
+
+msgid "This isn't valid JSON."
+msgstr "Das ist kein gültiges JSON."
+
+msgid "Title"
+msgstr "Titel"
+
+msgid "Tokens"
+msgstr "Tokens"
+
+msgid "Took a workflow off an App"
+msgstr "Einen Workflow von einer App gelöst"
+
+msgid "Took back an App's reach of a resource"
+msgstr "Einer App den Zugriff auf eine Ressource wieder entzogen"
+
+msgid "Took tools away from a connected app"
+msgstr "Einer verbundenen App Werkzeuge entzogen"
+
+msgctxt "what starts a workflow, the first stage on its canvas"
+msgid "Trigger"
+msgstr "Auslöser"
+
+msgid "Try / Catch"
+msgstr "Try / Catch"
+
+msgid "Try / On failure"
+msgstr "Try / Bei Fehler"
+
+msgid "Turned a kind of tool on or off, or changed for whom"
+msgstr "Eine Art Werkzeug ein- oder ausgeschaltet oder geändert, für wen"
+
+msgid "Twice as long each time"
+msgstr "Jedes Mal doppelt so lange"
+
+msgid "Two or more dotted lower-case words, like invoice.rejected."
+msgstr "Zwei oder mehr durch Punkte getrennte kleingeschriebene Wörter, etwa invoice.rejected."
+
+msgid "Type: {type}"
+msgstr "Typ: {type}"
+
+msgid "Unit"
+msgstr "Einheit"
+
+msgid "Updated an App's blueprint"
+msgstr "Den Blueprint einer App aktualisiert"
+
+msgid "Used a fallback model"
+msgstr "Ein Ersatzmodell verwendet"
+
+msgid "Uses"
+msgstr "Nutzt"
+
+msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Vision enthält die Ziele der Geschäftsleitung, Teams, wie jedes Team arbeitet, Workflows die zeitraubende Arbeit, die sich automatisieren ließe, Tools die eingesetzten Apps, Lücken, was noch unbekannt ist, und Quellen jedes Gespräch und Dokument, Wort für Wort."
+
+msgid "Wait for an event"
+msgstr "Auf ein Ereignis warten"
+
+msgid "Waits between tries"
+msgstr "Wartet zwischen Versuchen"
+
+msgid "Waits for a set time."
+msgstr "Wartet eine festgelegte Zeit."
+
+msgid "Waits until something happens, at most so long."
+msgstr "Wartet, bis etwas passiert, höchstens so lange."
+
+msgid "Was refused a permission"
+msgstr "Eine Berechtigung wurde verweigert"
+
+msgid "Was refused creating a workflow"
+msgstr "Durfte keinen Workflow erstellen"
+
+msgid "Was refused declining a held action"
+msgstr "Durfte eine zurückgehaltene Aktion nicht ablehnen"
+
+msgid "Was refused deleting a data store"
+msgstr "Durfte einen Datenspeicher nicht löschen"
+
+msgid "Was refused releasing a workflow's name"
+msgstr "Durfte den Namen eines Workflows nicht freigeben"
+
+msgid "Was refused saying what became of a call of unknown outcome"
+msgstr "Durfte nicht angeben, was aus einem Aufruf mit unbekanntem Ergebnis wurde"
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Weeks"
+msgstr "Wochen"
+
+msgid "What it holds"
+msgstr "Was er enthält"
+
+msgid "What it must equal, as JSON: {\"$expr\": \"…\"} for a value from the run."
+msgstr "Womit es übereinstimmen muss, als JSON: {\"$expr\": \"…\"} für einen Wert aus dem Lauf."
+
+msgid "What it passes, as JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "Was er übergibt, als JSON: Ein aus dem Lauf ermittelter Wert ist {\"$expr\": \"…\"}."
+
+msgid "What starts it: {startTitle}"
+msgstr "Was ihn startet: {startTitle}"
+
+msgid "What the AI does with what it reads, in plain words."
+msgstr "Was die KI mit dem Gelesenen macht, in einfachen Worten."
+
+msgid "What the run gives back, as Returns says. Empty it to give nothing back."
+msgstr "Was der Lauf zurückgibt, wie unter „Gibt zurück“ beschrieben. Leere es, um nichts zurückzugeben."
+
+msgid "What they see with the question, as JSON."
+msgstr "Was sie mit der Frage sehen, als JSON."
+
+msgid "When, in UTC"
+msgstr "Wann, in UTC"
+
+msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."
+msgstr "Wo in den Daten des Ereignisses gesucht wird, etwa /orderId. Leer lassen, um jedes zu nehmen."
+
+msgid "Why the run stops, as people see it."
+msgstr "Warum der Lauf stoppt, wie Personen es sehen."
+
+msgid "Withdrew a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung zurückgezogen"
+
+msgid "Withdrew a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens zurückgezogen"
+
+msgid "Withdrew packages nothing uses any more"
+msgstr "Pakete zurückgezogen, die nichts mehr verwendet"
+
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Workflow"
+msgstr "Workflow"
+
+msgctxt "a group of workflow steps on its canvas"
+msgid "Workflow action"
+msgstr "Workflow-Aktion"
+
+msgid "Workflow finishes"
+msgstr "Workflow endet"
+
+msgid "Workflow runs"
+msgstr "Workflow-Ausführungen"
+
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a source spoke about"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a tool or team is part of"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgid "Wrote what a workflow keeps between its runs"
+msgstr "Geschrieben, was ein Workflow zwischen seinen Ausführungen behält"
+
+msgctxt "a kind of value"
+msgid "Yes or no"
+msgstr "Ja oder Nein"
+
+msgid "Your change didn't go through"
+msgstr "Deine Änderung wurde nicht übernommen"

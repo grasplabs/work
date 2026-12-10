@@ -23845,3 +23845,1242 @@ msgstr "Zoom to fit"
 #: src/settings/time-zone-field.tsx
 msgid "Zurich"
 msgstr "Zurich"
+
+msgid "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+msgstr "{0, plural, one {{readers} reads what it gives: deleting it leaves that step broken until it's changed.} other {{readers} read what it gives: deleting it leaves them broken until they're changed.}}"
+
+msgid "{conversations, plural, one {# conversation} other {# conversations}}"
+msgstr "{conversations, plural, one {# conversation} other {# conversations}}"
+
+msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+msgstr "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
+
+msgid "{count, plural, one {# step} other {# steps}}"
+msgstr "{count, plural, one {# step} other {# steps}}"
+
+msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+msgstr "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
+
+msgid "{count, plural, one {Once more} other {Up to # more times}}"
+msgstr "{count, plural, one {Once more} other {Up to # more times}}"
+
+msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+msgstr "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
+
+msgid "{documents, plural, one {# document} other {# documents}}"
+msgstr "{documents, plural, one {# document} other {# documents}}"
+
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# gap} other {# gaps}}"
+
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# goal} other {# goals}}"
+
+msgctxt "an action a connected app can take, after the app's name"
+msgid "{holder}: {member}"
+msgstr "{holder}: {member}"
+
+msgid "{name} is invited but not interviewed yet."
+msgstr "{name} is invited but not interviewed yet."
+
+msgid "{name} is named, but not seen in use yet."
+msgstr "{name} is named, but not seen in use yet."
+
+msgid "{open, plural, one {# open question} other {# open questions}}"
+msgstr "{open, plural, one {# open question} other {# open questions}}"
+
+msgid "{open} still open"
+msgstr "{open} still open"
+
+msgid "{start} to {end}"
+msgstr "{start} to {end}"
+
+msgid "{teams, plural, one {# team} other {# teams}}"
+msgstr "{teams, plural, one {# team} other {# teams}}"
+
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
+
+msgid "{uninterviewed} of {total} not interviewed yet"
+msgstr "{uninterviewed} of {total} not interviewed yet"
+
+msgid "{unnamed} of {total} seen in use, never named"
+msgstr "{unnamed} of {total} seen in use, never named"
+
+msgid "{unseen} of {total} named, not seen in use"
+msgstr "{unseen} of {total} named, not seen in use"
+
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# piece of work} other {# pieces of work}}"
+
+msgid "A connection's account changed at its provider"
+msgstr "A connection's account changed at its provider"
+
+msgid "A connector's server changed its tools"
+msgstr "A connector's server changed its tools"
+
+msgid "A held action expired before anyone confirmed it"
+msgstr "A held action expired before anyone confirmed it"
+
+msgid "A later decision replaced a skill's retirement"
+msgstr "A later decision replaced a skill's retirement"
+
+msgid "A later decision replaced a skill's share"
+msgstr "A later decision replaced a skill's share"
+
+msgid "A little longer each time"
+msgstr "A little longer each time"
+
+msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
+msgstr "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
+
+msgid "A short error label, like invoice.rejected. Leave it empty to catch any failure."
+msgstr "A short error label, like invoice.rejected. Leave it empty to catch any failure."
+
+msgid "About: {target}"
+msgstr "About: {target}"
+
+msgid "Acted on the Brain's report"
+msgstr "Acted on the Brain's report"
+
+msgid "Actor"
+msgstr "Actor"
+
+msgid "Actor ID"
+msgstr "Actor ID"
+
+msgid "Add a step after {after}"
+msgstr "Add a step after {after}"
+
+msgid "Add a step after {name}"
+msgstr "Add a step after {name}"
+
+msgid "Add a step before {name}"
+msgstr "Add a step before {name}"
+
+msgid "Add a step to {way}"
+msgstr "Add a step to {way}"
+
+msgid "Add a way to {name}"
+msgstr "Add a way to {name}"
+
+msgid "Add branch"
+msgstr "Add branch"
+
+msgid "Add step"
+msgstr "Add step"
+
+msgid "Add the first step"
+msgstr "Add the first step"
+
+msgid "Added a connector by its server's address"
+msgstr "Added a connector by its server's address"
+
+msgid "Added a shared skill to the company's skills"
+msgstr "Added a shared skill to the company's skills"
+
+msgid "Added an integration to an App"
+msgstr "Added an integration to an App"
+
+msgid "Advanced"
+msgstr "Advanced"
+
+msgid "AI and logic"
+msgstr "AI and logic"
+
+msgid "Allowed more tools of a connected app"
+msgstr "Allowed more tools of a connected app"
+
+msgid "An App read the organization's people"
+msgstr "An App read the organization's people"
+
+msgid "An expression for the list: the steps inside run once for each item."
+msgstr "An expression for the list: the steps inside run once for each item."
+
+msgid "An expression for the moment it goes on."
+msgstr "An expression for the moment it goes on."
+
+msgid "An expression for the people who decide."
+msgstr "An expression for the people who decide."
+
+msgid "An expression: the step runs only when it holds. Leave it empty to always run."
+msgstr "An expression: the step runs only when it holds. Leave it empty to always run."
+
+msgid "An expression: the Yes way runs when it holds, the No way when it doesn't."
+msgstr "An expression: the Yes way runs when it holds, the No way when it doesn't."
+
+msgid "Answered one of the Brain's questions"
+msgstr "Answered one of the Brain's questions"
+
+msgid "Any event"
+msgstr "Any event"
+
+msgid "Any time"
+msgstr "Any time"
+
+msgctxt "a kind of value"
+msgid "Any value"
+msgstr "Any value"
+
+msgid "Anyone"
+msgstr "Anyone"
+
+msgid "Approved a version of the company's own connector"
+msgstr "Approved a version of the company's own connector"
+
+msgid "Approved sharing a skill with the company"
+msgstr "Approved sharing a skill with the company"
+
+msgid "Approved what a workflow may reach"
+msgstr "Approved what a workflow may reach"
+
+msgid "Archived a chat"
+msgstr "Archived a chat"
+
+msgid "As an export holds it"
+msgstr "As an export holds it"
+
+msgid "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "As JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+
+msgid "Ask Grasp in the chat to give back a result."
+msgstr "Ask Grasp in the chat to give back a result."
+
+msgid "Ask Grasp in the chat to give this workflow AI first."
+msgstr "Ask Grasp in the chat to give this workflow AI first."
+
+msgid "Ask Grasp in the chat to set up an event first."
+msgstr "Ask Grasp in the chat to set up an event first."
+
+msgid "Ask Grasp in the chat to set up who decides first."
+msgstr "Ask Grasp in the chat to set up who decides first."
+
+msgid "Asked for an action on the Brain's report"
+msgstr "Asked for an action on the Brain's report"
+
+msgid "Asked for an app that isn't offered yet"
+msgstr "Asked for an app that isn't offered yet"
+
+msgid "Asked to share a skill with the company"
+msgstr "Asked to share a skill with the company"
+
+msgid "Attaches files from"
+msgstr "Attaches files from"
+
+msgid "Automatic retries"
+msgstr "Automatic retries"
+
+msgid "Between tries"
+msgstr "Between tries"
+
+msgid "Blocked a connector's tool"
+msgstr "Blocked a connector's tool"
+
+msgid "Bound a workflow to an App"
+msgstr "Bound a workflow to an App"
+
+msgctxt "a workflow step that goes one way or another"
+msgid "Branch"
+msgstr "Branch"
+
+msgid "Branch (If)"
+msgstr "Branch (If)"
+
+msgctxt "the ways a workflow step goes on, on its canvas"
+msgid "Branches"
+msgstr "Branches"
+
+msgid "Brought back an archived chat"
+msgstr "Brought back an archived chat"
+
+msgid "Built a version of a workflow"
+msgstr "Built a version of a workflow"
+
+msgid "Built a version of an App"
+msgstr "Built a version of an App"
+
+msgid "Called an App outside Grasp"
+msgstr "Called an App outside Grasp"
+
+msgid "Carried out an action asked on the Brain's report, or failed to"
+msgstr "Carried out an action asked on the Brain's report, or failed to"
+
+msgid "Catches"
+msgstr "Catches"
+
+msgid "Changed a connector"
+msgstr "Changed a connector"
+
+msgid "Changed a draft"
+msgstr "Changed a draft"
+
+msgid "Changed a memory in the Brain"
+msgstr "Changed a memory in the Brain"
+
+msgid "Changed a team's details"
+msgstr "Changed a team's details"
+
+msgid "Changed a version"
+msgstr "Changed a version"
+
+msgid "Changed a webhook source"
+msgstr "Changed a webhook source"
+
+msgid "Changed a workflow's parameters"
+msgstr "Changed a workflow's parameters"
+
+msgid "Changed a workflow's process"
+msgstr "Changed a workflow's process"
+
+msgid "Changed an App's settings"
+msgstr "Changed an App's settings"
+
+msgid "Changed an organization setting"
+msgstr "Changed an organization setting"
+
+msgid "Changed one of the Brain's questions"
+msgstr "Changed one of the Brain's questions"
+
+msgid "Changed the Brain's records"
+msgstr "Changed the Brain's records"
+
+msgid "Changed the company's own connector"
+msgstr "Changed the company's own connector"
+
+msgid "Changed the onboarding"
+msgstr "Changed the onboarding"
+
+msgid "Changed the organization"
+msgstr "Changed the organization"
+
+msgid "Changed the organization's billing settings"
+msgstr "Changed the organization's billing settings"
+
+msgid "Changed their name"
+msgstr "Changed their name"
+
+msgid "Changed what the Brain is given"
+msgstr "Changed what the Brain is given"
+
+msgid "Changed what the Brain kept from a connection"
+msgstr "Changed what the Brain kept from a connection"
+
+msgid "Changed whether members may make their own agents"
+msgstr "Changed whether members may make their own agents"
+
+msgid "Changed which tools a connected app allows"
+msgstr "Changed which tools a connected app allows"
+
+msgid "Changed who may ask for a workflow"
+msgstr "Changed who may ask for a workflow"
+
+msgid "Checked a run's call against its review"
+msgstr "Checked a run's call against its review"
+
+msgid "Chose a skill for a task"
+msgstr "Chose a skill for a task"
+
+msgid "Chose what a connection's tool may do in chats"
+msgstr "Chose what a connection's tool may do in chats"
+
+msgid "Chose which places of a shared connection sync into the Brain"
+msgstr "Chose which places of a shared connection sync into the Brain"
+
+msgid "Clear all"
+msgstr "Clear all"
+
+msgid "Closed one of the Brain's questions"
+msgstr "Closed one of the Brain's questions"
+
+msgid "Confirmed a held action"
+msgstr "Confirmed a held action"
+
+msgid "Confirmed a run's held start"
+msgstr "Confirmed a run's held start"
+
+msgid "Connected app"
+msgstr "Connected app"
+
+msgid "Connected apps"
+msgstr "Connected apps"
+
+msgid "Connections service"
+msgstr "Connections service"
+
+msgid "Copy the event as JSON"
+msgstr "Copy the event as JSON"
+
+msgid "Couldn't read a notification an App asked to send"
+msgstr "Couldn't read a notification an App asked to send"
+
+msgid "Created a workflow"
+msgstr "Created a workflow"
+
+msgid "Created an App"
+msgstr "Created an App"
+
+msgid "Created the company's own connector"
+msgstr "Created the company's own connector"
+
+msgid "CSV, for a spreadsheet"
+msgstr "CSV, for a spreadsheet"
+
+msgid "Custom range"
+msgstr "Custom range"
+
+msgctxt "a kind of value"
+msgid "Date and time"
+msgstr "Date and time"
+
+msgid "Dates"
+msgstr "Dates"
+
+msgid "Decided on sharing a skill"
+msgstr "Decided on sharing a skill"
+
+msgid "Decided whether two records are the same thing"
+msgstr "Decided whether two records are the same thing"
+
+msgid "Declined a held action"
+msgstr "Declined a held action"
+
+msgid "Declined a run's held start"
+msgstr "Declined a run's held start"
+
+msgid "Declined sharing a skill with the company"
+msgstr "Declined sharing a skill with the company"
+
+msgid "Delete anyway"
+msgstr "Delete anyway"
+
+msgid "Deleted a batch of the records a deletion reached"
+msgstr "Deleted a batch of the records a deletion reached"
+
+msgid "Deleted a chat"
+msgstr "Deleted a chat"
+
+msgid "Deleted a file"
+msgstr "Deleted a file"
+
+msgid "Deleted a workflow"
+msgstr "Deleted a workflow"
+
+msgid "Deleted an old release of an App"
+msgstr "Deleted an old release of an App"
+
+msgid "Deleted the company's own connector"
+msgstr "Deleted the company's own connector"
+
+msgid "Details shown"
+msgstr "Details shown"
+
+msgid "Didn't keep what an agent read through a connection, and recorded why"
+msgstr "Didn't keep what an agent read through a connection, and recorded why"
+
+msgid "Didn't start a workflow from an email"
+msgstr "Didn't start a workflow from an email"
+
+msgid "Discard"
+msgstr "Discard"
+
+msgid "Discarded a draft"
+msgstr "Discarded a draft"
+
+msgid "Don't retry"
+msgstr "Don't retry"
+
+msgid "Done by"
+msgstr "Done by"
+
+msgid "Done by: {kind}"
+msgstr "Done by: {kind}"
+
+msgid "Dotted words, like invoice.paid; more than one with a comma between."
+msgstr "Dotted words, like invoice.paid; more than one with a comma between."
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Downloaded a run's file"
+msgstr "Downloaded a run's file"
+
+msgid "Downloaded the export of their own Brain"
+msgstr "Downloaded the export of their own Brain"
+
+msgid "Dropped an email for a workflow"
+msgstr "Dropped an email for a workflow"
+
+msgid "Dropped an event for a workflow"
+msgstr "Dropped an event for a workflow"
+
+msgid "Duplicate"
+msgstr "Duplicate"
+
+msgctxt "a kind of value"
+msgid "Duration"
+msgstr "Duration"
+
+msgid "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
+msgstr "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
+
+msgid "Email addresses or groups, comma between."
+msgstr "Email addresses or groups, comma between."
+
+msgctxt "where a workflow's run ends"
+msgid "End"
+msgstr "End"
+
+msgid "Ends the run and says why."
+msgstr "Ends the run and says why."
+
+msgid "Entered the company's own sign-in client for a connector"
+msgstr "Entered the company's own sign-in client for a connector"
+
+msgid "Erased an App's data"
+msgstr "Erased an App's data"
+
+msgid "Erased an erased member's own connections"
+msgstr "Erased an erased member's own connections"
+
+msgid "Erased memories from the Brain"
+msgstr "Erased memories from the Brain"
+
+msgid "Event: {event}"
+msgstr "Event: {event}"
+
+msgid "Events about this"
+msgstr "Events about this"
+
+msgid "Every event in the trail."
+msgstr "Every event in the trail."
+
+msgid "Every event the filters match, oldest first, to keep as evidence for an audit or an investigation."
+msgstr "Every event the filters match, oldest first, to keep as evidence for an audit or an investigation."
+
+msgid "Every event, the archived ones included."
+msgstr "Every event, the archived ones included."
+
+msgid "Expires after"
+msgstr "Expires after"
+
+msgid "Export the audit trail"
+msgstr "Export the audit trail"
+
+msgid "Exported a table of an App"
+msgstr "Exported a table of an App"
+
+msgid "Exported an App's definition"
+msgstr "Exported an App's definition"
+
+msgid "Fallback"
+msgstr "Fallback"
+
+msgctxt "a kind of value"
+msgid "Fields"
+msgstr "Fields"
+
+msgctxt "a kind of value"
+msgid "File"
+msgstr "File"
+
+msgid "Filled in a field on an App's records"
+msgstr "Filled in a field on an App's records"
+
+msgid "Finished deleting the records a deletion reached"
+msgstr "Finished deleting the records a deletion reached"
+
+msgid "Finished retiring a company skill"
+msgstr "Finished retiring a company skill"
+
+msgid "Finishes cleanly: the run ends here and gives nothing back."
+msgstr "Finishes cleanly: the run ends here and gives nothing back."
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Gap"
+msgstr "Gap"
+
+msgid "Gap noticed: {question}"
+msgstr "Gap noticed: {question}"
+
+msgid "Gaps"
+msgstr "Gaps"
+
+msgid "Gave up sending a notification from an App"
+msgstr "Gave up sending a notification from an App"
+
+msgid "Gave up sending an event a run sent"
+msgstr "Gave up sending an event a run sent"
+
+msgid "Give up after"
+msgstr "Give up after"
+
+msgid "Gives back a list"
+msgstr "Gives back a list"
+
+msgid "Gives back a number"
+msgstr "Gives back a number"
+
+msgid "Gives back a result"
+msgstr "Gives back a result"
+
+msgid "Gives back fields"
+msgstr "Gives back fields"
+
+msgid "Gives back text"
+msgstr "Gives back text"
+
+msgid "Gives back yes or no"
+msgstr "Gives back yes or no"
+
+msgid "Goes on to each next item only while this holds. Leave it empty for every item."
+msgstr "Goes on to each next item only while this holds. Leave it empty for every item."
+
+msgid "Grasp App"
+msgstr "Grasp App"
+
+msgid "Grasp is updating the draft…"
+msgstr "Grasp is updating the draft…"
+
+msgid "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
+msgstr "Grasp or someone else wrote it at the same time, so your undo would undo theirs. Refresh to see the draft as it is now."
+
+msgid "Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs."
+msgstr "Grasp or someone else wrote it at the same time. Your change is kept: make it again on the draft as it is now, or refresh to see theirs."
+
+msgid "Grasp's admin"
+msgstr "Grasp's admin"
+
+msgid "Handed something over to the Brain"
+msgstr "Handed something over to the Brain"
+
+msgid "Hash format"
+msgstr "Hash format"
+
+msgid "Held a release of an App"
+msgstr "Held a release of an App"
+
+msgid "Held a run's start for someone to confirm"
+msgstr "Held a run's start for someone to confirm"
+
+msgid "Holds up to {most} events. Grasp records each export in the audit trail."
+msgstr "Holds up to {most} events. Grasp records each export in the audit trail."
+
+msgid "Hours"
+msgstr "Hours"
+
+msgid "How many"
+msgstr "How many"
+
+msgid "ID"
+msgstr "ID"
+
+msgid "Imported rows into a table of an App"
+msgstr "Imported rows into a table of an App"
+
+msgid "In the archive"
+msgstr "In the archive"
+
+msgid "Input fields"
+msgstr "Input fields"
+
+msgid "Inputs"
+msgstr "Inputs"
+
+msgid "Issued a token to an App"
+msgstr "Issued a token to an App"
+
+msgid "JSON, as evidence"
+msgstr "JSON, as evidence"
+
+msgid "Keeping what an agent read through a connection failed"
+msgstr "Keeping what an agent read through a connection failed"
+
+msgid "Keeps the file in"
+msgstr "Keeps the file in"
+
+msgid "Kept a table or field a new version of an App left out"
+msgstr "Kept a table or field a new version of an App left out"
+
+msgid "Kept what an agent read through a connection in the Brain"
+msgstr "Kept what an agent read through a connection in the Brain"
+
+msgid "Last 24 hours"
+msgstr "Last 24 hours"
+
+msgid "Last 90 days"
+msgstr "Last 90 days"
+
+msgid "Leave it empty for the usual limit."
+msgstr "Leave it empty for the usual limit."
+
+msgid "Leave it empty to wait until someone answers."
+msgstr "Leave it empty to wait until someone answers."
+
+msgid "Let a connector's blocked tool through again"
+msgstr "Let a connector's blocked tool through again"
+
+msgid "Let a held release of an App go out"
+msgstr "Let a held release of an App go out"
+
+msgid "Let an App reach a resource"
+msgstr "Let an App reach a resource"
+
+msgid "Linked a directory department to a team"
+msgstr "Linked a directory department to a team"
+
+msgctxt "a kind of value"
+msgid "List"
+msgstr "List"
+
+msgid "List to loop over"
+msgstr "List to loop over"
+
+msgid "Logged, in UTC"
+msgstr "Logged, in UTC"
+
+msgctxt "a workflow step that repeats"
+msgid "Loop"
+msgstr "Loop"
+
+msgid "Loop (For each)"
+msgstr "Loop (For each)"
+
+msgid "Match field"
+msgstr "Match field"
+
+msgid "Match value"
+msgstr "Match value"
+
+msgid "Minutes"
+msgstr "Minutes"
+
+msgctxt "a kind of value"
+msgid "Money"
+msgstr "Money"
+
+msgid "Moved a built-in connector to another server"
+msgstr "Moved a built-in connector to another server"
+
+msgid "Name at least one person."
+msgstr "Name at least one person."
+
+msgid "Name the event it waits for."
+msgstr "Name the event it waits for."
+
+msgid "Narrowed a kind of tool for one app"
+msgstr "Narrowed a kind of tool for one app"
+
+msgid "Newer event"
+msgstr "Newer event"
+
+msgid "Nobody is named yet to approve a new tool."
+msgstr "Nobody is named yet to approve a new tool."
+
+msgid "Not confirmed by the board yet"
+msgstr "Not confirmed by the board yet"
+
+msgid "Noted a question asked in a chat app, to keep in its person's own Brain"
+msgstr "Noted a question asked in a chat app, to keep in its person's own Brain"
+
+msgctxt "a kind of value"
+msgid "Number"
+msgstr "Number"
+
+msgid "Older event"
+msgstr "Older event"
+
+msgid "On behalf of"
+msgstr "On behalf of"
+
+msgid "On behalf of, by ID"
+msgstr "On behalf of, by ID"
+
+msgctxt "a kind of value"
+msgid "One of a set"
+msgstr "One of a set"
+
+msgid "Only run when…"
+msgstr "Only run when…"
+
+msgid "Opened a link from an App's page"
+msgstr "Opened a link from an App's page"
+
+msgid "Organization default"
+msgstr "Organization default"
+
+msgid "Other steps read this one"
+msgstr "Other steps read this one"
+
+msgid "Outcome"
+msgstr "Outcome"
+
+msgid "Paused a workflow"
+msgstr "Paused a workflow"
+
+msgid "People and timing"
+msgstr "People and timing"
+
+msgctxt "a kind of value"
+msgid "Person"
+msgstr "Person"
+
+msgid "Person or ID: {name}"
+msgstr "Person or ID: {name}"
+
+msgid "Platform"
+msgstr "Platform"
+
+msgid "Pointed Stephen at a company app"
+msgstr "Pointed Stephen at a company app"
+
+msgid "Pointed Stephen at a shared mailbox"
+msgstr "Pointed Stephen at a shared mailbox"
+
+msgid "Proposed a version of the company's own connector"
+msgstr "Proposed a version of the company's own connector"
+
+msgid "Published a file"
+msgstr "Published a file"
+
+msgid "Published a template"
+msgstr "Published a template"
+
+msgid "Published a version of an App only in part"
+msgstr "Published a version of an App only in part"
+
+msgid "Published a workflow's contract"
+msgstr "Published a workflow's contract"
+
+msgid "Publishing a version of an App failed"
+msgstr "Publishing a version of an App failed"
+
+msgid "Rated an answer"
+msgstr "Rated an answer"
+
+msgid "Read a published template"
+msgstr "Read a published template"
+
+msgid "Read the directory's people"
+msgstr "Read the directory's people"
+
+msgid "Read the organization's people for a workflow's start form"
+msgstr "Read the organization's people for a workflow's start form"
+
+msgid "Reads info from"
+msgstr "Reads info from"
+
+msgid "Reason"
+msgstr "Reason"
+
+msgid "Recorded by"
+msgstr "Recorded by"
+
+msgid "Recorded what a connected tool's call read from"
+msgstr "Recorded what a connected tool's call read from"
+
+msgid "Redo"
+msgstr "Redo"
+
+msgid "Refresh"
+msgstr "Refresh"
+
+msgid "Refused a notification from an App"
+msgstr "Refused a notification from an App"
+
+msgid "Refused a run's call its review doesn't show"
+msgstr "Refused a run's call its review doesn't show"
+
+msgid "Refused an App reading the organization's people"
+msgstr "Refused an App reading the organization's people"
+
+msgid "Refused an App's code something its manifest doesn't allow"
+msgstr "Refused an App's code something its manifest doesn't allow"
+
+msgid "Refused an event a run sent"
+msgstr "Refused an event a run sent"
+
+msgid "Refused an event for a workflow"
+msgstr "Refused an event for a workflow"
+
+msgid "Refused to start a run"
+msgstr "Refused to start a run"
+
+msgid "Released a workflow's name"
+msgstr "Released a workflow's name"
+
+msgid "Removed a member from an App"
+msgstr "Removed a member from an App"
+
+msgid "Removed an App"
+msgstr "Removed an App"
+
+msgid "Removed an integration from an App"
+msgstr "Removed an integration from an App"
+
+msgid "Renamed a chat"
+msgstr "Renamed a chat"
+
+msgid "Renamed a table or field of an App's data"
+msgstr "Renamed a table or field of an App's data"
+
+msgid "Renamed a workflow"
+msgstr "Renamed a workflow"
+
+msgid "Request ID"
+msgstr "Request ID"
+
+msgid "Reset an App's data"
+msgstr "Reset an App's data"
+
+msgid "Reset an App's preview"
+msgstr "Reset an App's preview"
+
+msgid "Reset what a workflow keeps between its runs"
+msgstr "Reset what a workflow keeps between its runs"
+
+msgid "Restored a draft"
+msgstr "Restored a draft"
+
+msgid "Restored an App"
+msgstr "Restored an App"
+
+msgid "Result"
+msgstr "Result"
+
+msgid "Resumed a workflow"
+msgstr "Resumed a workflow"
+
+msgid "Retired a company skill"
+msgstr "Retired a company skill"
+
+msgid "Retired a memory in the Brain"
+msgstr "Retired a memory in the Brain"
+
+msgid "Retired an approval of packages a later one replaced"
+msgstr "Retired an approval of packages a later one replaced"
+
+msgid "Revoked a release of an App"
+msgstr "Revoked a release of an App"
+
+msgid "Revoked what a workflow may reach"
+msgstr "Revoked what a workflow may reach"
+
+msgid "Rewrote an App's records with its version's migration"
+msgstr "Rewrote an App's records with its version's migration"
+
+msgid "Run ID"
+msgstr "Run ID"
+
+msgid "Runs steps, with a way for when they fail."
+msgstr "Runs steps, with a way for when they fail."
+
+msgid "Said what became of a call of unknown outcome"
+msgstr "Said what became of a call of unknown outcome"
+
+msgid "Saved a draft"
+msgstr "Saved a draft"
+
+msgid "Saved a memory in the Brain"
+msgstr "Saved a memory in the Brain"
+
+msgid "Saved an App as a blueprint"
+msgstr "Saved an App as a blueprint"
+
+msgid "Saved changes to an App"
+msgstr "Saved changes to an App"
+
+msgid "Say why the run stops."
+msgstr "Say why the run stops."
+
+msgid "Sealed a release of an App"
+msgstr "Sealed a release of an App"
+
+msgid "Search actions…"
+msgstr "Search actions…"
+
+msgid "Seconds"
+msgstr "Seconds"
+
+msgid "Sent a notification from an App"
+msgstr "Sent a notification from an App"
+
+msgid "Sent a workflow an event"
+msgstr "Sent a workflow an event"
+
+msgid "Set a link of an App's own"
+msgstr "Set a link of an App's own"
+
+msgid "Set aside deleting the records a deletion reached, as it kept failing"
+msgstr "Set aside deleting the records a deletion reached, as it kept failing"
+
+msgid "Set its triggers"
+msgstr "Set its triggers"
+
+msgid "Short error label"
+msgstr "Short error label"
+
+msgid "Show the events"
+msgstr "Show the events"
+
+msgid "Signed a member out of every device"
+msgstr "Signed a member out of every device"
+
+msgid "Started a run"
+msgstr "Started a run"
+
+msgid "Started a test run of a workflow"
+msgstr "Started a test run of a workflow"
+
+msgid "Started by run"
+msgstr "Started by run"
+
+msgid "Started deleting the records a deletion reached"
+msgstr "Started deleting the records a deletion reached"
+
+msgid "Started testing a workflow on one item"
+msgstr "Started testing a workflow on one item"
+
+msgid "Step ID"
+msgstr "Step ID"
+
+msgid "Steps inside"
+msgstr "Steps inside"
+
+msgid "Steps it tries"
+msgstr "Steps it tries"
+
+msgctxt "a workflow step that ends it"
+msgid "Stop"
+msgstr "Stop"
+
+msgid "Stop · Ends the run and says why"
+msgstr "Stop · Ends the run and says why"
+
+msgid "Stop with an error"
+msgstr "Stop with an error"
+
+msgid "Stopped a test run of a workflow"
+msgstr "Stopped a test run of a workflow"
+
+msgid "Stopped offering an App as a blueprint"
+msgstr "Stopped offering an App as a blueprint"
+
+msgid "Stops the run"
+msgstr "Stops the run"
+
+msgid "Succeeded"
+msgstr "Succeeded"
+
+msgid "Synced a connected system into the Brain"
+msgstr "Synced a connected system into the Brain"
+
+msgctxt "a kind of value"
+msgid "Text"
+msgstr "Text"
+
+msgid "The archived events that match are included."
+msgstr "The archived events that match are included."
+
+msgid "The board"
+msgstr "The board"
+
+msgid "The Brain refused something handed over to it"
+msgstr "The Brain refused something handed over to it"
+
+msgid "The draft changed meanwhile"
+msgstr "The draft changed meanwhile"
+
+msgid "The model is set for the whole workflow, or by your organization."
+msgstr "The model is set for the whole workflow, or by your organization."
+
+msgid "The monthly budget for AI is not set yet."
+msgstr "The monthly budget for AI is not set yet."
+
+msgid "The new name wasn't saved."
+msgstr "The new name wasn't saved."
+
+msgid "The record as JSON"
+msgstr "The record as JSON"
+
+msgid "The same wait each time"
+msgstr "The same wait each time"
+
+msgid "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
+msgstr "The step you changed isn't in the draft any more: Grasp or someone else removed it. Refresh to see the draft as it is now."
+
+msgid "the workflow's result"
+msgstr "the workflow's result"
+
+msgid "This doesn't pass yet"
+msgstr "This doesn't pass yet"
+
+msgid "This event recorded nothing more."
+msgstr "This event recorded nothing more."
+
+msgid "This isn't valid JSON."
+msgstr "This isn't valid JSON."
+
+msgid "Title"
+msgstr "Title"
+
+msgid "Tokens"
+msgstr "Tokens"
+
+msgid "Took a workflow off an App"
+msgstr "Took a workflow off an App"
+
+msgid "Took back an App's reach of a resource"
+msgstr "Took back an App's reach of a resource"
+
+msgid "Took tools away from a connected app"
+msgstr "Took tools away from a connected app"
+
+msgctxt "what starts a workflow, the first stage on its canvas"
+msgid "Trigger"
+msgstr "Trigger"
+
+msgid "Try / Catch"
+msgstr "Try / Catch"
+
+msgid "Try / On failure"
+msgstr "Try / On failure"
+
+msgid "Turned a kind of tool on or off, or changed for whom"
+msgstr "Turned a kind of tool on or off, or changed for whom"
+
+msgid "Twice as long each time"
+msgstr "Twice as long each time"
+
+msgid "Two or more dotted lower-case words, like invoice.rejected."
+msgstr "Two or more dotted lower-case words, like invoice.rejected."
+
+msgid "Type: {type}"
+msgstr "Type: {type}"
+
+msgid "Unit"
+msgstr "Unit"
+
+msgid "Updated an App's blueprint"
+msgstr "Updated an App's blueprint"
+
+msgid "Used a fallback model"
+msgstr "Used a fallback model"
+
+msgid "Uses"
+msgstr "Uses"
+
+msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
+
+msgid "Wait for an event"
+msgstr "Wait for an event"
+
+msgid "Waits between tries"
+msgstr "Waits between tries"
+
+msgid "Waits for a set time."
+msgstr "Waits for a set time."
+
+msgid "Waits until something happens, at most so long."
+msgstr "Waits until something happens, at most so long."
+
+msgid "Was refused a permission"
+msgstr "Was refused a permission"
+
+msgid "Was refused creating a workflow"
+msgstr "Was refused creating a workflow"
+
+msgid "Was refused declining a held action"
+msgstr "Was refused declining a held action"
+
+msgid "Was refused deleting a data store"
+msgstr "Was refused deleting a data store"
+
+msgid "Was refused releasing a workflow's name"
+msgstr "Was refused releasing a workflow's name"
+
+msgid "Was refused saying what became of a call of unknown outcome"
+msgstr "Was refused saying what became of a call of unknown outcome"
+
+msgid "Webhook"
+msgstr "Webhook"
+
+msgid "Weeks"
+msgstr "Weeks"
+
+msgid "What it holds"
+msgstr "What it holds"
+
+msgid "What it must equal, as JSON: {\"$expr\": \"…\"} for a value from the run."
+msgstr "What it must equal, as JSON: {\"$expr\": \"…\"} for a value from the run."
+
+msgid "What it passes, as JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+msgstr "What it passes, as JSON: a value worked out from the run is {\"$expr\": \"…\"}."
+
+msgid "What starts it: {startTitle}"
+msgstr "What starts it: {startTitle}"
+
+msgid "What the AI does with what it reads, in plain words."
+msgstr "What the AI does with what it reads, in plain words."
+
+msgid "What the run gives back, as Returns says. Empty it to give nothing back."
+msgstr "What the run gives back, as Returns says. Empty it to give nothing back."
+
+msgid "What they see with the question, as JSON."
+msgstr "What they see with the question, as JSON."
+
+msgid "When, in UTC"
+msgstr "When, in UTC"
+
+msgid "Where in the event's data to look, like /orderId. Leave it empty to take any."
+msgstr "Where in the event's data to look, like /orderId. Leave it empty to take any."
+
+msgid "Why the run stops, as people see it."
+msgstr "Why the run stops, as people see it."
+
+msgid "Withdrew a run's held start"
+msgstr "Withdrew a run's held start"
+
+msgid "Withdrew a version of the company's own connector"
+msgstr "Withdrew a version of the company's own connector"
+
+msgid "Withdrew packages nothing uses any more"
+msgstr "Withdrew packages nothing uses any more"
+
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Workflow"
+msgstr "Workflow"
+
+msgctxt "a group of workflow steps on its canvas"
+msgid "Workflow action"
+msgstr "Workflow action"
+
+msgid "Workflow finishes"
+msgstr "Workflow finishes"
+
+msgid "Workflow runs"
+msgstr "Workflow runs"
+
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a source spoke about"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgctxt "note property: the workflows a tool or team is part of"
+msgid "Workflows"
+msgstr "Workflows"
+
+msgid "Wrote what a workflow keeps between its runs"
+msgstr "Wrote what a workflow keeps between its runs"
+
+msgctxt "a kind of value"
+msgid "Yes or no"
+msgstr "Yes or no"
+
+msgid "Your change didn't go through"
+msgstr "Your change didn't go through"
