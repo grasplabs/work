@@ -1,5 +1,5 @@
-import { LIGHT } from "../atlas-map.ts";
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../seeded.ts";
+import { LIGHT } from "./layout.ts";
 
 // The neurons the dive into Grasp's thinking prints, from one set of
 // designs (grasplabs/prototype `lib/neuron-library.ts`): `DESIGNS` of each

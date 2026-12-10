@@ -7,14 +7,13 @@ import type {
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
-import type { MapRoom } from "../atlas-map.ts";
 import type { Atlas, RegionId } from "../brain-atlas.ts";
 import { beatsEnd, readFor } from "./beats.ts";
 import type { ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
 import { hoursAt, hoursBeats, hoursMap } from "./hours.ts";
 import type { HoursFigure } from "./hours.ts";
-import type { ThinkingMap } from "./layout.ts";
+import type { MapRoom, ThinkingMap } from "./layout.ts";
 import { samePainAt, samePainBeats, samePainMap } from "./same-pain.ts";
 import type { SamePainFigure } from "./same-pain.ts";
 

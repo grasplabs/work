@@ -1,4 +1,4 @@
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../seeded.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import {
   curveDots,

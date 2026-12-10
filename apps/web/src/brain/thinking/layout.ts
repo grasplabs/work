@@ -1,9 +1,61 @@
-import type { Neuron } from "../atlas-map.ts";
+import type { NoteKind } from "../brain.ts";
 
 // A shape of Grasp's thinking laid out in a room of pixels (grasplabs/
 // prototype `lib/thinking-layout.ts`): its neurons, its nerves and its
 // threads, and the measures every shape keeps to, so the line, the names
 // and the nerves sit the same in each. The dive draws it (dive.tsx).
+
+/** The room a shape's neurons have on screen, in pixels. */
+export interface MapRoom {
+  width: number;
+  height: number;
+}
+
+export type NeuronState = "known" | "waiting" | "open";
+
+/** A neuron of a shape, as the dive draws it: the note it stands for, where it sits and how large. */
+export interface Neuron {
+  /** The note's id. */
+  id: string;
+  /** The notes it stands for. */
+  noteIds: string[];
+  kind: NoteKind | "cluster";
+  /** What its name says. */
+  label: string;
+  /** The title in full, when the label leaves part of it off. */
+  title?: string;
+  state: NeuronState;
+  /** The group it sits in. */
+  group: number;
+  /** For an open question: the neuron it sits against. */
+  beside?: number;
+  /** Its soma's radius, in pixels. */
+  r: number;
+  /** Where it sits, in pixels from the middle of the shape's room: x to the right, y up. */
+  x: number;
+  y: number;
+}
+
+/** A name's room under a neuron: never wider or narrower than these, and this far in from its cell's edge, in pixels. */
+const NAME_CELL = { widest: 240, narrowest: 80, inset: 6 };
+/** How far a neuron sits off the middle of its cell, either way, as a share of the cell. */
+const UNEVEN = 0.03;
+
+/** How wide a name may be in a cell so wide: narrower than the cell by more than its neurons are uneven, so two names side by side never touch. */
+export const nameWidth = (cell: number): number =>
+  Math.min(
+    NAME_CELL.widest,
+    Math.max(
+      NAME_CELL.narrowest,
+      cell - Math.max(NAME_CELL.inset, cell * UNEVEN * 2 + 2)
+    )
+  );
+
+/** Where the light comes from, as seen: above and to the left, in front. The brain and every neuron are shaded by it. */
+export const LIGHT: readonly [number, number, number] = (() => {
+  const length = Math.hypot(-0.45, 0.6, 0.66);
+  return [-0.45 / length, 0.6 / length, 0.66 / length] as const;
+})();
 
 /** A neuron of the shape: a team, something said, or a workflow. */
 export interface ThinkingNeuron extends Neuron {

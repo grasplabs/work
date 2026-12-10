@@ -13,8 +13,7 @@ import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { nameWidth } from "../atlas-map.ts";
-import { CLOUD_PITCH } from "../dot-shapes.ts";
+import { CLOUD_PITCH } from "./brain-cloud.ts";
 import { DOT_FLOATS, makePainter, MOST_DOTS } from "./dive-painters.ts";
 import {
   arrived,
@@ -36,7 +35,7 @@ import {
   viewProjection,
 } from "./dive-scene.ts";
 import type { DiveClear, Pose, Screen } from "./dive-scene.ts";
-import { NAME } from "./layout.ts";
+import { NAME, nameWidth } from "./layout.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import { markShared } from "./same-pain.ts";
 import { thinkingMap } from "./shapes.ts";

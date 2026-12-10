@@ -16,7 +16,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FrameLevels } from "../frame/sidebar.tsx";
 import { Route as indexRoute } from "../routes/_shell.brain.index.tsx";
@@ -27,11 +27,16 @@ import { useBrainSection } from "./brain-section.tsx";
 import { buildBrain } from "./brain.ts";
 import { testWorkspace } from "./test-workspace.ts";
 
-// The whole brain's page, as a person reads and uses its list without a
-// pointer: a row per region the company fills and one for the tools, each
-// counted; each row a link in the page's order, which goes into it; the
-// arrow keys and the rows lighting the same region. And the list of tools
-// the tools' row leads to, which marks the tools a question still open names.
+// The Brain's own page. Seen whole: the brain as a still drawing, a mark
+// for each note and a diamond for each question still open, each region
+// named beside it; and the list beside it, as a person reads and uses it
+// without a pointer: a row per region the company fills and one for the
+// tools, each counted, each a link in the page's order that goes into it;
+// the arrow keys, the pointer on the drawing and the rows lighting the same
+// region. Inside a region: the brain a small plate, the chosen note's
+// preview under it, the region's teams as headings and their work as links.
+// And the list of tools the tools' row leads to, which marks the tools a
+// question still open names.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -87,7 +92,8 @@ const BrainSidebar = () => (
 const brainOn = async (
   start: string,
   workspace: Workspace,
-  core: object = {}
+  core: object = {},
+  role = "member"
 ) => {
   const top = createRootRoute({
     component: () => (
@@ -101,7 +107,7 @@ const brainOn = async (
   const shell = createRoute({
     getParentRoute: () => top,
     id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role: "member" } }),
+    beforeLoad: () => ({ identity: { userId: "me", role } }),
   });
   const brainAt = {
     path: "brain",
@@ -186,39 +192,55 @@ const press = (key: string, on: Element = document.body): boolean => {
   return kept;
 };
 
+/** A key pressed on the page, and what it set going done. */
+const pressed = async (key: string) => {
+  press(key);
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
 /** A listener that takes the key itself, as a widget does. */
 const handled = (event: Event) => {
   event.preventDefault();
 };
 
-/** A region's name on the brain, as its button. */
-const nameOnMap = (name: string): HTMLButtonElement => {
+/** A region's name beside the drawing: a way in for the pointer, which the keys reach by the list instead. */
+const nameOnMap = (name: string): HTMLAnchorElement => {
   const found = [
-    ...document.querySelectorAll<HTMLButtonElement>("[data-brain-map] button"),
-  ].find((button) => button.textContent.startsWith(name));
+    ...document.querySelectorAll<HTMLAnchorElement>(
+      "[data-brain-map] div[aria-hidden] > a"
+    ),
+  ].find((link) => link.textContent === name);
   if (found === undefined) {
     throw new Error(`No name ${name} on the brain`);
   }
   return found;
 };
 
-/** The regions' names on the brain that stand lifted. */
+/** The regions' names on the drawing that stand lifted. */
 const liftedOnMap = (): string[] =>
-  [...document.querySelectorAll("[data-brain-map] button[data-lifted]")].map(
-    (button) =>
-      rowLinks().find((link) => button.textContent.startsWith(link.textContent))
-        ?.textContent ?? ""
+  [...document.querySelectorAll("[data-brain-map] a[data-lifted]")].map(
+    (link) => link.textContent
   );
 
-/** What the map and the list light, by name. */
+/** What the drawing and the list light, by name. */
 const litNow = () => ({ map: liftedOnMap(), list: litRows() });
 
-/** The pointer coming to rest on a region's name on the brain. */
-const pointAt = (name: string) => {
+/** The pointer coming onto a region's name on the drawing, or leaving it. */
+const pointAt = (name: string, event = "pointerover") => {
   act(() => {
-    nameOnMap(name).dispatchEvent(
-      new PointerEvent("pointerover", { bubbles: true })
+    nameOnMap(name).dispatchEvent(new PointerEvent(event, { bubbles: true }));
+  });
+};
+
+/** A plain click on `element`, as the pointer makes it. */
+const clickOn = async (element: Element | null | undefined) => {
+  await act(async () => {
+    element?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })
     );
+    await Promise.resolve();
   });
 };
 
@@ -450,59 +472,46 @@ describe("the list beside the brain", () => {
     });
   });
 
-  it("lets go of a region named on the brain once it was gone into", async () => {
+  it("goes into a region by its name beside the drawing, and lights nothing once back out", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
-    const pill = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        "[data-brain-map] button"
-      ),
-    ].find((button) => button.textContent.startsWith("Back office"));
-    act(() => {
-      pill?.focus();
-    });
-    const named = litRows();
-    await act(async () => {
-      pill?.click();
-      await Promise.resolve();
-    });
+    pointAt("Back office");
+    const pointed = litNow();
+    await clickOn(nameOnMap("Back office"));
     const inside = router.state.location.search.region;
-    // Out again by the keys: the region gone into is no longer named.
+    // Out again by the keys: the region gone into is no longer lit.
     press("Escape");
     await untilShown("table");
-    const out = litRows();
+    const out = litNow();
     press("ArrowRight");
-    expect({ named, inside, out, stepped: litRows() }).toStrictEqual({
-      named: ["Back office"],
+    expect({ pointed, inside, out, stepped: litNow() }).toStrictEqual({
+      pointed: { map: ["Back office"], list: ["Back office"] },
       inside: "occipital",
-      out: [],
-      stepped: ["Board"],
+      out: { map: [], list: [] },
+      stepped: { map: ["Board"], list: ["Board"] },
     });
   });
 
-  it("keeps the region named on the brain lit while its name has the focus: the arrows are the name's own", async () => {
+  it("lets go of a region the pointer leaves, and goes into it by its outline on the drawing", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
-    const back = nameOnMap("Back office");
-    focusOn(back);
-    const kept = press("ArrowRight", back);
-    const lit = litNow();
-    // Enter on the name is the name's own: the button goes into its region.
-    const enterKept = press("Enter", back);
-    await act(async () => {
-      back.click();
-      await Promise.resolve();
-    });
+    pointAt("Other teams");
+    const pointed = litNow();
+    pointAt("Other teams", "pointerout");
+    const left = litNow();
+    await clickOn(
+      document.querySelector(
+        '[data-brain-map] svg a:has(> [data-region="parietal"])'
+      )
+    );
     expect({
-      kept,
-      lit,
-      enterKept,
+      pointed,
+      left,
       region: router.state.location.search.region,
     }).toStrictEqual({
-      kept: true,
-      lit: { map: ["Back office"], list: ["Back office"] },
-      enterKept: true,
-      region: "occipital",
+      pointed: { map: ["Other teams"], list: ["Other teams"] },
+      left: { map: [], list: [] },
+      region: "parietal",
     });
   });
 
@@ -559,24 +568,6 @@ describe("the list beside the brain", () => {
     });
   });
 
-  it("lights a region's name the focus comes to on the brain, though the pointer lifted it before the keys moved on", async () => {
-    const router = await brainOn("/brain", withToolQuestion());
-    await untilShown("table");
-    pointAt("Front office");
-    press("ArrowRight");
-    const stepped = litNow();
-    focusOn(nameOnMap("Front office"));
-    expect({
-      stepped,
-      tabbed: litNow(),
-      goes: await enterGoes(router),
-    }).toStrictEqual({
-      stepped: { map: ["Back office"], list: ["Back office"] },
-      tabbed: { map: ["Front office"], list: ["Front office"] },
-      goes: "/brain parietal",
-    });
-  });
-
   it("leaves the arrows alone while Grasp's thinking is shown over the brain", async () => {
     await brainOn(
       "/brain?think=chat-1:1",
@@ -584,8 +575,8 @@ describe("the list beside the brain", () => {
       coreWithThinking()
     );
     await untilShown("table");
-    // Grasp's thinking, drawn over the brain once its chat is read: its dive shows.
-    await untilShown('[data-brain-map] > [data-shown="true"]');
+    // Grasp's thinking, drawn over the brain once its chat is read: its dive, fetched then, shows.
+    await untilShown('[data-shown="true"]:has(> canvas)');
     // The page's own work for it done, as before a key the person presses: its keys follow the thought.
     await act(async () => {
       await Promise.resolve();
@@ -657,5 +648,305 @@ describe("the list beside the brain", () => {
       "Other teams",
       "What came in",
     ]);
+  });
+});
+
+/** The test company with a team nobody in it has been heard yet, in the front office. */
+const withUnheardTeam = (): Workspace => {
+  const ws = testWorkspace();
+  return {
+    ...ws,
+    teams: [
+      ...ws.teams,
+      {
+        id: "team-legal",
+        name: "Legal",
+        sourceId: "src-directory",
+        counts: [{ sourceId: "src-directory", date: "2026-08-20", people: 4 }],
+        stakeholders: [],
+      },
+    ],
+    teamGroups: ws.teamGroups.map((group, at) =>
+      at === 0 ? { ...group, teamIds: [...group.teamIds, "team-legal"] } : group
+    ),
+  };
+};
+
+/** The test company before anyone in a team was heard: its teams on the staff list, what its board said, and nothing more. */
+const nobodyHeard = (): Workspace => {
+  const ws = testWorkspace();
+  const sources = ws.sources.filter(
+    (source) =>
+      !(source.kind === "interview" && source.interviewee !== undefined)
+  );
+  const kept = new Set(sources.map((source) => source.id));
+  return {
+    ...ws,
+    sources,
+    statements: ws.statements.filter((statement) =>
+      kept.has(statement.sourceId)
+    ),
+    gaps: ws.gaps.filter((gap) => kept.has(gap.sourceId)),
+    workflows: [],
+  };
+};
+
+/** How many marks the drawing makes in one look: each mark one shape, begun with a move. */
+const inked = (look: string): number =>
+  (
+    document
+      .querySelector(`[data-brain-map] path[data-ink="${look}"]`)
+      ?.getAttribute("d") ?? ""
+  ).split("M").length - 1;
+
+/** The page's breadcrumb, as read. */
+const crumbsRead = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      'nav[aria-label="Breadcrumb"] li:not([role="presentation"])'
+    ),
+  ].map((item) => item.textContent.trim());
+
+/** The region's own column, under its name. */
+const regionColumn = (): Element | null | undefined =>
+  document.querySelector("h1")?.parentElement?.parentElement;
+
+/** The headings in `within`, each as its level and words. */
+const headingsRead = (within: Element | null | undefined): string[] =>
+  [...(within?.querySelectorAll("h1, h2, h3") ?? [])].map(
+    (heading) => `${heading.tagName} ${heading.textContent}`
+  );
+
+/** The note chosen, as its preview under the plate says it: its title, or what it asks for while none is. */
+const previewRead = (): string | undefined =>
+  document.querySelector('section[aria-label="The note chosen"] h2')
+    ?.textContent ??
+  (document.body.textContent.includes(
+    "Choose a team or a piece of work to see it here."
+  )
+    ? "none chosen"
+    : undefined);
+
+describe("the drawing, and a region from inside", () => {
+  afterEach(() => {
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+    vi.restoreAllMocks();
+  });
+
+  it("draws a mark for each note, a diamond for each question still open, and names each region the company fills beside it, as one picture said in one sentence", async () => {
+    await brainOn("/brain", withUnheardTeam());
+    await untilShown("[data-brain-map]");
+    const figure = document.querySelector("[data-brain-map]");
+    expect({
+      marks: {
+        known: inked("known"),
+        waiting: inked("waiting"),
+        sources: inked("sources"),
+        open: inked("open"),
+      },
+      names: [
+        ...document.querySelectorAll("[data-brain-map] div[aria-hidden] > a"),
+      ].map((name) => name.textContent),
+      // The six regions drawn; the one the company does not fill, its outline alone, no way in.
+      outlines: document.querySelectorAll("[data-brain-map] path[data-region]")
+        .length,
+      waysIn: [...document.querySelectorAll("[data-brain-map] svg a")].map(
+        (way) => way.getAttribute("href")
+      ),
+      // For the keys and a screen reader, the list is the way in: the drawing takes no focus.
+      focusable: [
+        ...(figure?.querySelectorAll<HTMLElement>("a, button") ?? []),
+      ].filter((each) => each.tabIndex >= 0).length,
+      said: figure?.querySelector("figcaption")?.textContent,
+    }).toStrictEqual({
+      // Known: the board's four, the teams heard and their work; waiting: Legal; a tick for each source; a diamond for each question but the one about a tool alone.
+      marks: { known: 16, waiting: 1, sources: 39, open: 5 },
+      names: [
+        "Board",
+        "Front office",
+        "Back office",
+        "Other teams",
+        "What came in",
+      ],
+      outlines: 6,
+      waysIn: [
+        "/brain?region=frontal",
+        "/brain?region=parietal",
+        "/brain?region=occipital",
+        "/brain?region=cerebellum",
+        "/brain?region=stem",
+      ],
+      focusable: 0,
+      said: "A drawing of the brain's regions, one mark for each note in them. The list beside it counts them.",
+    });
+  });
+
+  it("lays a region out beside a small plate: each team a heading, its work links, and a team nobody has heard in a band of its own with the one action that fills it", async () => {
+    await brainOn("/brain?region=parietal", withUnheardTeam(), {}, "admin");
+    await untilShown("h1");
+    const band = [...document.querySelectorAll("section")].find((section) =>
+      section.textContent.includes("Nobody in this team")
+    );
+    const invite = [...document.querySelectorAll("a")].find(
+      (link) => link.textContent === "Invite them to an interview"
+    );
+    expect({
+      crumbs: crumbsRead(),
+      headings: headingsRead(regionColumn()),
+      band: band === undefined ? [] : headingsRead(band),
+      invite: invite?.getAttribute("href"),
+      tile: regionColumn()?.querySelector("li a")?.getAttribute("href"),
+      preview: previewRead(),
+    }).toStrictEqual({
+      crumbs: ["Brain", "Front office"],
+      headings: [
+        "H1 Front office",
+        "H2 Customer service",
+        "H3 Email triage",
+        "H2 Mortgage advice",
+        "H3 Handing a signed mortgage file from advice to client onboarding without retyping it",
+        "H2 Client onboarding",
+        "H3 Client onboarding checks",
+        "H2 Legal",
+      ],
+      // The band under the team nobody has heard: its heading, and no tiles of work.
+      band: ["H2 Legal"],
+      invite: "/settings/interviews",
+      tile: "/brain?region=parietal&note=cand-email",
+      preview: "none chosen",
+    });
+  });
+
+  it("says who can fill a team nobody has heard, to someone who is not an admin", async () => {
+    await brainOn("/brain?region=parietal", withUnheardTeam());
+    await untilShown("h1");
+    expect({
+      said: document.body.textContent.includes(
+        "An admin can invite them to an interview."
+      ),
+      invite: [...document.querySelectorAll("a")].some(
+        (link) => link.textContent === "Invite them to an interview"
+      ),
+    }).toStrictEqual({ said: true, invite: false });
+  });
+
+  it("shows the note chosen under the plate, steps through the region's notes by the arrows, and steps out by Escape", async () => {
+    const router = await brainOn("/brain?region=occipital", withToolQuestion());
+    await untilShown("h1");
+    const before = previewRead();
+    await pressed("ArrowRight");
+    const first = {
+      note: router.state.location.search.note,
+      preview: previewRead(),
+      crumbs: crumbsRead(),
+    };
+    await pressed("ArrowRight");
+    const second = router.state.location.search.note;
+    const tile = regionColumn()?.querySelector("li a");
+    await clickOn(tile);
+    const clicked = {
+      note: router.state.location.search.note,
+      preview: previewRead(),
+      current: tile?.getAttribute("aria-current"),
+    };
+    await pressed("Escape");
+    const outOfNote = router.state.location.searchStr;
+    await pressed("Escape");
+    await untilShown("table");
+    expect({
+      before,
+      first,
+      second,
+      clicked,
+      outOfNote,
+      whole: router.state.location.searchStr,
+      crumbs: crumbsRead(),
+    }).toStrictEqual({
+      before: "none chosen",
+      first: {
+        note: "team-finance",
+        preview: "Finance",
+        crumbs: ["Brain", "Back office"],
+      },
+      second: "cand-invoices",
+      clicked: {
+        note: "cand-invoices",
+        preview: "Supplier invoice approval",
+        current: "page",
+      },
+      outOfNote: "?region=occipital",
+      whole: "",
+      crumbs: ["Brain"],
+    });
+  });
+
+  it("draws a brain nobody has been heard in: its outlines, its teams waiting, what is missing, and the one action that fills it", async () => {
+    await brainOn("/brain", nobodyHeard(), {}, "admin");
+    await untilShown("table");
+    const action = [...document.querySelectorAll("a")].find(
+      (link) => link.textContent === "Invite a team lead to an interview"
+    );
+    expect({
+      marks: { known: inked("known"), waiting: inked("waiting") },
+      outlines: document.querySelectorAll("[data-brain-map] path[data-region]")
+        .length,
+      said: document.body.textContent.includes(
+        "The brain fills as people are heard."
+      ),
+      action: action?.getAttribute("href"),
+    }).toStrictEqual({
+      // Known: what the board said, and the one piece of work a document named; waiting: every team.
+      marks: { known: 5, waiting: 6 },
+      outlines: 6,
+      said: true,
+      action: "/settings/interviews",
+    });
+  });
+
+  it("asks for no frame and sets no timer at rest, whatever the pointer, the keys and the clicks did before, under less motion", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string): MediaQueryList => {
+        const list = new EventTarget();
+        return Object.assign(list, {
+          matches: query === "(prefers-reduced-motion: reduce)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+        });
+      }
+    );
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    pointAt("Back office");
+    press("ArrowRight");
+    await clickOn(nameOnMap("Back office"));
+    await untilShown("h1");
+    press("ArrowRight");
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: {} });
+    });
+    await untilShown("table");
+    // From here the page is at rest: a loop would ask for its next frame within the next few.
+    const later = window.setTimeout.bind(window);
+    const frames = vi.spyOn(window, "requestAnimationFrame");
+    const timers = vi.spyOn(window, "setTimeout");
+    const intervals = vi.spyOn(window, "setInterval");
+    const rested = Promise.withResolvers<true>();
+    later(() => {
+      rested.resolve(true);
+    }, 100);
+    await act(async () => {
+      await rested.promise;
+    });
+    expect({
+      frames: frames.mock.calls.length,
+      timers: timers.mock.calls.length,
+      intervals: intervals.mock.calls.length,
+    }).toStrictEqual({ frames: 0, timers: 0, intervals: 0 });
   });
 });

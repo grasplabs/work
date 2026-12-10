@@ -1,10 +1,17 @@
 import type { StatementKind } from "@grasp-os/shared/brain";
 import type { ThinkingMove, ThinkingStep } from "@grasp-os/shared/thinking";
 
-import type { MapRoom, NeuronState } from "../atlas-map.ts";
 import { BEAT, cut, inTurn, readFor, sayLength } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
+import type {
+  MapRoom,
+  NeuronState,
+  ThinkingMap,
+  ThinkingNerve,
+  ThinkingNeuron,
+  ThinkingProbe,
+} from "./layout.ts";
 import {
   CAPTION,
   NAME,
@@ -13,12 +20,6 @@ import {
   RING,
   SAG,
   TEAM_R,
-} from "./layout.ts";
-import type {
-  ThinkingMap,
-  ThinkingNerve,
-  ThinkingNeuron,
-  ThinkingProbe,
 } from "./layout.ts";
 
 // The shape of Grasp's thinking for whether the same pain hurts more than

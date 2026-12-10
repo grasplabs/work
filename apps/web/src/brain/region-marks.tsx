@@ -6,8 +6,11 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { Plural } from "@lingui/react/macro";
+import { Plural, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
+
+import { isWaiting } from "./brain-atlas.ts";
+import type { Note } from "./brain.ts";
 
 // The marks of the brain's dots, as in the prototype (grasplabs/prototype,
 // packages/grasp: components/knowledge/region-marks.tsx).
@@ -33,6 +36,7 @@ const styles = stylex.create({
     backgroundColor: colors.warning,
     transform: "rotate(45deg) scale(0.85)",
   },
+  state: { display: "inline-flex", alignItems: "center", gap: space["2"] },
   count: {
     display: "inline-flex",
     alignItems: "center",
@@ -64,3 +68,15 @@ export const OpenCount = ({ count }: { count: number }) =>
       </span>
     </span>
   ) : null;
+
+/** A note's state in words, beside its mark: Known or Still waiting, from the one place it is read (`isWaiting`). */
+export const StateLine = ({ note }: { note: Note }) => {
+  const { t } = useLingui();
+  const waiting = isWaiting(note);
+  return (
+    <span {...stylex.props(styles.state)}>
+      <Mark state={waiting ? "waiting" : "known"} />
+      {waiting ? t`Still waiting` : t`Known`}
+    </span>
+  );
+};

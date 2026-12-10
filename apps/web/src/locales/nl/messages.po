@@ -25,6 +25,21 @@ msgctxt "a number that changed: what it was before"
 msgid "(was {before})"
 msgstr "(was {before})"
 
+#. placeholder {0}: work.length
+#: src/brain/region-view.tsx
+msgid "{0, plural, =0 {No pieces of work yet} one {# piece of work} other {# pieces of work}}"
+msgstr "{0, plural, =0 {Nog geen werk} one {# stuk werk} other {# stukken werk}}"
+
+#. placeholder {0}: region.open.length
+#: src/brain/region-view.tsx
+msgid "{0, plural, =0 {No questions still open} one {# question still open} other {# questions still open}}"
+msgstr "{0, plural, =0 {Geen open vragen} one {# vraag nog open} other {# vragen nog open}}"
+
+#. placeholder {0}: sources.length
+#: src/brain/region-view.tsx
+msgid "{0, plural, =0 {No sources yet} one {# source} other {# sources}}"
+msgstr "{0, plural, =0 {Nog geen bronnen} one {# bron} other {# bronnen}}"
+
 #. placeholder {0}: shown.length
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, =0 {Nobody found by that name} one {# person found} other {# people found}}"
@@ -44,6 +59,11 @@ msgstr "{0, plural, one {{names} volgt op {on}.} other {{names} volgen op {on}.}
 #: src/onboarding/leads-step.tsx
 msgid "{0, plural, one {# found} other {# found}}"
 msgstr "{0, plural, one {# gevonden} other {# gevonden}}"
+
+#. placeholder {0}: teams.length
+#: src/brain/region-view.tsx
+msgid "{0, plural, one {# team} other {# teams}}"
+msgstr "{0, plural, one {# team} other {# teams}}"
 
 #. placeholder {0}: effect.statements
 #: src/brain/forget.tsx
@@ -739,6 +759,14 @@ msgstr "{found} is gemeld als malware, dus Grasp heeft de pakketten die ermee zi
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, goedgekeurd voor {name}, heeft nu een bekend beveiligingsprobleem. Het blijft goedgekeurd tot je het bijwerkt of verwijdert."
 
+#: src/brain/brain.ts
+msgid "{gaps, plural, one {# gap} other {# gaps}}"
+msgstr "{gaps, plural, one {# leemte} other {# leemtes}}"
+
+#: src/brain/region-view.tsx
+msgid "{goals, plural, one {# goal} other {# goals}}"
+msgstr "{goals, plural, one {# doel} other {# doelen}}"
+
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
 msgstr "{going, plural, one {Iedereen die meedoet in # team krijgt de link {when}.} other {Iedereen die meedoet in # teams krijgt de link {when}.}}"
@@ -1052,6 +1080,10 @@ msgstr "{name} heeft iets voor je"
 #: src/settings/directory-reads.tsx
 msgid "{name} hasn’t been read yet."
 msgstr "{name} is nog niet uitgelezen."
+
+#: src/routes/_shell.brain.index.tsx
+msgid "{name} holds more than the drawing has room for: it shows a sample of its notes, and the list counts them all."
+msgstr "{name} bevat meer dan de tekening kan tonen: ze toont een steekproef van de notities, en de lijst telt ze allemaal."
 
 #: src/settings/add-connection/words.ts
 msgid "{name} is connected"
@@ -1517,6 +1549,10 @@ msgstr "{source} → {target}"
 msgid "{source} to {target}: {value}, {share}"
 msgstr "{source} naar {target}: {value}, {share}"
 
+#: src/brain/region-view.tsx
+msgid "{sources, plural, one {# source} other {# sources}}"
+msgstr "{sources, plural, one {# bron} other {# bronnen}}"
+
 #: src/brain/brain.ts
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
 msgstr "{sources, plural, one {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bron door {teams}.} other {Tijdrovend werk dat geautomatiseerd kan worden, genoemd in # bronnen door {teams}.}}"
@@ -1625,6 +1661,9 @@ msgstr "{team}: ‘{words}’"
 msgctxt "how many teams named a tool"
 msgid "{teams, plural, one {# team} other {# teams}}"
 msgstr "{teams, plural, one {# team} other {# teams}}"
+#: src/routes/_shell.brain.index.tsx
+msgid "{teams, plural, one {# team is on the staff list. Nobody in it has been heard yet.} other {# teams are on the staff list. Nobody in them has been heard yet.}}"
+msgstr "{teams, plural, one {# team staat op de personeelslijst. Niemand daarin is al gehoord.} other {# teams staan op de personeelslijst. Niemand daarin is al gehoord.}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
@@ -1697,6 +1736,10 @@ msgstr "{trigger}, {chosen}"
 #: src/frame/ui-words.tsx
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
+
+#: src/brain/region-view.tsx
+msgid "{unheard, plural, one {# team not heard yet} other {# teams not heard yet}}"
+msgstr "{unheard, plural, one {# team nog niet gehoord} other {# teams nog niet gehoord}}"
 
 #. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
 #: src/chat/answer-steps.tsx
@@ -1798,6 +1841,10 @@ msgstr "{who}, {when}"
 #: src/frame/ui-words.tsx
 msgid "{words}?"
 msgstr "{words}?"
+
+#: src/brain/region-view.tsx
+msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{work, plural, one {# stuk werk} other {# stukken werk}}"
 
 #: src/settings/ai-spend.tsx
 msgid "{workflow} in {app}"
@@ -1922,6 +1969,10 @@ msgstr "Een verwijderd team"
 msgid "A document or an image"
 msgstr "Een document of een afbeelding"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "A drawing of the brain's regions, one mark for each note in them. The list beside it counts them."
+msgstr "Een tekening van de gebieden van het brein, één teken voor elke notitie erin. De lijst ernaast telt ze."
+
 #: src/apps/data-model-changes.tsx
 msgid "A field of this kind can't be given a value here. Make it optional, or ask in the chat for a change in code."
 msgstr "Een veld van deze soort kan hier geen waarde krijgen. Maak het optioneel, of vraag in de chat om een wijziging in code."
@@ -2024,6 +2075,10 @@ msgstr "Een gepauzeerde workflow start geen nieuwe runs tot je hem hervat."
 msgid "A person approves"
 msgstr "Een persoon keurt goed"
 
+#: src/brain/brain-legend.tsx
+msgid "A question still open"
+msgstr "Een vraag die nog open staat"
+
 #: src/connections/permissions/permission-choice.tsx
 msgid "A Read tool runs without asking, except when a chat would visit a web address the person didn't type there."
 msgstr "Een Lezen-tool draait zonder te vragen, behalve wanneer een chat een webadres zou bezoeken dat de persoon daar niet zelf typte."
@@ -2080,6 +2135,10 @@ msgstr "Een skill"
 #: src/brain/skills-page.tsx
 msgid "A SKILL.md: a name of lowercase letters, digits and hyphens, and a description of when to use it, then the steps. Saving a skill of a name you have already makes its next version."
 msgstr "Een SKILL.md: een naam van kleine letters, cijfers en koppeltekens, en een beschrijving van wanneer je hem gebruikt, dan de stappen. Sla je een skill op met een naam die je al hebt, dan wordt dat de volgende versie."
+
+#: src/brain/brain-legend.tsx
+msgid "A source, which has no state"
+msgstr "Een bron, die geen status heeft"
 
 #: src/onboarding/people-add.tsx
 msgid "A staff list as a CSV or Excel file, a row per person"
@@ -2786,10 +2845,6 @@ msgctxt "inbox filter, short"
 msgid "All"
 msgstr "Alles"
 
-#: src/brain/atlas-overlays.tsx
-msgid "All ({total})"
-msgstr "Alle ({total})"
-
 #: src/agents/setup/apps-picker.tsx
 msgid "All apps"
 msgstr "Alle apps"
@@ -2897,6 +2952,10 @@ msgstr "Amsterdam"
 msgid "An admin"
 msgstr "Een beheerder"
 
+#: src/brain/region-view.tsx
+msgid "An admin can invite them to an interview."
+msgstr "Een beheerder kan ze uitnodigen voor een interview."
+
 #: src/settings/erasures.tsx
 msgid "An admin can still delete a specific document."
 msgstr "Een admin kan een specifiek document nog steeds verwijderen."
@@ -2929,6 +2988,10 @@ msgstr "Een beheerder heeft deze versie van de app nog niet goedgekeurd om zijn 
 #: src/settings/directory-placement.tsx
 msgid "An admin set these by hand, and the directory leaves them as they are."
 msgstr "Een beheerder heeft deze met de hand ingesteld, en de directory laat ze zo."
+
+#: src/routes/_shell.brain.index.tsx
+msgid "An admin starts it by inviting a team lead to an interview."
+msgstr "Een beheerder begint door een teamleider uit te nodigen voor een interview."
 
 #: src/pages/frame-failure.tsx
 msgid "An admin turned off this version of the App, so the page was stopped. Someone who builds it can publish another version from History."
@@ -4750,6 +4813,10 @@ msgstr "Kies een bron."
 #: src/settings/directory-placement.tsx
 msgid "Choose a team"
 msgstr "Kies een team"
+
+#: src/brain/note-preview.tsx
+msgid "Choose a team or a piece of work to see it here."
+msgstr "Kies een team of een stuk werk om het hier te zien."
 
 #: src/apps/app-workflows.tsx
 msgid "Choose a workflow"
@@ -7965,10 +8032,6 @@ msgstr "Eerst laat ik je heel even zien hoe alles werkt. Je kunt gewoon tegen me
 msgid "Fit"
 msgstr "Passend"
 
-#: src/brain/atlas-overlays.tsx
-msgid "Fit and center"
-msgstr "Passend maken en centreren"
-
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Fit to the screen"
 msgstr "Passend in beeld"
@@ -9685,6 +9748,10 @@ msgstr "Afgeronde interviews, dag voor dag"
 msgid "Invite"
 msgstr "Uitnodigen"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "Invite a team lead to an interview"
+msgstr "Een teamleider uitnodigen voor een interview"
+
 #: src/settings/invitations.tsx
 msgid "Invite people"
 msgstr "Mensen uitnodigen"
@@ -9692,6 +9759,10 @@ msgstr "Mensen uitnodigen"
 #: src/settings/team-members-dialog.tsx
 msgid "Invite them from the people list first."
 msgstr "Nodig ze eerst uit vanuit de lijst met mensen."
+
+#: src/brain/region-view.tsx
+msgid "Invite them to an interview"
+msgstr "Uitnodigen voor een interview"
 
 #: src/routes/_shell.settings.members.tsx
 msgid "Invited"
@@ -10354,7 +10425,9 @@ msgstr "Kennis"
 #: src/brain/atlas-overlays.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
+#: src/brain/brain-legend.tsx
 #: src/brain/region-list.tsx
+#: src/brain/region-marks.tsx
 msgid "Known"
 msgstr "Bekend"
 
@@ -10646,10 +10719,6 @@ msgstr "Licht"
 msgid "Light edge"
 msgstr "Lichte rand"
 
-#: src/brain/atlas-overlays.tsx
-msgid "Light up the dots"
-msgstr "Stippen oplichten"
-
 #: src/settings/backdrop-settings.tsx
 msgid "Lime"
 msgstr "Limoen"
@@ -10718,6 +10787,14 @@ msgstr "Een chatapp-account gekoppeld"
 #: src/settings/chat-accounts.tsx
 msgid "Linked chat accounts"
 msgstr "Gekoppelde chataccounts"
+
+#: src/brain/note-preview.tsx
+msgid "Linked in other regions"
+msgstr "Gekoppeld in andere gebieden"
+
+#: src/brain/note-preview.tsx
+msgid "Linked to {name}, in {region}"
+msgstr "Gekoppeld aan {name}, in {region}"
 
 #: src/settings/interview-links.tsx
 msgid "links"
@@ -11353,6 +11430,7 @@ msgid "Money"
 msgstr "Geld"
 
 #: src/brain/brain.ts
+#: src/brain/note-preview.tsx
 msgid "Monthly budget for AI"
 msgstr "Maandbudget voor AI"
 
@@ -12241,6 +12319,9 @@ msgstr "Nog geen enkel team heeft eigen skills."
 msgctxt "the pieces of work no team is named for"
 msgid "No team yet"
 msgstr "Nog geen team"
+#: src/routes/_shell.brain.index.tsx
+msgid "No team is on the staff list yet, and nobody has been heard."
+msgstr "Er staat nog geen team op de personeelslijst, en niemand is gehoord."
 
 #: src/routes/_shell.settings.profile.tsx
 msgid "No teams"
@@ -12374,6 +12455,10 @@ msgstr "Niemand in het bijzonder"
 #: src/error-words.ts
 msgid "Nobody in this role can sign in to Grasp yet, so there's no one to ask. Add someone to this role on the staff list, or make sure they can sign in."
 msgstr "Niemand in deze rol kan al inloggen bij Grasp, dus er is nog niemand om het te vragen. Voeg iemand met deze rol toe aan de personeelslijst, of zorg dat diegene kan inloggen."
+
+#: src/brain/region-view.tsx
+msgid "Nobody in this team has been heard yet."
+msgstr "Niemand in dit team is al gehoord."
 
 #: src/error-words.ts
 msgid "Nobody in this team is waiting for a reminder: nobody was asked yet, or everyone has finished."
@@ -12994,6 +13079,10 @@ msgstr "Er is niets toegevoegd. Corrigeer deze rijen en probeer het opnieuw."
 msgid "Nothing yet"
 msgstr "Nog niets"
 
+#: src/brain/region-view.tsx
+msgid "Nothing yet."
+msgstr "Nog niets."
+
 #: src/brain/memories-page.tsx
 msgid "Nothing you can read"
 msgstr "Niets wat je mag lezen"
@@ -13278,6 +13367,10 @@ msgstr "Zodra ze een versie heeft, kan ze gekopieerd worden."
 #: src/agents/agent-templates.ts
 msgid "One briefing per meeting, starting with its time and title."
 msgstr "Eén briefing per vergadering, die begint met de tijd en de titel."
+
+#: src/brain/brain-legend.tsx
+msgid "One mark is one note"
+msgstr "Eén teken is één notitie"
 
 #: src/agents/agent-templates.ts
 msgid "One message that starts with \"Leads to follow up:\", then a line per draft: name, company, days quiet."
@@ -13596,6 +13689,10 @@ msgstr "De chat openen"
 msgid "Open the connection"
 msgstr "Verbinding openen"
 
+#: src/brain/note-preview.tsx
+msgid "Open the note"
+msgstr "Notitie openen"
+
 #: src/settings/interviews.tsx
 msgid "Open the onboarding"
 msgstr "Open de onboarding"
@@ -13637,10 +13734,6 @@ msgstr "Grasp voor het hele bedrijf geopend"
 #: src/frame/sign-in/sign-in.tsx
 msgid "Opening {provider}"
 msgstr "{provider} wordt geopend"
-
-#: src/brain/note-reveal.tsx
-msgid "Opening the note"
-msgstr "De notitie gaat open"
 
 #: src/routes/interview.tsx
 msgid "Opening your conversation…"
@@ -14584,6 +14677,9 @@ msgstr "Vraag gesteld: {question}"
 msgctxt "a group of notes in the brain: what is still unknown"
 msgid "Questions"
 msgstr "Vragen"
+#: src/brain/note-preview.tsx
+msgid "Questions still open"
+msgstr "Vragen die nog open staan"
 
 #: src/chat/thread.tsx
 msgid "Queued"
@@ -16721,7 +16817,6 @@ msgid "Should it work on its own?"
 msgstr "Moet hij zelfstandig werken?"
 
 #: src/apps/app-data-model.tsx
-#: src/brain/atlas-overlays.tsx
 msgid "Show"
 msgstr "Tonen"
 
@@ -17717,7 +17812,9 @@ msgstr "Nog bezig · {tries} pogingen"
 #: src/brain/atlas-overlays.tsx
 #: src/brain/brain-list.tsx
 #: src/brain/brain-lists.tsx
+#: src/brain/brain-legend.tsx
 #: src/brain/region-list.tsx
+#: src/brain/region-marks.tsx
 msgid "Still waiting"
 msgstr "Wacht nog"
 
@@ -18571,6 +18668,10 @@ msgstr "De keten van het auditlogboek is gebroken"
 msgid "The best part of its passage"
 msgstr "Het beste deel van de passage"
 
+#: src/routes/_shell.brain.index.tsx
+msgid "The brain fills as people are heard."
+msgstr "Het brein vult zich naarmate mensen gehoord worden."
+
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "Het Brain heeft nog niets uit deze versie geleerd."
@@ -18603,6 +18704,10 @@ msgstr "Het brein bewaart mogelijk, alleen voor jou, een deel van wat een agent 
 msgid "The Brain, as each run's person may read it"
 msgstr "Het Brein, zoals de persoon van elke run het mag lezen"
 
+#: src/brain/region-view.tsx
+msgid "The brain, with {name} lit."
+msgstr "Het brein, met {name} uitgelicht."
+
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "De pagina's van het Brain"
@@ -18610,10 +18715,6 @@ msgstr "De pagina's van het Brain"
 #: src/brain/region-list.tsx
 msgid "The brain's regions, counted"
 msgstr "De regio's van het brein, geteld"
-
-#: src/brain/atlas-overlays.tsx
-msgid "The brain's view"
-msgstr "Weergave van het brein"
 
 #: src/workflows/business-process.tsx
 msgid "The business process {name} serves"
@@ -18958,6 +19059,10 @@ msgstr "Het nieuwe geheim"
 msgid "The next one"
 msgstr "De volgende"
 
+#: src/brain/note-preview.tsx
+msgid "The note chosen"
+msgstr "De gekozen notitie"
+
 #: src/inbox/inbox-page.tsx
 msgid "The one before"
 msgstr "De vorige"
@@ -19194,6 +19299,10 @@ msgstr "Het geheim van de webhook"
 #: src/inbox/report-view.tsx
 msgid "The week's figures"
 msgstr "De cijfers van de week"
+
+#: src/brain/region-view.tsx
+msgid "The whole brain"
+msgstr "Het hele brein"
 
 #: src/connections/connection-list.tsx
 msgid "the whole connection"
@@ -22256,6 +22365,10 @@ msgstr "Wat de aanroepen antwoorden is geen JSON."
 msgid "What the client shares, and our own desk research. Adds policies, procedures and process examples."
 msgstr "Wat de klant deelt, en ons eigen deskresearch. Voegt beleid, procedures en voorbeelden van processen toe."
 
+#: src/brain/brain-legend.tsx
+msgid "What the marks say"
+msgstr "Wat de tekens zeggen"
+
 #: src/agents/agent-brief.ts
 msgid "What the person asking shares or names."
 msgstr "Wat de vraagsteller deelt of noemt."
@@ -22648,6 +22761,7 @@ msgid "Who answers for the App: who is asked about it and decides what changes."
 msgstr "Wie verantwoordelijk is voor de app: aan wie er vragen over gesteld worden en wie beslist wat er verandert."
 
 #: src/brain/brain.ts
+#: src/brain/note-preview.tsx
 msgid "Who approves a new tool"
 msgstr "Wie keurt een nieuwe tool goed"
 
@@ -23814,7 +23928,6 @@ msgstr "Je weekrapport"
 msgid "Yours"
 msgstr "Van jou"
 
-#: src/brain/atlas-overlays.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom"
 msgstr "Zoom"
@@ -23823,14 +23936,12 @@ msgstr "Zoom"
 msgid "Zoom {percent}%"
 msgstr "Zoom {percent}%"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom in"
 msgstr "Inzoomen"
 
-#: src/brain/atlas-overlays.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx

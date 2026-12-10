@@ -1,11 +1,10 @@
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 
-import type { MapRoom } from "../atlas-map.ts";
 import { BEAT, inTurn } from "./beats.ts";
 import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
+import type { MapRoom, ThinkingMap, ThinkingNeuron } from "./layout.ts";
 import { CAPTION, NAME, PAIR_UNDER, PHONE, RING, TEAM_R } from "./layout.ts";
-import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
 
 // The shape of Grasp's thinking for where the hours go (grasplabs/
 // prototype `lib/thinking-hours.ts`): the brain's workflows in a ring as

@@ -22,10 +22,9 @@ export const brainStyles = stylex.create({
   // (#2503's shell, `roomForChat`); docked or floating, the chat leaves
   // the page its usual room.
   underChatBar: { paddingBlockEnd: space["24"] },
-  // The brain, a part or a note, over which a note's dots are carried in.
-  // Its words, where a part sets none, and the atlas's dots take the
-  // card's own ink, as #2503's App shell gives its card (the shell's
-  // text), where the page's would be the body's.
+  // The brain, a part or a note. Its words, where a part sets none, and
+  // the thinking's dots take the card's own ink, as #2503's App shell gives
+  // its card (the shell's text), where the page's would be the body's.
   page: {
     color: colors.sidebarForeground,
     position: "relative",

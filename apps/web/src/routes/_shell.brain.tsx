@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useSearch } from "@tanstack/react-router";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
+import { inCompanyOrder } from "../brain/brain-counts.ts";
 import type { BrainData } from "../brain/brain-data.ts";
 import { BrainPending } from "../brain/brain-pending.tsx";
 import { brainSections } from "../brain/brain-sections.ts";
@@ -17,8 +18,8 @@ import {
 import type { Folder, Note } from "../brain/brain.ts";
 import { NoteActions } from "../brain/note-actions.tsx";
 import { onArticle } from "../brain/note-page.tsx";
-import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
+import { isRegion } from "../brain/region-id.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
 import { PageNotLoaded } from "../frame/page-states.tsx";
@@ -27,8 +28,8 @@ import type { Crumb } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 
 // The Brain, as the prototype lays it out (`routes/brain.tsx`): its
-// navigation on the left; on the right the brain itself, an atlas to
-// explore, a part's page, or one note. The workspace is read once on the
+// navigation on the left; on the right the brain itself, drawn whole or a
+// region from inside, a part's page, or one note. The workspace is read once on the
 // way in and built into the brain here, in the person's language:
 // switching language reads it again (main.tsx), and so does anything that
 // invalidates the router.
@@ -106,6 +107,10 @@ const BrainLayout = () => {
   // The bar names the page shown (current-page.ts): the one beneath it,
   // its skeleton included, never one still being opened or one left.
   const shown = useShownPage();
+  // Inside a region of the whole brain's page, or with a note of one chosen there.
+  const search: { region?: unknown; note?: unknown } = useSearch({
+    strict: false,
+  });
   const noteId =
     shown.route === "/brain/$noteId" ? shown.params.noteId : undefined;
   const sectionId =
@@ -129,8 +134,18 @@ const BrainLayout = () => {
   const section = brainSections.find(
     (candidate) => candidate.slug === sectionId
   );
+  const regionId =
+    shown.route === "/brain/"
+      ? ((isRegion(search.region) ? search.region : undefined) ??
+        (typeof search.note === "string"
+          ? atlas.home.get(search.note)
+          : undefined))
+      : undefined;
+  const region = inCompanyOrder(atlas).find((each) => each.id === regionId);
   let crumbs: Crumb[] = [{ label: brainLabel }];
-  if (note) {
+  if (region) {
+    crumbs = [{ label: brainLabel, to: "/brain" }, { label: region.name }];
+  } else if (note) {
     crumbs = crumbsTo(note, folderTree(brain.notes), atlas, brainLabel);
   } else if (section) {
     crumbs = [
@@ -172,10 +187,9 @@ const BrainLayout = () => {
       <div
         {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
       >
-        {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
+        {/* The brain, a part or a note. */}
         <div {...stylex.props(brainStyles.page)}>
           <Outlet />
-          <NoteReveal />
         </div>
       </div>
     </>

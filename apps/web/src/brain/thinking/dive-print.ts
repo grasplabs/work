@@ -1,4 +1,4 @@
-import { seeded } from "../reveal-motion.ts";
+import { seeded } from "../seeded.ts";
 import { easeInOut, smooth } from "./dive-scene.ts";
 import { SAG } from "./layout.ts";
 import type { ThinkingMap, ThinkingNeuron } from "./layout.ts";
