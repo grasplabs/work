@@ -91,15 +91,14 @@ const ownerPermission = () => ({
   permissionDetails: [{ inherited: false }],
 });
 
-/** A file the person owns in their own My Drive, its bytes a revision of its own. */
+/** A file the person owns in their own My Drive, at Drive's version of it. */
 const own = (id: string, fields: Record<string, unknown> = {}): DriveFile => ({
   id,
   name: `${id}.pdf`,
   mimeType: pdf,
   size: "8",
   modifiedTime: "2026-11-10T09:00:00.000Z",
-  version: "5",
-  headRevisionId: `rev-${id}`,
+  version: `v-${id}`,
   ownedByMe: true,
   lastModifyingUser: { emailAddress: "Colleague@Acme.test" },
   parents: [google.root],
@@ -417,7 +416,6 @@ describe("a person's own Drive as the Brain's items", () => {
       name: "Plan",
       mimeType: docType,
       size: undefined,
-      headRevisionId: undefined,
       modifiedTime: "2026-11-11T10:00:00.000Z",
     });
     // Drive's answers hold what its query leaves out, too: the code holds
@@ -440,19 +438,23 @@ describe("a person's own Drive as the Brain's items", () => {
       changes: [
         changeOf(
           own("file-000", {
-            headRevisionId: "rev-file-000-2",
+            version: "v-file-000-2",
             modifiedTime: "2026-11-12T08:00:00.000Z",
             lastModifyingUser: { emailAddress: "Anna@Acme.test" },
           })
         ),
-        // Renamed: its content, and so its version, is the same.
         changeOf(
           own("file-001", {
             name: "Renamed.pdf",
+            version: "v-file-001-2",
             modifiedTime: "2026-11-12T08:00:00.000Z",
           })
         ),
-        changeOf({ ...doc, modifiedTime: "2026-11-12T09:00:00.000Z" }),
+        changeOf({
+          ...doc,
+          modifiedTime: "2026-11-12T09:00:00.000Z",
+          version: "v-doc-2",
+        }),
         changeOf(own("file-002", { trashed: true })),
         { fileId: "file-003", removed: true, time: "2026-11-12T08:00:01.000Z" },
         changeOf(own("file-004", { ownedByMe: false })),
@@ -496,7 +498,7 @@ describe("a person's own Drive as the Brain's items", () => {
       listedFile: {
         id: "file-149",
         kind: "file",
-        version: "rev-file-149",
+        version: "v-file-149",
         changedAt: "2026-11-10T09:00:00.000Z",
         title: "file-149.pdf",
         readers: [{ kind: "account", id: reader }],
@@ -515,7 +517,7 @@ describe("a person's own Drive as the Brain's items", () => {
       edited: {
         id: "file-000",
         kind: "file",
-        version: "rev-file-000-2",
+        version: "v-file-000-2",
         changedAt: "2026-11-12T08:00:00.000Z",
         title: "file-000.pdf",
         readers: [{ kind: "account", id: reader }],
@@ -525,19 +527,17 @@ describe("a person's own Drive as the Brain's items", () => {
       renamed: {
         id: "file-001",
         kind: "file",
-        version: "rev-file-001",
+        version: "v-file-001-2",
         changedAt: "2026-11-12T08:00:00.000Z",
         title: "Renamed.pdf",
         readers: [{ kind: "account", id: reader }],
         changedBy: "colleague@acme.test",
         partOf: null,
       },
-      // Google's own formats have no revision of their bytes: when it
-      // last changed is its version.
       doc: {
         id: "doc",
         kind: "file",
-        version: "2026-11-12T09:00:00.000Z",
+        version: "v-doc-2",
         changedAt: "2026-11-12T09:00:00.000Z",
         title: "Plan",
         readers: [{ kind: "account", id: reader }],
@@ -1240,7 +1240,7 @@ describe("who each file of a person's own Drive is shared with", () => {
     google.files = [own("plan")];
     google.changes["own-1"] = {
       newStartPageToken: "own-2",
-      changes: [changeOf(own("plan", { headRevisionId: "rev-plan-2" }))],
+      changes: [changeOf(own("plan", { version: "v-plan-2" }))],
     };
     google.changes["own-2"] = { newStartPageToken: "own-2", changes: [] };
     // Edited as soon as Drive answered the listing: the feed stands past
@@ -1255,7 +1255,7 @@ describe("who each file of a person's own Drive is shared with", () => {
     expect({
       listed,
       changed: kept.items.get("plan")?.version,
-    }).toStrictEqual({ listed: "rev-plan", changed: "rev-plan-2" });
+    }).toStrictEqual({ listed: "v-plan", changed: "v-plan-2" });
   });
 
   it("sends who the person is beside where the change feed stands, then the page of files, then the root beside the first page of folders, and who the person is beside a page of changes", async () => {
@@ -1390,17 +1390,17 @@ describe("who each file of a person's own Drive is shared with", () => {
     }).toStrictEqual({
       listing: ["brief", "notes", "plan", "still"],
       listed: {
-        plan: { version: "rev-plan", readers: [me] },
-        notes: { version: "rev-notes", readers: [me, them] },
-        brief: { version: "rev-brief", readers: [me, them] },
-        still: { version: "rev-still", readers: [me] },
+        plan: { version: "v-plan", readers: [me] },
+        notes: { version: "v-notes", readers: [me, them] },
+        brief: { version: "v-brief", readers: [me, them] },
+        still: { version: "v-still", readers: [me] },
       },
       told: ["brief", "notes", "plan"],
       changed: {
-        plan: { version: "rev-plan", readers: [me, them] },
-        notes: { version: "rev-notes", readers: [me] },
-        brief: { version: "rev-brief", readers: [me] },
-        still: { version: "rev-still", readers: [me] },
+        plan: { version: "v-plan", readers: [me, them] },
+        notes: { version: "v-notes", readers: [me] },
+        brief: { version: "v-brief", readers: [me] },
+        still: { version: "v-still", readers: [me] },
       },
     });
   });
@@ -1445,19 +1445,26 @@ describe("a person's own Drive's content", () => {
     });
   });
 
-  it("leaves out a file given away while its bytes came, and reads it once it holds still", async () => {
+  it("answers each file's content with Drive's version it read it at, and none for a file shared, edited or given away while its bytes came", async () => {
     const { id: connectionId } = await connected();
-    google.files = [own("given"), own("kept")];
-    google.contents = { given: "given", kept: "kept" };
-    google.changesOnDownload = { given: { ownedByMe: false, version: "6" } };
-    const first = await contentOf(connectionId, ["given", "kept"]);
-    google.changesOnDownload = {};
-    google.files = [own("given", { ownedByMe: true, version: "6" })];
-    const again = await contentOf(connectionId, ["given"]);
-    expect({ first, again }).toStrictEqual({
-      first: { kept: pdfOf("kept") },
-      again: { given: pdfOf("given") },
+    google.files = [own("given"), own("shared"), own("kept")];
+    google.contents = { given: "given", shared: "shared", kept: "kept" };
+    google.changesOnDownload = {
+      given: { ownedByMe: false, version: "v-given-2" },
+      shared: { version: "v-shared-2" },
+    };
+    await held(connectionId, ["given", "shared", "kept"]);
+    const read = await exports.default.readSyncContent({
+      connectionId,
+      type: declaredType,
+      place: "",
+      ids: ["given", "shared", "kept"],
     });
+    expect(read.contents).toStrictEqual([
+      { id: "given", content: null },
+      { id: "shared", content: null },
+      { id: "kept", content: pdfOf("kept"), version: "v-kept" },
+    ]);
   });
 
   // A stub, as the deadline is the isolate's own: no test through connect can pass it.

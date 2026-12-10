@@ -119,6 +119,12 @@ const pageEvent = (
   triggered: false,
 });
 
+/** A page's records, each read for its ID and version alone. */
+const offeredSchema = z.object({
+  payload: z.object({ records: z.array(z.unknown()) }),
+});
+const offeredRecordSchema = z.object({ id: z.string(), version: z.string() });
+
 const ackSchema = z.object({
   done: z.array(z.string()),
   failed: z.array(z.string()),
@@ -146,6 +152,15 @@ const outbox = (texts: Record<string, string>) => {
   let afterAnswer: (() => Promise<void>) | undefined;
   let nativeSyncs = true;
   let afterListing: (() => Promise<void>) | undefined;
+  /** The version the pages offered name `id` at: what connect's read answers it read. */
+  const versionOf = (id: string): string | undefined =>
+    [...offered.values()]
+      .flatMap(
+        ({ event }) =>
+          offeredSchema.safeParse(JSON.parse(event)).data?.payload.records ?? []
+      )
+      .flatMap((record) => offeredRecordSchema.safeParse(record).data ?? [])
+      .findLast((record) => record.id === id)?.version;
   const given = connectWith({
     syncSources: async (request) =>
       nativeSyncs
@@ -185,9 +200,16 @@ const outbox = (texts: Record<string, string>) => {
       return await Promise.resolve({
         contents: ids.flatMap((id) => {
           const text = texts[id];
+          const version = versionOf(id);
           return text === undefined
             ? []
-            : [{ id, content: { type: "text", text } }];
+            : [
+                {
+                  id,
+                  content: { type: "text", text },
+                  ...(version === undefined ? {} : { version }),
+                },
+              ];
         }),
         notHeld: [],
       });

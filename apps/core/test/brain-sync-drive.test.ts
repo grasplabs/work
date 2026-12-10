@@ -22,9 +22,11 @@ import {
   finds,
   idp,
   markerOf,
+  clockAt,
   ownSourcesOnly,
   parkWorkerSources,
   setUpTime,
+  syncAt,
   syncDrives,
   syncEvents,
 } from "./brain-sync-world.ts";
@@ -88,6 +90,10 @@ const copiesOf = async (personId: string, marker: string): Promise<number> => {
     ({ found, text }) => found !== "meaning" && text.includes(marker)
   ).length;
 };
+
+/** A file's text that names `name`, and a date a memory is drawn from. */
+const textOf = (name: string): string =>
+  `Mail from ${name}: we renew the contract next Friday.`;
 
 /** A change of the feed: `file` as it is now. */
 const changed = (file: Record<string, unknown> & { id: string }) => ({
@@ -162,7 +168,7 @@ const versionsReadBy = async (
   itemId: string
 ): Promise<string[]> => {
   const row = z
-    .object({ key: z.string(), version: z.number() })
+    .object({ key: z.string(), version: z.number().nullable() })
     .parse(
       await env.DB.prepare(
         "SELECT key, version FROM brain_sync_items WHERE connection_id = ? AND feed = 'drive' AND item_id = ?"
@@ -172,7 +178,7 @@ const versionsReadBy = async (
     );
   const reads = await Promise.all(
     Array.from(
-      { length: row.version },
+      { length: row.version ?? 0 },
       async (_, at) =>
         await readSourceVersionAs(env, personId, {
           source: { producer: "sync", id: row.key },
@@ -776,6 +782,171 @@ describe("a person's own Google Drive in the Brain", () => {
         finds: { before: false, after: true },
         remembers: { before: false, after: true },
       });
+    }
+  );
+
+  it(
+    "stores no text of a file that moved on since its page was read, for the readers that page named, and takes it with its own readers from the change that moved it, while the rest of the page is stored",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [first, edited, unshared, memo] = [
+        `Acme${markerOf()}`,
+        `Acme${markerOf()}`,
+        `Acme${markerOf()}`,
+        `Acme${markerOf()}`,
+      ];
+      await extracting([first, edited, unshared, memo]);
+      const shared = {
+        permissions: [ownerPermission(email), readerPermission(theirs.email)],
+      };
+      const files = {
+        plan: docFile("plan", email, shared),
+        memo: docFile("memo", email, shared),
+      };
+      await driveHolds(subject, {
+        start: "120",
+        owned: Object.values(files),
+        changes: { "120": { changes: [], newStartPageToken: "120" } },
+        contents: { plan: textOf(first), memo: textOf(first) },
+      });
+      await syncDrives();
+      await syncDrives();
+      await workTick();
+
+      // A page names both files edited, still shared with the colleague;
+      // before their content is read, Google has the plan edited again
+      // and its sharing with the colleague taken away.
+      const plan = { modifiedTime: "2026-11-11T09:00:00.000Z" };
+      const later = docFile("plan", email, {
+        ...plan,
+        version: "3",
+        modifiedTime: "2026-11-11T10:00:00.000Z",
+      });
+      await driveHolds(subject, {
+        start: "120",
+        owned: [],
+        changes: {
+          "120": {
+            changes: [
+              changed({ ...files.plan, ...plan, version: "2" }),
+              changed({ ...files.memo, ...plan, version: "2" }),
+            ],
+            newStartPageToken: "121",
+          },
+          "121": { changes: [], newStartPageToken: "121" },
+        },
+        contents: { plan: textOf(unshared), memo: textOf(memo) },
+        now: [later],
+      });
+      await syncDrives();
+      await workTick();
+      const readAhead = await versionsReadBy(
+        colleague.userId,
+        connectionId,
+        "plan"
+      );
+      const ahead = {
+        versions: readAhead.some((text) => text.includes(unshared)),
+        finds: await finds(colleague.userId, unshared),
+        remembers: await remembers(colleague.userId, unshared),
+        memo: await finds(colleague.userId, memo),
+      };
+
+      // The change that moved it comes in the feed's next page.
+      await driveHolds(subject, {
+        start: "121",
+        owned: [],
+        changes: {
+          "121": { changes: [changed(later)], newStartPageToken: "122" },
+          "122": { changes: [], newStartPageToken: "122" },
+        },
+        contents: { plan: textOf(unshared), memo: textOf(memo) },
+      });
+      await syncDrives();
+      await workTick();
+      const readAfter = await versionsReadBy(
+        colleague.userId,
+        connectionId,
+        "plan"
+      );
+
+      expect({
+        ahead,
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, unshared),
+        colleague: {
+          versions: readAfter.some((text) => text.includes(unshared)),
+          finds: await finds(colleague.userId, unshared),
+          remembers: await remembers(colleague.userId, unshared),
+        },
+      }).toStrictEqual({
+        ahead: { versions: false, finds: false, remembers: false, memo: true },
+        stores: { memo: "shared", plan: "own" },
+        owner: true,
+        colleague: { versions: false, finds: false, remembers: false },
+      });
+    }
+  );
+
+  it(
+    "reads an edit again, rather than take it as held, when the Brain kept a version read later than the run that brought it",
+    setUpTime,
+    async () => {
+      const owner = await signedInApi(idp, "user");
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [first, edited] = [markerOf(), markerOf()];
+      const file = docFile("plan", email);
+      await driveHolds(subject, {
+        start: "130",
+        owned: [file],
+        changes: { "130": { changes: [], newStartPageToken: "130" } },
+        contents: { plan: `Plan ${first}` },
+      });
+      await syncDrives();
+      await syncDrives();
+      const listedAt = clockAt();
+
+      // The edit taken by a run whose clock reads before the one that
+      // added the file: the Brain keeps the version read later.
+      await driveHolds(subject, {
+        start: "130",
+        owned: [],
+        changes: {
+          "130": {
+            changes: [changed({ ...file, version: "2" })],
+            newStartPageToken: "131",
+          },
+          "131": { changes: [], newStartPageToken: "131" },
+        },
+        contents: { plan: `Plan ${edited}` },
+      });
+      await connectDb()
+        .prepare("UPDATE event_sources SET poll_at = 0 WHERE connection_id = ?")
+        .bind(connectionId)
+        .run();
+      await syncAt(listedAt - 3_600_000);
+      const behind = await finds(owner.userId, edited);
+      // Connect hands the page again once the wait after a failed take is
+      // over.
+      await connectDb()
+        .prepare(
+          "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      await syncDrives();
+
+      expect({
+        behind,
+        first: await finds(owner.userId, first),
+        edited: await finds(owner.userId, edited),
+      }).toStrictEqual({ behind: false, first: false, edited: true });
     }
   );
 

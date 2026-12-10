@@ -72,13 +72,13 @@ import { nextOf, userinfoHost } from "./google.ts";
 // feed with no `driveId`. A file deleted, out of reach, in the bin, given
 // to another owner or moved to a shared drive goes away.
 //
-// A file's version is what moves when its content does: its head
-// revision (`headRevisionId`), which Drive gives only for a file with
-// bytes of its own, and else, for Google's own documents, spreadsheets
-// and presentations, which have no such field, when it last changed
-// (`modifiedTime`). Drive's own `version` moves with its sharing too. A
-// change of its sharing alone still reaches core: connect sends a record
-// whose hash changed, its readers included.
+// A file's version is Drive's own `version`, which moves with every
+// change of the file, its content and its sharing alike. So a page's
+// readers are those of the version it names, and its content, read later
+// by ID, is kept only for that version (drive-content.ts `scopeContent`
+// says which version it read): text never runs ahead of the readers the
+// page gave. A file that moved on since the page was read gives no
+// content; the change feed brings its newer version with its readers.
 //
 // Where it differs from the native sync it replaced, each on purpose:
 // - The owner is always a reader, and a file shared only on itself has
@@ -88,9 +88,6 @@ import { nextOf, userinfoHost } from "./google.ts";
 //   was shared, where the native sync read each by its ID: a folder the
 //   listing leaves out gives the files under it that may inherit no
 //   readers.
-// - Its version moves with its content alone, as above: the native sync's
-//   was Drive's `version`. At the cutover the Brain so reads each file's
-//   content once again.
 // - When it changed is when the file last changed (`modifiedTime`), in a
 //   listing and in changes alike: the native sync's change was the
 //   change's time, which a sharing change moves too.
@@ -103,9 +100,8 @@ import { nextOf, userinfoHost } from "./google.ts";
 // NEEDS A REAL GOOGLE ACCOUNT TO CONFIRM (not documented by Google): that
 // putting a folder in the bin, or moving one to a shared drive, gives a
 // change for each file the person owns in it (where it doesn't, the
-// source's daily relist removes them); that `headRevisionId` moves with
-// every new content of a file with bytes, and `modifiedTime` with every
-// edit of a Google document, spreadsheet or presentation; and that a
+// source's daily relist removes them); that Drive's `version` moves with
+// every new content of a file and every change of its sharing; and that a
 // file moved to a shared drive comes in the account's change feed with
 // its `driveId`, or as removed. Of its readers: that each file listed or
 // changed carries its permissions with `permissionDetails`, inherited
@@ -133,7 +129,7 @@ const Userinfo = v.object({
 });
 
 /** A file's fields the listing and the change feed ask for. */
-const fileFields = `id,name,mimeType,modifiedTime,version,headRevisionId,trashed,driveId,ownedByMe,lastModifyingUser(emailAddress),parents,permissions(${permissionFields})`;
+const fileFields = `id,name,mimeType,modifiedTime,version,trashed,driveId,ownedByMe,lastModifyingUser(emailAddress),parents,permissions(${permissionFields})`;
 
 /**
  * The requests one page may send for its folders: the root's, and the
@@ -215,14 +211,6 @@ const readerOf = async (api: Api): Promise<string> => {
   }
   return email.toLowerCase();
 };
-
-/** The file's version: its head revision, or else when it last changed. */
-const versionOf = (file: FileEntry): string =>
-  file.headRevisionId === null ||
-  file.headRevisionId === undefined ||
-  file.headRevisionId === ""
-    ? file.modifiedTime
-    : file.headRevisionId;
 
 /**
  * The ID of the person's My Drive root, as the folder a child of it names
@@ -367,7 +355,7 @@ const ownFeed = (api: Api): DriveFeed => ({
       itemOf: async (file) => ({
         id: file.id,
         kind: "file",
-        version: versionOf(file),
+        version: file.version,
         changedAt: file.modifiedTime,
         title: file.name,
         readers: await readersOf(file, owner, folders),

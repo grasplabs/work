@@ -46,6 +46,9 @@ export const brainItemReader = v.union(
   v.object({ kind: v.literal("link") })
 );
 
+/** An item's version, as a record names it and its content may. */
+const versionSchema = v.string().min(1).max(syncItemLimits.versionLength);
+
 /** An item's ID, as a sync's page names a record by it. */
 const itemId = v.string().min(1).max(syncItemLimits.idLength);
 
@@ -59,7 +62,7 @@ export const brainItem = v.object({
   id: itemId,
   kind: v.enum(["mail", "file", "event"]),
   /** The vendor's version of it: each version is kept by it. */
-  version: v.string().min(1).max(syncItemLimits.versionLength),
+  version: versionSchema,
   /** When it last changed, as the vendor says: RFC 3339, with its offset. */
   changedAt: v.string().datetime(),
   title: v.string().max(syncItemLimits.titleLength),
@@ -128,11 +131,16 @@ export const fitBrainItem = (raw: unknown): unknown => {
 
 /**
  * The content of one item a sync of Brain items listed: its text, or a
- * file's bytes for core's extractor; null when none is readable.
+ * file's bytes for core's extractor; null when none is readable. With the
+ * version of the item it is of (`version`, as its records name versions),
+ * the Brain keeps it only for that version: a connector whose items'
+ * readers can change after its page was read says it, so content that
+ * ran ahead of the readers its page gave is never kept under them.
  */
 export interface BrainContent {
   id: string;
   content: SyncContent | null;
+  version?: string;
 }
 
 const textContent = v.object({ type: v.literal("text"), text: v.string() });
@@ -196,10 +204,16 @@ export const fitContents = (
     }
     asked.delete(id);
     const content = contentIn(isRecord(each) ? each.content : undefined);
+    // A version that isn't one is dropped: the Brain then keeps the
+    // content for no version it can't match.
+    const version =
+      isRecord(each) && fits(versionSchema, each.version)
+        ? { version: String(each.version) }
+        : {};
     const size = utf8Bytes(JSON.stringify(content));
     if (size <= left) {
       left -= size;
-      kept.push({ id, content });
+      kept.push({ id, content, ...version });
     } else if (kept.length === 0) {
       // Answered with none, which takes its own bytes of what's left.
       left -= utf8Bytes(JSON.stringify(null));

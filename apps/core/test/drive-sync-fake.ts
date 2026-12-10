@@ -27,6 +27,12 @@ export interface DriveWorld {
   /** Each file's content, by ID: exported text or its own bytes. */
   contents: Record<string, string>;
   /**
+   * Files as they are now, when that is past what the change feed has
+   * said of them yet (changed after a page was read): what a read of a
+   * file's state answers, before the feed and the listing.
+   */
+  now?: DriveFile[];
+  /**
    * Seconds a 429 asks to wait for every read, when set; `unnamed`, a
    * 429 that names no wait.
    */
@@ -67,8 +73,15 @@ export const driveSyncFake = () => {
     typeof value === "object" && value !== null
       ? Reflect.get(value, key)
       : undefined;
-  /** A file as it is now: as the change feed last gave it, else as the listing does. */
+  /** A file as it is now: as `now` has it, else as the change feed last gave it, else as the listing does. */
   const fileNow = (world: object, id: string): unknown => {
+    const now: unknown = field(world, "now");
+    const ahead: unknown = (Array.isArray(now) ? now : []).find(
+      (file: unknown) => field(file, "id") === id
+    );
+    if (ahead !== undefined) {
+      return ahead;
+    }
     const pages = field(world, "changes");
     const changed = Object.values(
       typeof pages === "object" && pages !== null ? pages : {}

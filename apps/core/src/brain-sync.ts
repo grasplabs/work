@@ -1254,8 +1254,9 @@ const add = async (
   // a shared one resolves its readers.
   spend(budget, plan.store === "own" ? 4 : 2 + readerCalls(plan.readers));
   let version: number;
+  let newer: true | undefined;
   try {
-    ({ version } = await addSource(env, {
+    ({ version, newer } = await addSource(env, {
       source: sourceRefOf(claimed.key),
       change,
       text,
@@ -1289,6 +1290,13 @@ const add = async (
     // and so does a person's erasure, which disconnects.
     await add(applying, await nextKey(applying, claimed), item, plan, text);
     return;
+  }
+  // The Brain holds a version of the key read later than this run read
+  // the page, and wrote nothing: another run took the source since. The
+  // claim cleared the row's change, so a later run reads the page again
+  // and adds it.
+  if (newer === true) {
+    throw new SyncStoppedError("lost");
   }
   spend(budget, 1);
   const recorded = write
@@ -3750,6 +3758,12 @@ const addBrainSource = async (
   return "added";
 };
 
+/** A record's content as connect read it, and the version it read it at, where its connector says. */
+interface ContentRead {
+  content: SyncContent | null;
+  version?: string;
+}
+
 /**
  * The content of `ids`, records of `page` the Brain doesn't hold at their
  * version, as one read of connect's answers it (at most a request's worth
@@ -3765,7 +3779,7 @@ const contentOf = async (
   budget: Budget,
   page: BrainPage,
   ids: readonly string[]
-): Promise<Map<string, SyncContent | null> | undefined> => {
+): Promise<Map<string, ContentRead> | undefined> => {
   spend(budget, 1);
   let read: Awaited<ReturnType<Env["CONNECT"]["readSyncContent"]>>;
   try {
@@ -3790,10 +3804,28 @@ const contentOf = async (
     return undefined;
   }
   const contents = new Map(
-    read.contents.map(({ id, content }) => [id, content] as const)
+    read.contents.map(({ id, ...answer }) => [id, answer] as const)
   );
   return ids.some((id) => contents.has(id)) ? contents : undefined;
 };
+
+/**
+ * The content of `record` to store from `read`: only what was read at the
+ * record's own version, so text never runs ahead of the readers the page
+ * named for it. Content read at another version (the file moved on since
+ * the page was read) is none: the change that moved it comes in a later
+ * page, with its own readers. A sync routed by readers must say the
+ * version it read; one that routes to the owner may not.
+ */
+const contentAt = (
+  record: BrainPage["records"][number],
+  read: ContentRead,
+  routes: Routes
+): SyncContent | null =>
+  read.version === record.version ||
+  (read.version === undefined && routes !== "readers")
+    ? read.content
+    : null;
 
 /** A record of a declared sync's page as an item to apply, with `content`. */
 const recordItem = (
@@ -3826,8 +3858,8 @@ const applyPageItems = async (
   for (const record of page.records) {
     const row = rows.get(record.id);
     // Held only where it is at that version and where its readers now put
-    // it: a declared version moves with content alone, so a file shared or
-    // un-shared since is read again, to cross to the store it now goes to.
+    // it: a file shared or un-shared since is read again, to cross to the
+    // store it now goes to.
     const kept =
       row !== undefined &&
       row.store !== null &&
@@ -3880,11 +3912,12 @@ const applyPageItems = async (
     }
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
     await apply(applying, {
-      items: asked.flatMap((record) =>
-        contents.has(record.id)
-          ? [recordItem(record, contents.get(record.id) ?? null)]
-          : []
-      ),
+      items: asked.flatMap((record) => {
+        const read = contents.get(record.id);
+        return read === undefined
+          ? []
+          : [recordItem(record, contentAt(record, read, routes))];
+      }),
       more: true,
       narrowed: narrowedIds,
     });

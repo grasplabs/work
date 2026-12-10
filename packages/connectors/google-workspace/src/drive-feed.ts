@@ -65,8 +65,6 @@ const DriveFile = v.object({
   driveId: v.string().nullable().optional(),
   /** Asked only where a feed reads it (`DriveFeed.fields`). */
   ownedByMe: v.boolean().nullable().optional(),
-  /** Asked only where a feed reads it (`DriveFeed.fields`). */
-  headRevisionId: v.string().nullable().optional(),
   lastModifyingUser: v
     .object({ emailAddress: v.string().nullable().optional() })
     .nullable()

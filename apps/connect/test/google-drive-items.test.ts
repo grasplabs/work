@@ -1094,7 +1094,9 @@ describe("the picked shared drives' content", () => {
       sent: sentToGoogle().slice(before),
     }).toStrictEqual({
       picked: {
-        contents: [{ id: "mine", content: pdfOf("bytes of mine") }],
+        contents: [
+          { id: "mine", content: pdfOf("bytes of mine"), version: "3" },
+        ],
         notHeld: [],
       },
       unpicked: "sync.not_found",
@@ -1102,7 +1104,7 @@ describe("the picked shared drives' content", () => {
     });
   });
 
-  it("leaves out a file that changed, left the drive or went to the bin while its bytes came, and reads it once it holds still", async () => {
+  it("gives none for a file that changed, left the drive or went to the bin while its bytes came, the rest at the version read, and reads it once it holds still", async () => {
     const { connectionId } = await sharedConnection();
     salesOf(["first", "edited", "moved", "binned", "last"]);
     google.changesOnDownload = {
@@ -1118,23 +1120,32 @@ describe("the picked shared drives' content", () => {
       "last",
     ]);
 
-    const during = answeredOf(
-      await contentOf(connectionId, sales.id, [
-        "first",
-        "edited",
-        "moved",
-        "binned",
-        "last",
-      ])
-    );
+    const read = await contentOf(connectionId, sales.id, [
+      "first",
+      "edited",
+      "moved",
+      "binned",
+      "last",
+    ]);
+    const during =
+      typeof read === "string"
+        ? read
+        : read.contents.map(({ id, content, version }) => [
+            id,
+            content?.type ?? null,
+            version,
+          ]);
     google.changesOnDownload = {};
     const still = answeredOf(
       await contentOf(connectionId, sales.id, ["edited"])
     );
     expect({ during, still }).toStrictEqual({
       during: [
-        ["first", "file"],
-        ["last", "file"],
+        ["first", "file", "3"],
+        ["edited", null, undefined],
+        ["moved", null, undefined],
+        ["binned", null, undefined],
+        ["last", "file", "3"],
       ],
       still: [["edited", "file"]],
     });

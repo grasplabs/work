@@ -229,10 +229,14 @@ const stateOf = async (
  * readable (an ID no path can carry, one Drive no longer has, one the
  * scope doesn't hold, a folder or another of Google's own formats, past
  * `maxFileBytes` as Drive says or as its bytes are, content past a whole
- * read, text that isn't UTF-8, or one whose download Drive refuses for
- * the file itself); "later" where it would take the read past `room`
- * bytes or past `deadline`; "moved" where the file changed or left the
- * scope while its bytes were read; and the requests it took. A refusal of
+ * read, text that isn't UTF-8, one whose download Drive refuses for the
+ * file itself, or one that changed or left the scope while its bytes were
+ * read, whose newer version the change feed brings); "later" where it
+ * would take the read past `room` bytes or past `deadline`; the version
+ * of the file the content is of (Drive's `version`, which moves with its
+ * content and its sharing alike), so the Brain keeps it only for the
+ * version its page named and content never runs ahead of the readers
+ * that page gave; and the requests it took. A refusal of
  * the file's metadata fails the read: the SDK can't tell a 401 (the token
  * revoked) from a 403, and the metadata is the change feed's, which the
  * account reads; a file blocked for download alone is refused at its
@@ -244,7 +248,8 @@ const contentOf = async (
   id: string,
   { room, deadline }: { room: number; deadline: number }
 ): Promise<{
-  content: BrainContent["content"] | "later" | "moved";
+  content: BrainContent["content"] | "later";
+  version?: string;
   requests: number;
 }> => {
   const named = itemId["~standard"].validate(id);
@@ -280,18 +285,19 @@ const contentOf = async (
     return { content: "later", requests: 2 };
   }
   // Content never runs ahead of the metadata it was let through by: a file
-  // that changed, or left the scope, while its bytes came is left for the
-  // Brain to ask for again, and its bytes are dropped.
+  // that changed, or left the scope, while its bytes came gives none, and
+  // its bytes are dropped.
   const now = await stateOf(api, scope, id);
   if (
     now === null ||
     !isReadableIn(scope, id, now) ||
     now.version !== found.version
   ) {
-    return { content: "moved", requests: 3 };
+    return { content: null, requests: 3 };
   }
   return {
     content: size > maxReadBytes ? null : content,
+    version: found.version,
     requests: 3,
   };
 };
@@ -325,10 +331,12 @@ export const scopeContent = async (
       break;
     }
     requests -= each.requests;
-    if (each.content !== "moved") {
-      read.push({ id, content: each.content });
-      room -= sizeOf(each.content);
-    }
+    read.push({
+      id,
+      content: each.content,
+      ...(each.version === undefined ? {} : { version: each.version }),
+    });
+    room -= sizeOf(each.content);
   }
   return read;
 };
