@@ -256,9 +256,23 @@ const actionIn = (
 
 const uuid = /^[\da-f-]{36}$/u;
 
-/** The cards on the shelf, as their words read. */
+/** What `element` says to a screen reader: its text, less what is hidden from one. */
+const spoken = (element: Element): string => {
+  const copy = element.cloneNode(true);
+  if (!(copy instanceof Element)) {
+    return "";
+  }
+  for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) {
+    hidden.remove();
+  }
+  return copy.textContent;
+};
+
+/** The cards on the shelf, as a screen reader reads them: each from its name's link. */
 const cards = (): string[] =>
-  [...document.querySelectorAll("li > a")].map((each) => each.textContent);
+  [...document.querySelectorAll("h2 > a")].map((each) =>
+    spoken(each.closest("li") ?? each)
+  );
 
 /** The shelf's kinds, as their tabs read. */
 const tabs = (): string[] =>
@@ -299,13 +313,13 @@ describe(MemoriesPage, () => {
       calls,
     }).toStrictEqual({
       first: [
-        "YouKeep answers shortOnly you·1 memory",
-        "GlobexGlobex pays monthlyOnly you·1 memory",
-        "AcmeDisagreementSources disagree on something hereAcme is Renewing Acme is ChurnedCustomer·4 memories",
+        "YouKeep answers shortOnly you1 memory",
+        "GlobexGlobex pays monthlyOnly you1 memory",
+        "AcmeSources disagree on something hereAcme is Renewing Acme is ChurnedCustomer4 memories",
       ],
       more: [
-        "Without a nameCustomer·1 memory",
-        "Something you corrected, which you can no longer readOnly you·1 memory",
+        "Without a nameCustomer1 memory",
+        "Something you corrected, which you can no longer readOnly you1 memory",
       ],
       acmeHref: "/brain/memories?store=shared&entity=e-acme",
       calls: ["shelf", "contested", "shelf shared"],
@@ -324,7 +338,7 @@ describe(MemoriesPage, () => {
       nothing: pageText().includes("Nothing matches zzz"),
       calls: calls.filter((call) => call.startsWith("shelf")),
     }).toStrictEqual({
-      found: ["AcmeCustomer·4 memories"],
+      found: ["AcmeCustomer4 memories"],
       nothing: true,
       calls: ["shelf", "shelf acme", "shelf zzz"],
     });
@@ -341,10 +355,10 @@ describe(MemoriesPage, () => {
     expect({ offered, own, found: cards(), after: tabs() }).toStrictEqual({
       offered: ["All", "Only you", "People", "Customers"],
       own: [
-        "YouKeep answers shortOnly you·1 memory",
-        "GlobexGlobex pays monthlyOnly you·1 memory",
+        "YouKeep answers shortOnly you1 memory",
+        "GlobexGlobex pays monthlyOnly you1 memory",
       ],
-      found: ["AcmeCustomer·4 memories"],
+      found: ["AcmeCustomer4 memories"],
       after: [],
     });
   });

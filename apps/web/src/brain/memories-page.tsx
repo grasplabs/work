@@ -20,8 +20,6 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@grasp-os/ui/components/empty";
-import { Heading } from "@grasp-os/ui/components/heading";
-import { IconTile } from "@grasp-os/ui/components/icon-tile";
 import {
   InputGroup,
   InputGroupAddon,
@@ -42,18 +40,14 @@ import {
   SearchIcon,
   TriangleAlertIcon,
 } from "@grasp-os/ui/lib/icons";
-import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import {
   colors,
-  duration,
   font,
   media,
   radius,
-  shadow,
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import { motionVars } from "@grasp-os/ui/lib/vars.stylex";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -65,25 +59,21 @@ import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
 import { usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
+import {
+  keyOf,
+  MemoryCard,
+  MemoryCardGrid,
+} from "./memory-card/memory-card.tsx";
 import { MemoryDocument } from "./memory-document.tsx";
 import { ShareDialog, SharedDisclosure, useShared } from "./memory-share.tsx";
 import type { Team } from "./memory-share.tsx";
-import {
-  EntityName,
-  entityIcon,
-  memoryCount,
-  MetaLine,
-  useAttributeLabel,
-  useKindName,
-  useOnlyYou,
-} from "./memory-words.tsx";
-import { shelfCardMarker } from "./shelf-card.stylex.ts";
+import { EntityName, useAttributeLabel } from "./memory-words.tsx";
 
-// The Brain's memories (GRA-1746), as a shelf: a paper card for each thing
-// the Brain remembers that the person may read, of every kind, the person
-// themselves first, each with its kind's tile, the first of what it holds,
-// how many memories and whether sources disagree on something nobody
-// settled; searched by name and by what memories say, and sorted by kind
+// The Brain's memories (GRA-1746), as a shelf: a miniature-sheet card for
+// each thing the Brain remembers that the person may read, of every kind,
+// the person themselves first (memory-card/), each with a dossier of the
+// first of what it holds, how many memories and whether sources disagree
+// on something nobody settled; searched by name and by what memories say, and sorted by kind
 // with the tabs over it. A card opens its document (memory-document.tsx).
 // Core answers each from what they may read alone; what is theirs alone is
 // marked with a lock. Over the shelf, only when there is any: the
@@ -94,9 +84,6 @@ import { shelfCardMarker } from "./shelf-card.stylex.ts";
 const searchRest = 250;
 
 const ring = `${size.ringWidth} solid ${colors.ring}`;
-/** The warning colour, washed into a ground or an edge. */
-const warmEdge = `color-mix(in oklab, ${colors.warning} 34%, ${colors.border})`;
-const hairline = `color-mix(in oklab, ${colors.border} 70%, transparent)`;
 
 const styles = stylex.create({
   // A page of the brain: its own pane that scrolls, round the library's page column.
@@ -120,114 +107,11 @@ const styles = stylex.create({
     maxWidth: { default: "18rem", [media.maxSm]: "none" },
     marginInlineStart: "auto",
   },
-  // Three cards a row on a wide page, two on a tablet, one on a phone.
-  grid: {
-    display: "grid",
-    gridTemplateColumns: {
-      default: "minmax(0, 1fr)",
-      [media.md]: "repeat(2, minmax(0, 1fr))",
-      [media.lg]: "repeat(3, minmax(0, 1fr))",
-    },
-    gap: space["4"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  item: { display: "flex", minWidth: 0 },
-  // A paper card: white, a hairline edge and a soft lift that rises a
-  // little under the pointer; still with reduced motion.
-  card: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    flexGrow: 1,
-    boxSizing: "border-box",
-    minWidth: 0,
-    height: "100%",
-    padding: space["5"],
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: colors.border,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-    color: colors.foreground,
-    textDecorationLine: "none",
-    boxShadow: {
-      default: shadow.sm,
-      ":hover": { default: shadow.sm, [media.hover]: shadow.md },
-    },
-    transform: {
-      default: "none",
-      ":hover": {
-        default: "none",
-        [media.hover]: "translateY(-2px)",
-        [media.reducedMotion]: "none",
-      },
-      ":active": "none",
-    },
-    transitionProperty: "transform, box-shadow, border-color",
-    transitionDuration: motionVars.ui,
-    transitionTimingFunction: duration.ease,
-    outline: {
-      default: "none",
-      ":focus-visible": {
-        default: ring,
-        [media.forcedColors]: "2px solid Highlight",
-      },
-    },
-    outlineOffset: size.ringOffset,
-  },
-  // Sources disagree on something here: a warm edge.
-  contested: { borderColor: warmEdge },
-  // The tile and the mark at the card's head, drawn above its name, which
-  // comes first to a screen reader.
-  top: {
-    order: -1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-  },
-  // The first few things it holds, three lines at most.
-  preview: {
-    display: "-webkit-box",
-    overflow: "hidden",
-    WebkitBoxOrient: "vertical",
-    WebkitLineClamp: 3,
-    overflowWrap: "anywhere",
-    lineHeight: 1.55,
-  },
-  foot: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space["2"],
-    marginBlockStart: "auto",
-    paddingBlockStart: space["3"],
-    borderBlockStartWidth: 1,
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: hairline,
-  },
-  // The arrow at the card's foot: brighter, a step on, under the pointer.
+  // The arrow at the end of a fact's row.
   arrow: {
     display: "inline-flex",
     flexShrink: 0,
-    color: {
-      default: colors.mutedForeground,
-      [stylex.when.ancestor(":hover", shelfCardMarker)]: colors.foreground,
-    },
-    transform: {
-      default: "none",
-      [stylex.when.ancestor(":hover", shelfCardMarker)]: {
-        default: "none",
-        [media.hover]: "translateX(2px)",
-        [media.reducedMotion]: "none",
-      },
-    },
-    transitionProperty: "transform, color",
-    transitionDuration: motionVars.ui,
-    transitionTimingFunction: duration.ease,
+    color: colors.mutedForeground,
   },
   // What waits to be settled: a calm, warm note over the shelf.
   callout: {
@@ -340,9 +224,6 @@ const useFilterName = (): ((filter: Filter) => string) => {
   return (filter) => names[filter];
 };
 
-/** An entity's key, for React and for `usePaged`. */
-const keyOf = ({ store, id }: BrainEntityRef): string => `${store}:${id}`;
-
 /** A contested fact's key, for React and for `usePaged`. */
 const keyOfFact = ({ about, attribute }: BrainContestedFact): string =>
   `${keyOf(about.entity)}#${attribute}`;
@@ -389,74 +270,6 @@ const DocumentLink = ({
     {children}
   </Link>
 );
-
-/**
- * One entity's card: its kind's tile (a lock if it is theirs alone), its
- * name, a warm badge if something waits to be settled, what it holds, and
- * a quiet line of whose it is and how many memories.
- */
-const ShelfCard = ({ entity }: { entity: BrainShelfEntity }) => {
-  const { t } = useLingui();
-  const kindName = useKindName();
-  const onlyYou = useOnlyYou();
-  const own = entity.entity.store === "own";
-  return (
-    <li {...stylex.props(styles.item)}>
-      <DocumentLink
-        entity={entity.entity}
-        look={[
-          shelfCardMarker,
-          styles.card,
-          entity.contested && styles.contested,
-        ]}
-      >
-        <Heading level={2} size="sm">
-          <EntityName entity={entity} you={entity.you} />
-        </Heading>
-        <span {...stylex.props(styles.top)}>
-          <IconTile
-            icon={entityIcon(entity.entity, entity.kind)}
-            size="sm"
-            variant={own ? "default" : "tinted"}
-          />
-          {entity.contested ? (
-            <>
-              <span aria-hidden="true">
-                <Badge icon={TriangleAlertIcon} size="sm" variant="warning">
-                  {t({
-                    message: "Disagreement",
-                    context: "sources disagree on something, on a card",
-                  })}
-                </Badge>
-              </span>
-              <span {...stylex.props(visuallyHidden)}>
-                {t`Sources disagree on something here`}
-              </span>
-            </>
-          ) : null}
-        </span>
-        {entity.preview.length === 0 ? null : (
-          <Text as="span" color="secondary" size="sm">
-            <span {...stylex.props(styles.preview)}>
-              {entity.preview.join(" ")}
-            </span>
-          </Text>
-        )}
-        <span {...stylex.props(styles.foot)}>
-          <MetaLine
-            facts={[
-              own ? onlyYou : kindName(entity.kind),
-              memoryCount(entity.count),
-            ]}
-          />
-          <span {...stylex.props(styles.arrow)}>
-            <Icon icon={ChevronRightIcon} />
-          </span>
-        </span>
-      </DocumentLink>
-    </li>
-  );
-};
 
 /** The shelf: every card matching the search and the kind, a page at a time. */
 const Shelf = ({
@@ -509,13 +322,13 @@ const Shelf = ({
   }
   return (
     <div {...stylex.props(styles.stack)}>
-      <ul {...stylex.props(styles.grid)}>
+      <MemoryCardGrid>
         {items
           .filter((entity) => inFilter(filter, entity))
           .map((entity) => (
-            <ShelfCard entity={entity} key={keyOf(entity.entity)} />
+            <MemoryCard entity={entity} key={keyOf(entity.entity)} />
           ))}
-      </ul>
+      </MemoryCardGrid>
       <ShowMore listing={shelf} />
     </div>
   );

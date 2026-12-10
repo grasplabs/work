@@ -6484,7 +6484,7 @@ msgstr "Ça n’a pas marché"
 msgid "Directory"
 msgstr "Annuaire"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Divergence"
@@ -17400,7 +17400,7 @@ msgstr "Les sources divergent"
 msgid "Sources disagree — which one is right?"
 msgstr "Les sources divergent : laquelle est juste ?"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgid "Sources disagree on something here"
 msgstr "Les sources divergent sur un point ici"
 

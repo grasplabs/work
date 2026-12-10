@@ -6484,7 +6484,7 @@ msgstr "Werkte niet"
 msgid "Directory"
 msgstr "Directory"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Tegenstrijdig"
@@ -17400,7 +17400,7 @@ msgstr "Bronnen spreken elkaar tegen"
 msgid "Sources disagree — which one is right?"
 msgstr "Bronnen spreken elkaar tegen. Welke klopt?"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgid "Sources disagree on something here"
 msgstr "Bronnen spreken elkaar hier ergens tegen"
 

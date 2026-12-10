@@ -6484,7 +6484,7 @@ msgstr "No funcionó"
 msgid "Directory"
 msgstr "Directorio"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Discrepancia"
@@ -17400,7 +17400,7 @@ msgstr "Las fuentes no coinciden"
 msgid "Sources disagree — which one is right?"
 msgstr "Las fuentes no coinciden: ¿cuál es la correcta?"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-card/memory-card.tsx
 msgid "Sources disagree on something here"
 msgstr "Aquí las fuentes no coinciden en algo"
 
