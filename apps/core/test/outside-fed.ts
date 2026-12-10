@@ -27,7 +27,7 @@ import {
 import { unique } from "./sign-in.ts";
 import { webhookConfig } from "./source-config.ts";
 import { definitionOf, granted } from "./workflow-calls.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Workflows that what anyone outside the company writes reaches, each
 // made as an admin makes it: through a trigger an email address or a
@@ -58,7 +58,7 @@ export const triggerFed = async (
 ): Promise<{ workflow: string; trigger: string }> => {
   const workflow = await workflowOf(
     admin,
-    kind === "email" ? messageDefinition() : definitionOf({ steps: [] })
+    kind === "email" ? messageDefinition() : definitionOf({ steps: [idleStep] })
   );
   const trigger = await createTriggerResource(
     env,

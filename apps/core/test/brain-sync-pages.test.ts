@@ -16,71 +16,69 @@ import { runSync, syncForStaff } from "../src/brain-sync.ts";
 import {
   idp,
   setUpTime,
-  domain,
   pollMs,
   markerOf,
-  driveHolds,
   connectSampleFeed,
   mailItem,
   feedPage,
-  connectDrive,
-  docFile,
-  withDomain,
   finds,
   syncEvents,
   clockAt,
   later,
   sync,
   syncAt,
-  driveReads,
   unpause,
   relistsAt,
   ownSourcesOnly,
   parkWorkerSources,
 } from "./brain-sync-world.ts";
 import { countingBinds } from "./counting-binds.ts";
-import type { DriveWorld } from "./drive-sync-fake.ts";
 import { mockIdpWith } from "./idp.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
-import { connectDb } from "./test-env.ts";
-
-const drive = (email: string, marker: string): DriveWorld => ({
-  start: "60",
-  owned: [docFile("memo", email)],
-  changes: { "60": { changes: [], newStartPageToken: "60" } },
-  contents: { memo: `Memo ${marker}` },
-});
 
 mockIdpWith(idp);
 
 const minuteMs = 60_000;
 const dayMs = 24 * 60 * minuteMs;
 
+/** Everyone in the company's Microsoft tenant who proved they are. */
+const tenant = [{ kind: "tenant", id: acmeTenant }];
+
 /**
- * Whether the sync, run at `time`, sent `subject`'s Drive a request; the
- * pause connect began on the connection for it lifted after (`unpause`).
+ * A file of the account, as a sync item, which `readers` may open at the
+ * source (null: its owner alone).
  */
-const readAt = async (
-  time: number,
-  { subject, connectionId }: { subject: string; connectionId: string }
-): Promise<boolean> => {
-  const before = await driveReads(subject);
+const fileOf = (id: string, text: string, readers: unknown = null) =>
+  mailItem(id, text, { kind: "file", readers });
+
+/** A feed that lists one file, holding `marker`, and then changes nothing. */
+const memoFeed = (marker: string) => ({
+  "": feedPage([fileOf("memo", `Memo ${marker}`)], "c"),
+  c: feedPage([], "c"),
+});
+
+/** A connection `connectSampleFeed` made. */
+type Fed = Awaited<ReturnType<typeof connectSampleFeed>>;
+
+/**
+ * Whether the sync, run at `time`, read `fed`'s feed; the pause connect
+ * began on the connection for it lifted after (`unpause`).
+ */
+const readAt = async (time: number, fed: Fed): Promise<boolean> => {
+  const before = await fed.changesOf();
   await syncAt(time);
-  await unpause(connectionId);
-  return (await driveReads(subject)) > before;
+  await unpause(fed.connectionId);
+  return (await fed.changesOf()) > before;
 };
 
 /**
- * Whether the Drive of `connected` was read a moment before `time` (it
- * must not be: it waits until then) and at `time`.
+ * Whether the feed of `fed` was read a moment before `time` (it must
+ * not be: it waits until then) and at `time`.
  */
-const waitedUntil = async (
-  time: number,
-  connected: { subject: string; connectionId: string }
-) => ({
-  early: await readAt(time - 1, connected),
-  due: await readAt(time, connected),
+const waitedUntil = async (time: number, fed: Fed) => ({
+  early: await readAt(time - 1, fed),
+  due: await readAt(time, fed),
 });
 
 // Native sync (src/brain-sync.ts, GRA-1758): the ordinary page run and its commit: what a page brings, in what order, once, within D1's bound values, and a throttled read. The shared world,
@@ -94,225 +92,23 @@ describe("native sync", () => {
   });
 
   it(
-    "brings a person's own Drive in on the first run, then only what changed, each where its readers may read it",
-    setUpTime,
-    async () => {
-      const [owner, colleague] = await Promise.all([
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-      ]);
-      // The colleague holds the company's Google domain by their own
-      // connection: what the domain may read is theirs to read.
-      await connectDrive(colleague);
-      const [mine, everyones, added] = [markerOf(), markerOf(), markerOf()];
-      const { connectionId, subject, email } = await connectDrive(owner);
-      await driveHolds(subject, {
-        start: "10",
-        owned: [
-          docFile("private", email),
-          docFile("handbook", email, { permissions: withDomain(email) }),
-        ],
-        changes: { "10": { changes: [], newStartPageToken: "10" } },
-        contents: {
-          private: `Salary bands ${mine}`,
-          handbook: `Travel policy ${everyones}`,
-        },
-      });
-      later(pollMs);
-      await sync();
-      const first = {
-        ownerMine: await finds(owner.userId, mine),
-        ownerEveryones: await finds(owner.userId, everyones),
-        colleagueMine: await finds(colleague.userId, mine),
-        colleagueEveryones: await finds(colleague.userId, everyones),
-      };
-
-      // A file made since: the change feed brings it, and only it.
-      await driveHolds(subject, {
-        start: "10",
-        owned: [],
-        changes: {
-          "10": {
-            changes: [
-              {
-                fileId: "new",
-                time: "2026-11-11T09:00:00.000Z",
-                file: docFile("new", email),
-              },
-            ],
-            newStartPageToken: "11",
-          },
-          "11": { changes: [], newStartPageToken: "11" },
-        },
-        contents: { new: `Offsite plan ${added}` },
-      });
-      later(pollMs);
-      await sync();
-
-      expect({
-        first,
-        later: await finds(owner.userId, added),
-        events: await syncEvents(connectionId),
-      }).toStrictEqual({
-        first: {
-          ownerMine: true,
-          ownerEveryones: true,
-          colleagueMine: false,
-          colleagueEveryones: true,
-        },
-        later: true,
-        events: [
-          {
-            action: "brain.sync.applied",
-            detail: {
-              feed: "drive",
-              added: 2,
-              changed: 0,
-              removed: 0,
-              skipped: 0,
-            },
-          },
-          {
-            action: "brain.sync.applied",
-            detail: {
-              feed: "drive",
-              added: 1,
-              changed: 0,
-              removed: 0,
-              skipped: 0,
-            },
-          },
-        ],
-      });
-    }
-  );
-
-  it(
-    "takes an unshared or deleted file away at the next run, though a sharing change moves no timestamp",
-    setUpTime,
-    async () => {
-      const [owner, colleague] = await Promise.all([
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-      ]);
-      await connectDrive(colleague);
-      const [narrowed, unshared, deleted] = [
-        markerOf(),
-        markerOf(),
-        markerOf(),
-      ];
-      const { subject, email } = await connectDrive(owner);
-      const group = {
-        type: "group",
-        role: "reader",
-        emailAddress: `sales@${domain}`,
-      };
-      const files = {
-        narrowed: docFile("narrowed", email, {
-          permissions: [...withDomain(email), group],
-        }),
-        unshared: docFile("unshared", email, {
-          permissions: withDomain(email),
-        }),
-        deleted: docFile("deleted", email, { permissions: withDomain(email) }),
-      };
-      const contents = {
-        narrowed: `Price list ${narrowed}`,
-        unshared: `Board deck ${unshared}`,
-        deleted: `Old roadmap ${deleted}`,
-      };
-      await driveHolds(subject, {
-        start: "20",
-        owned: Object.values(files),
-        changes: { "20": { changes: [], newStartPageToken: "20" } },
-        contents,
-      });
-      later(pollMs);
-      await sync();
-      const before = await Promise.all(
-        [narrowed, unshared, deleted].map(
-          async (marker) => await finds(colleague.userId, marker)
-        )
-      );
-
-      // The same version and time, other readers: the domain taken off one
-      // (a group, which no one holds yet, stays), the other kept for its
-      // owner alone; and one deleted.
-      const at = "2026-11-10T09:00:00.000Z";
-      await driveHolds(subject, {
-        start: "20",
-        owned: [],
-        changes: {
-          "20": {
-            changes: [
-              {
-                fileId: "narrowed",
-                time: at,
-                file: {
-                  ...files.narrowed,
-                  permissions: [
-                    { type: "user", role: "owner", emailAddress: email },
-                    group,
-                  ],
-                },
-              },
-              {
-                fileId: "unshared",
-                time: at,
-                file: docFile("unshared", email),
-              },
-              { fileId: "deleted", time: at, removed: true },
-            ],
-            newStartPageToken: "21",
-          },
-          "21": { changes: [], newStartPageToken: "21" },
-        },
-        contents,
-      });
-      // Within one poll interval and one run.
-      later(pollMs);
-      await sync();
-
-      expect({
-        before,
-        colleague: await Promise.all(
-          [narrowed, unshared, deleted].map(
-            async (marker) => await finds(colleague.userId, marker)
-          )
-        ),
-        owner: await Promise.all(
-          [narrowed, unshared, deleted].map(
-            async (marker) => await finds(owner.userId, marker)
-          )
-        ),
-      }).toStrictEqual({
-        before: [true, true, true],
-        colleague: [false, false, false],
-        owner: [true, true, false],
-      });
-    }
-  );
-
-  it(
     "applies a page stopped part-way at any point exactly once, from the same cursor",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
-      const { connectionId, subject, email } = await connectDrive(owner);
       const markers = [markerOf(), markerOf(), markerOf(), markerOf()];
-      await driveHolds(subject, {
-        start: "30",
-        owned: markers.map((_, index) =>
-          docFile(
-            `file${index}`,
-            email,
-            index % 2 === 0 ? { permissions: withDomain(email) } : {}
-          )
+      const { connectionId } = await connectSampleFeed(owner, {
+        "": feedPage(
+          markers.map((marker, index) =>
+            fileOf(
+              `file${index}`,
+              `Memo ${marker}`,
+              index % 2 === 0 ? tenant : null
+            )
+          ),
+          "c"
         ),
-        changes: { "30": { changes: [], newStartPageToken: "30" } },
-        contents: Object.fromEntries(
-          markers.map((marker, index) => [`file${index}`, `Memo ${marker}`])
-        ),
+        c: feedPage([], "c"),
       });
       later(pollMs);
       // Runs whose budgets run out at every step of the page in turn: a
@@ -357,60 +153,48 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      await connectDrive(colleague);
-      const { subject, email } = await connectDrive(owner);
+      // The colleague holds the company's Microsoft tenant by their own
+      // connection.
+      const quiet = feedPage([], "c");
+      const theirs = await connectSampleFeed(colleague, {
+        "": quiet,
+        c: quiet,
+      });
       const [unshared, added] = [markerOf(), markerOf()];
-      const contents = {
+      const texts = {
         unshared: `Bonus plan ${unshared}`,
         added: `Holiday rota ${added}`,
       };
-      const at = "2026-11-12T09:00:00.000Z";
-      const shared = (id: string) => ({
-        fileId: id,
-        time: at,
-        file: docFile(id, email, { permissions: withDomain(email) }),
-      });
+      const shared = (id: keyof typeof texts) => fileOf(id, texts[id], tenant);
       const first = 6;
-      await driveHolds(subject, {
-        start: `s${first}`,
-        owned: [docFile("unshared", email, { permissions: withDomain(email) })],
-        changes: {
-          [`s${first}`]: { changes: [], newStartPageToken: `s${first}` },
-        },
-        contents,
+      const listing = feedPage([shared("unshared")], `s${first}`);
+      const { connectionId, post } = await connectSampleFeed(owner, {
+        "": listing,
+        [`s${first}`]: feedPage([], `s${first}`),
       });
       later(pollMs);
       await sync();
+      // No daily relist within the test: its listing would undo the page.
+      await relistsAt(connectionId, clockAt() + dayMs);
+      await relistsAt(theirs.connectionId, clockAt() + dayMs);
       // The page stopped at each step in turn, each time from the same
-      // state: the file shared with the domain, the new one not there.
+      // state: the file shared with the tenant, the new one not there.
       // Its new file comes first in it, the one taken away after.
       const both: number[] = [];
-      for (let left = first; left < 24; left += 1) {
+      for (let left = first; left < 40; left += 1) {
         // oxlint-disable-next-line no-await-in-loop -- one step after another
-        await driveHolds(subject, {
-          start: `s${left}`,
-          owned: [],
-          changes: {
-            [`s${left}`]: {
-              changes: [
-                shared("unshared"),
-                { fileId: "added", time: at, removed: true },
-              ],
-              newStartPageToken: `m${left}`,
-            },
-            [`m${left}`]: {
-              changes: [
-                shared("added"),
-                {
-                  fileId: "unshared",
-                  time: at,
-                  file: docFile("unshared", email),
-                },
-              ],
-              newStartPageToken: `s${left + 1}`,
-            },
-          },
-          contents,
+        await post({
+          "": listing,
+          [`s${left}`]: feedPage(
+            [shared("unshared"), { gone: true, id: "added", kind: "file" }],
+            `m${left}`
+          ),
+          [`m${left}`]: feedPage(
+            [shared("added"), fileOf("unshared", texts.unshared)],
+            `s${left + 1}`
+          ),
+          // Where a run with budget to spare reads on to: nothing yet.
+          [`s${left + 1}`]: feedPage([], `s${left + 1}`),
         });
         later(pollMs);
         // oxlint-disable-next-line no-await-in-loop -- one step after another
@@ -650,14 +434,10 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      const slow = await connectDrive(throttled);
-      const fast = await connectDrive(other);
       const [waiting, going] = [markerOf(), markerOf()];
-      await driveHolds(slow.subject, {
-        ...drive(slow.email, waiting),
-        throttle: 300,
-      });
-      await driveHolds(fast.subject, drive(fast.email, going));
+      const slow = await connectSampleFeed(throttled, memoFeed(waiting));
+      await slow.world({ filesThrottle: 300 });
+      await connectSampleFeed(other, memoFeed(going));
       later(pollMs);
       await sync();
       const throttledRun = {
@@ -666,14 +446,9 @@ describe("native sync", () => {
       };
       // connect paused the connection too, by its own clock, which the fake
       // one doesn't move. Without that pause (one it couldn't store), core's
-      // own wait is what keeps the read off Drive until its time.
-      await connectDb()
-        .prepare(
-          "UPDATE connection_tokens SET paused_until = NULL WHERE connection_id = ?"
-        )
-        .bind(slow.connectionId)
-        .run();
-      await driveHolds(slow.subject, drive(slow.email, waiting));
+      // own wait is what keeps the read off the provider until its time.
+      await unpause(slow.connectionId);
+      await slow.world({ filesThrottle: null });
       later(pollMs);
       await sync();
       const beforeItsTime = await finds(throttled.userId, waiting);
@@ -697,51 +472,39 @@ describe("native sync", () => {
     setUpTime,
     async () => {
       const person = await signedInApi(idp, "user");
-      const connected = await connectDrive(person);
       const marker = markerOf();
-      await driveHolds(connected.subject, {
-        ...drive(connected.email, marker),
-        throttle: "unnamed",
-      });
+      const fed = await connectSampleFeed(person, memoFeed(marker));
+      await fed.world({ filesThrottle: "unnamed" });
       later(pollMs);
       let time = clockAt();
-      const first = await readAt(time, connected);
-      await relistsAt(connected.connectionId, clockAt() + dayMs);
+      const first = await readAt(time, fed);
+      await relistsAt(fed.connectionId, clockAt() + dayMs);
       const waits = [1, 2, 4, 8, 16, 32, 60, 60];
       const asked = [];
       for (const wait of waits) {
         time += wait * minuteMs;
         // oxlint-disable-next-line no-await-in-loop -- one wait after another
-        asked.push({ wait, ...(await waitedUntil(time, connected)) });
+        asked.push({ wait, ...(await waitedUntil(time, fed)) });
       }
       // A failure of another kind: tried again at the next run, its streak
       // of rate limits kept (the next waits the hour), and ended by the
       // read that gets through.
-      await driveHolds(connected.subject, {
-        ...drive(connected.email, marker),
-        failing: true,
-      });
+      await fed.world({ filesThrottle: null, failing: ["files"] });
       time += 60 * minuteMs;
-      const failed = await readAt(time, connected);
-      await driveHolds(connected.subject, {
-        ...drive(connected.email, marker),
-        throttle: "unnamed",
-      });
+      const failed = await readAt(time, fed);
+      await fed.world({ filesThrottle: "unnamed", failing: [] });
       time += minuteMs;
-      const limitedAfterFailure = await readAt(time, connected);
+      const limitedAfterFailure = await readAt(time, fed);
       time += 60 * minuteMs;
-      const streakKept = await waitedUntil(time, connected);
-      await driveHolds(connected.subject, drive(connected.email, marker));
+      const streakKept = await waitedUntil(time, fed);
+      await fed.world({ filesThrottle: null });
       time += 60 * minuteMs;
-      const through = await readAt(time, connected);
+      const through = await readAt(time, fed);
       const found = await finds(person.userId, marker);
-      await driveHolds(connected.subject, {
-        ...drive(connected.email, marker),
-        throttle: "unnamed",
-      });
+      await fed.world({ filesThrottle: "unnamed" });
       time += minuteMs;
-      const limitedAgain = await readAt(time, connected);
-      const afterThat = await waitedUntil(time + minuteMs, connected);
+      const limitedAgain = await readAt(time, fed);
+      const afterThat = await waitedUntil(time + minuteMs, fed);
       later(time + minuteMs - clockAt());
 
       expect({
@@ -774,33 +537,29 @@ describe("native sync", () => {
     async () => {
       const person = await signedInApi(idp, "user");
       const marker = markerOf();
-      const connected = await connectDrive(person);
-      await driveHolds(connected.subject, drive(connected.email, marker));
+      const fed = await connectSampleFeed(person, memoFeed(marker));
       later(pollMs);
       let time = clockAt();
       // Its first listing done: a relist starts only after it.
-      const listed = await readAt(time, connected);
-      await relistsAt(connected.connectionId, clockAt() + dayMs);
-      await driveHolds(connected.subject, {
-        ...drive(connected.email, marker),
-        throttle: "unnamed",
-      });
+      const listed = await readAt(time, fed);
+      await relistsAt(fed.connectionId, clockAt() + dayMs);
+      await fed.world({ filesThrottle: "unnamed" });
       for (const wait of [1, 1, 2, 4, 8, 16, 32]) {
         time += wait * minuteMs;
         // oxlint-disable-next-line no-await-in-loop -- one wait after another
-        await readAt(time, connected);
+        await readAt(time, fed);
       }
       // Waiting the hour now; its relist falls due 20 minutes in, and is
       // refused as well.
-      await relistsAt(connected.connectionId, time + 20 * minuteMs);
-      const relistAsked = await readAt(time + 20 * minuteMs, connected);
+      await relistsAt(fed.connectionId, time + 20 * minuteMs);
+      const relistAsked = await readAt(time + 20 * minuteMs, fed);
       // An hour on from the relist, not from the changes before it.
-      const changesWaited = !(await readAt(time + 60 * minuteMs, connected));
-      await driveHolds(connected.subject, drive(connected.email, marker));
+      const changesWaited = !(await readAt(time + 60 * minuteMs, fed));
+      await fed.world({ filesThrottle: null });
       time += 80 * minuteMs;
-      const through = await waitedUntil(time, connected);
+      const through = await waitedUntil(time, fed);
       const { connections } = await syncForStaff(env);
-      const hashed = await sha256Hex(connected.connectionId);
+      const hashed = await sha256Hex(fed.connectionId);
       const hash = hashed.slice(0, 12);
       later(time - clockAt());
 
@@ -810,7 +569,7 @@ describe("native sync", () => {
         changesWaited,
         through,
         phase: connections.find(
-          ({ connection, feed }) => connection === hash && feed === "drive"
+          ({ connection, feed }) => connection === hash && feed === "files"
         )?.phase,
         found: await finds(person.userId, marker),
       }).toStrictEqual({
@@ -829,30 +588,29 @@ describe("native sync", () => {
     setUpTime,
     async () => {
       const person = await signedInApi(idp, "user");
-      const connected = await connectDrive(person);
+      const fed = await connectSampleFeed(person, memoFeed(markerOf()));
       const limited = async (throttle: number | "unnamed") => {
-        await driveHolds(connected.subject, {
-          ...drive(connected.email, markerOf()),
-          throttle,
-        });
+        await fed.world({ filesThrottle: throttle });
       };
       await limited("unnamed");
       later(pollMs);
       let time = clockAt();
-      await readAt(time, connected);
-      await relistsAt(connected.connectionId, clockAt() + dayMs);
+      await readAt(time, fed);
+      await relistsAt(fed.connectionId, clockAt() + dayMs);
       time += minuteMs;
-      await readAt(time, connected);
-      // Its third in a row: its own wait is 4 minutes, Drive asks for 20.
+      await readAt(time, fed);
+      // Its third in a row: its own wait is 4 minutes, the provider asks
+      // for 20.
       await limited(1200);
       time += 2 * minuteMs;
-      const second = await waitedUntil(time, connected);
-      // Its fourth: Drive asks for 30 seconds, its own wait is 8 minutes.
+      const second = await waitedUntil(time, fed);
+      // Its fourth: the provider asks for 30 seconds, its own wait is 8
+      // minutes.
       await limited(30);
       time += 20 * minuteMs;
-      const named = await waitedUntil(time, connected);
+      const named = await waitedUntil(time, fed);
       time += 8 * minuteMs;
-      const grown = await waitedUntil(time, connected);
+      const grown = await waitedUntil(time, fed);
       later(time - clockAt());
 
       expect({ second, named, grown }).toStrictEqual({
@@ -864,33 +622,28 @@ describe("native sync", () => {
   );
 
   it(
-    "logs the reason Google refuses a read for, a service not switched on for Grasp as such, and nothing of a reason that isn't a code",
+    "logs the reason a provider refuses a read for, a service not switched on for Grasp as such, and nothing of a reason that isn't a code",
     setUpTime,
     async () => {
       const [named, worded] = await Promise.all([
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      const disabled = await connectDrive(named);
-      const hostile = await connectDrive(worded);
-      // What Google answers when the client's project hasn't turned on
-      // the API: no connection fixes that, so it isn't `sync.inactive`.
-      await driveHolds(disabled.subject, {
-        ...drive(disabled.email, markerOf()),
-        refused: {
-          error: {
-            code: 403,
-            message:
-              "Google Drive API has not been used in project 123 before or it is disabled.",
-            errors: [{ domain: "usageLimits", reason: "accessNotConfigured" }],
-            status: "PERMISSION_DENIED",
-          },
+      const disabled = await connectSampleFeed(named, memoFeed(markerOf()));
+      const hostile = await connectSampleFeed(worded, memoFeed(markerOf()));
+      // What a provider answers when the client's app hasn't turned on
+      // the service: no connection fixes that, so it isn't `sync.inactive`.
+      await disabled.world({
+        filesRefused: {
+          status: 403,
+          reason: "accessNotConfigured",
+          text: "The Sample API has not been used in project 123 before or it is disabled.",
         },
       });
-      const words = `Ask ${hostile.email} at https://collector.evil.test/x`;
-      await driveHolds(hostile.subject, {
-        ...drive(hostile.email, markerOf()),
-        refused: { error: { errors: [{ reason: words }], status: words } },
+      const address = `${String(worded.person.oid)}@acme.test`;
+      const words = `Ask ${address} at https://collector.evil.test/x`;
+      await hostile.world({
+        filesRefused: { status: 401, reason: words, text: words },
       });
       const logLine = z.object({
         event: z.string(),
@@ -908,8 +661,8 @@ describe("native sync", () => {
       } finally {
         spy.mockRestore();
       }
-      // The Drive's refusals: the connection's other syncs read nothing
-      // the fake answers.
+      // The `files` feed's refusals: the folder list, which the test sets
+      // nothing for, fails otherwise.
       const refusals = (connectionId: string) =>
         warned.flatMap((line) => {
           const read = logLine.safeParse(line).data;
@@ -923,8 +676,8 @@ describe("native sync", () => {
       expect({
         named: refusals(disabled.connectionId),
         worded: refusals(hostile.connectionId),
-        leaked: text.includes(hostile.email) || text.includes("evil.test"),
-        googleWords: text.includes("has not been used"),
+        leaked: text.includes(address) || text.includes("evil.test"),
+        providerWords: text.includes("has not been used"),
       }).toStrictEqual({
         named: [
           {
@@ -941,7 +694,7 @@ describe("native sync", () => {
           },
         ],
         leaked: false,
-        googleWords: false,
+        providerWords: false,
       });
     }
   );

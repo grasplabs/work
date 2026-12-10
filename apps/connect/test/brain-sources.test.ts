@@ -98,6 +98,9 @@ const someNotes = (): NotePages => ({
 
 let notePages = someNotes();
 
+/** The notes shared with others, each with the accounts it names its readers. */
+let sharedNotes: Record<string, string[]> = {};
+
 /** Whether the app rate limits its notes, for an hour, as an hour's quota spent. */
 let notesLimited = false;
 
@@ -129,6 +132,9 @@ const { sent } = fakeInternet(async (request, url) => {
         id: own ? id.replace(/^n/u, "b") : id,
         version: "v1",
         title: `Note ${id}`,
+        ...(sharedNotes[id] === undefined
+          ? {}
+          : { sharedWith: sharedNotes[id] }),
       })),
       next: page?.next ?? null,
     });
@@ -631,6 +637,7 @@ const limitedHours = async (each: () => Promise<void>, hours: number) => {
 describe("the Brain's sources", () => {
   beforeEach(async () => {
     notePages = someNotes();
+    sharedNotes = {};
     notesLimited = false;
     await env.DB.batch([
       env.DB.prepare("DELETE FROM event_sources"),
@@ -1558,6 +1565,99 @@ describe("the Brain's sources", () => {
         ],
       }
     );
+  });
+
+  it("hands the Brain again at the relist each item that names its readers once the account they name the connection's by changes, and no other", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    const accountId = await env.DB.prepare(
+      "SELECT account_id FROM connections WHERE id = ?"
+    )
+      .bind(personal)
+      .first<string>("account_id");
+    // Shared with a colleague, and with the account itself: core tells
+    // the owner's own files from shared ones by the account's ID.
+    sharedNotes = { n1: ["colleague", String(accountId)] };
+    const listing = await runs(personal, 2);
+    await pastRelistTime(personal);
+    const unchanged = await runs(personal, 6);
+    // A renewal confirms the account as another subject: what n1's
+    // readers name the owner by no longer matches it.
+    await env.DB.prepare("UPDATE connections SET account_id = ? WHERE id = ?")
+      .bind("account-renewed", personal)
+      .run();
+    await pastRelistTime(personal);
+    expect({
+      listing,
+      unchanged,
+      renewed: await runs(personal, 6),
+    }).toStrictEqual({
+      listing: [
+        ["listing", true, ["n1", "n2"], []],
+        ["listing", false, ["n3"], []],
+      ],
+      unchanged: [["listing", false, [], []]],
+      renewed: [
+        ["listing", true, ["n1"], []],
+        ["listing", false, [], []],
+      ],
+    });
+  });
+
+  it("commits an item core withholds from the page it took with no hash, still readable, and hands it again at the relist, and none it names by another page's sequence", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const personal = await connected("personal");
+    await syncBrain([personal]);
+    const taken = await exports.default.takeBrainPages();
+    const { sequence: held } = brainEventSchema.parse(
+      JSON.parse(String(taken[0]?.event))
+    ).payload;
+    const withhold = async (sequence: number, ids: string[]) => {
+      try {
+        await exports.default.withholdSyncRecords({
+          connectionId: personal,
+          type: notes,
+          place: "",
+          sequence,
+          ids,
+        });
+        return "withheld";
+      } catch (error) {
+        return syncErrors.codeOf(error) ?? String(error);
+      }
+    };
+    // A run whose lease ran out, naming a page that is no longer the one
+    // held, and the run that holds it.
+    const stale = await withhold(held + 1, ["n1"]);
+    const withheld = await withhold(held, ["n2"]);
+    await exports.default.ackBrainPages({
+      done: idsOf(taken),
+      failed: [],
+      triggered: [],
+      expired: [],
+      rejected: [],
+    });
+    const rest = await runs(personal, 1);
+    const readable = await contentOf(personal, ["n2"]);
+    await pastRelistTime(personal);
+    expect({
+      stale,
+      withheld,
+      listing: partsOf(taken),
+      rest,
+      readable,
+      relist: await runs(personal, 6),
+    }).toStrictEqual({
+      stale: "sync.not_found",
+      withheld: "withheld",
+      listing: [["listing", true, ["n1", "n2"], []]],
+      rest: [["listing", false, ["n3"], []]],
+      readable: { contents: texts(["n2"]), notHeld: [] },
+      relist: [
+        ["listing", true, ["n2"], []],
+        ["listing", false, [], []],
+      ],
+    });
   });
 
   it("keeps when its source began leaving records out across a listing's end that told the Brain nothing changed", async () => {

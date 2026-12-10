@@ -15,7 +15,9 @@ import { clientDeploys, clientProvisions, clients } from "../db/schema.ts";
 import { ranNothing } from "../deploy/errors.ts";
 import { waitsForAdmin } from "../failure-kind.ts";
 import {
+  databasesAtOf,
   hasGoneLive,
+  restoreDue,
   lostAttemptOf,
   provisionOf,
   uploadsSeen,
@@ -28,6 +30,21 @@ import { runningRelease, targetClient } from "./targets.ts";
 /** The code at the front of a stop's reason (`<code>: <words>`). */
 export const codeOf = (reason: string): string =>
   reason.split(":", 1)[0] ?? reason;
+
+/**
+ * The stops whose words need one name beside the code: a secret missing
+ * from Secrets Store, and the step a lost attempt reached
+ * (@grasp-os/shared/deployer/stop-words).
+ */
+const namedStop = /^(?:store_secret_missing|attempt_lost): \w+/u;
+
+/**
+ * The code a stop's `reason` records and tells: its code alone, or, for a
+ * stop whose words need a name (`namedStop`), the code with that name,
+ * never anything else of its words.
+ */
+export const stopCodeOf = (reason: string): string =>
+  namedStop.exec(reason)?.[0] ?? codeOf(reason);
 
 /**
  * What the engine fails a step with when its last attempt ended without
@@ -53,7 +70,7 @@ export const failureCodeOf = async (
     error instanceof Error && lostAttemptErrors.has(error.name)
       ? await lostAttemptOf(db, clientId, runId)
       : null;
-  return lost ?? codeOf(stopReason(error));
+  return lost ?? stopCodeOf(stopReason(error));
 };
 
 /**
@@ -64,6 +81,11 @@ export const failureCodeOf = async (
 export interface DeployEnd {
   restored?: boolean;
   cause?: string;
+  /** The failure's own words, where it keeps them (src/hosting/operation.ts `detailOf`). */
+  detail?: string | null;
+  /** Why a restore was refused or failed: its own code and words. */
+  restoreCode?: string;
+  restoreDetail?: string | null;
   /**
    * The attempt that records it, which must still hold the client: one
    * that timed out records nothing over the attempt after it, nor gives
@@ -111,7 +133,9 @@ const doneOutsideWindow = (
 /**
  * The release client `clientId` still runs whole after run `runId`'s
  * restore failed (`runs`): every Worker recorded on one release, not
- * `releaseId` (the one that failed); the restore stopped on Cloudflare
+ * `releaseId` (the one that failed), its databases at that release
+ * (`databasesAtOf`), not changed by the one that failed;
+ * the restore stopped on Cloudflare
  * refusing a call outright (`ranNothing`); and no upload of the deploy or
  * the restore went out without being seen (`uploadsSeen`), so nothing
  * took the place of what was recorded. None otherwise, which says it may
@@ -131,6 +155,7 @@ const stillRunning = async (
   ]);
   const running = client === undefined ? null : runningRelease(client);
   return operation?.runId === runId &&
+    databasesAtOf(operation) === running &&
     operation.error !== null &&
     ranNothing(operation.error) &&
     running !== null &&
@@ -140,17 +165,23 @@ const stillRunning = async (
     : {};
 };
 
+/** Whether a text a deploy's end may carry is there. */
+const isGiven = (text: string | null | undefined): text is string =>
+  text !== null && text !== undefined;
+
 /**
  * Alerts staff that run `runId`'s deploy of client `clientId` ended, as
- * `recordEnd` recorded it: a failure, and how its restore went, or the
- * deploy that worked. Never a deploy that only waits for the admin
+ * `recordEnd` recorded it: a failure, with its own words and, for a
+ * restore that didn't put the release before back, the restore's; one put
+ * back on the release before, with the release it runs; or the deploy
+ * that worked. Never a deploy that only waits for the admin
  * (`waitsForAdmin`).
  */
 const alertEnd = async (
   db: AdminDatabase,
   ending: { clientId: string; runId: string; releaseId: string },
   error: string | null,
-  cause: string | undefined
+  { cause, detail, restored, restoreCode, restoreDetail }: DeployEnd
 ): Promise<void> => {
   const { clientId, releaseId } = ending;
   // Only waiting for the admin to be updated: nobody's to act on, so
@@ -165,15 +196,29 @@ const alertEnd = async (
       kind: error,
       clientId,
       releaseId,
-      code: codeOf(cause ?? error),
-      ...(error === "restore_failed" ? await stillRunning(db, ending) : {}),
+      code: stopCodeOf(cause ?? error),
+      ...(isGiven(detail) ? { detail } : {}),
+      ...(isGiven(restoreCode) ? { restoreCode } : {}),
+      ...(error === "restore_failed"
+        ? {
+            ...(isGiven(restoreDetail) ? { restoreDetail } : {}),
+            ...(await stillRunning(db, ending)),
+          }
+        : {}),
     });
   } else {
+    const client =
+      restored === true ? await targetClient(db, clientId) : undefined;
+    const runs = client === undefined ? null : runningRelease(client);
     await alert(db, {
       kind: "deploy_failed",
       clientId,
       releaseId,
-      code: codeOf(error),
+      code: stopCodeOf(error),
+      ...(isGiven(detail) ? { detail } : {}),
+      ...(restored === true
+        ? { restored, ...(isGiven(runs) ? { runs } : {}) }
+        : {}),
     });
   }
 };
@@ -181,9 +226,10 @@ const alertEnd = async (
 /**
  * Records run `runId`'s deploy of client `clientId` ended, `error` null
  * when it worked, and gives the client back, audited once, and alerted:
- * only while the client's deploy is still this run's. A failure restored
- * to the release before tells nobody by itself (the rollout counts it);
- * one whose restore was refused or failed tells staff as urgent.
+ * only while the client's deploy is still this run's. A failure is told
+ * once a release, restored to the release before or not; one whose
+ * restore was refused or failed tells staff as urgent, with the
+ * restore's own reason.
  */
 export const recordEnd = async (
   db: AdminDatabase,
@@ -193,8 +239,9 @@ export const recordEnd = async (
     releaseId,
   }: { clientId: string; runId: string; releaseId: string },
   error: string | null,
-  { restored = false, cause, held, gaveBack = false }: DeployEnd = {}
+  end: DeployEnd = {}
 ): Promise<void> => {
+  const { restored = false, cause, held, gaveBack = false } = end;
   const recorded = await actIfChanged(
     db,
     "system",
@@ -235,6 +282,13 @@ export const recordEnd = async (
             error,
             ...(restored ? { restored } : {}),
             ...(cause === undefined ? {} : { cause }),
+            ...(isGiven(end.detail) ? { detail: end.detail } : {}),
+            ...(isGiven(end.restoreCode)
+              ? { restoreCode: end.restoreCode }
+              : {}),
+            ...(isGiven(end.restoreDetail)
+              ? { restoreDetail: end.restoreDetail }
+              : {}),
           },
         },
     [
@@ -249,12 +303,12 @@ export const recordEnd = async (
         : []),
     ]
   );
-  // A failed deploy alerts staff once, and the next one that works says
-  // it recovered (src/alerts/alert.ts).
-  if (!recorded || (error !== null && restored)) {
+  // A failed deploy of each release alerts staff once, restored or not,
+  // and the next one that works says it recovered (src/alerts/alert.ts).
+  if (!recorded) {
     return;
   }
-  await alertEnd(db, { clientId, runId, releaseId }, error, cause);
+  await alertEnd(db, { clientId, runId, releaseId }, error, end);
 };
 
 /**
@@ -262,10 +316,11 @@ export const recordEnd = async (
  * without recording how, and returns its code: `restore_failed`, which
  * tells staff at once, when its restore was under way (it aimed the
  * operation back at the release before) or should have been (the run
- * failed, not `terminated` by staff, with a Worker of its operation's
- * live on the release and the operation not done), so the organization
- * may run a release that failed its probe, be split between it and the
- * one before, or be part way back, whatever stopped the restore: its reads
+ * failed, not `terminated` by staff, and isn't done, once a release to
+ * another reached its migrate step, or a run of the release it runs
+ * again took a Worker live), so the organization may run a release that
+ * failed its probe, be split between it and the one before, be on
+ * databases it changed, or be part way back, whatever stopped the restore: its reads
  * failing on every try, its tries timing out, its retries spent.
  * Otherwise `run_ended`.
  */
@@ -279,9 +334,19 @@ export const recordRunEnded = async (
     operation?.runId === ending.runId &&
     operation.status !== "done" &&
     (operation.releaseId !== ending.releaseId ||
-      (!terminated && hasGoneLive(operation.step)))
+      (!terminated &&
+        (operation.what === "release" ? restoreDue : hasGoneLive)(
+          operation.step
+        )))
   ) {
-    await recordEnd(db, ending, "restore_failed", { cause: "run_ended" });
+    // Under way, the operation's last failure is the restore's own.
+    const restoring = operation.releaseId !== ending.releaseId;
+    await recordEnd(db, ending, "restore_failed", {
+      cause: "run_ended",
+      ...(restoring && operation.error !== null
+        ? { restoreCode: operation.error, restoreDetail: operation.errorDetail }
+        : {}),
+    });
     return "restore_failed";
   }
   await recordEnd(db, ending, "run_ended");

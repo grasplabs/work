@@ -2,7 +2,6 @@ import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -15,7 +14,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useId } from "react";
 
-import { useGlobalChat } from "../chat/global-chat.tsx";
 import { ItemBar } from "./item-shell.tsx";
 import type { Crumb } from "./site-header.tsx";
 
@@ -23,10 +21,10 @@ import type { Crumb } from "./site-header.tsx";
 // builds its first version beside it in the chat: one calm state in place
 // of the App's preview or the workflow's Flow, which never shows what is
 // half made, broken or empty meanwhile, and a bar with its name alone.
-// What is set up comes in once its first version works, as each page
-// tells from real signals (the App's preview running, the workflow's
-// draft passing) with Grasp's turn over. Only a turn that ended without
-// one says so, with Try again, which asks the chat.
+// Two states only: being set up while Grasp works on it, else the page
+// as it is (the App's start, or an empty canvas, when nothing came of
+// it). The page never says a build failed: the chat beside it says what
+// happened, a question, a stop, or an error with Continue.
 
 /** The bar's width (item-shell.tsx) below which Share is its icon alone, as an App's is (drafts/share-with-team.tsx). */
 const narrowBar = "@container bar (width < 36rem)";
@@ -54,9 +52,6 @@ const styles = stylex.create({
     backgroundColor: colors.muted,
   },
 });
-
-/** Where something new stands: ready, being set up, or not set up once Grasp's turn ended without a version that works. */
-export type SetUp = "ready" | "setting-up" | "failed";
 
 /**
  * Share, off while Grasp sets it up, with why beside it on every width, as
@@ -96,48 +91,18 @@ export const SettingUpBar = ({ back, name }: { back: Crumb; name: string }) => {
   );
 };
 
-/**
- * In place of what is set up: "Setting up {name}…" while Grasp builds it,
- * or, once its turn ended without a version that works (`failed`), that
- * it isn't ready yet, with Try again, asked in the chat.
- */
-export const SettingUp = ({
-  name,
-  failed,
-}: {
-  name: string;
-  failed: boolean;
-}) => {
+/** In place of what is set up: "Setting up {name}…" while Grasp builds it. */
+export const SettingUp = ({ name }: { name: string }) => {
   const { t } = useLingui();
-  const chat = useGlobalChat();
   return (
     <div {...stylex.props(styles.place)}>
-      {failed ? (
-        <Empty variant="destructive">
-          <EmptyHeader>
-            <EmptyMedia />
-            <EmptyTitle>{t`${name} isn't ready yet`}</EmptyTitle>
-            <EmptyDescription>{t`Grasp couldn't finish setting it up this time.`}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button
-              onClick={() => {
-                void chat.ask(t`Try again to set up ${name}.`);
-              }}
-            >
-              {t`Try again`}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      ) : (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia icon={LoaderIcon} />
-            <EmptyTitle>{t`Setting up ${name}…`}</EmptyTitle>
-            <EmptyDescription>{t`Grasp is building it. This takes a minute or two.`}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia icon={LoaderIcon} />
+          <EmptyTitle>{t`Setting up ${name}…`}</EmptyTitle>
+          <EmptyDescription>{t`Grasp is building it. This takes a minute or two.`}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     </div>
   );
 };

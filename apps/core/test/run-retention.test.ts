@@ -42,7 +42,7 @@ import { runDailyTasks } from "./maintenance.ts";
 import { racingDb } from "./racing-db.ts";
 import { runObject, sleeping, stopped, woken } from "./runs.ts";
 import { unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Retention of independent (JSON) workflow runs, from its threat model
 // (src/workflows/retention.ts, `sweepWorkflowStartDetails`): a run reads
@@ -92,7 +92,7 @@ const daysOn = (days: number): Date => new Date(Date.now() + days * day);
 
 /** A definition that fails on what the run read: a text this short has no ten-thousandth letter. */
 const failing = (): string =>
-  definitionOf([], {
+  definitionOf([idleStep], {
     status: { $expr: 'args.who.split("")[9999].toUpperCase()' },
   });
 

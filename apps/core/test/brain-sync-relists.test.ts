@@ -15,13 +15,9 @@ import {
   setUpTime,
   pollMs,
   markerOf,
-  driveHolds,
   connectSampleFeed,
   mailItem,
   feedPage,
-  connectDrive,
-  docFile,
-  withDomain,
   finds,
   clockAt,
   later,
@@ -30,9 +26,17 @@ import {
   parkWorkerSources,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
+import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
 
 mockIdpWith(idp);
+
+/**
+ * A file of the account, as a sync item, which `readers` may open at the
+ * source (null: its owner alone).
+ */
+const fileOf = (id: string, text: string, readers: unknown = null) =>
+  mailItem(id, text, { kind: "file", readers });
 
 // Native sync (src/brain-sync.ts, GRA-1758): daily relists: a reader removed at the source, a restart, an overdue relist, and a connector that reads no names or IDs. The shared world,
 // fakes and clock are in test/brain-sync-world.ts.
@@ -52,22 +56,26 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      await connectDrive(colleague);
-      const { subject, email } = await connectDrive(owner);
+      // The colleague holds the company's Microsoft tenant by their own
+      // connection.
+      const still = feedPage([], "80");
+      await connectSampleFeed(colleague, { "": still, "80": still });
       const [quiet, vanished] = [markerOf(), markerOf()];
-      const contents = {
+      const texts = {
         quiet: `Pay scales ${quiet}`,
         vanished: `Pitch ${vanished}`,
       };
-      const feed = { "80": { changes: [], newStartPageToken: "80" } };
-      await driveHolds(subject, {
-        start: "80",
-        owned: [
-          docFile("quiet", email, { permissions: withDomain(email) }),
-          docFile("vanished", email),
-        ],
-        changes: feed,
-        contents,
+      // The listing (from the start) names every file and its readers;
+      // the feed after it says nothing.
+      const { post } = await connectSampleFeed(owner, {
+        "": feedPage(
+          [
+            fileOf("quiet", texts.quiet, [{ kind: "tenant", id: acmeTenant }]),
+            fileOf("vanished", texts.vanished),
+          ],
+          "80"
+        ),
+        "80": still,
       });
       later(pollMs);
       await sync();
@@ -76,11 +84,9 @@ describe("native sync", () => {
         await finds(owner.userId, vanished),
       ];
       // Unshared and deleted at the source, and the feed says nothing.
-      await driveHolds(subject, {
-        start: "80",
-        owned: [docFile("quiet", email)],
-        changes: feed,
-        contents,
+      await post({
+        "": feedPage([fileOf("quiet", texts.quiet)], "80"),
+        "80": still,
       });
       later(pollMs);
       await sync();
@@ -113,52 +119,26 @@ describe("native sync", () => {
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
-      const { subject, email } = await connectDrive(owner);
       const [vanished, added] = [markerOf(), markerOf()];
-      const contents = {
-        vanished: `Pitch ${vanished}`,
-        added: `Memo ${added}`,
-      };
-      await driveHolds(subject, {
-        start: "100",
-        owned: [docFile("vanished", email)],
-        changes: { "100": { changes: [], newStartPageToken: "100" } },
-        contents,
+      const { post } = await connectSampleFeed(owner, {
+        "": feedPage([fileOf("vanished", `Pitch ${vanished}`)], "100"),
+        "100": feedPage([], "100"),
       });
       later(pollMs);
       await sync();
       // Deleted with no signal, which only the relist's end takes out; and
-      // the relist's own change feed (from "R") is lost to it once, so it
-      // starts again.
-      await driveHolds(subject, {
-        start: "R",
-        owned: [],
-        changes: { "100": { changes: [], newStartPageToken: "100" } },
-        contents,
-      });
+      // the relist's listing (from the start, which the feed now has no
+      // page for) is lost to it once, so it starts again.
+      await post({ "100": feedPage([], "100") });
       later(24 * 60 * 60 * 1000);
       await sync();
       const afterRestart = await finds(owner.userId, vanished);
       // A change arrives on the ordinary feed meanwhile, and the relist's
-      // feed is there again.
-      await driveHolds(subject, {
-        start: "R",
-        owned: [],
-        changes: {
-          "100": {
-            changes: [
-              {
-                fileId: "added",
-                time: "2026-11-13T09:00:00.000Z",
-                file: docFile("added", email),
-              },
-            ],
-            newStartPageToken: "101",
-          },
-          "101": { changes: [], newStartPageToken: "101" },
-          R: { changes: [], newStartPageToken: "R" },
-        },
-        contents,
+      // listing is there again.
+      await post({
+        "": feedPage([], "101"),
+        "100": feedPage([fileOf("added", `Memo ${added}`)], "101"),
+        "101": feedPage([], "101"),
       });
       later(pollMs);
       await sync();
@@ -181,28 +161,20 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
+      const still = feedPage([], "110");
       for (const other of others) {
         // oxlint-disable-next-line no-await-in-loop -- one connection at a time
-        await connectDrive(other);
+        await connectSampleFeed(other, { "": still, "110": still });
       }
-      const { connectionId, subject, email } = await connectDrive(owner);
       const vanished = markerOf();
-      const feed = { "110": { changes: [], newStartPageToken: "110" } };
-      await driveHolds(subject, {
-        start: "110",
-        owned: [docFile("vanished", email)],
-        changes: feed,
-        contents: { vanished: `Pitch ${vanished}` },
+      const { connectionId, post } = await connectSampleFeed(owner, {
+        "": feedPage([fileOf("vanished", `Pitch ${vanished}`)], "110"),
+        "110": still,
       });
       later(pollMs);
       await sync();
       // Deleted with no signal: only the relist's end takes it out.
-      await driveHolds(subject, {
-        start: "110",
-        owned: [],
-        changes: feed,
-        contents: {},
-      });
+      await post({ "": still, "110": still });
       // Two days on, its relist past its day.
       later(2 * 24 * 60 * 60 * 1000);
       vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
@@ -260,14 +232,14 @@ describe("native sync", () => {
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
-      const { subject, email } = await connectDrive(owner);
       const [kept, gone] = [markerOf(), markerOf()];
-      const contents = { kept: `Contract ${kept}`, gone: `Draft ${gone}` };
-      await driveHolds(subject, {
-        start: "40",
-        owned: [docFile("kept", email), docFile("gone", email)],
-        changes: { "40": { changes: [], newStartPageToken: "40" } },
-        contents,
+      const texts = { kept: `Contract ${kept}`, gone: `Draft ${gone}` };
+      const { post } = await connectSampleFeed(owner, {
+        "": feedPage(
+          [fileOf("kept", texts.kept), fileOf("gone", texts.gone)],
+          "40"
+        ),
+        "40": feedPage([], "40"),
       });
       later(pollMs);
       await sync();
@@ -276,13 +248,11 @@ describe("native sync", () => {
         await finds(owner.userId, gone),
       ];
 
-      // Google lost the cursor (404), and the file went while it was lost:
-      // the relist names it nowhere, and no change says it went.
-      await driveHolds(subject, {
-        start: "50",
-        owned: [docFile("kept", email)],
-        changes: { "50": { changes: [], newStartPageToken: "50" } },
-        contents,
+      // The provider lost the cursor (410), and the file went while it was
+      // lost: the listing names it nowhere, and no change says it went.
+      await post({
+        "": feedPage([fileOf("kept", texts.kept)], "50"),
+        "50": feedPage([], "50"),
       });
       // The run that meets the lost cursor, then the one that lists again.
       later(pollMs);

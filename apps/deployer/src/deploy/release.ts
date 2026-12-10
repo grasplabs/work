@@ -6,7 +6,6 @@
  * deploy runs exactly the bytes CI built even if the bucket changed since
  * the import.
  */
-import { eachLimited } from "@grasp-os/shared/deployer/live-reads";
 import { coreConfigShape } from "@grasp-os/shared/deployment-config";
 import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
@@ -19,7 +18,7 @@ import {
   sha256OfBytes,
 } from "@grasp-os/shared/release";
 import type { Bytes, ReleaseManifest } from "@grasp-os/shared/release";
-import { asc, eq, gt, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import type { AdminDatabase } from "../db/act.ts";
 import { releases } from "../db/schema.ts";
@@ -146,35 +145,6 @@ export const needsNewerAdmin = async (
     });
     return false;
   }
-};
-
-/** How many manifests `importedAfter` reads at once. */
-const manifestsAtOnce = 4;
-
-/**
- * The manifests of the releases imported that were built after release
- * `id`, oldest first; none when it isn't imported.
- */
-export const importedAfter = async (
-  db: AdminDatabase,
-  store: ManifestStore,
-  id: string
-): Promise<ReleaseManifest[]> => {
-  const rows = await db
-    .select({ id: releases.id, manifestSha256: releases.manifestSha256 })
-    .from(releases)
-    .where(
-      gt(
-        releases.builtAt,
-        sql`(SELECT ${releases.builtAt} FROM ${releases} WHERE ${releases.id} = ${id})`
-      )
-    )
-    .orderBy(asc(releases.builtAt), asc(releases.id));
-  return await eachLimited(
-    rows,
-    manifestsAtOnce,
-    async (row) => await storedManifest(store, row)
-  );
 };
 
 /**

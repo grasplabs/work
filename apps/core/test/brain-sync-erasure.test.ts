@@ -16,14 +16,10 @@ import {
   setUpTime,
   pollMs,
   markerOf,
-  driveHolds,
   connectSampleFeed,
   mailItem,
   goneItem,
   feedPage,
-  connectDrive,
-  docFile,
-  withDomain,
   finds,
   syncEvents,
   clockAt,
@@ -40,6 +36,19 @@ import { acmeTenant } from "./sign-in-config.ts";
 import { signedInApi } from "./sign-in.ts";
 
 mockIdpWith(idp);
+
+/** Everyone in the company's Microsoft tenant who proved they are. */
+const tenant = [{ kind: "tenant", id: acmeTenant }];
+
+/**
+ * A file of the account, as a sync item, which `readers` may open at the
+ * source (null: its owner alone).
+ */
+const fileOf = (id: string, text: string, readers: unknown = null) =>
+  mailItem(id, text, { kind: "file", readers });
+
+/** A feed with nothing more, read on from `next`. */
+const still = (next: string) => feedPage([], next);
 
 // Native sync (src/brain-sync.ts, GRA-1758): erasure: an erase a stopped run owed, a person's erasure, and a disconnect's erase. The shared world,
 // fakes and clock are in test/brain-sync-world.ts.
@@ -164,17 +173,22 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      await connectDrive(colleague);
+      // The colleague holds the company's Microsoft tenant by their own
+      // connection.
+      await connectSampleFeed(colleague, {
+        "": still("80"),
+        "80": still("80"),
+      });
       const [first, second] = [markerOf(), markerOf()];
-      const { connectionId, subject, email } = await connectDrive(owner);
-      await driveHolds(subject, {
-        start: "80",
-        owned: [
-          docFile("first", email, { permissions: withDomain(email) }),
-          docFile("second", email, { permissions: withDomain(email) }),
-        ],
-        changes: { "80": { changes: [], newStartPageToken: "80" } },
-        contents: { first: `Plan ${first}`, second: `Plan ${second}` },
+      const { connectionId } = await connectSampleFeed(owner, {
+        "": feedPage(
+          [
+            fileOf("first", `Plan ${first}`, tenant),
+            fileOf("second", `Plan ${second}`, tenant),
+          ],
+          "80"
+        ),
+        "80": still("80"),
       });
       later(pollMs);
       await sync();
@@ -214,17 +228,20 @@ describe("native sync", () => {
         signedInApi(idp, "user"),
         signedInApi(idp, "user"),
       ]);
-      await connectDrive(colleague);
+      await connectSampleFeed(colleague, {
+        "": still("70"),
+        "70": still("70"),
+      });
       const [mine, everyones] = [markerOf(), markerOf()];
-      const { connectionId, subject, email } = await connectDrive(owner);
-      await driveHolds(subject, {
-        start: "70",
-        owned: [
-          docFile("mine", email),
-          docFile("everyones", email, { permissions: withDomain(email) }),
-        ],
-        changes: { "70": { changes: [], newStartPageToken: "70" } },
-        contents: { mine: `Notes ${mine}`, everyones: `Guide ${everyones}` },
+      const { connectionId } = await connectSampleFeed(owner, {
+        "": feedPage(
+          [
+            fileOf("mine", `Notes ${mine}`),
+            fileOf("everyones", `Guide ${everyones}`, tenant),
+          ],
+          "70"
+        ),
+        "70": still("70"),
       });
       later(pollMs);
       await sync();

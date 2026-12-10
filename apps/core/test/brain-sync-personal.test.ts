@@ -1,4 +1,7 @@
-import type { OutboxedConnectorEvent } from "@grasp-os/shared/connect";
+import type {
+  BrainSyncPlaces,
+  OutboxedConnectorEvent,
+} from "@grasp-os/shared/connect";
 import { sha256Hex } from "@grasp-os/shared/encoding";
 import { env } from "cloudflare:workers";
 import {
@@ -116,6 +119,12 @@ const pageEvent = (
   triggered: false,
 });
 
+/** A page's records, each read for its ID and version alone. */
+const offeredSchema = z.object({
+  payload: z.object({ records: z.array(z.unknown()) }),
+});
+const offeredRecordSchema = z.object({ id: z.string(), version: z.string() });
+
 const ackSchema = z.object({
   done: z.array(z.string()),
   failed: z.array(z.string()),
@@ -138,7 +147,32 @@ const outbox = (texts: Record<string, string>) => {
   let contentReads = 0;
   let failAck = false;
   let beforeTake: (() => Promise<void>) | undefined;
+  let listed: BrainSyncPlaces[] | undefined;
+  let picked: BrainSyncPlaces[] | undefined;
+  let afterAnswer: (() => Promise<void>) | undefined;
+  let nativeSyncs = true;
+  let afterListing: (() => Promise<void>) | undefined;
+  /** The version the pages offered name `id` at: what connect's read answers it read. */
+  const versionOf = (id: string): string | undefined =>
+    [...offered.values()]
+      .flatMap(
+        ({ event }) =>
+          offeredSchema.safeParse(JSON.parse(event)).data?.payload.records ?? []
+      )
+      .flatMap((record) => offeredRecordSchema.safeParse(record).data ?? [])
+      .findLast((record) => record.id === id)?.version;
   const given = connectWith({
+    syncSources: async (request) =>
+      nativeSyncs
+        ? await env.CONNECT.syncSources(request)
+        : { sources: [], next: null },
+    personalConnections: async (request) => {
+      const page = await env.CONNECT.personalConnections(request);
+      const meanwhile = afterListing;
+      afterListing = undefined;
+      await meanwhile?.();
+      return page;
+    },
     takeBrainPages: async () => {
       const meanwhile = beforeTake;
       beforeTake = undefined;
@@ -166,9 +200,16 @@ const outbox = (texts: Record<string, string>) => {
       return await Promise.resolve({
         contents: ids.flatMap((id) => {
           const text = texts[id];
+          const version = versionOf(id);
           return text === undefined
             ? []
-            : [{ id, content: { type: "text", text } }];
+            : [
+                {
+                  id,
+                  content: { type: "text", text },
+                  ...(version === undefined ? {} : { version }),
+                },
+              ];
         }),
         notHeld: [],
       });
@@ -178,7 +219,15 @@ const outbox = (texts: Record<string, string>) => {
         z.object({ connections: z.array(z.string()) }).parse(request)
           .connections
       );
-      return await env.CONNECT.syncBrainSources(request);
+      const held = await env.CONNECT.syncBrainSources(request);
+      const meanwhile = afterAnswer;
+      afterAnswer = undefined;
+      await meanwhile?.();
+      return {
+        ...held,
+        ...(listed === undefined ? {} : { listed }),
+        ...(picked === undefined ? {} : { picks: picked }),
+      };
     },
   });
   return {
@@ -199,6 +248,26 @@ const outbox = (texts: Record<string, string>) => {
     /** The next ack fails, as a run that dies after its batch and before its ack. */
     failNextAck: () => {
       failAck = true;
+    },
+    /** Connect answers `places` as the places its accounts list from the next run on. */
+    lists: (places: BrainSyncPlaces[]) => {
+      listed = places;
+    },
+    /** Connect answers `places` as the places an admin picked from the next run on. */
+    picks: (places: BrainSyncPlaces[]) => {
+      picked = places;
+    },
+    /** Runs `meanwhile` once connect answered the next run's call, before core follows the answer. */
+    afterNextAnswer: (meanwhile: () => Promise<void>) => {
+      afterAnswer = meanwhile;
+    },
+    /** Connect lists no native sync from the next run on, as once the last is gone. */
+    noNativeSyncs: () => {
+      nativeSyncs = false;
+    },
+    /** Runs `meanwhile` once connect listed the people's own connections, before core writes what it listed. */
+    afterNextListing: (meanwhile: () => Promise<void>) => {
+      afterListing = meanwhile;
     },
   };
 };
@@ -256,6 +325,33 @@ const rowsOf = async (connectionId: string, of = feed) => {
       .array(z.object({ place: z.string(), sequence: z.number() }))
       .parse(sequences?.results ?? []),
   };
+};
+
+/** The tenant and account core keeps on each row of `connectionId`'s calendar, by place. */
+const readerNamesOf = async (connectionId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT place, tenant, account FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
+  )
+    .bind(connectionId, feed)
+    .all();
+  return z
+    .array(
+      z.object({
+        place: z.string(),
+        tenant: z.string().nullable(),
+        account: z.string().nullable(),
+      })
+    )
+    .parse(results);
+};
+
+/** Forgets the tenant and account of `connectionId`'s calendar rows, as rows added before core kept them. */
+const forgetReaderNames = async (connectionId: string): Promise<void> => {
+  await env.DB.prepare(
+    "UPDATE brain_sync_sources SET tenant = NULL, account = NULL WHERE connection_id = ? AND feed = ?"
+  )
+    .bind(connectionId, feed)
+    .run();
 };
 
 /** The key an item of `connectionId`'s calendar, or its sync `of`, is first added under. */
@@ -399,7 +495,7 @@ describe("a person's own calendar in the Brain", () => {
   );
 
   it(
-    "erases an event the calendar deleted from its owner's store with the page that says so, holding nothing for a later page",
+    "erases an event the calendar deleted from its owner's store with the page that says so, leaving nothing for a later page",
     setUpTime,
     async () => {
       const at = await ownEvent();
@@ -422,7 +518,7 @@ describe("a person's own calendar in the Brain", () => {
       await run(at.box);
 
       const owed = await env.DB.prepare(
-        "SELECT leaves_owed AS leavesOwed, (SELECT count(*) FROM brain_sync_items WHERE connection_id = ?1 AND feed = ?2 AND held_since IS NOT NULL) AS held FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
+        "SELECT leaves_owed AS leavesOwed FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
       )
         .bind(at.connectionId, feed)
         .all();
@@ -447,7 +543,7 @@ describe("a person's own calendar in the Brain", () => {
             store: null,
           },
         ],
-        owed: [{ leavesOwed: 0, held: 0 }],
+        owed: [{ leavesOwed: 0 }],
         applied: [
           { feed, added: 1, changed: 0, removed: 0, skipped: 0 },
           { feed, added: 0, changed: 0, removed: 1, skipped: 0 },
@@ -982,6 +1078,97 @@ describe("a person's own calendar in the Brain", () => {
       }).toStrictEqual({ active: true, disconnected: false });
     }
   );
+
+  it(
+    "names a person's own connection to connect, and keeps its calendar, when connect lists no native sync of it",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      at.box.noNativeSyncs();
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 1, source: at.source },
+          { owner: at.owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+
+      expect({
+        named: at.box.named.at(-1)?.includes(at.connectionId),
+        owner: await finds(at.owner.userId, at.marker),
+        colleague: await finds(at.colleague.userId, at.marker),
+      }).toStrictEqual({ named: true, owner: true, colleague: false });
+    }
+  );
+
+  it(
+    "keeps on each person's own calendar rows their connection's tenant and own account, written again at every run, never another's",
+    setUpTime,
+    async () => {
+      const [anna, ben] = await Promise.all([ownEvent(), ownEvent()]);
+      for (const at of [anna, ben]) {
+        at.box.offer(
+          pageEvent(
+            { connectionId: at.connectionId, sequence: 1, source: at.source },
+            { owner: at.owner.userId },
+            [at.record]
+          )
+        );
+        // oxlint-disable-next-line no-await-in-loop -- one person's run at a time
+        await run(at.box);
+      }
+      const added = {
+        anna: await readerNamesOf(anna.connectionId),
+        ben: await readerNamesOf(ben.connectionId),
+      };
+      await Promise.all(
+        [anna, ben].map(async (at) => {
+          await forgetReaderNames(at.connectionId);
+        })
+      );
+      await run(anna.box);
+
+      const own = (at: typeof anna) => [
+        { place: "", tenant: acmeTenant, account: String(at.owner.person.oid) },
+      ];
+      expect({
+        added,
+        again: {
+          anna: await readerNamesOf(anna.connectionId),
+          ben: await readerNamesOf(ben.connectionId),
+        },
+      }).toStrictEqual({
+        added: { anna: own(anna), ben: own(ben) },
+        again: { anna: own(anna), ben: own(ben) },
+      });
+    }
+  );
+
+  it(
+    "writes no tenant or account onto the rows of someone whose erasure began after connect listed their connection",
+    setUpTime,
+    async () => {
+      const at = await ownEvent();
+      at.box.offer(
+        pageEvent(
+          { connectionId: at.connectionId, sequence: 1, source: at.source },
+          { owner: at.owner.userId },
+          [at.record]
+        )
+      );
+      await run(at.box);
+      await forgetReaderNames(at.connectionId);
+      at.box.afterNextListing(async () => {
+        await erasureBegins(at.owner.userId);
+      });
+      await run(at.box);
+
+      await expect(readerNamesOf(at.connectionId)).resolves.toStrictEqual([
+        { place: "", tenant: null, account: null },
+      ]);
+    }
+  );
 });
 
 // A person's own Gmail mailbox, by connect's declared sync of it (no
@@ -1141,7 +1328,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   );
 
   it(
-    "erases a deleted message from its owner's store with the page that says so, its attachments with it, holding nothing",
+    "erases a deleted message from its owner's store with the page that says so, its attachments with it, keeping nothing",
     setUpTime,
     async () => {
       const at = await ownMail();
@@ -1153,7 +1340,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
       await run(at.box);
 
       const owed = await env.DB.prepare(
-        "SELECT leaves_owed AS leavesOwed, (SELECT count(*) FROM brain_sync_items WHERE connection_id = ?1 AND feed = ?2 AND (held_since IS NOT NULL OR store IS NOT NULL)) AS kept FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
+        "SELECT leaves_owed AS leavesOwed, (SELECT count(*) FROM brain_sync_items WHERE connection_id = ?1 AND feed = ?2 AND store IS NOT NULL) AS kept FROM brain_sync_sources WHERE connection_id = ?1 AND feed = ?2"
       )
         .bind(at.connectionId, mailFeed)
         .all();
@@ -1387,7 +1574,7 @@ describe("a person's own Gmail mailbox in the Brain", () => {
   );
 
   it(
-    "still names a person's own Google connection to connect without the native mailbox, by its native Drive",
+    "names a person's own Google connection to connect, though no native sync of it is left",
     setUpTime,
     async () => {
       const owner = await signedInApi(idp, "user");
@@ -1398,6 +1585,824 @@ describe("a person's own Gmail mailbox in the Brain", () => {
       expect({ named: box.named.at(-1)?.includes(connectionId) }).toStrictEqual(
         { named: true }
       );
+    }
+  );
+});
+
+// A person's own Outlook mailbox in the Brain, from connect's declared sync
+// of it, read a folder at a time: a place per folder, which connect's last
+// whole listing of the person's folders names (`listed`), followed by its
+// version as an admin's picks are. The ways it can go wrong come first: a
+// folder of another person's or another connection's taken for theirs; a
+// page at a folder the listing doesn't name, of the whole mailbox, or of a
+// shared connection; an older listing followed after a newer one; a folder
+// that left the list kept, or one erased while connect has no whole
+// listing of them; a page racing the person's erasure or disconnect; a
+// deleted message kept past its page; and the cut-over from the native
+// sync losing or doubling a message.
+const outlook = {
+  type: "microsoft-365/mail",
+  action: "me.mailFolders.messages.list",
+};
+const outlookFeed = "mail";
+
+/** A person's own connection with a message of theirs and its attachment in their inbox, each one's text holding a marker of its own. */
+const ownOutlook = async () => {
+  const [owner, colleague] = await Promise.all([
+    signedInApi(idp, "user"),
+    signedInApi(idp, "user"),
+  ]);
+  const { connectionId } = await personal(owner);
+  const address = String(owner.person.email);
+  const message = { id: `inbox/m-${unique()}`, marker: markerOf() };
+  const attachment = { id: `${message.id}/a1`, marker: markerOf() };
+  const box = outbox({
+    [message.id]: `Quote ${message.marker}`,
+    [attachment.id]: `Prices ${attachment.marker}`,
+  });
+  return {
+    owner,
+    colleague,
+    connectionId,
+    address,
+    message,
+    attachment,
+    box,
+    source: crypto.randomUUID(),
+    records: [
+      mailRecord(message.id, address),
+      mailRecord(attachment.id, address, message.id),
+    ],
+  };
+};
+
+type OwnOutlook = Awaited<ReturnType<typeof ownOutlook>>;
+
+/** A page of `at`'s folder `place`, as its owner's. */
+const folderPage = (
+  at: OwnOutlook,
+  of: Omit<PageOf, "connectionId" | "source" | "sync"> & {
+    place: string;
+    source?: string;
+  },
+  records: unknown[],
+  deleted: string[] = []
+) =>
+  pageEvent(
+    { connectionId: at.connectionId, source: at.source, sync: outlook, ...of },
+    { owner: at.owner.userId },
+    records,
+    deleted
+  );
+
+/** Connect's whole listing `version` of `at`'s folders: `places`. */
+const foldersOf = (
+  at: Pick<OwnOutlook, "connectionId">,
+  version: number,
+  places: string[]
+): BrainSyncPlaces => ({
+  connectionId: at.connectionId,
+  feed: outlookFeed,
+  version,
+  places,
+});
+
+/** The places core keeps as listed or picked for each sync of `connectionId`. */
+const listingsOf = async (connectionId: string) => {
+  const { results } = await env.DB.prepare(
+    "SELECT feed, places FROM brain_sync_picks WHERE connection_id = ? ORDER BY feed"
+  )
+    .bind(connectionId)
+    .all();
+  return z
+    .array(z.object({ feed: z.string(), places: z.string() }))
+    .parse(results)
+    .map(({ feed: of, places }) => ({
+      feed: of,
+      places: z.array(z.string()).parse(JSON.parse(places)),
+    }));
+};
+
+/** `at`'s message `name` in `folder`, its text holding a new marker. */
+const messageIn = (at: OwnOutlook, folder: string, name: string) => {
+  const id = `${folder}/${name}-${unique()}`;
+  const marker = markerOf();
+  at.box.texts[id] = `${name} ${marker}`;
+  return { id, marker, record: mailRecord(id, at.address) };
+};
+
+describe("a person's own Outlook mailbox in the Brain", () => {
+  beforeAll(parkWorkerSources, setUpTime.timeout);
+  beforeEach(ownSourcesOnly);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(
+    "puts the messages of a folder its listing names, with their attachments, in the owner's own store alone, so no colleague, shared chat, App or workflow finds them",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      at.box.offer(
+        folderPage(
+          at,
+          { place: "inbox", sequence: 1, stream: "listing", complete: true },
+          at.records
+        )
+      );
+      await run(at.box);
+      const markers = [at.message.marker, at.attachment.marker];
+
+      expect({
+        rows: await rowsOf(at.connectionId, outlookFeed),
+        owner: await findsEach(at.owner.userId, markers),
+        ownerShared: await findsShared(at.owner.userId, at.message.marker),
+        ownerAsCode: await findsAsCode(at.owner.userId, at.message.marker),
+        colleague: await findsEach(at.colleague.userId, markers),
+      }).toStrictEqual({
+        rows: {
+          sources: [
+            {
+              place: "inbox",
+              personId: at.owner.userId,
+              kind: null,
+              dropped: 0,
+            },
+          ],
+          items: [
+            {
+              itemId: at.message.id,
+              place: "inbox",
+              key: await firstKeyOf(
+                at.connectionId,
+                at.message.id,
+                outlookFeed
+              ),
+              store: "own",
+            },
+            {
+              itemId: at.attachment.id,
+              place: "inbox",
+              key: await firstKeyOf(
+                at.connectionId,
+                at.attachment.id,
+                outlookFeed
+              ),
+              store: "own",
+            },
+          ],
+          sequences: [{ place: "inbox", sequence: 1 }],
+        },
+        owner: [true, true],
+        ownerShared: false,
+        ownerAsCode: false,
+        colleague: [false, false],
+      });
+    }
+  );
+
+  it(
+    "applies nothing at a folder the person's listing doesn't name, another person's or another connection's of theirs included, and refuses a page of the whole mailbox or of a shared connection",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const theirOther = await personal(at.owner);
+      const colleagues = await personal(at.colleague);
+      const admin = await signedInApi(idp, "admin");
+      const shared = await connectSharedGoogle(admin);
+      await chooseAudience(admin.api, shared, { kind: "everyone" });
+      at.box.lists([
+        foldersOf(at, 1, ["inbox"]),
+        foldersOf(theirOther, 1, ["projects"]),
+        foldersOf(colleagues, 1, ["their-inbox"]),
+        // Connect lists no shared connection's folders: were it to, a page
+        // of one is refused all the same.
+        foldersOf({ connectionId: shared }, 1, ["inbox"]),
+        // Nor as the places of a sync whose places aren't listed.
+        { ...foldersOf(at, 1, ["inbox"]), feed },
+      ]);
+      // Nor as an admin's picks on a person's own connection.
+      at.box.picks([foldersOf(at, 2, ["projects"])]);
+      const waiting = [
+        folderPage(at, { place: "projects", sequence: 1 }, at.records),
+        folderPage(at, { place: "their-inbox", sequence: 1 }, at.records),
+        folderPage(at, { place: "unlisted", sequence: 1 }, at.records),
+      ];
+      const refused = [
+        folderPage(at, { place: "", sequence: 1 }, at.records),
+        pageEvent(
+          {
+            connectionId: shared,
+            place: "inbox",
+            sequence: 1,
+            source: at.source,
+            sync: outlook,
+          },
+          { owner: null },
+          at.records
+        ),
+      ];
+      at.box.offer(...waiting, ...refused);
+      await run(at.box);
+
+      expect({
+        rejected: at.box.acks.rejected.toSorted(),
+        failed: at.box.acks.failed.toSorted(),
+        rows: [
+          await rowsOf(at.connectionId, outlookFeed),
+          await rowsOf(shared, outlookFeed),
+        ],
+        contentReads: at.box.contentReads(),
+        found: [
+          await findsEach(at.owner.userId, [at.message.marker]),
+          await findsEach(admin.userId, [at.message.marker]),
+        ],
+        listings: [await listingsOf(at.connectionId), await listingsOf(shared)],
+      }).toStrictEqual({
+        rejected: refused.map(({ id }) => id).toSorted(),
+        failed: waiting.map(({ id }) => id).toSorted(),
+        rows: [
+          { sources: [], items: [], sequences: [] },
+          { sources: [], items: [], sequences: [] },
+        ],
+        contentReads: 0,
+        found: [[false], [false]],
+        listings: [[{ feed: outlookFeed, places: ["inbox"] }], []],
+      });
+    }
+  );
+
+  it(
+    "drops a folder its listing no longer names and erases what it kept, never for an older listing that lands after a newer one, nor while connect has no whole listing of them",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const archived = messageIn(at, "archive", "Archived");
+      at.box.lists([foldersOf(at, 1, ["inbox", "archive"])]);
+      at.box.offer(
+        folderPage(at, { place: "inbox", sequence: 1 }, at.records),
+        folderPage(at, { place: "archive", sequence: 1 }, [archived.record])
+      );
+      await run(at.box);
+      const markers = [
+        at.message.marker,
+        at.attachment.marker,
+        archived.marker,
+      ];
+      const before = await findsEach(at.owner.userId, markers);
+
+      // No whole listing of them (one failed part-way, which connect never
+      // answers): nothing is dropped.
+      at.box.lists([]);
+      await run(at.box);
+      await run(at.box);
+      const unlisted = await findsEach(at.owner.userId, markers);
+
+      // The archive deleted: dropped at the next run, erased at the one after.
+      at.box.lists([foldersOf(at, 2, ["inbox"])]);
+      await run(at.box);
+      await run(at.box);
+      const dropped = await findsEach(at.owner.userId, markers);
+      const droppedRows = await rowsOf(at.connectionId, outlookFeed);
+
+      // Back again, read from nothing by a source of connect's own.
+      at.box.lists([foldersOf(at, 3, ["inbox", "archive"])]);
+      await run(at.box);
+      at.box.offer(
+        folderPage(
+          at,
+          { place: "archive", sequence: 1, source: crypto.randomUUID() },
+          [archived.record]
+        )
+      );
+      await run(at.box);
+      const back = await findsEach(at.owner.userId, markers);
+
+      // The listing it replaced, answered late: nothing dropped.
+      at.box.lists([foldersOf(at, 2, ["inbox"])]);
+      await run(at.box);
+      await run(at.box);
+      const lateRows = await rowsOf(at.connectionId, outlookFeed);
+
+      expect({
+        before,
+        unlisted,
+        dropped,
+        droppedPlaces: droppedRows.sources.map(({ place }) => place),
+        droppedItems: droppedRows.items.map(({ itemId }) => itemId).toSorted(),
+        back,
+        late: await findsEach(at.owner.userId, markers),
+        places: lateRows.sources,
+      }).toStrictEqual({
+        before: [true, true, true],
+        unlisted: [true, true, true],
+        dropped: [true, true, false],
+        droppedPlaces: ["inbox"],
+        droppedItems: [at.message.id, at.attachment.id].toSorted(),
+        back: [true, true, true],
+        late: [true, true, true],
+        places: [
+          {
+            place: "archive",
+            personId: at.owner.userId,
+            kind: null,
+            dropped: 0,
+          },
+          { place: "inbox", personId: at.owner.userId, kind: null, dropped: 0 },
+        ],
+      });
+    }
+  );
+
+  it(
+    "erases a deleted message from its owner's store with the page of its folder that says so, its attachments with it",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      at.box.offer(folderPage(at, { place: "inbox", sequence: 1 }, at.records));
+      await run(at.box);
+      const markers = [at.message.marker, at.attachment.marker];
+      const before = await findsEach(at.owner.userId, markers);
+      at.box.offer(
+        folderPage(at, { place: "inbox", sequence: 2 }, [], [at.message.id])
+      );
+      await run(at.box);
+      const { items } = await rowsOf(at.connectionId, outlookFeed);
+
+      expect({
+        before,
+        after: await findsEach(at.owner.userId, markers),
+        kept: items.map(({ store }) => store),
+      }).toStrictEqual({
+        before: [true, true],
+        after: [false, false],
+        kept: [null, null],
+      });
+    }
+  );
+
+  it(
+    "adds no folder for a person whose erasure began, nor applies their page, and erases their folders and the listing of them with them",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const admin = await signedInApi(idp, "admin");
+      const late = await ownOutlook();
+      at.box.lists([
+        foldersOf(at, 1, ["inbox"]),
+        foldersOf(late, 1, ["inbox"]),
+      ]);
+      at.box.offer(folderPage(at, { place: "inbox", sequence: 1 }, at.records));
+      await run(at.box);
+      const before = await rowsOf(at.connectionId, outlookFeed);
+      await erasureBegins(late.owner.userId);
+      at.box.offer(
+        folderPage(late, { place: "inbox", sequence: 1 }, late.records)
+      );
+      await run(at.box);
+      const listedBefore = await listingsOf(at.connectionId);
+
+      await admin.api.members.remove(at.owner.userId);
+      const erased = await admin.api.members.erase(
+        at.owner.userId,
+        String(at.owner.person.name)
+      );
+
+      expect({
+        before: before.items.length,
+        late: await rowsOf(late.connectionId, outlookFeed),
+        lateFound: await finds(late.owner.userId, late.message.marker),
+        listedBefore,
+        connect: erased.areas.find(({ area }) => area === "connect")?.state,
+        after: await rowsOf(at.connectionId, outlookFeed),
+        listedAfter: await listingsOf(at.connectionId),
+      }).toStrictEqual({
+        before: 2,
+        late: { sources: [], items: [], sequences: [] },
+        lateFound: false,
+        listedBefore: [{ feed: outlookFeed, places: ["inbox"] }],
+        connect: "complete",
+        after: { sources: [], items: [], sequences: [] },
+        listedAfter: [],
+      });
+    }
+  );
+
+  it(
+    "keeps no listing of a person's folders that their disconnect or erasure overtook between connect's answer and core's copy of it",
+    setUpTime,
+    async () => {
+      const disconnected = await ownOutlook();
+      disconnected.box.lists([foldersOf(disconnected, 1, ["inbox"])]);
+      disconnected.box.afterNextAnswer(async () => {
+        // The person acts now, not at the run's clock.
+        vi.useRealTimers();
+        await disconnected.owner.api.connections.disconnect(
+          disconnected.connectionId
+        );
+        await drainAuditOutboxes(env);
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      });
+      await run(disconnected.box);
+      const erased = await ownOutlook();
+      erased.box.lists([foldersOf(erased, 1, ["inbox"])]);
+      erased.box.afterNextAnswer(async () => {
+        await erasureBegins(erased.owner.userId);
+      });
+      await run(erased.box);
+
+      expect({
+        disconnected: await listingsOf(disconnected.connectionId),
+        erased: await listingsOf(erased.connectionId),
+      }).toStrictEqual({ disconnected: [], erased: [] });
+    }
+  );
+
+  it(
+    "erases the listing of a person's folders with them while core keeps no source of the connection",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const admin = await signedInApi(idp, "admin");
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      await run(at.box);
+      // Their folders listed, none read yet, and no other source of the
+      // connection kept.
+      await env.DB.prepare(
+        "DELETE FROM brain_sync_sources WHERE connection_id = ?"
+      )
+        .bind(at.connectionId)
+        .run();
+      const listedBefore = await listingsOf(at.connectionId);
+
+      await admin.api.members.remove(at.owner.userId);
+      const erasure = await admin.api.members.erase(
+        at.owner.userId,
+        String(at.owner.person.name)
+      );
+
+      expect({
+        listedBefore,
+        connect: erasure.areas.find(({ area }) => area === "connect")?.state,
+        listedAfter: await listingsOf(at.connectionId),
+      }).toStrictEqual({
+        listedBefore: [{ feed: outlookFeed, places: ["inbox"] }],
+        connect: "complete",
+        listedAfter: [],
+      });
+    }
+  );
+
+  it(
+    "erases a person's mail at their disconnect, applying nothing of a page taken before it, and forgets the listing of their folders",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      at.box.offer(folderPage(at, { place: "inbox", sequence: 1 }, at.records));
+      await run(at.box);
+      const before = await finds(at.owner.userId, at.message.marker);
+      const laterMessage = messageIn(at, "inbox", "Later");
+      at.box.offer(
+        folderPage(at, { place: "inbox", sequence: 2 }, [laterMessage.record])
+      );
+      at.box.beforeNextTake(async () => {
+        // The person acts now, not at the run's clock.
+        vi.useRealTimers();
+        await at.owner.api.connections.disconnect(at.connectionId);
+        await drainAuditOutboxes(env);
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+      });
+      await run(at.box);
+      const { sources } = await rowsOf(at.connectionId, outlookFeed);
+
+      expect({
+        before,
+        after: await findsEach(at.owner.userId, [
+          at.message.marker,
+          laterMessage.marker,
+        ]),
+        rows: sources,
+        listed: await listingsOf(at.connectionId),
+      }).toStrictEqual({
+        before: true,
+        after: [false, false],
+        rows: [],
+        listed: [],
+      });
+    }
+  );
+
+  it(
+    "moves the native mailbox's folders, messages and attachments onto connect's folders under their keys, and erases what the native sync kept that connect's first listings no longer name",
+    setUpTime,
+    async () => {
+      const at = await ownOutlook();
+      const left = messageIn(at, "inbox", "Left");
+      const archived = messageIn(at, "archive", "Archived");
+      at.box.lists([foldersOf(at, 1, ["inbox", "archive"])]);
+      at.box.offer(
+        folderPage(at, { place: "inbox", sequence: 1 }, [
+          ...at.records,
+          left.record,
+        ]),
+        folderPage(at, { place: "archive", sequence: 1 }, [archived.record])
+      );
+      await run(at.box);
+      const itemsOf = async () => {
+        const { results } = await env.DB.prepare(
+          "SELECT item_id AS itemId, place, key, store, part_of AS partOf FROM brain_sync_items WHERE connection_id = ? AND feed = ? ORDER BY item_id"
+        )
+          .bind(at.connectionId, outlookFeed)
+          .all();
+        return results;
+      };
+      const kept = await itemsOf();
+      // As the native sync kept them before the cut-over: a row per folder
+      // with a kind, a cursor and a relist's catch-up, and its listing of
+      // the folders; no page of connect's applied, no listing of the
+      // folders followed.
+      await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE brain_sync_sources SET kind = 'mail', cursor = 'delta-1', provider = 'microsoft', listing_open = 0, due_at = 0, relist_at = 0, seen_in = 1, added = 4, changed = 0, removed = 1, throttled = 1 WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, outlookFeed),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_sources (connection_id, feed, place, person_id, provider, kind, cursor, listing, listing_open, due_at, added, changed, removed, relisting, relist_at, leaves_owed, dropped, relist_catch_up) VALUES (?, ?, ':places', ?, 'microsoft', 'mail', 'folders-1', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)"
+        ).bind(at.connectionId, outlookFeed, at.owner.userId),
+        env.DB.prepare(
+          "DELETE FROM brain_sync_sequences WHERE connection_id = ? AND feed = ?"
+        ).bind(at.connectionId, outlookFeed),
+        env.DB.prepare(
+          "DELETE FROM brain_sync_picks WHERE connection_id = ?"
+        ).bind(at.connectionId),
+        env.DB.prepare(
+          "INSERT INTO brain_sync_catch_ups (connection_id, feed, place, item_id) VALUES (?, ?, 'inbox', ?)"
+        ).bind(at.connectionId, outlookFeed, left.id),
+      ]);
+      await cutOver("outlook_mail");
+      const [moved, catchUps] = await env.DB.batch([
+        env.DB.prepare(
+          "SELECT place, kind, cursor, due_at AS dueAt, relist_at AS relistAt, added, changed, removed, throttled, listing_open AS listingOpen, seen_in AS seenIn, dropped FROM brain_sync_sources WHERE connection_id = ? AND feed = ? ORDER BY place"
+        ).bind(at.connectionId, outlookFeed),
+        env.DB.prepare(
+          "SELECT count(*) AS count FROM brain_sync_catch_ups WHERE connection_id = ?"
+        ).bind(at.connectionId),
+      ]);
+      const movedItems = await itemsOf();
+      const declared = {
+        kind: null,
+        cursor: null,
+        dueAt: 8_640_000_000_000_000,
+        relistAt: 8_640_000_000_000_000,
+        added: 0,
+        changed: 0,
+        removed: 0,
+        throttled: 0,
+        listingOpen: 0,
+        seenIn: null,
+        dropped: 0,
+      };
+      // Connect's first whole listing of the folders no longer names the
+      // archive; its first complete listing of the inbox, by a source of
+      // its own, leaves out the message deleted since the native sync's
+      // last read.
+      at.box.lists([foldersOf(at, 1, ["inbox"])]);
+      const readsBefore = at.box.contentReads();
+      at.box.offer(
+        folderPage(
+          at,
+          {
+            place: "inbox",
+            sequence: 1,
+            source: crypto.randomUUID(),
+            stream: "listing",
+            complete: true,
+          },
+          at.records
+        )
+      );
+      await run(at.box);
+      await run(at.box);
+      const cutOverItems = await itemsOf();
+
+      expect({
+        moved: moved?.results,
+        catchUps: catchUps?.results,
+        movedItems,
+        found: await findsEach(at.owner.userId, [
+          at.message.marker,
+          at.attachment.marker,
+          left.marker,
+          archived.marker,
+        ]),
+        // The kept message and attachment under their keys, their content
+        // not read again.
+        items: cutOverItems.filter((row) => row.store !== null),
+        contentReads: at.box.contentReads() - readsBefore,
+      }).toStrictEqual({
+        moved: [
+          { place: "archive", ...declared },
+          { place: "inbox", ...declared },
+        ],
+        catchUps: [{ count: 0 }],
+        movedItems: kept,
+        found: [true, true, false, false],
+        items: kept.filter(
+          (row) =>
+            row.itemId === at.message.id || row.itemId === at.attachment.id
+        ),
+        contentReads: 0,
+      });
+    }
+  );
+});
+
+// Who a person's own items reach, sync by sync: only the files of their
+// own Google Drive go where their readers say (a file shared with a
+// colleague to the company's store, for exactly its readers); a message
+// of Gmail or Outlook and an event of either calendar stay their owner's
+// own, whoever else they name.
+/** The store item `id` of `connectionId` is in. */
+const storeOf = async (connectionId: string, id: string) =>
+  await env.DB.prepare(
+    "SELECT store FROM brain_sync_items WHERE connection_id = ? AND item_id = ?"
+  )
+    .bind(connectionId, id)
+    .first("store");
+
+describe("who what a person's own syncs bring reaches", () => {
+  beforeAll(parkWorkerSources, setUpTime.timeout);
+  beforeEach(ownSourcesOnly);
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it(
+    "routes a Drive file by its readers, and keeps a Gmail or Outlook message and a Google or Microsoft calendar event naming the same colleague for their owner alone",
+    setUpTime,
+    async () => {
+      const [owner, calendarOwner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      // The colleague proves their account by their own connection.
+      await personal(colleague);
+      const mine = await personal(owner);
+      // A Google calendar of another person's: a connection has one
+      // calendar sync.
+      const googleCalendars = await personal(calendarOwner);
+      const syncs = [
+        {
+          name: "drive",
+          owner,
+          connectionId: mine.connectionId,
+          sync: {
+            type: "google-workspace/drive",
+            action: "drive.changes.list",
+          },
+          kind: "file",
+        },
+        {
+          name: "gmail",
+          owner,
+          connectionId: mine.connectionId,
+          sync: gmail,
+          kind: "mail",
+        },
+        {
+          name: "outlook",
+          owner,
+          connectionId: mine.connectionId,
+          sync: outlook,
+          kind: "mail",
+          place: "inbox",
+        },
+        {
+          name: "microsoftCalendar",
+          owner,
+          connectionId: mine.connectionId,
+          sync: { type, action: "me.calendarView.list" },
+          kind: "event",
+        },
+        {
+          name: "googleCalendar",
+          owner: calendarOwner,
+          connectionId: googleCalendars.connectionId,
+          sync: {
+            type: "google-workspace/calendar",
+            action: "calendar.calendars.primary.events.list",
+          },
+          kind: "event",
+        },
+      ] as const;
+      const items = syncs.map((each) => ({
+        ...each,
+        id: `${each.name}-${unique()}`,
+        marker: markerOf(),
+        // A file the sync hands over on its own, part of nothing, naming
+        // the colleague as well: only the Drive's goes by its readers.
+        file: { id: `${each.name}-file-${unique()}`, marker: markerOf() },
+      }));
+      type Item = (typeof items)[number];
+      const box = outbox(
+        Object.fromEntries(
+          items.flatMap(({ id, name, marker, file }) => [
+            [id, `${name} ${marker}`],
+            [file.id, `${name} file ${file.marker}`],
+          ])
+        )
+      );
+      box.lists([foldersOf(mine, 1, ["inbox"])]);
+      box.offer(
+        ...items.map((item) =>
+          pageEvent(
+            {
+              connectionId: item.connectionId,
+              sync: item.sync,
+              ...("place" in item ? { place: item.place } : {}),
+              sequence: 1,
+              source: crypto.randomUUID(),
+            },
+            { owner: item.owner.userId },
+            [item.id, item.file.id].map((id, index) => ({
+              id,
+              kind: index === 0 ? item.kind : "file",
+              version: "1",
+              changedAt: "2026-11-10T09:00:00Z",
+              title: item.name,
+              // Its owner and the colleague.
+              readers: [
+                { kind: "account", id: String(item.owner.person.oid) },
+                { kind: "account", id: String(colleague.person.oid) },
+              ],
+              changedBy: null,
+              partOf: null,
+            }))
+          )
+        )
+      );
+      await run(box);
+      const reached = async (personOf: (item: Item) => Person) =>
+        Object.fromEntries(
+          await Promise.all(
+            items.map(
+              async (item) =>
+                [
+                  item.name,
+                  [
+                    await finds(personOf(item).userId, item.marker),
+                    await finds(personOf(item).userId, item.file.marker),
+                  ],
+                ] as const
+            )
+          )
+        );
+
+      expect({
+        stores: Object.fromEntries(
+          await Promise.all(
+            items.map(
+              async ({ name, connectionId, id, file }) =>
+                [
+                  name,
+                  [
+                    await storeOf(connectionId, id),
+                    await storeOf(connectionId, file.id),
+                  ],
+                ] as const
+            )
+          )
+        ),
+        owner: await reached((item) => item.owner),
+        colleague: await reached(() => colleague),
+        rejected: box.acks.rejected,
+      }).toStrictEqual({
+        stores: {
+          drive: ["shared", "shared"],
+          gmail: ["own", "own"],
+          outlook: ["own", "own"],
+          microsoftCalendar: ["own", "own"],
+          googleCalendar: ["own", "own"],
+        },
+        owner: {
+          drive: [true, true],
+          gmail: [true, true],
+          outlook: [true, true],
+          microsoftCalendar: [true, true],
+          googleCalendar: [true, true],
+        },
+        colleague: {
+          drive: [true, true],
+          gmail: [false, false],
+          outlook: [false, false],
+          microsoftCalendar: [false, false],
+          googleCalendar: [false, false],
+        },
+        rejected: [],
+      });
     }
   );
 });

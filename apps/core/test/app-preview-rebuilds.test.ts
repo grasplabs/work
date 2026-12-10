@@ -1,9 +1,12 @@
 import type { DependencyRequest } from "@grasp-os/shared/dependencies";
 import { dependencyErrors } from "@grasp-os/shared/dependencies";
+import { sha256HexOfBytes } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
+import type { AppId } from "@grasp-os/shared/ids";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import {
   tookTooLong,
@@ -11,12 +14,22 @@ import {
 } from "../../../packages/builder/src/settings.ts";
 import { GateStore } from "../src/app-gate.ts";
 import { eraseOwedDrafts } from "../src/draft-erasures.ts";
-import { builderHoldMs, packageTypesKept } from "../src/packages/build.ts";
-import { packageFilesPrefix } from "../src/packages/files.ts";
+import { callDraftOn } from "../src/draft-runs.ts";
+import type { DraftState } from "../src/draft-store.ts";
+import { packageTypesKept } from "../src/packages/build.ts";
+import {
+  packageFileKey,
+  packageFilesKeepMs,
+  packageFilesVouchMs,
+} from "../src/packages/files.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
 import { frameKey } from "../src/page-frame.ts";
+import { PreviewResults } from "../src/preview-results.ts";
+import { withFiles } from "./app-definitions.ts";
 import {
   answer,
   approvedFor,
+  atClock,
   approvedQuietly,
   chartPackage,
   deskCharting,
@@ -26,11 +39,13 @@ import {
   left,
   linesOf,
   manifestStaged,
+  passed as passesSettled,
   previewsNoBuildReaches,
   releasedSince,
   resealedNotes,
   revisionOf,
   revokeUnheard,
+  until,
   withHeldHead,
   withR2,
   writeDraft,
@@ -39,19 +54,21 @@ import {
   writeStopped,
 } from "./app-preview-harness.ts";
 import { mockIdpWith } from "./idp.ts";
-import { reportToOsv, rescanDue, rescannedUntil } from "./npm.ts";
+import {
+  named as packageNamed,
+  publish,
+  reportToOsv,
+  rescanDue,
+  rescannedUntil,
+} from "./npm.ts";
 import {
   builderAsked,
   setBuilder,
   withBuilderHeld,
 } from "./package-builder.ts";
 import type { BuilderControls } from "./package-builder.ts";
-import {
-  fromFrame,
-  loadFrame,
-  moduleKeyOf,
-  modulePartsOf,
-} from "./page-frames.ts";
+import { fromFrame, loadFrame, modulePartsOf } from "./page-frames.ts";
+import type { Framed } from "./page-frames.ts";
 import { notesApp, notesFiles } from "./preview-drafts.ts";
 import {
   failedWith,
@@ -196,9 +213,239 @@ const holdPass = ({ at = "read" }: { at?: "read" | "start" } = {}) => {
   };
 };
 
+const hour = 60 * 60 * 1000;
+
+/** The names `names`, a frame's import map or a push, serves its package files under. */
+const namesOf = (names: Record<string, string>): string[] =>
+  Object.values(names)
+    .map((name) => name.split("/").at(-1)?.replace(/\.js$/u, "") ?? "")
+    .toSorted();
+
+/** Which R2 call, of which key, a hold of `watchedR2` is for. */
+type R2Call = (
+  call: "get" | "head" | "put" | "delete",
+  key: unknown
+) => boolean;
+
+// What happens in the preview's object is told to the test by flags it
+// sets, which the test waits on with the suite's `until`: a promise made in
+// the test can't be settled from the object's context, nor one of the
+// object's awaited in the test's (workerd refuses I/O across contexts).
+
+/**
+ * R2 in every isolate of the test's runtime, as long as the test runs:
+ * the first call each of `holds` matches held until that hold's
+ * `release` (`at` answers once it is).
+ */
+const watchedR2 = <Held extends string>({
+  holds,
+}: {
+  holds: Record<Held, R2Call>;
+}) => {
+  const { FILES: files } = env;
+  const held = Object.entries<R2Call>(holds).map(([name, matches]) => ({
+    name,
+    matches,
+    reached: false,
+    released: false,
+  }));
+  const holdOf = (name: Held) => held.find((each) => each.name === name);
+  env.FILES = new Proxy(files, {
+    get: (target, property): unknown => {
+      const value: unknown = Reflect.get(target, property);
+      if (typeof value !== "function") {
+        return value;
+      }
+      if (
+        property !== "get" &&
+        property !== "head" &&
+        property !== "put" &&
+        property !== "delete"
+      ) {
+        return value.bind(target);
+      }
+      return async (...args: unknown[]): Promise<unknown> => {
+        const hold = held.find(
+          (each) => !each.reached && each.matches(property, args[0])
+        );
+        if (hold !== undefined) {
+          hold.reached = true;
+          while (!hold.released) {
+            // oxlint-disable-next-line no-await-in-loop -- until the test lets it go
+            await scheduler.wait(5);
+          }
+        }
+        const done: unknown = await Reflect.apply(value, target, args);
+        return done;
+      };
+    },
+  });
+  onTestFinished(() => {
+    for (const hold of held) {
+      hold.released = true;
+    }
+    env.FILES = files;
+  });
+  return {
+    /** Answers once the call `name` holds was made, held. */
+    at: async (name: Held): Promise<void> => {
+      await until(() => holdOf(name)?.reached === true);
+    },
+    release: (name: Held) => {
+      const hold = holdOf(name);
+      if (hold !== undefined) {
+        hold.released = true;
+      }
+    },
+  };
+};
+
+/**
+ * Builds keeping what they built (`PreviewResults`' `keep`) from now on,
+ * each call made as it was: `called(count)` answers once it was `count`
+ * times.
+ */
+const keepsCalled = () => {
+  const state = { calls: 0 };
+  // oxlint-disable-next-line typescript/unbound-method -- called with its results below
+  const { keep } = PreviewResults.prototype;
+  const spy = vi
+    .spyOn(PreviewResults.prototype, "keep")
+    .mockImplementation(function kept(
+      this: PreviewResults<unknown>,
+      ...args: Parameters<PreviewResults<unknown>["keep"]>
+    ) {
+      keep.apply(this, args);
+      state.calls += 1;
+    });
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+  return {
+    called: async (count: number): Promise<void> => {
+      await until(() => state.calls >= count);
+    },
+  };
+};
+
+/** A package of two files: its entry, and the part it imports when asked. */
+const twoFilePackage = async (): Promise<string> => {
+  const name = packageNamed("parted");
+  await publish({
+    name,
+    version: "1.0.0",
+    manifest: {
+      type: "module",
+      license: "MIT",
+      exports: { ".": "./index.js" },
+    },
+    files: {
+      "index.js":
+        'export const part = async () => (await import("./part.js")).part;',
+      "part.js": 'export const part = "the part";',
+    },
+  });
+  return name;
+};
+
+/** The notes App's desk page, importing package `parted`, whose part is a file of its own, saying `words` beside it. */
+const deskParted = (parted: string, words = ""): string =>
+  `import { createFileRoute } from "@tanstack/react-router";
+import { part } from ${JSON.stringify(parted)};
+
+export const Route = createFileRoute("/")({ component: () => <p>{typeof part}${words}</p> });
+`;
+
+/**
+ * An App's preview whose page loads both files of a package
+ * (`twoFilePackage`), opened once, both files then gone from where the
+ * builder keeps them, as the sweep takes them: the frame's asks for them
+ * (`ask`), and the frame an open answers (`loaded`), with whether every
+ * file of it is served.
+ */
+const sweptPreview = async () => {
+  const builder = await signedInApi(idp, "builder");
+  const app = await notesApp(builder);
+  const parted = await twoFilePackage();
+  // The approval's own work in the background reaches no preview
+  // (`approvedQuietly`): the write after builds the draft against it.
+  await approvedQuietly(builder, app, [parted]);
+  await writeDraft(builder, app, {
+    "src/routes/index.tsx": deskParted(parted),
+  });
+  const frame = await loadFrame(await builder.api.apps.preview.open(app));
+  const files = Object.keys(frame?.packages ?? {});
+  await env.FILES.delete(
+    files.map((file) =>
+      packageFileKey(file.split("/").at(-1)?.split(".")[0] ?? "")
+    )
+  );
+  return {
+    builder,
+    app,
+    parted,
+    files,
+    ask: async (file = ""): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    },
+    /** The frame an open answers once `opening` does: every file of it served, and how many. */
+    loaded: async (opening: Promise<Framed>) => {
+      const fresh = await loadFrame(await opening);
+      return {
+        served: Object.values(fresh?.packages ?? {}).every(
+          (code) => code !== "Not found"
+        ),
+        files: Object.keys(fresh?.packages ?? {}).length,
+      };
+    },
+  };
+};
+
 /** `address` as a frame's second visit loads it: under `1/`. */
 const visited = (address: string): string =>
   address.replace(/\/(?<hash>[0-9a-f]{64}\.js)$/u, "/1/$<hash>");
+
+/**
+ * What App `app`'s preview opens on once the frame of its build
+ * `artifact` was staged long enough ago that it is trusted no more to
+ * load the builder's files of its packages, until it is staged again, and
+ * whether it was.
+ */
+const openedPastTrust = async (app: AppId, artifact: string) => {
+  const key = frameKey(artifact);
+  const aged = { restaged: false };
+  const opened = await withR2(
+    {
+      put: async (put, done) => {
+        if (put === key) {
+          aged.restaged = true;
+        }
+        return await done();
+      },
+      head: async (head, done) => {
+        const kept = await done();
+        if (head !== key || aged.restaged || !(kept instanceof Object)) {
+          return kept;
+        }
+        const uploaded = new Date(Date.now() - packageFilesVouchMs - hour);
+        return new Proxy(kept, {
+          get: (target, property): unknown =>
+            property === "uploaded" ? uploaded : Reflect.get(target, property),
+        });
+      },
+    },
+    async () => await previewOf(app).opened()
+  );
+  return {
+    state: opened.state,
+    revision: opened.result.revision,
+    shows: opened.result.refresh.appVersion,
+    frame: opened.result.artifact === artifact,
+    restaged: aged.restaged,
+  };
+};
 
 describe("opening an App's draft as it changes", { timeout: 180_000 }, () => {
   it("pushes an open frame, and hands a new open, nothing of a build that bundles a package revoked by a rescan whose build of the preview was lost: the draft is built again", async () => {
@@ -1297,7 +1544,374 @@ export const Route = createFileRoute("/")({
     }).toStrictEqual({ pushed: newer, since: [[newer, newer]] });
   });
 
-  it("builds and stages the draft again in the same pass where a file of its packages was gone as it was staged: the pass passes, never a problem of the App's own being fixed", async () => {
+  it("refuses a frame's ask for a file of its packages gone from where the builder keeps it, and builds the draft again at the open its Try again makes, the builder putting the file again: served as it was", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const before = await loadFrame(await builder.api.apps.preview.open(app));
+    const [file = ""] = Object.keys(before?.packages ?? {});
+    // Kept by the SHA-256 of its bytes, which its name starts with.
+    const [sha256 = ""] = file.split("/").at(-1)?.split(".") ?? [];
+    // Swept from where the builder keeps it, as a frame open for long
+    // could find it.
+    await env.FILES.delete(packageFileKey(sha256));
+    const asked = await fromFrame(file, before?.cookie ?? "");
+    await asked.body?.cancel();
+    const after = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      asked: asked.status,
+      putAgain: (await env.FILES.head(packageFileKey(sha256))) !== null,
+      served: Object.values(after?.packages ?? {}),
+    }).toStrictEqual({
+      asked: 404,
+      putAgain: true,
+      served: Object.values(before?.packages ?? {}),
+    });
+  });
+
+  it("serves every file at the first Try again after a frame asked for its package files gone six at once: each ask 404, none taking anything from the build after", async () => {
+    const swept = await sweptPreview();
+    // As a browser asks for a page's files: six at once.
+    const asked = await Promise.all(
+      Array.from(
+        { length: 6 },
+        async (_, at) => await swept.ask(swept.files[at % 2])
+      )
+    );
+
+    expect({
+      asked,
+      ...(await swept.loaded(swept.builder.api.apps.preview.open(swept.app))),
+    }).toStrictEqual({
+      asked: Array.from({ length: 6 }, () => 404),
+      served: true,
+      files: 2,
+    });
+  });
+
+  it("serves every file at the first Try again whose build a late ask of a file gone comes during, as the builder puts the files again: the frame that asked was let go of already", async () => {
+    const swept = await sweptPreview();
+    const first = await swept.ask(swept.files[0]);
+    const { late, again } = await withBuilderHeld(
+      async ({ reached, release }) => {
+        const opening = swept.builder.api.apps.preview.open(swept.app);
+        // The Try again's build asks the builder again, held there.
+        await reached();
+        // The same frame's ask for its other file, late.
+        const asked = await swept.ask(swept.files[1]);
+        await release();
+        return { late: asked, again: await swept.loaded(opening) };
+      }
+    );
+
+    expect({ first, late, ...again }).toStrictEqual({
+      first: 404,
+      late: 404,
+      served: true,
+      files: 2,
+    });
+  });
+
+  it("serves every file at the second Try again when a frame's ask for a file gone comes as an edit's build, which read the manifest naming it, stages a frame of its own: the first opens on that build, its asks let it go", async () => {
+    const swept = await sweptPreview();
+    const keeps = keepsCalled();
+    const r2 = watchedR2<"staging">({
+      holds: {
+        // The edit's build as it writes its frame's manifest: past its
+        // read of the manifest of its packages, as it still was.
+        staging: (call, key) =>
+          call === "put" && String(key).startsWith("page-frames/"),
+      },
+    });
+    const writing = writeDraftNow(swept.builder, swept.app, {
+      "src/routes/index.tsx": deskParted(swept.parted, " edited"),
+    });
+    await r2.at("staging");
+    const asked = await swept.ask(swept.files[0]);
+    r2.release("staging");
+    await keeps.called(1);
+    await writing;
+    const once = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+    const twice = await swept.loaded(
+      swept.builder.api.apps.preview.open(swept.app)
+    );
+
+    expect({ asked, once, twice }).toStrictEqual({
+      asked: 404,
+      once: { served: false, files: 2 },
+      twice: { served: true, files: 2 },
+    });
+  });
+
+  it("opens a preview again at its Try again, once its frame's first open found a file of its packages gone, on a build of the same revision, every file served under the names its first open and the draft's watch named: a telling replayed asks for no other start", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const revision = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const following = await followBuilds(builder, app);
+    // What the tab was told of the revision, which it keeps.
+    const told = refreshed(await following.at(revision));
+    const opened = await builder.api.apps.preview.open(app);
+    // Swept between its staging and the frame asking for it.
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const manifest: unknown = await staged?.json();
+    const { packages } = z
+      .object({
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(manifest);
+    await env.FILES.delete(
+      Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
+    );
+    const first = await loadFrame(opened);
+    // The person's Try again: its open builds the draft again, the
+    // builder putting the files again.
+    const again = await loadFrame(await builder.api.apps.preview.open(app));
+    await previewOf(app).prepare();
+    await following.release();
+
+    expect({
+      firstServed: Object.values(first?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      again: {
+        names: namesOf(again?.packageMap ?? {}),
+        served: Object.values(again?.packages ?? {}).every(
+          (code) => code !== "Not found"
+        ),
+      },
+      told: namesOf(told.packages),
+      // Every build of the revision told since: what a tab replays.
+      toldSince: following.told
+        .filter((each) => each.revision === revision)
+        .every(
+          ({ preview }) =>
+            namesOf(refreshed(preview).packages).join(",") ===
+            namesOf(told.packages).join(",")
+        ),
+    }).toStrictEqual({
+      firstServed: false,
+      again: { names: namesOf(first?.packageMap ?? {}), served: true },
+      told: namesOf(first?.packageMap ?? {}),
+      toldSince: true,
+    });
+  });
+
+  it("opens a refused draft's preview again at its Try again, once its frame found a file of its packages gone, on its last good build staged again, fixing, every file served under the names it had", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    await previewOf(app).opened();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await builder.api.apps.preview.open(app);
+    const staged = await env.FILES.get(frameKey(opened.artifact));
+    const manifest: unknown = await staged?.json();
+    const { packages } = z
+      .object({
+        packages: z.record(z.string(), z.object({ sha256: z.string() })),
+      })
+      .parse(manifest);
+    await env.FILES.delete(
+      Object.values(packages).map(({ sha256 }) => packageFileKey(sha256))
+    );
+    const first = await loadFrame(opened);
+    const again = await previewOf(app).opened();
+    const loaded = await loadFrame(await builder.api.apps.preview.open(app));
+
+    expect({
+      firstServed: Object.values(first?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+      state: again.state,
+      revision: again.result.revision,
+      shows: again.result.refresh.appVersion,
+      names: namesOf(loaded?.packageMap ?? {}),
+      served: Object.values(loaded?.packages ?? {}).every(
+        (code) => code !== "Not found"
+      ),
+    }).toStrictEqual({
+      firstServed: false,
+      state: "fixing",
+      revision: good,
+      shows: undefined,
+      names: namesOf(first?.packageMap ?? {}),
+      served: true,
+    });
+  });
+
+  it("stages the last good build of a draft again once its frame is too old to load the builder's files of its packages, while a newer revision is refused: the preview shows it, fixing, never the App's version", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const good = await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const before = await previewOf(app).opened();
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    await expect(
+      openedPastTrust(app, before.result.artifact)
+    ).resolves.toStrictEqual({
+      state: "fixing",
+      revision: good,
+      shows: undefined,
+      frame: true,
+      restaged: true,
+    });
+  });
+
+  it("keeps a good draft's build without its generated server code, which every build generates again, and stages it again once its frame is too old, while a newer revision is refused: fixing, its server calls answered", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    await approvedFor(builder, app, [chart]);
+    const notes = notesFiles("released");
+    // As an agent's write saves it: its server code, and what Grasp
+    // generates of it under `server/_generated/`.
+    const drafted = withFiles(notes, {
+      "src/routes/index.tsx": deskCharting(chart),
+      "server/notes.ts": `${notes.files["server/notes.ts"] ?? ""}
+export const counted = query({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const notes = await ctx.db.query("notes").take(100);
+    return notes.length;
+  },
+});
+`,
+    }).files;
+    const good = await writeDraft(
+      builder,
+      app,
+      Object.fromEntries(
+        Object.entries(drafted).filter(
+          ([path]) =>
+            path === "src/routes/index.tsx" || path.startsWith("server/")
+        )
+      )
+    );
+    const before = await previewOf(app).opened();
+    const kept = await runInDurableObject(previewOf(app), (_, state) =>
+      state.storage.kv.get<DraftState>("built-from")
+    );
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": "export default function Desk( {",
+    });
+    const opened = await openedPastTrust(app, before.result.artifact);
+    const { result } = await callDraftOn(
+      env,
+      { userId: builder.userId, role: "builder", teams: [], staff: false },
+      app,
+      JSON.stringify({
+        reference: { name: "notes.counted", kind: "query" },
+        args: {},
+      }),
+      { deadline: Date.now() + 60_000, origin: "page" }
+    );
+
+    expect({
+      revision: kept?.revision,
+      generated: Object.keys(kept?.changes ?? {}).filter((path) =>
+        path.startsWith("server/_generated/")
+      ),
+      serverChanged: Object.hasOwn(kept?.changes ?? {}, "server/notes.ts"),
+      opened,
+      result,
+    }).toStrictEqual({
+      revision: good,
+      generated: [],
+      serverChanged: true,
+      opened: {
+        state: "fixing",
+        revision: good,
+        shows: undefined,
+        frame: true,
+        restaged: true,
+      },
+      result: { ok: true, value: 0 },
+    });
+  });
+
+  it("asks the package builder again for a draft's build once its answer is too old for a frame opened on it to keep loading the files it names as long as a frame is trusted, which puts them again", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const app = await notesApp(builder);
+    const chart = await chartPackage();
+    // Nothing of the approval's own work left to ask the builder meanwhile.
+    const request = await approvedQuietly(builder, app, [chart]);
+    await writeDraft(builder, app, {
+      "src/routes/index.tsx": deskCharting(chart),
+    });
+    const frame = await loadFrame(await builder.api.apps.preview.open(app));
+    // Kept by the SHA-256 of the bytes its frame is served.
+    const [code = ""] = Object.values(frame?.packages ?? {});
+    const sha256 = await sha256HexOfBytes(new TextEncoder().encode(code));
+    // Every pass the write and the open started, settled before the clock moves.
+    await passesSettled(app);
+    /** The builder's asks for builds so far, and the version of the file it put. */
+    const seenNow = async () => {
+      const [{ entryBuilds: builds }, kept] = await Promise.all([
+        builderAsked({ entry: chart }),
+        env.FILES.head(packageFileKey(sha256)),
+      ]);
+      return { asked: builds, put: kept?.version };
+    };
+    const last = await seenNow();
+    const start = Date.now();
+    /** Whether a build of the draft `since` past `start` asked the builder, and put the file again. */
+    const builtAt = async (since: number) => {
+      // Its packages found clean then, as the clock's scan records it, so
+      // they still build.
+      await env.DB.prepare(
+        "UPDATE dependency_requests SET malware_checked_at = ? WHERE id = ?"
+      )
+        .bind(start + since, request.id)
+        .run();
+      const prepared = await atClock(
+        start + since,
+        async () => await previewOf(app).prepare({ packages: true })
+      );
+      const now = await seenNow();
+      const seen = {
+        outcome: prepared?.answer?.outcome,
+        asked: now.asked - last.asked,
+        putAgain: now.put !== last.put,
+      };
+      Object.assign(last, now);
+      return seen;
+    };
+    // Too old once a frame opened on one staged with it, at the last moment
+    // that is trusted (`packageFilesVouchMs`), would have less than as long
+    // again before the sweep takes its files, `packageFilesKeepMs` after they
+    // were put: half of that.
+    const tooOld = packageFilesKeepMs - 2 * packageFilesVouchMs;
+    const young = await builtAt(tooOld - hour);
+    const old = await builtAt(tooOld + hour);
+    expect({ young, old }).toStrictEqual({
+      young: { outcome: "passed", asked: 0, putAgain: false },
+      old: { outcome: "passed", asked: 1, putAgain: true },
+    });
+  });
+
+  it("serves a preview's package file only at the name its frame's import map points its address at, whose integrity it names: the address itself, a visit's, or a query, where the browser would check nothing, is refused, nothing dropped, the draft's own module still served at a visit's", async () => {
     const builder = await signedInApi(idp, "builder");
     const app = await notesApp(builder);
     const chart = await chartPackage();
@@ -1306,75 +1920,36 @@ export const Route = createFileRoute("/")({
       "src/routes/index.tsx": deskCharting(chart),
     });
     const opened = await builder.api.apps.preview.open(app);
-    const before = await loadFrame(opened);
-    // Its frame gone with what it staged of its packages, so the next
-    // pass stages them again: the first file of its packages it reads is
-    // gone, as a sweep between a build and its staging would leave it.
-    await env.FILES.delete([
-      frameKey(opened.artifact),
-      ...Object.keys(before?.packages ?? {}).map((at) => moduleKeyOf(at)),
-    ]);
-    const gone: string[] = [];
-    // A pass no check asks for: what an approval's change starts.
-    const prepared = await withR2(
-      {
-        get: async (key, done) => {
-          if (
-            key.startsWith(packageFilesPrefix) &&
-            key.endsWith(".js") &&
-            gone.length === 0
-          ) {
-            gone.push(key);
-            await env.FILES.delete(key);
-            return null;
-          }
-          return await done();
-        },
-      },
-      async () => await previewOf(app).prepare({ packages: true })
-    );
-    const after = await loadFrame(await builder.api.apps.preview.open(app));
-
-    expect({
-      gone: gone.length,
-      outcome: prepared?.answer?.outcome,
-      packages: Object.values(after?.packages ?? {}).map((code) =>
-        code.includes("aria-label")
-      ),
-    }).toStrictEqual({ gone: 1, outcome: "passed", packages: [true] });
-  });
-
-  it("serves a preview's package file only at the address its frame's import map names the integrity of: a later visit's address or a query, where the browser would check nothing, is refused, the draft's own module still served at a visit's", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const app = await notesApp(builder);
-    const chart = await chartPackage();
-    await approvedFor(builder, app, [chart]);
-    await writeDraft(builder, app, {
-      "src/routes/index.tsx": deskCharting(chart),
-    });
-    const frame = await loadFrame(await builder.api.apps.preview.open(app));
-    const [file = ""] = Object.keys(frame?.packages ?? {});
+    const frame = await loadFrame(opened);
+    const [address, file] = Object.entries(frame?.packageMap ?? {})[0] ?? [
+      "",
+      "",
+    ];
     const own = frame?.page.entry ?? "";
-    /** What core answers the frame asking for `address`. */
-    const status = async (address: string): Promise<number> => {
-      const response = await fromFrame(address, frame?.cookie ?? "");
+    /** What core answers the frame asking for `at`. */
+    const status = async (at: string): Promise<number> => {
+      const response = await fromFrame(at, frame?.cookie ?? "");
       await response.body?.cancel();
       return response.status;
     };
     expect({
       named: Object.hasOwn(frame?.integrity ?? {}, file),
       file: await status(file),
-      visited: await status(visited(file)),
+      address: await status(address),
+      visited: await status(visited(address)),
       queried: await status(`${file}?again`),
       emptyQuery: await status(`${file}?`),
       ownVisited: await status(visited(own)),
+      kept: (await env.FILES.head(frameKey(opened.artifact))) !== null,
     }).toStrictEqual({
       named: true,
       file: 200,
+      address: 404,
       visited: 404,
       queried: 404,
       emptyQuery: 404,
       ownVisited: 200,
+      kept: true,
     });
   });
 
@@ -1418,7 +1993,12 @@ export const Route = createFileRoute("/")({ component: () => <p>{size}</p> });
     const entry = packages.find(([, code]) =>
       code.includes("export const size")
     );
-    const entryAddress = entry?.[0].split("/").at(-1) ?? "none";
+    // The address its import map points at the entry's file.
+    const entryAddress =
+      Object.entries(frame?.packageMap ?? {})
+        .find(([, at]) => at === entry?.[0])?.[0]
+        .split("/")
+        .at(-1) ?? "none";
     const same = await runInDurableObject(
       previewOf(app),
       (instance) => instance === object

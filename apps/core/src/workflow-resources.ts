@@ -1208,10 +1208,32 @@ const expressionTypeProblems = async (
 };
 
 /**
+ * What keeps a definition that passes every other check from being
+ * published: no step after its start, so a run of it does nothing. A
+ * draft may have none while it is written; a version may not.
+ */
+const noStepsProblem: WorkflowDefinitionProblem = {
+  code: "workflow.no_steps",
+  message: "The workflow has no steps after its start.",
+  pointer: "/steps",
+  remedy: "Add a step after its start.",
+};
+
+/** How `inspectDefinition` checks a definition, past what it always checks. */
+interface Inspection {
+  /** Its text parsed already. */
+  parsed?: unknown;
+  /** Its Apps' functions as `by` may use them, when read already. */
+  read?: PermittedFunctions;
+  /** Whether it must have a step (`noStepsProblem`): to publish it, not to save it. */
+  requireSteps?: boolean;
+}
+
+/**
  * `definition` checked for publication by `by`: it is grasp-workflow/2
  * (`checkWorkflow`), and its bindings resolve against the host's catalog
- * (`bindingProblems`). Returns it with
- * what each binding resolved to, or its problems.
+ * (`bindingProblems`); with `requireSteps`, last, it has a step. Returns
+ * it with what each binding resolved to, or its problems.
  */
 const inspectDefinition = async (
   env: Env,
@@ -1220,9 +1242,11 @@ const inspectDefinition = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  parsed: unknown = parsedJson(definition),
-  /** Its Apps' functions as `by` may use them, when read already. */
-  read?: PermittedFunctions
+  {
+    parsed = parsedJson(definition),
+    read,
+    requireSteps = false,
+  }: Inspection = {}
 ): Promise<
   | { ok: true; checked: CheckedWorkflow; bindings: PinnedBinding[] }
   | { ok: false; problems: WorkflowDefinitionProblem[] }
@@ -1299,24 +1323,34 @@ const inspectDefinition = async (
   if (mistyped.length > 0) {
     return { ok: false, problems: mistyped };
   }
+  if (requireSteps && checked.document.steps.length === 0) {
+    return { ok: false, problems: [noStepsProblem] };
+  }
   return { ok: true, checked, bindings };
 };
 
 /**
- * `definition` checked for publication (`inspectDefinition`): refused as
- * `workflow.definition_invalid` with its problems otherwise.
+ * `definition` checked for publication (`inspectDefinition`, as `inspection`
+ * says): refused as `workflow.definition_invalid` with its problems
+ * otherwise.
  */
 const checkDefinition = async (
   env: Env,
   by: Acting,
   definition: string,
   whose: string,
-  parsed: unknown
+  inspection: Inspection
 ): Promise<{
   checked: CheckedWorkflow;
   bindings: PinnedBinding[];
 }> => {
-  const inspected = await inspectDefinition(env, by, definition, whose, parsed);
+  const inspected = await inspectDefinition(
+    env,
+    by,
+    definition,
+    whose,
+    inspection
+  );
   if (!inspected.ok) {
     throw definitionInvalid(inspected.problems);
   }
@@ -1868,8 +1902,8 @@ const buildVersion = async (
 
 /**
  * Builds `definition` as workflow `workflow`'s next version for `by`:
- * checked by the profile and the catalog (`workflow.definition_invalid`
- * with its problems), compiled once, here (no start or resume compiles
+ * checked by the profile and the catalog, with a step
+ * (`workflow.definition_invalid` with its problems), compiled once, here (no start or resume compiles
  * anything), and written, not live (`buildVersion`). Another version
  * built at once takes the number: `draft.conflict`.
  */
@@ -1884,7 +1918,7 @@ export const buildWorkflowVersion = async (
     by,
     definition,
     workflow.id,
-    parsedJson(definition)
+    { requireSteps: true }
   );
   // Of its canonical JSON: whitespace and key order make no other version.
   const definitionHash = await definitionHashOf(checked.document);
@@ -1938,7 +1972,7 @@ export const candidateBuildOf = async (
     by,
     definition,
     workflow.id,
-    parsed
+    { parsed }
   );
   const compiled = await compileWorkflow(env, checked, definition, workflow.id);
   return {
@@ -1951,11 +1985,12 @@ export const candidateBuildOf = async (
 };
 
 /**
- * What keeps `definition` from being published, as
- * `checkDefinition` checks it: empty when nothing does. Its refusals of
- * the definition are answered as problems, at their pointers; anything
- * else (the catalog unreachable) is thrown. What a workflow's draft is
- * checked with (workflow-editor.ts), as a publish of it checks it.
+ * What keeps `definition` from being saved, or with `requireSteps` from
+ * being published, as `checkDefinition` checks it: empty when nothing
+ * does. Its refusals of the definition are answered as problems, at their
+ * pointers; anything else (the catalog unreachable) is thrown. What a
+ * workflow's draft is checked with (workflow-editor.ts), which may have
+ * no steps yet, and, with `requireSteps`, its publish (workflow-publish.ts).
  */
 export const definitionProblems = async (
   env: Env,
@@ -1964,17 +1999,12 @@ export const definitionProblems = async (
   definition: string,
   /** Whose definition it is: the workflow's ID, or a blueprint's. */
   whose: string,
-  /** Its Apps' functions as `by` may use them, when read already. */
-  permitted?: PermittedFunctions
+  { read, requireSteps }: Pick<Inspection, "read" | "requireSteps"> = {}
 ): Promise<WorkflowDefinitionProblem[]> => {
-  const inspected = await inspectDefinition(
-    env,
-    by,
-    definition,
-    whose,
-    undefined,
-    permitted
-  );
+  const inspected = await inspectDefinition(env, by, definition, whose, {
+    read,
+    requireSteps,
+  });
   return inspected.ok ? [] : inspected.problems;
 };
 

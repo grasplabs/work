@@ -9,7 +9,6 @@ import type {
   ChatSearchSnippet,
   ChatRating,
   ChatStop,
-  ChatStopped,
   ChatToolEvent,
   ChatUpdate,
   ChatWaiting,
@@ -234,6 +233,12 @@ export class ChatSession extends ConversationObject {
     turnLost: async () => {
       const { workspaceId, chatId } = this.conversation.ref();
       await workspace(this.ownEnv, workspaceId).turnLost(chatId);
+      // What its list holds now, neither running nor waiting: a later
+      // telling of the same turn is told again (`#tellListOf`).
+      if (!this.conversation.erased()) {
+        const told: TurnTold = { running: false, waiting: false };
+        this.ctx.storage.kv.put(turnToldKey, JSON.stringify(told));
+      }
     },
     carried: (messageId, fileIds) => {
       this.#files.carry(messageId, fileIds);
@@ -841,18 +846,25 @@ export class ChatSession extends ConversationObject {
   /**
    * The chat's turn as its person's list shows it: whether one runs, from
    * under way (`#turn`) to its end in pi, but for while its run only waits
-   * on its person's decision (`AgentConversation.waitsOnPerson`). None
-   * before the chat knows what it is (`#factsOrNone`).
+   * on its person's decision (`AgentConversation.waitsOnPerson`); and,
+   * while none runs, whether the chat holds a change that waits on its
+   * person (`conversation.write`), as the Inbox lists it. Its page's card
+   * also needs the run that waits on it, so the mark can outlast the card
+   * where a Stop's decline couldn't be told to connect, until it is.
+   * None before the chat knows what it is (`#factsOrNone`).
    */
   #turnTold(): TurnTold | undefined {
-    return this.conversation.transcript.facts === undefined
-      ? undefined
-      : {
-          running:
-            (this.conversation.live?.started === true &&
-              !this.conversation.waitsOnPerson()) ||
-            this.conversation.shown.running,
-        };
+    const { conversation } = this;
+    if (conversation.transcript.facts === undefined) {
+      return undefined;
+    }
+    const running =
+      (conversation.live?.started === true && !conversation.waitsOnPerson()) ||
+      conversation.shown.running;
+    return {
+      running,
+      waiting: !running && conversation.write.get() !== undefined,
+    };
   }
 
   /**
@@ -1047,22 +1059,22 @@ export class ChatSession extends ConversationObject {
   /**
    * Stops `personId`'s own chat's running turn, if there is one: the model
    * request or code run in flight ends, and the turn answers `cancelled`;
-   * the questions queued into it are dropped (pi withdraws them), as Codex
-   * hands queued messages back on an interrupt rather than send them. The
-   * page puts them back in its box. Answered once pi has the stop, kept
+   * the questions queued into it stay in the chat, not answered, never
+   * asked (`ChatHarness.abort`). Answered once pi has the stop, kept
    * (`abort`): a stop that can't reach it fails, for its person to try
-   * again.
+   * again. Whether there was a turn to stop.
    */
-  async cancel(personId: string): Promise<ChatStopped | false> {
+  async cancel(personId: string): Promise<boolean> {
     await this.conversation.ownChat(personId);
     // pi's turn; or the question being prepared, whose stop is kept for it
     // as it is claimed.
     const turnId =
       (await this.conversation.activeTurn()) ?? this.conversation.live?.id;
-    if (turnId !== undefined) {
-      return { dropped: await this.abort(turnId) };
+    if (turnId === undefined) {
+      return false;
     }
-    return false;
+    await this.abort(turnId);
+    return true;
   }
 
   /**
@@ -1651,7 +1663,7 @@ export class ChatSession extends ConversationObject {
   }
 
   async abort(...args: Parameters<AgentConversation["abort"]>) {
-    return await this.conversation.abort(...args);
+    await this.conversation.abort(...args);
   }
 
   async erase(...args: Parameters<AgentConversation["erase"]>) {

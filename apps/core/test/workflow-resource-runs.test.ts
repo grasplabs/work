@@ -18,6 +18,7 @@ import { fullScan, planOf, recordedQueries } from "./query-plans.ts";
 import { artifactKey } from "./sealed-apps.ts";
 import { moduleOf } from "./sealed-run-harness.ts";
 import { outcome, unique } from "./sign-in.ts";
+import { idleStep } from "./workflow-publishing.ts";
 import {
   builder,
   definitionOf,
@@ -54,7 +55,7 @@ describe("runs of JSON workflows", () => {
     const workflow = await published(
       by,
       // `note` is optional, with a default.
-      definitionOf([], {
+      definitionOf([idleStep], {
         output: {
           status: { kind: "string" },
           note: { kind: "string", default: "none" },
@@ -110,7 +111,7 @@ describe("runs of JSON workflows", () => {
     ];
     const workflow = await published(
       by,
-      definitionOf([], {
+      definitionOf([idleStep], {
         output: {
           status: { kind: "string" },
           texts: { kind: "array", item: { kind: "string" } },
@@ -141,7 +142,7 @@ describe("runs of JSON workflows", () => {
 
   it("fails a run whose sealed build changed in storage, running none of it", async () => {
     const by = await builder();
-    const workflow = await published(by, definitionOf([]));
+    const workflow = await published(by, definitionOf([idleStep]));
     const row = await env.DB.prepare(
       "SELECT manifest FROM workflow_resource_versions WHERE workflow_resource_id = ?"
     )
@@ -173,7 +174,7 @@ describe("runs of JSON workflows", () => {
 
   it("fails a run whose module answers more than a step's result may take, reading none of it", async () => {
     const by = await builder();
-    const workflow = await published(by, definitionOf([]));
+    const workflow = await published(by, definitionOf([idleStep]));
     // A module that misbehaves, sealed as if it were the generated one.
     await forgedModule(
       workflow.id,
@@ -193,7 +194,7 @@ describe("runs of JSON workflows", () => {
     const by = await builder();
     const waiting = await published(by, waitingDefinition);
     await start(by, waiting.id);
-    const done = await published(by, definitionOf([]));
+    const done = await published(by, definitionOf([idleStep]));
     const { runId } = await start(by, done.id);
     await ended(by, done.id, runId);
     expect({

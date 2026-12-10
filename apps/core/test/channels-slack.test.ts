@@ -46,6 +46,7 @@ import {
   slackPostedUrl,
 } from "./connect-providers.ts";
 import { pause } from "./connection-pause.ts";
+import { heldFor } from "./held-in-connect.ts";
 import { mockIdp } from "./idp.ts";
 import { attacks, ordinary } from "./inert-answers.ts";
 import { saveInstructions } from "./instruction-saves.ts";
@@ -1758,6 +1759,77 @@ describe("a linked person's held write in Slack, pressed again", () => {
       calls: 1,
       answers: 1,
       said: [say("alreadyAnswered", "en")],
+    });
+  });
+});
+
+describe("a linked person's held write in Slack, declined in their Inbox", () => {
+  it("ends its card as cancelled once pressed, nothing left on it to press, and says it changed", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const mail = await mailConnection([], ["MAIL_SEND"], {
+      audience: "everyone",
+    });
+    const binding = bindingOf("MAIL");
+    await requestGranted(idp, admin, {
+      subject: { type: "agent", agentId: chatAgentId },
+      object: { type: "connection", connectionId: mail.id },
+      actions: ["MAIL_SEND"],
+      binding,
+    });
+    const { slackUser, api } = await linkedPerson();
+    await fakeProvider(
+      codeStep(
+        `await tools.connectionsCall({ connection: ${JSON.stringify(binding)}, action: "MAIL_SEND", input: ${JSON.stringify({ to: "ben@acme.test", subject: "Agenda" })} }); return "held";`
+      ),
+      says("It was not sent.")
+    );
+    const message = messageFrom(slackUser);
+    message.event.text = "Mail ben@acme.test the agenda.";
+    await post(message, { caught: false });
+    const { channel } = message.event;
+    const held = await slackSawIn(channel);
+    const card = held.find(
+      ({ method, fields }) =>
+        method === "chat.postMessage" &&
+        JSON.stringify(fields).includes(confirmAction)
+    );
+    const [write] = await heldFor({ api }, "chat_app");
+    await api.pendingActions.decline(write?.id ?? "");
+    await post(
+      pressFrom(slackUser, {
+        channel,
+        value:
+          card === undefined ? "" : (slackCardOf(card.fields).confirm ?? ""),
+      }),
+      { form: true }
+    );
+    const all = await slackSawIn(channel);
+    const after = all.slice(held.length);
+    const updated = after.filter(({ method }) => method === "chat.update");
+    const ended = slackCardOf(updated.at(-1)?.fields ?? {});
+    const { calls } = await mail.did();
+
+    expect({
+      card: card !== undefined,
+      calls,
+      updates: updated.length,
+      ended: [
+        ended.texts.some((text) => text.includes(say("cancelled", "en"))),
+        ended.confirm !== undefined,
+      ],
+      said: after.flatMap(({ method, fields }) =>
+        method === "chat.postMessage" &&
+        typeof fields.text === "string" &&
+        fields.text === say("changedSince", "en")
+          ? [fields.text]
+          : []
+      ),
+    }).toStrictEqual({
+      card: true,
+      calls: 0,
+      updates: 1,
+      ended: [true, false],
+      said: [say("changedSince", "en")],
     });
   });
 });

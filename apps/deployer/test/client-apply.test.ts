@@ -20,7 +20,7 @@ import {
 } from "../src/hosting/operation.ts";
 import { driftOf } from "../src/rollout/drift.ts";
 import { isConfigPending } from "../src/rollout/targets.ts";
-import { claimRun } from "../src/runners.ts";
+import { claimRun, releaseRun } from "../src/runners.ts";
 import type { HeldClient } from "../src/runners.ts";
 import { adminWorkflows } from "../src/workflow-runs.ts";
 import type { ApiCall } from "./cloudflare-api-kit.ts";
@@ -160,6 +160,42 @@ describe("applying a client's settings", () => {
       uploadedAgain: true,
       releases: on(release),
       runner: null,
+    });
+  });
+
+  it("applies a client's settings after a release that changes a database failed before it migrated anything", async () => {
+    const release = await placedRelease("feat(core): runs");
+    const client = await live(release);
+    const changed = await placedRelease("feat(core): a table more", {
+      migrations: {
+        "0000_init.sql": "CREATE TABLE a (id TEXT);",
+        "0001_more.sql": "CREATE TABLE b (id TEXT);",
+      },
+    });
+    const held = await attemptOf(client.clientId);
+    await startClientRelease(db, env.RELEASES, staff, held, {
+      releaseId: changed,
+    });
+    const context = await deployContext(env);
+    // Its preflight's first call is refused outright: nothing migrated.
+    cloudflare.failNext(() => true, 400);
+    const failed = await runClientProvision(context, held)
+      .then(() => false)
+      .catch(() => true);
+    // Its runner gives the client back, as a run that ends does.
+    await releaseRun(db, client.clientId, held.runId);
+
+    const runId = await applySettings(env, staff, client.clientId);
+    const ended = await runEnded(adminWorkflows.applyClient, runId);
+
+    expect({
+      failed,
+      status: ended.status,
+      releases: await releasesOf(client.clientId),
+    }).toStrictEqual({
+      failed: true,
+      status: "complete",
+      releases: on(release),
     });
   });
 

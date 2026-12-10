@@ -23,11 +23,13 @@
  * database. An attempt the admin's own redeploy cuts off spends none:
  * the engine runs it again.
  *
- * Once `install` started, any failure, and staff terminating the run with
+ * Once `migrate` started, any failure, and staff terminating the run with
  * rollback, restores the release before (`restore`, the rollback of
- * `install`): reconciled first when it failed after its probe passed, so
+ * `migrate`): reconciled first when it failed after its probe passed, so
  * a release that's live and passes it again is called done. Its
- * migrations are never undone. However it ends, the deploy's end is
+ * migrations are never undone, so a release that changed a database is
+ * never restored from: the client is left as it is, for a fix to roll
+ * forward. However it ends, the deploy's end is
  * recorded on `client_deploys`, audited and alerted, the claim given
  * back, and the fleet's pass run to start the next (`endRun`): by
  * `record`, by the restore, or else by the rollback of `start`, which
@@ -59,6 +61,8 @@ import { deployContext } from "../deploy/context.ts";
 import type { DeployContext } from "../deploy/context.ts";
 import { errorCode } from "../deploy/errors.ts";
 import {
+  detailOf,
+  detailOfReason,
   operationErrorCode,
   provisionOf,
   recordUnstarted,
@@ -78,7 +82,7 @@ import {
   stopReason,
 } from "../workflow-steps.ts";
 import { recordApiUsage } from "./api-budget.ts";
-import { failureCodeOf, recordEnd } from "./deploy.ts";
+import { failureCodeOf, recordEnd, stopCodeOf } from "./deploy.ts";
 import type { DeployEnd } from "./deploy.ts";
 import { runRolloutPass } from "./scheduler.ts";
 import { runningRelease, targetClient } from "./targets.ts";
@@ -387,6 +391,7 @@ const afterUpload: readonly OperationPhase[] = ["probe", "route", "record"];
 /** What `startClientRelease` refuses a restore with when the release before can't take the client back. */
 const refusals: ReadonlySet<string> = new Set([
   "rollback_past_migration",
+  "rollback_past_database",
   "rollback_past_chat_storage",
   "release_older_than_config",
 ]);
@@ -424,10 +429,16 @@ const recordedFinished = async (
     onTarget,
     terminated,
     cause,
-  }: { onTarget: boolean; terminated: boolean; cause: string }
+    detail,
+  }: {
+    onTarget: boolean;
+    terminated: boolean;
+    cause: string;
+    detail: string | null;
+  }
 ): Promise<boolean> => {
   if (!onTarget) {
-    await endRun(env, ending, cause, { restored: true });
+    await endRun(env, ending, cause, { restored: true, detail });
     return true;
   }
   if (terminated && (await claimedBack(db, ending))) {
@@ -458,6 +469,8 @@ interface Restoring {
   held: HeldClient;
   /** What the run failed with. */
   cause: string;
+  /** Its own words, as the run's step failed with them (`detailOfReason`). */
+  detail: string | null;
   /**
    * Whether an earlier try started it already: the operation is on the
    * release before, and goes on there, never rolled back again (which
@@ -472,6 +485,22 @@ interface Outcome {
   end?: DeployEnd;
   code?: string;
 }
+
+/**
+ * A restore that didn't put the release before back (`error`): the run's
+ * failure, `cause` and its own words, and the restore's own `code` and
+ * words (`detailOf(why)`).
+ */
+const unrestored = (
+  error: "restore_refused" | "restore_failed",
+  { cause, detail }: { cause: string; detail: string | null },
+  code: string,
+  why: unknown
+): Outcome => ({
+  error,
+  end: { cause, detail, restoreCode: code, restoreDetail: detailOf(why) },
+  code,
+});
 
 /** Whether every Worker of client `clientId` runs `releaseId`, as observed. */
 const runsWhole = async (
@@ -513,8 +542,10 @@ const putBack = async ({
   context,
   held,
   cause,
+  detail,
   started,
 }: Restoring): Promise<Outcome> => {
+  const failure = { cause, detail };
   try {
     if (!started) {
       await startClientRelease(context.db, context.store, "system", held, {
@@ -525,27 +556,27 @@ const putBack = async ({
   } catch (error) {
     const code = operationErrorCode(error);
     if (refusals.has(code)) {
-      return { error: "restore_refused", end: { cause }, code };
+      return unrestored("restore_refused", failure, code, error);
     }
     const failed = asOperationStepError(error);
     if (!(failed instanceof NonRetryableError)) {
       throw failed;
     }
-    return { error: "restore_failed", end: { cause }, code };
+    return unrestored("restore_failed", failure, code, error);
   }
   const stopped = await runPhases(context, held, operationPhases);
   if (stopped === undefined) {
-    return { error: cause, end: { restored: true } };
+    return { error: cause, end: { restored: true, detail } };
   }
   if (!isFinal(stopped)) {
     throw stepError(stopped);
   }
-  return { error: "restore_failed", end: { cause }, code: stopped.code };
+  return unrestored("restore_failed", failure, stopped.code, stopped.error);
 };
 
 /**
- * The rollback of `install`: puts the client back on `from`, the release
- * it ran whole before, once the run failed after its install started, or
+ * The rollback of `migrate`: puts the client back on `from`, the release
+ * it ran whole before, once the run failed after its migrate started, or
  * staff terminated it with rollback. Only for a release to another one:
  * a run of the release it runs again, or its first, has nothing to go
  * back to, and the rollback of `start` records its failure.
@@ -556,12 +587,15 @@ const putBack = async ({
  *    the deploy is done; a lost answer failed it. One the probe failed
  *    goes back at once, its retries all the restore's own.
  * 2. The restore, refused when the release before can't take the client
- *    back (`canMove`: a Durable Object migration ran, or it can't open the
- *    chats stored since): the client stays on the release that failed,
- *    recorded `restore_refused`. Serving broken for a while does less
- *    harm than chats that no longer open.
- * 3. Every phase run for the release before, its migrations left as they
- *    are (expand only), the Workers whose upload and live script still
+ *    back (`canMove`: a Durable Object migration ran, the release changed
+ *    a database, which nothing confirms the release before reads, or it
+ *    can't open the chats stored since): the client is left as the failed
+ *    deploy left it, the release that failed or part of the one before on
+ *    what it changed, recorded `restore_refused`, and staff are told at
+ *    once to release a fix. Serving broken for a while does less harm
+ *    than a release on data it may not read.
+ * 3. Every phase run for the release before, on databases it lists every
+ *    migration of, the Workers whose upload and live script still
  *    match skipped, every one uploaded whole after a failed probe, then
  *    probed: the deploy failed, restored. A restore that fails for good,
  *    its probe or before, is recorded `restore_failed`, for staff.
@@ -597,11 +631,19 @@ const restore = async (
   }
   const onTarget = operation.releaseId === releaseId;
   const cause = await causeOf(db, ending, error);
+  // The failure's own words, as the run's step failed with them: never
+  // read from the operation, which a restore's try records its own on.
+  const detail = detailOfReason(stopReason(error));
   const terminated = error.name === "Terminated";
   if (
     operation.status === "done" &&
     operation.runId === runId &&
-    (await recordedFinished(env, db, ending, { onTarget, terminated, cause }))
+    (await recordedFinished(env, db, ending, {
+      onTarget,
+      terminated,
+      cause,
+      detail,
+    }))
   ) {
     return;
   }
@@ -631,10 +673,15 @@ const restore = async (
       cause,
       code: stopReason(contextError),
     });
-    await endRun(env, ending, "restore_failed", { cause, held });
+    await endRun(env, ending, "restore_failed", {
+      cause,
+      detail,
+      restoreCode: stopCodeOf(stopReason(contextError)),
+      held,
+    });
     return;
   }
-  const restoring = { context, held, cause, started: !onTarget };
+  const restoring = { context, held, cause, detail, started: !onTarget };
   let outcome: Awaited<ReturnType<typeof putBack>>;
   try {
     // Only past its probe: one the probe failed is broken. Staff
@@ -678,7 +725,7 @@ const restore = async (
 
 /**
  * The rollback of `start`, which runs last: records the deploy's end
- * when nothing after it did (a failure before `install`, a run of the
+ * when nothing after it did (a failure before `migrate`, a run of the
  * release it runs again, a first release, a restore that couldn't act).
  * Done after all when this run finished the operation on its release (a
  * step's answer lost after it); otherwise failed, with why.
@@ -695,13 +742,14 @@ const recordStopped = async (
     return;
   }
   const operation = await provisionOf(db, params.clientId);
-  await endRun(
-    env,
-    ending,
-    isDoneBy(operation, runId, params.releaseId)
-      ? null
-      : await causeOf(db, ending, error)
-  );
+  if (isDoneBy(operation, runId, params.releaseId)) {
+    await endRun(env, ending, null);
+    return;
+  }
+  const cause = await causeOf(db, ending, error);
+  await endRun(env, ending, cause, {
+    detail: detailOfReason(stopReason(error)),
+  });
 };
 
 /** An organization's rollout of a release, as a run: its start, then a step a phase. */

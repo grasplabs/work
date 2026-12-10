@@ -9,7 +9,7 @@ import { draftRelease } from "../src/draft-runs.ts";
 import { draftSealKey } from "../src/draft-seals.ts";
 import type { DraftState } from "../src/draft-store.ts";
 import { filesOf } from "../src/drafts.ts";
-import { builderHoldMs } from "../src/packages/build.ts";
+import { builderHoldMs } from "../src/packages/not-now.ts";
 import { decideDependency } from "../src/packages/requests.ts";
 import { resolveDependencies } from "../src/packages/resolve.ts";
 import { appCodeAndTestFiles } from "../src/pages.ts";

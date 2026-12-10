@@ -23,7 +23,7 @@ import {
 import type { FilesAnswer, FilesCaller } from "../src/workflows/run-files.ts";
 import { startFilesOf } from "./run-file-starts.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // A workflow run's own files (GRA-724, workflows/run-files.ts), from its
 // threat model, through the files host itself: what a step asks of them
@@ -69,7 +69,7 @@ const definition = JSON.stringify({
   args: { kind: "object", fields: { doc: { kind: "file" } } },
   returns: { kind: "object", fields: { status: { kind: "string" } } },
   result: { status: { $expr: "args.doc.id" } },
-  steps: [],
+  steps: [idleStep],
 });
 
 /** A run of a workflow of `by`'s, handed one file by its start, once it ended. */

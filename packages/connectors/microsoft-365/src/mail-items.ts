@@ -19,20 +19,15 @@ import { deltaTokenOf, graphId, tokenGoneCodes } from "./graph.ts";
 import type { DeltaToken } from "./graph.ts";
 import { ownFolderMessagesRoute } from "./mail.ts";
 
-// A person's own Outlook mailbox as the Brain's items (GRA-2311), on the
-// declared sync: every message of every mail folder, then what changed and
-// what went away, each file attached to one an item of its own linked to
-// its message (`partOf`), each one's content read by its ID when the Brain
-// asks for it. It replaces mail-sync.ts, the native sync, which stays
-// until GRA-2311's cutover moves core onto this one and deletes it, with
-// the copies below of its folder listing and its message text. Until then
-// it is named `mail-declared`, as no declared sync that lists places may
-// share a native sync's name, and connect's tests hold both to the same
-// items (outlook-mail-declared-sync.test.ts).
-//
-// It says of each item exactly what mail-sync.ts says (its ID, version,
-// time, title, readers, what it is part of), so the cutover neither adds
-// the Brain's items again nor leaves old ones behind:
+// A person's own Outlook mailbox as the Brain's items, on the declared
+// sync: every message of every mail folder, then what changed and what
+// went away, each file attached to one an item of its own linked to its
+// message (`partOf`), each one's content read by its ID when the Brain
+// asks for it. It replaced the native sync of the same name, and says of
+// each item exactly what that sync said (its ID, version, time, title,
+// readers, what it is part of), so the cut-over neither added the Brain's
+// items again nor left old ones behind (outlook-mail-declared-sync.test.ts
+// pins them):
 // - A message is `<folder>/<message>`, an attachment
 //   `<folder>/<message>/<attachment>`: a message keeps its ID when it moves
 //   (`Prefer: IdType="ImmutableId"`), so the copy that goes and the copy
@@ -51,7 +46,7 @@ import { ownFolderMessagesRoute } from "./mail.ts";
 // Its places are the mailbox's folders (mailFolder delta,
 // https://learn.microsoft.com/en-us/graph/api/mailfolder-delta?view=graph-rest-1.0),
 // less Deleted Items, Junk Email and Drafts and every folder under them,
-// hidden folders and search folders, as mail-sync.ts lists them: message
+// hidden folders and search folders, as the native sync listed them: message
 // delta is per folder ("Delta query is a per-folder operation",
 // https://learn.microsoft.com/en-us/graph/delta-query-messages). A folder
 // whose ID no path can carry is no place, and is left out of the list.
@@ -73,13 +68,13 @@ import { ownFolderMessagesRoute } from "./mail.ts";
 // of the changes; a listing names none, as what it doesn't list its end
 // removes. Its attachments are its parts: the Brain removes them with it.
 //
-// What is left out, as mail-sync.ts leaves it: drafts (`isDraft`); inline
+// What is left out, as the native sync left it: drafts (`isDraft`); inline
 // attachments (pictures in the body, such as signatures); attachments that
 // are an Outlook item (an attached message, event or contact) or a link to
 // a cloud file; Bcc and Reply-To in a message's header lines. A message
 // names at most `maxParts` of its files, which no message has in practice:
 // a page holds `pageRecords` records, the message's own one of them. Unlike
-// mail-sync.ts, a message or file whose ID isn't one path segment is left
+// the native sync, a message or file whose ID isn't one path segment is left
 // out too: a message's `/` would make its key read as another message's
 // file, and no path could read its content.
 //
@@ -101,7 +96,7 @@ import { ownFolderMessagesRoute } from "./mail.ts";
 //   takes whatever Graph gives, and splits it where it holds more records
 //   than a page takes.
 // - That mailFolder delta lists every folder, nested ones too, hidden ones
-//   and search folders included or not (mail-sync.ts reads it the same).
+//   and search folders included or not (the native sync read it the same).
 // - That a token read again answers the same messages in the same order:
 //   a page split below goes on after the last message it passed, found by
 //   its ID and `changeKey`, and from the page's start where it isn't found,
@@ -128,8 +123,8 @@ const prefer = `${immutable}, outlook.body-content-type="text"`;
 const deltaPageSize = 50;
 
 /**
- * Folders asked of Graph per page of mailFolder delta, as mail-sync.ts
- * asks: the most Outlook's lists take a page.
+ * Folders asked of Graph per page of mailFolder delta: the most
+ * Outlook's lists take a page.
  */
 const folderPageSize = 1000;
 
@@ -145,7 +140,7 @@ const maxParts = pageRecords - 1;
  */
 const pageMillis = 8000;
 
-/** The largest file whose content is read: what a tool reads, as mail-sync.ts read. */
+/** The largest file whose content is read: what a tool reads, as the native sync read. */
 const maxFileBytes = 4 * 1024 * 1024;
 
 /**
@@ -230,9 +225,6 @@ const isSegment = (id: string): boolean => {
  */
 const isPlace = (id: string): boolean =>
   id.length <= 256 && id !== "own" && isSegment(id);
-
-// The folder listing, as mail-sync.ts's: a copy, whose deletion in
-// GRA-2311's cutover leaves this one alone.
 
 /** Folders whose messages aren't mail to keep, nor any folder under them. */
 const leftOutFolders = [
@@ -824,8 +816,8 @@ const isFile = (
 type Item = InferInput<typeof brainItem>;
 
 /**
- * A message as the Brain's items: itself, then each of its files, as
- * mail-sync.ts says them. One without a version or a time doesn't fit an
+ * A message as the Brain's items: itself, then each of its files, as the
+ * native sync said them. One without a version or a time doesn't fit an
  * item, which the SDK then leaves out by its ID.
  */
 const itemsOf = (place: string, owner: string, entry: Entry): Item[] => {
@@ -1070,7 +1062,7 @@ type Message = Infer<typeof MessageSchema>;
 const messageFields =
   "id,subject,body,from,toRecipients,ccRecipients,sentDateTime";
 
-/** A recipient, as a mail's header line writes it (mail-sync.ts `addressOf`). */
+/** A recipient, as a mail's header line writes it. */
 const addressOf = (
   recipient: Infer<typeof Address> | null | undefined
 ): string => {
@@ -1083,9 +1075,8 @@ const addressOf = (
 };
 
 /**
- * A message's text: its header lines, then its body as text, as
- * mail-sync.ts writes it (`textOf`): a copy, which GRA-2311's cutover
- * deletes with that file, leaving this one.
+ * A message's text: its header lines, then its body as text, as the
+ * native sync wrote it.
  */
 const textOf = (message: Message): string => {
   const lines = [

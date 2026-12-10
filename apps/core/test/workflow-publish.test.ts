@@ -4,6 +4,7 @@ import {
 } from "@grasp-os/shared/ids";
 import type { PermissionRequest } from "@grasp-os/shared/permissions";
 import type { Identity } from "@grasp-os/shared/rpc";
+import { workflowSchemaUrl } from "@grasp-os/workflow-schema/format";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -143,6 +144,45 @@ describe("a workflow's draft", () => {
       passing: { revision: revision + 1, passed: true, problems: [] },
       // Moved on since: what was checked is what a publish names.
       refused: "draft.conflict",
+    });
+  });
+
+  it("with only its start is saved, but its check and its publish refuse it until it has a step", async () => {
+    const ada = await person("builder");
+    const workflow = await createWorkflowResource(env, ada, `flow-${unique()}`);
+    const startOnly = await saved(
+      ada,
+      workflow.id,
+      JSON.stringify({ $schema: workflowSchemaUrl, steps: [] })
+    );
+    const checked = await check(env, workflowKind, ada, workflow.id);
+    const refused = await outcome(published(ada, workflow.id));
+    await saved(ada, workflow.id, greetingOf(undefined, "v1"));
+    const passing = await check(env, workflowKind, ada, workflow.id);
+    const live = await published(ada, workflow.id);
+
+    expect({
+      saved: startOnly.problems,
+      checked: { passed: checked.passed, problems: checked.problems },
+      refused,
+      passing: passing.passed,
+      live: live.version,
+    }).toStrictEqual({
+      // A draft may have no steps while it is written.
+      saved: [],
+      checked: {
+        passed: false,
+        problems: [
+          {
+            at: "/steps",
+            line: null,
+            message: "The workflow has no steps after its start.",
+          },
+        ],
+      },
+      refused: "workflow.definition_invalid",
+      passing: true,
+      live: 1,
     });
   });
 

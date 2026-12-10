@@ -166,16 +166,25 @@ describe("Home's banner and Platform's Readiness", () => {
             nextAttemptAt: new Date(Date.UTC(2026, 10, 29, 7, 34)),
             why: "Its manifest is larger than the 1.9 MB a manifest may be.",
           },
+          {
+            releaseId: "26.11.951",
+            failedAt: new Date(Date.UTC(2026, 10, 29, 7, 32)),
+            nextAttemptAt: null,
+            why: "Its manifest names another release.",
+          },
         ],
       },
     });
 
     expect({
       banner,
-      look: rowsOf(platform.container, "needs-a-look")[0],
+      look: rowsOf(platform.container, "needs-a-look").slice(0, 2),
     }).toStrictEqual({
       banner: true,
-      look: "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
+      look: [
+        "26.11.952 didn't importIts manifest is larger than the 1.9 MB a manifest may be. Tried again from about 29 Nov 2026, 07:34 UTC.Import failed",
+        "26.11.951 didn't importIts manifest names another release. It won't be tried again.Import failed",
+      ],
     });
   });
 
@@ -1314,7 +1323,7 @@ describe("a channel's rollout as it goes", () => {
     });
   });
 
-  it("says a deploy running past its usual length takes longer than usual; one putting the release before back never is and is named among those left out, and one the pass retries waits in line", async () => {
+  it("says a deploy running past its usual length takes longer than usual; one putting the previous release back never is and is named among those left out, and one the pass retries waits in line", async () => {
     const since = new Date(fixedNow.getTime() - 25 * 60_000);
     const words = await stableWords(
       rollingOut(
@@ -1341,12 +1350,12 @@ describe("a channel's rollout as it goes", () => {
         "AcmeDeploying: installing it, since 11:35 UTC · taking longer than usual (usually 3 to 5 minutes)Bolt"
       ),
       restore: words.includes(
-        "BoltDeploying: putting the release before back, since 11:35 UTCCork"
+        "BoltDeploying: putting the previous release back, since 11:35 UTCCork"
       ),
       retrying: words.includes(
         "CorkWaiting · 1st in line · trying again after a platform fault"
       ),
-      leftOut: words.includes("1 is putting the release before back."),
+      leftOut: words.includes("1 is putting the previous release back."),
     }).toStrictEqual({
       late: true,
       restore: true,

@@ -37,9 +37,6 @@ interface BuilderEnv {
   DURABLE_OBJECT_JURISDICTION?: string;
 }
 
-/** A request's body, at most, by its stated length (the builder holds a streamed one to it too). */
-const requestBytes = 4 * 1024 * 1024;
-
 /** The organization a binding's props name, or undefined for none. */
 const organizationOf = (props: unknown): string | undefined => {
   const organization: unknown =
@@ -78,10 +75,6 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     }
     if (asked === "GET /version") {
       return Response.json({ version });
-    }
-    if (Number(request.headers.get("content-length") ?? 0) > requestBytes) {
-      await request.body?.cancel();
-      return refused(413, "The request is too large.");
     }
     const { success } = await this.env.BUILD_LIMIT.limit({
       key: organization,

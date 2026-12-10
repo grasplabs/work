@@ -59,7 +59,7 @@ import {
 import { configuredLimits } from "./quota-limits.ts";
 import { outcome, unique } from "./sign-in.ts";
 import { connectDb } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Connector triggers (workflows/connector-triggers.ts), from their threat
 // model: an event starts each trigger that takes it once, however often
@@ -114,7 +114,7 @@ const filing = async (admin: Identity) => {
         subject: { $expr: "args.subject" },
         folder: { $expr: "args.folder" },
       },
-      steps: [],
+      steps: [idleStep],
     })
   );
   return workflow;
