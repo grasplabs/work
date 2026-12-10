@@ -22,10 +22,11 @@ import type { AgentTemplate } from "./agent-templates.ts";
 // Workflows pages have. Its top half leads on the left with a title, one
 // sentence and New agent, beside a picture on the right of an agent taking
 // form (agent-start-stage.tsx). Along its foot, three of the starting
-// points New agent offers (agent-templates.ts), each opening New agent's
-// chat with that job already sent (`?template=…`), Grasp asking what
-// comes next. Nothing here says agents already
-// answer anywhere: the page's notice says they don't yet (agents-off.tsx).
+// points New agent offers (agent-templates.ts), each opening New agent
+// with that job previewed on its card and its first sentence in Grasp's
+// chat box (`?template=…`), to change and send. Nothing here says agents
+// already answer anywhere: the page's notice says they don't yet
+// (agents-off.tsx).
 
 /** Whose agent the block offers to make: one of the person's own, or one for the company. */
 export type AgentStartScope = "own" | "company";

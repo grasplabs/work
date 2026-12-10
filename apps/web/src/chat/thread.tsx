@@ -253,6 +253,12 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
       case "remember": {
         return done ? t`Saved to memory` : t`Saving to memory`;
       }
+      case "listAgentSetupOptions": {
+        return done ? t`Checked teams and apps` : t`Checking teams and apps`;
+      }
+      case "updateAgentSetup": {
+        return done ? t`Updated the agent` : t`Updating the agent`;
+      }
       // A tool's own name is code: a person reads that a step was taken.
       default: {
         return done ? t`Took a step` : t`Taking a step`;
@@ -267,6 +273,15 @@ const useToolSummary = (): ((call: ChatToolCall, done: boolean) => string) => {
     switch (tool) {
       case "createApp": {
         return done ? t`Created the App ${name}` : t`Creating the App ${name}`;
+      }
+      // Its name streams in last: until then, the line says an agent.
+      case "createAgent": {
+        if (typeof input.name !== "string" || input.name === "") {
+          return done ? t`Created an agent` : t`Creating an agent`;
+        }
+        return done
+          ? t`Created the agent ${name}`
+          : t`Creating the agent ${name}`;
       }
       case "readFile": {
         return done ? t`Read ${path}` : t`Reading ${path}`;
@@ -353,6 +368,9 @@ const toolKinds: Readonly<Record<string, StepKind>> = {
   editFile: "write",
   createApp: "write",
   editWorkflow: "write",
+  listAgentSetupOptions: "read",
+  createAgent: "write",
+  updateAgentSetup: "write",
   remember: "remember",
   requestConnection: "connect",
   searchFiles: "search",

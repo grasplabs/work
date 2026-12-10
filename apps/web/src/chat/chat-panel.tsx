@@ -314,11 +314,25 @@ export const ChatPanel = () => {
   return (
     // A landmark of its own, as the chat beside a page always was: the
     // way to it for a screen reader, whatever its head says.
-    <section aria-label={t`Chat`} {...stylex.props(panelStyles.content)}>
+    <section
+      aria-label={t`Chat`}
+      data-slot="chat-panel"
+      {...stylex.props(panelStyles.content)}
+    >
       <PanelHeadOfChat expanded={expanded} />
       <Body expanded={expanded} open={stage.card} />
     </section>
   );
+};
+
+/**
+ * Puts the cursor in the open chat's box, as a page that filled it in for
+ * the person asks (New agent); nothing while the chat isn't open.
+ */
+export const focusChatBox = (): void => {
+  boxOf(
+    document.querySelector<HTMLElement>('[data-slot="chat-panel"]')
+  )?.focus();
 };
 
 /** What the frame's panels need of Grasp's chat. */

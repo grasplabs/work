@@ -1,4 +1,4 @@
-import { Card, CardMedia } from "@grasp-os/ui/components/card";
+import { Card } from "@grasp-os/ui/components/card";
 import { Field, FieldContent, FieldGroup } from "@grasp-os/ui/components/field";
 import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { SectionHeader } from "@grasp-os/ui/components/section-header";
@@ -114,53 +114,5 @@ export const SettingsSkeleton = ({
         </Card>
       </div>
     ))}
-  </div>
-);
-
-const asking = stylex.create({
-  // A page's room with no chat box under it, as New agent has it.
-  page: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space[6],
-    paddingTop: space[7],
-    paddingBottom: space[8],
-    paddingInline: space[6],
-  },
-  // As the questions of a chat stand (new-agent.tsx).
-  column: {
-    display: "grid",
-    gap: space[5],
-    width: "100%",
-    maxWidth: "44rem",
-    marginInline: "auto",
-  },
-  stage: {
-    display: "block",
-    aspectRatio: { default: "16 / 7", "@media (width < 40rem)": "4 / 3" },
-    backgroundColor: colors.background,
-  },
-  question: { display: "grid", gap: space[3] },
-  title: { width: "70%", height: font.textBaseLine },
-  choice: { width: "100%", height: size.controlLg },
-});
-
-/** The questions of a chat waiting: the header, the agent's card, its first question's quiet choices. */
-export const QuestionSkeleton = ({ choices }: { choices: number }) => (
-  <div {...stylex.props(asking.page)}>
-    <PageHeader loading title="" />
-    <div aria-busy="true" {...stylex.props(asking.column)}>
-      <Card>
-        <CardMedia>
-          <span {...stylex.props(asking.stage)} />
-        </CardMedia>
-      </Card>
-      <div aria-hidden="true" {...stylex.props(asking.question)}>
-        <Skeleton style={asking.title} />
-        {Array.from({ length: choices }, (_, index) => (
-          <Skeleton key={index} style={asking.choice} variant="rectangular" />
-        ))}
-      </div>
-    </div>
   </div>
 );

@@ -1,3 +1,5 @@
+import { chatMakeKinds } from "@grasp-os/shared/chat";
+import type { ChatMake, ChatMakeKind } from "@grasp-os/shared/chat";
 import { chatSubjectKinds } from "@grasp-os/shared/subject";
 import type { ChatSubject, ChatSubjectKind } from "@grasp-os/shared/subject";
 import type { MessageDescriptor } from "@lingui/core";
@@ -36,6 +38,19 @@ export const subjectWords = {
   placeholder: msg`Say what should change`,
 } satisfies Record<string, MessageDescriptor>;
 
+/** What the chat is called and says while it makes something new (`makeSlotOf`). */
+export const makeWords = {
+  app: { title: msg`New app`, placeholder: msg`Describe the App you need` },
+  workflow: {
+    title: msg`New workflow`,
+    placeholder: msg`Describe the workflow you need`,
+  },
+  agent: {
+    title: msg`New agent`,
+    placeholder: msg`Describe the agent you need`,
+  },
+} satisfies Record<ChatMakeKind, Record<string, MessageDescriptor>>;
+
 /** The tab's slot for `subject`'s chat. */
 export const slotOf = ({ kind, id }: ChatSubject): ChatSlot => `${kind}:${id}`;
 
@@ -50,6 +65,21 @@ export const subjectOf = (slot: ChatSlot): ChatSubject | undefined => {
   const at = slot.indexOf(":");
   const kind = slot.slice(0, at);
   return isKind(kind) ? { kind, id: slot.slice(at + 1) } : undefined;
+};
+
+/**
+ * The tab's slot for a chat that makes something new of `kind` (New
+ * agent, agents/new-agent.tsx): docked beside the page as a
+ * subject's is, though there is nothing yet for it to be about. Its first
+ * question starts the chat with what to make (`ChatMake`), as Make
+ * something's does.
+ */
+export const makeSlotOf = (kind: ChatMakeKind): ChatSlot => `make:${kind}`;
+
+/** What the chat in `slot` makes (`makeSlotOf`); none for any other slot. */
+export const makeOf = (slot: ChatSlot): ChatMake | undefined => {
+  const kind = chatMakeKinds.find((each) => slot === makeSlotOf(each));
+  return kind === undefined ? undefined : { kind };
 };
 
 /**

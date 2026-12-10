@@ -1,3 +1,8 @@
+import type {
+  ChatMake,
+  ChatMakeKind,
+  ChatToolEvent,
+} from "@grasp-os/shared/chat";
 import type { OfferedModels } from "@grasp-os/shared/models";
 import type { ChatSubject } from "@grasp-os/shared/subject";
 import { useLingui } from "@lingui/react/macro";
@@ -27,7 +32,7 @@ import { pendingAsk } from "./asked-questions.tsx";
 import { useChatBuilds } from "./builds.tsx";
 import { readChatNames, useChatSummary } from "./chat-details.ts";
 import type { ChatNames } from "./chat-details.ts";
-import { closeChat, useChatLayout } from "./chat-layout.ts";
+import { closeChat, openChat, useChatLayout } from "./chat-layout.ts";
 import {
   allows,
   chatPresence,
@@ -38,15 +43,20 @@ import {
 import type { ChatPresence } from "./chat-presence.ts";
 import { stageOf } from "./chat-stage.ts";
 import {
+  makeOf,
+  makeSlotOf,
+  makeWords,
   slotOf,
   subjectOf,
   subjectWords,
   useSubjectChat,
 } from "./chat-subject.ts";
 import { useFollowedChat } from "./chat-watch.ts";
+import type { BoxMention } from "./mentions.tsx";
 import { useNoRoomBeside } from "./room-beside.ts";
 import type { SourceName } from "./sources.tsx";
 import { useAsk } from "./use-ask.ts";
+import type { AskOptions } from "./use-ask.ts";
 
 /** Narrower than this, a phone or a narrow window: the chat stands docked, never floating. */
 const narrowQuery = "(max-width: 767px)";
@@ -132,15 +142,22 @@ interface ChatWords {
 }
 
 /**
+ * Whether `slot` is a page's own chat, docked beside it as part of it: a
+ * subject's (chat-subject.ts), or one making something new there
+ * (`makeSlotOf`, New agent).
+ */
+const pagesOwn = (slot: ChatSlot): boolean =>
+  subjectOf(slot) !== undefined || makeOf(slot) !== undefined;
+
+/**
  * Where the chat may show on this page (chat-presence.ts): docked beside
- * a page about a subject (chat-subject.ts), as part of it, whatever its
- * route says for anyone who isn't building there; on a `phone`, its bar
- * there too, to open it by.
+ * a page about a subject (chat-subject.ts), or one making something new,
+ * as part of it, whatever its route says for anyone who isn't building
+ * there; on a `phone`, its bar there too, to open it by.
  */
 const usePresenceHere = (phone: boolean): ChatPresence => {
   const presence = useChatPresence();
-  const about = subjectOf(useShownSlot());
-  if (about === undefined) {
+  if (!pagesOwn(useShownSlot())) {
     return presence;
   }
   // On a phone the subject's page shows first, its chat a bar to open.
@@ -149,11 +166,18 @@ const usePresenceHere = (phone: boolean): ChatPresence => {
 
 /**
  * What the chat says: about the page's subject, what that subject's kind
- * says (chat-subject.ts); anywhere else, Grasp's own words.
+ * says (chat-subject.ts); making something new, what that kind says
+ * (`makeWords`); anywhere else, Grasp's own words.
  */
 const useChatWords = (): ChatWords => {
   const { t, i18n } = useLingui();
-  const subject = subjectOf(useShownSlot());
+  const slot = useShownSlot();
+  const make = makeOf(slot);
+  if (make !== undefined) {
+    const { title, placeholder } = makeWords[make.kind];
+    return { title: i18n._(title), placeholder: i18n._(placeholder) };
+  }
+  const subject = subjectOf(slot);
   if (subject !== undefined) {
     const { title, placeholder } = subjectWords;
     return {
@@ -180,6 +204,22 @@ const useQuestionSubject = (
   return { about, name: about === undefined ? undefined : name };
 };
 
+/**
+ * What each question asked in a slot goes with: the page's subject, or,
+ * in a chat making something new (New agent), what it makes, which its
+ * first question starts the chat with, as Make something's does
+ * (`ChatMake`); nothing for the person's own.
+ */
+const askOptionsOf = (
+  about: ChatSubject | undefined,
+  make: ChatMake | undefined
+): AskOptions | undefined => {
+  if (about !== undefined) {
+    return { subject: about };
+  }
+  return make === undefined ? undefined : { make };
+};
+
 const useGlobalChatValue = () => {
   const phone = useMatches(phoneQuery);
   const presence = usePresenceHere(phone);
@@ -203,7 +243,7 @@ const useGlobalChatValue = () => {
     offered?.models,
     offered?.efforts,
     slot,
-    subject.about === undefined ? undefined : { subject: subject.about }
+    askOptionsOf(subject.about, makeOf(slot))
   );
   // Read once the chat's follow said what it worked on, never before.
   const builds = useChatBuilds(
@@ -222,13 +262,13 @@ const useGlobalChatValue = () => {
   const layout = useChatLayout();
   const roomBeside = !useMatches(narrowQuery);
   const noRoomBeside = useNoRoomBeside();
-  // About the page's subject, it stays open (chat-subject.ts), where the
-  // page has it: that page is where its subject is made. On a phone, where
-  // it would cover that page, the page shows first and the chat opens as
-  // anywhere else, when the person asks. Elsewhere, open where it was put,
-  // where this page allows it there; elsewhere it stays open, and shows
-  // again on a page that does.
-  const about = subjectOf(slot) !== undefined;
+  // About the page's subject, or making something new there (New agent),
+  // it stays open (chat-subject.ts), where the page has it: that page is
+  // where its subject is made. On a phone, where it would cover that page,
+  // the page shows first and the chat opens as anywhere else, when the
+  // person asks. Elsewhere, open where it was put, where this page allows
+  // it there; elsewhere it stays open, and shows again on a page that does.
+  const about = pagesOwn(slot);
   // Nor where the page has no room beside it docked (room-beside.ts): it
   // would lie over the page with no way back to it.
   const keptOpen = about && !phone && !noRoomBeside;
@@ -324,6 +364,28 @@ export const useChatOpenBeside = (): string | undefined => {
   return chat?.stage.card === true ? chat.chatId : undefined;
 };
 
+/**
+ * Starts a question in Grasp's chat: `text` in its box, to finish and send,
+ * and the chat open where this page has it; with `mentions`, each a token
+ * where its `@` and name stand in `text`. None where the chat isn't on the
+ * page, and never outside the chat's provider.
+ */
+export const useAskInChat = ():
+  | ((text: string, mentions?: readonly BoxMention[]) => void)
+  | undefined => {
+  const chat = use(GlobalChatContext);
+  if (chat === null || !chat.available) {
+    return undefined;
+  }
+  return (text, mentions) => {
+    if (mentions !== undefined) {
+      chat.composer.onMentions(mentions);
+    }
+    chat.composer.onText(text);
+    openChat(chat.placement);
+  };
+};
+
 /** Whether the chat's idle bar stands over the page's foot; never outside the chat's provider. */
 export const useChatBarShown = (): boolean =>
   use(GlobalChatContext)?.stage.bar ?? false;
@@ -384,6 +446,38 @@ export const useChatAbout = (
     busy: running || (ours && chat.view.checking),
     worked: chat.view.worked,
     title: ours ? chat.summary?.title : undefined,
+  };
+};
+
+/** No calls of Grasp's tools: the chat of another slot's, or none yet. */
+const emptyTools: readonly ChatToolEvent[] = [];
+
+/**
+ * Has Grasp's chat make something new of `kind` while the calling page is
+ * open (New agent, agents/new-agent.tsx): its own slot
+ * (`makeSlotOf`), docked beside the page, whose first question starts the
+ * chat with what to make; the person's own chat again after. Answers that
+ * chat, once its slot shows, and nothing of the chat it showed before: its
+ * ID, whether its agent works on it now (`running`), the calls of Grasp's
+ * tools it made (`tools`), and its box, to fill in.
+ */
+export const useChatMaking = (kind: ChatMakeKind, name: string) => {
+  const chat = useGlobalChat();
+  const slot = makeSlotOf(kind);
+  useEffect(() => {
+    showSlot(slot, name);
+    return () => {
+      showSlot("chat");
+    };
+  }, [slot, name]);
+  const ours = chat.slot === slot;
+  return {
+    /** Whether the chat shows this page's slot yet: its box is this page's. */
+    ours,
+    chatId: ours ? chat.chatId : undefined,
+    running: ours && chat.view.running,
+    tools: ours ? chat.view.tools : emptyTools,
+    composer: ours ? chat.composer : undefined,
   };
 };
 

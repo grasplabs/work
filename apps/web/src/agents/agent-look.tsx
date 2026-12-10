@@ -25,6 +25,19 @@ const styles = stylex.create({
   control: { width: "12rem", maxWidth: "100%" },
 });
 
+/** Each palette's name, as a person picks it. */
+export const usePaletteNames = (): Record<AgentFigurePalette, string> => {
+  const { t } = useLingui();
+  return {
+    evergreen: t`Evergreen`,
+    meadow: t`Meadow`,
+    ember: t`Ember`,
+    amber: t`Amber`,
+    ocean: t`Ocean`,
+    moon: t`Moon`,
+  };
+};
+
 /** The Look card: the agent's colours, picked to change them. */
 export const AgentLook = ({
   agent,
@@ -39,14 +52,7 @@ export const AgentLook = ({
 }) => {
   const { t } = useLingui();
   const { palette } = lookOf(agent);
-  const paletteNames: Record<AgentFigurePalette, string> = {
-    evergreen: t`Evergreen`,
-    meadow: t`Meadow`,
-    ember: t`Ember`,
-    amber: t`Amber`,
-    ocean: t`Ocean`,
-    moon: t`Moon`,
-  };
+  const paletteNames = usePaletteNames();
   return (
     <SectionCard
       // The agent as it looks now, beside the card's name: it changes as
