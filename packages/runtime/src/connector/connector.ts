@@ -258,6 +258,7 @@ export {
   webAddressesIn,
 } from "./tool-rules.ts";
 export type {
+  CalledTool,
   DeclaredMail,
   RuledRoute,
   RuledTool,

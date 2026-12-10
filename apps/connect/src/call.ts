@@ -9,7 +9,7 @@ import {
   stampMetaKey,
   webAddressesIn,
 } from "@grasp-os/runtime/connector";
-import type { RecoveryMode } from "@grasp-os/runtime/connector";
+import type { CalledTool, RecoveryMode } from "@grasp-os/runtime/connector";
 import type { CapabilityClaims } from "@grasp-os/shared/capability";
 import { connectErrors, toolClassOf } from "@grasp-os/shared/connect";
 import type {
@@ -326,6 +326,8 @@ const actionFor = async (
   ran: BuildRan
 ): Promise<{
   tool: McpTool;
+  /** What its calls are read against for what Grasp never does. */
+  checked: CalledTool;
   recovery: RecoveryMode;
   /** The native connector build that serves it (`Connector.release`). */
   release: string | null;
@@ -357,6 +359,13 @@ const actionFor = async (
         chosen,
         onlyReads(toolClassOf(native.declared))
       ),
+      // Its egress holds a declared read to GET and HEAD whatever it is
+      // chosen as: a dispatch's word in it can't act.
+      checked: {
+        reads: native.declared.readOnly,
+        heldToReads: native.declared.readOnly,
+        inputSchema: native.declared.contract.input,
+      },
       recovery: native.declared.recovery,
       takesFiles: native.declared.takesFiles === true,
       rights: {
@@ -377,7 +386,7 @@ const actionFor = async (
   }
   if (connection.serverKind === "connector") {
     // A tool its server lists now, taken to be what the rules make of it.
-    const { tool, choice, open } = await connectorAction(
+    const { tool, inputSchema, choice, open } = await connectorAction(
       env,
       connection,
       action,
@@ -387,6 +396,9 @@ const actionFor = async (
     // A remote server's call of unknown outcome is never recovered.
     return {
       tool: asChosen(tool, choice),
+      // Read as the tool is, not as chosen: a read an admin has confirmed
+      // is held, its filters (`visibility: "public"`) not refused.
+      checked: { reads: tool.readOnly, heldToReads: false, inputSchema },
       recovery: "none",
       release: null,
       takesFiles: false,
@@ -412,6 +424,7 @@ const actionFor = async (
   // can't know what its tools do with a key, or whether a lookup is true.
   return {
     tool,
+    checked: { reads: rule.read, heldToReads: false, inputSchema: {} },
     recovery: "none",
     release: null,
     takesFiles: false,
@@ -1226,11 +1239,19 @@ const carryOutCall = async (
   } finally {
     tellBuild(progress, ran, recovering);
   }
-  const { tool, recovery, release, takesFiles, rights, open, openLookup } =
-    found;
-  // Never, by what the call passes (a dispatch's `action: "share"`, an
-  // undeclared `permissions`), before it is held or anything goes out.
-  if (isNeverCall(tool.name, tool.readOnly, input)) {
+  const {
+    tool,
+    checked,
+    recovery,
+    release,
+    takesFiles,
+    rights,
+    open,
+    openLookup,
+  } = found;
+  // Never, by what the call passes (a dispatch's `action: "share"`, a
+  // write's `visibility`), before it is held or anything goes out.
+  if (isNeverCall(checked, input)) {
     throw connectErrors.create("connect.never");
   }
   // The mailbox a mail tool's call names, read once: what its event

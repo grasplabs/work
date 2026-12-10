@@ -378,6 +378,7 @@ const connectTo = async (
 /** The probe connector's tools that may change something. */
 const writes: ReadonlySet<string> = new Set([
   "items.send",
+  "items.update",
   "probe.send",
   "probe.misreport",
 ]);
@@ -626,6 +627,48 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     });
   });
 
+  it("refuses a call that passes who may see what it writes, in a field its tool declares, and runs one without", async () => {
+    const id = clientConnectorId();
+    await live(id);
+    const { connection } = await connectTo(id);
+    const update = async (item: Record<string, string>) =>
+      await outcome(
+        call(
+          connection,
+          "items.update",
+          { mailbox: "invoices@acme.test", item },
+          {
+            resource: "invoices@acme.test",
+            idempotencyKey: crypto.randomUUID(),
+          }
+        )
+      );
+
+    const shown = await update({ subject: "Paid", visibility: "public" });
+    const reachedFirst = api.sent.length;
+    const filed = await update({ subject: "Paid" });
+    const audited = await callsAudited(connection);
+
+    expect({
+      shown,
+      reachedFirst,
+      filed,
+      audited: audited.map(({ action, outcome: ended, reason }) => ({
+        action,
+        ended,
+        reason,
+      })),
+    }).toStrictEqual({
+      shown: "connect.never",
+      reachedFirst: 0,
+      filed: "ok",
+      audited: [
+        { action: "items.update", ended: "refused", reason: "connect.never" },
+        { action: "items.update", ended: "ok", reason: undefined },
+      ],
+    });
+  });
+
   it("offers its contracts to bind a workflow to by its ID, and serves each one it offers, a name that isn't a connector's refused", async () => {
     const id = clientConnectorId();
     await live(id);
@@ -653,7 +696,7 @@ describe("a client's connector", { timeout: 60_000 }, () => {
     }).toStrictEqual({
       offered: [`${id}.items@1`, `${id}.probe@1`],
       served: {
-        [`${id}.items@1`]: ["list", "send"],
+        [`${id}.items@1`]: ["list", "send", "update"],
         [`${id}.probe@1`]: [
           "cache",
           "escape",

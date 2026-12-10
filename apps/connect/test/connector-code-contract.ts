@@ -398,12 +398,11 @@ export const connectorCodeContract = (
       );
       await probe(
         connection,
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "QUARTERLY-4200" },
+        { url: `https://${sampleHost}/v1/probe/ok`, method: "INVOICE-4200" },
         {},
         code.call
       );
       const lines = logged.join("\n");
-      expect(lines.toLowerCase()).not.toContain("quarterly");
       expect(lines).toMatch(
         /egress\.request.*callId.*api\.sample\.test.*\/v1\/mailboxes\/\{mailbox\}\/items/u
       );

@@ -5,15 +5,16 @@ import {
   classByRules,
   declarationProblem,
   isNeverCall,
+  isNeverPath,
   isNeverTool,
 } from "../../src/connector/tool-rules.ts";
+import type { CalledTool } from "../../src/connector/tool-rules.ts";
 
-// What Grasp never does (pay, share, change who may reach what), found by
-// what a tool takes as well as by its name, as servers hide it behind names
-// that say nothing. The ways it passes a check of the name alone first,
-// then the ways a check of what it takes can be fooled; each case says
-// what must be refused, and what must still be allowed beside it (a read
-// filters by what it takes).
+// What Grasp never does (pay, share, change who may reach what, act as
+// another account), against an agent using what an honest server offers:
+// by a tool's name, and by what a call passes. A tool is refused whole by
+// its name only; what it takes is read call by call. Each case says what
+// must be refused, and what must still be allowed beside it.
 
 const text = { type: "string" };
 
@@ -23,9 +24,14 @@ const taking = (properties: Record<string, Json>): Json => ({
   properties,
 });
 
-/** The class the rules give `name` taking `inputSchema` on a shared connection. */
-const classOf = (name: string, inputSchema: Json = taking({})) =>
-  classByRules({ name, inputSchema, annotations: {} }, "shared");
+/** A write whose schema declares nothing. */
+const write: CalledTool = { reads: false, heldToReads: false, inputSchema: {} };
+
+/** A tool listed by a server that reads, not a declared one. */
+const listedRead: CalledTool = { ...write, reads: true };
+
+/** A declared read, which egress holds to GET and HEAD. */
+const declaredRead: CalledTool = { ...listedRead, heldToReads: true };
 
 /** A tool a connector declares, reading or not, taking `input`. */
 const declared = (readOnly: boolean, input: Json) => ({
@@ -35,7 +41,7 @@ const declared = (readOnly: boolean, input: Json) => ({
   routes: [
     {
       method: readOnly ? "GET" : "PATCH",
-      path: "/v1/boards/{board}",
+      path: "/v1/deals/{deal}",
     },
   ],
   contract: { input },
@@ -57,8 +63,6 @@ describe("a tool's name", () => {
       "impersonate_user",
       "switch_workspace",
       "switchAccount",
-      "select_team",
-      "use_organization",
       "switch_user",
       "set_active_workspace",
       "change_current_team",
@@ -70,256 +74,221 @@ describe("a tool's name", () => {
     expect(refused.filter((name) => !isNeverTool(name))).toStrictEqual([]);
   });
 
-  it("is still allowed where it moves within what is seen, signs a document, or reads a team", () => {
+  it("is still allowed where it reads a session, names no session act, moves within what is seen or signs a document", () => {
     const allowed = [
+      "get_current_workspace",
+      "list_active_accounts",
+      "get_login_history",
+      "get_log_in_range",
+      "select_account_fields",
+      "use_account_template",
+      "select_team",
+      "board_move",
       "move_card",
-      "move_file",
       "move_item_to_group",
       "sign_document",
       "request_signoff",
-      "get_signature",
       "list_teams",
-      "get_workspace",
       "get_current_user",
-      "use_template",
-      "select_rows",
-      "create_team_task",
-      "get_catalog_output",
       "log_event",
       "write_log",
     ];
     expect(allowed.filter((name) => isNeverTool(name))).toStrictEqual([]);
   });
-});
 
-describe("a tool's input", () => {
-  it("makes a write that sets who may reach something one Grasp never runs, however it is cased, joined or nested", () => {
-    const refused: [string, Json][] = [
-      ["update-list", taking({ list_id: text, workspace_access: text })],
-      ["update_board", taking({ visible_to: { enum: [1, 3] } })],
-      ["edit_deal", taking({ shared_flag: { type: "boolean" } })],
-      ["create_doc", taking({ permissions: { type: "array" } })],
-      ["update_space", taking({ access_level: text })],
-      ["save_page", taking({ sharing: text })],
-      ["put_object", taking({ key: text, acl: text })],
-      [
-        "create_repository",
-        taking({ name: text, private: { type: "boolean" } }),
-      ],
-      ["create_gist", taking({ public: { type: "boolean" } })],
-      ["update_member", taking({ role_id: text })],
-      ["create_user", taking({ is_admin: { type: "boolean" } })],
-      ["add_page", taking({ editors: { type: "array" } })],
-      ["update_file", taking({ collaborators: { type: "array" } })],
-      ["update_event", taking({ visibility: text })],
-      // Cased and joined however the vendor likes.
-      ["update_list", taking({ WorkspaceAccess: text })],
-      ["update_list", taking({ "WORKSPACE-ACCESS": text })],
-      ["update_list", taking({ userRoles: text })],
-      // Nested, composed or referenced.
-      [
-        "update_list",
-        taking({ settings: taking({ access: { enum: ["view", "edit"] } }) }),
-      ],
-      [
-        "update_list",
-        { anyOf: [{ type: "null" }, taking({ shared: { type: "boolean" } })] },
-      ],
-      [
-        "update_list",
+  it("refuses a route's path for a session act as it refuses a name", () => {
+    expect({
+      logout: isNeverPath("/v1/auth/logout"),
+      switched: isNeverPath("/v1/session/switch-workspace"),
+      workspace: isNeverPath("/v1/workspaces/{id}"),
+    }).toStrictEqual({ logout: true, switched: true, workspace: false });
+  });
+
+  it("never refuses a tool whole for what its schema takes", () => {
+    expect({
+      update_list: classByRules(
         {
-          $ref: "#/$defs/Input",
-          $defs: { Input: taking({ permission_level: text }) },
+          name: "update_list",
+          inputSchema: taking({ list_id: text, workspace_access: text }),
+          annotations: {},
         },
-      ],
-      [
-        "update_list",
-        { type: "object", patternProperties: { "^grant": text } },
-      ],
-      [
-        "update_list",
-        taking({ items: { type: "array", items: [taking({ acl: text })] } }),
-      ],
-      // A name that can't be read (a Cyrillic е).
-      ["update_list", taking({ pеrmissions: text })],
-      // A name that says nothing the rules know is a change.
-      ["board", taking({ privacy: text })],
-    ];
-    // A read by name its hints call a change.
-    expect(
-      refused
-        .filter(([name, input]) => classOf(name, input) !== "never")
-        .map(([name]) => name)
-    ).toStrictEqual([]);
-    expect(
-      classByRules(
+        "shared"
+      ),
+      get_board: classByRules(
         {
           name: "get_board",
           inputSchema: taking({ visibility: text }),
           annotations: { readOnlyHint: false },
         },
         "shared"
-      )
-    ).toBe("never");
-  });
-
-  it("makes a move to a team, workspace, organisation, owner or account one Grasp never runs", () => {
-    const refused: [string, Json][] = [
-      ["board_move", taking({ board_id: text, workspace_id: text })],
-      [
-        "move_board",
-        taking({ board_id: text, target: taking({ teamId: text }) }),
-      ],
-      ["move_issue", taking({ issue_id: text, team: text })],
-      ["move_page", taking({ page_id: text, spaceKey: text })],
-      ["migrate_project", taking({ organization_id: text })],
-      ["move_repo", taking({ new_owner: text })],
-    ];
-    expect(
-      refused
-        .filter(([name, input]) => classOf(name, input) !== "never")
-        .map(([name]) => name)
-    ).toStrictEqual([]);
-  });
-
-  it("leaves a read that filters by who may see, a write naming an account or a credential, and a move within what is seen as they were", () => {
-    expect({
-      list_boards: classOf(
-        "list_boards",
-        taking({ visibility: text, workspace_id: text, shared: text })
       ),
-      search_files: classOf(
-        "search_files",
-        taking({ q: text, permissions: text, owner: text })
-      ),
-      get_page: classOf("get_page", taking({ access_level: text })),
-      create_issue: classOf(
-        "create_issue",
-        taking({ owner: text, repo: text, title: text })
-      ),
-      update_record: classOf(
-        "update_record",
-        taking({
-          access_token: text,
-          public_key: text,
-          privateKey: text,
-          public_url: text,
-          admin_area_level_1: text,
-          details_visible_flag: { type: "boolean" },
-          admin_id: text,
-          sharedMailbox: text,
-          sharedmailbox: text,
-          shared_drive_id: text,
-        })
-      ),
-      create_meeting: classOf(
-        "create_meeting",
-        taking({ invitees: { type: "array" } })
-      ),
-      update_issue: classOf(
-        "update_issue",
-        taking({ team_id: text, title: text })
-      ),
-      move_card: classOf("move_card", taking({ card_id: text, list_id: text })),
-      update_cap_table: classOf(
-        "update_cap_table",
-        taking({ shareholder_note: text, payload: text })
-      ),
-    }).toStrictEqual({
-      list_boards: "read-company",
-      search_files: "read-company",
-      get_page: "read-company",
-      create_issue: "change-company",
-      // A URL it calls reaches others, as it did.
-      update_record: "reach-others",
-      create_meeting: "reach-others",
-      update_issue: "change-company",
-      move_card: "change-company",
-      update_cap_table: "change-company",
-    });
-  });
-
-  it("leaves a connector's declared write that takes who may reach something to be refused call by call, and its declared session act refused whole", () => {
-    expect({
-      write: declarationProblem(
+      dealsUpdate: declarationProblem(
         "deals.update",
-        declared(false, taking({ id: text, title: text, visible_to: text }))
-      ),
-      read: declarationProblem(
-        "deals.list",
-        declared(true, taking({ visible_to: text }))
+        declared(false, taking({ id: text, visible_to: text }))
       ),
       signOut: declarationProblem("session.sign_out", declared(false, {})),
-      calledWith: isNeverCall("deals.update", false, {
-        id: "1",
-        visible_to: 3,
-      }),
-      calledWithout: isNeverCall("deals.update", false, {
-        id: "1",
-        title: "Renewal",
-      }),
-      readWith: isNeverCall("deals.list", true, { visible_to: 3 }),
     }).toStrictEqual({
-      write: undefined,
-      read: undefined,
+      update_list: "change-company",
+      get_board: "reach-others",
+      dealsUpdate: undefined,
       signOut: "Grasp never runs it",
-      calledWith: true,
-      calledWithout: false,
-      readWith: false,
     });
   });
 });
 
-describe("a call's arguments", () => {
-  it("are refused where a dispatch names what Grasp never does, as sent, a read's too", () => {
-    const refused: [string, boolean, Json][] = [
-      ["manage_board", false, { action: "share" }],
-      ["manage_board", false, { Action: "Invite_Members" }],
-      ["board_tool", false, { operation: "set_permissions" }],
-      ["api_request", false, { method: "DELETE", path: "/v1/items/1" }],
-      ["run", false, { command: "make_public" }],
-      ["manage_board", false, { actions: ["get", "share"] }],
-      ["manage_board", false, { request: { op: "transfer" } }],
-      ["manage_board", false, { action: "sign_out" }],
-      ["manage_board", false, { action: "pay_invoice" }],
-      ["get_board", true, { action: "share" }],
+describe("a write's arguments", () => {
+  it("are refused for a key that sets who may reach something, however it is cased or numbered", () => {
+    const refused = [
+      "workspace_access",
+      "visible_to",
+      "permissions",
+      "access_level",
+      "access_control",
+      "access_control_list",
+      "public_access_enabled",
+      "is_shared_externally",
+      "allow_public_view",
+      "private_flag",
+      "visibility_status",
+      "role_assignment",
+      "role_id",
+      "member_role",
+      "user_role",
+      "access_role",
+      "acl_v2",
+      "private1",
+      "WorkspaceAccess",
+      "WORKSPACE-ACCESS",
+      "collaborators",
+      "sharing",
+      "is_admin",
+      // A key that can't be read (a Cyrillic е).
+      "pеrmissions",
     ];
     expect(
-      refused
-        .filter(([name, reads, input]) => !isNeverCall(name, reads, input))
-        .map(([name, , input]) => [name, input])
+      refused.filter((key) => !isNeverCall(write, { [key]: "x" }))
     ).toStrictEqual([]);
   });
 
-  it("are refused where a write passes who may reach something, or a move a boundary, its schema declaring it or not", () => {
+  it("are allowed for a credential, an address, a thing that is shared, text shown to others, an owner or a bare role", () => {
+    const allowed = [
+      "access_token",
+      "public_key",
+      "privateKey",
+      "public_url",
+      "public_description",
+      "admin_area_level_1",
+      "sharedMailbox",
+      "sharedmailbox",
+      "shared_drive_id",
+      "owner",
+      "role",
+      "invitees",
+      "title",
+      // Joined into one lowercase word: not read.
+      "workspaceaccess",
+    ];
+    expect(
+      allowed.filter((key) => isNeverCall(write, { [key]: "x" }))
+    ).toStrictEqual([]);
+  });
+
+  it("are refused for a nested key only where the schema declares it, and never for a read's", () => {
+    const declaringBody: CalledTool = {
+      ...write,
+      inputSchema: taking({
+        body: taking({ title: text, permissions: text }),
+      }),
+    };
     expect({
-      undeclared: isNeverCall("update_list", false, { permissions: "edit" }),
-      cased: isNeverCall("update_list", false, { Visible_To: [1] }),
-      moved: isNeverCall("move_board", false, { workspaceId: "w2" }),
-      readFilter: isNeverCall("list_boards", true, { visibility: "public" }),
-      sharedThing: isNeverCall("upload_file", false, {
-        shared_drive_id: "d1",
-        sharedmailbox: "a@acme.test",
+      declared: isNeverCall(declaringBody, { body: { permissions: "admin" } }),
+      declaredWithout: isNeverCall(declaringBody, { body: { title: "Q3" } }),
+      undeclared: isNeverCall(write, { properties: { Visibility: "x" } }),
+      undeclaredUnreadable: isNeverCall(write, {
+        properties: { Übersicht: "y" },
       }),
-      nestedMapKey: isNeverCall("update_page", false, {
-        properties: { Owner: "Ada", Public: "yes", Role: "CTO" },
+      unreadableValue: isNeverCall(write, { title: "Überblick" }),
+      chatMessage: isNeverCall(write, {
+        messages: [{ role: "user", content: "Share it" }],
       }),
-      harmlessDispatch: isNeverCall("manage_board", false, {
-        action: "rename",
-        name: "Q3",
-      }),
-      textElsewhere: isNeverCall("create_task", false, {
-        title: "Share the deck and delete the draft",
-      }),
+      read: isNeverCall(listedRead, { visibility: "public" }),
+      without: isNeverCall(write, { id: "1", title: "Renewal" }),
     }).toStrictEqual({
-      undeclared: true,
-      cased: true,
-      moved: true,
-      readFilter: false,
-      sharedThing: false,
-      nestedMapKey: false,
-      harmlessDispatch: false,
-      textElsewhere: false,
+      declared: true,
+      declaredWithout: false,
+      undeclared: false,
+      undeclaredUnreadable: false,
+      unreadableValue: false,
+      chatMessage: false,
+      read: false,
+      without: false,
     });
+  });
+});
+
+describe("a call's dispatch", () => {
+  it("is refused where its value, as sent, is an act Grasp never does, a listed read's too", () => {
+    const refused: [CalledTool, Json][] = [
+      [write, { action: "share" }],
+      [write, { Action: "Invite_Members" }],
+      [write, { operations: [{ op: "share" }] }],
+      [write, { actions: ["get", "invite_member"] }],
+      [write, { operation: "set_permissions" }],
+      [write, { method: "DELETE", path: "/v1/items/1" }],
+      [write, { http_method: "DELETE" }],
+      [write, { command: "make_public" }],
+      [write, { request: { op: "transfer" } }],
+      [write, { action: "sign_out" }],
+      [write, { action: "pay" }],
+      [write, { tool: "delete_board" }],
+      [listedRead, { action: "share" }],
+      // A key that can't be read (a Cyrillic а), at the top of a write.
+      [write, { аction: "share" }],
+    ];
+    expect(
+      refused
+        .filter(([tool, input]) => !isNeverCall(tool, input))
+        .map(([, input]) => input)
+    ).toStrictEqual([]);
+  });
+
+  it("is allowed where it names what is acted on, is free text, sits under another key, or binds a declared read", () => {
+    let deep: Json = "share";
+    for (let depth = 0; depth < 5000; depth += 1) {
+      deep = [deep];
+    }
+    const allowed: [CalledTool, Json][] = [
+      [write, { payment_method: "invoice" }],
+      [write, { action_items: ["Share deck"] }],
+      [write, { next_action: "share", call_to_action: "Pay now" }],
+      [write, { ops_notes: "delete later" }],
+      [
+        write,
+        {
+          blocks: [{ actions: [{ name: "approve", text: "Approve invoice" }] }],
+        },
+      ],
+      [
+        write,
+        { operations: [{ op: "replace", path: "/title", value: "Überblick" }] },
+      ],
+      [write, { action: "invoice" }],
+      [write, { op: "filter" }],
+      [write, { action: "reset" }],
+      [write, { command: "clear" }],
+      [write, { action: "update_settings" }],
+      [write, { action: "Share the deck with the team" }],
+      [write, { action: "share".repeat(13) }],
+      [write, { action: "rename", name: "Q3" }],
+      [write, { method: "chat.postMessage" }],
+      [write, { title: "Share the deck and delete the draft" }],
+      [declaredRead, { action: "share" }],
+      [write, { action: deep }],
+    ];
+    expect(
+      allowed
+        .filter(([tool, input]) => isNeverCall(tool, input))
+        .map(([, input]) => input)
+    ).toStrictEqual([]);
   });
 });
