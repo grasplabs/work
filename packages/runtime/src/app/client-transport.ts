@@ -12,15 +12,18 @@ export interface ClientTransport {
   /**
    * Follows the query `request` names: `onSnapshot` gets each
    * push of core's (`{ revision, result }`), and `onLost` is called once
-   * core, or the connection to it, let go of the subscription. Resolves
-   * with what releases it, or rejects as `call` does. Core takes a push
-   * as shown once what `onSnapshot` returned settles (a mutation's answer
-   * waits for that); the client shows it before it returns.
+   * core, or the connection to it, let go of the subscription: with
+   * `again` true when the transport closed the connection itself so that
+   * everything is followed again on the next (a preview's new code,
+   * frame-link.ts `again`), no loss to back off from. Resolves with what
+   * releases it, or rejects as `call` does. Core takes a push as shown
+   * once what `onSnapshot` returned settles (a mutation's answer waits for
+   * that); the client shows it before it returns.
    */
   watch: (
     request: string,
     onSnapshot: (push: unknown) => unknown,
-    onLost: () => void
+    onLost: (again?: boolean) => void
   ) => Promise<{ release: () => void }>;
   /**
    * Follows one of a streaming action's invocations: `start` starts it

@@ -694,6 +694,62 @@ describe("an organization's Setup", () => {
     }).toStrictEqual({ code: true, words: [true, true, true] });
   });
 
+  it("names what didn't answer its health check in what needs a look, as its steps say it, and says what the code means while its steps can't be read", async () => {
+    // A company being set up whose operation stopped at its health check,
+    // a database of its release not answering, as the deployer's probe
+    // words it (deployer's hosting/probe.ts) and its steps say it.
+    const named =
+      "The database DB didn't answer the health check after the deploy.";
+    const setup = setupOf();
+    const stopped = setupOf({
+      provisioning: {
+        ...setup.provisioning,
+        client: { ...setup.provisioning.client, status: "provisioning" },
+        state: {
+          live: false,
+          setup: "first",
+          last: { state: "failed", step: "probe" },
+        },
+        stopped: { step: "probe", error: "probe_binding_unanswered" },
+        phase: "failed",
+      },
+    });
+    const steps = {
+      hosting: "grasp_cloud",
+      hostname: acme.hostname,
+      returning: false,
+      lines: [],
+      state: "needs_attention",
+      notice: named,
+      code: "probe_binding_unanswered",
+      startedAt: at,
+      readyAt: null,
+      admins: [],
+    };
+    await openSetup(stopped, undefined, { fetchProvisioningProgress: steps });
+    const read = partOf("needs") ?? "";
+    await openSetup(stopped, undefined, {
+      fetchProvisioningProgress: () => {
+        throw new FailedError();
+      },
+    });
+    const unread = partOf("needs") ?? "";
+
+    expect({
+      read: {
+        named: read.includes(named),
+        generic: read.includes("One of the databases"),
+      },
+      unread: {
+        named: unread.includes(named),
+        generic: unread.includes("One of the databases"),
+      },
+    }).toStrictEqual({
+      read: { named: true, generic: false },
+      unread: { named: false, generic: true },
+    });
+  });
+
   it("shows who set its Teams bot's secret and when, and nothing else of it", async () => {
     const { main } = await openSetup(
       setupOf({

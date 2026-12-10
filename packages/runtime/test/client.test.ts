@@ -1277,6 +1277,205 @@ describe("the session client following a query", () => {
       stop();
     }
   });
+
+  it("follows a query again at once each time its transport closes the connection to follow everything again, however often, and waits only after a loss", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // What each follow is told once it is let go of.
+    const losses: ((again?: boolean) => void)[] = [];
+    const transport: ClientTransport = {
+      call: async () => await Promise.resolve(answered(null)),
+      watch: async (_request, onSnapshot, onLost) => {
+        losses.push(onLost);
+        await Promise.resolve();
+        onSnapshot({ revision: 1, result: answered(null) });
+        return { release: unheard };
+      },
+    };
+    const internals = clientInternals(new GraspClient(transport));
+    const stop = internals.subscribe(
+      internals.entry(api.notes.get, { id: noteId }),
+      unheard
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      // A preview takes five writes of its draft in a row, closing its
+      // connection for each so its queries are read on the new code.
+      for (let write = 0; write < 5; write += 1) {
+        losses.at(-1)?.(true);
+        // oxlint-disable-next-line no-await-in-loop -- one write after another
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const afterWrites = losses.length;
+      // Core lets go of it: that one is followed again only after a wait.
+      losses.at(-1)?.();
+      await vi.advanceTimersByTimeAsync(0);
+      const atOnceAfterLoss = losses.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect({
+        afterWrites,
+        atOnceAfterLoss,
+        afterTheWait: losses.length,
+      }).toStrictEqual({ afterWrites: 6, atOnceAfterLoss: 6, afterTheWait: 7 });
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles an in-flight watch disconnect without double-retrying, and clears its retry on a refusal", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const errors: Record<string, Error> = {
+      lost: new Error("Lost."),
+      budgeted: Object.assign(new Error("Too much at once."), {
+        code: "page.rate_limited",
+        details: { retryAfterMs: 5000 },
+      }),
+      permanent: Object.assign(new Error("Bad input."), {
+        code: "request.invalid",
+      }),
+      fenced: Object.assign(new Error("Access gone."), {
+        code: "role.forbidden",
+      }),
+    };
+    const outcomes: Record<
+      string,
+      { atOnce: number; beforeWait: number; later: number; fenced: boolean }
+    > = {};
+
+    try {
+      for (const [label, firstError] of Object.entries(errors)) {
+        let follows = 0;
+        let fenced = false;
+        const transport: ClientTransport = {
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            follows += 1;
+            if (follows === 1) {
+              onLost(true);
+              await Promise.resolve();
+              throw firstError;
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        };
+        const internals = clientInternals(new GraspClient(transport));
+        const unwatchFence = internals.onFence(() => {
+          fenced = true;
+        });
+        const stop = internals.subscribe(
+          internals.entry(api.notes.get, { id: noteId }),
+          unheard
+        );
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(0);
+          const atOnce = follows;
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(4999);
+          const beforeWait = follows;
+          // oxlint-disable-next-line no-await-in-loop -- one case after another
+          await vi.advanceTimersByTimeAsync(30_000);
+          outcomes[label] = { atOnce, beforeWait, later: follows, fenced };
+        } finally {
+          stop();
+          unwatchFence();
+        }
+      }
+
+      // Late `onLost` after a rate-limited `watch` rejection never shortens
+      // the refusal's `retryAfterMs` wait.
+      let lateFollows = 0;
+      let lateLost: ((again?: boolean) => void) | undefined;
+      const lateClient = clientInternals(
+        new GraspClient({
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            lateFollows += 1;
+            if (lateFollows === 1) {
+              lateLost = onLost;
+              await Promise.resolve();
+              throw Object.assign(new Error("Too much at once."), {
+                code: "page.rate_limited",
+                details: { retryAfterMs: 5000 },
+              });
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        })
+      );
+      const stopLate = lateClient.subscribe(
+        lateClient.entry(api.notes.get, { id: noteId }),
+        unheard
+      );
+      let lateBudgeted: { beforeWait: number; later: number };
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        lateLost?.(true);
+        await vi.advanceTimersByTimeAsync(4999);
+        const beforeWait = lateFollows;
+        await vi.advanceTimersByTimeAsync(30_000);
+        lateBudgeted = { beforeWait, later: lateFollows };
+      } finally {
+        stopLate();
+      }
+
+      // A `watch` that resolves after `onLost` already fired releases its
+      // stale handle instead of keeping it past the retry.
+      let staleReleased = 0;
+      let staleFollows = 0;
+      const staleClient = clientInternals(
+        new GraspClient({
+          call: async () => await Promise.resolve(answered(null)),
+          watch: async (_request, onSnapshot, onLost) => {
+            staleFollows += 1;
+            if (staleFollows === 1) {
+              onLost(true);
+              await Promise.resolve();
+              return {
+                release: () => {
+                  staleReleased += 1;
+                },
+              };
+            }
+            await Promise.resolve();
+            onSnapshot({ revision: 1, result: answered(null) });
+            return { release: unheard };
+          },
+        })
+      );
+      const stopStale = staleClient.subscribe(
+        staleClient.entry(api.notes.get, { id: noteId }),
+        unheard
+      );
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+      } finally {
+        stopStale();
+      }
+
+      expect({
+        outcomes,
+        lateBudgeted,
+        stale: { released: staleReleased, follows: staleFollows },
+      }).toStrictEqual({
+        outcomes: {
+          lost: { atOnce: 2, beforeWait: 2, later: 2, fenced: false },
+          budgeted: { atOnce: 1, beforeWait: 1, later: 2, fenced: false },
+          permanent: { atOnce: 1, beforeWait: 1, later: 1, fenced: false },
+          fenced: { atOnce: 1, beforeWait: 1, later: 1, fenced: true },
+        },
+        lateBudgeted: { beforeWait: 1, later: 2 },
+        stale: { released: 1, follows: 2 },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the session client and a streaming action's cancel", () => {
