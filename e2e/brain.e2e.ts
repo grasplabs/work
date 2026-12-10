@@ -16,8 +16,9 @@ import { peopleIn } from "./people.ts";
 const brainRead = { timeout: 15_000 };
 
 /**
- * Where on the screen the board's first mark stands: the drawing's own
- * point, through the drawing's place on the screen.
+ * Where on the screen the board's first mark stands: a point just inside
+ * where its outline starts (a square's corner, a circle's left edge),
+ * through the drawing's place on the screen.
  */
 const boardMark = async (page: Page): Promise<{ x: number; y: number }> =>
   await page.evaluate(() => {
@@ -31,9 +32,15 @@ const boardMark = async (page: Page): Promise<{ x: number; y: number }> =>
     if (!(svg instanceof SVGSVGElement) || moves === undefined) {
       throw new Error("The drawing has no mark that is known");
     }
-    const at = new DOMPoint(Number(moves.x), Number(moves.y)).matrixTransform(
-      svg.getScreenCTM() ?? undefined
-    );
+    const at = new DOMPoint(
+      Number(moves.x) + 1,
+      Number(moves.y) + 1
+    ).matrixTransform(svg.getScreenCTM() ?? undefined);
+    // What the pointer meets there is the board's outline, the mark letting it through.
+    const met = document.elementFromPoint(at.x, at.y);
+    if (!(met instanceof SVGElement && met.dataset.region === "frontal")) {
+      throw new Error(`The board's mark meets ${met?.outerHTML.slice(0, 120)}`);
+    }
     return { x: at.x, y: at.y };
   });
 
@@ -58,6 +65,10 @@ test("a person goes into the board by its drawing and by the list, chooses its V
   );
 
   // The drawing: a click on one of the board's marks goes into the board, as one on its outline does.
+  // Once the page has come in: the way from the last one stands over it while it runs.
+  await page.waitForFunction(
+    () => !document.documentElement.matches(":active-view-transition")
+  );
   const mark = await boardMark(page);
   await page.mouse.click(mark.x, mark.y);
   await expect(page).toHaveURL(/\/brain\?region=frontal$/u);
