@@ -1,4 +1,4 @@
-// App card's look: the frame on its drawn ground, the app window cropped by the frame's foot, and
+// App card's look: the frame on its card ground, the app window cropped by the frame's foot, and
 // the words under it. Every value is one of Damsko's tokens or the card's own (app-card.stylex.ts);
 // every move is a motionVars time (0s with reduced motion).
 import {
