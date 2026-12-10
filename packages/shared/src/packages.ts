@@ -224,7 +224,7 @@ export const packageErrors = defineErrorFamily({
   "package.advisories_unchecked":
     "Advisories can't be checked for constructor: the npm registry refuses to answer for a package of that name.",
   "package.unsupported_source":
-    "Packages come from the npm registry by version range only: no repository, file, URL, alias or tag.",
+    "Packages come from the npm registry by version range only, or as an npm: alias with one: no repository, file, URL or tag.",
   "package.unresolvable":
     "No version of a code package fits and is at least three days old. Ask Grasp in the chat to use another, or try again later.",
   "package.conflict":
@@ -356,6 +356,22 @@ export const packageBuildFiles = 2048;
  * together, as one past `packageBuildFiles`.
  */
 export const packageManifestBytes = packageBuildFiles * 512 + 512 * 1024;
+
+/**
+ * The most entries one build of the package builder takes
+ * (`packageBuildEntriesSchema`): what an App imports of its packages at
+ * once, each subpath one (`date-fns/format`). Past it, core refuses the
+ * build before asking the builder (`tooManyEntriesSentence`), and the
+ * builder a request (protocol.ts), so no build runs a Rolldown build per
+ * entry past it. A manifest refusing every one, by its name (at most 256)
+ * and one reason (at most 500 characters) each, stays under what core
+ * reads of one (`packageManifestBytes`). An App that imports 300 subpaths
+ * of one package builds.
+ */
+export const packageBuildEntries = 1024;
+
+/** The refusal of a build of more entries than one takes (`packageBuildEntries`). */
+export const tooManyEntriesSentence = `The App imports more than ${packageBuildEntries} parts of its packages at once. Import fewer.`;
 
 /**
  * The most artifacts an App's own code makes in a release: its server
@@ -514,6 +530,15 @@ export const packageEntrySchema = z
     "a package or one of its subpaths"
   );
 
+/** A record by entry of at most `packageBuildEntries` entries, each `value`. */
+export const packageBuildEntriesSchema = <T extends z.ZodType>(value: T) =>
+  z
+    .record(packageEntrySchema, value)
+    .refine(
+      (record) => Object.keys(record).length <= packageBuildEntries,
+      `at most ${packageBuildEntries} entries`
+    );
+
 /** The package an entry is of: `date-fns/format` is `date-fns`'s. */
 export const entryPackage = (entry: string): string => {
   const segments = entry.split("/");
@@ -581,8 +606,6 @@ export const dependencyIntentSchema = z
         (pairs) => new Set(pairs.map(({ name }) => name)).size === pairs.length,
         { message: "Each dependency once" }
       ),
-    /** What the code imports of them; each dependency's own name unless given. */
-    entries: z.array(packageEntrySchema).min(1).max(256).optional(),
     /**
      * Packages of the approved set to take out, by name. Everything else
      * approved stays: a request adds to the set.
@@ -596,6 +619,48 @@ export const dependencyIntentSchema = z
   );
 export type DependencyIntent = z.input<typeof dependencyIntentSchema>;
 
+/**
+ * Where an edge of a lock leads, as its `direct` and each package's
+ * `dependencies` give it under the name code imports it by: the exact
+ * version of the package of that name, or `<target>@<version>` for an
+ * npm alias (`"string-width-cjs": "npm:string-width@^4.2.0"`), the
+ * package it stands for. An exact version never has an `@`, and a
+ * target's always does, so the one never reads as the other.
+ */
+const lockedEdgeSchema = z
+  .string()
+  .max(400)
+  .refine(
+    (value) => {
+      const at = value.lastIndexOf("@");
+      return at === -1
+        ? exactVersionSchema.safeParse(value).success
+        : packageNameSchema.safeParse(value.slice(0, at)).success &&
+            exactVersionSchema.safeParse(value.slice(at + 1)).success;
+    },
+    { message: "an exact version, or <package>@<exact version>" }
+  );
+
+/**
+ * The package an edge of a lock imported as `name` leads to
+ * (`lockedEdgeSchema`): `name` at that version, or an alias's target.
+ */
+export const lockedTarget = (
+  name: string,
+  edge: string
+): { name: string; version: string } => {
+  const at = edge.lastIndexOf("@");
+  return at === -1
+    ? { name, version: edge }
+    : { name: edge.slice(0, at), version: edge.slice(at + 1) };
+};
+
+/** The key in a lock's `packages` of the package an edge imported as `name` leads to. */
+export const lockedKey = (name: string, edge: string): string => {
+  const target = lockedTarget(name, edge);
+  return `${target.name}@${target.version}`;
+};
+
 /** One package of a lock, by `name@version`. */
 const lockedPackageSchema = z.strictObject({
   name: packageNameSchema,
@@ -606,20 +671,23 @@ const lockedPackageSchema = z.strictObject({
   publishedAt: z.iso.datetime({ offset: true }),
   /**
    * The exact version each of its dependencies and peers resolved to, by
-   * name, as npm 7 and later install them: a required peer is installed
-   * when nothing else brings it; an optional dependency or peer is here
-   * only when the graph has that package for another reason.
+   * the name it imports it by (`lockedEdgeSchema`), as npm 7 and later
+   * install them: a required peer is installed when nothing else brings
+   * it; an optional dependency or peer is here only when the graph has
+   * that package for another reason.
    */
-  dependencies: z.record(packageNameSchema, exactVersionSchema),
+  dependencies: z.record(packageNameSchema, lockedEdgeSchema),
 });
 export type LockedPackage = z.infer<typeof lockedPackageSchema>;
 
 /**
  * `grasp.lock.json`: the exact graph a source's dependencies resolved to.
- * Every package by exact version and integrity, with each edge resolved,
- * and the entries the code imports. What an approval names, by its hash
- * (`graspLockHash`): any other package, version, byte, edge or entry is
- * another graph.
+ * Every package by exact version and integrity, with each edge resolved.
+ * What an approval names, by its hash (`graspLockHash`): any other
+ * package, version, byte or edge is another graph. Approving it approves
+ * every file of each package's tarball, which its integrity covers, so
+ * code may import any entry of a direct dependency (`packageEntrySchema`:
+ * `date-fns`, `date-fns/format`) without asking again.
  */
 export const graspLockSchema = z
   .strictObject({
@@ -627,9 +695,16 @@ export const graspLockSchema = z
     registry: z.literal(npmRegistryOrigin),
     /** The dependencies as they were asked for. */
     requested: z.record(packageNameSchema, z.string()),
-    /** Each direct dependency's exact version. */
-    direct: z.record(packageNameSchema, exactVersionSchema),
-    entries: z.array(packageEntrySchema).max(256),
+    /** Each direct dependency's exact version (`lockedEdgeSchema`). */
+    direct: z.record(packageNameSchema, lockedEdgeSchema),
+    /**
+     * The entries a lock approved before every entry of a direct
+     * dependency was named its: part of what its hash covers, so a lock
+     * approved then (its row in the database) keeps them as they were
+     * approved, for as long as it is kept, and nothing reads them. A new
+     * lock has none.
+     */
+    entries: z.array(packageEntrySchema).max(256).optional(),
     packages: z.record(z.string(), lockedPackageSchema),
   })
   .superRefine(({ direct, packages }, context) => {
@@ -652,12 +727,13 @@ export const graspLockSchema = z
         Object.entries(entry.dependencies)
       ),
     ];
-    for (const [name, version] of edges) {
-      if (!Object.hasOwn(packages, `${name}@${version}`)) {
+    for (const [name, edge] of edges) {
+      const key = lockedKey(name, edge);
+      if (!Object.hasOwn(packages, key)) {
         context.addIssue({
           code: "custom",
           path: ["packages"],
-          message: `${name}@${version} isn't a package of the lock`,
+          message: `${key} isn't a package of the lock`,
         });
       }
     }
@@ -670,6 +746,18 @@ export const graspLockSchema = z
     }
   });
 export type GraspLock = z.infer<typeof graspLockSchema>;
+
+/**
+ * Whether code may import `specifier` of `lock`: an entry
+ * (`packageEntrySchema`) of one of its direct dependencies, which its
+ * approval covers, every file of it.
+ */
+export const isLockEntry = (
+  lock: Pick<GraspLock, "direct">,
+  specifier: string
+): boolean =>
+  packageEntrySchema.safeParse(specifier).success &&
+  Object.hasOwn(lock.direct, entryPackage(specifier));
 
 /**
  * An approved graph's types-only part, which core resolves once, after
@@ -779,7 +867,7 @@ export const packageFileName = (entry: string): string =>
  * deployed apart (the gateway's builder, each client's release) never
  * read each other's other shape. A new shape is the next number.
  */
-export const packageBuilderContract = 5;
+export const packageBuilderContract = 6;
 
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
@@ -863,22 +951,27 @@ export type PackageFile = z.infer<typeof packageFileSchema>;
  * its answer, each file's bytes after it back to back in the order
  * `files` lists them: each entry's file (`file`), the names its module
  * exports (`exports`), whether it stands in for a CommonJS module, whose
- * `"*"` export is then the entry's namespace (`commonJs`), and why each
- * entry that doesn't build for its target doesn't (`refused`).
+ * `"*"` export is then the entry's namespace (`commonJs`), whether it was
+ * built whole (`whole`), and why each entry that doesn't build for its
+ * target doesn't (`refused`).
  */
 export const packageManifestSchema = z.strictObject({
   files: z.array(packageFileSchema).max(packageBuildFiles),
-  entries: z.record(
-    packageEntrySchema,
+  entries: packageBuildEntriesSchema(
     z.strictObject({
       file: sha256Schema,
       // As many as the manifest's bytes hold (`"x",` is the shortest):
       // an icon set's star import names 10,750.
       exports: z.array(z.string().max(1024)).max(packageManifestBytes / 4),
       commonJs: z.boolean(),
+      /**
+       * Whether it was built whole, as its own module: every name it
+       * exports is in `exports`, whatever the App took of it.
+       */
+      whole: z.boolean(),
     })
   ),
-  refused: z.record(packageEntrySchema, z.array(z.string().max(500)).max(50)),
+  refused: packageBuildEntriesSchema(z.array(z.string().max(500)).max(50)),
 });
 export type PackageManifest = z.infer<typeof packageManifestSchema>;
 
@@ -922,25 +1015,27 @@ export type LoadedPackageFile = Pick<PackageFile, "sha256" | "size"> & {
 
 /**
  * A lock's package types, for the type check of the App code that
- * imports them (packages/builder's `src/types.ts`): how the packages link
- * (`direct`, `edges`, as the lock has them), the entries typed loosely,
- * because their package has no types among the App's approved packages
+ * imports them (packages/builder's `src/types.ts`): the direct
+ * dependencies code imports, by name (`packages`, the kit's aside), how
+ * the packages link (`direct`, `edges`, as the lock has them, an alias as
+ * `<target>@<version>`), the packages typed loosely, every entry of them,
+ * because they have no types among the App's approved packages
  * (`loose`), and each declaration file and package.json in their one
  * object, in the order `files` lists them by `<name@version>/<path>` and
  * size.
  */
 export const packageTypesSchema = z.strictObject({
-  entries: z.array(packageEntrySchema).max(256),
+  packages: z.array(packageNameSchema).max(dependencyMaxPackages),
   direct: z.record(z.string(), z.string()),
   edges: z.record(z.string(), z.record(z.string(), z.string())),
-  loose: z.array(packageEntrySchema).max(256),
+  loose: z.array(packageNameSchema).max(dependencyMaxPackages),
   /**
-   * The entries typed loosely as their package's types don't fit in one
-   * check beside the smaller packages' (`checkTypesBytes`,
-   * `checkTypesListBytes`), where any is: none of that package's files is
-   * written, every other's is. Never a refusal.
+   * The packages typed loosely as their types don't fit in one check
+   * beside the smaller packages' (`checkTypesBytes`,
+   * `checkTypesListBytes`), where any is: none of their files is written,
+   * every other's is. Never a refusal.
    */
-  tooLarge: z.array(packageEntrySchema).max(256).optional(),
+  tooLarge: z.array(packageNameSchema).max(dependencyMaxPackages).optional(),
   files: z
     .array(
       z.tuple([

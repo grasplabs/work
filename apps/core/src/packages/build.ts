@@ -7,13 +7,19 @@ import { sha256Hex } from "@grasp-os/shared/encoding";
 import { appIdSchema } from "@grasp-os/shared/ids";
 import { errorFields, log } from "@grasp-os/shared/log";
 import {
+  entryLoads,
+  packageBuildEntries,
   packageErrors,
   packageManifestBytes,
+  packageManifestSchema,
   packageTypesLockSchema,
+  tooManyEntriesSentence,
+  wholeEntry,
 } from "@grasp-os/shared/packages";
 import type {
   GraspLock,
   PackageImports,
+  PackageManifest,
   PackageTypesHead,
   PackageTypesLock,
 } from "@grasp-os/shared/packages";
@@ -92,7 +98,10 @@ export type PackageBuildEnv = BuilderEnv &
 //   from the build cache, keyed by the graph's hash, which covers every
 //   tarball's integrity, and the builder's version; the approval and its
 //   last clean scan's age are checked on every build all the same, and
-//   each build of them audited.
+//   each build of them audited. The graph's last build for a target
+//   (`latestModulesKey`) stands in for another of what it covers
+//   (`covers`): built of the same graph, by the same builder, so no byte
+//   in it is any but the approved packages'.
 // - A build that fails or can't run now breaking an App: a published
 //   App's modules are its release's, never built again; a draft's build
 //   that the builder refuses or can't answer fails that build alone, with
@@ -174,10 +183,6 @@ const versionFor = async (env: PackageBuildEnv, app: string): Promise<string> =>
 
 /** The manifest of a build of nothing: none is asked for where nothing is imported. */
 const nothingBuilt = JSON.stringify({ files: [], entries: {}, refused: {} });
-
-/** Whether `imports` takes anything of `lock`: none is asked for otherwise. */
-const takesAny = (lock: GraspLock, imports: PackageImports): boolean =>
-  Object.keys(imports).some((entry) => lock.entries.includes(entry));
 
 /**
  * The most a kept manifest or types head is: the builder's line, and a
@@ -280,6 +285,109 @@ const packageModulesKey = async (
   );
 
 /**
+ * Where graph `graphHash`'s last build for `target` by builder version
+ * `version` is pointed at, whatever it took: the key its manifest is kept
+ * under (`packageModulesKey`), which answers a build of what it covers
+ * (`covers`), the builder asked nothing. A pointer, never a copy: a
+ * manifest forgotten as a file it names was found gone
+ * (`forgetManifests`) is forgotten for what it covers too.
+ */
+const latestModulesKey = async (
+  graphHash: string,
+  target: PackageTarget,
+  version: string
+): Promise<string> =>
+  await cacheKeyOf(
+    "package-modules-latest",
+    [graphHash, target],
+    `builder-${version}`
+  );
+
+/**
+ * Whether `manifest` is a build of what `imports` takes: the same entries,
+ * each built, none refused, and each taking no name it lacks. Every name
+ * taken is among its exports, even of one built whole (`whole`): a name
+ * an ES module gives through `export * from` a CommonJS one is in no
+ * build's exports of it whole, yet a build of its names gives it. Its
+ * namespace (`*`) is an ES module's built whole, or a CommonJS module's
+ * stand-in's `*` export; what it does as it loads (`entryLoads`) runs
+ * whatever it takes.
+ */
+const covers = (manifest: PackageManifest, imports: PackageImports): boolean =>
+  Object.keys(manifest.refused).length === 0 &&
+  Object.keys(manifest.entries).length === Object.keys(imports).length &&
+  Object.entries(imports).every(([entry, names]) => {
+    const built = Object.hasOwn(manifest.entries, entry)
+      ? manifest.entries[entry]
+      : undefined;
+    return (
+      built !== undefined &&
+      names.every((name) => {
+        if (name === entryLoads) {
+          return true;
+        }
+        if (name !== wholeEntry) {
+          return built.exports.includes(name);
+        }
+        return built.commonJs
+          ? built.exports.includes(wholeEntry)
+          : built.whole;
+      })
+    );
+  });
+
+/** `text` as JSON; none where it isn't, or there is no text. */
+const parsedJson = (text: string | undefined): unknown => {
+  if (text === undefined) {
+    return undefined;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** What graph `graphHash`'s last build for `target` is pointed at by (`latestModulesKey`). */
+const latestPointerSchema = z.strictObject({ key: z.string().min(1) });
+
+/**
+ * The manifest of graph `graphHash`'s last build for `target`
+ * (`latestModulesKey`) where it is still kept and covers `imports`
+ * (`covers`), with the key it is kept under; none otherwise.
+ */
+const coveringBuild = async (
+  env: PackageBuildEnv,
+  graphHash: string,
+  target: PackageTarget,
+  imports: PackageImports,
+  version: string
+): Promise<{ key: string; line: string } | undefined> => {
+  const pointer = await readCache(
+    env,
+    await latestModulesKey(graphHash, target, version),
+    {
+      refresh: false,
+      maxBytes: keptLineBytes,
+      maxAgeMs: packageManifestMaxAgeMs,
+    }
+  );
+  const latest = latestPointerSchema.safeParse(parsedJson(pointer));
+  if (!latest.success) {
+    return undefined;
+  }
+  const { key } = latest.data;
+  const kept = await keptAnswer(env, key);
+  if (kept === undefined || !("line" in kept)) {
+    return undefined;
+  }
+  const manifest = packageManifestSchema.safeParse(parsedJson(kept.line));
+  return manifest.success && covers(manifest.data, imports)
+    ? { key, line: kept.line }
+    : undefined;
+};
+
+/**
  * Each entry of `imports` (lock `lock`'s, graph `graphHash`) built for
  * `target`, down to what is taken of it, by the package builder of
  * version `version`, in an App's object (app-preview.ts
@@ -288,7 +396,9 @@ const packageModulesKey = async (
  * `builtByBuilder`), and the manifest kept last, in the build cache under
  * the graph, the target, what is taken and the builder's version
  * (`packageModulesKey`), so the same build is made once for every App,
- * outlives a release of core, and is made again by a new builder. A
+ * outlives a release of core, and is made again by a new builder; and as
+ * pointed at as the graph's last build for the target
+ * (`latestModulesKey`), which answers a build of what it covers. A
  * refusal of the whole build is `package.refused`, with the builder's
  * reason and whether it is final (`final`), kept where it is final and
  * answered from there until an explicit check after it
@@ -335,7 +445,16 @@ export const bundleHeld = async (
         throw refusedWith(answered.refusal, answered.final);
       }
       // Last, once every file it names is kept: a cut answer keeps none.
-      await writeCache(env, key, answered.line);
+      // Pointed at as the last build only with no entry refused, which
+      // covers nothing (`covers`), so a build with a typo never takes the
+      // place of the clean one before it.
+      const latest = await latestModulesKey(graphHash, target, version);
+      await Promise.all([
+        writeCache(env, key, answered.line),
+        ...(Object.keys(answered.manifest.refused).length === 0
+          ? [writeCache(env, latest, JSON.stringify({ key }))]
+          : []),
+      ]);
       return answered.line;
     }
   );
@@ -376,26 +495,30 @@ const bundleInObject = async (
 
 /**
  * Of `subject`'s current approved graph `graphHash`, what a build for
- * `target` is handed, down to what `taken` says is taken of each of the
- * graph's entries (`PackageImports`): the approval it stands on, which
- * must have been found clean at most `cleanScanMaxAgeMs` ago
- * (`package.scan_overdue` past it); the key its manifest is kept under
- * (`packageModulesKey`), which carries the builder's version; and the
- * manifest (`line`): as kept, read with no call of the App's object, or
- * else made by its object (`bundleInObject`), which answers a final
- * refusal kept there too. None is asked for where nothing is taken.
+ * `target` is handed, down to what `taken` says is taken of each entry of
+ * the graph's direct dependencies (`PackageImports`): the approval it
+ * stands on, which must have been found clean at most `cleanScanMaxAgeMs`
+ * ago (`package.scan_overdue` past it); what is taken (`imports`); the
+ * key its manifest is kept under (`packageModulesKey`, of the build
+ * that covers it where that one answers), which carries the
+ * builder's version; and the manifest (`line`): as kept, or the graph's
+ * last build where it covers what is taken (`coveringBuild`), read with
+ * no call of the App's object, or else made by its object
+ * (`bundleInObject`), which answers a final refusal kept there too. None
+ * is asked for where nothing is taken, nor where more is than one build
+ * takes (`packageBuildEntries`), refused for good.
  */
 const packagesBuilt = async (
   env: PackageBuildEnv,
   subject: DependencySubject,
   graphHash: string,
   target: PackageTarget,
-  taken: (entries: readonly string[]) => PackageImports
+  taken: (packages: readonly string[]) => PackageImports
 ): Promise<{
   approval: string;
+  imports: PackageImports;
   key: string;
   line: string;
-  lock: GraspLock;
 }> => {
   const { approval, lock, scannedAt } = await approvedLock(
     env,
@@ -415,26 +538,42 @@ const packagesBuilt = async (
     });
     throw packageErrors.create("package.scan_overdue");
   }
-  const imports = taken(lock.entries);
-  if (!takesAny(lock, imports)) {
-    return { approval, key: "none", line: nothingBuilt, lock };
+  const imports = taken(Object.keys(lock.direct));
+  const count = Object.keys(imports).length;
+  if (count === 0) {
+    return { approval, imports, key: "none", line: nothingBuilt };
+  }
+  // More than one build takes: refused, for good, the builder asked
+  // nothing.
+  if (count > packageBuildEntries) {
+    throw refusedWith(tooManyEntriesSentence, true);
   }
   const version = await versionFor(env, subject.id);
   const key = await packageModulesKey(graphHash, target, imports, version);
   const kept = await keptAnswer(env, key);
-  const line =
-    kept !== undefined && "line" in kept
-      ? kept.line
-      : await bundleInObject(
-          env,
-          subject.id,
-          version,
-          graphHash,
-          lock,
-          target,
-          imports
-        );
-  return { approval, key, line, lock };
+  if (kept !== undefined && "line" in kept) {
+    return { approval, imports, key, line: kept.line };
+  }
+  // Nothing kept for exactly these: the graph's last build, where it
+  // covers them (a name added to an entry built whole, say). A refusal
+  // kept for exactly these is its object's to answer.
+  const covering =
+    kept === undefined
+      ? await coveringBuild(env, graphHash, target, imports, version)
+      : undefined;
+  if (covering !== undefined) {
+    return { approval, imports, ...covering };
+  }
+  const line = await bundleInObject(
+    env,
+    subject.id,
+    version,
+    graphHash,
+    lock,
+    target,
+    imports
+  );
+  return { approval, imports, key, line };
 };
 
 /**
@@ -484,15 +623,15 @@ export const appPackageModules = async (
   if (graphHash === undefined) {
     return undefined;
   }
-  const { approval, key, line, lock } = await packagesBuilt(
+  const { approval, imports, key, line } = await packagesBuilt(
     env,
     subject,
     graphHash,
     target,
-    (entries) =>
+    (packages) =>
       packageImportsOf(
         Object.entries(files).filter(([path]) => compiledFor[target](path)),
-        entries
+        packages
       )
   );
   const graph = JSON.stringify(graphHash);
@@ -513,7 +652,7 @@ export const appPackageModules = async (
               graphHash,
               approval,
               target,
-              entries: lock.entries.length,
+              entries: Object.keys(imports).length,
             },
           }),
         ]);

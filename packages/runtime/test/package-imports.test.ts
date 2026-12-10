@@ -8,13 +8,8 @@ import { packageImportsOf } from "../src/app/package-imports.ts";
 // each package is then built down to it, and that the compiler refuses
 // what its built module doesn't export, is core's (app-packages.test.ts).
 
-const entries = [
-  "date-fns",
-  "date-fns/format",
-  "lodash",
-  "preact/jsx-runtime",
-  "zod",
-];
+/** The approved direct dependencies, each of whose entries the App may import. */
+const packages = ["@acme/ui", "date-fns", "lodash", "preact", "zod"];
 
 describe("what an App's code takes of its packages", () => {
   test("is each name it imports or re-exports by name, its default, and the whole entry for what names none", () => {
@@ -35,7 +30,7 @@ export const load = async () => await import("zod");
         ],
         ["src/lib/everything.ts", 'export * from "date-fns/format";\n'],
       ],
-      entries
+      packages
     );
 
     expect(taken).toStrictEqual({
@@ -65,7 +60,7 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
 `,
         ],
       ],
-      entries
+      packages
     );
 
     expect(taken).toStrictEqual({
@@ -86,7 +81,7 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
           "/** @jsxImportSource preact */\nexport const Page = () => <p>hi</p>;\n",
         ],
       ],
-      entries
+      packages
     );
 
     expect(taken).toStrictEqual({
@@ -96,7 +91,7 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
     });
   });
 
-  test("leaves out a file that names no entry, and takes every entry a file names whole when it doesn't parse, or nests too deep for the parser's stack", () => {
+  test("leaves out a file that names no package, and takes every entry a file quotes whole when it doesn't parse, or nests too deep for the parser's stack", () => {
     const taken = packageImportsOf(
       [
         ["src/lib/plain.ts", 'import { x } from "./x";\nexport const y = x;\n'],
@@ -109,9 +104,33 @@ export const Page = (): JSX.Element => <p>{format(new Date(), "PP")}</p>;
           `import { groupBy } from "lodash";\nexport const deep = ${"[".repeat(1000)}${"]".repeat(1000)};\n`,
         ],
       ],
-      entries
+      packages
     );
 
     expect(taken).toStrictEqual({ "date-fns": ["*"], lodash: ["*"] });
+  });
+
+  test("takes any entry of an approved package, a subpath at any depth or of a scoped one, and nothing of another package or of what is no entry", () => {
+    const taken = packageImportsOf(
+      [
+        [
+          "src/lib/subpaths.ts",
+          `import { nl } from "date-fns/locale/nl";
+import { Button } from "@acme/ui/button";
+import { zonedTime } from "date-fns-tz";
+import { up } from "date-fns/../up";
+import { trail } from "lodash/";
+import { near } from "./date-fns";
+export const used = [nl, Button, zonedTime, up, trail, near];
+`,
+        ],
+      ],
+      packages
+    );
+
+    expect(taken).toStrictEqual({
+      "@acme/ui/button": ["Button"],
+      "date-fns/locale/nl": ["nl"],
+    });
   });
 });

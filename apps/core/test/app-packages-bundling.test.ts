@@ -22,22 +22,47 @@ import { appWith, calledAs, seal } from "./sealed-apps.ts";
 
 // An App's approved npm packages (app-packages.test.ts), as a build takes
 // of them only what the App's code imports: names, what an entry does as
-// it loads, cycles of export *, and a build made again only for a name
-// taken anew. How the package builder bundles them is its own
-// (packages/builder/test/builder.test.ts).
+// it loads, cycles of export *, and a build made again only for an entry
+// taken anew, or a name anew of an entry not built whole. How the package
+// builder bundles them is its own (packages/builder/test/builder.test.ts).
 
 describe("an App's approved packages", () => {
-  it("are built down to what the App's pages take of them: a name nothing imports, and a module its package says has no side effects, left out, a module it lists kept", async () => {
-    const [date, icon] = [await dates(), await icons()];
+  it("are built down to what the App's pages take of a barrel, a module its package says has no side effects left out, and whole where an entry is small and no barrel, a module its package lists kept", async () => {
+    const [date, icon, glyph] = [await dates(), await icons(), named("glyphs")];
+    // A barrel: an entry that is nothing but re-exports, too many to
+    // take whole.
+    const glyphs = Array.from({ length: 40 }, (_, at) => at);
+    await publish({
+      name: glyph,
+      version: "1.0.0",
+      manifest: {
+        type: "module",
+        license: "MIT",
+        exports: { ".": "./index.js" },
+        sideEffects: false,
+      },
+      files: {
+        "index.js": glyphs
+          .map((at) => `export { default as G${at} } from "./g${at}.js";`)
+          .join("\n"),
+        ...Object.fromEntries(
+          glyphs.map((at) => [
+            `g${at}.js`,
+            `export default () => "glyph ${at} drawn";`,
+          ])
+        ),
+      },
+    });
     const narrowed = withPage(
       showing(`import { format } from ${JSON.stringify(date)};
 import { add } from ${JSON.stringify(`${date}/add`)};
 import { InboxIcon } from ${JSON.stringify(icon)};
+import { G1 } from ${JSON.stringify(glyph)};
 
-const shown = [format(1), add(2), InboxIcon()];`)
+const shown = [format(1), add(2), InboxIcon(), G1()];`)
     );
     const fixture = await appWith(narrowed, "Charts");
-    await approved(fixture, [date, icon], [date, `${date}/add`, icon]);
+    await approved(fixture, [date, icon, glyph]);
     const whole = withPage(
       showing(`import * as all from ${JSON.stringify(date)};
 
@@ -46,6 +71,8 @@ const shown = all;`)
 
     const built = await buildPages(env, narrowed.files, fixture.app);
     const wholly = await buildPages(env, whole.files, fixture.app);
+    const drawn =
+      (await packageModuleOf(built, fixture.app, narrowed.files, glyph)) ?? "";
 
     expect({
       dates: textsIn(
@@ -57,6 +84,7 @@ const shown = all;`)
       icons: textsIn(
         await packageModuleOf(built, fixture.app, narrowed.files, icon)
       ),
+      glyphs: glyphs.filter((at) => drawn.includes(`glyph ${at} drawn`)),
       whole: textsIn(
         await packageModuleOf(wholly, fixture.app, whole.files, date)
       ),
@@ -65,9 +93,10 @@ const shown = all;`)
         await packageModuleOf(wholly, fixture.app, whole.files, icon)
       ),
     }).toStrictEqual({
-      dates: ["formatted", "polyfill kept"],
+      dates: ["formatted", "polyfill kept", "added", "subtracted"],
       add: ["added"],
-      icons: ["inbox drawn"],
+      icons: ["inbox drawn", "plus drawn", "barrel ran"],
+      glyphs: [1],
       whole: ["formatted", "polyfill kept", "added", "subtracted"],
       unimported: [],
     });
@@ -171,10 +200,12 @@ const shown = ${taken}();`)
       ),
       ambiguous: ambiguous.ok,
       // The diagnostics as JSON: the message's quotes escaped. The page's
-      // import of the package is where it is refused.
+      // import of the package is where it is refused: its entry built
+      // whole gives no name of a cycle that gives it two ways, so that
+      // build covers no page taking it, and the builder says why.
       said: saidOf(ambiguous).includes(
         JSON.stringify(
-          `"${name}" is approved, but it can't run in a page`
+          `"${name}" is approved, but it can't run in a page. The package builder said: ${JSON.stringify(`"${name}" doesn't export "x": two of its modules give one by that name.`)}`
         ).slice(1, -1)
       ),
     }).toStrictEqual({
@@ -254,7 +285,7 @@ export const Route = createFileRoute("/")({ component: () => <p>{formatt(1)}</p>
     });
   });
 
-  it("build an App's packages again once its code takes a name of them anew, and never for the same names", async () => {
+  it("build an App's packages again once its code takes an entry of them anew, and never for the same names, or a name anew of an entry built whole", async () => {
     const date = await dates();
     const page = (taken: string) =>
       withPage(`import { createFileRoute } from "@tanstack/react-router";
@@ -293,9 +324,23 @@ export const Route = createFileRoute("/other")({ component: () => <p>{format(2)}
       fixture.app
     );
     await builds();
+    // A name anew of the entry, which was built whole: that build covers it.
     await buildPages(env, page("format, add").files, fixture.app);
     await builds();
+    // An entry anew: built again.
+    await buildPages(
+      env,
+      withFiles(page("format"), {
+        "src/routes/other.tsx": `import { createFileRoute } from "@tanstack/react-router";
+import { add } from ${JSON.stringify(`${date}/add`)};
 
-    expect(counts).toStrictEqual([1, 1, 2]);
+export const Route = createFileRoute("/other")({ component: () => <p>{add(2)}</p> });
+`,
+      }).files,
+      fixture.app
+    );
+    await builds();
+
+    expect(counts).toStrictEqual([1, 1, 1, 2]);
   });
 });

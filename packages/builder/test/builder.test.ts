@@ -23,6 +23,7 @@ import {
   npmTarballPath,
   packageAssetAddress,
   packageAssetOf,
+  packageBuildEntries,
   packageBuildFiles,
   packageBuilderContract,
   packageFileOf,
@@ -216,7 +217,6 @@ const lockOf = async (app: FixtureApp): Promise<GraspLock> => ({
   registry: npmRegistryOrigin,
   requested: { ...app.direct },
   direct: { ...app.direct },
-  entries: Object.keys(app.imports).toSorted(),
   packages: Object.fromEntries(
     await Promise.all(
       app.packages.map(
@@ -496,7 +496,6 @@ const subjectLock = (tarball: Uint8Array): GraspLock => ({
   registry: npmRegistryOrigin,
   requested: { subject: "1.0.0" },
   direct: { subject: "1.0.0" },
-  entries: ["subject"],
   packages: {
     "subject@1.0.0": locked(
       "subject",
@@ -759,35 +758,35 @@ describe("the package builder", () => {
     // are pinned, entries sorted, chunks named by their content.
     const golden: Record<string, string> = {
       "a star re-export from a module that runs setup":
-        "44210cb7c55cdd13ae6c5b57e989b6a1131992a9246c8151646b0305584ab79a",
+        "ec8ba36900187a12faa12ae17f02a56d7e6e704e20a46fdf337ebc2704db76f0",
       "two side-effect-free entries importing different packages with side effects":
-        "c316d805c86b29bbc58ae83c36a1a949453fe34406252e2c0b204d953f8357d0",
+        "bfc4e2656a08736b19edd1fd59a08c178b45b33fe830117a9d32d2b6c788603d",
       "entries with side effects, in the order imported, one only another page takes":
-        "2df64ff37efdbfbc5398a2486a91e12b470877a1c278b3efdb2443882e1ef26b",
+        "730d7383ce9ef6993eda577c13102318358396844e511e8b33bada598402fc72",
       "a CommonJS package requiring an ES module one, inside a function":
-        "e1a0a06dc2911093c0b98839505b118a921aed19741872227f672aa89ba77782",
+        "78e8395517b17c1d5345a7b11bb036a308c21deee2f2c2d93e13a2defd50f4e7",
       "a guarded require of a package that throws as it loads":
-        "c75415f4e549e4175a58d2c1b0d7d2802d9279cfad1866b2db64c4ede720bc4a",
+        "ea8d6699bb62844580d3431fd331b8455ef44944f8aecf74f2f5aabc54ec2f6f",
       "two CommonJS packages requiring each other as they load":
-        "21daa5d17a8cebb11fffc6f42a7edabdbda4699b47e84e55a0b4f901a97d442a",
+        "6deff47b01021d336cbfbef573009b3ab370b122d1539e7a89d19c80e8e99c3b",
       "two ES module packages importing each other":
-        "aa99be1207f04d9a19051acfe8396da93aad03cbf0c45c71d8a90f52de8ad797",
+        "ab29dedd1acc2376755d793cd4bf1b3deaaaaa034a76a1dc7a0a69d34acb6324",
       "a CommonJS default read by a .mjs module and by a plain ES module":
-        "4425c99028f5cd84f1614327dbd8993dd9b7ad8a23f1aafe004ecbaf5d473729",
+        "1893037ccc78ba6d5780b91f379f692a06e932bcdd6125cd3c5ba2e14f366866",
       "a live binding through another package's export *":
-        "0e330c0b77989b4e6051439906eea75138027c219df8dd030072917e29227f5b",
+        "36469e812562a81f358cd0add5253567d1c7ab5746e655c7c4a31a7a2960714d",
       "a namespace read by name":
-        "30e8f23df3948785b60241f18968c59f8ce758772a46637fe5f37008fc144453",
+        "acd3778aec3864958139de99128460172f181a766cb09c421e83c845eb8689e3",
       "an entry reaching a module its package lists with side effects, and a CommonJS entry":
-        "771ef4d63be4f513ed8ecfd65eef59b83e67ff103752882fac5a29230c71c497",
+        "c991c456b81037b30931b60de6ea867b6a50fe4b22fda3dd840041797a2467d2",
       "two versions of one package, two instances":
-        "9e327c9abcd59972e64d24761d453a428a6197490b5dae3b8e883edad33f4c47",
+        "1b7af6632febc93bca885ac17cf1eba4d9af3c07380eac4527aa6dabce4b00e4",
       "a dual package required by CommonJS and imported by an ES module":
-        "b4611f620e64dc13c8033be448b0460e1036d2ff2a901d201d90abb718f8ad6d",
+        "4ab186f06eb8f3229f9e2de1773dcbe049ab0b0f6e7bc660e4867d41c7604bd2",
       "an import() of another package":
-        "4705539373c7f39a4b20152506ca570fc8c262ecff901ce89980f6baa5f25443",
+        "4c0356bee2f028a3fb9ad8a15a427b59f892d6a9e91aaeccd4f1656f384a26cb",
       "a package's JSON files, a set imported whole and by property, and its package.json":
-        "f2689463dad04da46c9897c95f6a3e32457be8e5d29ec3c2e3308b09392c184d",
+        "254de8d7353de0f8697e4220e6a80d7b92b7e15d8cec6c279c34ccd2618477f3",
     };
 
     it.each(cases)("builds $name to the same bytes every time", async (app) => {
@@ -1586,6 +1585,70 @@ describe("the package builder", () => {
       });
     });
 
+    it("never builds a stylesheet or a file a page loads whole, large or small, so the entries build in one pass; a JSON file is, never parsed as code", async () => {
+      const large = 300 * 1024;
+      const app = refusalApp(
+        {
+          "package.json": JSON.stringify({
+            name: "subject",
+            version: "1.0.0",
+            exports: {
+              ".": "./index.js",
+              "./data": "./data.json",
+              "./small": "./small.css",
+              "./large": "./large.css",
+              "./image": "./image.png",
+            },
+          }),
+          "index.js": "export const value = 1;",
+          "data.json": JSON.stringify({ prefix: "mdi" }),
+          "small.css": "a { color: red }",
+          "large.css": Array.from(
+            { length: large / 32 },
+            (_, at) => `.c${at} { color: #${at % 10}${at % 10}${at % 10} }`
+          ).join("\n"),
+          "image.png": new Uint8Array(large).fill(7),
+        },
+        {
+          imports: {
+            subject: ["value"],
+            "subject/data": ["default"],
+            "subject/small": [entryLoads],
+            "subject/large": [entryLoads],
+            "subject/image": ["default"],
+          },
+        }
+      );
+      const response = await ask(builder(), "/build", {
+        lock: await lockOf(app),
+        target: "browser",
+        imports: app.imports,
+      });
+      const bundles = field(recordOf(response), "bundles");
+      const answer = await readBuild(response);
+
+      expect({
+        bundles,
+        whole: Object.fromEntries(
+          Object.entries(answer.manifest.entries).map(([entry, { whole }]) => [
+            entry,
+            whole,
+          ])
+        ),
+        refused: answer.refused,
+      }).toStrictEqual({
+        bundles: 1,
+        whole: {
+          subject: true,
+          "subject/data": true,
+          "subject/small": false,
+          "subject/large": false,
+          "subject/image": false,
+        },
+        refused: {},
+      });
+    });
+
     it.each([
       ["addon.node", "a native Node.js addon"],
       ["page.html", "a .html file"],
@@ -1846,6 +1909,152 @@ describe("the package builder", () => {
         );
       }
     );
+
+    it("builds an ES module entry the App takes names of whole, every name it exports in its manifest, so a name taken later needs no build; a CommonJS one down to its names", async () => {
+      const answer = await built({
+        name: "whole",
+        packages: [
+          {
+            name: "subject",
+            version: "1.0.0",
+            files: {
+              "package.json": manifest("subject", "index.js", "module"),
+              "index.js":
+                "export const value = 1;\nexport const other = 2;\nexport default 3;",
+            },
+          },
+          {
+            name: "legacy",
+            version: "1.0.0",
+            files: {
+              "index.js": "exports.value = 1;\nexports.other = 2;",
+            },
+          },
+        ],
+        direct: { subject: "1.0.0", legacy: "1.0.0" },
+        imports: { subject: ["value"], legacy: ["value"] },
+        code: "",
+      });
+
+      expect(
+        Object.fromEntries(
+          Object.entries(answer.manifest.entries).map(
+            ([entry, { exports, whole }]) => [
+              entry,
+              { exports: exports.toSorted(), whole },
+            ]
+          )
+        )
+      ).toStrictEqual({
+        subject: { exports: ["default", "other", "value"], whole: true },
+        legacy: { exports: ["value"], whole: false },
+      });
+    });
+
+    it("builds a barrel down to the names taken: its whole is far more than they are", async () => {
+      const count = 40;
+      const answer = await built(
+        refusalApp(
+          {
+            "package.json": manifest("subject", "index.js", "module"),
+            "index.js": Array.from(
+              { length: count },
+              (_, at) => `export { v${at} } from "./m${at}.js";`
+            ).join("\n"),
+            ...Object.fromEntries(
+              Array.from({ length: count }, (_, at) => [
+                `m${at}.js`,
+                `export const v${at} = ${at};`,
+              ])
+            ),
+          },
+          { imports: { subject: ["v0"] } }
+        )
+      );
+
+      expect(answer.manifest.entries.subject).toMatchObject({
+        exports: ["v0"],
+        whole: false,
+      });
+    });
+
+    it("builds an entry down to its names where built whole it is too large, or gives fewer names than the App takes (a CommonJS module's, through export *), refusing nothing", async () => {
+      const tooLarge = await built(
+        refusalApp({
+          "package.json": manifest("subject", "index.js", "module"),
+          "index.js":
+            'export const value = 1;\nexport { big } from "./big.js";',
+          "big.js": `export const big = "${"b".repeat(300 * 1024)}";`,
+        })
+      );
+      const fewer = await built(
+        refusalApp(
+          {
+            "package.json": manifest("subject", "index.js", "module"),
+            "index.js": 'export * from "./legacy.cjs";\nexport const own = 1;',
+            "legacy.cjs": "exports.value = 1;",
+          },
+          { imports: { subject: ["value"] } }
+        )
+      );
+
+      expect({
+        tooLarge: [
+          tooLarge.manifest.entries.subject?.whole,
+          tooLarge.manifest.entries.subject?.exports,
+          [...tooLarge.code.values()].join("").includes("bbbb"),
+          tooLarge.refused,
+        ],
+        fewer: [
+          fewer.manifest.entries.subject?.whole,
+          fewer.manifest.entries.subject?.exports,
+          fewer.refused,
+        ],
+      }).toStrictEqual({
+        tooLarge: [false, ["value"], false, {}],
+        fewer: [false, ["value"], {}],
+      });
+    });
+
+    it("keeps one copy of a package two entries share where they are built whole, in one build: its state is one", async () => {
+      const app: FixtureApp = {
+        name: "shared",
+        packages: [
+          {
+            name: "store",
+            version: "1.0.0",
+            files: {
+              "package.json": manifest("store", "index.js", "module"),
+              "index.js": "export const instance = {};",
+            },
+          },
+          ...["left", "right"].map((name) => ({
+            name,
+            version: "1.0.0",
+            dependencies: { store: "1.0.0" },
+            files: {
+              "package.json": JSON.stringify({
+                name,
+                version: "1.0.0",
+                main: "index.js",
+                type: "module",
+                dependencies: { store: "1.0.0" },
+              }),
+              "index.js": `import { instance } from "store";\nexport const ${name} = instance;\nexport const unused = 1;`,
+            },
+          })),
+        ],
+        direct: { left: "1.0.0", right: "1.0.0" },
+        imports: { left: ["left"], right: ["right"] },
+        code: 'import { left } from "left";\nimport { right } from "right";\nexport const run = () => left === right;',
+      };
+      const answer = await built(app);
+
+      expect({
+        whole: Object.values(answer.manifest.entries).map(({ whole }) => whole),
+        one: await runOf(app),
+      }).toStrictEqual({ whole: [true, true], one: true });
+    });
 
     it("quotes what Rolldown says of a package it can't build naming its file in the package, never where the builder works", async () => {
       const answer = await built(
@@ -3518,6 +3727,7 @@ describe("the package builder", () => {
         stderrBytes: 0,
         refetched: 0,
         wrongLength: 0,
+        bundles: 1,
         outcome: "built",
       });
       expect(header).not.toMatch(/subject|builds-/u);
@@ -3772,6 +3982,44 @@ describe("the package builder", () => {
       ]).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
+    it(`refuses a build of more entries than one takes (${packageBuildEntries}) at once, before it fetches a package`, async () => {
+      const name = "too-many-entries";
+      const app: FixtureApp = {
+        name,
+        packages: [
+          {
+            name,
+            version: "1.0.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+        ],
+        direct: { [name]: "1.0.0" },
+        imports: Object.fromEntries(
+          Array.from({ length: packageBuildEntries + 1 }, (_, at) => [
+            `${name}/m${at}`,
+            ["value"],
+          ])
+        ),
+        code: "",
+      };
+
+      const { status, body } = await said(
+        await ask(builder(), "/build", {
+          lock: await lockOf(app),
+          target: "browser",
+          imports: app.imports,
+        })
+      );
+
+      expect({
+        status,
+        why: String(field(body, "error")).includes(
+          `at most ${packageBuildEntries} entries`
+        ),
+        fetched: asked.get(npmTarballPath(name, "1.0.0")),
+      }).toStrictEqual({ status: 400, why: true, fetched: undefined });
+    });
+
     it("types loosely only the package whose declaration files are past what one check holds, saying so and writing none of its files, every smaller package keeping its types", async () => {
       const fixture: FixtureApp = {
         name: "huge-types",
@@ -4006,6 +4254,43 @@ describe("the package builder", () => {
         JSON.parse(decoder.decode(rest.subarray(0, manifestSize)))
       ).toMatchObject({
         name: "typed",
+      });
+    });
+
+    it("lists no alias of a package the kit types among the types' direct dependencies, its own types package typing it", async () => {
+      const fixture: FixtureApp = {
+        name: "kit-alias",
+        packages: [
+          {
+            name: "react",
+            version: "18.99.0",
+            files: { "index.js": "export const value = 1;" },
+          },
+          {
+            name: "@types/my-react",
+            version: "1.0.0",
+            files: { "index.d.ts": "export declare const value: number;" },
+          },
+        ],
+        direct: { "my-react": "react@18.99.0", "@types/my-react": "1.0.0" },
+        imports: { "my-react": ["value"] },
+        code: "",
+      };
+      const response = await ask(builder(), "/types", {
+        lock: await lockOf(fixture),
+        types: { direct: {}, packages: {} },
+      });
+      const { head } = await framed(response);
+      const { list } = packageTypesHeadSchema.parse(head);
+
+      expect({
+        direct: list.direct,
+        edges: Object.keys(list.edges),
+        loose: list.loose,
+      }).toStrictEqual({
+        direct: { "@types/my-react": "1.0.0" },
+        edges: ["@types/my-react@1.0.0"],
+        loose: [],
       });
     });
 

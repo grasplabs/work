@@ -165,7 +165,6 @@ const lockAsking = (asked: string) => ({
   registry: npmRegistryOrigin,
   requested: { [asked]: "^1.0.0" },
   direct: {},
-  entries: [],
   packages: {},
 });
 

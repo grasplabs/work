@@ -9,10 +9,7 @@ import type {
   DependencyFinding,
   ResolvedDependencyRequest,
 } from "@grasp-os/shared/dependencies";
-import {
-  dependencyIntentSchema,
-  entryPackage,
-} from "@grasp-os/shared/packages";
+import { dependencyIntentSchema } from "@grasp-os/shared/packages";
 
 import type { Acting } from "../auth/identity.ts";
 import { latestApprovedLock, refuseMalware } from "./approvals.ts";
@@ -54,14 +51,9 @@ export const resolveDependencies = async (
   const asked = Object.fromEntries(
     intent.dependencies.map(({ name, range }) => [name, range])
   );
-  const issues = [
-    ...removed
-      .filter((name) => !Object.hasOwn(approved?.requested ?? {}, name))
-      .map((name) => `remove: ${name} isn't an approved package`),
-    ...(intent.entries ?? [])
-      .filter((entry) => !Object.hasOwn(asked, entryPackage(entry)))
-      .map((entry) => `entries: ${entry} isn't a dependency`),
-  ];
+  const issues = removed
+    .filter((name) => !Object.hasOwn(approved?.requested ?? {}, name))
+    .map((name) => `remove: ${name} isn't an approved package`);
   if (issues.length > 0) {
     throw dependencyErrors.create("dependency.invalid", { issues });
   }
@@ -71,13 +63,7 @@ export const resolveDependencies = async (
     ),
     ...asked,
   };
-  const entries = [
-    ...(approved?.entries ?? []).filter((entry) => kept(entryPackage(entry))),
-    ...(intent.entries ?? Object.keys(asked)),
-  ].toSorted();
-  const { lock, peerNotes } = await resolveGraph(env.CONNECT, requested, [
-    ...new Set(entries),
-  ]);
+  const { lock, peerNotes } = await resolveGraph(env.CONNECT, requested);
   const refs = Object.values(lock.packages);
   // A scan that can't be read fails the resolve: never proposed as one
   // without findings.

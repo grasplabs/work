@@ -615,18 +615,13 @@ describe("real-world saved requests and full version lists", () => {
           const { connect, reads } = registryOf(catalog);
           const { lock, peerNotes } = await resolveGraph(
             connect,
-            expected.requested,
-            Object.keys(expected.requested)
+            expected.requested
           );
           const reversed = Object.fromEntries(
             Object.entries(expected.requested).toReversed()
           );
           const { connect: revConnect } = reversedFetchRegistryOf(catalog);
-          const rev = await resolveGraph(
-            revConnect,
-            reversed,
-            Object.keys(expected.requested)
-          );
+          const rev = await resolveGraph(revConnect, reversed);
           return {
             name,
             directMatch:
@@ -713,9 +708,7 @@ describe("real-world saved requests and full version lists", () => {
     const threeResolved = await withFixedNow(
       realFixture.now,
       async () =>
-        await resolveGraph(registryOf(catalog).connect, { three: "^0.160.0" }, [
-          "three",
-        ])
+        await resolveGraph(registryOf(catalog).connect, { three: "^0.160.0" })
     );
 
     expect({
@@ -773,8 +766,8 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     ]);
 
     const [r1, r1Star] = await withFixedNow(fixedNow, async () => [
-      await resolveGraph(registryOf(r1Catalog).connect, { a: "^1" }, ["a"]),
-      await resolveGraph(registryOf(r1StarCatalog).connect, { a: "^1" }, ["a"]),
+      await resolveGraph(registryOf(r1Catalog).connect, { a: "^1" }),
+      await resolveGraph(registryOf(r1StarCatalog).connect, { a: "^1" }),
     ]);
 
     expect({
@@ -812,11 +805,10 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     const res = await withFixedNow(
       fixedNow,
       async () =>
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { engine: "*", binding: "^1" },
-          ["engine", "binding"]
-        )
+        await resolveGraph(registryOf(catalog).connect, {
+          engine: "*",
+          binding: "^1",
+        })
     );
 
     expect({
@@ -862,11 +854,10 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     const res = await withFixedNow(
       fixedNow,
       async () =>
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { lib: "^2", wrapper: "^1" },
-          ["lib", "wrapper"]
-        )
+        await resolveGraph(registryOf(catalog).connect, {
+          lib: "^2",
+          wrapper: "^1",
+        })
     );
 
     expect({
@@ -970,31 +961,31 @@ describe("copy-then-verify peer resolution (R1, R1*, R2, R3)", () => {
     const [forward, mirror, mirrorRev, transitive, cyclic] = await withFixedNow(
       fixedNow,
       async () => [
-        await resolveGraph(
-          registryOf(forwardCatalog).connect,
-          { a: "*", p: "^1", y: "*" },
-          ["a", "p", "y"]
-        ),
-        await resolveGraph(
-          registryOf(mirrorCatalog).connect,
-          { b: "*", p: "^1", z: "*" },
-          ["b", "p", "z"]
-        ),
-        await resolveGraph(
-          reversedFetchRegistryOf(mirrorCatalog).connect,
-          { z: "*", p: "^1", b: "*" },
-          ["b", "p", "z"]
-        ),
-        await resolveGraph(
-          registryOf(transitiveCatalog).connect,
-          { b: "*", p: "^1", z: "*" },
-          ["b", "p", "z"]
-        ),
-        await resolveGraph(
-          registryOf(cyclicCatalog).connect,
-          { b: "*", p: "^1", z: "*" },
-          ["b", "p", "z"]
-        ),
+        await resolveGraph(registryOf(forwardCatalog).connect, {
+          a: "*",
+          p: "^1",
+          y: "*",
+        }),
+        await resolveGraph(registryOf(mirrorCatalog).connect, {
+          b: "*",
+          p: "^1",
+          z: "*",
+        }),
+        await resolveGraph(reversedFetchRegistryOf(mirrorCatalog).connect, {
+          z: "*",
+          p: "^1",
+          b: "*",
+        }),
+        await resolveGraph(registryOf(transitiveCatalog).connect, {
+          b: "*",
+          p: "^1",
+          z: "*",
+        }),
+        await resolveGraph(registryOf(cyclicCatalog).connect, {
+          b: "*",
+          p: "^1",
+          z: "*",
+        }),
       ]
     );
 
@@ -1139,7 +1130,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () => await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"])
+          async () => await resolveGraph(connect, { hub: "^1.0.0" })
         )
     );
 
@@ -1195,7 +1186,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () => await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"])
+          async () => await resolveGraph(connect, { hub: "^1.0.0" })
         )
     );
 
@@ -1217,17 +1208,9 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     const atCap = buildChain(resolveMaxUnifyPasses);
     const overCap = buildChain(resolveMaxUnifyPasses + 1);
     const [resolved, refused] = await withFixedNow(fixedNow, async () => [
-      await resolveGraph(
-        registryOf(atCap.catalog).connect,
-        atCap.requested,
-        Object.keys(atCap.requested)
-      ),
+      await resolveGraph(registryOf(atCap.catalog).connect, atCap.requested),
       await failure(
-        resolveGraph(
-          registryOf(overCap.catalog).connect,
-          overCap.requested,
-          Object.keys(overCap.requested)
-        )
+        resolveGraph(registryOf(overCap.catalog).connect, overCap.requested)
       ),
     ]);
 
@@ -1281,9 +1264,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     const res = await withFixedNow(
       fixedNow,
       async () =>
-        await resolveGraph(registryOf(catalog).connect, { root: "^1" }, [
-          "root",
-        ])
+        await resolveGraph(registryOf(catalog).connect, { root: "^1" })
     );
     const remainingDoubles = Array.from({ length: count }, (_, i) => {
       const name = `n${String(i).padStart(2, "0")}`;
@@ -1330,8 +1311,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () =>
-            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+          async () => await failure(resolveGraph(connect, { hub: "^1.0.0" }))
         )
     );
 
@@ -1381,8 +1361,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () =>
-            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+          async () => await failure(resolveGraph(connect, { hub: "^1.0.0" }))
         )
     );
 
@@ -1437,8 +1416,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       const { connect } = registryOf(catalog);
       const err = await withFixedNow(
         "2026-06-01T00:00:00.000Z",
-        async () =>
-          await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+        async () => await failure(resolveGraph(connect, { hub: "^1.0.0" }))
       );
       // 19 sets x 2 comparators x 32 compile weight = 1,216 units/range -> ~2,056 ranges (~39k sets),
       // far below the 12,000 x 19 = 228,000 sets an uncharged compiler would parse.
@@ -1488,8 +1466,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
       async () =>
         await withFixedNow(
           "2026-06-01T00:00:00.000Z",
-          async () =>
-            await failure(resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]))
+          async () => await failure(resolveGraph(connect, { hub: "^1.0.0" }))
         )
     );
 
@@ -1527,10 +1504,40 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     const { connect } = registryOf(catalog);
     const { lock } = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
-      async () => await resolveGraph(connect, requested, Object.keys(requested))
+      async () => await resolveGraph(connect, requested)
     );
 
     expect(Object.keys(lock.packages)).toHaveLength(10);
+  });
+
+  it("links an optional dependency under the platform's scope to nothing, though the package it names is in the graph", async () => {
+    const catalog = new Map<string, NpmMetadata>([
+      ["present", metaOf("present", [release("1.0.0")])],
+      [
+        "wrapper",
+        metaOf("wrapper", [
+          release("1.0.0", {
+            optionalDependencies: {
+              "@grasp-os/sdk": "npm:present@^1.0.0",
+              "present-alias": "npm:present@^1.0.0",
+            },
+          }),
+        ]),
+      ],
+    ]);
+
+    const { lock } = await resolveGraph(registryOf(catalog).connect, {
+      wrapper: "^1.0.0",
+      present: "^1.0.0",
+    });
+
+    expect({
+      edges: lock.packages["wrapper@1.0.0"]?.dependencies,
+      valid: graspLockSchema.safeParse(lock).success,
+    }).toStrictEqual({
+      edges: { "present-alias": "present@1.0.0" },
+      valid: true,
+    });
   });
 
   it("resolves optional-peer narrowing traps like {p1:'*', p3:'^2||^3'} without refusing", async () => {
@@ -1557,8 +1564,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     const { connect } = registryOf(catalog);
     const { lock } = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
-      async () =>
-        await resolveGraph(connect, { p1: "*", p3: "^2 || ^3" }, ["p1", "p3"])
+      async () => await resolveGraph(connect, { p1: "*", p3: "^2 || ^3" })
     );
 
     expect({
@@ -1587,7 +1593,7 @@ describe("adversarial inputs and work bounds (B1, B2, W4, W5)", () => {
     const { connect, reads } = registryOf(catalog);
     const { lock } = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
-      async () => await resolveGraph(connect, { k0: "^1.0.0" }, ["k0"])
+      async () => await resolveGraph(connect, { k0: "^1.0.0" })
     );
 
     expect({
@@ -1618,11 +1624,7 @@ describe("property-based invariants and backtracking oracle", () => {
             );
             const { connect } = registryOf(catalog);
             try {
-              const { lock } = await resolveGraph(
-                connect,
-                requested,
-                Object.keys(requested)
-              );
+              const { lock } = await resolveGraph(connect, requested);
               const violations = invariantsOf(lock, catalog, matureBefore);
               return {
                 seed: 3000 + i,
@@ -1676,16 +1678,8 @@ describe("property-based invariants and backtracking oracle", () => {
             const { connect, reads } = registryOf(catalog);
             const { connect: revConnect } = reversedFetchRegistryOf(catalog);
             try {
-              const { lock } = await resolveGraph(
-                connect,
-                requested,
-                Object.keys(requested)
-              );
-              const rev = await resolveGraph(
-                revConnect,
-                reversed,
-                Object.keys(requested)
-              );
+              const { lock } = await resolveGraph(connect, requested);
+              const rev = await resolveGraph(revConnect, reversed);
               return {
                 seed: 5000 + i,
                 kind: "resolved" as const,
@@ -1696,9 +1690,7 @@ describe("property-based invariants and backtracking oracle", () => {
               };
             } catch (error) {
               const code = packageErrors.codeOf(error);
-              const revErr = await failure(
-                resolveGraph(revConnect, reversed, Object.keys(requested))
-              );
+              const revErr = await failure(resolveGraph(revConnect, reversed));
               return {
                 seed: 5000 + i,
                 kind: "refused" as const,
@@ -1742,8 +1734,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     const { connect, reads } = registryOf(catalog);
     const err = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
-      async () =>
-        await failure(resolveGraph(connect, requested, Object.keys(requested)))
+      async () => await failure(resolveGraph(connect, requested))
     );
 
     expect({
@@ -1792,33 +1783,13 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     const [overFwd, overRev, edgeFwd, edgeRev] = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
       async () => [
+        await failure(resolveGraph(registryOf(catalog).connect, requestedOver)),
         await failure(
-          resolveGraph(
-            registryOf(catalog).connect,
-            requestedOver,
-            Object.keys(requestedOver)
-          )
+          resolveGraph(reversedFetchRegistryOf(catalog).connect, requestedOver)
         ),
+        await failure(resolveGraph(registryOf(catalog).connect, requestedEdge)),
         await failure(
-          resolveGraph(
-            reversedFetchRegistryOf(catalog).connect,
-            requestedOver,
-            Object.keys(requestedOver)
-          )
-        ),
-        await failure(
-          resolveGraph(
-            registryOf(catalog).connect,
-            requestedEdge,
-            Object.keys(requestedEdge)
-          )
-        ),
-        await failure(
-          resolveGraph(
-            reversedFetchRegistryOf(catalog).connect,
-            requestedEdge,
-            Object.keys(requestedEdge)
-          )
+          resolveGraph(reversedFetchRegistryOf(catalog).connect, requestedEdge)
         ),
       ]
     );
@@ -1866,8 +1837,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     const { connect } = registryOf(catalog);
     const err = await withFixedNow(
       fixedNow,
-      async () =>
-        await failure(resolveGraph(connect, requested, Object.keys(requested)))
+      async () => await failure(resolveGraph(connect, requested))
     );
 
     expect({
@@ -1902,21 +1872,17 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
     const [withDirect, withoutDirect, kitOnly] = await withFixedNow(
       "2026-06-01T00:00:00.000Z",
       async () => [
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { "legacy-ui": "^1.0.0", react: "^19.0.0" },
-          ["legacy-ui"]
-        ),
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { "legacy-ui": "^1.0.0" },
-          ["legacy-ui"]
-        ),
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { react: "^18.0.0", "react-dom": "^19.0.0" },
-          ["react", "react-dom"]
-        ),
+        await resolveGraph(registryOf(catalog).connect, {
+          "legacy-ui": "^1.0.0",
+          react: "^19.0.0",
+        }),
+        await resolveGraph(registryOf(catalog).connect, {
+          "legacy-ui": "^1.0.0",
+        }),
+        await resolveGraph(registryOf(catalog).connect, {
+          react: "^18.0.0",
+          "react-dom": "^19.0.0",
+        }),
       ]
     );
 
@@ -1974,17 +1940,15 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       "2026-06-01T00:00:00.000Z",
       async () => [
         await failure(
-          resolveGraph(
-            registryOf(catalog).connect,
-            { "plug-a": "^1.0.0", "core-lib": "^2.0.0" },
-            ["plug-a"]
-          )
+          resolveGraph(registryOf(catalog).connect, {
+            "plug-a": "^1.0.0",
+            "core-lib": "^2.0.0",
+          })
         ),
-        await resolveGraph(
-          registryOf(catalog).connect,
-          { "plug-a": "^1.0.0", "plug-b": "^1.0.0" },
-          ["plug-a", "plug-b"]
-        ),
+        await resolveGraph(registryOf(catalog).connect, {
+          "plug-a": "^1.0.0",
+          "plug-b": "^1.0.0",
+        }),
       ]
     );
 
@@ -2038,29 +2002,22 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
 
     const [s1, s2, s3, nested] = await withFixedNow(fixedNow, async () => [
       await failure(
-        resolveGraph(registryOf(baseCatalog).connect, { n: "^2", p: "^1" }, [
-          "n",
-          "p",
-        ])
+        resolveGraph(registryOf(baseCatalog).connect, { n: "^2", p: "^1" })
       ),
       await failure(
-        resolveGraph(
-          registryOf(baseCatalog).connect,
-          { n: "^2", p: "^1", d: "^1" },
-          ["n", "p", "d"]
-        )
+        resolveGraph(registryOf(baseCatalog).connect, {
+          n: "^2",
+          p: "^1",
+          d: "^1",
+        })
       ),
       await failure(
-        resolveGraph(registryOf(s3Catalog).connect, { n: "^2", p: "^1" }, [
-          "n",
-          "p",
-        ])
+        resolveGraph(registryOf(s3Catalog).connect, { n: "^2", p: "^1" })
       ),
-      await resolveGraph(
-        registryOf(baseCatalog).connect,
-        { n: "^2", "d-nested": "^1" },
-        ["n", "d-nested"]
-      ),
+      await resolveGraph(registryOf(baseCatalog).connect, {
+        n: "^2",
+        "d-nested": "^1",
+      }),
     ]);
 
     expect({
@@ -2121,7 +2078,7 @@ describe("the types of a package that names none", () => {
     ]);
     const { connect } = registryOf(catalog);
 
-    const { lock } = await resolveGraph(connect, { hub: "^1.0.0" }, ["hub"]);
+    const { lock } = await resolveGraph(connect, { hub: "^1.0.0" });
     const types = await resolveTypes(connect, lock);
 
     expect({
@@ -2144,8 +2101,7 @@ describe("the types of a package that names none", () => {
     );
     const { lock } = await resolveGraph(
       registryOf(catalog).connect,
-      Object.fromEntries(names.map((name) => [name, "^1.0.0"])),
-      names
+      Object.fromEntries(names.map((name) => [name, "^1.0.0"]))
     );
     const reads: string[] = [];
     let reading = 0;
@@ -2174,6 +2130,25 @@ describe("the types of a package that names none", () => {
     });
   });
 
+  it("never read an alias's name as a package's, nor ahead", async () => {
+    const catalog = new Map([
+      ["real", metaOf("real", [release("1.0.0")])],
+      ["own", metaOf("own", [release("1.0.0")])],
+    ]);
+    const { lock } = await resolveGraph(registryOf(catalog).connect, {
+      "my-alias": "npm:real@^1.0.0",
+      own: "^1.0.0",
+    });
+    const { connect, reads } = registryOf(catalog);
+
+    const types = await resolveTypes(connect, lock);
+
+    expect({ types, reads }).toStrictEqual({
+      types: { direct: {}, packages: {} },
+      reads: ["own"],
+    });
+  });
+
   it("are never part of the code's lock, and are left out only for good: none published leaves them out; a registry that can't be reached throws, nothing pinned", async () => {
     const catalog = new Map([
       ["untyped", metaOf("untyped", [release("1.0.0", { typed: false })])],
@@ -2189,23 +2164,14 @@ describe("the types of a package that names none", () => {
     };
 
     // The code resolves as it would without types, the registry down for them or not.
-    const { lock } = await resolveGraph(down, { untyped: "^1.0.0" }, [
-      "untyped",
-    ]);
+    const { lock } = await resolveGraph(down, { untyped: "^1.0.0" });
 
     expect({
       code: Object.keys(lock),
       none: await resolveTypes(connect, lock),
       down: await failure(resolveTypes(down, lock)),
     }).toStrictEqual({
-      code: [
-        "lockfileVersion",
-        "registry",
-        "requested",
-        "direct",
-        "entries",
-        "packages",
-      ],
+      code: ["lockfileVersion", "registry", "requested", "direct", "packages"],
       none: { direct: {}, packages: {} },
       down: { code: "package.registry_unavailable", details: {} },
     });

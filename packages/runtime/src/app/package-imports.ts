@@ -1,6 +1,8 @@
 import {
   entryLoads,
+  entryPackage,
   moduleExportNameOf,
+  packageEntrySchema,
   wholeEntry,
 } from "@grasp-os/shared/packages";
 import type { PackageImports } from "@grasp-os/shared/packages";
@@ -146,30 +148,42 @@ const jsxImportSources = (comments: readonly Comment[]): string[] =>
 const jsxRuntimeOf = (source: string): string => `${source}/jsx-runtime`;
 
 /**
- * Whether `source` may import one of `entries`: it holds an entry's
- * text, an escape that may spell one in a specifier (`"\x64ate-fns"`), or
- * a `@jsxImportSource` pragma. Any other file isn't parsed.
+ * Whether `source` may import an entry of one of `packages`: it holds a
+ * package's name, an escape that may spell one in a specifier
+ * (`"\x64ate-fns"`), or a `@jsxImportSource` pragma. Any other file isn't
+ * parsed.
  */
-const mayImport = (source: string, entries: readonly string[]): boolean =>
+const mayImport = (source: string, packages: readonly string[]): boolean =>
   source.includes("\\") ||
   source.includes("@jsxImportSource") ||
-  entries.some((entry) => source.includes(entry));
+  packages.some((name) => source.includes(name));
+
+/** Each quoted text of `source`: what a file the parser doesn't read may import. */
+const quotedTexts = (source: string): string[] =>
+  [...source.matchAll(/["'`](?<text>[^"'`\s]+)["'`]/gu)].flatMap(
+    (match) => match.groups?.text ?? []
+  );
 
 /**
- * What the TypeScript files `sources` (path and source) take of each of
- * `entries`, the approved entries (`PackageImports`). A file that names
- * no entry isn't parsed; one the parser doesn't read, for whatever reason,
- * takes every entry it names whole, as nothing says what it takes of them
- * (its build says why, if it doesn't compile).
+ * What the TypeScript files `sources` (path and source) take of each
+ * entry of `packages`, the approved direct dependencies, whose approval
+ * covers every entry of them, `date-fns` and `date-fns/format` alike
+ * (`PackageImports`). A file that names no package isn't parsed; one the
+ * parser doesn't read, for whatever reason, takes every entry it quotes
+ * whole, as nothing says what it takes of them (its build says why, if it
+ * doesn't compile).
  */
 export const packageImportsOf = (
   sources: Iterable<readonly [path: string, source: string]>,
-  entries: readonly string[]
+  packages: readonly string[]
 ): PackageImports => {
-  const approved = new Set(entries);
+  const approved = new Set(packages);
   const taken = new Map<string, Set<string>>();
   const take = (specifier: string, names: readonly string[]): void => {
-    if (approved.has(specifier)) {
+    if (
+      approved.has(entryPackage(specifier)) &&
+      packageEntrySchema.safeParse(specifier).success
+    ) {
       const set = taken.get(specifier) ?? new Set();
       for (const name of names) {
         set.add(name);
@@ -178,7 +192,7 @@ export const packageImportsOf = (
     }
   };
   for (const [path, source] of sources) {
-    if (!mayImport(source, entries)) {
+    if (!mayImport(source, packages)) {
       continue;
     }
     let parsed: ReturnType<typeof parseProgram>;
@@ -188,10 +202,8 @@ export const packageImportsOf = (
       // What doesn't parse, or runs the parser out of its memory or the
       // stack (a `RangeError` on input nested too deep), as
       // server-syntax.ts reads such a file: nothing says what it takes.
-      for (const entry of entries) {
-        if (source.includes(entry)) {
-          take(entry, [wholeEntry]);
-        }
+      for (const text of quotedTexts(source)) {
+        take(text, [wholeEntry]);
       }
       continue;
     }

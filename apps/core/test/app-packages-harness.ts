@@ -381,16 +381,11 @@ export const textsIn = (code: string | undefined): string[] =>
   ].filter((text) => code?.includes(text) === true);
 
 /** `packages` asked for App `fixture` by its builder, and approved by them. */
-export const approved = async (
-  { owner, app }: Fixture,
-  packages: string[],
-  entries?: string[]
-) => {
+export const approved = async ({ owner, app }: Fixture, packages: string[]) => {
   const request = await resolveDependencies(env, owner, {
     app,
     purpose: "Chart the points.",
     dependencies: packages.map((name) => ({ name, range: "^1.0.0" })),
-    ...(entries === undefined ? {} : { entries }),
   });
   await decideDependency(env, owner, request.id, {
     approved: true,

@@ -21,6 +21,7 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { isLockEntry } from "@grasp-os/shared/packages";
 import { z } from "zod";
 
 import { bundled } from "./bundle.ts";
@@ -53,8 +54,9 @@ const downloadsSchema = z.strictObject({
 /**
  * The one line a build's process prints: the answer's status, the JSON
  * body of a refusal (a 200's body is `answerFile`), and for the log,
- * what came of it, why it is unavailable (a code naming no package) and
- * its downloads that came wrong.
+ * what came of it, why it is unavailable (a code naming no package), its
+ * downloads that came wrong and how many Rolldown builds a bundle took
+ * (bundle.ts `bundles`).
  */
 export const buildAnswerSchema = z.strictObject({
   status: z.union([z.literal(200), z.literal(422), z.literal(503)]),
@@ -62,6 +64,7 @@ export const buildAnswerSchema = z.strictObject({
   outcome: z.enum(["built", "refused", "too large", "unavailable"]),
   why: z.string().optional(),
   downloads: downloadsSchema,
+  bundles: z.number().int().min(0).optional(),
 });
 export type BuildAnswer = z.infer<typeof buildAnswerSchema>;
 
@@ -83,9 +86,9 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     if (request.kind === "build") {
       const appDir = await store.laidOut(request.lock);
       const entries = Object.entries(request.imports)
-        .filter(([entry]) => request.lock.entries.includes(entry))
+        .filter(([entry]) => isLockEntry(request.lock, entry))
         .toSorted(([a], [b]) => (a < b ? -1 : 1));
-      const { manifest, files, tooLarge } = await bundled(
+      const { manifest, files, tooLarge, bundles } = await bundled(
         appDir,
         request.target,
         entries,
@@ -97,6 +100,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
       return {
         status: 200,
         downloads,
+        bundles,
         ...(tooLarge
           ? {
               outcome: "too large",

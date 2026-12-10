@@ -4,6 +4,7 @@ import type {
   DependencyRequest,
 } from "@grasp-os/shared/dependencies";
 import { packageKey } from "@grasp-os/shared/dependencies";
+import { lockedTarget } from "@grasp-os/shared/packages";
 import { Badge } from "@grasp-os/ui/components/badge";
 import {
   Confirmation,
@@ -136,9 +137,13 @@ const PackageRequest = ({
   };
   const subject = request.subject.name;
   const direct = formatList(
-    Object.entries(request.lock.direct).map(([name, version]) =>
-      packageKey({ name, version })
-    )
+    Object.entries(request.lock.direct).map(([name, edge]) => {
+      // An npm alias, as npm writes one: its own name, and its target's.
+      const target = lockedTarget(name, edge);
+      return target.name === name
+        ? packageKey(target)
+        : `${name}@npm:${packageKey(target)}`;
+    })
   );
   const count = Object.keys(request.lock.packages).length;
   const removed = formatList(request.removed);

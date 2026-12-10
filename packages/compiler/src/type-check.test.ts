@@ -556,7 +556,7 @@ export const total = (ctx: number, row: number, spare: number): number => {
  */
 const packageTypes = (
   files: Record<string, string>,
-  links: Pick<PackageTypes, "entries" | "direct" | "edges"> &
+  links: Pick<PackageTypes, "packages" | "direct" | "edges"> &
     Partial<Pick<PackageTypes, "loose">>
 ): PackageTypes => {
   const keys = new Set(
@@ -627,7 +627,7 @@ const linked = packageTypes(
       "export declare const pad: (text: string) => string;\n",
   },
   {
-    entries: ["charts", "units", "plain"],
+    packages: ["charts", "units", "plain"],
     direct: {
       charts: "1.0.0",
       units: "1.0.0",
@@ -700,15 +700,7 @@ export const wrongTall = tall("2");
           "export declare const part: (text: string) => string;\n",
       },
       {
-        entries: [
-          "parts",
-          "parts/sub",
-          "prismjs",
-          "prismjs/components/prism-jsx",
-          "typed",
-          "typed/covered",
-          "typed/extra",
-        ],
+        packages: ["parts", "prismjs", "typed"],
         direct: {
           typed: "1.0.0",
           prismjs: "1.0.0",
@@ -757,7 +749,7 @@ export const wrong = [covered("2"), highlight(1), part(2)];
     ]);
   });
 
-  it("type an entry loosely, with a warning in each file that imports it, where its package has no types", () => {
+  it("type every entry of a package loosely, its subpaths too, with a warning in each file that imports one, where it has no types", () => {
     const files = {
       "src/components/uses.ts": `import { anything } from "untyped";
 
@@ -765,15 +757,53 @@ export const fine = anything(1, "a");
 `,
       "src/components/other.ts": `export const other = async () => await import("untyped");
 `,
+      "src/components/deep.ts": `import { deep } from "untyped/deep/path";
+
+export const below = deep(2);
+`,
     };
-    const loose = { entries: ["untyped"], direct: {}, edges: {} };
+    const loose = { packages: ["untyped"], direct: {}, edges: {} };
 
     expect(
       checkedWith(files, packageTypes({}, { ...loose, loose: ["untyped"] }))
     ).toStrictEqual([
       "src/components/uses.ts:1:26 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
       "src/components/other.ts:1:47 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
+      "src/components/deep.ts:1:22 package-types untyped has no types among the App's approved packages, so what this file uses from it isn't type-checked.",
     ]);
+  });
+
+  it("type an npm alias by its target's types, under the alias's own name, for the App and for a package that depends on it by another", () => {
+    const aliased = packageTypes(
+      {
+        "layout@1.0.0/index.d.ts":
+          'import type { Width } from "widths-legacy";\nexport declare const span: (width: Width) => string;\n',
+        "widths@2.0.0/index.d.ts": "export type Width = number;\n",
+      },
+      {
+        packages: ["layout", "widths-cjs"],
+        direct: { layout: "1.0.0", "widths-cjs": "widths@2.0.0" },
+        edges: {
+          "layout@1.0.0": { "widths-legacy": "widths@2.0.0" },
+          "widths@2.0.0": {},
+        },
+      }
+    );
+
+    expect(
+      checkedWith(
+        {
+          "src/components/uses.ts": `import { span } from "layout";
+import type { Width } from "widths-cjs";
+
+export const mine: Width = 1;
+export const right = span(2);
+export const wrong = span("2");
+`,
+        },
+        aliased
+      )
+    ).toStrictEqual(["src/components/uses.ts:6:27 TS2345"]);
   });
 
   it("are all typed loosely, without a warning, in a check of the App's own declaration files, which checks every declaration file it reads, as the compiler declares each approved entry", () => {

@@ -265,7 +265,12 @@ const largeBuild = (
       kit: [],
     })),
     entries: {
-      [entry]: { file: mainSha, exports: ["size", "default"], commonJs: false },
+      [entry]: {
+        file: mainSha,
+        exports: ["size", "default"],
+        commonJs: false,
+        whole: false,
+      },
     },
     refused: {},
   };
