@@ -1406,6 +1406,7 @@ const readersChangeSchema = z.strictObject({
   readers: sourceReadersSchema,
   said: saidSchema.optional(),
   readAt: z.date().optional(),
+  narrowOnly: z.literal(true).optional(),
 });
 
 /**
@@ -1421,6 +1422,10 @@ const readersChangeSchema = z.strictObject({
  * writes nothing (`newer`). `said`, as an add's: how memories are drawn
  * from the source, for the new version when it needs drawing (a widening,
  * or a drawing not yet finished; the Brain's `changeReaders`).
+ * `narrowOnly`: only those of `readers` the current version has too, as
+ * of the Brain's write, and nothing drawn (`said` unread): for a producer
+ * that hasn't read the text the new readers were given it for, so who it
+ * adds reads nothing until the add of that text.
  *
  * For producers on the server only, as `addSource`, with its codes. A
  * person's own source (`owner`) never changes readers: what one person
@@ -1434,9 +1439,10 @@ export const changeSourceReaders = async (
     readers: SourceReaders;
     said?: Said;
     readAt?: Date;
+    narrowOnly?: true;
   }
 ): Promise<(SourceVersionRef & { newer?: true }) | null> => {
-  const { source, change, readers, said, readAt } = checked(
+  const { source, change, readers, said, readAt, narrowOnly } = checked(
     readersChangeSchema,
     changed
   );
@@ -1448,7 +1454,9 @@ export const changeSourceReaders = async (
   refuseOtherConnectionReaders(source, readers);
   const access = await accessFor(env, readers);
   const extract =
-    said === undefined ? {} : { extract: await extractOf(env, said) };
+    said === undefined || narrowOnly === true
+      ? {}
+      : { extract: await extractOf(env, said) };
   try {
     const made = await whileNotRestoring(
       async () =>
@@ -1457,6 +1465,7 @@ export const changeSourceReaders = async (
           change,
           access,
           ...extract,
+          ...(narrowOnly === true ? { narrowOnly } : {}),
           ...(readAt === undefined ? {} : { readAt: readAt.getTime() }),
         })
     );

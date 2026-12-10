@@ -12,7 +12,7 @@ import {
 import { z } from "zod";
 
 import { drainAuditOutboxes } from "../src/audit-drains.ts";
-import { recallAs, workBrain } from "../src/brain-next.ts";
+import { readSourceVersionAs, recallAs, workBrain } from "../src/brain-next.ts";
 import {
   budget,
   connectDrive,
@@ -123,6 +123,64 @@ const brainClock = { at: Date.now() };
 const workTick = async (): Promise<void> => {
   brainClock.at = Math.max(brainClock.at + 60_000, Date.now());
   await workBrain(env, new Date(brainClock.at), noProducers);
+};
+
+/** What a model drawing memories answers: one memory of whichever of `names` the text names, none for other text. */
+const extracting = async (names: readonly string[]) =>
+  await answeringProvider((requests) => {
+    const body = JSON.stringify(requests.at(-1)?.body);
+    const name = names.find((each) => body.includes(each));
+    return {
+      text: body.includes("You check statements")
+        ? JSON.stringify({ supported: [0] })
+        : JSON.stringify(
+            name === undefined
+              ? { entities: [], memories: [] }
+              : {
+                  entities: [{ key: "c", kind: "customer", names: [name] }],
+                  memories: [
+                    {
+                      about: "c",
+                      attribute: "renewal_date",
+                      date: { kind: "weekday", weekday: 5, weeks: 0 },
+                      type: "fact",
+                      statement: `${name} renews on Friday.`,
+                      quote: "we renew the contract next Friday",
+                    },
+                  ],
+                }
+          ),
+      inputTokens: 50,
+      outputTokens: 20,
+    };
+  });
+
+/** The text of each version of `connectionId`'s Drive file `itemId` that `personId` may read, earliest first. */
+const versionsReadBy = async (
+  personId: string,
+  connectionId: string,
+  itemId: string
+): Promise<string[]> => {
+  const row = z
+    .object({ key: z.string(), version: z.number() })
+    .parse(
+      await env.DB.prepare(
+        "SELECT key, version FROM brain_sync_items WHERE connection_id = ? AND feed = 'drive' AND item_id = ?"
+      )
+        .bind(connectionId, itemId)
+        .first()
+    );
+  const reads = await Promise.all(
+    Array.from(
+      { length: row.version },
+      async (_, at) =>
+        await readSourceVersionAs(env, personId, {
+          source: { producer: "sync", id: row.key },
+          version: at + 1,
+        })
+    )
+  );
+  return reads.flatMap((read) => (read === null ? [] : [read.text]));
 };
 
 /** Sets what connect holds as the address Google last confirmed for `connectionId`'s account. */
@@ -547,6 +605,176 @@ describe("a person's own Google Drive in the Brain", () => {
         drawn: { first: true, second: false },
         widened: { first: true, second: true, text: true },
         narrowed: { first: false, second: true, draws: 0 },
+      });
+    }
+  );
+
+  it(
+    "gives a colleague nothing of a file, text or memory, when it is shared with them in the same page as an edit whose content can't be read, and takes a file at once from one that page unshares it from",
+    setUpTime,
+    async () => {
+      const [owner, kept, added] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const keeps = await connectDrive(kept);
+      const adds = await connectDrive(added);
+      const { subject, email } = await connectDrive(owner);
+      const name = `Acme${markerOf()}`;
+      await extracting([name]);
+      const markers = { grown: markerOf(), swapped: markerOf() };
+      const sharedWith = (...addresses: string[]) => ({
+        permissions: [
+          ownerPermission(email),
+          ...addresses.map((address) => readerPermission(address)),
+        ],
+      });
+      const files = {
+        grown: docFile("grown", email, sharedWith(keeps.email)),
+        swapped: docFile("swapped", email, sharedWith(keeps.email)),
+      };
+      const contents = {
+        grown: `Mail from ${name}: we renew the contract next Friday. ${markers.grown}`,
+        swapped: `Memo ${markers.swapped}`,
+      };
+      await driveHolds(subject, {
+        start: "100",
+        owned: Object.values(files),
+        changes: { "100": { changes: [], newStartPageToken: "100" } },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+      await workTick();
+      const before = await remembers(kept.userId, name);
+
+      // Each edited; one shared with one more, the other with someone
+      // else instead; Drive failing every read of a file's content.
+      const edited = { version: "2", modifiedTime: "2026-11-11T09:00:00.000Z" };
+      await driveHolds(subject, {
+        start: "100",
+        owned: [],
+        changes: {
+          "100": {
+            changes: [
+              changed({
+                ...files.grown,
+                ...edited,
+                ...sharedWith(keeps.email, adds.email),
+              }),
+              changed({
+                ...files.swapped,
+                ...edited,
+                ...sharedWith(adds.email),
+              }),
+            ],
+            newStartPageToken: "101",
+          },
+          "101": { changes: [], newStartPageToken: "101" },
+        },
+        contents,
+        contentFailing: true,
+      });
+      await syncDrives();
+      await workTick();
+
+      expect({
+        before,
+        added: {
+          grown: await finds(added.userId, markers.grown),
+          remembers: await remembers(added.userId, name),
+          swapped: await finds(added.userId, markers.swapped),
+        },
+        kept: {
+          grown: await finds(kept.userId, markers.grown),
+          swapped: await finds(kept.userId, markers.swapped),
+        },
+      }).toStrictEqual({
+        before: true,
+        added: { grown: false, remembers: false, swapped: false },
+        kept: { grown: true, swapped: false },
+      });
+    }
+  );
+
+  it(
+    "gives a colleague a file is shared with in the same page as an edit its new text alone: no earlier version, and no memory drawn from one",
+    setUpTime,
+    async () => {
+      const [owner, kept, added] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const keeps = await connectDrive(kept);
+      const adds = await connectDrive(added);
+      const { connectionId, subject, email } = await connectDrive(owner);
+      const [before, after] = [`Acme${markerOf()}`, `Acme${markerOf()}`];
+      await extracting([before, after]);
+      const sharedWith = (...addresses: string[]) => ({
+        permissions: [
+          ownerPermission(email),
+          ...addresses.map((address) => readerPermission(address)),
+        ],
+      });
+      const file = docFile("plan", email, sharedWith(keeps.email));
+      await driveHolds(subject, {
+        start: "110",
+        owned: [file],
+        changes: { "110": { changes: [], newStartPageToken: "110" } },
+        contents: {
+          plan: `Mail from ${before}: we renew the contract next Friday.`,
+        },
+      });
+      await syncDrives();
+      await syncDrives();
+      await workTick();
+
+      // The text that named the first customer taken out, and the file
+      // shared with one more, in one page.
+      await driveHolds(subject, {
+        start: "110",
+        owned: [],
+        changes: {
+          "110": {
+            changes: [
+              changed({
+                ...file,
+                version: "2",
+                modifiedTime: "2026-11-11T09:00:00.000Z",
+                ...sharedWith(keeps.email, adds.email),
+              }),
+            ],
+            newStartPageToken: "111",
+          },
+          "111": { changes: [], newStartPageToken: "111" },
+        },
+        contents: {
+          plan: `Mail from ${after}: we renew the contract next Friday.`,
+        },
+      });
+      await syncDrives();
+      await workTick();
+      const read = await versionsReadBy(added.userId, connectionId, "plan");
+
+      expect({
+        versions: {
+          before: read.some((text) => text.includes(before)),
+          after: read.some((text) => text.includes(after)),
+        },
+        finds: {
+          before: await finds(added.userId, before),
+          after: await finds(added.userId, after),
+        },
+        remembers: {
+          before: await remembers(added.userId, before),
+          after: await remembers(added.userId, after),
+        },
+      }).toStrictEqual({
+        versions: { before: false, after: true },
+        finds: { before: false, after: true },
+        remembers: { before: false, after: true },
       });
     }
   );

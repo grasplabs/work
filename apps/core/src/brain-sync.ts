@@ -614,6 +614,11 @@ type PageItem = Extract<SyncItem, { gone: false }> | { gone: true; id: string };
 interface Applicable {
   items: readonly PageItem[];
   more: boolean;
+  /**
+   * The items whose readers in the shared store the page already changed
+   * before their content was read (`applyPageItems`): not changed again.
+   */
+  narrowed?: ReadonlySet<string>;
 }
 
 /** What a run holds while it applies a page. */
@@ -1049,14 +1054,28 @@ const changeOf = async (parts: readonly unknown[]): Promise<string> =>
   await sha256Hex(JSON.stringify(parts));
 
 /**
+ * The calls core makes to resolve `readers` for the Brain: one batch for
+ * a list of them (source-readers.ts `readerPrincipalsOf`), none for a
+ * place's group or a person.
+ */
+const readerCalls = (readers: SourceReaders): number =>
+  readers.kind === "readers" ? 1 : 0;
+
+/**
  * Gives `row`'s item in the shared store the readers `plan` names: a new
  * version with its current text (`changeSourceReaders`), so a narrowing
  * holds for everything the Brain answers before anything of the page is
  * added. Readers its current version has already write nothing, and the
- * row doesn't change: so core keeps no reader list of its own. How
- * memories are drawn from it goes along, as an add's: a reader added at
- * the same version is one the Brain draws for again, so they find what
- * was drawn from it as well as its text (a narrowing draws nothing).
+ * row doesn't change: so core keeps no reader list of its own.
+ *
+ * At the version the row holds, every reader the plan names: how
+ * memories are drawn goes along, as an add's, so a reader added at the
+ * same version finds what was drawn from it as well as its text (a
+ * narrowing draws nothing). At another version, the current text isn't
+ * the one the plan's readers were given: only those the Brain's current
+ * version has already keep it (`narrowOnly`), so one removed loses it
+ * now, and one added reads nothing of it until the add of the new text,
+ * which gives them that alone.
  */
 const changeReaders = async (
   applying: Applying,
@@ -1065,23 +1084,29 @@ const changeReaders = async (
   plan: Extract<Plan, { store: "shared" }>
 ): Promise<Item> => {
   const { env, db, write, budget, readAt } = applying;
+  const same = row.marker === (await markerOf(item));
   const change = await changeOf([
-    "readers",
+    same ? "readers" : "narrowed",
     plan.readersKey,
     readAt.getTime(),
     row.itemId,
   ]);
-  // The change and the organization's time zone, which the drawing reads.
-  spend(budget, 2);
+  // The Brain's change, the readers resolved, and at the same version the
+  // organization's time zone, which the drawing reads.
+  spend(budget, 1 + readerCalls(plan.readers) + (same ? 1 : 0));
   const made = await changeSourceReaders(env, {
     source: sourceRefOf(row.key),
     change,
     readers: plan.readers,
-    said: {
-      by: { kind: "outside" },
-      at: changedOf(item, readAt),
-      priority: isListing(applying) ? "archive" : "recent",
-    },
+    ...(same
+      ? {
+          said: {
+            by: { kind: "outside" },
+            at: changedOf(item, readAt),
+            priority: isListing(applying) ? "archive" : "recent",
+          },
+        }
+      : { narrowOnly: true }),
     readAt,
   });
   // Not held yet, or an add of it under way (`change` null, its record
@@ -1225,8 +1250,9 @@ const add = async (
     plan
   );
   // An item's own store's add asks the shared store about its key before
-  // and after (brain-next.ts `keptIn`), and reads the time zone.
-  spend(budget, plan.store === "own" ? 4 : 2);
+  // and after (brain-next.ts `keptIn`); every add reads the time zone, and
+  // a shared one resolves its readers.
+  spend(budget, plan.store === "own" ? 4 : 2 + readerCalls(plan.readers));
   let version: number;
   try {
     ({ version } = await addSource(env, {
@@ -1480,6 +1506,9 @@ const applyRemovals = async (
       continue;
     }
     const plan = planOf(source, applying.routes, item);
+    if (plan.store === "shared" && page.narrowed?.has(item.id) === true) {
+      continue;
+    }
     // oxlint-disable-next-line no-await-in-loop -- in order, within the budget
     const changed = await (plan.store === "own"
       ? leave(applying, row)
@@ -3827,6 +3856,7 @@ const applyPageItems = async (
       { out: [], dropped: [] }
     );
   }
+  const narrowedIds = new Set(narrowed.map(({ id }) => id));
   if (page.deleted.length + held.length > 0) {
     await apply(applying, {
       items: [
@@ -3856,6 +3886,7 @@ const applyPageItems = async (
           : []
       ),
       more: true,
+      narrowed: narrowedIds,
     });
     left = left.filter(({ id }) => !contents.has(id));
   }

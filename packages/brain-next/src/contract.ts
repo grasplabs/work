@@ -344,6 +344,7 @@ export const readersChangeSchema = z.strictObject({
   access: accessSchema,
   readAt: z.int().nonnegative().optional(),
   extract: extractSchema.optional(),
+  narrowOnly: z.literal(true).optional(),
 });
 export type ReadersChange = z.infer<typeof readersChangeSchema>;
 
@@ -3246,6 +3247,13 @@ export interface Brain {
    * to a reader the change adds: it is drawn again, for them. A narrowing
    * whose drawing had finished draws nothing: those who remain read what
    * was drawn.
+   *
+   * With `narrowOnly`, the new version's readers are only those of
+   * `change.access` the current version has too, as of the transaction
+   * that writes it (none when it has none of them), and nothing is drawn:
+   * a change that can only take readers away, for a producer whose text
+   * for the new readers isn't read yet. A reader it would add is given
+   * the source only with the text it was added for, by the add of it.
    */
   changeReaders: (change: ReadersChange) => Promise<AddedVersion | null>;
   /**

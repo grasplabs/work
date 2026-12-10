@@ -207,6 +207,79 @@ describe("giving a source other readers", () => {
     }
   });
 
+  it("with narrowOnly, takes away those it doesn't name and gives none it adds, of the version it writes over", async () => {
+    const [stays, goes, asked] = [
+      `group:${unique()}`,
+      `group:${unique()}`,
+      `group:${unique()}`,
+    ];
+    const source = await added(
+      { kind: "readers", groups: [stays, goes] },
+      "Pricing sheet"
+    );
+    const swapped: Access = { kind: "readers", groups: [stays, asked] };
+    const narrowed = await store().changeReaders({
+      source,
+      change: unique(),
+      access: swapped,
+      narrowOnly: true,
+    });
+    const reads = {
+      stays: await readsOf(source, inGroup(stays)),
+      goes: await readsOf(source, inGroup(goes)),
+      asked: await readsOf(source, inGroup(asked)),
+    };
+    // Nothing more to take away: the version it has.
+    const again = await store().changeReaders({
+      source,
+      change: unique(),
+      access: swapped,
+      narrowOnly: true,
+    });
+    // An add that gives `asked` the source lands while the next one reads
+    // the text: that one goes over it, and keeps `asked`.
+    const hold = await holdFirstRead();
+    try {
+      const changing = store().changeReaders({
+        source,
+        change: unique(),
+        access: { kind: "readers", groups: [asked] },
+        narrowOnly: true,
+      });
+      await hold.reading;
+      await store().addSource({
+        source,
+        change: unique(),
+        text: "Pricing sheet, signed",
+        access: swapped,
+      });
+      hold.release();
+
+      expect({
+        narrowed,
+        reads,
+        again,
+        changed: await changing,
+        stays: await currentOf(source, inGroup(stays)),
+        asked: await currentOf(source, inGroup(asked)),
+      }).toStrictEqual({
+        narrowed: { source, version: 2 },
+        reads: {
+          stays: { current: "Pricing sheet", first: "Pricing sheet" },
+          goes: { current: null, first: null },
+          asked: { current: null, first: null },
+        },
+        again: { source, version: 2 },
+        changed: { source, version: 4 },
+        stays: null,
+        asked: "Pricing sheet, signed",
+      });
+    } finally {
+      hold.release();
+      await hold.restore();
+    }
+  });
+
   it("is refused for one person alone in the shared store, as an add is", async () => {
     const source = await added(
       { kind: "audience", group: `group:${unique()}` },

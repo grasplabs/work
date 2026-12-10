@@ -332,7 +332,7 @@ const partOfRecord = (
  */
 const hashedOf = (
   sync: DeclaredEvent,
-  connection: Connection,
+  connection: HashedBy,
   record: Record<string, Json>
 ): Json =>
   sync.declared.record === "brainItem" &&
@@ -740,20 +740,33 @@ const pageDigest = async (page: ReadPage): Promise<string> =>
     ])
   );
 
+/** What of a connection its records are hashed by (`hashedOf`). */
+type HashedBy = Pick<
+  Connection,
+  "provider" | "ownerUserId" | "accountId" | "verifiedEmail"
+>;
+
 /**
- * Whether `source` of `connection` is still there to read for, as its
- * page is about to be staged: its connection not removed nor
- * disconnected, nor its owner's erasure begun; and a source of the
- * Brain's still where it may read (brain-places.ts `brainMayRead`), so a
- * place an admin unpicked while the vendor answered stages nothing.
+ * `connection` as it is once its page is read, if `source` of it is still
+ * there to read for as the page is about to be staged: its connection not
+ * removed nor disconnected, nor its owner's erasure begun; and a source
+ * of the Brain's still where it may read (brain-places.ts
+ * `brainMayRead`), so a place an admin unpicked while the vendor answered
+ * stages nothing. Its account as the read left it: a renewal during the
+ * read may have confirmed its address.
  */
 const stillReadFor = async (
   env: Env,
   connection: Connection,
   source: EventSource
-): Promise<boolean> =>
-  (await drizzle(env.DB)
-    .select({ id: connections.id })
+): Promise<HashedBy | undefined> =>
+  await drizzle(env.DB)
+    .select({
+      provider: connections.provider,
+      ownerUserId: connections.ownerUserId,
+      accountId: connections.accountId,
+      verifiedEmail: connections.verifiedEmail,
+    })
     .from(connections)
     .where(
       and(
@@ -769,7 +782,7 @@ const stillReadFor = async (
           : undefined
       )
     )
-    .get()) !== undefined;
+    .get();
 
 /**
  * Events `pageId.part` of a page staged as `sequence`, telling core of
@@ -949,13 +962,14 @@ export const readSyncPage = async (
     }
     return await restartOf(index, source, began, error);
   }
-  if (!(await stillReadFor(env, connection, source))) {
+  const current = await stillReadFor(env, connection, source);
+  if (current === undefined) {
     return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
       id: idOf(record),
-      hash: await recordHash(hashedOf(sync, connection, record)),
+      hash: await recordHash(hashedOf(sync, current, record)),
       partOf: partOfRecord(sync, record),
     }))
   );
