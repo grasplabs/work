@@ -106,7 +106,8 @@ const withWaitingTeam = (): Workspace => {
 
 /**
  * The test company as a member reads it (apps/core/src/brain-rpc.ts): the teams as the admin
- * confirmed them, with no lead and no one invited; the groups naming only the reader's team.
+ * confirmed them, with no lead and no one invited; the groups naming only the reader's team; and
+ * not the drawn workflow of email triage, which isn't shared with them.
  */
 const asMember = (): Workspace => {
   const ws = withToolQuestion();
@@ -119,11 +120,12 @@ const asMember = (): Workspace => {
       counts: team.counts.map(({ roles: _roles, ...count }) => count),
     })),
     teamGroups: ws.teamGroups.filter((group) => group.id === "group-front"),
+    workflows: ws.workflows.filter((flow) => flow.id !== "email-triage"),
   };
 };
 
 /** Someone signed in as `role`. */
-const shellFor = (role: "admin" | "member") => ({
+const shellFor = (role: "admin" | "user") => ({
   identity: { userId: "me", role },
 });
 
@@ -131,7 +133,7 @@ const shellFor = (role: "admin" | "member") => ({
 const listOn = async (
   start: string,
   workspace: Workspace,
-  role: "admin" | "member" = "admin"
+  role: "admin" | "user" = "admin"
 ) => {
   const top = createRootRoute({
     component: () => (
@@ -369,7 +371,7 @@ describe("the Brain's lists", () => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await listOn("/brain/sections/tools", withToolQuestion(), "member");
+    await listOn("/brain/sections/tools", withToolQuestion(), "user");
     await untilShown("table");
     expect({
       admin,
@@ -692,20 +694,28 @@ describe("the Brain's lists", () => {
   });
 
   it("shows a member only what core sends a member: no column about a team's lead, size or invitation, and no way to the connectors", async () => {
-    await listOn("/brain/sections/teams", asMember(), "member");
+    await listOn("/brain/sections/teams", asMember(), "user");
     await untilShown("table");
     const teams = { heads: headsRead(), list: listRead() };
     act(() => {
       root?.unmount();
     });
     document.body.replaceChildren();
-    await listOn("/brain/sections/tools", asMember(), "member");
+    await listOn("/brain/sections/workflows", asMember(), "user");
+    await untilShown("table");
+    const work = listRead().filter((line) => line.startsWith("Email triage"));
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await listOn("/brain/sections/tools", asMember(), "user");
     await untilShown("table");
     const cells = [...document.querySelectorAll("table td")].map((cell) =>
       cell.textContent.trim()
     );
     expect({
       teams,
+      work,
       tools: {
         heads: headsRead(),
         manage: document.querySelectorAll("a[href='/connectors']").length,
@@ -726,6 +736,8 @@ describe("the Brain's lists", () => {
           "Revenue | Known | None yet | None yet | None yet",
         ],
       },
+      // Its workflow isn't shared with the reader: not drawn, as its own page says, never a blank.
+      work: ["Email triage | Known | Not drawn yet | 1 1 question still open"],
       tools: {
         heads: ["Tool", "Named by", "Grasp access", "Still open"],
         manage: 0,

@@ -42,7 +42,7 @@ import type { ReactNode } from "react";
 import { BackButton } from "./back-button.tsx";
 import { Mark, OpenCount } from "./region-marks.tsx";
 
-// One of the Brain's lists (Teams, Workflows, Tools, Gaps, Sources) as rows:
+// One of the Brain's lists (Teams, Pieces of work, Tools, Questions, Sources) as rows:
 // grouped under headings, counts in columns with their names over them, a
 // search and one filter in the list's own words. Each list says what its
 // rows, groups, columns and filter are (brain-lists.tsx); this draws them,

@@ -19,8 +19,8 @@ import {
 import { BrainNotFound } from "../brain/brain-not-found.tsx";
 import { brainSections } from "../brain/brain-sections.ts";
 
-// One of the Brain's lists on its own page: Teams, Workflows, Tools, Gaps or
-// Sources, each as rows with its filter and its search (brain-lists.tsx),
+// One of the Brain's lists on its own page: Teams, Pieces of work, Tools,
+// Questions or Sources, each as rows with its filter and its search (brain-lists.tsx),
 // both kept in the address. The vision has no list: the Vision page holds
 // its goals, so its old address goes there.
 

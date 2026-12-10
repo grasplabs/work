@@ -743,10 +743,6 @@ msgstr "{found} wurde als Schadsoftware gemeldet, daher hat Grasp die damit gene
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, genehmigt für {name}, hat jetzt ein bekanntes Sicherheitsproblem. Es bleibt genehmigt, bis Sie es aktualisieren oder entfernen."
 
-#: src/brain/brain.ts
-msgid "{gaps, plural, one {# gap} other {# gaps}}"
-msgstr "{gaps, plural, one {# Lücke} other {# Lücken}}"
-
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
 msgstr "{going, plural, one {Alle Teilnehmenden in # Team bekommen ihren Link {when}.} other {Alle Teilnehmenden in # Teams bekommen ihren Link {when}.}}"
@@ -1358,6 +1354,10 @@ msgstr "{query} liest den Index {index}, den diese Tabelle nicht hat."
 #: src/apps/indexes-view.tsx
 msgid "{query} searches this table, which has no search."
 msgstr "{query} durchsucht diese Tabelle, die keine Suche hat."
+
+#: src/brain/brain.ts
+msgid "{questions, plural, one {# question} other {# questions}}"
+msgstr "{questions, plural, one {# Frage} other {# Fragen}}"
 
 #: src/settings/interviews.tsx
 msgid "{quiet, plural, one {# quiet team} other {# quiet teams}}"
@@ -14242,6 +14242,11 @@ msgctxt "note property: the pieces of work a team told"
 msgid "Pieces of work"
 msgstr "Tätigkeiten"
 
+#: src/brain/brain.ts
+msgctxt "note property: the pieces of work a tool comes up in"
+msgid "Pieces of work"
+msgstr "Tätigkeiten"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Am Ende anheften"
@@ -22945,11 +22950,6 @@ msgstr "Workflows"
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/brain.ts
-msgctxt "note property: the workflows a tool or team is part of"
 msgid "Workflows"
 msgstr "Workflows"
 

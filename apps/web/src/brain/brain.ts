@@ -527,9 +527,9 @@ const employeesInterviewed = (count: number): string =>
     other: "# employees interviewed",
   });
 
-/** "2 gaps". */
-const stillOpen = (gaps: number): string =>
-  plural(gaps, { one: "# gap", other: "# gaps" });
+/** "2 questions". */
+const stillOpen = (questions: number): string =>
+  plural(questions, { one: "# question", other: "# questions" });
 
 /** A tool only the teams have named. */
 const toolReported = (teams: number): string =>
@@ -1447,9 +1447,10 @@ const toolDraft = (cx: Context, tool: Tool): Draft => {
     points: points(
       point(t`Named by`, refsIn(cx, namedBy)),
       point(
+        // The same words as the pieces of work that name this tool, so its page shows them in one row.
         t({
-          message: "Workflows",
-          context: "note property: the workflows a tool or team is part of",
+          message: "Pieces of work",
+          context: "note property: the pieces of work a tool comes up in",
         }),
         toolWorkflows.length === 0 ? t`None yet` : toolWorkflows
       ),

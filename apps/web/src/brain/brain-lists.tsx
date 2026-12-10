@@ -181,7 +181,7 @@ export const TeamsList = ({ search, onSearch }: ListProps) => {
 /* ── Pieces of work ────────────────────────────────────────────────────────────────────────────── */
 
 interface WorkRow extends StateRow {
-  /** How far its workflow is, in words; empty where the reader may not see its workflow. */
+  /** How far its workflow is, in words; not drawn yet too where the reader isn't shown its workflow. */
   drawn: string;
 }
 
