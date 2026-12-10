@@ -77,6 +77,12 @@ const recordValue = (record: AuditRecord): Record<string, unknown> => {
 const outcomeKeys = ["outcome", "ok", "result"] as const;
 
 const styles = stylex.create({
+  // Fill the Sheet viewport so SidePanel's internal scroller overflows and scrolls.
+  panel: {
+    flexGrow: 1,
+    minHeight: 0,
+    height: "100%",
+  },
   // The record as JSON, folded at the foot, inset as the sections are.
   raw: {
     display: "grid",
@@ -513,6 +519,7 @@ export const EventInspector = ({
         views: t`Views`,
       }}
       sections={sections}
+      style={styles.panel}
       title={entryWords(event)}
       {...(onClose === undefined ? {} : { onClose })}
     />
