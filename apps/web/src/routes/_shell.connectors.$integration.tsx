@@ -1,6 +1,6 @@
 import type { ConnectorToolView } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -24,6 +24,7 @@ import {
 import type { Integration } from "../connections/integrations.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
 import { IntegrationsIcon } from "../frame/integrations-icon.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { NotFound, PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
@@ -101,9 +102,9 @@ const Notices = ({
   return (
     <>
       {notices.map((notice) => (
-        <Alert key={notice}>
+        <PageBanner key={notice}>
           <AlertTitle>{notice}</AlertTitle>
-        </Alert>
+        </PageBanner>
       ))}
       {tools === undefined ? null : (
         <PartNotLoaded page={tools} what={t`${app}'s tools`} />

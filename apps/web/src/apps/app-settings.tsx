@@ -58,6 +58,7 @@ import { Sharing } from "../drafts/sharing.tsx";
 import { StatusBadge } from "../drafts/status-badge.tsx";
 import { formatDateTime } from "../format.ts";
 import { WithInfo } from "../frame/info-tip.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { LoadingLines, NotLoadedState } from "../frame/page-states.tsx";
 import { SavedField } from "../frame/saved-field.tsx";
 import { decidesRequests } from "../inbox/waiting.ts";
@@ -109,7 +110,7 @@ const RefreshFailed = ({
     return null;
   }
   return (
-    <Alert variant="warning" appearance="banner">
+    <PageBanner variant="warning">
       <AlertTitle>{t`Couldn't refresh. This may be out of date.`}</AlertTitle>
       <AlertAction>
         <Button
@@ -124,7 +125,7 @@ const RefreshFailed = ({
           {t`Try again`}
         </Button>
       </AlertAction>
-    </Alert>
+    </PageBanner>
   );
 };
 

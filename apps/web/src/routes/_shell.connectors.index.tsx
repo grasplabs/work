@@ -9,7 +9,7 @@ import type { CatalogGroup } from "@grasp-os/shared/connect-names";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
-import { Alert, AlertTitle } from "@grasp-os/ui/components/alert";
+import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Empty,
@@ -67,6 +67,7 @@ import { RevocationsByHand } from "../connections/revocations-by-hand.tsx";
 import { SupportDetails, supportOf } from "../connections/support-details.tsx";
 import { formatNumber } from "../format.ts";
 import { CalmPage } from "../frame/calm-page.tsx";
+import { PageBanner } from "../frame/page-banner.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import { PartNotLoaded } from "../frame/part-not-loaded.tsx";
@@ -482,7 +483,7 @@ const Notices = ({
   return (
     <>
       {connectionError === undefined ? null : (
-        <Alert variant="destructive">
+        <PageBanner key={connectionError} variant="destructive">
           <AlertTitle>{connectionErrorMessage(connectionError)}</AlertTitle>
           {isAdmin(identity.role) ? (
             <SupportDetails
@@ -493,12 +494,12 @@ const Notices = ({
               })}
             />
           ) : null}
-        </Alert>
+        </PageBanner>
       )}
       {unlisted ? (
-        <Alert variant="warning">
+        <PageBanner variant="warning">
           <AlertTitle>{t`Some connectors can't be loaded right now. Try again in a few minutes.`}</AlertTitle>
-        </Alert>
+        </PageBanner>
       ) : null}
       <RevocationsByHand
         nameOf={(provider) =>

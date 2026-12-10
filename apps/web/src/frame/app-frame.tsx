@@ -3,6 +3,7 @@ import {
   AppShellCard,
   AppShellContent,
 } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
+import { alertVars } from "@grasp-os/ui/components/alert.stylex";
 import {
   SidebarProvider,
   SidebarTrigger,
@@ -32,6 +33,7 @@ import {
   useHasOwnSidebarTrigger,
 } from "./header-presence.tsx";
 import { InFrame } from "./in-frame.ts";
+import { PageBannerProvider } from "./page-banner.tsx";
 import { PageWithPanel } from "./page-panel.tsx";
 import {
   ChatPanelsBeside,
@@ -42,6 +44,13 @@ const styles = stylex.create({
   // The dock fades out under a panel gone full screen, as the card's page
   // does, and back a beat after the panel starts to leave.
   covered: { opacity: 0, transitionDelay: "0s" },
+  // Edge-to-edge top banner stack across the card's top edge, with square inner corners.
+  banners: {
+    [alertVars.bannerCorner]: "0px",
+    display: "flex",
+    flexDirection: "column",
+    flexShrink: 0,
+  },
   // The chat's button at the card's end, at the page bar's height, its
   // empty rim hanging out past the page's room, as the reference's (over
   // the page's panel too, when it has one).
@@ -263,9 +272,15 @@ export const AppFrame = ({
   const chatBeside =
     toggles &&
     (placements.includes("floating") || placements.includes("docked"));
+  const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
   const card = (
     <AppShellCard
-      banner={<AiKeyBanner core={core} identity={identity} />}
+      banner={
+        <div {...stylex.props(styles.banners)}>
+          <AiKeyBanner core={core} identity={identity} />
+          <div ref={setBannerSlot} {...stylex.props(styles.banners)} />
+        </div>
+      }
       covered={covered}
       overlay={
         <>
@@ -275,11 +290,13 @@ export const AppFrame = ({
       }
       style={[panels !== undefined && styles.card, covered && styles.spans]}
     >
-      <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
-        <AppShellContent ref={page}>
-          <InFrame value>{children}</InFrame>
-        </AppShellContent>
-      </PageWithPanel>
+      <PageBannerProvider slot={bannerSlot}>
+        <PageWithPanel chatButtonRoom={chatBeside} dockHeight={dockHeight}>
+          <AppShellContent ref={page}>
+            <InFrame value>{children}</InFrame>
+          </AppShellContent>
+        </PageWithPanel>
+      </PageBannerProvider>
     </AppShellCard>
   );
   return (
