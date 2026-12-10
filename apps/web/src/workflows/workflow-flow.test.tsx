@@ -177,11 +177,21 @@ const pick = async (words: string): Promise<void> => {
 const panel = (): string | undefined =>
   document.querySelector("[aria-label='Step']")?.textContent ?? undefined;
 
-/** The tab named `name` of the open step's panel. */
-const tab = (name: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>("[role='tab']")].find(
-    (each) => each.textContent.trim() === name
-  );
+/** The open step's panel's rows that open, each as its button reads and whether it is open. */
+const rows = (): [string, string | null][] =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      "[aria-label='Step'] [data-slot='panel-row'] button[aria-expanded]:not([aria-haspopup])"
+    ),
+  ].map((each) => [each.textContent, each.getAttribute("aria-expanded")]);
+
+/** The button of the open step's panel's row named `name`. */
+const row = (name: string): HTMLElement | undefined =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      "[aria-label='Step'] [data-slot='panel-row'] button[aria-expanded]:not([aria-haspopup])"
+    ),
+  ].find((each) => each.textContent.startsWith(name));
 
 /** Escape pressed on `where`, as a key press lands; whether it was used. */
 const escapeOn = async (where: Element | null): Promise<boolean> => {
@@ -239,11 +249,9 @@ describe("a workflow's Flow", () => {
       card("Greet")?.click();
     });
     const opened = panel();
-    const tabs = [...document.querySelectorAll("[role='tab']")].map(
-      (each) => each.textContent
-    );
-    const setup = document.querySelector(
-      "[role='tabpanel']:not([hidden])"
+    const closedRows = rows();
+    const essentials = document.querySelector(
+      "[aria-label='Step'] form"
     )?.textContent;
     const count = document.querySelector<HTMLInputElement>(
       "input[aria-label='How many']"
@@ -273,8 +281,8 @@ describe("a workflow's Flow", () => {
       drawn: drawn(),
       starts: starts?.includes("By hand or from a chat"),
       opened: [opened?.includes("Read only"), opened?.includes("Greet")],
-      tabs,
-      setup: setup?.includes("Waits for"),
+      rows: closedRows,
+      essentials: essentials?.includes("Waits for"),
       count,
       saved: saved.map(({ revision, source }) => [
         revision,
@@ -286,8 +294,11 @@ describe("a workflow's Flow", () => {
       drawn: ["Greet", "Finished"],
       starts: true,
       opened: [false, true],
-      tabs: ["Setup", "Settings"],
-      setup: true,
+      rows: [
+        ["When it runsAlways", "false"],
+        ["Advancedgreet", "false"],
+      ],
+      essentials: true,
       count: "1",
       saved: [
         [2, { id: "greet", type: "wait", for: "1 minute", title: "Say hello" }],
@@ -371,9 +382,9 @@ describe("a workflow's Flow", () => {
     it("pressed in the panel closes it and gives focus back to its step", async () => {
       await greetOpened();
       await act$(() => {
-        tab("Setup")?.focus();
+        row("Advanced")?.focus();
       });
-      const from = document.activeElement === tab("Setup");
+      const from = document.activeElement === row("Advanced");
       await escapeOn(document.activeElement);
 
       expect({
@@ -464,11 +475,15 @@ describe("a workflow's Flow", () => {
     expect({
       drawn: drawn(),
       opened: panel()?.includes("What it does1 minute"),
-      tabs: document.querySelectorAll("[role='tab']").length,
+      fields: document.querySelectorAll(
+        "[aria-label='Step'] input, [aria-label='Step'] textarea, [aria-label='Step'] select"
+      ).length,
+      rows: rows().length,
     }).toStrictEqual({
       drawn: ["Greet", "Finished"],
       opened: true,
-      tabs: 0,
+      fields: 0,
+      rows: 0,
     });
   });
 

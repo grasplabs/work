@@ -24379,3 +24379,111 @@ msgstr "Oui ou non"
 
 msgid "Your change didn't go through"
 msgstr "Votre modification n’a pas été appliquée"
+
+msgid "{count, plural, one {# branch} other {# branches}}"
+msgstr "{count, plural, one {# branche} other {# branches}}"
+
+msgid "{count, plural, one {# field} other {# fields}}"
+msgstr "{count, plural, one {# champ} other {# champs}}"
+
+msgid "{name} can't name a field: choose another, of 64 characters at most."
+msgstr "{name} ne peut pas nommer un champ : choisissez-en un autre, de 64 caractères au plus."
+
+msgctxt "when a workflow step runs, then its limit, on a row of its panel"
+msgid "{when} · {limit}"
+msgstr "{when} · {limit}"
+
+msgctxt "when a workflow step runs"
+msgid "Always"
+msgstr "Toujours"
+
+msgid "Any event of its type"
+msgstr "Tout événement de ce type"
+
+msgid "Any failure"
+msgstr "Tout échec"
+
+msgid "Data and inputs"
+msgstr "Données et entrées"
+
+msgid "Data passed in"
+msgstr "Données transmises"
+
+msgid "Expires after {time}"
+msgstr "Expire après {time}"
+
+msgid "Give each field a name."
+msgstr "Donnez un nom à chaque champ."
+
+msgid "Gives up after {time}"
+msgstr "Abandonne après {time}"
+
+msgid "Insert data"
+msgstr "Insérer des données"
+
+msgid "Insert data into {label}"
+msgstr "Insérer des données dans {label}"
+
+msgid "It answers in no fields yet. Add the first."
+msgstr "Il ne répond encore dans aucun champ. Ajoutez le premier."
+
+msgid "Its whole result"
+msgstr "Tout son résultat"
+
+msgid "Kind of {name}"
+msgstr "Type pour {name}"
+
+msgid "Later steps read each field by its name."
+msgstr "Les étapes suivantes lisent chaque champ par son nom."
+
+msgid "Nothing to insert matches."
+msgstr "Aucune donnée ne correspond."
+
+msgid "Output fields"
+msgstr "Champs de sortie"
+
+msgid "Returned fields"
+msgstr "Champs renvoyés"
+
+msgid "Search data"
+msgstr "Rechercher des données"
+
+msgid "Search data…"
+msgstr "Rechercher des données…"
+
+msgctxt "a workflow's settings"
+msgid "Settings"
+msgstr "Paramètres"
+
+msgid "The failure caught"
+msgstr "L’échec intercepté"
+
+msgid "the field with no name"
+msgstr "le champ sans nom"
+
+msgid "The item"
+msgstr "L’élément"
+
+msgid "This loop"
+msgstr "Cette boucle"
+
+msgid "Two fields are named {name}: give each a name of its own."
+msgstr "Deux champs s’appellent {name} : donnez à chacun son propre nom."
+
+msgid "What it keeps"
+msgstr "Ce que le workflow conserve"
+
+msgid "What it started with"
+msgstr "Ce que le workflow a reçu au départ"
+
+msgid "What went wrong"
+msgstr "Ce qui a échoué"
+
+msgid "When it runs"
+msgstr "Quand elle s’exécute"
+
+msgid "Which event"
+msgstr "Quel événement"
+
+msgid "Worked out from the run"
+msgstr "Déduit de l’exécution"

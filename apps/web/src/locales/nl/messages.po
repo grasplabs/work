@@ -24379,3 +24379,111 @@ msgstr "Ja of nee"
 
 msgid "Your change didn't go through"
 msgstr "Je wijziging is niet doorgevoerd"
+
+msgid "{count, plural, one {# branch} other {# branches}}"
+msgstr "{count, plural, one {# tak} other {# takken}}"
+
+msgid "{count, plural, one {# field} other {# fields}}"
+msgstr "{count, plural, one {# veld} other {# velden}}"
+
+msgid "{name} can't name a field: choose another, of 64 characters at most."
+msgstr "{name} kan geen veldnaam zijn: kies een andere van hoogstens 64 tekens."
+
+msgctxt "when a workflow step runs, then its limit, on a row of its panel"
+msgid "{when} · {limit}"
+msgstr "{when} · {limit}"
+
+msgctxt "when a workflow step runs"
+msgid "Always"
+msgstr "Altijd"
+
+msgid "Any event of its type"
+msgstr "Elke gebeurtenis van dit type"
+
+msgid "Any failure"
+msgstr "Elke fout"
+
+msgid "Data and inputs"
+msgstr "Gegevens en invoer"
+
+msgid "Data passed in"
+msgstr "Meegegeven gegevens"
+
+msgid "Expires after {time}"
+msgstr "Verloopt na {time}"
+
+msgid "Give each field a name."
+msgstr "Geef elk veld een naam."
+
+msgid "Gives up after {time}"
+msgstr "Geeft op na {time}"
+
+msgid "Insert data"
+msgstr "Gegevens invoegen"
+
+msgid "Insert data into {label}"
+msgstr "Gegevens invoegen in {label}"
+
+msgid "It answers in no fields yet. Add the first."
+msgstr "Het antwoordt nog in geen enkel veld. Voeg het eerste toe."
+
+msgid "Its whole result"
+msgstr "Het hele resultaat"
+
+msgid "Kind of {name}"
+msgstr "Soort voor {name}"
+
+msgid "Later steps read each field by its name."
+msgstr "Latere stappen lezen elk veld via zijn naam."
+
+msgid "Nothing to insert matches."
+msgstr "Geen gegevens die hierbij passen."
+
+msgid "Output fields"
+msgstr "Uitvoervelden"
+
+msgid "Returned fields"
+msgstr "Teruggegeven velden"
+
+msgid "Search data"
+msgstr "Gegevens zoeken"
+
+msgid "Search data…"
+msgstr "Gegevens zoeken…"
+
+msgctxt "a workflow's settings"
+msgid "Settings"
+msgstr "Instellingen"
+
+msgid "The failure caught"
+msgstr "De opgevangen fout"
+
+msgid "the field with no name"
+msgstr "het veld zonder naam"
+
+msgid "The item"
+msgstr "Het item"
+
+msgid "This loop"
+msgstr "Deze lus"
+
+msgid "Two fields are named {name}: give each a name of its own."
+msgstr "Twee velden heten {name}: geef elk een eigen naam."
+
+msgid "What it keeps"
+msgstr "Wat de workflow bewaart"
+
+msgid "What it started with"
+msgstr "Waarmee de workflow begon"
+
+msgid "What went wrong"
+msgstr "Wat er misging"
+
+msgid "When it runs"
+msgstr "Wanneer hij draait"
+
+msgid "Which event"
+msgstr "Welke gebeurtenis"
+
+msgid "Worked out from the run"
+msgstr "Bepaald tijdens de run"

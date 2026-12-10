@@ -24379,3 +24379,111 @@ msgstr "Yes or no"
 
 msgid "Your change didn't go through"
 msgstr "Your change didn't go through"
+
+msgid "{count, plural, one {# branch} other {# branches}}"
+msgstr "{count, plural, one {# branch} other {# branches}}"
+
+msgid "{count, plural, one {# field} other {# fields}}"
+msgstr "{count, plural, one {# field} other {# fields}}"
+
+msgid "{name} can't name a field: choose another, of 64 characters at most."
+msgstr "{name} can't name a field: choose another, of 64 characters at most."
+
+msgctxt "when a workflow step runs, then its limit, on a row of its panel"
+msgid "{when} · {limit}"
+msgstr "{when} · {limit}"
+
+msgctxt "when a workflow step runs"
+msgid "Always"
+msgstr "Always"
+
+msgid "Any event of its type"
+msgstr "Any event of its type"
+
+msgid "Any failure"
+msgstr "Any failure"
+
+msgid "Data and inputs"
+msgstr "Data and inputs"
+
+msgid "Data passed in"
+msgstr "Data passed in"
+
+msgid "Expires after {time}"
+msgstr "Expires after {time}"
+
+msgid "Give each field a name."
+msgstr "Give each field a name."
+
+msgid "Gives up after {time}"
+msgstr "Gives up after {time}"
+
+msgid "Insert data"
+msgstr "Insert data"
+
+msgid "Insert data into {label}"
+msgstr "Insert data into {label}"
+
+msgid "It answers in no fields yet. Add the first."
+msgstr "It answers in no fields yet. Add the first."
+
+msgid "Its whole result"
+msgstr "Its whole result"
+
+msgid "Kind of {name}"
+msgstr "Kind of {name}"
+
+msgid "Later steps read each field by its name."
+msgstr "Later steps read each field by its name."
+
+msgid "Nothing to insert matches."
+msgstr "Nothing to insert matches."
+
+msgid "Output fields"
+msgstr "Output fields"
+
+msgid "Returned fields"
+msgstr "Returned fields"
+
+msgid "Search data"
+msgstr "Search data"
+
+msgid "Search data…"
+msgstr "Search data…"
+
+msgctxt "a workflow's settings"
+msgid "Settings"
+msgstr "Settings"
+
+msgid "The failure caught"
+msgstr "The failure caught"
+
+msgid "the field with no name"
+msgstr "the field with no name"
+
+msgid "The item"
+msgstr "The item"
+
+msgid "This loop"
+msgstr "This loop"
+
+msgid "Two fields are named {name}: give each a name of its own."
+msgstr "Two fields are named {name}: give each a name of its own."
+
+msgid "What it keeps"
+msgstr "What it keeps"
+
+msgid "What it started with"
+msgstr "What it started with"
+
+msgid "What went wrong"
+msgstr "What went wrong"
+
+msgid "When it runs"
+msgstr "When it runs"
+
+msgid "Which event"
+msgstr "Which event"
+
+msgid "Worked out from the run"
+msgstr "Worked out from the run"
