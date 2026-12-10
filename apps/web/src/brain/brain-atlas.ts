@@ -1,12 +1,12 @@
 import type { TeamGroup, Workspace } from "@grasp-os/shared/brain";
-import { msg, plural, t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 
 import { formatList } from "../format.ts";
+import { openQuestionsOf, TOOLS } from "./brain-counts.ts";
+import type { OpenQuestion } from "./brain-counts.ts";
 import { brainLinks } from "./brain-links.ts";
 import type { BrainLink } from "./brain-links.ts";
-import { given, interviewsFor } from "./brain.ts";
 import type { Brain, Note } from "./brain.ts";
-import { latest } from "./history.ts";
 
 /**
  * The brain as an atlas, as the prototype has it (`lib/brain-atlas.ts`): the company in the
@@ -58,34 +58,17 @@ interface Region {
   does: string;
 }
 
-/** Something still open that someone can answer, and where it shows. */
-export interface OpenItem {
-  id: string;
-  /** The note to go to: the gap itself, or the team or tool or vision it is about. */
-  noteId: string;
-  /** The notes it sits beside. */
-  subjects: string[];
-  regions: RegionId[];
-  /** What is missing, in plain words. */
-  question: string;
-  /** Who can answer it, as a role. */
-  who?: string;
-  /** Since when, as an ISO date. */
-  since?: string;
-}
-
 export interface AtlasRegion extends Region {
   /** What it shows: in a lobe, each team and its work in the team's own folder (`TEAM_FOLDER`). */
   notes: Note[];
   /** The group of teams it holds; none in front and at the stem. */
   group?: TeamGroup;
-  /** What is known in it, in a short fact or two. */
-  facts: string[];
-  /** Notes whose own state says "not yet": seen but never named, invited but not interviewed. */
+  /** Where it stands in the company's order: the board first, its groups of teams as it orders them, what came in last. */
+  order: number;
+  /** Notes whose own state says "not yet" (`isWaiting`): seen but never named, invited but not interviewed. */
   waiting: string[];
-  /** The waiting, said as a fact, when there is any. */
-  waitingLabel?: string;
-  open: OpenItem[];
+  /** The questions still open that are counted here (brain-counts.ts). */
+  open: OpenQuestion[];
   /** How many links run from this region to each other one. */
   links: Partial<Record<RegionId, number>>;
 }
@@ -101,8 +84,10 @@ export interface Atlas {
   regions: AtlasRegion[];
   /** The links drawn as nerves, confirmed or proposed, each as the lines it runs along. */
   nerves: Nerve[];
-  /** Every open item once, in the vault's order: gaps, then teams, then the vision, then tools. */
-  open: OpenItem[];
+  /** Every question still open, once, each in the one place it is counted (brain-counts.ts). */
+  open: OpenQuestion[];
+  /** The tools, which belong to no region: their notes, the ones still waiting, and the questions about tools alone. */
+  tools: { notes: Note[]; waiting: string[]; open: OpenQuestion[] };
   /** Each note's region; the company has none, as it is the whole brain, and neither have tools and gaps, which sit beside the work. */
   home: Map<string, RegionId>;
 }
@@ -169,77 +154,13 @@ export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
 /** Waiting, from the tags the brain already writes. */
 const WAITING_TAGS = ["not-interviewed", "never-mentioned", "reported"];
 
-/** The waiting in a region, said as facts: each kind of "not yet" on its own. */
-const waitingLabelOf = (notes: Note[], total: number): string | undefined => {
-  const tagged = (tag: string) =>
-    notes.filter((note) => note.tags.includes(tag)).length;
-  const uninterviewed = tagged("not-interviewed");
-  const unnamed = tagged("never-mentioned");
-  const unseen = tagged("reported");
-  const said = [
-    uninterviewed > 0
-      ? t`${uninterviewed} of ${total} not interviewed yet`
-      : "",
-    unnamed > 0 ? t`${unnamed} of ${total} seen in use, never named` : "",
-    unseen > 0 ? t`${unseen} of ${total} named, not seen in use` : "",
-  ].filter(Boolean);
-  return said.length > 0 ? said.join(" · ") : undefined;
-};
+/** Whether a note's own state says "not yet", else it is known: the one place the Brain's pages read a note's state from. */
+export const isWaiting = (note: Note): boolean =>
+  note.kind !== "gap" && WAITING_TAGS.some((tag) => note.tags.includes(tag));
 
-/** What is known in the sources: conversations, documents and the connections that came in. */
-const sourceFacts = (ws: Workspace, notes: Note[]): string[] => {
-  const conversations = notes.filter(
-    (note) => note.kind === "source" && note.path[1] === "Conversations"
-  ).length;
-  const documents = notes.filter(
-    (note) => note.kind === "source" && note.path[1] === "Documents"
-  ).length;
-  const has = (connection: "directory" | "signIn" | "pulse") =>
-    ws.sources.some(
-      (source) =>
-        source.connection === connection &&
-        notes.some((note) => note.id === source.id)
-    );
-  const connected = [
-    has("directory") ? t`Directory` : "",
-    has("signIn") ? t`Sign-in` : "",
-    has("pulse") ? t`Pulse` : "",
-  ].filter(Boolean);
-  return [
-    plural(conversations, {
-      one: "# conversation",
-      other: "# conversations",
-    }),
-    plural(documents, { one: "# document", other: "# documents" }),
-    connected.join(" · "),
-  ].filter(Boolean);
-};
-
-/** What is known in each region, in a fact or two. What is still waiting is said apart, by `waitingLabelOf`. */
-const factsOf = (region: RegionId, ws: Workspace, notes: Note[]): string[] => {
-  const having = (kind: Note["kind"]) =>
-    notes.filter((note) => note.kind === kind).length;
-  if (region === "frontal") {
-    const goals = having("goal");
-    return [
-      plural(goals, { one: "# goal", other: "# goals" }),
-      given(ws.vision.confirmedAt)
-        ? t`Confirmed by the board`
-        : t`Not confirmed by the board yet`,
-    ];
-  }
-  if (region === "stem") {
-    return sourceFacts(ws, notes);
-  }
-  const teams = having("team");
-  const work = having("candidate");
-  return teams === 0
-    ? []
-    : [
-        plural(teams, { one: "# team", other: "# teams" }),
-        plural(work, { one: "# piece of work", other: "# pieces of work" }),
-      ];
-};
+/** The notes among `notes` still waiting, by id. */
+const waitingIn = (notes: Note[]): string[] =>
+  notes.filter((note) => isWaiting(note)).map((note) => note.id);
 
 /** The region a note lives in, and the team whose folder it sits in when it is in a lobe. */
 const placeOf = (
@@ -309,94 +230,8 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       teamOf.set(note.id, team);
     }
   }
-  // What a gap is about, among the notes: a quote it points at is not a subject, only where it was said.
-  const subjectsOf = (about: string[]) =>
-    about.filter((id) => byId.has(id) && byId.get(id)?.kind !== "source");
-  const sourceDate = (id: string) =>
-    ws.sources.find((source) => source.id === id)?.date;
-
-  const open: OpenItem[] = [];
-  const regionsOf = (ids: string[]) => [
-    ...new Set(
-      ids
-        .map((id) => home.get(id))
-        .filter((region): region is RegionId => Boolean(region))
-    ),
-  ];
-  for (const gap of ws.gaps.filter(
-    (each) => !given(each.closedAt) && byId.has(each.id)
-  )) {
-    const subjects = subjectsOf(gap.about);
-    open.push({
-      id: gap.id,
-      noteId: gap.id,
-      subjects,
-      // Beside what it is about, and with the source it was noticed in.
-      regions: regionsOf([...subjects, gap.sourceId]),
-      question: gap.question,
-      who: gap.owner,
-      since: sourceDate(gap.sourceId),
-    });
-  }
-  for (const team of ws.teams) {
-    if (
-      !ws.vision.inviteTeamIds.includes(team.id) ||
-      interviewsFor(ws, team).length > 0 ||
-      !byId.has(team.id)
-    ) {
-      continue;
-    }
-    const { name } = team;
-    open.push({
-      id: `${team.id}:interview`,
-      noteId: team.id,
-      subjects: [team.id],
-      regions: regionsOf([team.id]),
-      question: t`${name} is invited but not interviewed yet.`,
-      who: latest(team.stakeholders)?.role,
-    });
-  }
-  // The board's own questions, unless a gap already asks about the vision.
-  if (
-    !open.some((item) => item.subjects.includes("vision")) &&
-    byId.has("vision")
-  ) {
-    const board = t`The board`;
-    if (ws.vision.budget.length === 0) {
-      open.push({
-        id: "vision:budget",
-        noteId: "vision",
-        subjects: ["vision"],
-        regions: ["frontal"],
-        question: t`The monthly budget for AI is not set yet.`,
-        who: board,
-      });
-    }
-    if (ws.vision.toolApproval.length === 0) {
-      open.push({
-        id: "vision:approval",
-        noteId: "vision",
-        subjects: ["vision"],
-        regions: ["frontal"],
-        question: t`Nobody is named yet to approve a new tool.`,
-        who: board,
-      });
-    }
-  }
-  for (const note of brain.notes.filter(
-    (each) => each.kind === "tool" && each.tags.includes("reported")
-  )) {
-    const name = note.title;
-    open.push({
-      id: `${note.id}:seen`,
-      noteId: note.id,
-      subjects: [note.id],
-      regions: regionsOf(
-        ws.tools.find((tool) => tool.id === note.id)?.teamIds ?? []
-      ),
-      question: t`${name} is named, but not seen in use yet.`,
-    });
-  }
+  const open = openQuestionsOf(ws, byId, home, teamOf);
+  const tools = brain.notes.filter((note) => note.kind === "tool");
 
   const regions = REGION_IDS.map((id): AtlasRegion => {
     const index = LOBES.indexOf(id);
@@ -410,16 +245,6 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
           ? note
           : { ...note, path: [TEAM_FOLDER, team] };
       });
-    const waiting = notes
-      .filter(
-        (note) =>
-          WAITING_TAGS.some((tag) => note.tags.includes(tag)) &&
-          note.kind !== "gap"
-      )
-      .map((note) => note.id);
-    const counted = notes.filter(
-      (note) => note.kind !== "gap" && note.kind !== "channel"
-    ).length;
     const links: Partial<Record<RegionId, number>> = {};
     for (const [from, to] of brain.edges) {
       const a = home.get(from);
@@ -437,11 +262,10 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     return {
       ...nameOf(id, group, ws),
       ...(group === undefined ? {} : { group }),
+      order: ["frontal", ...LOBES, "stem"].indexOf(id),
       notes,
-      facts: factsOf(id, ws, notes),
-      waiting,
-      waitingLabel: waitingLabelOf(notes, counted),
-      open: open.filter((item) => item.regions.includes(id)),
+      waiting: waitingIn(notes),
+      open: open.filter((item) => item.place === id),
       links,
     };
   });
@@ -458,7 +282,17 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
       return from === undefined ? [] : [{ a: from, b: team, link }];
     });
   });
-  return { regions, open, home, nerves };
+  return {
+    regions,
+    open,
+    tools: {
+      notes: tools,
+      waiting: waitingIn(tools),
+      open: open.filter((item) => item.place === TOOLS),
+    },
+    home,
+    nerves,
+  };
 };
 
 /**

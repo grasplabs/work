@@ -1,9 +1,13 @@
-import { Text } from "@grasp-os/ui/components/text";
-import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
-import { Plural } from "@lingui/react/macro";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
+import {
+  colors,
+  font,
+  radius,
+  size,
+  space,
+} from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import * as stylex from "@stylexjs/stylex";
-
-import type { AtlasRegion } from "./brain-atlas.ts";
 
 // The marks of the brain's dots, as in the prototype (grasplabs/prototype,
 // packages/grasp: components/knowledge/region-marks.tsx).
@@ -23,54 +27,39 @@ const styles = stylex.create({
     borderStyle: "solid",
     borderColor: colors.mutedForeground,
   },
-  open: { backgroundColor: colors.warning },
-  list: {
-    display: "flex",
-    flexDirection: "column",
-    gap: size.sidePanelDot,
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
+  // A question still open is a diamond, not a dot: it counts questions, not notes.
+  open: {
+    borderRadius: 0,
+    backgroundColor: colors.warning,
+    transform: "rotate(45deg) scale(0.85)",
   },
-  line: { display: "flex", alignItems: "center", gap: space["2"] },
+  count: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: space["1"],
+    color: colors.warning,
+    fontWeight: font.weightMedium,
+    fontVariantNumeric: "tabular-nums",
+  },
 });
 
-/** The mark a dot of the brain has, drawn the same in the legend and in every list: filled where something is known, hollow where it is still waiting, the attention colour where a question is open. */
+/** The mark a dot of the brain has, drawn the same in the legend and in every list: filled where something is known, hollow where it is still waiting, an amber diamond where a question is still open. */
 export const Mark = ({ state }: { state: "known" | "waiting" | "open" }) => (
-  <span {...stylex.props(styles.mark, styles[state])} />
+  <span aria-hidden="true" {...stylex.props(styles.mark, styles[state])} />
 );
 
-/** What a region holds, one line per mark: what is known, what is still waiting, and how many questions are open. Only the lines there is something to say on. */
-export const RegionMarks = ({ region }: { region: AtlasRegion }) => {
-  const open = region.open.length;
-  return (
-    <ul {...stylex.props(styles.list)}>
-      <li {...stylex.props(styles.line)}>
-        <Mark state="known" />
-        <Text as="span" size="xs" color="default">
-          {region.facts.join(" · ")}
-        </Text>
-      </li>
-      {region.waitingLabel === undefined ? null : (
-        <li {...stylex.props(styles.line)}>
-          <Mark state="waiting" />
-          <Text as="span" size="xs" color="muted">
-            {region.waitingLabel}
-          </Text>
-        </li>
-      )}
-      {open > 0 ? (
-        <li {...stylex.props(styles.line)}>
-          <Mark state="open" />
-          <Text as="span" size="xs" color="muted">
-            <Plural
-              one="# open question"
-              other="# open questions"
-              value={open}
-            />
-          </Text>
-        </li>
-      ) : null}
-    </ul>
-  );
-};
+/** How many questions are still open somewhere: in amber after its diamond, said in full to a screen reader. None is shown as nothing. */
+export const OpenCount = ({ count }: { count: number }) =>
+  count > 0 ? (
+    <span {...stylex.props(styles.count)}>
+      <Mark state="open" />
+      <span aria-hidden="true">{count}</span>
+      <span {...stylex.props(visuallyHidden)}>
+        {" "}
+        {plural(count, {
+          one: "# question still open",
+          other: "# questions still open",
+        })}
+      </span>
+    </span>
+  ) : null;

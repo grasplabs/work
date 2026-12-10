@@ -1,4 +1,3 @@
-import { Badge } from "@grasp-os/ui/components/badge";
 import { ArrowUpRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { focusRing } from "@grasp-os/ui/lib/styles";
 import {
@@ -55,7 +54,7 @@ import type { Atlas, RegionId } from "./brain-atlas.ts";
 import type { Brain } from "./brain.ts";
 import type { BrainDots } from "./dot-ink.ts";
 import { useLessMotion } from "./less-motion.ts";
-import { RegionMarks } from "./region-marks.tsx";
+import { OpenCount } from "./region-marks.tsx";
 
 export type { AtlasControls, AtlasView } from "./atlas-engine.ts";
 
@@ -278,19 +277,6 @@ const styles = stylex.create({
     transitionTimingFunction: duration.ease,
   },
   lifted: { boxShadow: shadow.md },
-  // What the lifted region holds, on a card under its name.
-  marks: {
-    ...labelEdge,
-    position: "absolute",
-    insetBlockStart: space["5"],
-    insetInlineStart: 0,
-    paddingBlock: space["2"],
-    paddingInline: `calc(2.5 * ${space["1"]})`,
-    borderRadius: radius.sm,
-    boxShadow: shadow.md,
-    whiteSpace: "nowrap",
-    translate: "-50% 0",
-  },
   // A folder's name over its neurons, growing upwards.
   group: {
     margin: 0,
@@ -686,7 +672,7 @@ const usePillWidths = (
 /** A ref for a name over the canvas, so the drawing can place it: by its id. */
 type Keep = (id: string) => (element: HTMLElement | null) => void;
 
-/** Region names on the brain: buttons, so the keys go in too. A name keeps its size; what the region holds shows on a card under it while it is lifted, one line per mark. */
+/** Region names on the brain: buttons, so the keys go in too, each with how many questions are still open in it (brain-counts.ts). A name keeps its size; it lifts while pointed at, and its row in the list beside the brain lights with it. */
 const RegionNames = ({
   atlas,
   lifted,
@@ -732,17 +718,8 @@ const RegionNames = ({
             type="button"
           >
             {region.name}
-            {region.open.length > 0 ? (
-              <Badge size="sm" variant="warning">
-                {region.open.length}
-              </Badge>
-            ) : null}
+            <OpenCount count={region.open.length} />
           </button>
-          {up ? (
-            <div {...stylex.props(styles.marks)}>
-              <RegionMarks region={region} />
-            </div>
-          ) : null}
         </div>
       );
     });
@@ -965,6 +942,7 @@ export const BrainAtlas = ({
   onOpen,
   onDived,
   onLaid,
+  onLift,
   children,
 }: {
   atlas: Atlas;
@@ -992,6 +970,8 @@ export const BrainAtlas = ({
   onDived: (dots: BrainDots) => void;
   /** A region is laid out in the room it has: its neurons as they are shown, a folder folded into one where the room is small. */
   onLaid?: (neurons: Neuron[]) => void;
+  /** Seen whole, the region the pointer or the keys' focus lifts on the brain, or none: the list beside the brain lights its row. */
+  onLift?: (region: RegionId | undefined) => void;
   children?: ReactNode;
 }) => {
   const { i18n } = useLingui();
@@ -1117,6 +1097,16 @@ export const BrainAtlas = ({
       lay.current?.(laidOut);
     }
   }, [laidOut]);
+
+  // The region lifted on the whole brain goes to the list beside it, each time it changes.
+  const lifted = map ? undefined : hovered.region;
+  const lift = useRef(onLift);
+  useEffect(() => {
+    lift.current = onLift;
+  });
+  useEffect(() => {
+    lift.current?.(lifted);
+  }, [lifted]);
 
   useEffect(() => {
     const element = canvas.current;

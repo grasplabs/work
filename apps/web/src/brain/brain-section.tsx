@@ -1,7 +1,7 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { Badge } from "@grasp-os/ui/components/badge";
+import { SidebarGroupLabel } from "@grasp-os/ui/components/sidebar";
 import {
   BrainIcon,
   BuildingIcon,
@@ -15,20 +15,25 @@ import {
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
 import type { IconData } from "@grasp-os/ui/lib/icons";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
+import * as stylex from "@stylexjs/stylex";
 import { Link, useLocation, useMatch } from "@tanstack/react-router";
+import { useId } from "react";
 
 import type { SidebarSection } from "../frame/sidebar.tsx";
 import { UnmarkedLink } from "../frame/unmarked-link.tsx";
 import { WayOut } from "../frame/way-out.tsx";
 import type { Outside } from "../frame/way-out.tsx";
 import { atlasOf, TEAM_FOLDER } from "./brain-atlas.ts";
-import type { AtlasRegion, RegionId } from "./brain-atlas.ts";
+import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
+import { inCompanyOrder, openUnder } from "./brain-counts.ts";
 import { findFolder } from "./brain-sections.ts";
 import { BrainTree } from "./brain-tree.tsx";
 import type { TreeNode } from "./brain-tree.tsx";
 import { folderTree } from "./brain.ts";
 import type { Folder, Note } from "./brain.ts";
+import { Mark, OpenCount } from "./region-marks.tsx";
 
 // The Brain as the sidebar's section while the person is in it, as Settings
 // and an agent are (frame/app-sidebar.tsx): its name first, a press
@@ -47,29 +52,80 @@ const partIcon = (id: RegionId): IconData => {
   return id === "stem" ? InboxIcon : UsersIcon;
 };
 
-/** A note as an item under its part: it opens the note's page. */
-const noteItem = (note: Note): TreeNode => ({
-  value: note.id,
-  label: note.title,
-  render: <UnmarkedLink params={{ noteId: note.id }} to="/brain/$noteId" />,
-});
+/** A note as an item under its part: it opens the note's page. At its end, the questions still open under it. */
+const noteItem = (note: Note, atlas: Atlas): TreeNode => {
+  const open = openUnder(atlas, note.id);
+  return {
+    value: note.id,
+    label: note.title,
+    render: <UnmarkedLink params={{ noteId: note.id }} to="/brain/$noteId" />,
+    ...(open > 0 ? { end: <OpenCount count={open} /> } : {}),
+  };
+};
 
 /**
  * What a part holds, as its items: in front, the vision and the goals; in a
  * lobe, each team; at the stem, the folders of what came in, each opening
  * its own page where it has one.
  */
-const partItems = (region: AtlasRegion, tree: Folder): TreeNode[] => {
+const partItems = (
+  region: AtlasRegion,
+  tree: Folder,
+  atlas: Atlas
+): TreeNode[] => {
   if (region.id === "stem") {
     const folders = findFolder(tree, "Sources")?.folders ?? [];
     return folders.flatMap((folder) =>
-      folder.note === undefined ? [] : [noteItem(folder.note)]
+      folder.note === undefined ? [] : [noteItem(folder.note, atlas)]
     );
   }
   const shown = region.notes.filter(
     (note) => note.kind === "team" || note.path[0] !== TEAM_FOLDER
   );
-  return shown.map((note) => noteItem(note));
+  return shown.map((note) => noteItem(note, atlas));
+};
+
+const styles = stylex.create({
+  words: {
+    flexGrow: 1,
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  key: { display: "inline-flex", alignItems: "center", gap: space["1"] },
+});
+
+/** The parts of the brain, under their label, which names once what the count at a row's end is: questions still open. */
+const InTheBrain = ({
+  parts,
+  current,
+}: {
+  parts: TreeNode[];
+  current: string | null;
+}) => {
+  const { t } = useLingui();
+  const labelId = useId();
+  return (
+    <>
+      <SidebarGroupLabel id={labelId}>
+        <span {...stylex.props(styles.words)}>{t`In the brain`}</span>
+        <span aria-hidden="true" {...stylex.props(styles.key)}>
+          <Mark state="open" />
+          {t({
+            message: "still open",
+            context: "the sidebar's key: the count at a row's end",
+          })}
+        </span>
+      </SidebarGroupLabel>
+      <BrainTree
+        aria-labelledby={labelId}
+        current={current}
+        defaultExpanded={parts.map((part) => part.value)}
+        items={parts}
+      />
+    </>
+  );
 };
 
 /**
@@ -117,27 +173,18 @@ export const useBrainSection = (
     render: <Link to={to} />,
     current: pathname === to,
   });
-  const parts: TreeNode[] = atlas.regions
+  const parts: TreeNode[] = inCompanyOrder(atlas)
     .filter((region) => region.notes.length > 0 || region.id === "stem")
-    .map((region) => {
-      const open = region.open.length;
-      return {
-        value: region.id,
-        label: region.name,
-        icon: partIcon(region.id),
-        render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
-        ...(open > 0
-          ? {
-              end: (
-                <Badge aria-label={t`${open} still open`} size="sm">
-                  {open}
-                </Badge>
-              ),
-            }
-          : {}),
-        children: partItems(region, tree),
-      };
-    });
+    .map((region) => ({
+      value: region.id,
+      label: region.name,
+      icon: partIcon(region.id),
+      render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
+      ...(region.open.length > 0
+        ? { end: <OpenCount count={region.open.length} /> }
+        : {}),
+      children: partItems(region, tree, atlas),
+    }));
   const regionShown =
     pathname === "/brain" && typeof search.region === "string"
       ? search.region
@@ -212,15 +259,9 @@ export const useBrainSection = (
       },
       {
         id: "tree",
-        label: t`In the brain`,
         rows: [],
         content: (
-          <BrainTree
-            aria-label={t`In the brain`}
-            current={noteId ?? regionShown ?? null}
-            defaultExpanded={parts.map((part) => part.value)}
-            items={parts}
-          />
+          <InTheBrain current={noteId ?? regionShown ?? null} parts={parts} />
         ),
       },
     ],

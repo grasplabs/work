@@ -313,10 +313,6 @@ msgstr "{connection}, {resource}"
 msgid "{connection}, {resource} ({tool})"
 msgstr "{connection}, {resource} ({tool})"
 
-#: src/brain/brain-atlas.ts
-msgid "{conversations, plural, one {# conversation} other {# conversations}}"
-msgstr "{conversations, plural, one {# conversation} other {# conversations}}"
-
 #: src/frame/ui-words.tsx
 msgid "{count, plural, =0 {No sources} one {# source} other {# sources}}"
 msgstr "{count, plural, =0 {No sources} one {# source} other {# sources}}"
@@ -461,6 +457,10 @@ msgstr "{count, plural, one {# person in the team} other {# people in the team}}
 #: src/settings/teams.tsx
 msgid "{count, plural, one {# person} other {# people}}"
 msgstr "{count, plural, one {# person} other {# people}}"
+
+#: src/brain/region-marks.tsx
+msgid "{count, plural, one {# question still open} other {# questions still open}}"
+msgstr "{count, plural, one {# question still open} other {# questions still open}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# remark on tools} other {# remarks on tools}}"
@@ -669,10 +669,6 @@ msgstr "{days, plural, one {runs started today} other {runs started in the last 
 msgid "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 msgstr "{deleted, plural, =0 {No conversations to delete.} one {# conversation deleted.} other {# conversations deleted.}}"
 
-#: src/brain/brain-atlas.ts
-msgid "{documents, plural, one {# document} other {# documents}}"
-msgstr "{documents, plural, one {# document} other {# documents}}"
-
 #: src/settings/stephen-settings.tsx
 msgid "{done} done · {failed} failed · 30 days"
 msgstr "{done} done · {failed} failed · 30 days"
@@ -745,10 +741,6 @@ msgstr "{found}, approved for {name}, now has a known security issue. It stays a
 #: src/brain/brain.ts
 msgid "{gaps, plural, one {# gap} other {# gaps}}"
 msgstr "{gaps, plural, one {# gap} other {# gaps}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{goals, plural, one {# goal} other {# goals}}"
-msgstr "{goals, plural, one {# goal} other {# goals}}"
 
 #: src/onboarding/team-step.tsx
 msgid "{going, plural, one {Everyone taking part in # team gets their link {when}.} other {Everyone taking part in # teams gets their link {when}.}}"
@@ -1084,17 +1076,9 @@ msgstr "{name} is empty."
 msgid "{name} is erased."
 msgstr "{name} is erased."
 
-#: src/brain/brain-atlas.ts
-msgid "{name} is invited but not interviewed yet."
-msgstr "{name} is invited but not interviewed yet."
-
 #: src/drafts/share-with-team.tsx
 msgid "{name} is live"
 msgstr "{name} is live"
-
-#: src/brain/brain-atlas.ts
-msgid "{name} is named, but not seen in use yet."
-msgstr "{name} is named, but not seen in use yet."
 
 #: src/frame/ui-words.tsx
 msgid "{name} is not a kind of file this takes."
@@ -1268,13 +1252,9 @@ msgstr "{only} removed"
 msgid "{only} uses it"
 msgstr "{only} uses it"
 
-#: src/brain/region-marks.tsx
-msgid "{open, plural, one {# open question} other {# open questions}}"
-msgstr "{open, plural, one {# open question} other {# open questions}}"
-
-#: src/brain/brain-section.tsx
-msgid "{open} still open"
-msgstr "{open} still open"
+#: src/brain/region-list.tsx
+msgid "{open, plural, one {# question is still open.} other {# questions are still open.}}"
+msgstr "{open, plural, one {# question is still open.} other {# questions are still open.}}"
 
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
@@ -1635,10 +1615,6 @@ msgstr "{team}, version {version}; being taken out of use"
 msgid "{team}: “{words}”"
 msgstr "{team}: “{words}”"
 
-#: src/brain/brain-atlas.ts
-msgid "{teams, plural, one {# team} other {# teams}}"
-msgstr "{teams, plural, one {# team} other {# teams}}"
-
 #: src/brain/brain.ts
 msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
 msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
@@ -1707,26 +1683,14 @@ msgstr "{trigger}, {chosen}"
 msgid "{trigger}: {model}"
 msgstr "{trigger}: {model}"
 
-#: src/brain/brain-atlas.ts
-msgid "{uninterviewed} of {total} not interviewed yet"
-msgstr "{uninterviewed} of {total} not interviewed yet"
-
 #. Connections a step read from that the page has no name for, as the last item of the list in “Read from {sources}”.
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {a connection} other {# connections}}"
 
-#: src/brain/brain-atlas.ts
-msgid "{unnamed} of {total} seen in use, never named"
-msgstr "{unnamed} of {total} seen in use, never named"
-
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
 msgstr "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
-
-#: src/brain/brain-atlas.ts
-msgid "{unseen} of {total} named, not seen in use"
-msgstr "{unseen} of {total} named, not seen in use"
 
 #: src/frame/ui-words.tsx
 msgid "{used} / {max}"
@@ -1819,10 +1783,6 @@ msgstr "{who}, {when}"
 #: src/frame/ui-words.tsx
 msgid "{words}?"
 msgstr "{words}?"
-
-#: src/brain/brain-atlas.ts
-msgid "{work, plural, one {# piece of work} other {# pieces of work}}"
-msgstr "{work, plural, one {# piece of work} other {# pieces of work}}"
 
 #: src/settings/ai-spend.tsx
 msgid "{workflow} in {app}"
@@ -5124,7 +5084,6 @@ msgstr "Confirmed by {person}"
 msgid "Confirmed by the {role}"
 msgstr "Confirmed by the {role}"
 
-#: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
 msgid "Confirmed by the board"
 msgstr "Confirmed by the board"
@@ -6425,7 +6384,6 @@ msgstr "Didn't start a workflow from a webhook event"
 msgid "Didn't work"
 msgstr "Didn't work"
 
-#: src/brain/brain-atlas.ts
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
@@ -10344,6 +10302,7 @@ msgid "Knowledge"
 msgstr "Knowledge"
 
 #: src/brain/atlas-overlays.tsx
+#: src/brain/region-list.tsx
 msgid "Known"
 msgstr "Known"
 
@@ -11587,6 +11546,10 @@ msgstr "name@company.com"
 msgid "Named by"
 msgstr "Named by"
 
+#: src/brain/brain-counts.ts
+msgid "Named by the teams, in no region"
+msgstr "Named by the teams, in no region"
+
 #: src/brain/brain.ts
 msgid "Named in {source}"
 msgstr "Named in {source}"
@@ -12131,6 +12094,10 @@ msgstr "No provider of your own is connected: switching to your own keys leaves 
 msgid "No query uses it yet"
 msgstr "No query uses it yet"
 
+#: src/brain/region-list.tsx
+msgid "No questions are still open."
+msgstr "No questions are still open."
+
 #: src/apps/app-data.tsx
 msgid "No record of this table has that ID."
 msgstr "No record of this table has that ID."
@@ -12347,7 +12314,7 @@ msgstr "Nobody in this team is waiting for a reminder: nobody was asked yet, or 
 msgid "Nobody in this team was still waiting."
 msgstr "Nobody in this team was still waiting."
 
-#: src/brain/brain-atlas.ts
+#: src/brain/brain-counts.ts
 msgid "Nobody is named yet to approve a new tool."
 msgstr "Nobody is named yet to approve a new tool."
 
@@ -12499,10 +12466,6 @@ msgstr "Not checked yet"
 #: src/activity/audit-log.tsx
 msgid "Not cleared"
 msgstr "Not cleared"
-
-#: src/brain/brain-atlas.ts
-msgid "Not confirmed by the board yet"
-msgstr "Not confirmed by the board yet"
 
 #: src/connections/app/words.ts
 #: src/settings/ai-providers.tsx
@@ -14455,7 +14418,6 @@ msgid "Pull requests"
 msgstr "Pull requests"
 
 #. Product name: keep it as it is
-#: src/brain/brain-atlas.ts
 #: src/brain/brain.ts
 msgid "Pulse"
 msgstr "Pulse"
@@ -14909,6 +14871,11 @@ msgstr "Reference for support"
 #: src/chat/answer-steps.tsx
 msgid "Refused"
 msgstr "Refused"
+
+#: src/brain/region-list.tsx
+msgctxt "a part of the brain"
+msgid "Region"
+msgstr "Region"
 
 #: src/frame/ui-words.tsx
 msgid "Reject"
@@ -16892,7 +16859,6 @@ msgstr "Sign out everywhere"
 msgid "Sign out this device?"
 msgstr "Sign out this device?"
 
-#: src/brain/brain-atlas.ts
 #: src/settings/sign-in-settings.tsx
 msgid "Sign-in"
 msgstr "Sign-in"
@@ -17301,6 +17267,10 @@ msgstr "Sources"
 msgid "Sources disagree"
 msgstr "Sources disagree"
 
+#: src/brain/region-list.tsx
+msgid "Sources have no state"
+msgstr "Sources have no state"
+
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
 msgstr "Sources you may read"
@@ -17584,9 +17554,15 @@ msgctxt "how an answer was thought out"
 msgid "Steps"
 msgstr "Steps"
 
+#: src/brain/brain-section.tsx
+msgctxt "the sidebar's key: the count at a row's end"
+msgid "still open"
+msgstr "still open"
+
 #: src/brain/atlas-map.ts
 #: src/brain/atlas-overlays.tsx
 #: src/brain/brain.ts
+#: src/brain/region-list.tsx
 msgid "Still open"
 msgstr "Still open"
 
@@ -17599,6 +17575,7 @@ msgid "Still trying · {tries} tries"
 msgstr "Still trying · {tries} tries"
 
 #: src/brain/atlas-overlays.tsx
+#: src/brain/region-list.tsx
 msgid "Still waiting"
 msgstr "Still waiting"
 
@@ -18452,10 +18429,6 @@ msgstr "The audit trail's chain is broken"
 msgid "The best part of its passage"
 msgstr "The best part of its passage"
 
-#: src/brain/brain-atlas.ts
-msgid "The board"
-msgstr "The board"
-
 #: src/brain/learned-section.tsx
 msgid "The Brain hasn't learned anything from this version."
 msgstr "The Brain hasn't learned anything from this version."
@@ -18491,6 +18464,10 @@ msgstr "The Brain, as each run's person may read it"
 #: src/brain/brain-section.tsx
 msgid "The Brain's pages"
 msgstr "The Brain's pages"
+
+#: src/brain/region-list.tsx
+msgid "The brain's regions, counted"
+msgstr "The brain's regions, counted"
 
 #: src/brain/atlas-overlays.tsx
 msgid "The brain's view"
@@ -18822,7 +18799,7 @@ msgstr "The model picked in the chat"
 msgid "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 msgstr "The model you chose for small tasks isn't available anymore, so Automatic is used. Choose another model, or keep Automatic."
 
-#: src/brain/brain-atlas.ts
+#: src/brain/brain-counts.ts
 msgid "The monthly budget for AI is not set yet."
 msgstr "The monthly budget for AI is not set yet."
 
@@ -20747,6 +20724,7 @@ msgstr "Took someone off a team"
 msgid "Tool"
 msgstr "Tool"
 
+#: src/brain/brain-counts.ts
 #: src/brain/brain.ts
 msgid "Tools"
 msgstr "Tools"
