@@ -1,30 +1,10 @@
 // @vitest-environment happy-dom
 import type { Workspace } from "@grasp-os/shared/brain";
-import type { ChatMessage, ChatUpdate } from "@grasp-os/shared/chat";
-import type { Identity } from "@grasp-os/shared/rpc";
-import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
-import { i18n } from "@lingui/core";
-import { I18nProvider } from "@lingui/react";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  Outlet,
-  RouterProvider,
-} from "@tanstack/react-router";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { FrameLevels } from "../frame/sidebar.tsx";
-import { Route as indexRoute } from "../routes/_shell.brain.index.tsx";
-import { Route as sectionRoute } from "../routes/_shell.brain.sections.$sectionId.tsx";
-import { Route as brainRoute } from "../routes/_shell.brain.tsx";
 import { untilShown } from "../test-dom.ts";
-import { useBrainSection } from "./brain-section.tsx";
-import { buildBrain } from "./brain.ts";
+import { brainOn, coreWithThinking, unmountBrain } from "./test-brain-page.tsx";
 import { testWorkspace } from "./test-workspace.ts";
 
 // The Brain's own page. Seen whole: the brain as a still drawing, a mark
@@ -37,18 +17,6 @@ import { testWorkspace } from "./test-workspace.ts";
 // preview under it, the region's teams as headings and their work as links.
 // And the list of tools the tools' row leads to, which marks the tools a
 // question still open names.
-
-Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
-
-// The pages' own code, which their routes' components bring in files of their
-// own (the router plugin's code splitting): fetched while this file loads,
-// before any hook or test runs, so none of the time one is given goes to it,
-// however busy the machine is.
-await brainRoute.options.component?.preload?.();
-await indexRoute.options.component?.preload?.();
-await sectionRoute.options.component?.preload?.();
-
-let root: Root | undefined;
 
 /** The test company, with a question about a tool alone. */
 const withToolQuestion = (): Workspace => {
@@ -66,95 +34,6 @@ const withToolQuestion = (): Workspace => {
       },
     ],
   };
-};
-
-const identity: Identity = {
-  userId: "me",
-  email: "me@acme.test",
-  name: "Me",
-  role: "user",
-  teams: [],
-  staff: false,
-  expiresAt: "2099-01-01T00:00:00.000Z",
-};
-
-/** The page the person came to the Brain from, where Back leads. */
-const elsewhere = { href: "/chat", pathname: "/chat", search: {} };
-
-/** The sidebar while the Brain is open: its level, as the frame draws it. */
-const BrainSidebar = () => (
-  <FrameLevels section={useBrainSection(identity, elsewhere)}>
-    {null}
-  </FrameLevels>
-);
-
-/** The Brain's own pages, at `start`, from `workspace`: the whole brain and a part's page. */
-const brainOn = async (
-  start: string,
-  workspace: Workspace,
-  core: object = {},
-  role = "member"
-) => {
-  const top = createRootRoute({
-    component: () => (
-      <SidebarProvider>
-        <BrainSidebar />
-        <Outlet />
-      </SidebarProvider>
-    ),
-  });
-  // The shell's part: someone signed in, in the page's context.
-  const shell = createRoute({
-    getParentRoute: () => top,
-    id: "_shell",
-    beforeLoad: () => ({ identity: { userId: "me", role } }),
-  });
-  const brainAt = {
-    path: "brain",
-    getParentRoute: () => shell,
-    loader: () => ({
-      state: "ready" as const,
-      data: { workspace, brain: buildBrain(workspace) },
-    }),
-  };
-  // SAFETY: a place in the tree, as routeTree.gen.ts gives each route.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-  const placed = brainAt as Parameters<typeof brainRoute.update>[0];
-  const brain = brainRoute.update(placed);
-  const indexAt = { path: "/", getParentRoute: () => brain };
-  // SAFETY: as above.
-  const index = indexRoute.update(
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    indexAt as Parameters<typeof indexRoute.update>[0]
-  );
-  const sectionAt = {
-    path: "sections/$sectionId",
-    getParentRoute: () => brain,
-  };
-  // SAFETY: as above.
-  const section = sectionRoute.update(
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- see SAFETY
-    sectionAt as Parameters<typeof sectionRoute.update>[0]
-  );
-  const router = createRouter({
-    routeTree: top.addChildren([
-      shell.addChildren([brain.addChildren([index, section])]),
-    ]),
-    history: createMemoryHistory({ initialEntries: [start] }),
-    context: { core },
-  });
-  const host = document.createElement("div");
-  document.body.append(host);
-  await act(async () => {
-    root = createRoot(host);
-    root.render(
-      <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
-      </I18nProvider>
-    );
-    await router.load();
-  });
-  return router;
 };
 
 /** The list's rows as read: each cell's words. */
@@ -190,14 +69,6 @@ const press = (key: string, on: Element = document.body): boolean => {
     );
   });
   return kept;
-};
-
-/** A key pressed on the page, and what it set going done. */
-const pressed = async (key: string) => {
-  press(key);
-  await act(async () => {
-    await Promise.resolve();
-  });
 };
 
 /** A listener that takes the key itself, as a widget does. */
@@ -266,52 +137,6 @@ const enterGoes = async (
   return `${router.state.location.pathname} ${String(router.state.location.search.region)}`;
 };
 
-/** A chat in which Grasp showed its thinking in the brain, on a core that answers its watch. */
-const coreWithThinking = () => {
-  const at = "2026-12-10T09:00:00.000Z";
-  const messages: ChatMessage[] = [
-    { id: 1, role: "user", text: "Same pain anywhere?", at },
-    {
-      id: 2,
-      role: "result",
-      callId: "c1",
-      text: "Shown in the brain.",
-      failed: false,
-      thinking: {
-        text: "Reading what each team says slows it down",
-        notes: ["team-service", "team-mortgage"],
-        shape: "same-pain",
-        move: "teams",
-      },
-      at,
-    },
-  ];
-  const chats = {
-    watch: async (
-      _chatId: string,
-      _after: number | null,
-      onUpdate: (update: ChatUpdate) => void
-    ) => {
-      onUpdate({
-        messages,
-        partial: null,
-        running: false,
-        stopped: null,
-        cutOff: false,
-        worked: [],
-        seenUpTo: 2,
-      });
-      return await Promise.withResolvers<never>().promise;
-    },
-    markRead: async () => await Promise.resolve(0),
-  };
-  return {
-    withSession: async <T,>(
-      run: (session: { chats: typeof chats }) => Promise<T>
-    ): Promise<T> => await run({ chats }),
-  };
-};
-
 /** How many questions the page says are still open in all, over its list. */
 const totalSaid = (): number =>
   Number(
@@ -340,11 +165,7 @@ const sidebarParts = () =>
 
 describe("the list beside the brain", () => {
   afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
+    unmountBrain();
   });
 
   it("counts each region by state and by its questions still open, sources and tools by their questions alone", async () => {
@@ -472,23 +293,30 @@ describe("the list beside the brain", () => {
     });
   });
 
-  it("goes into a region by its name beside the drawing, and lights nothing once back out", async () => {
+  it("goes into a region by its name beside the drawing, its name taking focus, and back out to its row in the list", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
     pointAt("Back office");
     const pointed = litNow();
     await clickOn(nameOnMap("Back office"));
-    const inside = router.state.location.search.region;
-    // Out again by the keys: the region gone into is no longer lit.
-    press("Escape");
+    await untilShown("h1");
+    const inside = {
+      region: router.state.location.search.region,
+      focus: document.activeElement?.tagName,
+    };
+    // Out again by the keys: focus on the region's row, lit by it, the way back in.
+    press("Escape", document.activeElement ?? document.body);
     await untilShown("table");
-    const out = litNow();
-    press("ArrowRight");
-    expect({ pointed, inside, out, stepped: litNow() }).toStrictEqual({
+    expect({
+      pointed,
+      inside,
+      out: litNow(),
+      focus: document.activeElement?.textContent,
+    }).toStrictEqual({
       pointed: { map: ["Back office"], list: ["Back office"] },
-      inside: "occipital",
-      out: { map: [], list: [] },
-      stepped: { map: ["Board"], list: ["Board"] },
+      inside: { region: "occipital", focus: "H1" },
+      out: { map: ["Back office"], list: ["Back office"] },
+      focus: "Back office",
     });
   });
 
@@ -722,19 +550,47 @@ const previewRead = (): string | undefined =>
   document.querySelector('section[aria-label="The note chosen"] h2')
     ?.textContent ??
   (document.body.textContent.includes(
-    "Choose a team or a piece of work to see it here."
+    "Choose anything in this region to see it here."
   )
     ? "none chosen"
     : undefined);
 
+/** Where focus is, as its element and its name: a tile's, its title. */
+const focusRead = (): string => {
+  const at = document.activeElement;
+  return `${at?.tagName ?? ""} ${at?.querySelector("h3")?.textContent ?? at?.textContent ?? ""}`;
+};
+
+/** What the preview says to a screen reader as the note chosen changes. */
+const saidRead = (): string | undefined =>
+  document.querySelector('[data-region-view] [aria-live="polite"]')
+    ?.textContent;
+
+/** A note's link in the region, a heading's or a tile's. */
+const noteLink = (noteId: string): HTMLElement | undefined =>
+  [...document.querySelectorAll<HTMLElement>("[data-note-link]")].find(
+    (link) => link.dataset.noteLink === noteId
+  );
+
+/** The region's note links Tab reaches: one at a time. */
+const noteLinksInTabOrder = (): (string | undefined)[] =>
+  [...document.querySelectorAll<HTMLElement>("[data-note-link]")]
+    .filter((link) => link.tabIndex >= 0)
+    .map((link) => link.dataset.noteLink);
+
+/** A key pressed where focus is, and what it set going done. */
+const pressedHere = async (key: string) => {
+  press(key, document.activeElement ?? document.body);
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
+
 describe("the drawing, and a region from inside", () => {
   afterEach(() => {
-    act(() => {
-      root?.unmount();
-    });
-    root = undefined;
-    document.body.replaceChildren();
+    unmountBrain();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("draws a mark for each note, a diamond for each question still open, and names each region the company fills beside it, as one picture said in one sentence", async () => {
@@ -834,54 +690,162 @@ describe("the drawing, and a region from inside", () => {
     }).toStrictEqual({ said: true, invite: false });
   });
 
-  it("shows the note chosen under the plate, steps through the region's notes by the arrows, and steps out by Escape", async () => {
+  it("moves focus through the region's notes by the arrows, the note with focus the one chosen and shown under the plate, and steps out by Escape", async () => {
     const router = await brainOn("/brain?region=occipital", withToolQuestion());
     await untilShown("h1");
-    const before = previewRead();
-    await pressed("ArrowRight");
+    const before = {
+      focus: focusRead(),
+      preview: previewRead(),
+      inTabOrder: noteLinksInTabOrder(),
+    };
+    await pressedHere("ArrowRight");
     const first = {
+      focus: focusRead(),
       note: router.state.location.search.note,
       preview: previewRead(),
+      said: saidRead(),
       crumbs: crumbsRead(),
     };
-    await pressed("ArrowRight");
-    const second = router.state.location.search.note;
-    const tile = regionColumn()?.querySelector("li a");
-    await clickOn(tile);
-    const clicked = {
+    await pressedHere("ArrowRight");
+    const second = {
+      focus: focusRead(),
       note: router.state.location.search.note,
-      preview: previewRead(),
-      current: tile?.getAttribute("aria-current"),
+      inTabOrder: noteLinksInTabOrder(),
     };
-    await pressed("Escape");
-    const outOfNote = router.state.location.searchStr;
-    await pressed("Escape");
+    await pressedHere("ArrowLeft");
+    const back = focusRead();
+    await pressedHere("Escape");
+    const outOfNote = {
+      search: router.state.location.searchStr,
+      focus: focusRead(),
+    };
+    await pressedHere("Escape");
     await untilShown("table");
     expect({
       before,
       first,
       second,
-      clicked,
+      back,
       outOfNote,
       whole: router.state.location.searchStr,
       crumbs: crumbsRead(),
     }).toStrictEqual({
-      before: "none chosen",
+      // Coming in, focus is on the region's name; its first note is the one Tab reaches.
+      before: {
+        focus: "H1 Back office",
+        preview: "none chosen",
+        inTabOrder: ["team-finance"],
+      },
       first: {
+        focus: "A Finance",
         note: "team-finance",
         preview: "Finance",
+        said: "In the preview: Finance",
         crumbs: ["Brain", "Back office"],
       },
-      second: "cand-invoices",
+      second: {
+        focus: "A Supplier invoice approval",
+        note: "cand-invoices",
+        inTabOrder: ["cand-invoices"],
+      },
+      back: "A Finance",
+      outOfNote: { search: "?region=occipital", focus: "H1 Back office" },
+      whole: "",
+      crumbs: ["Brain"],
+    });
+  });
+
+  it("opens the note Enter is pressed on, a tile's or a heading's, and chooses one by a click in place", async () => {
+    const router = await brainOn("/brain?region=occipital", withToolQuestion());
+    await untilShown("h1");
+    const entries = router.history.length;
+    await clickOn(noteLink("cand-invoices"));
+    const clicked = {
+      note: router.state.location.search.note,
+      preview: previewRead(),
+      current: noteLink("cand-invoices")?.getAttribute("aria-current"),
+      // Chosen in place: Back leads where it led before.
+      entries: router.history.length - entries,
+    };
+    focusOn(noteLink("cand-invoices"));
+    const tileLeft = press("Enter", document.activeElement ?? document.body);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const tile = router.state.location.pathname;
+    await act(async () => {
+      await router.navigate({ to: "/brain", search: { region: "occipital" } });
+    });
+    await untilShown("[data-region-view] h1");
+    focusOn(noteLink("team-finance"));
+    press("Enter", document.activeElement ?? document.body);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect({
+      clicked,
+      tileLeft,
+      tile,
+      heading: router.state.location.pathname,
+    }).toStrictEqual({
       clicked: {
         note: "cand-invoices",
         preview: "Supplier invoice approval",
         current: "page",
+        entries: 0,
       },
-      outOfNote: "?region=occipital",
-      whole: "",
-      crumbs: ["Brain"],
+      // The link's own way, choosing it again, is not taken.
+      tileLeft: false,
+      tile: "/brain/cand-invoices",
+      heading: "/brain/team-finance",
     });
+  });
+
+  it("says under the drawing which regions it draws a sample of, and where everything they hold is counted", async () => {
+    const ws = testWorkspace();
+    const team = ws.teamGroups[0]?.teamIds[0] ?? "";
+    const [work] = ws.candidates;
+    const [said] = ws.statements;
+    const source = ws.sources.find((each) => each.kind === "document");
+    if (work === undefined || said === undefined || source === undefined) {
+      throw new Error("The test company has work, statements and documents");
+    }
+    const many = Array.from({ length: 800 }, (_, at) => ({
+      ...work,
+      id: `work-many-${String(at)}`,
+      name: `Piece of work ${String(at)}`,
+    }));
+    await brainOn("/brain", {
+      ...ws,
+      candidates: [...ws.candidates, ...many],
+      statements: [
+        ...ws.statements,
+        ...many.map((each, at) => ({
+          ...said,
+          id: `said-many-${String(at)}`,
+          candidateId: each.id,
+          teamIds: [team],
+        })),
+      ],
+      sources: [
+        ...ws.sources,
+        ...Array.from({ length: 400 }, (_, at) => ({
+          ...source,
+          id: `src-many-${String(at)}`,
+          title: `Document ${String(at)}`,
+        })),
+      ],
+    });
+    await untilShown("[data-brain-map]");
+    const column = document.querySelector("[data-brain-map]")?.parentElement;
+    expect(
+      [...(column?.children ?? [])]
+        .map((line) => line.textContent)
+        .filter((line) => line.includes("sample"))
+    ).toStrictEqual([
+      "Front office holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all.",
+      "What came in holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all.",
+    ]);
   });
 
   it("draws a brain nobody has been heard in: its outlines, its teams waiting, what is missing, and the one action that fills it", async () => {
@@ -927,26 +891,32 @@ describe("the drawing, and a region from inside", () => {
     await clickOn(nameOnMap("Back office"));
     await untilShown("h1");
     press("ArrowRight");
+    // The render measured: back on the whole brain, with the clock the test's own from before it,
+    // so whatever the page asks for after it is counted. Run until nothing is left, a loop would
+    // ask again and again; at rest nothing is ever waiting.
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+    const frames = vi.spyOn(window, "requestAnimationFrame");
+    const intervals = vi.spyOn(window, "setInterval");
     await act(async () => {
       await router.navigate({ to: "/brain", search: {} });
     });
     await untilShown("table");
-    // From here the page is at rest: a loop would ask for its next frame within the next few.
-    const later = window.setTimeout.bind(window);
-    const frames = vi.spyOn(window, "requestAnimationFrame");
-    const timers = vi.spyOn(window, "setTimeout");
-    const intervals = vi.spyOn(window, "setInterval");
-    const rested = Promise.withResolvers<true>();
-    later(() => {
-      rested.resolve(true);
-    }, 100);
-    await act(async () => {
-      await rested.promise;
+    act(() => {
+      vi.runAllTimers();
     });
     expect({
       frames: frames.mock.calls.length,
-      timers: timers.mock.calls.length,
       intervals: intervals.mock.calls.length,
-    }).toStrictEqual({ frames: 0, timers: 0, intervals: 0 });
+      waiting: vi.getTimerCount(),
+    }).toStrictEqual({ frames: 0, intervals: 0, waiting: 0 });
   });
 });

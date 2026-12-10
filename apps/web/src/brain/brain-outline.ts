@@ -184,20 +184,22 @@ export const toEdge = (polygon: readonly Point[], point: Point): number => {
 
 /**
  * Where a region's name stands: the point in the region its line starts from, the side of the
- * drawing the name stands on, and how far down the box the name's middle is. The names stand
- * beside the brain, never on it, with the room of the longest of them in five languages.
+ * drawing the name stands on, how far down the box the name's middle is, and where across the box
+ * its inner edge is. The inner edge comes into the box's air as far as the brain leaves room at that
+ * height (a name wrapped to three lines included), so the brain can take the width its column has.
  */
-export interface NamePlace {
+interface NamePlace {
   anchor: Point;
   side: "start" | "end";
   y: number;
+  edge: number;
 }
 
 export const NAME_PLACES: Record<RegionId, NamePlace> = {
-  frontal: { anchor: { x: 112, y: 140 }, side: "start", y: 104 },
-  parietal: { anchor: { x: 360, y: 92 }, side: "end", y: 48 },
-  occipital: { anchor: { x: 498, y: 182 }, side: "end", y: 168 },
-  cerebellum: { anchor: { x: 514, y: 350 }, side: "end", y: 372 },
-  temporal: { anchor: { x: 190, y: 310 }, side: "start", y: 352 },
-  stem: { anchor: { x: 352, y: 426 }, side: "start", y: 440 },
+  frontal: { anchor: { x: 112, y: 140 }, side: "start", y: 104, edge: 62 },
+  parietal: { anchor: { x: 360, y: 92 }, side: "end", y: 48, edge: 496 },
+  occipital: { anchor: { x: 498, y: 182 }, side: "end", y: 168, edge: 544 },
+  cerebellum: { anchor: { x: 514, y: 350 }, side: "end", y: 372, edge: 548 },
+  temporal: { anchor: { x: 190, y: 310 }, side: "start", y: 352, edge: 96 },
+  stem: { anchor: { x: 352, y: 426 }, side: "start", y: 440, edge: 96 },
 };

@@ -2,6 +2,7 @@ import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
+import { visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, radius, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -16,7 +17,11 @@ import { Mark, StateLine } from "./region-marks.tsx";
 // is and where it belongs, its state, what it says in a sentence, the
 // questions still open about it, where it links to in other regions, and
 // the way to its own page, at its top. Before a note is chosen it says how to choose
-// one, so the place it stands in never moves.
+// one, so the place it stands in never moves. A note newly chosen is said
+// once, politely, to a screen reader: its link has focus, and this says
+// where the rest of it is. The way to its own page is Enter on its link,
+// or "Open the note", one Shift-Tab back from it (only one note link is in
+// the Tab order).
 
 const styles = stylex.create({
   preview: { display: "flex", flexDirection: "column", gap: space["3"] },
@@ -65,7 +70,7 @@ const useBoardQuestion = (): ((id: string) => string | undefined) => {
   };
 };
 
-export const NotePreview = ({
+const Preview = ({
   note,
   atlas,
   notes,
@@ -83,7 +88,7 @@ export const NotePreview = ({
     return (
       <Card padding="default" variant="outline">
         <Text color="muted" size="sm">
-          <Trans>Choose a team or a piece of work to see it here.</Trans>
+          <Trans>Choose anything in this region to see it here.</Trans>
         </Text>
       </Card>
     );
@@ -163,3 +168,27 @@ export const NotePreview = ({
     </Card>
   );
 };
+
+/** Said to a screen reader when the note chosen changes; always there, so a change is heard. */
+const Said = ({ note }: { note: Note | undefined }) => {
+  const { t } = useLingui();
+  const title = note?.title ?? "";
+  return (
+    <p aria-live="polite" {...stylex.props(visuallyHidden)}>
+      {note === undefined ? "" : t`In the preview: ${title}`}
+    </p>
+  );
+};
+
+/** The note chosen, under the plate; and what it is said as. */
+export const NotePreview = (props: {
+  note: Note | undefined;
+  atlas: Atlas;
+  notes: ReadonlyMap<string, Note>;
+  elsewhere: string[];
+}) => (
+  <>
+    <Said note={props.note} />
+    <Preview {...props} />
+  </>
+);

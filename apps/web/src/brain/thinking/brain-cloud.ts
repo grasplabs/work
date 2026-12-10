@@ -117,7 +117,7 @@ const normalize = (
 export const CLOUD_PITCH = 0.028;
 
 /** The spine prints finer than the brain, so each vertebra has a shape of its own. */
-export const SPINE_PITCH = 0.021;
+const SPINE_PITCH = 0.021;
 
 /**
  * The brain as a whole surface, to turn in 3D: dots all over it, both halves, the cerebellum and

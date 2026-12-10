@@ -8,10 +8,12 @@ import {
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { focusRingText } from "@grasp-os/ui/lib/styles";
+import { colors, radius, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 
 import type { Atlas, AtlasRegion, RegionId } from "./brain-atlas.ts";
@@ -33,6 +35,14 @@ import { Mark, OpenCount, StateLine } from "./region-marks.tsx";
 // band of its own, with the one thing that fills it: an interview.
 // Choosing a tile shows its note in the preview; nothing moves to make
 // room and nothing is cut off. Its own page opens from the preview.
+//
+// For the keys the headings and tiles are the way through the region, and
+// focus is the truth: the note links take focus one at a time (a roving
+// focus: only the chosen one, or the first, is in the Tab order), the one
+// with focus is the one chosen, the arrows move focus from one to the next
+// in the page's order (`shownInOrder`), and Enter on one opens its note.
+// Coming into a region, or stepping out of a note, focus goes to the
+// region's name; the plate never holds it.
 
 /** Narrower than this, the plate stands over the region rather than beside it. */
 const NARROW = "@container brain-region (width < 44rem)";
@@ -111,7 +121,17 @@ const styles = stylex.create({
     borderBlockEndColor: colors.border,
   },
   headName: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  headLink: { color: "inherit", textDecoration: "none" },
+  headLink: {
+    color: "inherit",
+    textDecoration: "none",
+    borderRadius: radius.sm,
+  },
+  // The heading chosen, as a tile chosen is filled: its name underlined.
+  headChosen: {
+    textDecorationLine: "underline",
+    textDecorationThickness: size.lineStrong,
+    textUnderlineOffset: space["1"],
+  },
   facts: {
     display: "flex",
     alignItems: "center",
@@ -173,6 +193,36 @@ export const shownInOrder = (region: AtlasRegion): string[] => {
   );
 };
 
+/** The region's notes as its headings and tiles link them: which one is chosen, which takes focus from Tab, and choosing one. */
+export interface NoteWays {
+  region: RegionId;
+  chosen: string | undefined;
+  /** The one note link in the Tab order: the chosen, or the first. */
+  current: string | undefined;
+  choose: (noteId: string) => void;
+}
+
+/** A note's link, as a heading's or a tile's: choosing it, in place of the address (the preview's note is the page's place, not a step back). */
+const noteLink = (noteId: string, ways: NoteWays) => ({
+  "data-note-link": noteId,
+  tabIndex: ways.current === noteId ? 0 : -1,
+  to: "/brain" as const,
+  search: { region: ways.region, note: noteId },
+  replace: true,
+  onFocus: () => {
+    ways.choose(noteId);
+  },
+});
+
+/** The link of a note in `within`, as `noteLink` marks it. */
+export const noteLinkIn = (
+  within: ParentNode | null,
+  noteId: string
+): HTMLElement | undefined =>
+  [...(within?.querySelectorAll<HTMLElement>("[data-note-link]") ?? [])].find(
+    (link) => link.dataset.noteLink === noteId
+  );
+
 /** How many questions still open are about a note itself. */
 const openAbout = (atlas: Atlas, noteId: string): number =>
   atlas.open.filter((question) => question.subjects.includes(noteId)).length;
@@ -180,14 +230,12 @@ const openAbout = (atlas: Atlas, noteId: string): number =>
 /** A tile: a note of the region, its name as the link that chooses it, its state, its questions. Picked out while it is the one chosen. */
 const Tile = ({
   note,
-  region,
-  chosen,
+  ways,
   atlas,
   stateless = false,
 }: {
   note: Note;
-  region: RegionId;
-  chosen: boolean;
+  ways: NoteWays;
   atlas: Atlas;
   /** A source: it has no state to say. */
   stateless?: boolean;
@@ -198,9 +246,9 @@ const Tile = ({
       <CardLink
         asChild
         padding="default"
-        variant={chosen ? "default" : "outline"}
+        variant={ways.chosen === note.id ? "default" : "outline"}
       >
-        <Link search={{ region, note: note.id }} to="/brain">
+        <Link {...noteLink(note.id, ways)}>
           <CardTitle level={3}>{note.title}</CardTitle>
           {stateless && open === 0 ? null : (
             <CardDescription>
@@ -240,11 +288,11 @@ const Section = ({
 /** A section's heading: its note's name as the link that chooses it, with its state's mark. */
 const SectionHeading = ({
   note,
-  region,
+  ways,
   stateless = false,
 }: {
   note: Note;
-  region: RegionId;
+  ways: NoteWays;
   stateless?: boolean;
 }) => (
   <Heading level={2} size="xs">
@@ -253,9 +301,12 @@ const SectionHeading = ({
         <Mark state={isWaiting(note) ? "waiting" : "known"} />
       )}
       <Link
-        search={{ region, note: note.id }}
-        to="/brain"
-        {...stylex.props(styles.headLink)}
+        {...noteLink(note.id, ways)}
+        {...stylex.props(
+          styles.headLink,
+          focusRingText,
+          ways.chosen === note.id && styles.headChosen
+        )}
       >
         {note.title}
       </Link>
@@ -266,14 +317,12 @@ const SectionHeading = ({
 /** The tiles of `notes`, or that there are none yet. */
 const Tiles = ({
   notes,
-  region,
-  chosen,
+  ways,
   atlas,
   stateless = false,
 }: {
   notes: Note[];
-  region: RegionId;
-  chosen: string | undefined;
+  ways: NoteWays;
   atlas: Atlas;
   stateless?: boolean;
 }) => {
@@ -289,11 +338,10 @@ const Tiles = ({
       {notes.map((note) => (
         <Tile
           atlas={atlas}
-          chosen={chosen === note.id}
           key={note.id}
           note={note}
-          region={region}
           stateless={stateless}
+          ways={ways}
         />
       ))}
     </ul>
@@ -326,12 +374,12 @@ const Unheard = ({ admin }: { admin: boolean }) => (
 const Teams = ({
   region,
   atlas,
-  chosen,
+  ways,
   admin,
 }: {
   region: AtlasRegion;
   atlas: Atlas;
-  chosen: string | undefined;
+  ways: NoteWays;
   admin: boolean;
 }) => (
   <>
@@ -343,6 +391,7 @@ const Teams = ({
         return null;
       }
       const work = workOf(region, teamId);
+      const pieces = work.length;
       return (
         <Section
           facts={
@@ -352,23 +401,18 @@ const Teams = ({
                   _0="No pieces of work yet"
                   one="# piece of work"
                   other="# pieces of work"
-                  value={work.length}
+                  value={pieces}
                 />
               </Text>
               <OpenCount count={openUnder(atlas, teamId)} />
             </>
           }
-          heading={<SectionHeading note={team} region={region.id} />}
+          heading={<SectionHeading note={team} ways={ways} />}
           key={teamId}
         >
           {isWaiting(team) ? <Unheard admin={admin} /> : null}
           {isWaiting(team) && work.length === 0 ? null : (
-            <Tiles
-              atlas={atlas}
-              chosen={chosen}
-              notes={work}
-              region={region.id}
-            />
+            <Tiles atlas={atlas} notes={work} ways={ways} />
           )}
         </Section>
       );
@@ -380,11 +424,11 @@ const Teams = ({
 const Board = ({
   region,
   atlas,
-  chosen,
+  ways,
 }: {
   region: AtlasRegion;
   atlas: Atlas;
-  chosen: string | undefined;
+  ways: NoteWays;
 }) => {
   const vision = region.notes.find((note) => note.kind === "vision");
   const goals = region.notes.filter((note) => note.kind === "goal");
@@ -394,9 +438,9 @@ const Board = ({
   return (
     <Section
       facts={<OpenCount count={openUnder(atlas, vision.id)} />}
-      heading={<SectionHeading note={vision} region={region.id} />}
+      heading={<SectionHeading note={vision} ways={ways} />}
     >
-      <Tiles atlas={atlas} chosen={chosen} notes={goals} region={region.id} />
+      <Tiles atlas={atlas} notes={goals} ways={ways} />
     </Section>
   );
 };
@@ -405,17 +449,18 @@ const Board = ({
 const CameIn = ({
   region,
   atlas,
-  chosen,
+  ways,
 }: {
   region: AtlasRegion;
   atlas: Atlas;
-  chosen: string | undefined;
+  ways: NoteWays;
 }) => (
   <>
     {region.notes
       .filter((note) => note.kind === "channel")
       .map((way) => {
         const sources = broughtBy(region, way);
+        const brought = sources.length;
         return (
           <Section
             facts={
@@ -424,20 +469,14 @@ const CameIn = ({
                   _0="No sources yet"
                   one="# source"
                   other="# sources"
-                  value={sources.length}
+                  value={brought}
                 />
               </Text>
             }
-            heading={<SectionHeading note={way} region={region.id} stateless />}
+            heading={<SectionHeading note={way} stateless ways={ways} />}
             key={way.id}
           >
-            <Tiles
-              atlas={atlas}
-              chosen={chosen}
-              notes={sources}
-              region={region.id}
-              stateless
-            />
+            <Tiles atlas={atlas} notes={sources} stateless ways={ways} />
           </Section>
         );
       })}
@@ -451,6 +490,8 @@ const Summary = ({ region }: { region: AtlasRegion }) => {
   const work = region.notes.filter((note) => note.kind === "candidate").length;
   const goals = region.notes.filter((note) => note.kind === "goal").length;
   const sources = region.notes.filter((note) => note.kind === "source").length;
+  const named = teams.length;
+  const open = region.open.length;
   return (
     <Text as="div" color="muted" size="sm">
       <span {...stylex.props(styles.summary)}>
@@ -467,7 +508,7 @@ const Summary = ({ region }: { region: AtlasRegion }) => {
         {teams.length > 0 ? (
           <>
             <span>
-              <Plural one="# team" other="# teams" value={teams.length} />
+              <Plural one="# team" other="# teams" value={named} />
             </span>
             <span>
               <Plural
@@ -492,7 +533,7 @@ const Summary = ({ region }: { region: AtlasRegion }) => {
             _0="No questions still open"
             one="# question still open"
             other="# questions still open"
-            value={region.open.length}
+            value={open}
           />
         </span>
       </span>
@@ -509,12 +550,15 @@ export const RegionView = ({
   admin,
   hrefOf,
   onGo,
+  onChoose,
 }: {
   atlas: Atlas;
   region: AtlasRegion;
   marks: RegionMarks[];
   /** The note chosen in the region, shown in the preview. */
   chosen: Note | undefined;
+  /** Choosing a note of the region: its link has focus. */
+  onChoose: (noteId: string) => void;
   /** Every note by id, for what a preview names. */
   notes: ReadonlyMap<string, Note>;
   admin: boolean;
@@ -535,8 +579,28 @@ export const RegionView = ({
   const elsewhere = [...new Set(linked)].filter(
     (id) => atlas.home.get(id) !== region.id
   );
+  const ways: NoteWays = {
+    region: region.id,
+    chosen: chosen?.id,
+    current: chosen?.id ?? shownInOrder(region)[0],
+    choose: onChoose,
+  };
+  // Focus follows the note chosen: on its link, in view, or with none chosen on the region's name;
+  // each region is drawn anew (the page keys it), so coming into one puts focus on its name. A note
+  // chosen by its link's focus has it already.
+  const column = useRef<HTMLDivElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const at = chosen?.id;
+  useEffect(() => {
+    const link = at === undefined ? undefined : noteLinkIn(column.current, at);
+    const target = link ?? heading.current;
+    if (target !== null && document.activeElement !== target) {
+      target.focus({ preventScroll: true });
+    }
+    target?.scrollIntoView({ block: "nearest" });
+  }, [at]);
   return (
-    <div {...stylex.props(styles.view)}>
+    <div data-region-view="" {...stylex.props(styles.view)}>
       <div {...stylex.props(styles.parts)}>
         <div {...stylex.props(styles.side)}>
           <Card padding="default">
@@ -570,26 +634,21 @@ export const RegionView = ({
             notes={notes}
           />
         </div>
-        <div {...stylex.props(styles.region)}>
+        <div ref={column} {...stylex.props(styles.region)}>
           <div {...stylex.props(styles.intro)}>
-            <Heading level={1} size="lg">
+            <Heading level={1} ref={heading} size="lg" tabIndex={-1}>
               {region.name}
             </Heading>
             <Summary region={region} />
           </div>
           {region.id === "frontal" ? (
-            <Board atlas={atlas} chosen={chosen?.id} region={region} />
+            <Board atlas={atlas} region={region} ways={ways} />
           ) : null}
           {region.id === "stem" ? (
-            <CameIn atlas={atlas} chosen={chosen?.id} region={region} />
+            <CameIn atlas={atlas} region={region} ways={ways} />
           ) : null}
           {region.group === undefined ? null : (
-            <Teams
-              admin={admin}
-              atlas={atlas}
-              chosen={chosen?.id}
-              region={region}
-            />
+            <Teams admin={admin} atlas={atlas} region={region} ways={ways} />
           )}
         </div>
       </div>

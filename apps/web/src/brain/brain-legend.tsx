@@ -22,14 +22,15 @@ const styles = stylex.create({
     listStyle: "none",
   },
   item: { display: "inline-flex", alignItems: "center", gap: space["2"] },
+  // As the drawing draws a source: a short upright stroke, as heavy as a ring's edge reads.
   tick: {
     display: "block",
     flexShrink: 0,
     width: 0,
-    height: space["2"],
-    borderInlineStartWidth: size.hairline,
+    height: space["3"],
+    borderInlineStartWidth: size.lineStrong,
     borderInlineStartStyle: "solid",
-    borderInlineStartColor: colors.subtleForeground,
+    borderInlineStartColor: colors.mutedForeground,
   },
 });
 

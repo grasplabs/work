@@ -83,6 +83,7 @@ const RowLink = ({
     </Link>
   ) : (
     <Link
+      data-region={row.id}
       data-row-target=""
       search={{ region: row.id }}
       to="/brain"
@@ -162,7 +163,6 @@ export const RegionList = ({
   rows,
   lit,
   onLight,
-  style,
 }: {
   /** The company's name, over the list. */
   title: string;
@@ -170,13 +170,12 @@ export const RegionList = ({
   /** The row lit with its region on the brain. */
   lit: Place | undefined;
   onLight: Lighting;
-  style?: stylex.StyleXStyles;
 }) => {
   const { t } = useLingui();
   const headingId = useId();
   const open = rows.reduce((sum, row) => sum + row.open, 0);
   return (
-    <section aria-labelledby={headingId} {...stylex.props(styles.list, style)}>
+    <section aria-labelledby={headingId} {...stylex.props(styles.list)}>
       <div {...stylex.props(styles.intro)}>
         <Heading id={headingId} level={2} size="sm">
           {title}

@@ -1,4 +1,3 @@
-import type { Workspace } from "@grasp-os/shared/brain";
 import { isAdmin } from "@grasp-os/shared/roles";
 import { Button } from "@grasp-os/ui/components/button";
 import { Card } from "@grasp-os/ui/components/card";
@@ -7,13 +6,14 @@ import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import {
+  CatchBoundary,
   createFileRoute,
   Link,
   useNavigate,
   useRouteContext,
   useRouter,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { atlasOf, isWaiting } from "../brain/brain-atlas.ts";
 import type { Atlas, AtlasRegion, RegionId } from "../brain/brain-atlas.ts";
@@ -24,14 +24,14 @@ import { BrainDrawing } from "../brain/brain-drawing.tsx";
 import { DrawingLegend } from "../brain/brain-legend.tsx";
 import { brainMarks } from "../brain/brain-marks.ts";
 import type { RegionMarks } from "../brain/brain-marks.ts";
-import type { Brain } from "../brain/brain.ts";
 import { useLessMotion } from "../brain/less-motion.ts";
 import { isRegion } from "../brain/region-id.ts";
 import { RegionList } from "../brain/region-list.tsx";
-import { RegionView, shownInOrder } from "../brain/region-view.tsx";
+import { noteLinkIn, RegionView, shownInOrder } from "../brain/region-view.tsx";
 import { useBrainThinking } from "../brain/thinking/brain-thinking.ts";
 import { useChatLayout } from "../chat/chat-layout.ts";
 import type { ChatLayout } from "../chat/chat-layout.ts";
+import { reportError } from "../error-reports.ts";
 
 // The brain's own address: the whole brain as a still drawing with the
 // list of its regions beside it, or one region from inside, the brain a
@@ -97,23 +97,6 @@ const viewOf = (
     : { region };
 };
 
-/** The brain with what Grasp's thinking found in it: new links between the teams that said the same. */
-const withLearned = (
-  brain: Brain,
-  learned: readonly [string, string][]
-): Brain =>
-  learned.length === 0
-    ? brain
-    : { ...brain, edges: [...brain.edges, ...learned] };
-
-/** The atlas of `brain`: `readAtlas`, laid out already, while it is still the brain as `read`. */
-const atlasWith = (
-  ws: Workspace,
-  brain: Brain,
-  read: Brain,
-  readAtlas: Atlas
-): Atlas => (brain === read ? readAtlas : atlasOf(ws, brain));
-
 /** How far in from the end the panels first set a floating window, in pixels (frame/panels/floating.ts). */
 const floatingInset = 12;
 
@@ -171,24 +154,42 @@ const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
 const keyOnControl = (event: KeyboardEvent): boolean =>
   event.target instanceof Element && event.target.closest("button, a") !== null;
 
+/** The link of a region's note a key was pressed on (region-view.tsx). */
+const noteLinkOf = (event: KeyboardEvent): HTMLElement | undefined =>
+  (event.target instanceof Element
+    ? event.target.closest<HTMLElement>("[data-note-link]")
+    : null) ?? undefined;
+
+/** Whether focus is on the page itself, on nothing in it. */
+const onPage = (target: EventTarget | null): boolean =>
+  target === null ||
+  target === document.body ||
+  target === document.documentElement;
+
 /**
  * The arrows are the page's only while focus is on the page itself or on the drawing, and on no
  * control (a link, the thinking's): in the list, the sidebar or any other widget, and on a control,
- * they are that one's own, as they are once handled.
+ * they are that one's own, as they are once handled. Inside a region they are also the page's on
+ * the region's name and on its notes' links, which they move focus between.
  */
-const arrowIsElsewhere = (event: KeyboardEvent): boolean => {
+const arrowIsElsewhere = (event: KeyboardEvent, inRegion: boolean): boolean => {
   const { target } = event;
-  if (event.defaultPrevented || keyOnControl(event)) {
+  if (event.defaultPrevented) {
     return true;
   }
-  if (
-    !(target instanceof Element) ||
-    target === document.body ||
-    target === document.documentElement
-  ) {
+  if (inRegion && noteLinkOf(event) !== undefined) {
     return false;
   }
-  return target.closest("[data-brain-map]") === null;
+  if (keyOnControl(event)) {
+    return true;
+  }
+  if (!(target instanceof Element) || onPage(target)) {
+    return false;
+  }
+  return (
+    target.closest(inRegion ? "[data-region-view]" : "[data-brain-map]") ===
+    null
+  );
 };
 
 /**
@@ -312,9 +313,12 @@ const Sampled = ({ marks, atlas }: { marks: RegionMarks[]; atlas: Atlas }) => {
   return sampled.map((each) => {
     const name =
       atlas.regions.find((region) => region.id === each.region)?.name ?? "";
+    // What came in has no counts in the list: its sources are all on the Sources page.
     return (
       <Text color="muted" key={each.region} size="xs">
-        {t`${name} holds more than the drawing has room for: it shows a sample of its notes, and the list counts them all.`}
+        {each.region === "stem"
+          ? t`${name} holds more sources than the drawing has room for, so it draws a sample of them. Sources lists them all.`
+          : t`${name} holds more than the drawing has room for, so it draws a sample of it. The list of regions counts it all.`}
       </Text>
     );
   });
@@ -329,26 +333,22 @@ const Sampled = ({ marks, atlas }: { marks: RegionMarks[]; atlas: Atlas }) => {
 const BrainPage = () => {
   const { t } = useLingui();
   const chatLayout = useChatLayout();
-  const { workspace: ws, brain: read } = useBrainData();
+  const { workspace: ws, brain } = useBrainData();
   const { identity } = useRouteContext({ from: "/_shell" });
   const admin = isAdmin(identity.role);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: "/brain/" });
   const router = useRouter();
   const reduce = useLessMotion();
-  // Grasp's thinking, played over the page; what it found stays as new nerves. The atlas is laid
-  // out once for the brain as read, and again only once the thinking taught it a link (`learned`
-  // is the same array until then), so the compiler keeps both from render to render.
-  const readAtlas = atlasOf(ws, read);
+  // Grasp's thinking, played over the page.
+  const atlas = atlasOf(ws, brain);
   const thinking = useBrainThinking({
     ws,
-    brain: read,
-    atlas: readAtlas,
+    brain,
+    atlas,
     think: search.think,
     still: reduce,
   });
-  const brain = withLearned(read, thinking.learned);
-  const atlas = atlasWith(ws, brain, read, readAtlas);
   const marks = brainMarks(atlas);
   const { region, note } = viewOf(search, atlas);
   const view: BrainView = { region: region?.id, note };
@@ -392,6 +392,28 @@ const BrainPage = () => {
   const open = (noteId: string) => {
     void navigate({ to: "/brain/$noteId", params: { noteId } });
   };
+  // A note of the region chosen by its link's focus: in place of the address, as the page's place.
+  const choose = (noteId: string) => {
+    if (region !== undefined && noteId !== note) {
+      thinking.putAway();
+      void navigate({
+        search: searchOf({ region: region.id, note: noteId }),
+        replace: true,
+      });
+    }
+  };
+  // Out of a region, focus goes to its row in the list, the keys' way back in.
+  const was = useRef(region?.id);
+  const inRegion = region?.id;
+  useEffect(() => {
+    const left = was.current;
+    was.current = inRegion;
+    if (inRegion === undefined && left !== undefined) {
+      document
+        .querySelector<HTMLElement>(`a[data-row-target][data-region="${left}"]`)
+        ?.focus();
+    }
+  }, [inRegion]);
 
   // Enter goes into what is lit, or opens the note chosen.
   const enter = () => {
@@ -407,7 +429,7 @@ const BrainPage = () => {
     }
   };
 
-  const arrow = (forward: boolean) => {
+  const arrow = (forward: boolean, onNote: string | undefined) => {
     if (region === undefined) {
       // From none lit (or the tools), forward is the first region and back the last.
       const next = stepIn(
@@ -420,9 +442,11 @@ const BrainPage = () => {
       }
       return;
     }
-    const next = stepIn(shownInOrder(region), note, forward);
+    // Inside a region the arrows move focus from note link to note link; focus chooses.
+    const from = onNote ?? note;
+    const next = stepIn(shownInOrder(region), from, forward);
     if (next !== undefined) {
-      go({ region: region.id, note: next });
+      noteLinkIn(document, next)?.focus();
     }
   };
 
@@ -434,17 +458,23 @@ const BrainPage = () => {
       thinking.thought === undefined
         ? stepOut(view)
         : aboutView(thinking.about);
+    const onNote =
+      region === undefined ? undefined : noteLinkOf(event)?.dataset.noteLink;
     if (event.key === "Escape" && out) {
       go(out);
+    } else if (event.key === "Enter" && onNote !== undefined) {
+      // Enter on a note's link opens the note, which the link has chosen already.
+      event.preventDefault();
+      open(onNote);
     } else if (event.key === "Enter" && !keyOnControl(event)) {
       enter();
     } else if (
       ARROWS.has(event.key) &&
       thinking.thought === undefined &&
-      !arrowIsElsewhere(event)
+      !arrowIsElsewhere(event, region !== undefined)
     ) {
       event.preventDefault();
-      arrow(event.key === "ArrowRight" || event.key === "ArrowDown");
+      arrow(event.key === "ArrowRight" || event.key === "ArrowDown", onNote);
     }
   };
   useEffect(() => {
@@ -458,15 +488,24 @@ const BrainPage = () => {
   const teams = brain.notes.filter((each) => each.kind === "team");
   const heard = teams.some((each) => !isWaiting(each));
   // Grasp's thinking: a dive into the brain over the drawing, or over the region, which rests under it.
+  // A dive that fails to load or draw leaves the page as it is, without the dive.
   const dive = dove ? (
-    <Suspense fallback={null}>
-      <ThinkingDive
-        clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
-        onOpen={open}
-        still={reduce}
-        thought={thinking.thought}
-      />
-    </Suspense>
+    <CatchBoundary
+      errorComponent={() => null}
+      getResetKey={() => "dive"}
+      onCatch={(error) => {
+        void reportError("render", error);
+      }}
+    >
+      <Suspense fallback={null}>
+        <ThinkingDive
+          clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
+          onOpen={open}
+          still={reduce}
+          thought={thinking.thought}
+        />
+      </Suspense>
+    </CatchBoundary>
   ) : null;
   return (
     <div {...stylex.props(page.whole)}>
@@ -506,8 +545,10 @@ const BrainPage = () => {
             atlas={atlas}
             chosen={note === undefined ? undefined : notes.get(note)}
             hrefOf={hrefOf}
+            key={region.id}
             marks={marks}
             notes={notes}
+            onChoose={choose}
             onGo={goInto}
             region={region}
           />

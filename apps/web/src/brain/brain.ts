@@ -164,8 +164,6 @@ export interface Note {
 
 export interface Brain {
   notes: Note[];
-  /** Each connection once, as [from, to]. */
-  edges: [string, string][];
 }
 
 /** What each kind of note is called. Render with `i18n._(...)`. */
@@ -1885,13 +1883,12 @@ const isAbout = (
   }
 };
 
-/** Links between notes that exist, each connection once, and timelines oldest first. */
-const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
+/** Each note's links to notes that exist, each once, and its timeline oldest first. */
+const linkUp = (cx: Context, ids: Set<string>): void => {
   // A link to a statement is a link to the source it was said in.
   const saidIn = new Map(
     cx.ws.statements.map((statement) => [statement.id, statement.sourceId])
   );
-  const edges = new Map<string, [string, string]>();
   for (const note of cx.drafts) {
     note.links = unique(note.links.map((id) => saidIn.get(id) ?? id)).filter(
       (id) => ids.has(id) && id !== note.id
@@ -1899,14 +1896,7 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
       .toSorted((a, b) => a.date.localeCompare(b.date));
-    for (const target of note.links) {
-      const key = [note.id, target].toSorted().join("|");
-      if (!edges.has(key)) {
-        edges.set(key, [note.id, target]);
-      }
-    }
   }
-  return [...edges.values()];
 };
 
 /** A draft as the note it is: its side panel, mentions, statements and processes, from what links to it. */
@@ -2054,7 +2044,7 @@ export const buildBrain = (read: Workspace): Brain => {
   }
 
   const ids = new Set(drafts.map((note) => note.id));
-  const edges = linkUp(cx, ids);
+  linkUp(cx, ids);
   const backlinks = new Map<string, string[]>();
   for (const note of drafts) {
     for (const target of note.links) {
@@ -2062,7 +2052,7 @@ export const buildBrain = (read: Workspace): Brain => {
     }
   }
   const notes = drafts.map((draft) => finished(cx, ids, backlinks, draft));
-  return { notes, edges };
+  return { notes };
 };
 
 /** How many of the latest events a timeline shows in full. */

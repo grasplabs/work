@@ -1,5 +1,3 @@
-import type { Workspace } from "@grasp-os/shared/brain";
-import type { ChatMessage } from "@grasp-os/shared/chat";
 import type { ThinkingStep } from "@grasp-os/shared/thinking";
 import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
@@ -10,46 +8,13 @@ import type { BeatSay, ThinkingBeat } from "./beats.ts";
 import type { ShapeGround } from "./ground.ts";
 import { roundHours } from "./hours.ts";
 import { later } from "./later.ts";
-import { learn, noteArrivals, teachOnce } from "./log.ts";
-import type { Learned } from "./log.ts";
-import { thinkingIn, thinkingSchedule } from "./play.ts";
-import { beatsOf, figureAt, paceOf, thinkingTeaches } from "./shapes.ts";
+import { thinkingSchedule } from "./play.ts";
+import { beatsOf, figureAt, paceOf } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
 
 // Grasp's thinking played in the brain, step by step and beat by beat
 // (grasplabs/prototype `data/brain-thinking.ts`, its logic alone), from
 // what the tab saw of it (log.ts).
-
-/**
- * The steps of a chat that reached this tab, as the brain takes them: when
- * each arrived, and what each finding teaches the brain, as links between
- * the teams that said the same.
- */
-export const noteThinking = (
-  messages: readonly ChatMessage[],
-  running: boolean,
-  ws: Workspace
-): void => {
-  noteArrivals(messages, running);
-  const now = Date.now();
-  const lessons: Learned[] = [];
-  for (const { steps, calls } of thinkingIn(messages)) {
-    for (const [index, call] of calls.entries()) {
-      const step = steps[index];
-      if (step !== undefined && teachOnce(call)) {
-        lessons.push(
-          ...thinkingTeaches(step, ws).map(([from, to], at) => ({
-            id: `${call}:${at}`,
-            from,
-            to,
-            at: now,
-          }))
-        );
-      }
-    }
-  }
-  learn(lessons);
-};
 
 /**
  * Where a played thinking is: the step shown, whether Grasp is still at

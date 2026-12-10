@@ -63,7 +63,7 @@ const PITCHES: readonly number[] = [
 ];
 
 /** A stable number for an id (32-bit FNV-1a): the same id is the same number in every browser, whatever else changes. */
-export const stableKey = (id: string): number => {
+const stableKey = (id: string): number => {
   let hash = 0x81_1c_9d_c5;
   for (let at = 0; at < id.length; at += 1) {
     // oxlint-disable-next-line no-bitwise -- FNV-1a
@@ -126,7 +126,16 @@ const cellsOf = (region: RegionId, pitch: number): Point[] => {
   return cells;
 };
 
-type Item = { note: Note; kind: MarkKind } | { question: OpenQuestion };
+interface NoteItem {
+  note: Note;
+  kind: MarkKind;
+}
+/** A question, and the note in its region it stands beside: none for one about nothing drawn there. */
+interface QuestionItem {
+  question: OpenQuestion;
+  beside?: string;
+}
+type Item = NoteItem | QuestionItem;
 
 /** A lobe's notes: each team in the company's order, then its work. */
 const lobeNotes = (region: AtlasRegion): { note: Note; kind: MarkKind }[] => {
@@ -208,44 +217,51 @@ const itemsOf = (region: AtlasRegion): Item[] => {
   return [
     ...notes.flatMap((item): Item[] => [
       item,
-      ...(after.get(item.note.id) ?? []).map((question) => ({ question })),
+      ...(after.get(item.note.id) ?? []).map((question) => ({
+        question,
+        beside: item.note.id,
+      })),
     ]),
     ...loose.map((question) => ({ question })),
   ];
 };
 
 /**
- * Past the room a region has at the finest spacing, the items drawn: every question and the note
- * each stands beside, then notes by their stable key, a sample that favours none, until the cells
- * are full. In their order.
+ * Past the room a region has at the finest spacing, the items drawn, never more than its cells: the
+ * questions first, by their stable key; then the note each of those stands beside; then the other
+ * notes by their stable key, a sample that favours none, until the cells are full. In their order.
+ * A region with more questions than cells draws a sample of its questions alone.
  */
 const fitted = (items: Item[], room: number): Item[] => {
   if (items.length <= room) {
     return items;
   }
   const kept = new Set<Item>();
-  for (const [at, item] of items.entries()) {
-    if ("question" in item) {
-      kept.add(item);
-      const before = items.slice(0, at).findLast((each) => "note" in each);
-      if (before !== undefined && kept.size < room) {
-        kept.add(before);
+  const keep = (each: readonly Item[]) => {
+    for (const item of each) {
+      if (kept.size >= room) {
+        return;
       }
+      kept.add(item);
     }
-  }
-  const rest = items
-    .filter((item): item is { note: Note; kind: MarkKind } => "note" in item)
-    .toSorted(
+  };
+  const questions = items.filter(
+    (item): item is QuestionItem => "question" in item
+  );
+  const notes = items.filter((item): item is NoteItem => "note" in item);
+  const keyOf = (item: Item): string =>
+    "question" in item ? item.question.id : item.note.id;
+  const sample = <T extends Item>(each: readonly T[]): T[] =>
+    each.toSorted(
       (a, b) =>
-        stableKey(a.note.id) - stableKey(b.note.id) ||
-        a.note.id.localeCompare(b.note.id)
+        stableKey(keyOf(a)) - stableKey(keyOf(b)) ||
+        keyOf(a).localeCompare(keyOf(b))
     );
-  for (const item of rest) {
-    if (kept.size >= room) {
-      break;
-    }
-    kept.add(item);
-  }
+  const keptQuestions = sample(questions).slice(0, room);
+  keep(keptQuestions);
+  const besides = new Set(keptQuestions.map((item) => item.beside));
+  keep(sample(notes.filter((item) => besides.has(item.note.id))));
+  keep(sample(notes));
   return items.filter((item) => kept.has(item));
 };
 

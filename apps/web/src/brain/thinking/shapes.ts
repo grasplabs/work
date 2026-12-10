@@ -1,4 +1,3 @@
-import type { Workspace } from "@grasp-os/shared/brain";
 import type {
   ThinkingMove,
   ThinkingShape,
@@ -112,20 +111,4 @@ export const aboutRegion = (
   }
   const parts = new Set(last.notes.flatMap((id) => atlas.home.get(id) ?? []));
   return parts.size === 1 ? [...parts][0] : undefined;
-};
-
-/** What a step teaches the brain, as links between two teams: once found, a link between each two teams that said the same, in the brain's order. */
-export const thinkingTeaches = (
-  step: ThinkingStep,
-  ws: Workspace
-): [string, string][] => {
-  if (step.shape !== "same-pain" || step.move !== "together") {
-    return [];
-  }
-  const teams = ws.teams
-    .filter((team) => step.notes.includes(team.id))
-    .map((team) => team.id);
-  return teams
-    .slice(1)
-    .map((id, index): [string, string] => [teams[index] ?? "", id]);
 };

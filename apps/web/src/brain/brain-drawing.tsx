@@ -5,6 +5,7 @@ import {
   font,
   media,
   radius,
+  size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
@@ -30,7 +31,7 @@ import { BOX, NAME_PLACES, outlinePath } from "./brain-outline.ts";
 // a chosen note ringed with lines to the notes it links to elsewhere.
 
 /** What the drawing says with its marks, from the page: a sentence for a screen reader. */
-export interface DrawingProps {
+interface DrawingProps {
   atlas: Atlas;
   marks: RegionMarks[];
   /** Said for the whole drawing, in place of its marks. */
@@ -60,7 +61,7 @@ const sizeOf = (kind: PlacedMark["kind"], pitch: number): number => {
     return Math.min(3.2, pitch * 0.19);
   }
   if (kind === "source") {
-    return Math.min(2.6, pitch * 0.2);
+    return Math.min(3.6, pitch * 0.3);
   }
   return Math.min(3.2, pitch * 0.19);
 };
@@ -76,13 +77,13 @@ const tick = (x: number, y: number, half: number): string =>
 
 /** One mark as path data, by its kind's shape: a circle for a team or its work, a square for the board's, a tick for a source. */
 const shapeOf = (mark: PlacedMark, pitch: number): string => {
-  const size = sizeOf(mark.kind, pitch);
+  const half = sizeOf(mark.kind, pitch);
   if (mark.kind === "vision" || mark.kind === "goal") {
-    return square(mark.x, mark.y, size);
+    return square(mark.x, mark.y, half);
   }
   return mark.kind === "source"
-    ? tick(mark.x, mark.y, size)
-    : circle(mark.x, mark.y, size);
+    ? tick(mark.x, mark.y, half)
+    : circle(mark.x, mark.y, half);
 };
 
 /** The marks of every region, one path for each look: a few elements however many notes there are. */
@@ -134,16 +135,22 @@ const markOf = (
 const share = (value: number, from: number, span: number): string =>
   `${(((value - from) / span) * 100).toFixed(3)}%`;
 
-/** The room kept either side of the brain for its names, and how wide a name may be in it: room for the longest fixed name in five languages ("Ce qui est arrivé"), and a company's own names wrap within it. */
-const NAME_ROOM = "8rem";
-const NAME_WIDTH = "7.5rem";
+/**
+ * How wide a name may be, and the room kept outside the box on each side for the part of a name
+ * that does not fit in the box's air (`NAME_PLACES`' edges): room for the longest fixed name in
+ * five languages ("Ce qui est arrivé") and a company's own names, which wrap within the width.
+ * The end side keeps more, its names standing close to the brain's widest part.
+ */
+const NAME_WIDTH = "7rem";
+const ROOM_START = "4.5rem";
+const ROOM_END = "6.75rem";
 
 const styles = stylex.create({
   // Seen whole: the brain as large as the room allows, its names in the room kept either side of it.
   whole: {
     containerType: "size",
     display: "flex",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "center",
     flexGrow: 1,
     flexShrink: 1,
@@ -160,7 +167,9 @@ const styles = stylex.create({
     flexShrink: 0,
   },
   boxWhole: {
-    width: `min(calc(100cqw - 2 * ${NAME_ROOM}), calc(100cqh * 520 / 440))`,
+    width: `min(calc(100cqw - ${ROOM_START} - ${ROOM_END}), calc(100cqh * 520 / 440))`,
+    marginInlineStart: ROOM_START,
+    marginInlineEnd: ROOM_END,
   },
   boxPlate: { width: "100%" },
   svg: {
@@ -170,10 +179,13 @@ const styles = stylex.create({
     height: "100%",
     overflow: "visible",
   },
+  // Every region a thin outline: no border token stands out from the page by the 3:1 a shape
+  // that says something needs, so the outline takes the muted words' ink, a hairline at any size.
   region: {
     fill: colors.muted,
-    stroke: colors.borderStrongColor,
-    strokeWidth: 1.1,
+    stroke: colors.mutedForeground,
+    strokeWidth: size.hairline,
+    vectorEffect: "non-scaling-stroke",
     transitionProperty: {
       default: "fill, stroke",
       [media.reducedMotion]: "none",
@@ -184,16 +196,20 @@ const styles = stylex.create({
   regionLit: {
     fill: colors.accent,
     stroke: colors.foreground,
-    strokeWidth: 1.6,
+    strokeWidth: size.lineStrong,
   },
   // A region the company does not fill: its outline alone, dashed, to go into nowhere.
-  regionEmpty: {
-    fill: "none",
-    stroke: colors.border,
-    strokeDasharray: "4 4",
-  },
+  regionEmpty: { fill: "none", strokeDasharray: "4 3" },
   way: { cursor: "pointer", outline: "none" },
-  leader: { stroke: colors.borderStrongColor, strokeWidth: 1, fill: "none" },
+  // What is drawn over the regions lets the pointer through to the region under it, so pointing at
+  // a mark or a line keeps its region lit and a click on it goes in.
+  through: { pointerEvents: "none" },
+  leader: {
+    stroke: colors.mutedForeground,
+    strokeWidth: size.hairline,
+    vectorEffect: "non-scaling-stroke",
+    fill: "none",
+  },
   known: { fill: colors.foreground },
   waiting: {
     fill: colors.background,
@@ -202,8 +218,8 @@ const styles = stylex.create({
   },
   sources: {
     fill: "none",
-    stroke: colors.subtleForeground,
-    strokeWidth: 1.4,
+    stroke: colors.mutedForeground,
+    strokeWidth: 2,
     strokeLinecap: "round",
   },
   open: { fill: colors.warning },
@@ -235,10 +251,11 @@ const styles = stylex.create({
     transitionDuration: duration.hover,
     transitionTimingFunction: duration.ease,
   },
-  nameStart: { insetInlineEnd: "100%", textAlign: "end" },
-  nameEnd: { insetInlineStart: "100%", textAlign: "start" },
+  nameStart: { textAlign: "end" },
+  nameEnd: { textAlign: "start" },
   nameLifted: { color: colors.foreground, fontWeight: font.weightMedium },
-  nameAt: (top: string) => ({ top }),
+  nameStartAt: (top: string, end: string) => ({ top, insetInlineEnd: end }),
+  nameEndAt: (top: string, start: string) => ({ top, insetInlineStart: start }),
 });
 
 /** A plain click, which the page takes as going there; one with a key held, or another button, is the browser's (a new tab). */
@@ -262,7 +279,7 @@ const Ink = ({
   }
   const ink = inkOf(marks);
   return (
-    <g {...stylex.props(quiet && styles.quiet)}>
+    <g {...stylex.props(styles.through, quiet && styles.quiet)}>
       <path
         d={ink.sources}
         data-ink="sources"
@@ -370,20 +387,18 @@ export const BrainDrawing = ({
                 .filter((region) => named.has(region.id))
                 .map((region) => {
                   const place = NAME_PLACES[region.id];
-                  const edge =
-                    place.side === "start" ? BOX.x : BOX.x + BOX.width;
                   return (
                     <path
-                      d={`M${place.anchor.x},${place.anchor.y}L${edge},${place.y}`}
+                      d={`M${place.anchor.x},${place.anchor.y}L${place.edge},${place.y}`}
                       key={region.id}
-                      {...stylex.props(styles.leader)}
+                      {...stylex.props(styles.through, styles.leader)}
                     />
                   );
                 })}
           <Ink marks={quiet} quiet />
           <Ink marks={loud} />
           {picked === undefined ? null : (
-            <g>
+            <g {...stylex.props(styles.through)}>
               {links.map((other) => (
                 <path
                   d={`M${picked.mark.x},${picked.mark.y}L${other.x},${other.y}`}
@@ -414,8 +429,21 @@ export const BrainDrawing = ({
                   {...wayIn(region.id)}
                   {...stylex.props(
                     styles.name,
-                    place.side === "start" ? styles.nameStart : styles.nameEnd,
-                    styles.nameAt(share(place.y, BOX.y, BOX.height)),
+                    place.side === "start"
+                      ? [
+                          styles.nameStart,
+                          styles.nameStartAt(
+                            share(place.y, BOX.y, BOX.height),
+                            share(BOX.x + BOX.width, place.edge, BOX.width)
+                          ),
+                        ]
+                      : [
+                          styles.nameEnd,
+                          styles.nameEndAt(
+                            share(place.y, BOX.y, BOX.height),
+                            share(place.edge, BOX.x, BOX.width)
+                          ),
+                        ],
                     lit === region.id && styles.nameLifted
                   )}
                 >

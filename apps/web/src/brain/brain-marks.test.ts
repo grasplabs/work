@@ -192,4 +192,63 @@ describe(brainMarks, () => {
       beside: true,
     });
   });
+
+  it("never puts two marks in one place, however many questions a region holds", () => {
+    const atlas = atlasFrom(testWorkspace());
+    const region = atlas.regions.find(
+      (each) => each.group !== undefined && each.notes.length > 0
+    );
+    const work = region?.notes.find((note) => note.kind === "candidate");
+    if (region === undefined || work === undefined) {
+      throw new Error("The test company has a lobe with work in it");
+    }
+    const shapes = [60, 600, 6000].map((count) => {
+      const notes = Array.from({ length: count }, (_, at) => ({
+        ...work,
+        id: `work-asked-${String(at)}`,
+      }));
+      const open = notes.map((note, at) => ({
+        id: `gap-asked-${String(at)}`,
+        noteId: `gap-asked-${String(at)}`,
+        subjects: [note.id],
+        place: region.id,
+      }));
+      const marks = regionMarks({
+        ...region,
+        notes: [...region.notes, ...notes],
+        open: [...region.open, ...open],
+      });
+      const where = spots(marks);
+      let nearest = Number.POSITIVE_INFINITY;
+      for (const [at, one] of where.entries()) {
+        for (const other of where.slice(at + 1)) {
+          nearest = Math.min(
+            nearest,
+            Math.hypot(one.x - other.x, one.y - other.y)
+          );
+        }
+      }
+      const asked = marks.questions.length;
+      const drawn = new Set(marks.marks.map((mark) => mark.noteId));
+      const beside = marks.questions.filter((question) =>
+        drawn.has(question.id.replace("gap-", "work-"))
+      ).length;
+      return {
+        apart: nearest >= marks.pitch * 0.99,
+        drawn: where.length === marks.drawn,
+        questionsFirst:
+          asked === Math.min(marks.drawn, open.length + region.open.length),
+        theirNotesNext:
+          beside >= Math.min(asked - region.open.length, marks.drawn - asked),
+      };
+    });
+    expect(shapes).toStrictEqual(
+      shapes.map(() => ({
+        apart: true,
+        drawn: true,
+        questionsFirst: true,
+        theirNotesNext: true,
+      }))
+    );
+  });
 });

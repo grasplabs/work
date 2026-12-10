@@ -26,7 +26,6 @@ import {
   figureAt,
   paceOf,
   thinkingMap,
-  thinkingTeaches,
   thinkingTitle,
 } from "./shapes.ts";
 import type { ThinkingFigure } from "./shapes.ts";
@@ -104,7 +103,6 @@ describe("the same pain in more than one team", () => {
       involved: said?.teams.filter((team) => team.involved).map(({ id }) => id),
       financeStepsBack: said?.lit.includes("team-finance"),
       nerves: together?.nerves,
-      teaches: thinkingTeaches(trace[2] ?? step("teams", []), ws),
     }).toStrictEqual({
       read: ws.teams.map(({ id }) => id),
       readWords: [],
@@ -112,7 +110,6 @@ describe("the same pain in more than one team", () => {
       involved: ["team-service", "team-mortgage"],
       financeStepsBack: false,
       nerves: [["team-service", "team-mortgage"]],
-      teaches: [["team-service", "team-mortgage"]],
     });
   });
 
