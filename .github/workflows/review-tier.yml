@@ -1,8 +1,9 @@
 # Labels each pull request with how much review it gets
 # (scripts/review-tier.ts): Complexity: Low, Medium or High, and Security
-# when it touches what guards the product. High and Security PRs get
-# Greptile's review; Low and Medium ones are reviewed by the session that
-# wrote them.
+# when it touches what guards the product. Every PR is reviewed by a
+# reviewer that didn't write it; Security PRs also get a security review
+# that starts from their threat model (AGENTS.md, "Branches, review and
+# release").
 #
 # `pull_request_target`, with main checked out: the classifier that runs is
 # main's, never the PR's own, and nothing of the PR runs; the PR is only
@@ -57,8 +58,8 @@ jobs:
           # The labels, defined here so a new repository gets them too.
           gh label create "Complexity: Low" --repo "$REPO" --color 0E8A16 --description "Reviewed in the session" --force
           gh label create "Complexity: Medium" --repo "$REPO" --color FBCA04 --description "Reviewed in the session" --force
-          gh label create "Complexity: High" --repo "$REPO" --color B60205 --description "Gets Greptile's review" --force
-          gh label create Security --repo "$REPO" --color 5319E7 --description "Gets Greptile's review" --force
+          gh label create "Complexity: High" --repo "$REPO" --color B60205 --description "Reviewed until a round finds nothing of medium severity" --force
+          gh label create Security --repo "$REPO" --color 5319E7 --description "Also gets a security review from its threat model" --force
           # One complexity at a time, never lowered: a session raises it by
           # hand for what size can't show, and a later push keeps that.
           # Security is only ever added, for the same reason.

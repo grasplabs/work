@@ -1,9 +1,8 @@
 // How much review a pull request gets, from the files it changes: a
 // complexity (Low, Medium or High) and, beside it, whether it touches
-// security. High and Security PRs get Greptile's review; Low and Medium
-// ones are reviewed in the session that wrote them, to save Greptile's
-// per-review cost (October 2026, GRA-1116). CI labels each PR with the result
-// (.github/workflows/review-tier.yml):
+// security. Security PRs also get a security review that starts from
+// their threat model (AGENTS.md, "Branches, review and release"). CI
+// labels each PR with the result (.github/workflows/review-tier.yml):
 //
 //   gh api repos/<repo>/pulls/<n>/files --paginate \
 //     --jq '.[] | {filename, previous_filename, additions, deletions}' \

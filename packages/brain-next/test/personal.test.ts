@@ -2238,7 +2238,7 @@ describe("a group in a person's own store", () => {
     });
   });
 
-  // Greptile, first paid review (P8): an erasure survives a restore whole.
+  // An erasure survives a restore whole.
   // The copy restored predates the group's first add, so it knows no
   // group: the ledger entry's mark tells the replay.
   it("refuses every key under an erased group after a restore of a copy older than the group", async () => {
@@ -2313,7 +2313,7 @@ describe("a group in a person's own store", () => {
     ).rejects.toThrow(erasedSource);
   });
 
-  // Greptile, second paid review: a key erased as its own first, then
+  // A key erased as its own first, then
   // said to be a group's, becomes one, and stays one across a restore.
   it("makes a key erased alone a group's when erased again as one, across a restore too", async () => {
     await add(own(), "Before the group", theirs());
