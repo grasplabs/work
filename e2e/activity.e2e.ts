@@ -91,13 +91,9 @@ test("an admin approves a permission request, finds it in the audit log, and exp
     reader.core[Symbol.dispose]();
   }
   // A link to the audit trail keeps its filters: the events about the
-  // request, by its ID, set under Filters.
+  // request, by its ID, shown as a chip under the bar.
   await page.goto(`/settings/audit?target=${approved}`);
-  await page.getByRole("button", { name: "Filters, 1 set" }).click();
-  await expect(page.getByRole("textbox", { name: "About, by ID" })).toHaveValue(
-    approved
-  );
-  await page.keyboard.press("Escape");
+  await expect(page.getByText(`About: ${approved}`)).toBeVisible();
   // Each event in words, by who did it and to what kind of thing.
   const rows = page.getByRole("table", { name: "Events" }).getByRole("row");
   const granted = rows.filter({ hasText: "Granted a permission" });
@@ -106,12 +102,13 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   await expect(rows.filter({ hasText: "Asked for a permission" })).toHaveCount(
     1
   );
-  await granted.getByRole("button", { name: /^Details of event /u }).click();
+  // A press anywhere on the row opens its details, over the trail.
+  await granted.getByText("Granted a permission").click();
   await expect(
     page
       .getByRole("dialog", { name: "Event details" })
-      .getByRole("listitem")
-      .filter({ hasText: "RequestedBy" })
+      .locator('[data-slot="key-value-item"]')
+      .filter({ hasText: "Requested by" })
   ).toContainText(builder.userId);
   await page.keyboard.press("Escape");
 
@@ -120,17 +117,21 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   await page.goto(
     `/settings/audit?target=${approved}&action=${encodeURIComponent("Permission.Granted.")}`
   );
-  await expect(
-    page.getByRole("button", { name: "Filters, 2 set" })
-  ).toBeVisible();
+  await expect(page.getByText("Event: Granted a permission")).toBeVisible();
   await expect(granted).toHaveCount(1);
   await expect(rows.filter({ hasText: "Asked for a permission" })).toHaveCount(
     0
   );
 
+  // Export says what it holds, then downloads it, as CSV unless JSON is
+  // chosen.
   const downloading = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export" }).click();
-  await page.getByRole("menuitem", { name: "CSV" }).click();
+  const exporting = page.getByRole("dialog", {
+    name: "Export the audit trail",
+  });
+  await expect(exporting).toContainText("Event: Granted a permission");
+  await exporting.getByRole("button", { name: "Download" }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/^audit-log-.+\.csv$/u);
   const csv = await readFile(await download.path(), "utf-8");
@@ -145,9 +146,10 @@ test("an admin approves a permission request, finds it in the audit log, and exp
   await page.goto(
     `/settings/audit?target=${approved}&action=${encodeURIComponent("no such action!")}&from=2024-02-29&to=2099-02-29`
   );
-  await page.getByRole("button", { name: /^Filters, \d set$/u }).click();
-  await expect(page.getByRole("textbox", { name: "Action" })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(page.getByText(`About: ${approved}`)).toBeVisible();
+  const chips = page.locator('[data-slot="badge"]');
+  await expect(chips.filter({ hasText: /^Event: /u })).toHaveCount(0);
+  await expect(chips.filter({ hasText: / to /u })).toHaveCount(0);
   await expect(granted).toHaveCount(1);
   await expect(page.getByRole("alert").filter({ hasText: /\S/u })).toHaveCount(
     0
