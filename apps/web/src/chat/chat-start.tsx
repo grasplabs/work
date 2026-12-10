@@ -2,6 +2,7 @@ import type { Blueprint } from "@grasp-os/shared/apps";
 import type { ChatMake, ChatPlanKind } from "@grasp-os/shared/chat";
 import type { Opportunity } from "@grasp-os/shared/opportunities";
 import { canBuild } from "@grasp-os/shared/roles";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { SidebarTrigger, useSidebar } from "@grasp-os/ui/components/sidebar";
 import { Suggestion, Suggestions } from "@grasp-os/ui/components/suggestion";
 import { Text } from "@grasp-os/ui/components/text";
@@ -132,12 +133,14 @@ const styles = stylex.create({
     maxWidth: "52rem",
   },
   // The mark and the greeting in one cell: the mark over its whole height,
-  // the greeting at its foot, over the mark where it fades out.
+  // the greeting at its foot, over the mark where it fades out, centred
+  // also when a long name takes it onto a second line.
   hero: {
     display: "grid",
     justifyItems: "center",
     width: "100%",
     minWidth: 0,
+    textAlign: "center",
   },
   mark: {
     gridArea: "1 / 1",
@@ -145,14 +148,12 @@ const styles = stylex.create({
     maxWidth: "40rem",
     height: { default: "min(24rem, 40vh)", [NARROW]: "15rem" },
   },
+  // The greeting's place over the mark's foot; its type is Heading's.
   greeting: {
     gridArea: "1 / 1",
     alignSelf: "end",
     zIndex: 1,
-    marginBottom: { default: space["8"], [NARROW]: space["4"] },
-    fontFamily: font.sans,
-    fontWeight: font.weightSemibold,
-    letterSpacing: font.trackingTitle,
+    marginBlockEnd: { default: space["8"], [NARROW]: space["4"] },
   },
   // The ways to begin, under the box, from its start edge.
   begin: { width: "100%" },
@@ -212,7 +213,11 @@ const partOfDay = (hour: number): "morning" | "afternoon" | "evening" => {
   return hour >= 12 && hour < 18 ? "afternoon" : "evening";
 };
 
-/** Home's greeting: the part of the day, and the person's first name where they have one. */
+/**
+ * Home's greeting: the part of the day, and the person's first name where
+ * they have one, as an opening title (Damsko's serif, as every page's
+ * title, at the size of a page that introduces something).
+ */
 const HomeGreeting = ({ fullName }: { fullName: string }) => {
   const { t } = useLingui();
   const part = partOfDay(useMinute().getHours());
@@ -223,9 +228,9 @@ const HomeGreeting = ({ fullName }: { fullName: string }) => {
     evening: name === "" ? t`Good evening` : t`Good evening, ${name}`,
   };
   return (
-    <h1 id="new-chat" {...stylex.props(styles.title, styles.greeting)}>
+    <Heading id="new-chat" level={1} size="xl" style={styles.greeting}>
       {greetings[part]}
-    </h1>
+    </Heading>
   );
 };
 
