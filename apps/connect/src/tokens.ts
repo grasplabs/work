@@ -1418,6 +1418,130 @@ export const connectorCredentialFor = async (
 };
 
 /**
+ * Marks connection `row` of an API key for its person to connect again,
+ * keeping the key sealed as it is (`credentialRefused`): only while it is
+ * active and still holds that key (`unchanged`), in one write with its
+ * event. Connecting again with a key gives it the new one in place
+ * (oauth.ts `reconnect`), its permissions and tool choices standing.
+ * Whether this call marked it.
+ */
+const markKeyRefused = async (
+  env: Env,
+  provider: string,
+  row: TokenRow
+): Promise<boolean> => {
+  const stillHeld = sql`${connections.id} = ${row.connectionId} AND ${connections.status} = 'active' AND EXISTS (SELECT 1 FROM ${connectionTokens} WHERE ${unchanged(row)})`;
+  return await recordEventIf(
+    env,
+    {
+      actor: { type: "system" },
+      action: "connection.needs_reauth",
+      target: { type: "connection", id: row.connectionId },
+      detail: { provider, reason: "key_refused" },
+    },
+    { from: connections, where: stillHeld },
+    [
+      drizzle(env.DB)
+        .update(connections)
+        .set({ status: "needs_reauth", updatedAt: new Date() })
+        .where(stillHeld),
+    ]
+  );
+};
+
+/** Whether connection `connectionId` waits for its person to connect it again. */
+const waitsForReconnect = async (
+  db: D1Database,
+  connectionId: string
+): Promise<boolean> => {
+  const connection = await drizzle(db)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId))
+    .get();
+  return connection?.status === "needs_reauth";
+};
+
+/**
+ * Whether connection `connectionId` needs its person to connect it again,
+ * now that its server refused the credential `refused` a request of it
+ * carried: an HTTP 401 to a request of its connector's MCP server, which
+ * carries only the connection's credential (mcp-connectors.ts
+ * `serverFor`). Never a sign-in's challenge while connecting, which
+ * carries none, nor a 403, which refuses one request, not the
+ * credential.
+ *
+ * - An API key: its server alone says whether it takes its own key, so
+ *   its refusal of the key the connection holds now marks it, keeping the
+ *   key (`markKeyRefused`). A key replaced since isn't the one refused,
+ *   and nothing is marked.
+ * - An OAuth grant: a server's 401 alone never marks it, as an access
+ *   token may be revoked while its grant stands. It gets one refresh at
+ *   the provider that issued it, unless one was made since the token
+ *   refused: a refresh the provider refuses (`invalid_grant`) marks it as
+ *   any other does (`refreshUnderLease`); one that works leaves the
+ *   connection as it is, its next request going with the new token.
+ *
+ * A connection that isn't active, paused, or whose server moved, isn't
+ * changed here. Marking is undone by connecting again, which keeps the
+ * connection's ID and so its permissions, tool choices and what the Brain
+ * kept of it.
+ */
+export const credentialRefused = async (
+  env: Env,
+  connectionId: string,
+  refused: string
+): Promise<boolean> => {
+  let active: Active;
+  try {
+    active = await activeConnection(env, connectionId);
+  } catch {
+    return await waitsForReconnect(env.DB, connectionId);
+  }
+  const { connection, provider, row, vault } = active;
+  const tokens = await openTokens(vault, row);
+  if (provider.kind === "api_key") {
+    return (
+      "apiKey" in tokens &&
+      tokens.apiKey === refused &&
+      ((await markKeyRefused(env, provider.id, row)) ||
+        (await waitsForReconnect(env.DB, connectionId)))
+    );
+  }
+  const client = provider.kind === "oauth" ? provider.client(env) : undefined;
+  if (
+    provider.kind !== "oauth" ||
+    client === undefined ||
+    !("accessToken" in tokens) ||
+    tokens.accessToken !== refused
+  ) {
+    return false;
+  }
+  const tenant = provider.pinned ? connection.tenant : "";
+  if (tenant === null) {
+    return false;
+  }
+  const context = { env, vault, provider, client, tenant };
+  try {
+    await leased(env.DB, connectionId, provider.connector, {
+      done: (now) => now.generation !== row.generation,
+      read: async (now) => await accessTokenOf(vault, now),
+      renew: async (now) => await refreshUnderLease(context, now),
+    });
+    return false;
+  } catch (error) {
+    if (connectErrors.codeOf(error) === "connect.connection_inactive") {
+      return await waitsForReconnect(env.DB, connectionId);
+    }
+    log.warn("oauth.refresh_after_refusal_failed", {
+      provider: provider.id,
+      ...errorFields(error),
+    });
+    return false;
+  }
+};
+
+/**
  * `connectorCredentialFor`'s credential alone, for a request to the
  * public internet: refused for a connection reached through the company
  * network, whose requests go nowhere else.

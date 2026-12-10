@@ -559,9 +559,20 @@ describe("a connector made from a URL", slow, () => {
     const connectionId = await connect(admin, id, "shared");
     await chooseAudience(admin.api, connectionId, { kind: "everyone" });
     const listing = `try { const { output } = await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action: "list_issues", input: { limit: 1 } }); return output; } catch (error) { return error.message; }`;
+    // Tools Grasp never runs, which nobody can choose: refused as never
+    // done, not as waiting for someone to allow them.
+    const neverTools = [
+      "delete_issue",
+      "share_issue",
+      "send_payment",
+      "forward_message",
+      "update_mail_rules",
+    ];
+    const neverCalls = `const answers = []; for (const action of ${JSON.stringify(neverTools)}) { try { await tools.connectionsCall({ connection: ${JSON.stringify(connectionId)}, action, input: {} }); answers.push("done"); } catch (error) { answers.push(error.message); } } return answers;`;
     const chats = await personalChatsOf(
       person.userId,
       codeStep(listing),
+      codeStep(neverCalls),
       says("Nobody allowed it yet."),
       codeStep(listing),
       says("Found them.")
@@ -586,12 +597,30 @@ describe("a connector made from a URL", slow, () => {
     await chat.ask("Now look.");
 
     const results = await codeResults(chats.stub, chat.chat.id);
-    const [before, after] = results.map(({ text }) => text);
-    expect({ choices, before }).toStrictEqual({
+    const [before, never, after] = results.map(({ text }) => text);
+    const events = await allEvents();
+    expect({
+      choices,
+      before,
+      never,
+      reachedConnect: events.filter(
+        ({ action, target, detail }) =>
+          action === "connection.call" &&
+          target?.id === connectionId &&
+          neverTools.includes(String(detail.action))
+      ),
+    }).toStrictEqual({
       choices: { member: "role.forbidden", admin: "ok" },
       before: returnedText(
         "This action isn't allowed on this connection yet, so it wasn't done. Whoever manages the connection can allow it on its page under Connectors: an admin for a shared connection, its owner for a personal one."
       ),
+      never: returnedText(
+        neverTools.map(
+          () =>
+            "Grasp never deletes, shares, forwards, changes rules or settings, or makes payments, so this wasn't done."
+        )
+      ),
+      reachedConnect: [],
     });
     expect(after).toContain("ENG-");
   });

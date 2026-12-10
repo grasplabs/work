@@ -82,7 +82,11 @@ import {
   servedSchema,
   textAnswer,
 } from "./served-schemas.ts";
-import { connectorCredentialFor, pausedWait } from "./tokens.ts";
+import {
+  connectorCredentialFor,
+  credentialRefused,
+  pausedWait,
+} from "./tokens.ts";
 import { classesOf, keptToolClasses, storedSchema } from "./tool-rules.ts";
 import { vaultFor } from "./vault.ts";
 
@@ -429,6 +433,19 @@ const toolOf = (listed: ListedServerTool): ConnectorTool | undefined => {
 };
 
 /**
+ * The `connect.connection_inactive` a request to a connector's server
+ * failed with once its server refused the connection's credential and
+ * connect marked it for connecting again (`serverFor`); undefined for any
+ * other failure.
+ */
+export const credentialRefusal = (error: unknown): Error | undefined =>
+  error instanceof McpError &&
+  error.cause instanceof Error &&
+  connectErrors.codeOf(error.cause) === "connect.connection_inactive"
+    ? error.cause
+    : undefined;
+
+/**
  * A client for `connection`'s server that sends only what `allows` lets
  * through, an older server's handshake, and the bodyless DELETE ending
  * the session that handshake opened (unless an answer of the server
@@ -514,6 +531,23 @@ const serverFor = async (
           (await pauseAsked(env.DB, connection.id, response, {
             connector: connection.server,
           })) !== undefined;
+      }
+      // A server that refuses the credential the request carried: a key
+      // it no longer takes marks the connection for its person to connect
+      // again, and a token gets one refresh first (tokens.ts
+      // `credentialRefused`). Once marked, the request fails as that
+      // (`credentialRefusal`); otherwise the 401 is the server's answer.
+      if (
+        !ending &&
+        response.status === 401 &&
+        (await credentialRefused(env, connection.id, credential.secret))
+      ) {
+        await response.body?.cancel();
+        throw new McpError(
+          "The server refused the connection's credential",
+          connectErrors.create("connect.connection_inactive"),
+          { status: 401 }
+        );
       }
       return response;
     },
@@ -666,6 +700,10 @@ const currentList = async (
   } catch (error) {
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
+    }
+    const refusal = credentialRefusal(error);
+    if (refusal !== undefined) {
+      throw refusal;
     }
     if (error instanceof McpError) {
       throw connectErrors.create("connect.server_unavailable");
