@@ -87,6 +87,7 @@ const feed: WaitingFeed = {
       },
     },
   ],
+  itemStates: {},
   unread: [],
   unreadNotifications: 1,
 };

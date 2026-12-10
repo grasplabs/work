@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { coreAnswers } from "./core-answers.ts";
 import { test } from "./csp.ts";
-import { inboxList, toItem } from "./inbox.ts";
+import { inboxList, showAll, toItem } from "./inbox.ts";
 import { approvalDrawn, modelScripts } from "./model-scripts.ts";
 import { peopleIn } from "./people.ts";
 import type { Person } from "./people.ts";
@@ -73,6 +73,7 @@ const decisionIn = async (page: Page, name: string): Promise<void> => {
     .first();
   await expect(async () => {
     await page.goto("/inbox");
+    await showAll(page);
     // However long a read takes: then it is listed, or not yet.
     await expect(listed).toBeVisible(pageRead);
   }).toPass(untilItHappens);

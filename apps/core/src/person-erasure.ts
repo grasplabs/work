@@ -55,6 +55,7 @@ import {
   channelThreads,
   channelLinks,
   chatWorkflowOffers,
+  homeItemState,
   invitations,
   notifications,
   chatAudiences,
@@ -629,7 +630,8 @@ const interview: ErasureStep = {
  * (which carry their name there), their conversations with the agent,
  * the workflow offers it made them, the invitations made to the address
  * that was theirs, found by its keyed hash (`person_erasures`), so
- * whichever area runs first, their notifications, and their teams.
+ * whichever area runs first, their notifications and what they set aside
+ * of their feed, and their teams.
  * And what Stephen kept of what they asked him outside Grasp (labels, no
  * words: channels/stephen-requests.ts).
  * Their conversations with the platform's assistant in chat apps
@@ -711,6 +713,8 @@ const channels: ErasureStep = {
         .where(eq(chatWorkflowOffers.userId, userId)),
       ...theirInvitations,
       db.delete(notifications).where(eq(notifications.personId, userId)),
+      // What they set aside of their feed (waiting-rpc.ts), by item ID.
+      db.delete(homeItemState).where(eq(homeItemState.userId, userId)),
       db.delete(teamMembers).where(eq(teamMembers.userId, userId)),
       // What an admin pinned of their teams (directory-teams.ts), whatever
       // their removal cleaned up before.

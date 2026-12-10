@@ -1,0 +1,313 @@
+// @vitest-environment happy-dom
+import type { WaitingItem } from "@grasp-os/shared/waiting";
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { appMessage, at, heldAction, heldWrite } from "./home-fixtures.ts";
+import {
+  buttonIn,
+  closeHome,
+  counts,
+  openHome,
+  press,
+  said,
+} from "./home-harness.tsx";
+
+// Home for every person, against core's feed of what waits faked at its
+// RPC session (home-harness.tsx): each item on one of three generic
+// bodies, by its kind, never its vendor; a held write's yes only for what
+// the person was shown, through what it came by, naming its exact
+// input; a refusal said as an alert with Retry; Undo after a snooze or a
+// dismissal, never after a verdict; the count Home says and the
+// sidebar's, the same through all of it; and a clear day, with what
+// waits for later and Bring back.
+
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+/** A question the Brain asked the person: something to answer. */
+const question: WaitingItem = {
+  kind: "openQuestion",
+  id: "openQuestion:note-1",
+  at,
+  urgent: false,
+  waitsOn: { type: "person", userId: "user-1" },
+  verdicts: [],
+  notification: {
+    id: "note-1",
+    type: "gap_asked",
+    gap: "gap-1",
+    question: "Who signs off on travel?",
+    owner: "Finance",
+    at,
+    read: false,
+  },
+};
+
+/** The card whose head or body says `words`. */
+const cardWith = (words: string): HTMLElement => {
+  const card = [
+    ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
+  ].find((each) => each.textContent.includes(words));
+  if (card === undefined) {
+    throw new Error(`No card says ${words}`);
+  }
+  return card;
+};
+
+/** The card of item `id`. */
+const card = (id: string): HTMLElement => {
+  const found = [
+    ...document.querySelectorAll<HTMLElement>("[data-home-item]"),
+  ].find((each) => each.dataset.homeItem === id);
+  if (found === undefined) {
+    throw new Error(`No card ${id}`);
+  }
+  return found;
+};
+
+/** Whether `button` can't be pressed now. */
+const off = (button: HTMLButtonElement | undefined): boolean | undefined =>
+  button === undefined
+    ? undefined
+    : button.disabled || button.getAttribute("aria-disabled") === "true";
+
+/** Puts the card of `id` off for an hour, through Later. */
+const snooze = async (id: string) => {
+  await press(buttonIn(card(id), "Later"));
+  await press(
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (item) => item.textContent.trim() === "In 1 hour"
+    )
+  );
+};
+
+describe("Home", () => {
+  afterEach(() => {
+    closeHome();
+    vi.useRealTimers();
+  });
+
+  it("draws something to approve, to answer and to know, each from its source by the mark core serves, whatever the vendor", async () => {
+    await openHome({
+      items: [heldWrite(), question, appMessage("note-2", "Invoices overdue")],
+    });
+    const write = card("heldWrite:write-1");
+    const asked = card("openQuestion:note-1");
+    const notice = card("appMessage:note-2");
+
+    expect({
+      write: [buttonIn(write, "Decline"), buttonIn(write, "Confirm")].map(
+        (each) => each !== undefined
+      ),
+      writeFrom: buttonIn(write, "Custom ERP") !== undefined,
+      answer: buttonIn(asked, "Answer") !== undefined,
+      notice: [
+        notice.textContent.includes("Three invoices are overdue."),
+        buttonIn(notice, "Dismiss: Invoices overdue") !== undefined,
+        notice.textContent.includes("Open the App"),
+      ],
+      grasp: notice.textContent.includes("Grasp"),
+      rows: [...document.querySelectorAll('[aria-label="What waits on you"] a')]
+        .length,
+    }).toStrictEqual({
+      write: [true, true],
+      writeFrom: true,
+      answer: true,
+      notice: [true, true, true],
+      grasp: true,
+      rows: 3,
+    });
+  });
+
+  it("confirms a held write for exactly the input shown, and offers no Undo once it is through", async () => {
+    const { asked } = await openHome({ items: [heldWrite()] });
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Approved: /u);
+    });
+
+    expect({
+      asked: asked.settle,
+      undo: buttonIn(card("heldWrite:write-1"), "Undo"),
+      counts: counts(),
+    }).toStrictEqual({
+      asked: [
+        {
+          kind: "heldWrite",
+          id: "write-1",
+          verdict: "approve",
+          inputHash: "a".repeat(64),
+        },
+      ],
+      undo: undefined,
+      counts: { home: 0, sidebar: 0 },
+    });
+  });
+
+  it.each([
+    {
+      case: "read private data",
+      action: heldAction({ warning: "privateRead" }),
+      says: "This chat read private data: this may send it out",
+      confirm: false,
+    },
+    {
+      case: "would visit addresses nobody typed",
+      action: heldAction({ visits: ["https://files.example.test/a?b=1"] }),
+      says: "It would visit files.example.test.",
+      confirm: false,
+    },
+    {
+      case: "came through a binding that can't be read",
+      action: heldAction({ binding: "unreadable" }),
+      says: "What this came through can no longer be read, so it can't be confirmed.",
+      confirm: true,
+    },
+  ])(
+    "says before Details that a held write $case, and holds Confirm while it can't be confirmed",
+    async ({ action, says, confirm }) => {
+      const { asked } = await openHome({ items: [heldWrite(action)] });
+      const write = card("heldWrite:write-1");
+      const shown = write.textContent.includes(says);
+      await press(buttonIn(write, "Confirm"));
+
+      expect({
+        shown,
+        held: off(buttonIn(write, "Confirm")),
+        asked: asked.settle.length,
+      }).toStrictEqual({
+        shown: true,
+        held: confirm,
+        asked: confirm ? 0 : 1,
+      });
+    }
+  );
+
+  it("says why core refused a verdict as an alert, with Retry, and keeps the card until it is through", async () => {
+    const { asked } = await openHome({
+      items: [heldWrite()],
+      refuse: "settle",
+    });
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
+    await vi.waitFor(() => {
+      expect(
+        card("heldWrite:write-1").querySelector('[role="alert"]')
+      ).not.toBeNull();
+    });
+    const refused = {
+      alert: (
+        card("heldWrite:write-1").querySelector('[role="alert"]')
+          ?.textContent ?? ""
+      ).includes("That isn't an item of what waits."),
+      counts: counts(),
+    };
+    await press(buttonIn(card("heldWrite:write-1"), "Retry"));
+    await vi.waitFor(() => {
+      expect(said()).toMatch(/^Approved: /u);
+    });
+
+    expect({
+      refused,
+      tries: asked.settle.length,
+      after: counts(),
+    }).toStrictEqual({
+      refused: {
+        alert: true,
+        counts: { home: 1, sidebar: 1 },
+      },
+      tries: 2,
+      after: { home: 0, sidebar: 0 },
+    });
+  });
+
+  it("counts what waits as the sidebar does through a snooze, its Undo, a dismissal and a verdict", async () => {
+    const { asked } = await openHome({
+      items: [heldWrite(), appMessage("note-2", "Invoices overdue")],
+    });
+    const seen = [counts()];
+    await snooze("heldWrite:write-1");
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(1);
+    });
+    seen.push(counts());
+    await press(buttonIn(card("heldWrite:write-1"), "Undo"));
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(2);
+    });
+    seen.push(counts());
+    await press(
+      buttonIn(card("appMessage:note-2"), "Dismiss: Invoices overdue")
+    );
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(1);
+    });
+    seen.push(counts());
+    const undoAfterDismiss =
+      buttonIn(card("appMessage:note-2"), "Undo") !== undefined;
+    await press(buttonIn(card("heldWrite:write-1"), "Confirm"));
+    await vi.waitFor(() => {
+      expect(counts().sidebar).toBe(0);
+    });
+    seen.push(counts());
+
+    expect({
+      seen,
+      undoAfterDismiss,
+      reopened: asked.reopen,
+      snoozed: asked.snooze.length,
+      dismissed: asked.dismiss,
+    }).toStrictEqual({
+      seen: [
+        { home: 2, sidebar: 2 },
+        { home: 1, sidebar: 1 },
+        { home: 2, sidebar: 2 },
+        { home: 1, sidebar: 1 },
+        { home: 0, sidebar: 0 },
+      ],
+      undoAfterDismiss: true,
+      reopened: [{ itemId: "heldWrite:write-1" }],
+      snoozed: 1,
+      dismissed: [{ itemId: "appMessage:note-2", kind: "appMessage" }],
+    });
+  });
+
+  it("says the day is clear, with what waits for later and Bring back", async () => {
+    const { asked } = await openHome({
+      items: [appMessage("note-2", "Invoices overdue")],
+      setAside: {
+        "appMessage:note-2": {
+          status: "snoozed",
+          snoozeUntil: "2026-11-17T15:00:00.000Z",
+          updatedAt: at,
+        },
+      },
+    });
+    const clear = {
+      says: [
+        "You're all clear for today",
+        "There are no open tasks at the moment.",
+      ].map((words) => document.body.textContent.includes(words)),
+      counts: counts(),
+    };
+    await press(buttonIn(document.body, "Later (1)"));
+    await press(buttonIn(document.body, "Bring back: Invoices overdue"));
+    await vi.waitFor(() => {
+      expect(cardWith("Three invoices are overdue.")).toBeDefined();
+    });
+
+    expect({ clear, reopened: asked.reopen, after: counts() }).toStrictEqual({
+      clear: { says: [true, true], counts: { home: 0, sidebar: 0 } },
+      reopened: [{ itemId: "appMessage:note-2" }],
+      after: { home: 1, sidebar: 1 },
+    });
+  });
+
+  it("marks what it shows read once opened", async () => {
+    const { asked } = await openHome({ items: [question] });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(asked.markRead).toBe(1);
+  });
+});

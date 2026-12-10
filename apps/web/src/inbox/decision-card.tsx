@@ -35,7 +35,7 @@ import { JsonFields } from "./json-fields.tsx";
 // every approval: what is asked, where it comes from, what it is about,
 // until when, and the answers core offers, or how it ended. The same card
 // stands on its own page (routes/decisions.$decision.tsx) and in the
-// Inbox's panel. It shows what core serves, never more: once core refuses
+// card on Home. It shows what core serves, never more: once core refuses
 // something because the decision changed (an ask withheld since it was
 // read, GRA-1988), it reads the decision again and shows it as it is now.
 
@@ -112,7 +112,7 @@ export const DecisionCard = ({
   level?: 2 | 3 | 4;
   /** Its answers wait a moment: it opened in place of one just answered. */
   held?: boolean;
-  /** Called once an answer is recorded, with how it ended: the Inbox lets the item go. */
+  /** Called once an answer is recorded, with how it ended: Home lets the item go. */
   onAnswered?: (said: string) => void;
 }) => {
   const { t } = useLingui();

@@ -3512,6 +3512,39 @@ export const notifications = sqliteTable(
 );
 
 /**
+ * What a person set aside of what waits on them (waiting-rpc.ts): an item
+ * of their feed, by its ID there, snoozed until a time or dismissed. Only
+ * theirs, never read for anyone else. A snooze that ran out, and any row
+ * last changed over 30 days ago, goes the next time they read or write
+ * here; at most `homeItemLimits.maxStoredStatesPerUser` are kept a person.
+ */
+export const homeItemState = sqliteTable(
+  "home_item_state",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    status: text("status", { enum: ["snoozed", "dismissed"] }).notNull(),
+    /** Until when a snoozed item stays aside; null for a dismissed one. */
+    snoozeUntil: timestamp("snooze_until"),
+    updatedAt: timestamp("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.itemId] }),
+    index("idx_home_item_state_user_status").on(
+      table.userId,
+      table.status,
+      table.snoozeUntil
+    ),
+    check(
+      "home_item_state_status_check",
+      sql`status IN ('snoozed', 'dismissed')`
+    ),
+  ]
+);
+
+/**
  * The deployment's stores, one per App (`app_default_stores`,
  * src/data-stores.ts): an inventory, never a copy of their records. Each
  * store's records, receipts and outbox live in its own Durable Object

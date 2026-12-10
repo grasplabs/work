@@ -8,10 +8,10 @@ import { Described, ExactInput } from "../chat/held-writes.tsx";
 import type { Shown } from "../chat/held-writes.tsx";
 import { formatDateTime } from "../format.ts";
 
-// A call of unknown outcome, as the Inbox shows it: a change Grasp sent
+// A call of unknown outcome, as Home shows it: a change Grasp sent
 // for the person whose answer was lost, so nobody can tell whether it took
 // effect (spec 14.3). Only the person it acted for sees it, with what was
-// sent; the Inbox's item says what became of it (item-detail.tsx).
+// sent; its card on Home says what became of it (home/home-decision-body.tsx).
 
 const styles = stylex.create({
   details: {

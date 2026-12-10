@@ -228,11 +228,11 @@ msgstr "{asked} van {reach} vroegen hem deze week iets"
 msgid "{asker} already asked for it on {askedOn}."
 msgstr "{asker} heeft er op {askedOn} al om gevraagd."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "{asker} asked to share their skill {name} with the company. Approved, every member's agents use it. Read it on the skills page before you decide."
 msgstr "{asker} vraagt om de skill {name} met het bedrijf te delen. Na goedkeuring gebruiken de agents van alle leden hem. Lees hem op de skillspagina voordat je beslist."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "{asker} asked to share their skill {name} with the team {team}. Approved, its members' agents use it. Read it on the skills page before you decide."
 msgstr "{asker} vraagt om de skill {name} met het team {team} te delen. Na goedkeuring gebruiken de agents van de leden hem. Lees hem op de skillspagina voordat je beslist."
 
@@ -333,7 +333,7 @@ msgstr "{count, plural, one {# app heeft je nodig} other {# apps hebben je nodig
 msgid "{count, plural, one {# archived chat} other {# archived chats}}"
 msgstr "{count, plural, one {# gearchiveerde chat} other {# gearchiveerde chats}}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "{count, plural, one {# binding} other {# bindings}}"
 msgstr "{count, plural, one {# koppeling} other {# koppelingen}}"
 
@@ -490,10 +490,6 @@ msgstr "{count, plural, one {# team} other {# teams}}"
 msgid "{count, plural, one {# test} other {# tests}}"
 msgstr "{count, plural, one {# test} other {# tests}}"
 
-#: src/inbox/sidebar-inbox.tsx
-msgid "{count, plural, one {# thing waiting for you} other {# things waiting for you}}"
-msgstr "{count, plural, one {# ding wacht op je} other {# dingen wachten op je}}"
-
 #: src/brain/brain.ts
 msgid "{count, plural, one {# time waster} other {# time wasters}}"
 msgstr "{count, plural, one {# tijdvreter} other {# tijdvreters}}"
@@ -549,6 +545,10 @@ msgstr "{count, plural, one {Uit je laatste run van {workflow}, versie {version}
 #: src/activity/audit-words.ts
 msgid "{count, plural, one {Gave up handing # event to waiting runs a day after it came} other {Gave up handing # events to waiting runs a day after they came}}"
 msgstr "{count, plural, one {Gestopt met het doorgeven van # gebeurtenis aan wachtende runs, een dag nadat die binnenkwam} other {Gestopt met het doorgeven van # gebeurtenissen aan wachtende runs, een dag nadat ze binnenkwamen}}"
+
+#: src/home/home-held-write-body.tsx
+msgid "{count, plural, one {It attaches one file: {attached}.} other {It attaches # files: {attached}.}}"
+msgstr "{count, plural, one {Er gaat één bestand mee: {attached}.} other {Er gaan # bestanden mee: {attached}.}}"
 
 #: src/drafts/share-with-team.tsx
 msgid "{count, plural, one {It can't be published yet: # problem} other {It can't be published yet: # problems}}"
@@ -734,11 +734,11 @@ msgstr "{firstShown}–{lastShown}"
 msgid "{folded, plural, one {# earlier} other {# earlier}}"
 msgstr "{folded, plural, one {# eerdere} other {# eerdere}}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "{found} was reported as malware, so Grasp revoked the packages approved with it: nothing of {name} that uses them is built or started. Remove the package, then ask for a new set to be approved."
 msgstr "{found} is gemeld als malware, dus Grasp heeft de pakketten die ermee zijn goedgekeurd ingetrokken: niets van {name} dat ze gebruikt wordt gebouwd of gestart. Verwijder het pakket en vraag daarna nieuwe pakketten aan om goed te keuren."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "{found}, approved for {name}, now has a known security issue. It stays approved until you update or remove it."
 msgstr "{found}, goedgekeurd voor {name}, heeft nu een bekend beveiligingsprobleem. Het blijft goedgekeurd tot je het bijwerkt of verwijdert."
 
@@ -1180,6 +1180,10 @@ msgstr "{name} geüpload."
 msgid "{name} uses only these apps, as far as its kinds of work allow."
 msgstr "{name} gebruikt alleen deze apps, voor zover zijn soorten werk dat toestaan."
 
+#: src/home/home-item-text.ts
+msgid "{name} waits for your answer"
+msgstr "{name} wacht op je antwoord"
+
 #: src/apps/app-workspace.tsx
 msgid "{name}, as your team sees it"
 msgstr "{name}, zoals je team het ziet"
@@ -1272,6 +1276,10 @@ msgstr "{only} gebruikt het"
 msgid "{open, plural, one {# open question} other {# open questions}}"
 msgstr "{open, plural, one {# open vraag} other {# open vragen}}"
 
+#: src/home/home-greeting.tsx
+msgid "{open, plural, one {One thing is waiting for you.} other {# things are waiting for you.}}"
+msgstr "{open, plural, one {Er wacht één ding op je.} other {Er wachten # dingen op je.}}"
+
 #: src/brain/brain-section.tsx
 msgid "{open} still open"
 msgstr "{open} nog open"
@@ -1348,10 +1356,6 @@ msgstr "{person} heeft {alias} ingetrokken voor versie {version}"
 #: src/frame/ui-words.tsx
 msgid "{place, selectordinal, one {sorted #st} two {sorted #nd} few {sorted #rd} other {sorted #th}}"
 msgstr "{place, selectordinal, other {als #e gesorteerd}}"
-
-#: src/inbox/inbox-page.tsx
-msgid "{place} of {count}"
-msgstr "{place} van {count}"
 
 #: src/frame/ui-words.tsx
 msgid "{plus}, {minus}"
@@ -1647,7 +1651,7 @@ msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one 
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
 msgstr "{teams, plural, one {Genoemd door # team. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.} other {Genoemd door # teams. Nog niet in gebruik gezien, dus het gebruik is opgegeven, niet gemeten.}}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "{title} on {connection}"
 msgstr "{title} op {connection}"
 
@@ -1996,7 +2000,7 @@ msgstr "Een bericht van mij, verwijderd."
 msgid "A model call was refused"
 msgstr "Een modelaanroep is geweigerd"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "A new advisory affects the packages of {name}"
 msgstr "Een nieuw beveiligingsadvies betreft de pakketten van {name}"
 
@@ -2068,10 +2072,6 @@ msgstr "Een herinnering gaat alleen uit op de dagen dat de interviews lopen."
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "Een verslag in vier delen: Klaar, Te laat, Beslissing nodig, en De drie belangrijkste dingen."
-
-#: src/inbox/items.ts
-msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
-msgstr "Een run van {name} wacht op je antwoord. Er gebeurt niets meer in totdat iemand antwoordt, of totdat hij niet meer wacht."
 
 #: src/workflows/activity-words.ts
 msgid "A run of version {version} for someone else ended: {status}"
@@ -2691,7 +2691,7 @@ msgstr "Beheerder"
 msgid "Admins can change anyone's role, end their sessions and remove them, other admins included."
 msgstr "Beheerders kunnen ieders rol wijzigen, sessies beëindigen en mensen verwijderen, andere beheerders inbegrepen."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Advisory"
 msgstr "Beveiligingsadvies"
 
@@ -2782,11 +2782,6 @@ msgstr "AI is nog niet ingesteld voor je bedrijf. Een beheerder kan dit doen in 
 msgid "AI spend"
 msgstr "AI-uitgaven"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "AI tool"
-msgstr "AI-tool"
-
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "Alles"
@@ -2795,11 +2790,6 @@ msgstr "Alles"
 msgctxt "every link that is out"
 msgid "All"
 msgstr "Alle"
-
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "inbox filter, short"
-msgid "All"
-msgstr "Alles"
 
 #: src/brain/atlas-overlays.tsx
 msgid "All ({total})"
@@ -2827,7 +2817,7 @@ msgstr "Alle runs"
 msgid "All steps done"
 msgstr "Alle stappen klaar"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-action-body.tsx
 msgctxt "let a workflow's trigger start it"
 msgid "Allow"
 msgstr "Toestaan"
@@ -3166,17 +3156,13 @@ msgstr "Een andere workflow heeft deze naam, of een verwijderde workflow houdt h
 
 #: src/brain/brain.ts
 #: src/chat/brain-questions.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 msgid "Answer"
 msgstr "Antwoord"
 
 #: src/chat/thread.tsx
 msgid "Answer actions"
 msgstr "Acties bij het antwoord"
-
-#: src/inbox/items.ts
-msgid "Answer by"
-msgstr "Antwoorden vóór"
 
 #: src/make/examples.ts
 msgid "Answer client questions"
@@ -3224,7 +3210,7 @@ msgid "Answered on {date}."
 msgstr "Beantwoord op {date}."
 
 #: src/brain/brain.ts
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 msgid "Answered: {question}"
 msgstr "Beantwoord: {question}"
 
@@ -3287,7 +3273,7 @@ msgstr "Moet hij iets altijd weten?"
 
 #: src/activity/audit-event.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/pages/page-frame.tsx
 #: src/routes/_shell.apps.$app_.settings.tsx
 #: src/routes/_shell.apps.$app.tsx
@@ -3323,7 +3309,6 @@ msgstr "Applicaties"
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
 #: src/chat/package-requests.tsx
-#: src/inbox/approval-request.tsx
 #: src/workflows/binding-approvals.tsx
 msgid "Approve"
 msgstr "Goedkeuren"
@@ -3343,7 +3328,7 @@ msgstr "Goedkeuren"
 msgid "Approve {alias}"
 msgstr "{alias} goedkeuren"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Approve {name}?"
 msgstr "{name} goedkeuren?"
 
@@ -3367,7 +3352,7 @@ msgstr "Leveranciersfacturen boven € 10.000 goedkeuren voordat ze betaald word
 msgid "Approve the packages for {subject}"
 msgstr "Pakketten voor {subject} goedkeuren"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Approve what {name} reaches"
 msgstr "Goedkeuren wat {name} bereikt"
 
@@ -3413,7 +3398,7 @@ msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het bedrijf."
 msgid "Approved, but not added to the team's skills yet."
 msgstr "Goedgekeurd, maar nog niet toegevoegd aan de skills van het team."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 msgid "Approved: {alias} of {name}."
 msgstr "Goedgekeurd: {alias} van {name}."
 
@@ -3421,8 +3406,7 @@ msgstr "Goedgekeurd: {alias} van {name}."
 msgid "Approved: {alias}."
 msgstr "Goedgekeurd: {alias}."
 
-#: src/inbox/approval-request.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-yes-no.tsx
 msgid "Approved: {title}"
 msgstr "Goedgekeurd: {title}"
 
@@ -3709,7 +3693,7 @@ msgstr "Vraag je beheerder een AI-aanbieder te koppelen."
 
 #: src/apps/app-access-requests.tsx
 #: src/brain/page-properties.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Asked"
 msgstr "Gevraagd"
 
@@ -3762,15 +3746,6 @@ msgstr "Om je akkoord gevraagd"
 #: src/activity/audit-words.ts
 msgid "Asked Grasp which Apps an agent needs"
 msgstr "Grasp gevraagd welke apps een agent nodig heeft"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Asked of you"
-msgstr "Aan jou gevraagd"
-
-#: src/inbox/item-detail.tsx
-msgid "Asked of you as the {owner}"
-msgstr "Aan jou gevraagd als {owner}"
 
 #: src/activity/audit-words.ts
 msgid "Asked people to fill a gap in the Brain"
@@ -3919,6 +3894,15 @@ msgstr "Terug"
 msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
+#: src/home/home-list-foot.tsx
+msgid "Back at {back}"
+msgstr "Terug op {back}"
+
+#: src/home/home-card.tsx
+#: src/home/home-page.tsx
+msgid "Back on Home: {title}"
+msgstr "Weer op Start: {title}"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Terug naar verwijzing {number}"
@@ -3995,11 +3979,6 @@ msgstr "Factuurgegevens"
 msgid "Bind {alias}"
 msgstr "{alias} koppelen"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: what a workflow reaches, for an admin to approve"
-msgid "Bindings"
-msgstr "Koppelingen"
-
 #: src/workflows/files-and-apps.tsx
 msgid "Bindings of version {version}"
 msgstr "Koppelingen van versie {version}"
@@ -4028,8 +4007,8 @@ msgstr "Blokkade"
 msgid "Blockers"
 msgstr "Blokkades"
 
-#: src/inbox/inbox-page.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-card-parts.tsx
+#: src/home/home-list.tsx
 msgctxt "inbox: something waits on this item"
 msgid "Blocks work"
 msgstr "Houdt werk op"
@@ -4071,6 +4050,15 @@ msgstr "Je bijpraten"
 #: src/agents/agent-templates.ts
 msgid "Briefing desk"
 msgstr "Briefingdesk"
+
+#: src/home/home-list-foot.tsx
+msgctxt "puts a card off until later back on Home"
+msgid "Bring back"
+msgstr "Terughalen"
+
+#: src/home/home-list-foot.tsx
+msgid "Bring back: {title}"
+msgstr "Terughalen: {title}"
 
 #: src/agents/manual-agent.tsx
 msgid "Bringing {name} to life…"
@@ -4281,6 +4269,10 @@ msgstr "Dicteren annuleren"
 msgid "Capital letters, digits and underscores, starting with a letter, such as CRM."
 msgstr "Hoofdletters, cijfers en underscores, beginnend met een letter, zoals CRM."
 
+#: src/home/home-page.tsx
+msgid "Cards"
+msgstr "Kaarten"
+
 #: src/settings/erasures.tsx
 msgid "Cards about them without the address they signed in with can remain. Those built from documents go when an admin deletes those documents, and those an App wrote go when that App’s data is reset."
 msgstr "Kaarten over hen zonder het adres waarmee zij zich aanmeldden kunnen blijven. Kaarten uit documenten verdwijnen als een admin die documenten verwijdert, en kaarten die een App schreef als de gegevens van die App worden teruggezet."
@@ -4331,11 +4323,6 @@ msgstr "Wijziging"
 msgctxt "button"
 msgid "Change"
 msgstr "Wijzigen"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Change"
-msgstr "Wijziging"
 
 #: src/connections/permissions/action-list.tsx
 msgctxt "kind of tool"
@@ -4408,7 +4395,7 @@ msgid "Change who can use the company's first agent, and what it may do, on its 
 msgstr "Wie de eerste agent van het bedrijf mag gebruiken en wat hij mag doen, wijzig je op zijn eigen pagina onder Toegang."
 
 #: src/apps/app-data.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Changed"
 msgstr "Gewijzigd"
 
@@ -4650,16 +4637,6 @@ msgstr "Chats en concepten"
 #: src/brain/brain.ts
 msgid "Chats with Grasp"
 msgstr "Chats met Grasp"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Check a proposal"
-msgstr "Voorstel controleren"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Check a workflow"
-msgstr "Workflow controleren"
 
 #: src/settings/audit-chain.tsx
 msgid "Check now"
@@ -5020,6 +4997,10 @@ msgctxt "a table's columns"
 msgid "Columns"
 msgstr "Kolommen"
 
+#: src/home/home-greeting.tsx
+msgid "Come back later, or I'll let you know as soon as something needs you."
+msgstr "Kom later terug, of ik laat het je weten zodra iets je nodig heeft."
+
 #: src/inbox/decision-confirmation.tsx
 msgctxt "a comment on an answer to a decision"
 msgid "Comment"
@@ -5078,7 +5059,7 @@ msgid "Configuration"
 msgstr "Configuratie"
 
 #: src/frame/ui-words.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Confirm"
 msgstr "Bevestigen"
 
@@ -5308,18 +5289,13 @@ msgstr "Bezig met koppelen…"
 #: src/apps/resource-bindings.tsx
 #: src/chat/sources.tsx
 #: src/connections/app/words.ts
-#: src/inbox/item-detail.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
+#: src/home/home-outcome-body.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-flow.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Connection"
 msgstr "Verbinding"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Connection"
-msgstr "Koppeling"
 
 #: src/apps/resource-bindings.tsx
 msgid "Connection {connectionId}"
@@ -5932,11 +5908,6 @@ msgstr "Over een tegengehouden actie beslist"
 msgid "Decision"
 msgstr "Beslissing"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Decision"
-msgstr "Beslissing"
-
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Decision"
@@ -5953,12 +5924,11 @@ msgstr "Beslissingen en open vragen in mail en chats."
 #: src/agents/agent-share.tsx
 #: src/brain/skills-page.tsx
 #: src/chat/approval-parts.tsx
-#: src/inbox/approval-request.tsx
+#: src/home/home-yes-no.tsx
 msgid "Decline"
 msgstr "Weigeren"
 
 #: src/inbox/decision-card.tsx
-#: src/inbox/item-detail.tsx
 msgctxt "a workflow's decision"
 msgid "Decline"
 msgstr "Afwijzen"
@@ -5989,8 +5959,12 @@ msgstr "Een aan het bedrijf aangeboden agent afgewezen"
 msgid "Declined by {name} on {date}."
 msgstr "Afgewezen door {name} op {date}."
 
-#: src/inbox/approval-request.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-action-body.tsx
+#: src/home/home-held-write-body.tsx
+msgid "Declined on its own at {endsAt}."
+msgstr "Wordt op {endsAt} vanzelf afgewezen."
+
+#: src/home/home-yes-no.tsx
 msgid "Declined: {title}"
 msgstr "Afgewezen: {title}"
 
@@ -6247,7 +6221,7 @@ msgstr "Desktop"
 #: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/chat/approval-parts.tsx
-#: src/inbox/approval-request.tsx
+#: src/home/home-yes-no.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 #: src/settings/identity-card.tsx
 msgid "Details"
@@ -6337,7 +6311,7 @@ msgstr "Dicteren is gestopt. Wat je zei, blijft bewaard."
 msgid "Did not open"
 msgstr "Niet geopend"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Did this happen? {who}"
 msgstr "Is dit gebeurd? {who}"
 
@@ -6491,6 +6465,15 @@ msgctxt "close a notice"
 msgid "Dismiss"
 msgstr "Sluiten"
 
+#: src/home/home-notice-body.tsx
+msgctxt "sets a notice on Home aside"
+msgid "Dismiss"
+msgstr "Verbergen"
+
+#: src/home/home-notice-body.tsx
+msgid "Dismiss: {title}"
+msgstr "Verbergen: {title}"
+
 #: src/activity/audit-words.ts
 msgid "Dismissed a knowledge signal"
 msgstr "Een kennissignaal genegeerd"
@@ -6498,6 +6481,10 @@ msgstr "Een kennissignaal genegeerd"
 #: src/activity/audit-words.ts
 msgid "Dismissed an opportunity"
 msgstr "Een kans afgewezen"
+
+#: src/home/home-card.tsx
+msgid "Dismissed: {title}"
+msgstr "Verborgen: {title}"
 
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
@@ -6561,11 +6548,6 @@ msgstr "Doet hier dingen voor mensen"
 msgid "Does things for people in {name}"
 msgstr "Doet dingen voor mensen in {name}"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Domain"
-msgstr "Domein"
-
 #: src/apps/field-editor.tsx
 msgid "Don’t allow it while this record links to it"
 msgstr "Niet toestaan zolang dit record ernaar linkt"
@@ -6587,6 +6569,7 @@ msgstr "klaar"
 #: src/apps/blueprints.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
+#: src/home/home-list.tsx
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/add-connection/words.ts
 #: src/settings/event-sources.tsx
@@ -6763,7 +6746,7 @@ msgstr "Uitgetekend als workflow"
 msgid "Drawn as a workflow: {workflow}"
 msgstr "Uitgetekend als workflow: {workflow}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Drive"
 msgstr "Schijf"
 
@@ -7243,7 +7226,7 @@ msgid "European Union"
 msgstr "Europese Unie"
 
 #: src/activity/audit-log.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/workflows/workflow-flow.tsx
 #: src/workflows/workflow-triggers.tsx
 msgid "Event"
@@ -7442,10 +7425,6 @@ msgstr "Iedereen in het bedrijf"
 #: src/agents/new-agent.tsx
 msgid "Everyone in the company can ask it."
 msgstr "Iedereen in het bedrijf kan hem iets vragen."
-
-#: src/inbox/items.ts
-msgid "Everyone in the company reads your answer, with your name."
-msgstr "Iedereen in het bedrijf leest je antwoord, met je naam."
 
 #: src/connections/sync-places.tsx
 msgid "Everyone in the company will be able to read everything in the places you pick, whatever their permissions in {label}."
@@ -7653,10 +7632,6 @@ msgctxt "thinking effort"
 msgid "Extra high"
 msgstr "Extra hoog"
 
-#: src/inbox/inbox-page.tsx
-msgid "Facts"
-msgstr "Feiten"
-
 #: src/workflows/today-lanes.tsx
 msgctxt "a run that ended in failure"
 msgid "failed"
@@ -7672,11 +7647,6 @@ msgstr "mislukt"
 #: src/routes/_shell.workflows.runs.tsx
 #: src/settings/ai-providers.tsx
 #: src/workflows/workflow-diagram.tsx
-msgid "Failed"
-msgstr "Mislukt"
-
-#: src/inbox/approval-request.tsx
-msgctxt "a decline that did not go through"
 msgid "Failed"
 msgstr "Mislukt"
 
@@ -7697,11 +7667,6 @@ msgstr "Mislukt"
 
 #: src/frame/ui-words.tsx
 msgctxt "an answer that did not go through"
-msgid "Failed"
-msgstr "Mislukt"
-
-#: src/inbox/approval-request.tsx
-msgctxt "an approval that did not go through"
 msgid "Failed"
 msgstr "Mislukt"
 
@@ -7790,7 +7755,7 @@ msgstr "Bestand {where}: {message}"
 #: src/apps/app-code.tsx
 #: src/chat/chat-files.tsx
 #: src/frame/ui-words.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 #: src/workflows/workflow-flow.tsx
 msgid "Files"
 msgstr "Bestanden"
@@ -8015,7 +7980,7 @@ msgstr "Voetnoot {number}"
 
 #: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "For"
 msgstr "Voor"
 
@@ -8091,6 +8056,10 @@ msgstr "Bijvoorbeeld Personio of Twinfield"
 msgid "For example: read new hires and prepare their first day"
 msgstr "Bijvoorbeeld: nieuwe medewerkers lezen en hun eerste dag voorbereiden"
 
+#: src/home/home-list-foot.tsx
+msgid "For later"
+msgstr "Voor later"
+
 #: src/settings/stephen-settings.tsx
 msgid "For Microsoft 365 and Google Workspace, Grasp asks each sign-in only for the access of the kinds that are on. What each tool may do in chats is chosen on each connection's page, under Connectors."
 msgstr "Voor Microsoft 365 en Google Workspace vraagt Grasp bij elke aanmelding alleen de toegang van de soorten die aan staan. Wat elke tool in chats mag doen, kies je op de pagina van elke verbinding, onder Connectoren."
@@ -8152,7 +8121,7 @@ msgstr "10 seconden vooruit"
 msgid "Forwarded to our team"
 msgstr "Doorgestuurd naar ons team"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Found"
 msgstr "Gevonden"
 
@@ -8197,11 +8166,6 @@ msgstr "Via een webhook"
 #: src/brain/memories-page.tsx
 msgid "From a workflow run, version {version}"
 msgstr "Uit een workflowrun, versie {version}"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: something an App told the person"
-msgid "From an App"
-msgstr "Van een App"
 
 #: src/brain/memories-page.tsx
 msgid "From an upload, version {version}"
@@ -8413,6 +8377,21 @@ msgstr "Gaat de ene of de andere kant op volgens een regel."
 msgid "Good"
 msgstr "Goed"
 
+#: src/home/home-greeting.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good afternoon"
+msgstr "Goedemiddag"
+
+#: src/home/home-greeting.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good evening"
+msgstr "Goedenavond"
+
+#: src/home/home-greeting.tsx
+msgctxt "the day's greeting, before the name"
+msgid "Good morning"
+msgstr "Goedemorgen"
+
 #: src/onboarding/leads-step.tsx
 msgid "Good, I’ll start with the leads you selected."
 msgstr "Mooi, ik begin bij de teamleiders die je hebt aangegeven."
@@ -8453,7 +8432,7 @@ msgstr "{name} toestaan"
 msgid "Grant {who}?"
 msgstr "{who} verlenen?"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-action-body.tsx
 msgid "Grant it"
 msgstr "Verlenen"
 
@@ -8773,7 +8752,7 @@ msgstr "Grasp bewaart wat je Stephen in een chat-app schrijft, zodat hij het ges
 msgid "Grasp knows nothing about this work in its own words yet."
 msgstr "Grasp weet nog niets over dit werk in eigen woorden."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Grasp lets it be sent once more, exactly as before, and a run waiting on it sends it again now. Nothing is undone: if it did take effect on {connection}, it takes effect twice."
 msgstr "Grasp laat het nog één keer versturen, precies zoals eerder, en een run die erop wacht verstuurt het nu opnieuw. Niets wordt ongedaan gemaakt: als het op {connection} toch effect had, heeft het twee keer effect."
 
@@ -8818,7 +8797,7 @@ msgstr "Grasp leest je directory één keer per dag uit en houdt leden, hun team
 msgid "Grasp records this answer only once you confirm it here. Check what is asked and what you answer."
 msgstr "Grasp legt dit antwoord pas vast als je het hier bevestigt. Controleer wat er gevraagd wordt en wat je antwoordt."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Grasp records your word that it took effect and never sends it again; a run waiting on it goes on without the answer that was lost. Nothing is changed or undone on {connection}."
 msgstr "Grasp legt vast dat het volgens jou effect had en verstuurt het nooit meer; een run die erop wacht gaat verder zonder het verloren antwoord. Op {connection} wordt niets gewijzigd of ongedaan gemaakt."
 
@@ -9162,6 +9141,9 @@ msgid "Hold to delete the key"
 msgstr "Ingedrukt houden om de sleutel te verwijderen"
 
 #: src/frame/app-sidebar.tsx
+#: src/home/home-page.tsx
+#: src/home/home-pending.tsx
+#: src/routes/_shell.inbox.tsx
 msgid "Home"
 msgstr "Start"
 
@@ -9491,6 +9473,10 @@ msgstr "In {team} via de directory."
 msgid "In {teams} documents"
 msgstr "In documenten van {teams}"
 
+#: src/home/home-later-menu.tsx
+msgid "In 1 hour"
+msgstr "Over 1 uur"
+
 #: src/agents/new-agent-start.tsx
 msgid "In a chat"
 msgstr "In een chat"
@@ -9541,12 +9527,6 @@ msgstr "In je apps"
 #: src/brain/memories-page.tsx
 msgid "In your own words, as you would tell a colleague."
 msgstr "In je eigen woorden, zoals je het een collega zou vertellen."
-
-#: src/frame/app-sidebar.tsx
-#: src/inbox/inbox-page.tsx
-#: src/inbox/inbox-pending.tsx
-msgid "Inbox"
-msgstr "Inbox"
 
 #: src/agents/agent-templates.ts
 msgid "Inbox sorter"
@@ -9793,11 +9773,11 @@ msgstr "Dit kon niet worden gelezen. Laad de pagina opnieuw."
 msgid "It didn't answer."
 msgstr "Hij antwoordde niet."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "It didn't happen"
 msgstr "Het is niet gebeurd"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "It didn't happen: {who}"
 msgstr "Het is niet gebeurd: {who}"
 
@@ -9805,11 +9785,11 @@ msgstr "Het is niet gebeurd: {who}"
 msgid "It didn't run on {when}"
 msgstr "Niet gedraaid op {when}"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "It happened"
 msgstr "Het is gebeurd"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "It happened: {who}"
 msgstr "Het is gebeurd: {who}"
 
@@ -9987,6 +9967,10 @@ msgstr "Het ging vandaag door geen andere workflow."
 msgid "It works in no app."
 msgstr "Hij werkt in geen enkele app."
 
+#: src/home/home-held-write-body.tsx
+msgid "It would visit {hosts}."
+msgstr "Het zou {hosts} bezoeken."
+
 #: src/brain/memories-page.tsx
 msgid "It's wrong"
 msgstr "Dit klopt niet"
@@ -10035,7 +10019,7 @@ msgstr "Het tegoed van het account is op."
 msgid "Its address is made when you add it: {address}, with a code nobody can guess."
 msgstr "Het adres wordt gemaakt als je hem toevoegt: {address}, met een code die niemand kan raden."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Its answer was lost: nobody can tell whether it took effect."
 msgstr "Het antwoord ging verloren: niemand weet of het effect had."
 
@@ -10109,7 +10093,7 @@ msgstr "De runs hebben geen bestand geschreven dat jij mag zien."
 msgid "Its runs kept failing to start, so it starts no more until whoever made it turns it on again."
 msgstr "Zijn runs konden steeds niet starten, dus hij start niets meer tot wie hem maakte hem weer aanzet."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Its runs kept failing to start, so it starts no more. Fix what stopped them, then turn it on again in the workflow's Triggers: it goes on from its next time."
 msgstr "Zijn runs bleven mislukken bij het starten, dus hij start niet meer. Los op wat ze tegenhield en zet hem daarna weer aan bij de triggers van de workflow: hij gaat verder vanaf zijn volgende moment."
 
@@ -10440,6 +10424,17 @@ msgstr "Vorige week"
 msgid "Lasting facts"
 msgstr "Vaste feiten"
 
+#: src/home/home-later-menu.tsx
+msgctxt "puts a card on Home off until later"
+msgid "Later"
+msgstr "Later"
+
+#: src/home/home-list-foot.tsx
+msgctxt "how many cards on Home are put off until later"
+msgid "Later ({count})"
+msgstr "Later ({count})"
+
+#: src/home/home-later-menu.tsx
 #: src/interview/start.tsx
 msgid "Later today"
 msgstr "Later vandaag"
@@ -10510,11 +10505,6 @@ msgstr "Deze pagina verlaten?"
 #: src/workflows/workflow-diagram.tsx
 msgid "Leaves this list"
 msgstr "Verlaat deze lijst"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: events at a connection that didn't fit and were left out"
-msgid "Left out"
-msgstr "Weggelaten"
 
 #: src/apps/release-controls.tsx
 msgid "Legal hold: {hold}"
@@ -10802,7 +10792,6 @@ msgstr "Live, wordt gemeten"
 
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/inbox/inbox-page.tsx
 msgid "Loaded"
 msgstr "Geladen"
 
@@ -10994,7 +10983,7 @@ msgstr "Gemaakt op {date}."
 msgid "Madrid"
 msgstr "Madrid"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Mail"
 msgstr "E-mail"
 
@@ -11019,7 +11008,7 @@ msgstr "Mail naar het eigen adres van de workflow start hem."
 msgid "Mail that asks for something."
 msgstr "Mail die om iets vraagt."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Mailbox"
 msgstr "Postvak"
 
@@ -11747,6 +11736,10 @@ msgstr "Nieuwe optie"
 msgid "New table"
 msgstr "Nieuwe tabel"
 
+#: src/home/home-greeting.tsx
+msgid "New tasks will show up here."
+msgstr "Nieuwe taken verschijnen hier."
+
 #: src/settings/teams.tsx
 msgid "New team"
 msgstr "Nieuw team"
@@ -11825,6 +11818,10 @@ msgstr "Volgende stap"
 msgid "Next times"
 msgstr "Volgende keren"
 
+#: src/home/home-later-menu.tsx
+msgid "Next week"
+msgstr "Volgende week"
+
 #: src/onboarding/company-step.tsx
 msgid "Next, let’s bring in your company directory. Connect your {signIn} account so I can see who works where—that way I’ll know who to reach out to later."
 msgstr "Nu brengen we je organisatie in kaart. Koppel je {signIn}-account, zodat ik zie wie in welk team zit en ik straks weet met wie ik kan praten."
@@ -11859,6 +11856,10 @@ msgstr "Nog geen {many}."
 #: src/frame/ui-words.tsx
 msgid "No {unit}"
 msgstr "Geen {unit}"
+
+#: src/home/home-source-badge.tsx
+msgid "No account named"
+msgstr "Geen account genoemd"
 
 #: src/connections/permissions/action-list.tsx
 msgid "No action matches."
@@ -12061,10 +12062,6 @@ msgstr "Geldt niet meer sinds {ended}"
 #: src/connections/connection-tools.tsx
 msgid "No longer offered"
 msgstr "Niet meer aangeboden"
-
-#: src/inbox/inbox-page.tsx
-msgid "No longer waits for you"
-msgstr "Wacht niet meer op je"
 
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
@@ -12567,11 +12564,6 @@ msgstr "Niet gevonden. Misschien is het hernoemd of verwijderd."
 msgid "Not great"
 msgstr "Niet zo goed"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: a mailbox or drive connect stopped hearing"
-msgid "Not hearing"
-msgstr "Geen ontvangst"
-
 #: src/settings/directory-placement.tsx
 msgid "Not in a team"
 msgstr "In geen team"
@@ -12616,7 +12608,6 @@ msgstr "Nog niet live"
 
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/inbox/inbox-page.tsx
 msgid "Not loaded"
 msgstr "Niet geladen"
 
@@ -12839,10 +12830,6 @@ msgstr "Er wordt nog niets bewaard."
 msgid "Nothing is made until you say Build it. You can change any of it first."
 msgstr "Er wordt niets gemaakt tot je op Bouwen klikt. Je kunt eerst alles aanpassen."
 
-#: src/inbox/items.ts
-msgid "Nothing is sent or changed on {connection} until you approve it, with exactly what is shown."
-msgstr "Er wordt niets verzonden of gewijzigd op {connection} totdat je het goedkeurt, met precies wat wordt getoond."
-
 #: src/interview/start.tsx
 msgid "Nothing is shared until you’ve reviewed and approved it."
 msgstr "Er wordt niets gedeeld voordat je het hebt nagelezen en goedgekeurd."
@@ -12938,14 +12925,6 @@ msgstr "Nog niets aangezet"
 #: src/chat/package-requests.tsx
 msgid "Nothing uses them until you approve. Known malware is always refused."
 msgstr "Niets gebruikt ze tot je ze goedkeurt. Bekende malware wordt altijd geweigerd."
-
-#: src/inbox/inbox-page.tsx
-msgid "Nothing waits for you"
-msgstr "Er wacht niets op je"
-
-#: src/frame/app-sidebar.tsx
-msgid "Nothing waits for you."
-msgstr "Er wacht niets op je."
 
 #: src/apps/app-data.tsx
 msgid "Nothing was added. Fix these rows and try again."
@@ -13284,7 +13263,7 @@ msgstr "Alleen"
 msgid "Only {accounts}"
 msgstr "Alleen {accounts}"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Only {person} can say whether it happened."
 msgstr "Alleen {person} kan zeggen of het gebeurd is."
 
@@ -13459,7 +13438,7 @@ msgstr "Alleen jij ziet dit"
 #: src/brain/activity-page.tsx
 #: src/chat/sidebar-chats.tsx
 #: src/connections/request-app-dialog.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-notice-body.tsx
 msgid "Open"
 msgstr "Openen"
 
@@ -13545,7 +13524,7 @@ msgstr "Open sinds {date}. Tot er een antwoord is, blijft dit onbekend, nooit nu
 msgid "Open tasks and their due dates."
 msgstr "Openstaande taken en hun deadlines."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-notice-body.tsx
 msgid "Open the App"
 msgstr "De App openen"
 
@@ -13553,7 +13532,7 @@ msgstr "De App openen"
 msgid "Open the chat"
 msgstr "De chat openen"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-notice-body.tsx
 msgid "Open the connection"
 msgstr "Verbinding openen"
 
@@ -13811,7 +13790,7 @@ msgctxt "what the Brain remembers about something"
 msgid "Owns"
 msgstr "Is eigenaar van"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Package"
 msgstr "Pakket"
 
@@ -13823,12 +13802,7 @@ msgstr "Pakketaanvragen"
 msgid "Packages"
 msgstr "Pakketten"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: what a scan found of approved packages"
-msgid "Packages"
-msgstr "Pakketten"
-
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Packages of {name} were revoked as malware"
 msgstr "Pakketten van {name} zijn ingetrokken als malware"
 
@@ -13884,6 +13858,10 @@ msgstr "Parameters"
 msgid "Paris"
 msgstr "Parijs"
 
+#: src/inbox/read-waiting.ts
+msgid "Part of Home couldn't be loaded, so some items may be missing. Reload the page to try again."
+msgstr "Een deel van Start kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
+
 #: src/error-words.ts
 msgid "Part of the archived audit trail can't be read. Choose Check now under Integrity and archive to see where."
 msgstr "Een deel van de gearchiveerde audittrail kan niet worden gelezen. Kies Nu controleren onder Integriteit en archief om te zien waar."
@@ -13904,13 +13882,9 @@ msgstr "Een deel van wat is verstuurd is hierboven ingekort. Toon alles, of prec
 msgid "Part of what will be sent is cut short above. Show it all, or exactly what will be sent, to confirm."
 msgstr "Een deel van wat wordt verstuurd, is hierboven ingekort. Toon alles, of precies wat wordt verstuurd, om te bevestigen."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Part of what will be sent is cut short. Open Details and show it all, or exactly what will be sent, to confirm."
 msgstr "Een deel van wat er verstuurd wordt is ingekort. Open Details en toon alles, of precies wat er verstuurd wordt, om te bevestigen."
-
-#: src/inbox/read-waiting.ts
-msgid "Part of your inbox couldn't be loaded, so some items may be missing. Reload the page to try again."
-msgstr "Een deel van je inbox kon niet worden geladen, dus er kunnen items ontbreken. Laad de pagina opnieuw om het nog eens te proberen."
 
 #: src/brain/sources-page.tsx
 msgid "Passages"
@@ -14084,11 +14058,6 @@ msgstr "Eigen agents van mensen"
 msgid "Permission"
 msgstr "Toestemming"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Permission"
-msgstr "Machtiging"
-
 #: src/apps/resource-bindings.tsx
 msgid "Permission {permission}"
 msgstr "Recht {permission}"
@@ -14195,7 +14164,7 @@ msgstr "Aan het begin vastzetten"
 msgid "Pixel sand"
 msgstr "Pixelzand"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Place"
 msgstr "Plek"
 
@@ -14499,7 +14468,7 @@ msgid "Queries, mutations and actions of {app}"
 msgstr "Queries, mutaties en acties van {app}"
 
 #: src/agents/new-agent.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Question"
 msgstr "Vraag"
@@ -14738,7 +14707,7 @@ msgstr "{path} lezen"
 msgid "Reading {path} in the docs"
 msgstr "{path} in de docs lezen"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Reading it kept failing, so your triggers there start nothing new for now. Grasp keeps trying; if it doesn't come back, check the connection."
 msgstr "Het lezen bleef mislukken, dus je triggers daar starten voorlopig niets nieuws. Grasp blijft het proberen; als het niet terugkomt, controleer dan de verbinding."
 
@@ -14807,7 +14776,7 @@ msgstr "Redeneren"
 msgid "Recalled from the Brain"
 msgstr "Uit het Brein opgehaald"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Receipt"
 msgstr "Ontvangstbewijs"
 
@@ -15382,11 +15351,6 @@ msgctxt "column: what happened in a run"
 msgid "Result"
 msgstr "Resultaat"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Result"
-msgstr "Resultaat"
-
 #: src/chat/answer-steps.tsx
 msgctxt "what a tool gave back"
 msgid "Result"
@@ -15422,12 +15386,16 @@ msgstr "{name} buiten gebruik stellen?"
 msgid "Retried"
 msgstr "Opnieuw geprobeerd"
 
+#: src/home/home-card-parts.tsx
+msgid "Retry"
+msgstr "Opnieuw proberen"
+
 #: src/workflows/workflow-flow.tsx
 msgid "Returns"
 msgstr "Geeft terug"
 
 #: src/agents/new-agent.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 msgid "Review"
 msgstr "Beoordelen"
 
@@ -15785,11 +15753,11 @@ msgstr "Gezegd door vijf of meer mensen in het hele bedrijf"
 msgid "Said in an interview"
 msgstr "Gezegd in een interview"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Said it didn't happen: {who}."
 msgstr "Gezegd dat het niet is gebeurd: {who}."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Said it happened: {who}."
 msgstr "Gezegd dat het is gebeurd: {who}."
 
@@ -15966,11 +15934,11 @@ msgstr "Opslaan in het geheugen"
 msgid "Say in plain words what it should do, as to a new colleague."
 msgstr "Zeg in gewone woorden wat hij moet doen, zoals tegen een nieuwe collega."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Say it didn't happen?"
 msgstr "Zeggen dat het niet is gebeurd?"
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-outcome-body.tsx
 msgid "Say it happened?"
 msgstr "Zeggen dat het is gebeurd?"
 
@@ -16350,8 +16318,8 @@ msgstr "Bezig met sturen"
 msgid "Sensitive"
 msgstr "Gevoelig"
 
-#: src/inbox/item-detail.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
+#: src/home/home-outcome-body.tsx
 #: src/settings/interview-links.tsx
 msgid "Sent"
 msgstr "Verstuurd"
@@ -16519,11 +16487,11 @@ msgstr "Delen"
 msgid "Share {name}"
 msgstr "{name} delen"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Share {name} with {team}?"
 msgstr "{name} met {team} delen?"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Share {name} with the company?"
 msgstr "{name} met het bedrijf delen?"
 
@@ -16649,6 +16617,7 @@ msgid "Show again"
 msgstr "Weer tonen"
 
 #: src/frame/ui-words.tsx
+#: src/home/home-list-foot.tsx
 msgid "Show all"
 msgstr "Alles tonen"
 
@@ -16708,6 +16677,7 @@ msgstr "Sleutel tonen"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/home/home-list-foot.tsx
 msgid "Show less"
 msgstr "Minder tonen"
 
@@ -16810,7 +16780,7 @@ msgstr "Aanmelden"
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
 #: src/connections/integration-item.tsx
-#: src/inbox/item-detail.tsx
+#: src/home/home-decision-body.tsx
 msgid "Sign in again"
 msgstr "Opnieuw aanmelden"
 
@@ -16832,7 +16802,7 @@ msgstr "Aanmelden bij {app}"
 
 #: src/connections/connect-dialog.tsx
 #: src/connections/integration-item.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Sign in to {app} again"
 msgstr "Opnieuw aanmelden bij {app}"
 
@@ -16951,7 +16921,7 @@ msgctxt "kind of app"
 msgid "Signing"
 msgstr "Digitaal ondertekenen"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/routes/_shell.settings.members.tsx
 msgid "Since"
 msgstr "Sinds"
@@ -16984,11 +16954,6 @@ msgstr "Omvang gewijzigd naar {people}"
 msgid "Size changed to unknown"
 msgstr "Omvang gewijzigd naar onbekend"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: a skill someone asked to share with the company"
-msgid "Skill"
-msgstr "Skill"
-
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
 msgctxt "the Brain's skills page"
@@ -16996,11 +16961,6 @@ msgid "Skills"
 msgstr "Skills"
 
 #: src/onboarding/plan-story.tsx
-msgid "Skip"
-msgstr "Overslaan"
-
-#: src/inbox/inbox-page.tsx
-msgctxt "put a to-do card at the back of the pile"
 msgid "Skip"
 msgstr "Overslaan"
 
@@ -17044,6 +17004,14 @@ msgctxt "the chat box's edge"
 msgid "Smooth"
 msgstr "Zacht"
 
+#: src/error-words.ts
+msgid "Snooze time must be between one minute and thirty days from now."
+msgstr "De tijd om uit te stellen moet tussen één minuut en dertig dagen vanaf nu liggen."
+
+#: src/home/home-card.tsx
+msgid "Snoozed until {when}: {title}"
+msgstr "Uitgesteld tot {when}: {title}"
+
 #: src/interview/guide.tsx
 msgid "So, that’s pretty much it in a nutshell. There really are no wrong answers—we’re just having a quick chat about what your day-to-day looks like, to see where things could be smarter or easier. Press me whenever you’re ready."
 msgstr "Nou, dat is het eigenlijk in een notendop. Er zijn echt geen foute antwoorden—we hebben gewoon even een kort gesprek over hoe jouw werkdag eruitziet, om samen te ontdekken waar dingen slimmer of makkelijker kunnen. Druk maar op mij zodra je er klaar voor bent."
@@ -17053,7 +17021,7 @@ msgstr "Nou, dat is het eigenlijk in een notendop. Er zijn echt geen foute antwo
 msgid "Some connectors can't be loaded right now. Try again in a few minutes."
 msgstr "Sommige connectoren kunnen nu niet worden geladen. Probeer het over een paar minuten opnieuw."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Some events there didn't fit what the connection's connector expects, so Grasp left them out and your triggers started nothing for them. Grasp keeps reading new events but won't go back for these: check the account for what your triggers missed, and handle it by hand."
 msgstr "Sommige gebeurtenissen daar pasten niet bij wat de connector van de verbinding verwacht, dus Grasp heeft ze weggelaten en je triggers hebben er niets voor gestart. Grasp blijft nieuwe gebeurtenissen lezen, maar gaat niet terug voor deze: kijk in het account wat je triggers hebben gemist en handel het zelf af."
 
@@ -17117,7 +17085,7 @@ msgstr "Iemand anders heeft dit tegelijk gewijzigd. Laad de pagina opnieuw en pr
 msgid "Someone else changed who can use this connection. Reload the page, then make your change."
 msgstr "Iemand anders heeft gewijzigd wie deze koppeling kan gebruiken. Laad de pagina opnieuw en breng dan je wijziging aan."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Someone else made another version of this workflow live. Your triggers start it from now on, acting as you. Its History shows who changed what; turn a trigger off in its Triggers if you don't want that."
 msgstr "Iemand anders heeft een andere versie van deze workflow live gezet. Je triggers starten die vanaf nu, namens jou. In de geschiedenis zie je wie wat heeft veranderd; zet een trigger uit bij de triggers als je dat niet wilt."
 
@@ -17388,7 +17356,7 @@ msgid "Start · Webhook"
 msgstr "Start · Webhook"
 
 #: src/chat/approvals.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Start {name}?"
 msgstr "{name} starten?"
 
@@ -17400,7 +17368,7 @@ msgstr "Een run starten"
 msgid "Start each day knowing the few things that matter most."
 msgstr "Begin elke dag met de paar dingen die het meest tellen."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-action-body.tsx
 msgid "Start it"
 msgstr "Starten"
 
@@ -17648,7 +17616,7 @@ msgid "stopped"
 msgstr "gestopt"
 
 #: src/chat/answer-steps.tsx
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/workflows/workflow-triggers.tsx
 msgid "Stopped"
 msgstr "Gestopt"
@@ -17674,11 +17642,6 @@ msgstr "Gestopt met volgen wat er bij een verbinding verandert"
 #: src/activity/audit-words.ts
 msgid "Stopped matching a directory group to a team"
 msgstr "Een directorygroep niet meer aan een team gekoppeld"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Stopped schedule"
-msgstr "Gestopt schema"
 
 #: src/activity/audit-words.ts
 msgid "Stopped the Brain using someone's workflow results, as they lost the workflow"
@@ -18178,6 +18141,10 @@ msgid "That isn't a value this parameter takes."
 msgstr "Deze parameter accepteert die waarde niet."
 
 #: src/error-words.ts
+msgid "That isn't an item of what waits."
+msgstr "Dat is geen item van wat op je wacht."
+
+#: src/error-words.ts
 msgid "That isn't something an interview takes."
 msgstr "Dat kan een interview niet aannemen."
 
@@ -18224,10 +18191,6 @@ msgstr "Daarom ontvang je deze week een persoonlijke link voor een gesprek met S
 #: src/frame/ui-words.tsx
 msgid "The {many} did not load"
 msgstr "De {many} zijn niet geladen"
-
-#: src/inbox/item-detail.tsx
-msgid "The {role}"
-msgstr "{role}"
 
 #: src/error-words.ts
 msgid "The access given didn't match what Grasp asked for, so nothing was connected. Ask your company's admin for this service to approve it, then connect again."
@@ -18599,7 +18562,7 @@ msgstr "De visie van het bedrijf"
 msgid "The connection didn't finish because of a problem on Grasp's side. Try connecting again."
 msgstr "Het koppelen is niet afgerond door een probleem aan de kant van Grasp. Probeer opnieuw te koppelen."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "The connection stopped working. Workflows that use it wait until someone signs in again."
 msgstr "De koppeling werkt niet meer. Workflows die hem gebruiken, wachten tot iemand opnieuw inlogt."
 
@@ -18723,10 +18686,6 @@ msgstr "De header is een naam van letters, cijfers en streepjes, en niet een die
 msgid "The history of your changes couldn't be read. Try again in a moment."
 msgstr "De geschiedenis van je wijzigingen kon niet gelezen worden. Probeer het zo opnieuw."
 
-#: src/inbox/inbox-page.tsx
-msgid "The inbox didn't load"
-msgstr "De inbox is niet geladen"
-
 #: src/workflows/workflow-triggers.tsx
 msgid "The input each run starts with, as JSON"
 msgstr "De invoer waarmee elke run start, als JSON"
@@ -18826,6 +18785,10 @@ msgstr "Het model dat je voor kleine taken hebt gekozen is niet meer beschikbaar
 msgid "The monthly budget for AI is not set yet."
 msgstr "Het maandbudget voor AI is nog niet vastgesteld."
 
+#: src/home/home-greeting.tsx
+msgid "The most urgent comes first."
+msgstr "Het dringendste staat bovenaan."
+
 #: src/connections/add-connector.tsx
 msgid "The name holds a character that doesn't show, such as a zero-width space or a direction mark. Type it again rather than pasting it."
 msgstr "De naam bevat een teken dat je niet ziet, zoals een spatie zonder breedte of een richtingsteken. Typ hem opnieuw in plaats van hem te plakken."
@@ -18838,14 +18801,6 @@ msgstr "De nieuwe agent"
 #: src/settings/event-sources.tsx
 msgid "The new secret"
 msgstr "Het nieuwe geheim"
-
-#: src/inbox/inbox-page.tsx
-msgid "The next one"
-msgstr "De volgende"
-
-#: src/inbox/inbox-page.tsx
-msgid "The one before"
-msgstr "De vorige"
 
 #: src/agents/agent-form.tsx
 msgid "The one the person asking picks"
@@ -18908,7 +18863,7 @@ msgstr "Het voorbeeld is niet gestart"
 msgid "The preview started again to stay fast after many changes."
 msgstr "De preview is opnieuw gestart om na veel wijzigingen snel te blijven."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "De provider heeft de toegang geweigerd, dus je triggers daar starten niets nieuws. Meld je opnieuw aan bij de verbinding, of vraag wie haar beheert om de toegang terug te geven. Grasp vraagt het eens per dag opnieuw."
 
@@ -18948,7 +18903,7 @@ msgstr "Dezelfde pijn in meer dan één team"
 msgid "The same pain in other teams"
 msgstr "Dezelfde pijn in andere teams"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "The schedule of {workflowName} stopped"
 msgstr "Het schema van {workflowName} is gestopt"
 
@@ -18964,7 +18919,7 @@ msgstr "De afzender moet ondertekenen met het nieuwe geheim, dat je maar één k
 msgid "The service changed how it talks to Grasp, so nothing was done. Try again."
 msgstr "De dienst praat nu op een andere manier met Grasp, dus er is niets gedaan. Probeer het opnieuw."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "The service couldn't reliably tell Grasp what changed, so your triggers there start nothing new for now. Grasp tries again once a day. Connecting again won't fix it. If it doesn't come back, contact Grasp support."
 msgstr "De dienst kon Grasp niet betrouwbaar vertellen wat er veranderd is, dus je triggers daar starten voorlopig niets nieuws. Grasp probeert het één keer per dag opnieuw. Opnieuw koppelen helpt niet. Als het niet terugkomt, neem dan contact op met Grasp-support."
 
@@ -18992,7 +18947,7 @@ msgstr "De dienst reageerde niet, dus die kon nu niet worden gelezen. Probeer he
 msgid "The service didn't respond. Try again in a few minutes."
 msgstr "De dienst reageerde niet. Probeer het over een paar minuten opnieuw."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "The service has asked Grasp to wait on every read for more than a day, so nothing new arrives from there for now. Grasp waits as long as it asks and then reads on by itself. Connecting again won't change it."
 msgstr "De dienst vraagt Grasp al meer dan een dag om bij elke keer lezen te wachten, dus er komt daar voorlopig niets nieuws vandaan. Grasp wacht zo lang als gevraagd en leest daarna vanzelf verder. Opnieuw koppelen verandert daar niets aan."
 
@@ -19157,6 +19112,10 @@ msgstr "Er staan meer mensen in {signIn} dan ik aankan: tot {peopleMost} mensen 
 #: src/error-words.ts
 msgid "There are no changes to publish."
 msgstr "Er zijn geen wijzigingen om te publiceren."
+
+#: src/home/home-greeting.tsx
+msgid "There are no open tasks at the moment."
+msgstr "Er zijn op dit moment geen openstaande taken."
 
 #: src/brain/goals-editor.tsx
 msgid "There are no workflows to link yet."
@@ -19638,6 +19597,7 @@ msgid "This chat no longer exists."
 msgstr "Deze chat bestaat niet meer."
 
 #: src/chat/held-writes.tsx
+#: src/home/home-held-write-body.tsx
 msgid "This chat read private data: this may send it out"
 msgstr "Deze chat heeft privégegevens gelezen: dit kan ze naar buiten sturen"
 
@@ -19941,6 +19901,10 @@ msgstr "Dit is niet de directory waarmee je bedrijf bij Grasp inlogt. Koppel die
 #: src/error-words.ts
 msgid "This isn't your mailbox and you haven't been given access to it through Grasp, so nothing was done. An admin can give you access."
 msgstr "Dit is niet jouw mailbox en je hebt er via Grasp geen toegang toe gekregen, dus er is niets gedaan. Een beheerder kan je toegang geven."
+
+#: src/error-words.ts
+msgid "This item requires a decision and cannot be dismissed."
+msgstr "Dit item vraagt om een beslissing en kan niet worden verborgen."
 
 #: src/error-words.ts
 #: src/pages/page-links.ts
@@ -20254,7 +20218,7 @@ msgid "This service can't be connected yet: Grasp still has to set it up. Contac
 msgstr "Deze dienst kan nog niet worden gekoppeld: Grasp moet hem nog instellen. Neem contact op met Grasp-support."
 
 #: src/error-words.ts
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "This service isn't switched on for Grasp yet, so it couldn't be read. Connecting again won't fix it. Contact Grasp support."
 msgstr "Deze dienst staat nog niet aan voor Grasp, dus er kon niets worden gelezen. Opnieuw koppelen helpt niet. Neem contact op met Grasp-support."
 
@@ -20670,6 +20634,7 @@ msgstr "Verteld door het team dat het doet"
 msgid "Tomorrow {time}"
 msgstr "Morgen {time}"
 
+#: src/home/home-later-menu.tsx
 #: src/interview/start.tsx
 msgid "Tomorrow morning"
 msgstr "Morgenochtend"
@@ -20705,6 +20670,10 @@ msgstr "Er lopen te veel andere workflowstappen. Deze stap start zodra er een kl
 #: src/error-words.ts
 msgid "Too many runs of this workflow are already going for this person. Wait for one to finish, or stop one."
 msgstr "Er lopen al te veel runs van deze workflow voor deze persoon. Wacht tot er een klaar is, of stop er een."
+
+#: src/error-words.ts
+msgid "Too many snoozed or dismissed items. Reopen or settle some items first."
+msgstr "Te veel uitgestelde of verborgen items. Haal er eerst een paar terug of beslis erover."
 
 #: src/guest-sign-in.tsx
 msgid "Too many tries. Wait a minute, then try again."
@@ -20845,7 +20814,6 @@ msgstr "Proberen"
 #: src/frame/part-not-loaded.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-card.tsx
-#: src/inbox/inbox-page.tsx
 #: src/interview-routes.tsx
 #: src/interview/conversation.tsx
 #: src/onboarding/company-step.tsx
@@ -20867,7 +20835,6 @@ msgstr "Opnieuw proberen"
 
 #: src/chat/builds.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/inbox/inbox-page.tsx
 msgid "Trying again…"
 msgstr "Opnieuw proberen…"
 
@@ -20920,11 +20887,6 @@ msgstr "Stephen aan- of uitgezet, of gewijzigd wie hem mag bereiken"
 msgid "Turns long documents into the points that matter."
 msgstr "Brengt lange documenten terug tot de punten die tellen."
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: two sources disagree"
-msgid "Two answers"
-msgstr "Twee antwoorden"
-
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
 #: src/workflows/files-and-apps.tsx
@@ -20961,16 +20923,16 @@ msgstr "Typ je antwoord…"
 msgid "Unarchive"
 msgstr "Dearchiveren"
 
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Unconfirmed change"
-msgstr "Onbevestigde wijziging"
-
 #: src/agents/agent-wakes.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
 #: src/settings/workspace-name.tsx
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+#: src/home/home-card.tsx
+msgctxt "puts a card set aside back on Home"
 msgid "Undo"
 msgstr "Ongedaan maken"
 
@@ -21314,7 +21276,7 @@ msgstr "Geverifieerd"
 msgid "Verified through {entries}"
 msgstr "Geverifieerd tot en met {entries}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/workflows/resource-runs.tsx
 #: src/workflows/version-source.tsx
 msgid "Version"
@@ -21335,7 +21297,7 @@ msgstr "Versie {version}"
 msgid "Version {version} declares no binding to approve."
 msgstr "Versie {version} declareert geen koppeling om goed te keuren."
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Version {version} of {name} is live, but nothing starts it until an admin approves what it reaches: each model and connection it calls, and the Brain."
 msgstr "Versie {version} van {name} is live, maar niets start haar totdat een admin goedkeurt wat ze bereikt: elk model en elke verbinding die ze aanroept, en het Brain."
 
@@ -21408,7 +21370,6 @@ msgid "Viewed something as Grasp staff"
 msgstr "Als Grasp-medewerker iets bekeken"
 
 #: src/activity/audit-event.tsx
-#: src/frame/app-sidebar.tsx
 msgid "Views"
 msgstr "Weergaven"
 
@@ -21479,7 +21440,7 @@ msgstr "Wachten · Een tijd"
 msgid "Wait · Until something happens"
 msgstr "Wachten · Tot er iets gebeurt"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/interview/words.ts
 #: src/workflows/workflow-diagram.tsx
 msgid "Waiting"
@@ -21503,10 +21464,6 @@ msgstr "Wachten op {0}"
 #: src/connections/connect-dialog.tsx
 msgid "Waiting for {app}"
 msgstr "Wachten op {app}"
-
-#: src/inbox/sidebar-inbox.tsx
-msgid "Waiting for {duration}"
-msgstr "Wacht al {duration}"
 
 #: src/workflows/runs.tsx
 msgid "Waiting for {label}, which has been limiting requests since {since}. The run goes on by itself once {label} responds normally."
@@ -21583,11 +21540,6 @@ msgstr "Wacht op je goedkeuring"
 msgid "Waiting for your OK"
 msgstr "Wacht op je akkoord"
 
-#: src/inbox/sidebar-inbox.tsx
-msgctxt "sidebar: the inbox items that have waited longest"
-msgid "Waiting longest"
-msgstr "Wacht het langst"
-
 #: src/workflows/workflow-flow.tsx
 msgid "Waits for"
 msgstr "Wacht"
@@ -21625,7 +21577,6 @@ msgstr "wacht op je rol, {role}"
 msgid "waits on your team, {team}"
 msgstr "wacht op je team, {team}"
 
-#: src/inbox/items.ts
 #: src/workflows/workflow-flow.tsx
 msgid "Waits until"
 msgstr "Wacht tot"
@@ -21999,7 +21950,7 @@ msgstr "Wat hij moet weten en hoe hij moet werken."
 msgid "What it should know and how it should work. Grasp's own rules always hold over these."
 msgstr "Wat hij moet weten en hoe hij moet werken. De regels van Grasp gaan hier altijd boven."
 
-#: src/inbox/item-detail.tsx
+#: src/home/home-action-body.tsx
 msgid "What it starts with"
 msgstr "Waarmee hij start"
 
@@ -22168,6 +22119,10 @@ msgstr "Wat ze ons vertelden"
 msgid "What they want instead"
 msgstr "Wat ze liever willen"
 
+#: src/home/home-held-write-body.tsx
+msgid "What this came through can no longer be read, so it can't be confirmed. Decline it, and ask for it again."
+msgstr "Waar dit via kwam, is niet meer te lezen, dus je kunt het niet bevestigen. Wijs het af en vraag het opnieuw aan."
+
 #: src/inbox/decision-confirmation.tsx
 msgid "What this decision asks can't be shown right now, so it can't be answered yet. Try again in a moment."
 msgstr "Wat deze beslissing vraagt, kan nu niet worden getoond. Ze kan daarom nog niet worden beantwoord. Probeer het zo opnieuw."
@@ -22204,8 +22159,8 @@ msgstr "Waar je naar kijkt"
 msgid "What to show of the traces"
 msgstr "Wat van de sporen te tonen"
 
-#: src/inbox/inbox-page.tsx
-#: src/inbox/inbox-pending.tsx
+#: src/home/home-list.tsx
+#: src/home/home-pending.tsx
 msgid "What waits on you"
 msgstr "Wat op je wacht"
 
@@ -22398,7 +22353,7 @@ msgstr "Als je publiceert"
 msgid "When, as a cron expression"
 msgstr "Wanneer, als cron-expressie"
 
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 #: src/interview/words.ts
 msgid "Where"
 msgstr "Waar"
@@ -22446,6 +22401,7 @@ msgid "Where the work passes on"
 msgstr "Waar het werk wordt doorgegeven"
 
 #: src/chat/held-writes.tsx
+#: src/home/home-held-write-body.tsx
 msgid "Where this came from couldn't be checked: look at it closely before you confirm it"
 msgstr "Waar dit vandaan komt, kon niet worden gecontroleerd: bekijk het goed voordat je het bevestigt"
 
@@ -22741,7 +22697,6 @@ msgstr "Bepaald wat er beter kan"
 #: src/activity/audit-event.tsx
 #: src/apps/app-workflows.tsx
 #: src/connections/app/words.ts
-#: src/inbox/items.ts
 #: src/routes/_shell.workflows.$workflow.tsx
 #: src/workflows/runs.tsx
 #: src/workflows/workflow-rows.tsx
@@ -22757,11 +22712,6 @@ msgstr "Workflow"
 #: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
 msgstr "Workflow {workflow}"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind: another version of a workflow the person's triggers start went live"
-msgid "Workflow changed"
-msgstr "Workflow gewijzigd"
 
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 #: src/routes/_shell.workflows.$workflow.tsx
@@ -22780,11 +22730,6 @@ msgstr "Workflowrun"
 #: src/settings/audit-archive.tsx
 msgid "Workflow run details"
 msgstr "Details van workflowruns"
-
-#: src/inbox/inbox-kind.tsx
-msgctxt "inbox item kind"
-msgid "Workflow start"
-msgstr "Workflowstart"
 
 #: src/brain/goals-editor.tsx
 #: src/brain/sources-page.tsx
@@ -23247,6 +23192,10 @@ msgstr "Jullie werken in {name}"
 msgid "You’re about to visit an external website."
 msgstr "Je gaat naar een externe website."
 
+#: src/home/home-greeting.tsx
+msgid "You're all clear for today"
+msgstr "Je bent klaar voor vandaag"
+
 #: src/error-words.ts
 msgid "You're going a bit fast. Wait a minute, then continue."
 msgstr "Je gaat wat snel. Wacht een minuut en ga dan verder."
@@ -23373,10 +23322,6 @@ msgstr "Je wijzigingen gaan live voor iedereen met wie hij gedeeld is."
 msgid "Your changes were only partly published. Publish again to finish."
 msgstr "Je wijzigingen zijn maar deels gepubliceerd. Publiceer opnieuw om het af te ronden."
 
-#: src/inbox/items.ts
-msgid "Your chat's agent asked to start this workflow for you. Nothing runs until you confirm it, with exactly the input shown."
-msgstr "De agent van je chat wil deze workflow voor je starten. Er draait niets tot je het bevestigt, met precies de getoonde invoer."
-
 #: src/interview/guide.tsx
 msgid "your company"
 msgstr "jullie bedrijf"
@@ -23449,7 +23394,7 @@ msgid "Your company’s name"
 msgstr "De naam van je bedrijf"
 
 #: src/error-words.ts
-#: src/inbox/items.ts
+#: src/home/home-item-details.ts
 msgid "Your company's settings for this service don't allow Grasp to read it. Connecting again won't fix it. Ask whoever manages it at your company to allow Grasp."
 msgstr "De instellingen van je bedrijf voor deze dienst staan niet toe dat Grasp hem leest. Opnieuw koppelen helpt niet. Vraag wie hem in je bedrijf beheert om Grasp toe te staan."
 
@@ -23623,39 +23568,39 @@ msgstr "Skills van je teams"
 msgid "Your time ({zone})"
 msgstr "Jouw tijd ({zone})"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers missed events at {name}"
 msgstr "Je triggers hebben gebeurtenissen gemist bij {name}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers missed events at a connection"
 msgstr "Je triggers hebben gebeurtenissen gemist bij een verbinding"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers start a new version of {workflowName}"
 msgstr "Je triggers starten een nieuwe versie van {workflowName}"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new changes"
 msgstr "Je triggers ontvangen geen nieuwe wijzigingen meer"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new changes at {name}"
 msgstr "Je triggers ontvangen geen nieuwe wijzigingen van {name} meer"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new files"
 msgstr "Je triggers ontvangen geen nieuwe bestanden meer"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new files at {name}"
 msgstr "Je triggers ontvangen geen nieuwe bestanden van {name} meer"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new mail"
 msgstr "Je triggers ontvangen geen nieuwe e-mail meer"
 
-#: src/inbox/items.ts
+#: src/home/home-item-text.ts
 msgid "Your triggers stopped hearing new mail at {name}"
 msgstr "Je triggers ontvangen geen nieuwe e-mail van {name} meer"
 

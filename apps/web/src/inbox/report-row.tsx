@@ -35,7 +35,7 @@ import { useCore } from "../use-core.ts";
 import { ReportView } from "./report-view.tsx";
 import { ReportViewer } from "./report-viewer.tsx";
 
-// The weekly report as a row of the Inbox: it stands at the head of the
+// The weekly report as a row on Home: it stands at the head of the
 // list on the day the report on the week that closed is ready, and on
 // every other day as a quiet row at the list's foot, opening the week so
 // far. Opening it shows the report's page (report-view.tsx) in a sheet,

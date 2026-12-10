@@ -2,12 +2,25 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 
 import { chatLink } from "../chat/chat-link.ts";
-import type { Target } from "./items.ts";
 
-// A link to what an inbox item is about, as the prototype's
+// A link to what an item on Home is about, as the prototype's
 // (`components/target-link.tsx`): here a workflow, an App (or a
 // section of its settings), an integration's account, a chat, the
-// brain, or a decision's own page.
+// brain, the skills, or a decision's own page.
+
+/** Where an item can be opened: the page of what it is about. */
+export type Target =
+  | { kind: "independentWorkflow"; workflow: string; section?: "triggers" }
+  /**
+   * An App: its own page, or the section of its settings where what the
+   * item is about is decided.
+   */
+  | { kind: "app"; app: string; place?: "connections" }
+  | { kind: "integration"; integration: string }
+  | { kind: "chat"; chat: string }
+  | { kind: "brain" }
+  | { kind: "skills" }
+  | { kind: "decision"; decision: string };
 
 export const TargetLink = ({
   destination,
