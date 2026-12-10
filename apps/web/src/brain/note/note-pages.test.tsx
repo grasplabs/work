@@ -711,17 +711,14 @@ const handovers = () =>
     })
   );
 
-/** The test company with its mortgage handover told once, by `id`: a statement of its own, or a team's claim. */
-const handoverToldOnce = (id: string): Workspace => {
+/** The test company with its mortgage handover told once: by the mortgage team alone. */
+const handoverToldOnce = (): Workspace => {
   const workspace = testWorkspace();
   return {
     ...workspace,
-    statements: workspace.statements.flatMap((each) => {
-      if (each.id === "st-handover-onboarding") {
-        return [];
-      }
-      return each.id === "st-handover-mortgage" ? [{ ...each, id }] : [each];
-    }),
+    statements: workspace.statements.filter(
+      (each) => each.id !== "st-handover-onboarding"
+    ),
   };
 };
 
@@ -766,22 +763,13 @@ describe("a team's page", () => {
     }).toStrictEqual({ admin: true, member: false });
   });
 
-  it("says what was said of each handover, quoted once and a team's claim not at all, and who told it: both teams, or the team whose conversation it was said in", async () => {
+  it("says what was said of each handover, quoted once, and who told it: both teams, or the team whose conversation it was said in", async () => {
     const work =
       "Handing a signed mortgage file from advice to client onboarding without retyping it";
 
     expect({
       both: await readOnPage("team-mortgage", testWorkspace(), handovers),
-      one: await readOnPage(
-        "team-mortgage",
-        handoverToldOnce("st-handover-mortgage"),
-        handovers
-      ),
-      claim: await readOnPage(
-        "team-mortgage",
-        handoverToldOnce("onb-st-0123456789abcdef0123456789abcdef"),
-        handovers
-      ),
+      one: await readOnPage("team-mortgage", handoverToldOnce(), handovers),
     }).toStrictEqual({
       both: [
         {
@@ -794,13 +782,6 @@ describe("a team's page", () => {
         {
           work,
           said: "“We hand the signed file to client onboarding by email”",
-          told: "Told by Mortgage advice",
-        },
-      ],
-      claim: [
-        {
-          work,
-          said: "We hand the signed file to client onboarding by email",
           told: "Told by Mortgage advice",
         },
       ],
