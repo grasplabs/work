@@ -566,14 +566,14 @@ export interface OldKit {
  * The release's old kit (`OldKit`). Its files are the code still written
  * with the old kit, Zod and the runtime, which may import what it does
  * until it moves to `sdkConnector` (GRA-2329), named file by file: the
- * sample connectors of connect's tests written with it, and Google
- * Workspace's and Microsoft 365's native syncs, with the entry that serves
- * them, until they are declared syncs (GRA-2311). Nothing a package says
- * of itself adds to it. Only these import each other: a declared tool's
- * file imports none of them (`importRefusal`), so none brings the runtime
- * or Zod into it. Those two entries are its declared ones, which serve
- * their native syncs (`withNativeSyncs`): each must answer what it
- * declares, or its tools would escape the mirror rule.
+ * sample connectors of connect's tests written with it, and Microsoft
+ * 365's native syncs, with the entry that serves them, until they are
+ * declared syncs (GRA-2311). Nothing a package says of itself adds to it.
+ * Only these import each other: a declared tool's file imports none of
+ * them (`importRefusal`), so none brings the runtime or Zod into it. That
+ * entry is its declared one, which serves its native syncs
+ * (`withNativeSyncs`): it must answer what it declares, or its tools would
+ * escape the mirror rule.
  */
 const theOldKit: OldKit = {
   files: [
@@ -659,9 +659,9 @@ const isPath = (source: string): boolean =>
  * the old kit whose own files are in `folder` is bundled; `undefined` when
  * it may. One of its own files imports the SDK's entries (`sdkEntries`)
  * and its own files but those of the old kit (`kitFiles`), unless it is
- * on the old kit itself: Google Workspace's and Microsoft 365's declared
- * tools are held to what the `connector` target holds a connector to
- * while their native syncs keep them here (GRA-2311). Type-only imports
+ * on the old kit itself: Microsoft 365's declared tools are held to what
+ * the `connector` target holds a connector to while its native syncs keep
+ * them here (GRA-2311). Type-only imports
  * never get here: the transform erased them. `importer` is a Vite id or a
  * path, and `folder` and `kitFiles` where each really is (`realOf`). This
  * reads what an import names; `connectorImports` holds every import to
@@ -1035,9 +1035,8 @@ export const readConnector = async (
   timeoutMs: number = callTimeoutMs
 ): Promise<ReadConnector> => {
   if (onOldKit(realOf(entry), realFilesOf(theOldKit.files))) {
-    // Google Workspace's and Microsoft 365's declared ones too, whose
-    // entries serve the old kit's native syncs besides
-    // (`withNativeSyncs`) until GRA-2311.
+    // Microsoft 365's declared one too, whose entry serves the old kit's
+    // native syncs besides (`withNativeSyncs`) until GRA-2311.
     return await oldKitConnector(entry, { timeoutMs });
   }
   const built = await builder(ownFiles(entry));
