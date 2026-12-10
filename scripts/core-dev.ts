@@ -94,6 +94,10 @@ export const wranglerDevArgs = (env: Env): string[] => {
 
 const script = (name: string): string => path.join(import.meta.dirname, name);
 
+/** A child's exit code; for a signal, 128 and its number, as a shell gives it. */
+const exitCode = (code: number | null, signal: NodeJS.Signals | null): number =>
+  code ?? (signal === null ? 1 : 128 + constants.signals[signal]);
+
 /** Runs a script of this folder with this Node, and stops on its failure. */
 const runScript = (name: string, args: readonly string[]): void => {
   const { error, status, signal } = spawnSync(
@@ -106,7 +110,7 @@ const runScript = (name: string, args: readonly string[]): void => {
   }
   if (status !== 0) {
     console.error(`${name} failed: exit ${status ?? signal}`);
-    process.exit(status ?? 1);
+    process.exit(exitCode(status, signal));
   }
 };
 
@@ -150,10 +154,8 @@ const start = (args: readonly string[]): void => {
       }
     });
   }
-  // Its code, or as a shell gives it for a signal: 128 and the signal's.
   wrangler.on("exit", (code, signal) => {
-    process.exitCode =
-      code ?? (signal === null ? 1 : 128 + constants.signals[signal]);
+    process.exitCode = exitCode(code, signal);
   });
 };
 

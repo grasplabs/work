@@ -151,6 +151,8 @@ const stop = (child: ChildProcess, signal: NodeJS.Signals): void => {
     if (child.exitCode === null && child.signalCode === null) {
       spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
         stdio: "ignore",
+      }).on("error", () => {
+        // No taskkill to ask: nothing more to do here than on POSIX below.
       });
     }
     return;
