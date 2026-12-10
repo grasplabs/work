@@ -246,9 +246,11 @@ jobs:
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
         run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
-      # The package builder's tarball bucket (apps/gateway/src/builder.ts),
-      # in the EU: a bucket's jurisdiction is set only when it is created,
-      # so create it before the gateway's first deploy binds it.
+      # The package builder's tarball and build-cache bucket
+      # (apps/gateway/src/builder.ts), in the EU: a bucket's jurisdiction is
+      # set only when it is created, so create it before the gateway's first
+      # deploy binds it, and expire cached build answers under `builds/`
+      # after 30 days so old builder versions never accumulate forever.
       - name: Create the package builder's bucket in the EU
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
@@ -259,6 +261,7 @@ jobs:
           if [ "$found" = "0" ]; then
             cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
           fi
+          cf r2 buckets lifecycle update "$bucket" --cf-r2-jurisdiction eu --force --rules '[{"id":"Default Multipart Abort Rule","enabled":true,"conditions":{"prefix":""},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":604800}}},{"id":"expire-builds","enabled":true,"conditions":{"prefix":"builds/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}]' > /dev/null
       # The gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
       # dispatch namespace through it, sends its mail through it, and will
@@ -269,14 +272,17 @@ jobs:
       # build wrote (packages/builder/image.ts), pushes it to the account's
       # registry and pins it by digest; an unchanged builder makes the same
       # layers. With it, the builder's version, which the gateway answers
-      # (`BUILDER_VERSION`, src/builder.ts): the hash of what the image is
-      # built from, its Dockerfile and context, each file by its path, so
-      # it changes only when the builder does.
+      # and keeps each build's answer under (`BUILDER_VERSION`,
+      # src/builder.ts): the hash of what the image is built from, its
+      # Dockerfile and context, and of the machine it runs on
+      # (src/builder-machine.ts), as a build too large for a smaller one
+      # may fit a larger; each file by its path, so it changes only when
+      # the builder or its machine does.
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/gateway
         run: |
           set -euo pipefail
-          version=$(cd ../../packages/builder && find Dockerfile image -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          version=$(cd ../../packages/builder && find Dockerfile image ../../apps/gateway/src/builder-machine.ts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
           node ../../scripts/wrangler-deploy.ts --stage "$STAGE" --var "BUILDER_VERSION:$version"
       # Each database's migrations, applied right before the deploy that
       # ships their code, so the Worker still running serves on the new

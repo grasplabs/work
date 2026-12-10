@@ -291,11 +291,18 @@ const canonical = (value: unknown): string =>
 
 const decoder = new TextDecoder();
 
-/** `response`'s body: its first line as JSON, and the bytes after it. */
+/**
+ * `response`'s body: its first line as JSON, and the bytes after it; its
+ * length checked against what the answer says it is (server.ts
+ * `answerLengthHeader`), which the gateway keeps it by.
+ */
 const framed = async (
   response: Response
 ): Promise<{ head: unknown; rest: Uint8Array }> => {
   const bytes = new Uint8Array(await response.arrayBuffer());
+  if (Number(response.headers.get("x-answer-length")) !== bytes.byteLength) {
+    throw new Error("The answer isn't as long as it says");
+  }
   const end = bytes.indexOf(10);
   return {
     head: JSON.parse(decoder.decode(bytes.subarray(0, end))),
@@ -1869,6 +1876,43 @@ describe("the package builder", () => {
       expect(answer.refused).toStrictEqual({});
     });
 
+    it("links every version of a lock where its dependants and the App reach it, many of one scope among them", async () => {
+      // Twelve packages of one scope, each the App's and each depending on
+      // the next, beside one of no scope: their links share folders.
+      const scoped = Array.from({ length: 12 }, (_, at) => `@many/p${at}`);
+      const answer = await built({
+        name: "many of one scope",
+        packages: [
+          ...scoped.map((name, at) => ({
+            name,
+            version: "1.0.0",
+            dependencies: {
+              [scoped[(at + 1) % scoped.length] ?? name]: "1.0.0",
+              plain: "1.0.0",
+            },
+            files: {
+              "index.js": `export { value as next } from "${scoped[(at + 1) % scoped.length] ?? name}"; export { value as plain } from "plain"; export const value = ${at};`,
+            },
+          })),
+          {
+            name: "plain",
+            version: "1.0.0",
+            files: { "index.js": "export const value = -1;" },
+          },
+        ],
+        direct: Object.fromEntries(scoped.map((name) => [name, "1.0.0"])),
+        imports: Object.fromEntries(
+          scoped.map((name) => [name, ["next", "plain"]])
+        ),
+        code: "",
+      });
+
+      expect({
+        refused: answer.refused,
+        built: Object.keys(answer.modules).toSorted(byCode),
+      }).toStrictEqual({ refused: {}, built: scoped.toSorted(byCode) });
+    });
+
     it("refuses a package the importing version doesn't depend on in the lock", async () => {
       const answer = await built(
         refusalApp(
@@ -3120,6 +3164,9 @@ describe("the package builder", () => {
       });
 
       expect(response.status).toBe(200);
+      expect(
+        JSON.parse(response.headers.get("x-builder-log") ?? "null")
+      ).toMatchObject({ outcome: "built", why: "incomplete" });
     });
 
     it("refuses types whose versions, types-only ones too, are more than a build may download, for now, never leaving one out for it", async () => {
