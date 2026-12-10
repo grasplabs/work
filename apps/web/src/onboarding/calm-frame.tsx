@@ -1,7 +1,6 @@
 import { Button } from "@grasp-os/ui/components/button";
 import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
-import { isThemeMode, ThemeToggle } from "@grasp-os/ui/components/theme-toggle";
 import {
   ArrowLeftIcon,
   Icon,
@@ -28,19 +27,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
 import { signOut } from "../core-connection.ts";
-import {
-  applyTheme,
-  chooseTheme,
-  onThemeChange,
-  readTheme,
-} from "../frame/theme.ts";
+import { LightDarkButton } from "../frame/light-dark-button.tsx";
 import { TopErrorBar } from "../frame/top-error.tsx";
 import { useCore } from "../use-core.ts";
 import {
@@ -193,37 +186,7 @@ const styles = stylex.create({
 const tool = {
   button: "icon-sm",
   select: "sm",
-  toggle: "sm",
 } as const;
-
-/**
- * Light, dark or the system's, as one quiet icon that steps through them:
- * the person's own choice, the one their menu in the platform makes too.
- */
-const Appearance = ({ userId }: { userId: string }) => {
-  const { t } = useLingui();
-  // Read where it is kept, so a choice made in another tab shows here too.
-  const mode = useSyncExternalStore(onThemeChange, () => readTheme(userId));
-  // What theme.js painted first was whoever was here last; this is theirs.
-  useEffect(() => {
-    applyTheme(readTheme(userId));
-  }, [userId]);
-  return (
-    <ThemeToggle
-      aria-label={t`Appearance`}
-      mode={mode}
-      onModeChange={(next) => {
-        if (isThemeMode(next)) {
-          chooseTheme(userId, next);
-        }
-      }}
-      size={tool.toggle}
-      // Named on a pause, as the bar's other tools are.
-      tooltip={t`Light or dark`}
-      variant="icon"
-    />
-  );
-};
 
 /** Where the arrows lead: back a step, and on as far as they went before. */
 export interface Ways {
@@ -572,7 +535,7 @@ export const CalmFrame = ({
               <div {...stylex.props(styles.tools)}>
                 {language ? <LanguagePicker /> : null}
                 <Sound />
-                <Appearance userId={userId} />
+                <LightDarkButton owner={userId} size={tool.button} />
                 <StartOver size={tool.button} />
                 <Leave />
               </div>

@@ -224,7 +224,7 @@ describe("native sync", () => {
         n1: feedPage([goneItem("note")], "n2"),
         n2: feedPage([], "n2"),
       });
-      // Runs with room for the run's own four calls, one call for each sync
+      // Runs with room for the run's own six calls, one call for each sync
       // that lists places, and one mail item's page more (claim, read, rows,
       // the item's key, its add in its owner's store, its record, the
       // commit: 10): listing every mailbox's folders ahead of the pages on
@@ -233,7 +233,7 @@ describe("native sync", () => {
         "SELECT count(*) AS count FROM brain_sync_sources WHERE place = ':places'"
       ).first<{ count: number }>();
       const left =
-        4 + Math.max(listings?.count ?? 0, mailboxes.length) + 10 - 1;
+        6 + Math.max(listings?.count ?? 0, mailboxes.length) + 10 - 1;
       let removedAt: number | undefined;
       let listedAt: number | undefined;
       for (let run = 0; run < 120 && listedAt === undefined; run += 1) {

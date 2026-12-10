@@ -39,7 +39,7 @@ import { objectSchema } from "./json-workflow-apps.ts";
 import { workflowStateOf } from "./kept-state.ts";
 import { whileEngineRefuses } from "./runs.ts";
 import { outcome, unique } from "./sign-in.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Test runs of a workflow's draft (workflows/candidate-runs.ts),
 // from their threat model: a test run makes no call of any kind, a call
@@ -87,7 +87,7 @@ interface Definition {
 const definitionOf = ({
   permissions = {},
   params = {},
-  steps = [],
+  steps = [idleStep],
   status = "args.who",
 }: Definition): string =>
   JSON.stringify({

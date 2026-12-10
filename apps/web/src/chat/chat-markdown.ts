@@ -59,7 +59,8 @@ const endNote = (
 
 /** One question or answer: who, on a line of its own, then what. */
 const turnOf = (message: ChatMessage, i18n: I18n): string | undefined => {
-  if (message.role === "result") {
+  // A question a stop withdrew was never asked: no turn of the chat's.
+  if (message.role === "result" || message.role === "unanswered") {
     return undefined;
   }
   if (message.role === "user") {

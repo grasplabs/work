@@ -146,7 +146,12 @@ const kycCheck: OwnWorkflowSeed = {
       client: { $expr: "args.client" },
       cleared: { $expr: "args.idChecked && !args.sanctionsHit" },
     },
-    steps: [],
+    steps: [
+      raiseWhen("noClient", 'args.client.trim() === ""', {
+        code: "kyc.no_client",
+        message: "The check names no client, so it can't be cleared.",
+      }),
+    ],
   },
   declared: { args: "v.any()", returns: "v.any()" },
   tests: "",

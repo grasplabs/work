@@ -89,6 +89,11 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   given_up_revocations: {
     kept: "revokes given up on, by connection ID, for admins to do by hand",
   },
+  // Connect's listings of a personal connection's places for the Brain
+  // (brain-listings.ts): the IDs of their mailbox's folders, deleted with
+  // their connections, at a disconnect and at their erasure.
+  brain_listings: { erased: "connect" },
+  brain_listed_places: { erased: "connect" },
   sync_picks: {
     none: "places of shared connections picked to sync, by connection ID",
   },

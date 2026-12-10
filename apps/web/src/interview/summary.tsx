@@ -1,4 +1,5 @@
 import { Button } from "@grasp-os/ui/components/button";
+import { Heading } from "@grasp-os/ui/components/heading";
 import { Text } from "@grasp-os/ui/components/text";
 import { fadeIn, visuallyHidden } from "@grasp-os/ui/lib/styles";
 import { colors, duration, media, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -88,11 +89,11 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: { default: space["5"], "@media (max-height: 760px)": space["3"] },
+    gap: { default: space["4"], "@media (max-height: 760px)": space["3"] },
     width: "100%",
     maxWidth: "38rem",
-    // Checked at 1280x640, 1440x820 and on a phone (2026-11-29): less leaves the answer out of view.
-    maxHeight: "calc(100dvh - 17rem)",
+    // Fills the stage between header and either the foot of the screen or the composer when changing.
+    maxHeight: "100%",
     minHeight: 0,
     textAlign: "center",
   },
@@ -109,6 +110,7 @@ const styles = stylex.create({
     overflowY: "auto",
     margin: 0,
     paddingInlineStart: space["6"],
+    paddingBlockEnd: space["2"],
     textAlign: "start",
     textWrap: "pretty",
     listStyleType: "disc",
@@ -116,7 +118,7 @@ const styles = stylex.create({
   // More under the edge: the last lines fade out into it.
   more: {
     maskImage:
-      "linear-gradient(to bottom, black calc(100% - 3rem), transparent)",
+      "linear-gradient(to bottom, black calc(100% - 2.5rem), transparent)",
   },
   point: {
     paddingInlineStart: space["1"],
@@ -157,22 +159,26 @@ const styles = stylex.create({
   },
 });
 
-/** His summary, big in the middle; under it, once he asked, their answer to it. */
-export const SpokenSummary = ({
-  changing,
-  onChange,
+/** Keeps the summary list scrolled with Stephen's voice unless the user scrolled up by hand. */
+const useSummaryScroll = ({
+  round,
+  saying,
+  asked,
+  activeAt,
 }: {
-  /** They chose to change something: the answer waits until he sums it up again. */
-  changing: boolean;
-  onChange: () => void;
+  round: number | null;
+  saying: boolean;
+  asked: boolean;
+  activeAt: number | null;
 }) => {
-  const { t } = useLingui();
-  const loop = useLoop();
-  const { summary } = loop;
-  // Whether more of the list lies under its edge: then its last line fades, so it reads as one
-  // that scrolls (2 to 4 bullets showed on a short laptop with no sign of more, 2026-11-29).
   const list = useRef<HTMLUListElement>(null);
+  const activeWord = useRef<HTMLSpanElement>(null);
+  const follow = useRef(true);
+  const lastScrollTop = useRef(0);
+  const lastTargetTop = useRef(0);
+  const seenRound = useRef<number | null>(null);
   const [more, setMore] = useState(false);
+
   const measure = (): void => {
     const element = list.current;
     setMore(
@@ -180,6 +186,22 @@ export const SpokenSummary = ({
         element.scrollTop + element.clientHeight < element.scrollHeight - 4
     );
   };
+
+  const onListScroll = (): void => {
+    const element = list.current;
+    if (element !== null) {
+      const top = element.scrollTop;
+      // Scrolled up by hand: stop chasing his voice until they scroll back to the foot.
+      if (top < lastScrollTop.current - 4) {
+        follow.current = false;
+      } else if (top + element.clientHeight >= element.scrollHeight - 24) {
+        follow.current = true;
+      }
+      lastScrollTop.current = top;
+    }
+    measure();
+  };
+
   useEffect(() => {
     measure();
     window.addEventListener("resize", measure);
@@ -187,17 +209,112 @@ export const SpokenSummary = ({
       window.removeEventListener("resize", measure);
     };
   });
-  if (summary === null) {
-    return null;
+
+  useEffect(() => {
+    if (seenRound.current !== round) {
+      seenRound.current = round;
+      follow.current = true;
+      lastScrollTop.current = 0;
+      lastTargetTop.current = 0;
+    }
+    const element = list.current;
+    if (element === null || !follow.current) {
+      return;
+    }
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const scrollToTop = (top: number): void => {
+      const clamped = Math.max(
+        0,
+        Math.min(element.scrollHeight - element.clientHeight, top)
+      );
+      if (
+        clamped <= lastTargetTop.current + 2 &&
+        clamped <= element.scrollTop + 2
+      ) {
+        return;
+      }
+      lastTargetTop.current = clamped;
+      if (!reduced && typeof element.scrollTo === "function") {
+        element.scrollTo({ top: clamped, behavior: "smooth" });
+      } else {
+        element.scrollTop = clamped;
+      }
+    };
+    if (saying && activeAt !== null) {
+      const word = activeWord.current;
+      if (word === null) {
+        return;
+      }
+      const box = element.getBoundingClientRect();
+      const rect = word.getBoundingClientRect();
+      // Keep the spoken line clear of the fade at the bottom of the list.
+      const over = rect.bottom - (box.bottom - 56);
+      if (over > 4) {
+        scrollToTop(element.scrollTop + over);
+      }
+      return;
+    }
+    // Only finish scrolling to the foot if the list was already following his voice down:
+    // a typed summary opens at the top so they can read down from the start.
+    if (asked && lastTargetTop.current > 0) {
+      const maxTop = element.scrollHeight - element.clientHeight;
+      if (maxTop > element.scrollTop + 4) {
+        scrollToTop(maxTop);
+      }
+    }
+  }, [activeAt, asked, round, saying]);
+
+  return { list, activeWord, more, onListScroll };
+};
+
+/** The start index of the last spoken word inside the bullet list, or null before he starts it. */
+const lastSpokenPointWord = (
+  words: readonly { start: number }[],
+  pointsStart: number,
+  reached: number
+): number | null => {
+  let activeAt: number | null = null;
+  for (const each of words) {
+    if (each.start >= pointsStart && each.start < reached) {
+      activeAt = each.start;
+    }
   }
-  const { line, asked, update } = summary;
+  return activeAt;
+};
+
+type SummaryState = NonNullable<ReturnType<typeof useLoop>["summary"]>;
+
+const SpokenSummaryBody = ({
+  summary,
+  saying,
+  fromOffset,
+  changing,
+  onChange,
+}: {
+  summary: SummaryState;
+  saying: boolean;
+  fromOffset: number;
+  changing: boolean;
+  onChange: () => void;
+}) => {
+  const { t } = useLingui();
+  const { line, asked, agreed, update, round } = summary;
   const { from, to } = summaryIn(line);
   const text = line.slice(from, to).trim();
-  // As far as he said it: while he says this line, its words come as he says them.
-  const saying = loop.line === line && loop.doing === "speaking";
-  const reached = saying ? loop.from - from : text.length;
+  const reached = saying ? fromOffset - from : text.length;
   const { lead, points } = summaryPoints(text);
   const words = wordsOf(text);
+  const activeAt = saying
+    ? lastSpokenPointWord(words, points[0]?.start ?? text.length, reached)
+    : null;
+  const { list, activeWord, more, onListScroll } = useSummaryScroll({
+    round,
+    saying,
+    asked,
+    activeAt,
+  });
   /** The words of `text` from `start` to `end`, each seen once he has said it. */
   const wordsIn = (start: number, end: number) =>
     words
@@ -205,6 +322,7 @@ export const SpokenSummary = ({
       .map(({ word, start: at }) => (
         <span
           key={at}
+          ref={at === activeAt ? activeWord : undefined}
           {...stylex.props(styles.word, at >= reached && styles.unseen)}
         >
           {word}
@@ -218,9 +336,9 @@ export const SpokenSummary = ({
       data-field-keep=""
       {...stylex.props(styles.summary, fadeIn)}
     >
-      <Text color="muted" size="sm">
-        <span id="interview-summary">{t`Summary`}</span>
-      </Text>
+      <Heading id="interview-summary" level={1} size="lg">
+        {t`Summary`}
+      </Heading>
       {/* His answer to their change, first, where it is read before the summary it changes:
           he didn't say the whole summary again, and below it, it went unseen. */}
       {update === null ? null : (
@@ -236,8 +354,8 @@ export const SpokenSummary = ({
       {/* Anew for each saying: back at its top after a change, not where it was scrolled. */}
       <ul
         aria-hidden="true"
-        key={summary.round}
-        onScroll={measure}
+        key={round}
+        onScroll={onListScroll}
         ref={list}
         {...stylex.props(styles.points, more && styles.more)}
       >
@@ -257,14 +375,47 @@ export const SpokenSummary = ({
               agreeToSummary();
             }}
             size="lg"
+            status={agreed ? "loading" : "idle"}
           >
             {t`Yes, that's right`}
           </Button>
-          <Button onClick={onChange} size="lg" variant="outline">
+          <Button
+            disabled={agreed}
+            onClick={onChange}
+            size="lg"
+            variant="outline"
+          >
             {t`Change something`}
           </Button>
         </div>
       ) : null}
     </section>
+  );
+};
+
+/** His summary, big in the middle; under it, once he asked, their answer to it. */
+export const SpokenSummary = ({
+  changing,
+  onChange,
+}: {
+  /** They chose to change something: the answer waits until he sums it up again. */
+  changing: boolean;
+  onChange: () => void;
+}) => {
+  const loop = useLoop();
+  const { summary } = loop;
+  if (summary === null) {
+    return null;
+  }
+  // As far as he said it: while he says this line, its words come as he says them.
+  const saying = loop.line === summary.line && loop.doing === "speaking";
+  return (
+    <SpokenSummaryBody
+      changing={changing}
+      fromOffset={loop.from}
+      onChange={onChange}
+      saying={saying}
+      summary={summary}
+    />
   );
 };

@@ -122,6 +122,8 @@ export interface LoopState {
   summary: {
     line: string;
     asked: boolean;
+    /** They pressed "Yes, that's right": the button shows busy while he wraps up. */
+    agreed: boolean;
     /** Which saying of it this is: one more each time he sums up again or answers a change. */
     round: number;
     /**
@@ -690,6 +692,35 @@ let summaryHeld = false;
 let summaryChanging = false;
 /** They agreed to his summary: nothing he says after it takes its place. */
 let summaryAgreed = false;
+/** He finished his goodbye line after they agreed to his summary. */
+let summaryGoodbyeSaid = false;
+/** Fallback timer so agreeing to the summary always reaches the end screen even if he never hangs up. */
+let summaryEndTimer: number | undefined;
+/** Whether `toEnd` is already closing the session and approving the interview. */
+let endingInterview = false;
+
+/** If he never answers their "Yes, that's right" at all, finish anyway. */
+const summaryNoReplyMs = 4000;
+/** After he finishes his goodbye line, give his hang-up a brief beat before finishing anyway. */
+const summaryAfterGoodbyeMs = 800;
+/** Even if his goodbye voice stalls, never hold them on the summary screen past this. */
+const summaryGoodbyeCapMs = 15_000;
+
+const clearSummaryEndTimer = (): void => {
+  window.clearTimeout(summaryEndTimer);
+  summaryEndTimer = undefined;
+};
+
+const endSummaryAfter = (ms: number): void => {
+  clearSummaryEndTimer();
+  summaryEndTimer = window.setTimeout(() => {
+    summaryEndTimer = undefined;
+    if (on && summaryAgreed) {
+      // oxlint-disable-next-line no-use-before-define -- ends the interview once agreed
+      void toEnd();
+    }
+  }, ms);
+};
 
 /** Their microphone in the session: muted while they mute it, or while his summary waits for its answer. */
 const micHeld = (): boolean => micMuted() || summaryHeld;
@@ -886,6 +917,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
       summary: {
         line: heardText,
         asked: false,
+        agreed: false,
         round: (was?.round ?? 0) + 1,
         update: null,
       },
@@ -898,6 +930,7 @@ const takeSummary = (heardText: string, final: boolean): void => {
       summary: {
         ...was,
         asked: false,
+        agreed: false,
         round: was.round + 1,
         update: heardText,
       },
@@ -969,6 +1002,9 @@ const liveSegment = ({ id, from, text, final }: LiveSegment): void => {
   if (final) {
     hisStretch = null;
     hisWords = "";
+    if (summaryAgreed) {
+      summaryGoodbyeSaid = true;
+    }
     const apart = hisFirst;
     hisFirst = false;
     update((progress) =>
@@ -994,6 +1030,10 @@ const liveDoing = (doing: LiveDoing): void => {
       showHeard();
     }
     show("speaking");
+    if (summaryAgreed) {
+      // He is saying his goodbye: give him room to finish it, with an upper cap.
+      endSummaryAfter(summaryGoodbyeCapMs);
+    }
     paceLive(true);
     // His voice plays as the agent sends it: when they talk over him, the agent
     // stops him itself. Hushing him here on what the microphone heard cut his own voice off.
@@ -1010,7 +1050,10 @@ const liveDoing = (doing: LiveDoing): void => {
     show("thinking");
     return;
   }
-  if (state.summary !== null && !state.summary.asked) {
+  if (summaryAgreed && summaryGoodbyeSaid) {
+    // He finished his goodbye after they agreed: give his own hang-up a brief beat, then finish.
+    endSummaryAfter(summaryAfterGoodbyeMs);
+  } else if (state.summary !== null && !state.summary.asked) {
     // His summary is said, and he asks whether it is right: they answer under it, with the
     // buttons, and nothing more is listened to until they want to change something.
     set({ summary: { ...state.summary, asked: true } });
@@ -1072,9 +1115,11 @@ const left = async (): Promise<void> => {
   hisWords = "";
   hisVoiced = false;
   hisUnseen = null;
+  clearSummaryEndTimer();
   summaryHeld = false;
   summaryChanging = false;
   summaryAgreed = false;
+  summaryGoodbyeSaid = false;
   set({ ahead: null, summary: null, joined: false });
   if (on) {
     // Left while on screen (it dropped, or another opens): not interview time until one is open.
@@ -1173,20 +1218,29 @@ const leaveLive = async (): Promise<void> => {
  * stands. No second summary is read back here.
  */
 const toEnd = async (): Promise<void> => {
-  const count = liveCount;
-  show("thinking");
-  await leaveLive();
-  if (!on || liveCount !== count + 1) {
+  if (endingInterview) {
     return;
   }
-  rest();
-  show("idle", { line: "", said: null, sign: null });
-  // Agreed: back to add something later is a conversation of its own.
-  toldTimeUp = false;
-  sumUpOnJoin = false;
-  forgetCheckIns();
-  update(approved);
-  approveWhenKept();
+  endingInterview = true;
+  clearSummaryEndTimer();
+  try {
+    const count = liveCount;
+    show("thinking");
+    await leaveLive();
+    if (!on || liveCount !== count + 1) {
+      return;
+    }
+    rest();
+    show("idle", { line: "", said: null, sign: null });
+    // Agreed: back to add something later is a conversation of its own.
+    toldTimeUp = false;
+    sumUpOnJoin = false;
+    forgetCheckIns();
+    update(approved);
+    approveWhenKept();
+  } finally {
+    endingInterview = false;
+  }
 };
 
 /** How a new session opens: as the interview stands, or in the language they just switched to. */
@@ -1387,6 +1441,11 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
       }
     },
     ended: () => {
+      if (mine() && summaryAgreed) {
+        // They already agreed to the summary: a drop or hang-up here ends it cleanly.
+        void toEnd();
+        return;
+      }
       if (mine() && words !== null) {
         // It dropped: what was said is kept, and they are told, with a way to go
         // on; it opens again by itself once the connection is back.
@@ -1414,6 +1473,12 @@ const handlersFor = (count: number): Parameters<typeof joinLive>[1] => {
       }
     },
     stopped: () => {
+      if (mine() && summaryAgreed) {
+        // They already agreed to the summary: even if the agent closed without a question mark
+        // on the summary line, their press settles the interview.
+        void toEnd();
+        return;
+      }
       if (mine()) {
         // They stop for now: what was said is kept, and the interview waits for them, paused (page.tsx).
         void leaveLive();
@@ -1672,15 +1737,30 @@ export const agreeToSummary = (): void => {
   if (!on || words === null || state.summary === null || summaryAgreed) {
     return;
   }
-  set({ sign: "check" });
   summaryAgreed = true;
+  summaryGoodbyeSaid = false;
+  set({
+    sign: "check",
+    summary: { ...state.summary, agreed: true },
+  });
+  if (live === null) {
+    // No live conversation to say goodbye in: finish at once instead of opening a new one.
+    void toEnd();
+    return;
+  }
   sendTyped(words.yes);
+  endSummaryAfter(summaryNoReplyMs);
 };
 
 /** They want to change something in his summary: he listens again, and they say or type it. */
 export const changeSummary = (): void => {
+  clearSummaryEndTimer();
   summaryChanging = true;
   summaryAgreed = false;
+  summaryGoodbyeSaid = false;
+  if (state.summary?.agreed === true) {
+    set({ summary: { ...state.summary, agreed: false } });
+  }
   holdForSummary(false);
 };
 
@@ -1820,6 +1900,8 @@ export const stopLoop = ({ keep = true }: { keep?: boolean } = {}): void => {
   stopOnRefusal?.();
   stopOnRefusal = null;
   on = false;
+  clearSummaryEndTimer();
+  endingInterview = false;
   // Nor is the conversation asked ahead at "I'm ready" taken now: core is told to let it go.
   forgetWarmLive();
   void leaveLive();

@@ -279,11 +279,14 @@ export const stillOpen = (
 /** The minutes into the interview at which Stephen is told where it stands. */
 export const checkInMinutes = [5, 10, 15] as const;
 
+/** Aim to finish with roughly 1 to 3 minutes left; above this there is still room to dig deeper. */
+const wrapUpMinutes = 3;
+
 /**
- * A check-in, as Stephen is told it in the conversation: information, never
- * an instruction (his prompt says what he does with it), in English as his
- * prompt is. The minutes used of `budget`, the areas of their work so far
- * and what is still open of his checklist.
+ * A check-in, as Stephen is told it in the conversation, in English as his
+ * prompt is. The minutes used and left of `budget`, the areas of their work
+ * so far, what is still open of his checklist, and when plenty of time
+ * remains, a reminder to keep digging deeper before wrapping up.
  */
 export const checkInNote = ({
   kind,
@@ -301,8 +304,10 @@ export const checkInNote = ({
   const areas = workAreas(facts);
   const open = stillOpen(kind, facts, phase);
   const used = Math.min(budget, Math.max(0, Math.round(minutes)));
+  const left = budget - used;
+  const minuteWord = left === 1 ? "minute" : "minutes";
   return [
-    `Check-in: ${used} of ${budget} minutes used.`,
+    `Check-in: ${used} of ${budget} minutes used (${left} ${minuteWord} left).`,
     areas.length === 0
       ? "Work areas written down so far: none by name."
       : `Work areas written down so far: ${areas
@@ -314,5 +319,10 @@ export const checkInNote = ({
     open.length === 0
       ? "Still open on your checklist: nothing."
       : `Still open on your checklist: ${open.join("; ")}.`,
+    ...(phase !== "readback" && left > wrapUpMinutes
+      ? [
+          `Time remaining: ${left} minutes left — plenty of time to dig deeper with follow-up questions (concrete steps, edge cases, other work areas mentioned, and other recurring work) so you finish with roughly 1 to 3 minutes left unless they ask to wrap up earlier.`,
+        ]
+      : []),
   ].join("\n");
 };

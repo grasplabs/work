@@ -102,7 +102,7 @@ import {
 import { acmeTenant } from "./sign-in-config.ts";
 import { routed, signedInApi, unique } from "./sign-in.ts";
 import { connectDb, testBinding } from "./test-env.ts";
-import { publishDefinition } from "./workflow-publishing.ts";
+import { idleStep, publishDefinition } from "./workflow-publishing.ts";
 
 // Waits on a connection's own events by a match (event-waits.ts,
 // GRA-1660), from their threat model. A run waits for the mail of its
@@ -2185,7 +2185,7 @@ const approving = async (
     JSON.stringify({
       $schema: workflowSchemaUrl,
       permissions: { events: { mail: { contract: taking } } },
-      steps: [],
+      steps: [idleStep],
     })
   );
   return await outcomeOf(
@@ -2726,7 +2726,7 @@ const triggeredWorkflow = async (
     JSON.stringify({
       $schema: workflowSchemaUrl,
       args: objectSchema({ subject: { kind: subject } }),
-      steps: [],
+      steps: [idleStep],
     })
   );
   return workflow.id;

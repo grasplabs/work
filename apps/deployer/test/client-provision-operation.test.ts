@@ -1,4 +1,5 @@
 import { platformAccountId, platformWorkerName } from "@grasp-os/shared/names";
+import { provisionProbePath } from "@grasp-os/shared/provision-probe";
 import { assetKey, manifestKey } from "@grasp-os/shared/release";
 import { deriveRouterSecret } from "@grasp-os/shared/router";
 import { env } from "cloudflare:workers";
@@ -7,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { alert } from "../src/alerts/alert.ts";
+import type { AlertEvent } from "../src/alerts/alert.ts";
 import {
   alerts,
   auditEvents,
@@ -462,6 +464,57 @@ describe("provisioning a placed client", () => {
     });
   });
 
+  it("tells a failed deploy again whenever what it says changes, and never the same words twice", async () => {
+    const manifest = await importRelease();
+    const { clientId } = await setUp(manifest);
+    const key = `deploy:${clientId}`;
+    // Whether the alert is to be told anew, then marked as tried, so the
+    // next shows whether it was recorded again.
+    const told = async (event: AlertEvent): Promise<boolean> => {
+      await alert(db, event);
+      const row = await db
+        .select({ attempts: alerts.attempts })
+        .from(alerts)
+        .where(eq(alerts.key, key))
+        .get();
+      await db.update(alerts).set({ attempts: 1 }).where(eq(alerts.key, key));
+      return row?.attempts === 0;
+    };
+    const failed = {
+      clientId,
+      releaseId: "26.11.7",
+      code: "probe_identity_mismatch",
+    };
+
+    expect([
+      await told({ kind: "deploy_failed", ...failed, restored: true }),
+      // Not put back this time.
+      await told({ kind: "deploy_failed", ...failed }),
+      await told({ kind: "deploy_failed", ...failed }),
+      // The same release failing for another reason.
+      await told({
+        kind: "deploy_failed",
+        ...failed,
+        code: "probe_schema_mismatch",
+      }),
+      // Its restore refused, the previous release still running.
+      await told({ kind: "restore_failed", ...failed, runs: "26.11.6" }),
+      // On a retry, its restore failed and it may serve nothing: urgent.
+      await told({ kind: "restore_failed", ...failed }),
+      // The same restore failing for another reason.
+      await told({
+        kind: "restore_failed",
+        ...failed,
+        restoreCode: "probe_binding_unanswered",
+      }),
+      await told({
+        kind: "restore_failed",
+        ...failed,
+        restoreCode: "probe_binding_unanswered",
+      }),
+    ]).toStrictEqual([true, true, false, true, true, true, true, false]);
+  });
+
   it("tells, once it's set up, that its setup told as needing a person is over", async () => {
     const manifest = await importRelease();
     const { clientId, held } = await setUp(manifest);
@@ -777,6 +830,21 @@ describe("provisioning a placed client", () => {
       );
     }
   );
+
+  it("stops at the first probe that answers as another client, asking it nothing more", async () => {
+    const manifest = await importRelease();
+    const { clientId, held } = await setUp(manifest);
+    cloudflare.coreOf(clientId).coreProbe = { asClient: "someone-else" };
+
+    await expect(failing(held)).resolves.toMatchObject({
+      code: "probe_identity_mismatch",
+    });
+    expect(
+      cloudflare
+        .coreRequests()
+        .filter(({ url }) => new URL(url).pathname === provisionProbePath)
+    ).toHaveLength(1);
+  });
 
   it("keeps the member count each deploy's probe answers, and the last one where a core from before the count answers none", async () => {
     const manifest = await importRelease();

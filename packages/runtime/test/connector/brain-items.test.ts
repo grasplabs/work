@@ -431,6 +431,75 @@ describe("a sync of Brain items' definition", () => {
     );
   });
 
+  it("keeps its content routes off its own routes under its read action's too, where the action has no resource and the egress takes those first", () => {
+    /** A sync of every document's readers, reading each under `GET /docs/{item}`, its content sending `routes`. */
+    const underRead = (routes: `GET ${string}`[]) =>
+      defineConnector({
+        name: "folders",
+        title: "Folders",
+        hosts: [host],
+        auth: auth.apiKey({
+          header: "x-api-token",
+          account: { url: `https://${host}/me`, id: "/id", email: "/email" },
+          ownReader: "subject",
+        }),
+        tools: {
+          "docs.read": tool({
+            description: "Reads any document by its ID",
+            readOnly: true,
+            reach: "company",
+            routes: ["GET /docs/{item}"],
+            args: { item: v.string().segment() },
+            returns: Text,
+            handler: async (args, api) =>
+              await api.get("/docs/{item}", {
+                path: { item: args.item },
+                returns: Text,
+              }),
+          }),
+        },
+        events: {
+          docs: sync({
+            description: "Every document, with who may read it",
+            action: "docs.read",
+            routes: ["GET /docs/{item}/readers"],
+            record: brainItem,
+            content: { routes, read: async () => await Promise.resolve([]) },
+            read: async () =>
+              await Promise.resolve({
+                records: [],
+                checkpoint: "c",
+                hasMore: false,
+              }),
+          }),
+        },
+      });
+    expect(
+      underRead(["GET /docs/{item}/text"]).manifest.events?.docs
+    ).toMatchObject({
+      routes: [{ method: "GET", host, path: "/docs/{item}/readers" }],
+      content: { routes: [{ method: "GET", host, path: "/docs/{item}/text" }] },
+    });
+    expect(() => underRead(["GET /docs/{item}/readers"])).toThrow(
+      "docs: its content route GET /docs/{item}/readers overlaps GET /docs/{item}/readers, a route of its read action or its own"
+    );
+    const manifest = structuredClone(
+      underRead(["GET /docs/{item}/text"]).manifest
+    );
+    manifest.events?.docs?.content?.routes.push({
+      method: "GET",
+      host,
+      path: "/docs/{item}/readers",
+    });
+    expect(
+      connectorManifestSchema
+        .safeParse(manifest)
+        .error?.issues.map(({ message: said }) => said)
+    ).toStrictEqual([
+      "A content route overlaps none of its read action's routes or its sync's own",
+    ]);
+  });
+
   it("lets a content route name its free parameter once, last, under an item's parts alone", () => {
     const parts = withShapes(partShapes, partRoutes, "download");
     expect(parts.manifest.events?.docs?.content).toMatchObject({
@@ -751,19 +820,19 @@ describe("a Brain item's content", () => {
     });
   });
 
-  it("keeps a page's content bytes: the first alone past them answered with none, the rest past them left out", async () => {
+  it("keeps a page's content bytes: the first alone past them answered with none, at the version or moved as said, the rest past them left out", async () => {
     const half = "x".repeat(syncPageLimits.contentBytes / 2);
     const whole = "x".repeat(syncPageLimits.contentBytes + 1);
     const { result: first } = await contentOf(
       answering([
-        { id: "a", content: { type: "text", text: whole } },
-        { id: "b", content: { type: "text", text: "Beta" } },
+        { id: "a", content: { type: "text", text: whole }, version: "7" },
+        { id: "b", content: { type: "text", text: "Beta" }, version: "3" },
       ]),
       ["a", "b"]
     );
     expect(first?.contents).toStrictEqual([
-      { id: "a", content: null },
-      { id: "b", content: { type: "text", text: "Beta" } },
+      { id: "a", content: null, version: "7" },
+      { id: "b", content: { type: "text", text: "Beta" }, version: "3" },
     ]);
     // The none the first is answered with takes its bytes too: content
     // filling the whole page after it is left out, so connect takes it.
@@ -773,14 +842,19 @@ describe("a Brain item's content", () => {
     );
     const { result: filled } = await contentOf(
       answering([
-        { id: "a", content: { type: "text", text: whole } },
+        {
+          id: "a",
+          content: { type: "text", text: whole },
+          version: "8",
+          moved: true,
+        },
         { id: "b", content: { type: "text", text: filling } },
       ]),
       ["a", "b"]
     );
     expect(
       syncContentResultSchemaOf(["a", "b"]).parse(filled).contents
-    ).toStrictEqual([{ id: "a", content: null }]);
+    ).toStrictEqual([{ id: "a", content: null, version: "8", moved: true }]);
     const { result: rest } = await contentOf(
       answering([
         { id: "a", content: { type: "text", text: half } },

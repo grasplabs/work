@@ -18,6 +18,7 @@ import { deployerSigned } from "./console-signed.ts";
 import { inJurisdiction } from "./durable-objects.ts";
 import { holdsModelFiles } from "./embedder.ts";
 import { startsClosed } from "./onboarding/gate.ts";
+import { builderVersion } from "./packages/builder.ts";
 import { callSandboxed } from "./sandboxed.ts";
 
 // The admin's provisioning probe (spec 40.2 step 7,
@@ -145,47 +146,6 @@ const sandbox = (env: Env) => async () => {
   }
 };
 
-/** Every Durable Object namespace binding core has, by name, as typegen reads wrangler.jsonc. */
-type NamespaceName = {
-  [Name in keyof Env]-?: NonNullable<Env[Name]> extends DurableObjectNamespace<
-    infer _Class
-  >
-    ? Name
-    : never;
-}[keyof Env];
-
-/**
- * Core's Durable Object namespaces, each as core reaches it: in the
- * jurisdiction its objects are made in (durable-objects.ts). Asked for an
- * ID only, so the probe makes no object and writes nothing. Typed by
- * every namespace binding core has, so a binding added to wrangler.jsonc
- * and not here fails the type check rather than provisioning.
- */
-const objectNamespaces = (
-  env: Env
-): Record<
-  NamespaceName,
-  DurableObjectNamespace<Rpc.DurableObjectBranded | undefined>
-> => ({
-  WORKSPACES: env.WORKSPACES,
-  APPS: env.APPS,
-  APP_PREVIEWS: env.APP_PREVIEWS,
-  DRAFT_WATCHES: env.DRAFT_WATCHES,
-  CONNECTOR_DRAFTS: env.CONNECTOR_DRAFTS,
-  AUDIT_LOG: env.AUDIT_LOG,
-  BUILTINS: env.BUILTINS,
-  CLOCK: env.CLOCK,
-  ONBOARDING: env.ONBOARDING,
-  DATA_STORES: env.DATA_STORES,
-  WORKFLOW_RUNS: env.WORKFLOW_RUNS,
-  ACTION_INVOCATIONS: env.ACTION_INVOCATIONS,
-  CHAT_STATE: env.CHAT_STATE,
-  CHAT_SESSIONS: env.CHAT_SESSIONS,
-  CHANNEL_CONVERSATIONS: env.CHANNEL_CONVERSATIONS,
-  BRAIN_STORE: env.BRAIN_STORE,
-  EMBEDDER: env.EMBEDDER,
-});
-
 /** A namespace's no-op: an object's ID in core's jurisdiction, made but never used. */
 const objects =
   (
@@ -268,43 +228,98 @@ const modelFiles = (bucket: R2Bucket) => async () => {
 };
 
 /**
+ * The package builder's no-op: its version (`GET /version`), which the
+ * gateway's `Builder` answers without a container, only to a binding
+ * whose props name an organization, and only once deployed with its
+ * builder (apps/gateway/src/builder.ts); on-prem the builder the sandbox
+ * supervisor serves answers it itself (packages/builder's serve.ts).
+ */
+const builder = (env: Env) => async () => await builderVersion(env);
+
+/**
+ * Every private binding core has, by name, as typegen reads wrangler.jsonc:
+ * each database, bucket, Durable Object namespace, sandbox and service,
+ * the bindings the deployer has core answer for (apps/deployer's
+ * src/hosting/probe.ts, `privateBindings`). Optional ones are set per
+ * topology, not by the release. `ASSETS` is typed as a service too, but is
+ * the release's own files, not the client's.
+ */
+type PrivateBinding = Exclude<
+  {
+    [Name in keyof Env]-?: undefined extends Env[Name]
+      ? never
+      : Env[Name] extends
+            | D1Database
+            | R2Bucket
+            | DurableObjectNamespace<Rpc.DurableObjectBranded | undefined>
+            | WorkerLoader
+            | Fetcher
+        ? Name
+        : never;
+  }[keyof Env],
+  "ASSETS"
+>;
+
+/**
+ * Each private binding's no-op, but connect's, which answers by arming
+ * its clock (`probed`). Typed by every private binding core has, so a
+ * binding added to wrangler.jsonc and not here fails the type check
+ * rather than the deploy. Durable Object namespaces are asked in the
+ * jurisdiction core makes its objects in (durable-objects.ts).
+ */
+const noOps = (
+  env: Env
+): Record<Exclude<PrivateBinding, "CONNECT">, () => Promise<unknown>> => ({
+  DB: d1(env.DB),
+  FILES: r2(env.FILES),
+  AUDIT_ARCHIVE: r2(env.AUDIT_ARCHIVE),
+  BRAIN_OBJECTS: r2(env.BRAIN_OBJECTS),
+  MODEL_FILES: modelFiles(env.MODEL_FILES),
+  LOADER: sandbox(env),
+  PACKAGE_BUILDER: builder(env),
+  WORKSPACES: objects(env, env.WORKSPACES),
+  APPS: objects(env, env.APPS),
+  APP_PREVIEWS: objects(env, env.APP_PREVIEWS),
+  DRAFT_WATCHES: objects(env, env.DRAFT_WATCHES),
+  CONNECTOR_DRAFTS: objects(env, env.CONNECTOR_DRAFTS),
+  AUDIT_LOG: objects(env, env.AUDIT_LOG),
+  BUILTINS: objects(env, env.BUILTINS),
+  CLOCK: objects(env, env.CLOCK),
+  ONBOARDING: objects(env, env.ONBOARDING),
+  DATA_STORES: objects(env, env.DATA_STORES),
+  WORKFLOW_RUNS: objects(env, env.WORKFLOW_RUNS),
+  ACTION_INVOCATIONS: objects(env, env.ACTION_INVOCATIONS),
+  CHAT_STATE: objects(env, env.CHAT_STATE),
+  CHAT_SESSIONS: objects(env, env.CHAT_SESSIONS),
+  CHANNEL_CONVERSATIONS: objects(env, env.CHANNEL_CONVERSATIONS),
+  BRAIN_STORE: objects(env, env.BRAIN_STORE),
+  EMBEDDER: objects(env, env.EMBEDDER),
+});
+
+/**
  * Core as the probe finds it: the release its deploy named; each private
  * binding asked its no-op; its database's last migration and how many
  * members may use it; connect asked to arm its clock, which also
  * says its binding answers; core's own clock armed.
  */
 const probed = async (env: Env): Promise<ProvisionProbe> => {
-  const namespaces = Object.entries(objectNamespaces(env));
+  const checks = Object.entries(noOps(env));
   const [
-    db,
-    files,
-    auditArchive,
-    brainObjects,
-    models,
-    loader,
     connectBindings,
     connectAnswering,
     connect,
     core,
     dbSchema,
     people,
-    ...namespaced
+    ...own
   ] = await Promise.all([
-    answers("DB", d1(env.DB)),
-    answers("FILES", r2(env.FILES)),
-    answers("AUDIT_ARCHIVE", r2(env.AUDIT_ARCHIVE)),
-    answers("BRAIN_OBJECTS", r2(env.BRAIN_OBJECTS)),
-    answers("MODEL_FILES", modelFiles(env.MODEL_FILES)),
-    answers("LOADER", sandbox(env)),
     connectProbe(env),
     connectVersion(env),
     registration("connect", async () => await env.CONNECT.ensureClock()),
     registration("core", async () => await clock(env).ensureRegistered()),
     lastMigration("DB", env.DB),
     memberCount(env.DB),
-    ...namespaces.map(
-      async ([name, namespace]) => await answers(name, objects(env, namespace))
-    ),
+    ...checks.map(async ([name, check]) => await answers(name, check)),
   ]);
   return {
     version: env.CF_VERSION_METADATA?.id ?? null,
@@ -318,16 +333,10 @@ const probed = async (env: Env): Promise<ProvisionProbe> => {
       )?.release ?? null,
     schema: { DB: dbSchema },
     bindings: {
-      DB: db,
-      FILES: files,
-      AUDIT_ARCHIVE: auditArchive,
-      BRAIN_OBJECTS: brainObjects,
-      MODEL_FILES: models,
-      LOADER: loader,
-      CONNECT: connect !== null,
       ...Object.fromEntries(
-        namespaces.map(([name], index) => [name, namespaced[index] === true])
+        checks.map(([name], index) => [name, own[index] === true])
       ),
+      CONNECT: connect !== null,
       // Connect's own, as connect answered for them; its clock, as it
       // armed it.
       ...Object.fromEntries(

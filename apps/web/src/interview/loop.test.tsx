@@ -410,6 +410,44 @@ describe("the interview as it runs", () => {
     expect(typedTo(agent?.heard ?? [])).toStrictEqual([words.yes]);
   });
 
+  it("finishes the interview after they agree to the summary even when he says goodbye without hanging up", async () => {
+    const agents = agentSockets();
+    await running(starting, opening);
+    await joinedTo(agents);
+    const [agent] = agents;
+    await doing(() => {
+      agent?.says(summaryLine);
+    });
+    await doing(() => {
+      agreeToSummary();
+    });
+    // He says goodbye, does not close the socket: the interview still finishes cleanly.
+    await doing(() => {
+      agent?.says("Thanks so much for your time today.");
+    }, 1000);
+    expect({
+      confirmed: progressNow().confirmed > 0,
+      closed: (agent?.closed ?? 0) > 0,
+    }).toStrictEqual({ confirmed: true, closed: true });
+  });
+
+  it("finishes the interview after they agree to the summary even when he never replies", async () => {
+    const agents = agentSockets();
+    await running(starting, opening);
+    await joinedTo(agents);
+    const [agent] = agents;
+    await doing(() => {
+      agent?.says(summaryLine);
+    });
+    await doing(() => {
+      agreeToSummary();
+    }, 4500);
+    expect({
+      confirmed: progressNow().confirmed > 0,
+      closed: (agent?.closed ?? 0) > 0,
+    }).toStrictEqual({ confirmed: true, closed: true });
+  });
+
   it("holds one conversation when they press Try again while it opens again by itself after a drop", async () => {
     const agents = agentSockets();
     let opens = 0;

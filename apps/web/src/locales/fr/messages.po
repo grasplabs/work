@@ -1186,10 +1186,6 @@ msgstr "{name} est trop volumineux."
 msgid "{name} isn’t on the sign-in page yet."
 msgstr "{name} n’est pas encore sur la page de connexion."
 
-#: src/frame/setting-up.tsx
-msgid "{name} isn't ready yet"
-msgstr "{name} n’est pas encore prêt"
-
 #: src/onboarding/leads-step.tsx
 msgid "{name} leads the team"
 msgstr "{name} dirige l’équipe"
@@ -3436,8 +3432,6 @@ msgid "App not found"
 msgstr "Application introuvable"
 
 #: src/frame/person-menu.tsx
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
 #: src/settings/sections.ts
 msgid "Appearance"
 msgstr "Apparence"
@@ -8970,10 +8964,6 @@ msgstr "Grasp n’a pas pu vérifier votre accès pour le moment, la réponse s�
 msgid "Grasp couldn't do this just now. Try again in a moment."
 msgstr "Grasp n’a pas pu faire cela pour le moment. Réessayez dans un instant."
 
-#: src/frame/setting-up.tsx
-msgid "Grasp couldn't finish setting it up this time."
-msgstr "Grasp n’a pas pu terminer de le préparer cette fois."
-
 #: src/sign-in-errors.ts
 msgid "Grasp couldn't finish signing you in with your company's account. Sign in again, and contact Grasp support if it keeps happening."
 msgstr "Grasp n’a pas pu terminer votre connexion avec le compte de votre entreprise. Connectez-vous à nouveau, et contactez le support Grasp si cela se reproduit."
@@ -9314,6 +9304,7 @@ msgstr "La vérification de sécurité des paquets de code de Grasp a du retard 
 msgid "Grasp's team can sign in as an admin to help with your setup and support. Everything they do is in your audit log."
 msgstr "L’équipe de Grasp peut se connecter en tant qu’administrateur pour vous aider à la configuration et au support. Tout ce qu’elle fait figure dans votre journal d’audit."
 
+#: src/routes/sign-in.tsx
 #: src/settings/staff-access.tsx
 msgid "Grasp's team can't sign in."
 msgstr "L’équipe de Grasp ne peut pas se connecter."
@@ -10103,9 +10094,9 @@ msgstr "Invité le {date}"
 msgid "Invited a guest"
 msgstr "A ajouté un invité"
 
-#: src/routes/sign-in.tsx
-msgid "Invited as a guest?"
-msgstr "Vous êtes invité ?"
+#: src/frame/sign-in/sign-in.tsx
+msgid "Invited as a guest? Use a code"
+msgstr ""
 
 #: src/brain/brain.ts
 msgid "Invited for step 2"
@@ -11060,11 +11051,6 @@ msgstr "Lumière"
 msgid "Light edge"
 msgstr "Bord clair"
 
-#: src/interview/frame.tsx
-#: src/onboarding/calm-frame.tsx
-msgid "Light or dark"
-msgstr "Clair ou sombre"
-
 #: src/brain/atlas-overlays.tsx
 msgid "Light up the dots"
 msgstr "Faire briller les points"
@@ -11307,8 +11293,8 @@ msgid "Location"
 msgstr "Lieu"
 
 #: src/frame/sign-in/sign-in.tsx
-msgid "Log in"
-msgstr "Se connecter"
+msgid "Log in to Grasp"
+msgstr ""
 
 #: src/chat/answer-steps.tsx
 msgctxt "what a code step logged"
@@ -12949,6 +12935,10 @@ msgstr "Non autorisé"
 msgid "not an email address"
 msgstr "pas une adresse e-mail"
 
+#: src/chat/thread.tsx
+msgid "Not answered"
+msgstr ""
+
 #: src/inbox/day/sources.tsx
 msgctxt "an invitation's answer"
 msgid "Not answered"
@@ -14210,6 +14200,7 @@ msgstr "Facultatif"
 msgid "Options"
 msgstr "Options"
 
+#: src/frame/sign-in/sign-in.tsx
 #: src/onboarding/people-add.tsx
 msgid "or"
 msgstr "ou"
@@ -14955,6 +14946,10 @@ msgstr "Page précédente"
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prix"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Privacy"
+msgstr ""
 
 #: src/drafts/share-with-team.tsx
 msgid "Problems"
@@ -17566,10 +17561,6 @@ msgstr "Connectez-vous pour ouvrir votre échange"
 msgid "Sign in with {label}"
 msgstr "Se connecter avec {label}"
 
-#: src/routes/sign-in.tsx
-msgid "Sign in with a code"
-msgstr "Se connecter avec un code"
-
 #: src/connections/connect-dialog.tsx
 msgid "Sign in with the {app} account Grasp should use. It is connected once, for everyone: your organization uses it through the permissions you grant."
 msgstr "Connectez-vous avec le compte {app} que Grasp doit utiliser. Il est connecté une seule fois, pour tout le monde : votre organisation l’utilise via les autorisations que vous accordez."
@@ -18545,9 +18536,17 @@ msgstr "Changer maintenant"
 msgid "Switch organization"
 msgstr "Changer d’organisation"
 
+#: src/frame/light-dark-button.tsx
+msgid "Switch to dark"
+msgstr ""
+
 #: src/settings/ai-providers.tsx
 msgid "Switch to Grasp’s AI"
 msgstr "Passer à l’IA de Grasp"
+
+#: src/frame/light-dark-button.tsx
+msgid "Switch to light"
+msgstr ""
 
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
@@ -18629,10 +18628,6 @@ msgstr "Ça prend du temps ? Réessayer"
 msgid "Taking you to the Microsoft sign-in…"
 msgstr "Redirection vers la connexion Microsoft…"
 
-#: src/interview/composer.tsx
-msgid "Talk"
-msgstr "Parler"
-
 #: src/settings/interview-teams.tsx
 #: src/settings/interviews.tsx
 msgid "Talked"
@@ -18643,8 +18638,8 @@ msgid "Talked about in {source}"
 msgstr "Abordé dans {source}"
 
 #: src/interview/composer.tsx
-msgid "Talking isn’t working right now, so we switched to typing. Press Talk to try again."
-msgstr "La voix ne fonctionne pas pour le moment, nous sommes donc passés à l’écrit. Appuyez sur Parler pour réessayer."
+msgid "Talking isn’t working right now, so we switched to typing. Press the voice button to try again."
+msgstr ""
 
 #: src/brain/brain.ts
 msgid "Target design agreed"
@@ -18767,6 +18762,10 @@ msgstr "Terminal"
 #: src/frame/ui-words.tsx
 msgid "Terminal output"
 msgstr "Sortie du terminal"
+
+#: src/frame/sign-in/sign-in.tsx
+msgid "Terms"
+msgstr ""
 
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
@@ -21637,7 +21636,6 @@ msgstr "Essayer"
 #: src/drafts/share-with-team.tsx
 #: src/frame/page-states.tsx
 #: src/frame/part-not-loaded.tsx
-#: src/frame/setting-up.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/decision-card.tsx
 #: src/inbox/inbox-page.tsx
@@ -21658,10 +21656,6 @@ msgstr "Réessayer"
 msgctxt "a draft's main action failed"
 msgid "Try again"
 msgstr "Réessayer"
-
-#: src/frame/setting-up.tsx
-msgid "Try again to set up {name}."
-msgstr "Réessaie de préparer {name}."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -22418,6 +22412,8 @@ msgid "Waiting for more voices"
 msgstr "En attente de plus de voix"
 
 #: src/chat/answer-steps.tsx
+#: src/chat/chat-window.tsx
+#: src/chat/sidebar-chats.tsx
 #: src/workflows/runs-panel.tsx
 msgid "Waiting for you"
 msgstr "Vous attend"

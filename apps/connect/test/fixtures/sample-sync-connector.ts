@@ -68,6 +68,15 @@ export default defineConnector({
             reason: response.headers.get("x-reason") ?? undefined,
           });
         }
+        // The service refused to the app Grasp connects with, in the
+        // provider's own words, which go no further than the isolate; not
+        // the egress's own refusal of a route the sync doesn't declare.
+        if (response.status === 403 && !response.headers.has(egressHeader)) {
+          throw new ToolError(await response.text(), {
+            code: "service_off",
+            reason: response.headers.get("x-reason") ?? undefined,
+          });
+        }
         if (!response.ok) {
           throw new Error(`The provider answered ${response.status}`);
         }

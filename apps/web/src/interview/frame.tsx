@@ -1,4 +1,3 @@
-import { isThemeMode, ThemeToggle } from "@grasp-os/ui/components/theme-toggle";
 import { Icon } from "@grasp-os/ui/lib/icons";
 import { fadeIn } from "@grasp-os/ui/lib/styles";
 import {
@@ -11,18 +10,12 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars, pixel } from "@grasp-os/ui/lib/vars.stylex";
-import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { GraspLogo } from "../connections/brand-logos.ts";
-import {
-  applyTheme,
-  chooseTheme,
-  onThemeChange,
-  readTheme,
-} from "../frame/theme.ts";
+import { LightDarkButton } from "../frame/light-dark-button.tsx";
 import { TopErrorBar, useAlarmed } from "../frame/top-error.tsx";
 import type { Pose } from "../onboarding/field/engine.ts";
 import { aside } from "../onboarding/field/poses.ts";
@@ -157,7 +150,6 @@ const styles = stylex.create({
 export const tool = {
   button: "icon-sm",
   select: "sm",
-  toggle: "sm",
 } as const;
 
 /**
@@ -166,30 +158,6 @@ export const tool = {
  * made here is this browser's for the interview.
  */
 const themeOwner = "interview";
-
-/** Light, dark or the system's, as one quiet icon that steps through them, as the setup's bar has it. */
-const Appearance = () => {
-  const { t } = useLingui();
-  // Read where it is kept, so a choice made in another tab shows here too.
-  const mode = useSyncExternalStore(onThemeChange, () => readTheme(themeOwner));
-  useEffect(() => {
-    applyTheme(readTheme(themeOwner));
-  }, []);
-  return (
-    <ThemeToggle
-      aria-label={t`Appearance`}
-      mode={mode}
-      onModeChange={(next) => {
-        if (isThemeMode(next)) {
-          chooseTheme(themeOwner, next);
-        }
-      }}
-      size={tool.toggle}
-      tooltip={t`Light or dark`}
-      variant="icon"
-    />
-  );
-};
 
 /**
  * The calm dither on a surface (the suggested reminder time): the header's touch, nothing new.
@@ -250,7 +218,7 @@ export const Frame = ({
               <LanguagePicker />
             </span>
           ) : null}
-          <Appearance />
+          <LightDarkButton owner={themeOwner} size={tool.button} />
           <StartOver size="icon-sm" />
           {actions}
         </div>

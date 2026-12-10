@@ -88,6 +88,12 @@ export interface ConnectCalls {
   syncBrainSources: (
     request: Parameters<Env["CONNECT"]["syncBrainSources"]>[0]
   ) => Promise<unknown>;
+  syncSources: (
+    request: Parameters<Env["CONNECT"]["syncSources"]>[0]
+  ) => Promise<unknown>;
+  personalConnections: (
+    request: Parameters<Env["CONNECT"]["personalConnections"]>[0]
+  ) => Promise<unknown>;
 }
 
 /** Core's env with connect's calls `calls` names answered by them, the rest by connect. */

@@ -529,7 +529,7 @@ for the reply), \`state.<key>\` (what earlier runs kept, \`undefined\` until wri
 \`error\` (\`{ code, message, details?, step? }\`, \`step\` the ID of the step that failed). It reads fields by name (\`a.b\`, \`list[0]\`), never by a
 computed name, and never \`constructor\`, \`prototype\` or \`__proto__\`. It may call
 \`JSON.stringify(value)\` and \`JSON.parse(text)\`, each on one value and nothing more. A string is
-always text, never interpolated. At most ${formatLimits.steps} steps in all.
+always text, never interpolated. At least one step to publish, at most ${formatLimits.steps} in all.
 A workflow has no code of its own: a calculation is an expression
 (\`{ "$expr": "args.lines.filter((line) => line.total > 0)" }\`), a branch an \`if\`, and failing the run
 on purpose a \`raise\`.

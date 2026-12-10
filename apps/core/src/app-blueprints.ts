@@ -259,7 +259,8 @@ const createShippedWorkflows = async (
       env,
       undefined,
       definition,
-      `blueprint:${blueprint}`
+      `blueprint:${blueprint}`,
+      { requireSteps: true }
     );
     if (problems.length > 0) {
       throw workflowResourceErrors.create("workflow.definition_invalid", {

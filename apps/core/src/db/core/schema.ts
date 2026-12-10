@@ -2862,10 +2862,7 @@ export const brainSyncSources = sqliteTable(
  * message), the listing that last named it, and the key it is leaving
  * (`leaving`, in the store `leavingStore`): named here before the Brain
  * erases it, so an erase a stopped run left is finished on its next read,
- * and a disconnect's erasure finds it; and since when its removal is held
- * (`heldSince`: gone from one place of a sync that lists places, kept
- * until the others have read, so a move between two leaves no hole), and
- * when a page last saved a change of it (`savedAt`: one saved since its
+ * and a disconnect's erasure finds it; and when a page last saved a change of it (`savedAt`: one saved since its
  * source last committed a page is the uncommitted page's own, whose step
  * a replay of that page records again). Never its readers: each
  * page gives them to the Brain again, so nothing here names a person.
@@ -2889,7 +2886,6 @@ export const brainSyncItems = sqliteTable(
     listing: integer().notNull(),
     leaving: text(),
     leavingStore: text("leaving_store", { enum: ["own", "shared"] }),
-    heldSince: timestamp("held_since"),
     savedAt: timestamp("saved_at"),
   },
   (table) => [
@@ -2935,14 +2931,18 @@ export const brainSyncCatchUps = sqliteTable(
 );
 
 /**
- * The places of a shared connection's sync an admin last picked, as core
+ * The places of a shared connection's sync an admin last picked, or of a
+ * person's own connection's sync the places its account lists (a
+ * mailbox's folders, as connect's last whole listing found them), as core
  * hid what they no longer name (brain-sync.ts `hideUnpickedPlaces`): the
- * version of the picks (connect's, one up with each save; a save that
- * lands late, after a newer one, changes nothing) and the places, as a
- * JSON array. What starts a source of a declared sync at a place: core
- * keeps a place's row only while this names it, checked in the statement
- * that adds the row, so a page read before an un-pick never makes the
- * place readable again.
+ * version (connect's, one up with each save or listing; one that lands
+ * late, after a newer one, changes nothing) and the places, as a JSON
+ * array. Whose they are (`personId`): the connection's person for a
+ * listing of their own, null for an admin's picks, so neither stands in
+ * for the other, and a person's go with their erasure. What starts a
+ * source of a declared sync at a place: core keeps a place's row only
+ * while this names it, checked in the statement that adds the row, so a
+ * page read before an un-pick never makes the place readable again.
  */
 export const brainSyncPicks = sqliteTable(
   "brain_sync_picks",
@@ -2951,6 +2951,7 @@ export const brainSyncPicks = sqliteTable(
     feed: text().notNull(),
     version: integer().notNull(),
     places: text().notNull(),
+    personId: text("person_id"),
   },
   (table) => [primaryKey({ columns: [table.connectionId, table.feed] })]
 );

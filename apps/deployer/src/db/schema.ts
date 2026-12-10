@@ -22,6 +22,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import { importRefusals } from "../releases/import-refusals.ts";
+
 const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
 
 /**
@@ -53,7 +55,9 @@ export const releases = sqliteTable(
 /**
  * A published release the import has tried and not imported yet, and when
  * it tries it again (src/releases/import.ts): each attempt is counted as
- * it starts, so one a run died in counts too. Gone once it's imported.
+ * it starts, so one a run died in counts too. Gone once it's imported;
+ * kept, as its record, once it's refused for good, until its manifest is
+ * written again.
  */
 export const releaseImportFailures = sqliteTable("release_import_failures", {
   /** The release's id, as its R2 prefix names it. */
@@ -63,6 +67,18 @@ export const releaseImportFailures = sqliteTable("release_import_failures", {
   /** When the last attempt started. */
   failedAt: timestamp("failed_at").notNull(),
   nextAttemptAt: timestamp("next_attempt_at").notNull(),
+  /**
+   * The refusal it's refused for good for (`refusedForGood`,
+   * src/releases/import-refusals.ts): never tried again while its
+   * manifest is the one refused, `manifestVersion`; null while it's tried
+   * again.
+   */
+  refused: text({ enum: importRefusals }),
+  /**
+   * Which write of its manifest it's refused for: R2's version of the
+   * object, new at every write, as the attempt that refused it read it.
+   */
+  manifestVersion: text("manifest_version"),
 });
 
 /**
@@ -608,6 +624,12 @@ export const clientProvisions = sqliteTable("client_provisions", {
   step: text(),
   /** Why it stopped: an error code staff act on, never a message or a response body. */
   error: text(),
+  /**
+   * The stop's own words, beside its code, as the operation's or the
+   * inventory's own error said them (which binding didn't answer, which
+   * database): never a response body. Null with no such error.
+   */
+  errorDetail: text("error_detail"),
   /**
    * What its steps observed, to resume without repeating them: JSON
    * (`progressSchema`, src/hosting/operation.ts): each Worker's upload

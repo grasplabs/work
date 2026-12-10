@@ -38,6 +38,37 @@ export const onThemeChange = (onChange: () => void): (() => void) => {
   };
 };
 
+const darkScheme = (): MediaQueryList | undefined =>
+  typeof matchMedia === "function"
+    ? matchMedia("(prefers-color-scheme: dark)")
+    : undefined;
+
+/**
+ * Whether `userId` sees light or dark right now: their stored choice, or
+ * the system's scheme when they haven't chosen one (matching theme.js).
+ */
+export const resolvedTheme = (userId: string): "light" | "dark" => {
+  const mode = readTheme(userId);
+  if (mode === "light" || mode === "dark") {
+    return mode;
+  }
+  return darkScheme()?.matches === true ? "dark" : "light";
+};
+
+/**
+ * Calls `onChange` when the resolved light or dark scheme may have changed:
+ * a choice made here or in another tab, or the system's own scheme flipping.
+ */
+export const onResolvedThemeChange = (onChange: () => void): (() => void) => {
+  const stopTheme = onThemeChange(onChange);
+  const media = darkScheme();
+  media?.addEventListener("change", onChange);
+  return () => {
+    stopTheme();
+    media?.removeEventListener("change", onChange);
+  };
+};
+
 /** Has theme.js apply `theme` now, and on the next load before first paint. */
 export const applyTheme = (theme: ThemeMode): void => {
   try {

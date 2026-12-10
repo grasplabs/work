@@ -220,6 +220,18 @@ const allItems = tool({
     await api.get("/items", { returns: v.object({ items: v.array(Item) }) }),
 });
 
+/** Any item by its ID, held to nothing: a GET of it, and a HEAD of its headers. */
+const oneItem = tool({
+  description: "Reads an item by its ID",
+  readOnly: true,
+  reach: "company",
+  routes: ["GET /items/{item}", "HEAD /heads/{item}"],
+  args: { item: v.string().segment() },
+  returns: Item,
+  handler: async ({ item }, api) =>
+    await api.get("/items/{item}", { path: { item }, returns: Item }),
+});
+
 /** A read whose vendor forgot where it was: `restart` means nothing here. */
 const staleItems = tool({
   description: "Lists items from a token",
@@ -299,7 +311,7 @@ const addItem = tool({
     }),
 });
 
-/** A shelves connector with `events`, besides its seven tools. */
+/** A shelves connector with `events`, besides its eight tools. */
 const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
   defineConnector({
     name: "shelves",
@@ -309,6 +321,7 @@ const shelves = (events: Readonly<Record<string, ConnectorEvent>>) =>
     tools: {
       "items.list": shelfItems,
       "items.all": allItems,
+      "items.one": oneItem,
       "items.stale": staleItems,
       "items.query": queriedItems,
       "items.mixed": mixedItems,
@@ -627,7 +640,7 @@ const route = (path: string, method = "GET", on = host) => ({
 
 /** The manifest's rule for a sync's own routes. */
 const ownRoutesRule =
-  "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts";
+  "A sync's own routes name no path parameter but its read action's resource, and name it unless every route of that action leaves it out of the path; then they stay on that action's hosts. Where the action has no resource, a route names one only under a GET of the action's, on its host, adding fixed segments alone";
 
 describe("a sync's listing and manifest", () => {
   it("lists it as an event, polled only, marked as a sync with the action that carries it and its record as what it answers", async () => {
@@ -851,6 +864,92 @@ describe("a sync's listing and manifest", () => {
       mixedWith: [],
     });
   });
+
+  it("lets a sync whose action has no resource read by a parameter only under a GET of that action's, on its host, adding fixed segments alone", () => {
+    const one = store.manifest.actions["items.one"];
+    /** The manifest's refusals of a sync on `items.one` with one own route. */
+    const refusalsOf = (
+      sent: ReturnType<typeof route>,
+      manifest: Record<string, unknown> = store.manifest
+    ) =>
+      connectorManifestSchema
+        .safeParse({
+          ...manifest,
+          events: {
+            items: {
+              ...store.manifest.events?.items,
+              action: "items.one",
+              input: [],
+              contract: {
+                ...store.manifest.events?.items?.contract,
+                input: {
+                  type: "object",
+                  properties: {},
+                  additionalProperties: false,
+                },
+              },
+              routes: [sent],
+            },
+          },
+        })
+        .error?.issues.map(({ message: text }) => text) ?? [];
+    // `items.one`'s item read on a second host too, which a route under
+    // the first host's reaches nothing of.
+    const twoHosted = {
+      ...store.manifest,
+      hosts: [...store.manifest.hosts, otherHost],
+      actions: {
+        ...store.manifest.actions,
+        "items.one": {
+          ...one,
+          routes: [
+            ...(one?.routes ?? []),
+            route("/files/{item}", "GET", otherHost),
+          ],
+        },
+      },
+    };
+    expect({
+      under: refusalsOf(route("/items/{item}/permissions")),
+      headUnder: refusalsOf(route("/items/{item}/permissions", "HEAD")),
+      fixedOnly: refusalsOf(route("/items/changes")),
+      notUnder: refusalsOf(route("/readers/{item}")),
+      renamed: refusalsOf(route("/items/{id}/permissions")),
+      moved: refusalsOf(route("/items/permissions/{item}")),
+      further: refusalsOf(route("/items/{item}/permissions/{permission}")),
+      itself: refusalsOf(route("/items/{item}")),
+      underHead: refusalsOf(route("/heads/{item}/permissions")),
+      written: refusalsOf(route("/items/{item}/permissions", "POST")),
+      underAnother: refusalsOf(route("/shelves/{shelf}/items/count")),
+      onItsHost: refusalsOf(
+        route("/files/{item}/permissions", "GET", otherHost),
+        twoHosted
+      ),
+      offItsHost: refusalsOf(
+        route("/items/{item}/permissions", "GET", otherHost),
+        twoHosted
+      ),
+    }).toStrictEqual({
+      under: [],
+      headUnder: [],
+      fixedOnly: [],
+      notUnder: [ownRoutesRule],
+      renamed: [ownRoutesRule],
+      moved: [ownRoutesRule],
+      further: [ownRoutesRule],
+      // It adds nothing: a route of its own is the action's no longer.
+      itself: [ownRoutesRule],
+      underHead: [ownRoutesRule],
+      written: [
+        "A sync only reads: its own routes are GETs and HEADs, following no redirect",
+        ownRoutesRule,
+      ],
+      // `items.list`'s, not the sync's action's.
+      underAnother: [ownRoutesRule],
+      onItsHost: [],
+      offItsHost: [ownRoutesRule],
+    });
+  });
 });
 
 /** A sync of `read` on `action`, with `place` if it names one. */
@@ -877,14 +976,15 @@ const quietPage = (): SyncPage<typeof Item> => ({
 /**
  * A sync declaring `routes` of its own, whatever its types say: a
  * shelf's, through `items.list`, `items.query`, `items.mixed` or
- * `items.none`, or every item's, through `items.all`, which has no
- * resource.
+ * `items.none`, or every item's, through `items.all` or `items.one`,
+ * which have no resource.
  */
 const routedOn = (
   routes: readonly string[],
   action:
     | "items.list"
     | "items.all"
+    | "items.one"
     | "items.query"
     | "items.mixed"
     | "items.none" = "items.list"
@@ -892,7 +992,9 @@ const routedOn = (
   const declaration = {
     description: "A shelf's items",
     action,
-    ...(action === "items.all" ? {} : { place: v.string() }),
+    ...(action === "items.all" || action === "items.one"
+      ? {}
+      : { place: v.string() }),
     record: Item,
     read: async () => await Promise.resolve(quietPage()),
   };
@@ -937,6 +1039,14 @@ const twoHosted = (routes: readonly string[]) => {
     events: { items: sync(declaration) },
   });
 };
+
+/**
+ * Why a sync whose action has no resource isn't built with its own route
+ * `text`, which names a parameter where it reads under none of the
+ * action's GETs.
+ */
+const refused = (text: string) =>
+  `items: its read action has no resource to hold a path parameter to, so its own routes name none, unless one reads under a GET of the action's, its path that route's and then fixed segments alone, on its host, which ${text} doesn't`;
 
 /** The own routes of the sync `build` makes, or why it isn't built. */
 const builtRoutes = (build: () => ReturnType<typeof shelves>) => {
@@ -1037,8 +1147,74 @@ describe("a sync's definition", () => {
         ?.routes
     ).toStrictEqual([{ method: "GET", host, path: "/items/changes" }]);
     expect(() => routedOn(["GET /items/{item}"], "items.all")).toThrow(
-      "items: its read action has no resource to hold a path parameter to, so its own routes name none, as GET /items/{item} does"
+      refused("GET /items/{item}")
     );
+  });
+
+  it("reads by a parameter, where its action has no resource, only under a GET of that action's: its path the same, the same parameter where it stands, then fixed segments alone, so it reaches nothing by it the action doesn't", () => {
+    expect({
+      under: builtRoutes(() =>
+        routedOn(["GET /items/{item}/permissions"], "items.one")
+      ),
+      deeper: builtRoutes(() =>
+        routedOn(["GET /items/{item}/permissions/inherited"], "items.one")
+      ),
+      headUnder: builtRoutes(() =>
+        routedOn(["HEAD /items/{item}/permissions"], "items.one")
+      ),
+      notUnder: builtRoutes(() =>
+        routedOn(["GET /readers/{item}"], "items.one")
+      ),
+      renamed: builtRoutes(() =>
+        routedOn(["GET /items/{id}/permissions"], "items.one")
+      ),
+      moved: builtRoutes(() =>
+        routedOn(["GET /items/permissions/{item}"], "items.one")
+      ),
+      otherCase: builtRoutes(() =>
+        routedOn(["GET /Items/{item}/permissions"], "items.one")
+      ),
+      further: builtRoutes(() =>
+        routedOn(["GET /items/{item}/permissions/{permission}"], "items.one")
+      ),
+      itself: builtRoutes(() => routedOn(["GET /items/{item}"], "items.one")),
+      underHead: builtRoutes(() =>
+        routedOn(["GET /heads/{item}/permissions"], "items.one")
+      ),
+      written: builtRoutes(() =>
+        routedOn(["POST /items/{item}/permissions"], "items.one")
+      ),
+      underAnother: builtRoutes(() =>
+        routedOn(["GET /shelves/{shelf}/items/count"], "items.one")
+      ),
+      // With a place, as ever: the place holds it, never an action's route.
+      placedUnder: builtRoutes(() =>
+        routedOn(["GET /shelves/{shelf}/items/{item}"])
+      ),
+      placedFixedUnder: builtRoutes(() =>
+        routedOn(["GET /items/count"], "items.mixed")
+      ),
+    }).toStrictEqual({
+      under: [{ method: "GET", host, path: "/items/{item}/permissions" }],
+      deeper: [
+        { method: "GET", host, path: "/items/{item}/permissions/inherited" },
+      ],
+      headUnder: [{ method: "HEAD", host, path: "/items/{item}/permissions" }],
+      notUnder: refused("GET /readers/{item}"),
+      renamed: refused("GET /items/{id}/permissions"),
+      moved: refused("GET /items/permissions/{item}"),
+      otherCase: refused("GET /Items/{item}/permissions"),
+      further: refused("GET /items/{item}/permissions/{permission}"),
+      itself: refused("GET /items/{item}"),
+      underHead: refused("GET /heads/{item}/permissions"),
+      written:
+        "items: a sync only reads, so its own routes are GETs and HEADs, which POST /items/{item}/permissions isn't",
+      underAnother: refused("GET /shelves/{shelf}/items/count"),
+      placedUnder:
+        "items: connect's egress binds no path parameter of a sync's own routes but its read action's {shelf}, which GET /shelves/{shelf}/items/{item} names another of",
+      placedFixedUnder:
+        "items: its read action is held to its shelf, so each of its own routes names {shelf} and no other path parameter, which GET /items/count doesn't",
+    });
   });
 
   it("is carried by one of the connector's own read-only tools: never a write, nor a tool it doesn't have", () => {

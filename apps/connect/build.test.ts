@@ -687,7 +687,11 @@ describe(
         ),
         googleEntry: mayImport("google-workspace", "gmail.ts", "./index.ts"),
         graphSyncs: mayImport("microsoft-365", "mail.ts", "./graph-sync.ts"),
-        upAndBack: mayImport("microsoft-365", "mail.ts", "../src/mail-sync.ts"),
+        upAndBack: mayImport(
+          "microsoft-365",
+          "mail.ts",
+          "../src/onedrive-sync.ts"
+        ),
         runtime: mayImport(
           "microsoft-365",
           "mail.ts",
@@ -715,7 +719,7 @@ describe(
         readerSyncs: mayImport("microsoft-365", "word.ts", "./graph-sync.ts"),
         syncsEachOther: mayImport(
           "microsoft-365",
-          "mail-sync.ts",
+          "onedrive-sync.ts",
           "./graph-sync.ts"
         ),
         syncRuntime: mayImport(

@@ -127,16 +127,21 @@ const requireLibrary = async (api: Api, place: string): Promise<void> => {
 
 /**
  * The picked library `place`'s delta feed: every page reads the library
- * first, and its files are read by the connection's Brain audience
- * (GRA-1831), so their readers are null.
+ * first, before anything of its feed, and its files are read by the
+ * connection's Brain audience (GRA-1831), so each file's readers are null,
+ * with no request.
  */
 const libraryFeed = (api: Api, place: string): DriveFeed => ({
   delta: deltaRoute,
   path: { drive: place },
   headers: {},
+  checksFirst: true,
   open: async () => {
     await requireLibrary(api, place);
-    return { driveId: place, readers: null };
+    return {
+      driveId: place,
+      readersOf: async (ids) => await Promise.resolve(ids.map(() => null)),
+    };
   },
 });
 

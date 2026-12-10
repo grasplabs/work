@@ -212,7 +212,7 @@ export const Composer = ({
           }
         }}
       >
-        {/* No microphone: said in the top bar, like every error here; "Talk" in the card asks again. */}
+        {/* No microphone: said in the top bar, like every error here; the voice button in the card asks again. */}
         {micTrouble === null ? null : (
           <TopError>
             {micTrouble === "blocked"
@@ -222,7 +222,7 @@ export const Composer = ({
         )}
         {micTrouble === null && fellBack ? (
           <TopError>
-            {t`Talking isn’t working right now, so we switched to typing. Press Talk to try again.`}
+            {t`Talking isn’t working right now, so we switched to typing. Press the voice button to try again.`}
           </TopError>
         ) : null}
         {spoken ? (
@@ -249,6 +249,7 @@ export const Composer = ({
             <PromptInputFooter>
               <PromptInputTools>
                 <PromptInputButton
+                  aria-label={t`Switch back to voice`}
                   onClick={() => {
                     if (talking) {
                       setTyping(null);
@@ -259,7 +260,6 @@ export const Composer = ({
                   tooltip={t`Switch back to voice`}
                 >
                   <Icon icon={AudioWaveformIcon} />
-                  {t`Talk`}
                 </PromptInputButton>
               </PromptInputTools>
               <PromptInputSubmit />

@@ -26,7 +26,11 @@ import {
   maxPollEvents,
 } from "@grasp-os/shared/poll-limits";
 import { readerProofMaxAgeMs } from "@grasp-os/shared/source-readers";
-import { syncContentRequestSchema, syncErrors } from "@grasp-os/shared/sync";
+import {
+  syncContentRequestSchema,
+  syncErrors,
+  syncWithholdRequestSchema,
+} from "@grasp-os/shared/sync";
 import { syncItemLimits } from "@grasp-os/shared/sync-limits";
 import { recordsChangedSchema } from "@grasp-os/shared/workflows";
 import type { RecordsChanged } from "@grasp-os/shared/workflows";
@@ -55,6 +59,7 @@ import type {
   ReadPosition,
   Refusal,
 } from "./sync-index.ts";
+import { ownReaderOf } from "./sync.ts";
 import { pausedWait } from "./tokens.ts";
 
 // A sync a release's connector declares (runtime/connector's event.ts
@@ -318,6 +323,28 @@ const partOfRecord = (
     ? partOf
     : null;
 };
+
+/**
+ * What the index hashes of `record` (`recordHash`), so a record is sent
+ * again when what core places it by changes: the record, and for a Brain
+ * item of a person's own connection that names its readers, the
+ * connection's own account as they name it (`ownReaderOf`), which core
+ * tells the owner's own files from shared ones by. A renewal that first
+ * confirms the account's address, or confirms another after a rename,
+ * sends each such item again, at the latest with the daily relist, to
+ * cross to the store it now goes to.
+ */
+const hashedOf = (
+  sync: DeclaredEvent,
+  connection: HashedBy,
+  record: Record<string, Json>
+): Json =>
+  sync.declared.record === "brainItem" &&
+  connection.ownerUserId !== null &&
+  record.readers !== undefined &&
+  record.readers !== null
+    ? { record, ownReader: ownReaderOf(connection) }
+    : record;
 
 /** One poll's page of a source, staged in its index: what events.ts keeps, and the commit. */
 export interface SyncRead {
@@ -717,20 +744,33 @@ const pageDigest = async (page: ReadPage): Promise<string> =>
     ])
   );
 
+/** What of a connection its records are hashed by (`hashedOf`). */
+type HashedBy = Pick<
+  Connection,
+  "provider" | "ownerUserId" | "accountId" | "verifiedEmail"
+>;
+
 /**
- * Whether `source` of `connection` is still there to read for, as its
- * page is about to be staged: its connection not removed nor
- * disconnected, nor its owner's erasure begun; and a source of the
- * Brain's still where it may read (brain-places.ts `brainMayRead`), so a
- * place an admin unpicked while the vendor answered stages nothing.
+ * `connection` as it is once its page is read, if `source` of it is still
+ * there to read for as the page is about to be staged: its connection not
+ * removed nor disconnected, nor its owner's erasure begun; and a source
+ * of the Brain's still where it may read (brain-places.ts
+ * `brainMayRead`), so a place an admin unpicked while the vendor answered
+ * stages nothing. Its account as the read left it: a renewal during the
+ * read may have confirmed its address.
  */
 const stillReadFor = async (
   env: Env,
   connection: Connection,
   source: EventSource
-): Promise<boolean> =>
-  (await drizzle(env.DB)
-    .select({ id: connections.id })
+): Promise<HashedBy | undefined> =>
+  await drizzle(env.DB)
+    .select({
+      provider: connections.provider,
+      ownerUserId: connections.ownerUserId,
+      accountId: connections.accountId,
+      verifiedEmail: connections.verifiedEmail,
+    })
     .from(connections)
     .where(
       and(
@@ -746,7 +786,7 @@ const stillReadFor = async (
           : undefined
       )
     )
-    .get()) !== undefined;
+    .get();
 
 /**
  * Events `pageId.part` of a page staged as `sequence`, telling core of
@@ -926,13 +966,14 @@ export const readSyncPage = async (
     }
     return await restartOf(index, source, began, error);
   }
-  if (!(await stillReadFor(env, connection, source))) {
+  const current = await stillReadFor(env, connection, source);
+  if (current === undefined) {
     return { notStaged: "gone" };
   }
   const hashed = await Promise.all(
     page.records.map(async (record) => ({
       id: idOf(record),
-      hash: await recordHash(record),
+      hash: await recordHash(hashedOf(sync, current, record)),
       partOf: partOfRecord(sync, record),
     }))
   );
@@ -1108,7 +1149,8 @@ export const pageOfEvent = (eventId: string): string =>
 //   read action's resource bound to the place where a route names it
 //   (where none does, the connector's code alone holds it there, as the
 //   runtime's `ownRouteProblem` says), `{item}` in those routes to the
-//   IDs read, and a content route's `{item}` and the parts of an ID
+//   IDs read (a sync's own route under a route of its action's, where the
+//   action has no resource, among them), and a content route's `{item}` and the parts of an ID
 //   (`content.itemId`) bound together to one ID read, never one ID's part
 //   with another's, nor a part of no ID read (`contentServer`).
 // - A free parameter reaching past the item: only the one the sync
@@ -1200,18 +1242,14 @@ const pagesHeldFor = async (
 };
 
 /**
- * Reads the content of the items `request` names, of a release's sync of
- * Brain items on a connection, in a fresh isolate of its connector (the
- * threat model above), those its source's index holds; the others are
- * answered as not held. Refused (`sync.invalid`) for more IDs than a page
- * may request, an ID twice, or a place that isn't the sync's kind;
- * `sync.not_found` for a sync, connection or source still listened for
- * there is none of to read.
+ * The sync of Brain items, its connection and its source at the Brain,
+ * whose items `request` names (`SyncContentRequest`): refused
+ * (`sync.invalid`) for more IDs than a page may request, an ID twice, or
+ * a place that isn't the sync's kind; `sync.not_found` for a sync,
+ * connection or source still listened for there is none of to read, and
+ * `sync.inactive` for a connection paused.
  */
-export const readSyncContent = async (
-  env: Env,
-  request: unknown
-): Promise<SyncContents> => {
+const brainContentSourceOf = async (env: Env, request: unknown) => {
   const { connectionId, type, place, ids } = syncErrors.parse(
     "sync.invalid",
     syncContentRequestSchema,
@@ -1276,15 +1314,72 @@ export const readSyncContent = async (
   if (connection.status !== "active") {
     throw syncErrors.create("sync.inactive");
   }
+  return {
+    sync,
+    connection,
+    source: found.source,
+    field,
+    connectionId,
+    type,
+    place,
+    ids,
+  };
+};
+
+/**
+ * Commits the items `request` names of the page of the Brain's source
+ * that core holds taken, and not yet settled, with no hash
+ * (sync-index.ts `withhold`): items whose content core couldn't read at
+ * the version the page names, which the next page that names them, the
+ * daily relist's included, hands again. Refused as a content read is
+ * (`brainContentSourceOf`), and `sync.not_found` where nothing was
+ * withheld: the page `sequence` names isn't the one core holds (settled,
+ * or replaced by a newer read), or has none of the items.
+ */
+export const withholdSyncRecords = async (
+  env: Env,
+  request: unknown
+): Promise<void> => {
+  const { sequence, ...asked } = syncErrors.parse(
+    "sync.invalid",
+    syncWithholdRequestSchema,
+    request
+  );
+  const { connectionId, type, place, ids, source } = await brainContentSourceOf(
+    env,
+    asked
+  );
+  const done = await syncIndex(env, {
+    connectionId,
+    feed: type,
+    place,
+  }).withhold(
+    source,
+    { sequence, ids },
+    await pagesHeldFor(env.DB, connectionId, source)
+  );
+  if (done !== "withheld") {
+    throw syncErrors.create("sync.not_found");
+  }
+};
+
+/**
+ * Reads the content of the items `request` names, of a release's sync of
+ * Brain items on a connection, in a fresh isolate of its connector (the
+ * threat model above), those its source's index holds; the others are
+ * answered as not held. Refused as `brainContentSourceOf` says.
+ */
+export const readSyncContent = async (
+  env: Env,
+  request: unknown
+): Promise<SyncContents> => {
+  const { sync, connection, source, field, connectionId, type, place, ids } =
+    await brainContentSourceOf(env, request);
   const holds = await syncIndex(env, {
     connectionId,
     feed: type,
     place,
-  }).held(
-    found.source,
-    ids,
-    await pagesHeldFor(env.DB, connectionId, found.source)
-  );
+  }).held(source, ids, await pagesHeldFor(env.DB, connectionId, source));
   // A source erased here ended, its row going next: nothing of it is read.
   if (holds === "erased") {
     throw syncErrors.create("sync.not_found");

@@ -44,9 +44,12 @@ const styles = stylex.create({
  */
 export const LanguageButton = ({
   side = "top",
+  align = "start",
 }: {
   /** Where the menu opens: over a page's foot, under its head. */
   side?: "top" | "bottom";
+  /** Which edge the menu lines up with: the end in a page's end corner. */
+  align?: "start" | "end";
 }) => {
   const { t, i18n } = useLingui();
   const locale: Locale = isLocale(i18n.locale) ? i18n.locale : "en";
@@ -75,7 +78,7 @@ export const LanguageButton = ({
           </span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side={side}>
+      <DropdownMenuContent align={align} side={side}>
         <DropdownMenuRadioGroup
           onValueChange={(value: unknown) => {
             if (isLocale(value)) {

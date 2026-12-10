@@ -221,7 +221,7 @@ const fromWords = (words: string): Class => {
     ["Waiting for the rollout to resume", "held"],
     ["Waiting for its window", "window"],
     ["Waiting", "in_line"],
-    ["Deploying: putting the release before back", "restoring"],
+    ["Deploying: putting the previous release back", "restoring"],
     ["Deploying", "deploying"],
     ["Up to date", "done"],
     ["Pinned to", "pinned"],
@@ -302,7 +302,7 @@ const named: Partial<Record<Class, string>> = {
   window: "waits for its window",
   staff: "failed and needs a retry",
   set_aside: "set aside after platform faults",
-  restoring: "putting the release before back",
+  restoring: "putting the previous release back",
 };
 
 /** Where a rollout's lines disagree with a row of class `said`: halted says so, a running one names whom it leaves out, and none promises a time. */
@@ -400,7 +400,7 @@ describe("where an organization stands", () => {
         waiting: "Waiting for its window: opens 16:00 UTC",
         deploying: "Deploying: checking it works, since 09:59 UTC",
         restoring:
-          "Deploying: putting the release before back, since 09:59 UTC",
+          "Deploying: putting the previous release back, since 09:59 UTC",
         done: "Up to date",
         failedNeedingStaff:
           "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
@@ -424,7 +424,7 @@ describe("where an organization stands", () => {
         waiting: "Waiting for the rollout to resume",
         deploying: "Deploying: checking it works, since 09:59 UTC",
         restoring:
-          "Deploying: putting the release before back, since 09:59 UTC",
+          "Deploying: putting the previous release back, since 09:59 UTC",
         done: "Up to date",
         failedNeedingStaff:
           "Failed: The new release didn't answer the signed health check after it went live. A release older than that check never answers it.",
@@ -487,7 +487,7 @@ const slowDeployWords = (
 };
 
 describe("a deploy taking longer than usual", () => {
-  it("is said past the 90th percentile of ten or more measured deploys, never with fewer, and never of one putting the release before back", () => {
+  it("is said past the 90th percentile of ten or more measured deploys, never with fewer, and never of one putting the previous release back", () => {
     expect({
       // 2 to 6 minutes: usually 3 to 5, late past 6.
       withinTheNinetieth: slowDeployWords("install", 5, 10),
@@ -499,7 +499,8 @@ describe("a deploy taking longer than usual", () => {
       pastIt:
         "Deploying: installing it, since 09:35 UTC · taking longer than usual (usually 3 to 5 minutes)",
       fewMeasured: "Deploying: installing it, since 09:35 UTC",
-      restoring: "Deploying: putting the release before back, since 09:35 UTC",
+      restoring:
+        "Deploying: putting the previous release back, since 09:35 UTC",
     });
   });
 });
