@@ -302,6 +302,32 @@ describe("the inventory", () => {
     expect(words(noteIn(ws, "company"), "Interviews")).toBe(
       "Stakeholders of 5 of 5 invited teams, Employee interviews from 4 teams"
     );
+    const employeesOf = (teamIds: string[][]): Workspace => {
+      const template = ws.sources.find(
+        (source) => source.interviewee === "employee"
+      );
+      return {
+        ...ws,
+        sources: [
+          ...ws.sources.filter((source) => source.interviewee !== "employee"),
+          ...teamIds.flatMap((ids, index) =>
+            template
+              ? [{ ...template, id: `src-employees-${index}`, teamIds: ids }]
+              : []
+          ),
+        ],
+      };
+    };
+    // No line for employees until a source speaks for a team.
+    expect(
+      [[], [[]], [["team-finance"], ["team-finance"]]].map((teamIds) =>
+        words(noteIn(employeesOf(teamIds), "company"), "Interviews")
+      )
+    ).toStrictEqual([
+      "Stakeholders of 5 of 5 invited teams",
+      "Stakeholders of 5 of 5 invited teams",
+      "Stakeholders of 5 of 5 invited teams, Employee interviews from 1 team",
+    ]);
     // Whether it was interviewed, never by whom or when.
     expect(words(noteIn(ws, "team-mortgage"), "Interviewed")).toBe("Yes");
     expect(noteIn(ws, "team-mortgage").summary).toBe("9 people.");
