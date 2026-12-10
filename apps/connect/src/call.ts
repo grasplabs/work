@@ -3,6 +3,7 @@ import {
   confirmedMetaKey,
   effectKeyMetaKey,
   findMetaKey,
+  isNeverCall,
   isNeverTool,
   maxRetryAfterSeconds,
   stampMetaKey,
@@ -1227,6 +1228,11 @@ const carryOutCall = async (
   }
   const { tool, recovery, release, takesFiles, rights, open, openLookup } =
     found;
+  // Never, by what the call passes (a dispatch's `action: "share"`, an
+  // undeclared `permissions`), before it is held or anything goes out.
+  if (isNeverCall(tool.name, tool.readOnly, input)) {
+    throw connectErrors.create("connect.never");
+  }
   // The mailbox a mail tool's call names, read once: what its event
   // records, refused or not, and what a chat's agent is held to below.
   const mailbox = mailboxOfCall(claims, connection, tool, input);

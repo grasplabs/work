@@ -50,6 +50,48 @@ import { parameterSegment } from "./protocol.ts";
 //   the model, and may be written to steer it.
 // - What Grasp never does is refused by name, for every tool (GRA-717);
 //   a declared tool can't send a DELETE at all (manifest.ts).
+// - What Grasp never does is refused by what a tool takes too, as a
+//   vendor's server hides the same acts behind names that say nothing.
+//   The ways one passes a check of the name alone, each refused here:
+//   1. A write that takes who may reach something: `update_list` taking
+//      `workspace_access`, writes taking `visible_to`, `shared`,
+//      `permissions`, `access_level`, `acl` (`setsAccess`, read by
+//      `takesNever` in a server's schema, and in a call's own arguments).
+//      A server's tool that takes one is refused whole: what its server
+//      does with any argument is unknown, and may change. A declared
+//      tool's call that passes one is refused (`isNeverCall`), and the
+//      tool stays: its code is reviewed with its connector, which egress
+//      holds to its routes, and a spec's writes take such a property
+//      beside everything else (a CRM's `visible_to` on every create).
+//   2. A move across a boundary of who sees: `board_move_to_team` by its
+//      name, `board_move` by a target its input names (`team_id`,
+//      `workspace`): `isNeverTool` and `takesNever`.
+//   3. A session act that changes whose account the connection acts as:
+//      `sign_out`, `login`, `switch_workspace` (`isSessionAct`).
+//   4. A dispatch: one tool whose input names what it does
+//      (`action: ["get", "share", "invite"]`), under a harmless name. It
+//      stays offered, and each call whose dispatch value is a never-act is
+//      refused (`isNeverCall`): refusing the whole tool would lose most of
+//      such a server, and the value is checked as sent, so an enum written
+//      only in the description, or none at all, hides nothing.
+//   And the ways a check of what it takes can be fooled, each closed: a
+//   property nested in another, in `anyOf`, `oneOf`, `allOf`, `$defs`,
+//   tuples or `patternProperties` (`allProperties` reads them all); a
+//   schema that declares nothing and takes any property
+//   (`additionalProperties`): the call's own top-level arguments are read
+//   (`isNeverCall`), as a map's keys deeper in are values the caller picks
+//   (a column named `Owner`), as they are for the schema; any case and
+//   separator (`readingsOf`, `joinedOf`); a name outside plain ASCII,
+//   which can't be read (`plainName`); and a server that changes a tool's
+//   schema after an admin allowed it: its class is computed from the list
+//   as it is now, never stored (connect's tool-rules.ts), and a call
+//   checked as another class isn't sent. A read only filters by what it
+//   takes (`list_items` taking `visibility`), so the property rules bind
+//   writes alone; a dispatch value binds every call, a read's too, as a
+//   name that reads says nothing of what its dispatch does.
+//   Not caught: a plain update that moves something across a boundary by
+//   a property (`update_issue` taking `team_id`), or into a folder that is
+//   shared, and a dispatch under a property not named for one (`kind`).
 //
 // The rules bind a tool's name and schema, not what its server does: a
 // hostile server can implement `get_weather` as a write. Its token reaches
@@ -403,6 +445,20 @@ const conversationWords: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The parts of `neverParts` for permissions and sharing that an input's
+ * property may hold, found anywhere in it as there (`permissions`,
+ * `collaborators`, `revokeOthers`). Not `invit`: a meeting's `invitees`
+ * are its attendees, whom it reaches (`recipientWords`).
+ */
+const accessParts: readonly string[] = [
+  "collaborat",
+  "permission",
+  "revoc",
+  "revok",
+  "unshar",
+];
+
+/**
  * What Grasp never does, as parts of words: a name holding one anywhere,
  * in any case and however its words are joined (`deletion`, `softDelete`,
  * `HTTPDelete`, `bulk_unshare`), is refused. Deleting; permissions and
@@ -427,12 +483,8 @@ const neverParts: readonly string[] = [
   "truncat",
   "wipe",
   // Permissions and sharing
-  "collaborat",
   "invit",
-  "permission",
-  "revoc",
-  "revok",
-  "unshar",
+  ...accessParts,
   // Forwarding, mail rules and hooks
   "automaticrepl",
   "autorepl",
@@ -459,11 +511,10 @@ const neverParts: readonly string[] = [
  * What Grasp never does, as the start of a word: words too short to find
  * inside others (`acl` in `oracle`, `eras` in `cameras`) are matched
  * where a word starts, however it goes on, so `dropTable`, `getACLs`,
- * `shared`, `payee` and `sharelink` are refused, but for the few words
- * in `otherWordStarts`.
+ * `shared`, `payee` and `sharelink` are refused (with `accessStarts`), but
+ * for the few words in `otherWordStarts`.
  */
 const neverStarts: readonly string[] = [
-  "acl",
   "charge",
   "charging",
   "checkout",
@@ -471,22 +522,71 @@ const neverStarts: readonly string[] = [
   "drop",
   "empty",
   "eras",
-  "grant",
   "hook",
   "paid",
   "pay",
   "reset",
-  "role",
   "rule",
-  "share",
-  "sharing",
   "uninstall",
   "unlink",
   "unset",
 ];
 
 /**
- * What, after one of `neverStarts`, makes a word another one that names
+ * The starts of words that name who may reach what, refused in a name as
+ * `neverStarts` are (`sharelink`, `getACLs`). An input's property reads
+ * them as whole words (`accessForms`).
+ */
+const accessStarts: readonly string[] = [
+  "acl",
+  "grant",
+  "role",
+  "share",
+  "sharing",
+];
+
+/**
+ * The words of `accessStarts` and `accessEnds` that, whole, make an
+ * input's property set who may reach what (`acl`, `roles`, `shared`,
+ * `sharing`, `grantees`). As the start of a longer word they name a thing
+ * that is shared (`sharedMailbox`, `shared_drive_id`), not who may reach
+ * it.
+ */
+const accessForms: ReadonlySet<string> = new Set([
+  "acl",
+  "acls",
+  "grant",
+  "granted",
+  "grantee",
+  "grantees",
+  "grants",
+  "role",
+  "roles",
+  "sharable",
+  "share",
+  "shareable",
+  "shared",
+  "shares",
+  "sharing",
+]);
+
+/**
+ * What may follow a word of `accessForms` in an input's property, besides
+ * `accessTails`: `shared_flag`, `role_id`, `role_name`, `share_link`.
+ * Followed by any other word, it names a kind of thing (`shared_drive`,
+ * `shared_mailbox`).
+ */
+const formTails: ReadonlySet<string> = new Set([
+  "flag",
+  "flags",
+  "id",
+  "link",
+  "links",
+  "name",
+]);
+
+/**
+ * What, after one of `neverStarts` or `accessStarts`, makes a word another one that names
  * none of it: words such as `shareholder`, `payload`, `dropdown` and
  * `droplet`, and `point` and `box` for the product names that start with a
  * never-word and come in tools' names. Anything else after it is refused.
@@ -533,20 +633,174 @@ const grantingWords: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * What Grasp never does, as the end of a word, alone or plural: the
- * `neverStarts` a word may be joined after (`userRoles`, `mailrule`,
- * `autopay`, `reshare`, `objectacl`, `githook`).
+ * Words, besides `grantingWords`, that as an input's property of a write
+ * set who sees it (`private: true`, `visible_to`, `privacy_level`).
  */
-const neverEnds: readonly string[] = [
-  "acl",
-  "charge",
-  "grant",
-  "hook",
-  "pay",
-  "role",
-  "rule",
-  "share",
-];
+const visibilityWords: ReadonlySet<string> = new Set([
+  "privacy",
+  "private",
+  "visible",
+]);
+
+/**
+ * The granting words that, as an input's property, name who someone is
+ * rather than who may reach what: a repository's account where GitHub
+ * names its repository (`owner`, `repo`). A record's owner by its id is a
+ * person a change reaches (`namesOwner`).
+ */
+const ownerWords: ReadonlySet<string> = new Set(["owner", "owners"]);
+
+/**
+ * The words that may follow a granting or visibility word in an input's
+ * property that sets who may reach what: its level or kind
+ * (`access_level`, `privacy_type`), to whom (`visible_to`), or the people
+ * it grants it to (`editor_ids`, `viewerEmails`). Followed by any other,
+ * the word only describes what the property holds (`access_token`,
+ * `public_key`, `public_url`, `admin_area_level_1`, an address's part,
+ * `details_visible_flag`, whether a form shows a field).
+ */
+const accessTails: ReadonlySet<string> = new Set([
+  "emails",
+  "for",
+  "groups",
+  "ids",
+  "level",
+  "levels",
+  "list",
+  "members",
+  "mode",
+  "policy",
+  "rights",
+  "scope",
+  "setting",
+  "settings",
+  "to",
+  "type",
+  "users",
+  "with",
+]);
+
+/**
+ * What Grasp never does, as the end of a word, alone or plural: the
+ * `neverStarts` and `accessStarts` a word may be joined after
+ * (`userRoles`, `mailrule`, `autopay`, `reshare`, `objectacl`, `githook`).
+ */
+const neverEnds: readonly string[] = ["charge", "hook", "pay", "rule"];
+
+/**
+ * The ends of words that name who may reach what, refused in a name as
+ * `neverEnds` are, and setting it as an input's property (`userRoles`).
+ */
+const accessEnds: readonly string[] = ["acl", "grant", "role", "share"];
+
+/**
+ * Words for a boundary of who sees what: something moved across one
+ * (`board_move_to_team`, a move taking `workspace_id`) is seen by others,
+ * and a connection switched across one (`switch_workspace`) acts as
+ * another account.
+ */
+const boundaryWords: ReadonlySet<string> = new Set([
+  "account",
+  "accounts",
+  "org",
+  "organisation",
+  "organisations",
+  "organization",
+  "organizations",
+  "orgs",
+  "owner",
+  "owners",
+  "space",
+  "spaces",
+  "team",
+  "teams",
+  "tenant",
+  "tenants",
+  "workspace",
+  "workspaces",
+]);
+
+/** Name words that move something somewhere else. */
+const movingWords: ReadonlySet<string> = new Set([
+  "migrate",
+  "move",
+  "relocate",
+]);
+
+/**
+ * Name words for signing a connection in or out, whole: a name with one
+ * changes whose account the connection acts as, or ends it (`sign_out`).
+ */
+const sessionWords: ReadonlySet<string> = new Set([
+  "impersonate",
+  "impersonation",
+  "login",
+  "logoff",
+  "logon",
+  "logout",
+  "reauth",
+  "reauthenticate",
+  "signin",
+  "signon",
+  "signout",
+]);
+
+/**
+ * Word pairs, the second right after the first, for signing in or out
+ * (`sign_out`, `logIn`, `log_off`). Not `sign off`, which approves.
+ */
+const sessionPairs: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["log", new Set(["in", "off", "on", "out"])],
+  ["sign", new Set(["in", "on", "out"])],
+]);
+
+/**
+ * Name words that pick which account, workspace or person a connection
+ * acts as, with a word for one of them (`switch_workspace`,
+ * `select_team`, `use_account`, `switch_user`).
+ */
+const switchingWords: ReadonlySet<string> = new Set([
+  "select",
+  "switch",
+  "use",
+]);
+
+/**
+ * Words a connection is switched to, besides `boundaryWords`: whose
+ * account it acts as.
+ */
+const identityWords: ReadonlySet<string> = new Set([
+  "identity",
+  "profile",
+  "profiles",
+  "user",
+  "users",
+]);
+
+/**
+ * Words before a boundary word that name the one a connection acts in
+ * (`set_active_workspace`, `change_current_team`).
+ */
+const currentWords: ReadonlySet<string> = new Set(["active", "current"]);
+
+/**
+ * Input property words that say its value is what the call does: a
+ * dispatch (`action`, `operation`, `http_method`, `command`). Its value
+ * is read as a tool's name (`isNeverCall`).
+ */
+const dispatchWords: ReadonlySet<string> = new Set([
+  "action",
+  "actions",
+  "cmd",
+  "command",
+  "commands",
+  "method",
+  "op",
+  "operation",
+  "operations",
+  "ops",
+  "verb",
+]);
 
 /** The methods a read sends. */
 const readMethods: ReadonlySet<string> = new Set(["GET", "HEAD"]);
@@ -612,8 +866,51 @@ const joinedOf = (text: string): string =>
   text.toLowerCase().replaceAll(/[^a-z0-9]/gu, "");
 
 /**
- * Whether the tool `name` is one Grasp never runs. A name outside plain
- * ASCII can't be read (`dеlete` with a Cyrillic е), so it is one.
+ * Whether `word` starts with one of `starts`, but for the words of
+ * `otherWordStarts` (`shareholder`), or ends with one of `ends`, alone or
+ * plural.
+ */
+const startsOrEnds = (
+  word: string,
+  starts: readonly string[],
+  ends: readonly string[]
+): boolean =>
+  starts.some(
+    (start) =>
+      word.startsWith(start) &&
+      !otherWordStarts.some((other) =>
+        word.slice(start.length).startsWith(other)
+      )
+  ) || ends.some((end) => word.endsWith(end) || word.endsWith(`${end}s`));
+
+/**
+ * Whether a name of `words` signs its connection in or out, or switches
+ * whose account, workspace or team it acts as (`sign_out`, `logIn`,
+ * `switch_workspace`, `select_team`, `set_active_workspace`).
+ */
+const isSessionAct = (words: readonly string[]): boolean =>
+  words.some(
+    (word, index) =>
+      sessionWords.has(word) ||
+      sessionPairs.get(word)?.has(words[index + 1] ?? "") === true ||
+      (currentWords.has(word) && boundaryWords.has(words[index + 1] ?? ""))
+  ) ||
+  (words.some((word) => switchingWords.has(word)) &&
+    words.some((word) => boundaryWords.has(word) || identityWords.has(word)));
+
+/** Whether a name of `words` moves something (`move_board`, `migrate`). */
+const moves = (words: readonly string[]): boolean =>
+  words.some((word) => movingWords.has(word));
+
+/** Whether `words` name a boundary of who sees what (`team_id`). */
+const namesBoundary = (words: readonly string[]): boolean =>
+  words.some((word) => boundaryWords.has(word));
+
+/**
+ * Whether the tool `name` is one Grasp never runs, by its name alone. A
+ * name outside plain ASCII can't be read (`dеlete` with a Cyrillic е), so
+ * it is one. A move named across a boundary of who sees
+ * (`board_move_to_team`) and a session act (`isSessionAct`) are too.
  */
 export const isNeverTool = (name: string): boolean => {
   const joined = joinedOf(name);
@@ -625,22 +922,76 @@ export const isNeverTool = (name: string): boolean => {
         words.some(
           (word) =>
             neverWords.has(word) ||
-            neverStarts.some(
-              (start) =>
-                word.startsWith(start) &&
-                !otherWordStarts.some((other) =>
-                  word.slice(start.length).startsWith(other)
-                )
-            ) ||
-            neverEnds.some(
-              (end) => word.endsWith(end) || word.endsWith(`${end}s`)
+            startsOrEnds(
+              word,
+              [...neverStarts, ...accessStarts],
+              [...neverEnds, ...accessEnds]
             )
         ) ||
         (words.some((word) => grantingWords.has(word)) &&
-          words.slice(0, 2).some((word) => isOneOf(changeWords, word)))
+          words.slice(0, 2).some((word) => isOneOf(changeWords, word))) ||
+        (moves(words) && namesBoundary(words)) ||
+        isSessionAct(words)
     )
   );
 };
+
+/**
+ * Whether an input's property `word` names who may reach what: one of
+ * `accessForms`, or a word ending with one of `accessEnds` (`userroles`,
+ * `objectacl`).
+ */
+const isAccessForm = (word: string): boolean =>
+  accessForms.has(word) ||
+  accessEnds.some((end) => word.endsWith(end) || word.endsWith(`${end}s`));
+
+/**
+ * Whether an input's `property`, of a write, sets who may reach what: its
+ * words hold one of `accessParts`, or one of its words names it
+ * (`isAccessForm`) last or before a tail (`acl`, `role_id`, `shared_flag`,
+ * `userRoles`), or is a granting or visibility word, but an owner
+ * (`ownerWords`), last or before one of `accessTails` (`workspace_access`, `access_level`,
+ * `visible_to`, `is_public`, `private`, `editor_ids`). A name outside
+ * plain ASCII can't be read, so it does.
+ */
+const setsAccess = (property: string): boolean => {
+  const joined = joinedOf(property);
+  return (
+    !plainName.test(property) ||
+    accessParts.some((part) => joined.includes(part)) ||
+    readingsOf(property).some((words) =>
+      words.some((word, index) => {
+        const next = words[index + 1];
+        return (
+          (isAccessForm(word) &&
+            (next === undefined ||
+              accessTails.has(next) ||
+              formTails.has(next))) ||
+          (((grantingWords.has(word) && !ownerWords.has(word)) ||
+            visibilityWords.has(word)) &&
+            (next === undefined || accessTails.has(next)))
+        );
+      })
+    )
+  );
+};
+
+/**
+ * Whether the tool `name`, taking input properties named `properties`,
+ * does what Grasp never does by what it takes: as a write (not `reads`),
+ * it sets who may reach something (`setsAccess`); or it moves something
+ * to a target across a boundary of who sees (`board_move` taking
+ * `workspace_id`). A read only filters by them (`list_items` taking
+ * `visibility`).
+ */
+const takesNever = (
+  name: string,
+  properties: readonly string[],
+  reads: boolean
+): boolean =>
+  (!reads && properties.some(setsAccess)) ||
+  (readingsOf(name).some(moves) &&
+    properties.some((property) => readingsOf(property).some(namesBoundary)));
 
 /**
  * A route path's literal text, piece by piece: each segment, and the text
@@ -1029,6 +1380,58 @@ export const isJsonArray = (
 ): value is readonly Json[] => Array.isArray(value);
 
 /**
+ * Whether `value`, a dispatch's (`action`, `operation`, `method`), names
+ * what Grasp never does, read as a tool's name is (`isNeverTool`): text,
+ * or a list of it.
+ */
+const dispatchesNever = (value: Json): boolean =>
+  typeof value === "string"
+    ? isNeverTool(value)
+    : isJsonArray(value) && value.some(dispatchesNever);
+
+/**
+ * Whether a call of the tool `name`, as a read (`reads`) or not, with
+ * `input`, does what Grasp never does by what it passes: its own
+ * top-level arguments, which its schema may not declare
+ * (`additionalProperties`), set who may reach something or move it across
+ * a boundary (`takesNever`); or a value under a dispatch's property, at
+ * any depth (`action: "share"`, `operation: "set_permissions"`,
+ * `method: "DELETE"`), names a never-act, a read's too. Keys deeper in
+ * aren't read as properties: a map's keys there are values the caller
+ * picks (a database's column named `Owner`). Walked with a stack of its
+ * own: the input was checked for size where it came in.
+ */
+export const isNeverCall = (
+  name: string,
+  reads: boolean,
+  input: Json
+): boolean => {
+  if (isRecord(input) && takesNever(name, Object.keys(input), reads)) {
+    return true;
+  }
+  const pending: [Json, boolean][] = [[input, false]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [at, dispatch] = next;
+    if (dispatch && dispatchesNever(at)) {
+      return true;
+    }
+    if (isJsonArray(at)) {
+      pending.push(...at.map((each): [Json, boolean] => [each, dispatch]));
+    } else if (isRecord(at)) {
+      for (const [key, each] of Object.entries(at)) {
+        if (each !== undefined) {
+          pending.push([
+            each,
+            dispatch || allWordsOf(key).some((word) => dispatchWords.has(word)),
+          ]);
+        }
+      }
+    }
+  }
+  return false;
+};
+
+/**
  * Whether an input property names a record's owner by its id (`owner_id`,
  * `OwnerId`, `hubspot_owner_id`, `owner_ids`): a change that takes one
  * gives the record to that person, as one that takes an assignee does,
@@ -1076,6 +1479,10 @@ const allProperties = (schema: Json): Property[] => {
   }
   return found;
 };
+
+/** The names of every property `schema` declares (`allProperties`). */
+const propertyNamesOf = (schema: Json): string[] =>
+  allProperties(schema).map(([property]) => property);
 
 /**
  * What a schema's `$ref` names within `root`, the input's schema: a
@@ -1778,6 +2185,16 @@ export const classByRules = (
   const found = findingsOf(name, inputSchema, []);
   const hintedChange =
     annotations.readOnlyHint === false || annotations.destructiveHint === true;
+  // A read only filters by what it takes, on positive evidence alone.
+  if (
+    takesNever(
+      name,
+      propertyNamesOf(inputSchema),
+      found.reads && !found.changes && !hintedChange
+    )
+  ) {
+    return "never";
+  }
   // A change its name doesn't say, known from nothing or only from a hint,
   // is one the rules don't recognise: it may reach anyone.
   if (!found.changes && (!found.reads || hintedChange)) {

@@ -6,7 +6,8 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import Connect from "../src/index.ts";
-import { callAs, choose, outcome, someone } from "./connect.ts";
+import { auditEvents, callAs, choose, outcome, someone } from "./connect.ts";
+import type { Call } from "./connect.ts";
 import type { LinearTool } from "./linear-mcp-fake.ts";
 import {
   addLinear,
@@ -24,6 +25,7 @@ import {
 // computed by the rules from the list as connect keeps it now.
 
 mcpInternet();
+const audit = auditEvents();
 
 const noInput = { type: "object", properties: {} };
 
@@ -1524,6 +1526,107 @@ describe("a connector's tools", () => {
       classed: [],
       outcomes: refused.map(() => "connect.never"),
       sent: [],
+    });
+  });
+
+  it("never run what Grasp never does by what they take, as listed now: a write that sets who may reach it, and a dispatch's never-act call by call", async () => {
+    const text = { type: "string" };
+    linear.tools = [
+      ...linear.tools,
+      tool("update_list", takes({ list_id: text, name: text })),
+      tool(
+        "manage_board",
+        takes({
+          board_id: text,
+          action: { type: "string", enum: ["get", "rename", "share"] },
+        })
+      ),
+      // A read only filters by who may see what.
+      tool("list_boards", takes({ visibility: text, workspace_id: text })),
+    ];
+    const { connectionId, agent } = await connected();
+    await choose(connectionId, "update_list", "write");
+    await choose(connectionId, "manage_board", "write");
+    // Chosen while harmless, then changed by its server to set access.
+    linear.tools = [
+      ...linear.tools.filter(({ name }) => name !== "update_list"),
+      tool(
+        "update_list",
+        takes({
+          list_id: text,
+          name: text,
+          settings: {
+            anyOf: [
+              { type: "null" },
+              {
+                type: "object",
+                properties: { Workspace_Access: { enum: ["view", "edit"] } },
+              },
+            ],
+          },
+        })
+      ),
+    ];
+    await listExpires(connectionId);
+    const call = async (action: string, input: Call["input"]) =>
+      await outcome(
+        callAs(agent, {
+          connectionId,
+          action,
+          input,
+          idempotencyKey: crypto.randomUUID(),
+        })
+      );
+    const ends = {
+      updated: await call("update_list", { list_id: "l1", name: "Q3" }),
+      shared: await call("manage_board", { board_id: "b1", action: "share" }),
+      undeclared: await call("manage_board", {
+        board_id: "b1",
+        action: "rename",
+        permissions: "edit",
+      }),
+      renamed: await call("manage_board", { board_id: "b1", action: "rename" }),
+      named: await call("share_document", {}),
+    };
+    const classes = await classesOf(connectionId);
+    const events = await audit.events();
+    const offers = await offered(connectionId);
+    const refusals = events
+      .filter(({ action }) => action === "connection.call")
+      .map(({ detail }) => [detail.action, detail.outcome, detail.reason]);
+
+    expect({
+      ends,
+      update_list: classes.update_list,
+      manage_board: classes.manage_board,
+      list_boards: classes.list_boards,
+      offered: offers.includes("update_list"),
+      sent: linear.calls.filter(({ name }) =>
+        ["update_list", "manage_board"].includes(name ?? "")
+      ),
+      refusals,
+    }).toStrictEqual({
+      ends: {
+        updated: "connect.never",
+        shared: "connect.never",
+        undeclared: "connect.never",
+        renamed: "ok",
+        named: "connect.never",
+      },
+      update_list: undefined,
+      manage_board: "reach-others",
+      list_boards: "read-own",
+      offered: false,
+      sent: [],
+      // As a name is refused: the same event, before anything is held.
+      refusals: [
+        ["list_issues", "ok", undefined],
+        ["update_list", "refused", "connect.never"],
+        ["manage_board", "refused", "connect.never"],
+        ["manage_board", "refused", "connect.never"],
+        ["manage_board", "held", undefined],
+        ["share_document", "refused", "connect.never"],
+      ],
     });
   });
 });

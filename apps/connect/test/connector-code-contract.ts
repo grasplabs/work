@@ -2,6 +2,7 @@ import { v } from "@grasp-os/runtime/connector";
 import type { ConnectResult } from "@grasp-os/shared/connect";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { outcome } from "./connect.ts";
 import type { Call } from "./connect.ts";
 import { api, probe, refused } from "./connectors-harness.ts";
 import { sampleHost } from "./fixtures/sample-connector.ts";
@@ -80,7 +81,7 @@ export const connectorCodeContract = (
       const connection = await connected();
       const attempts = [
         { url: `https://${sampleHost}/v1/probe/ok`, method: "PUT" },
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "DELETE" },
+        { url: `https://${sampleHost}/v1/probe/ok`, method: "PATCH" },
         // Another action's route.
         {
           url: `https://${sampleHost}/v1/mailboxes/ceo%40acme.test/items`,
@@ -130,7 +131,18 @@ export const connectorCodeContract = (
           )
         ),
       ]);
+      // A call whose input names a method Grasp never runs (`isNeverCall`)
+      // is refused by connect itself, before the isolate is loaded.
+      const deleted = await outcome(
+        probe(
+          connection,
+          { url: `https://${sampleHost}/v1/probe/ok`, method: "DELETE" },
+          {},
+          code.call
+        )
+      );
       expect(refusals).toMatchObject(attempts.map(() => refused));
+      expect(deleted).toBe("connect.never");
       expect(sent[0]).toStrictEqual({ status: 200, bytes: 2, error: null });
       // Only those two went out.
       expect(api.sent.map(({ path }) => path).toSorted()).toStrictEqual(
@@ -386,11 +398,12 @@ export const connectorCodeContract = (
       );
       await probe(
         connection,
-        { url: `https://${sampleHost}/v1/probe/ok`, method: "INVOICE-4200" },
+        { url: `https://${sampleHost}/v1/probe/ok`, method: "QUARTERLY-4200" },
         {},
         code.call
       );
       const lines = logged.join("\n");
+      expect(lines.toLowerCase()).not.toContain("quarterly");
       expect(lines).toMatch(
         /egress\.request.*callId.*api\.sample\.test.*\/v1\/mailboxes\/\{mailbox\}\/items/u
       );
