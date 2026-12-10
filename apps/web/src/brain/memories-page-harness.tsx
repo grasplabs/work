@@ -115,7 +115,13 @@ export const showPage = async (
   {
     at = "/brain/memories",
     teams = [],
-  }: { at?: string; teams?: { id: string; name: string }[] } = {}
+    decides = false,
+  }: {
+    at?: string;
+    teams?: { id: string; name: string }[];
+    /** Whether the person settles what the company's sources disagree on. */
+    decides?: boolean;
+  } = {}
 ): Promise<void> => {
   const brainMemories = {
     shelf: async () => await Promise.resolve({ entities: [], next: null }),
@@ -136,6 +142,7 @@ export const showPage = async (
     const { store, entity } = useSearch({ strict: false });
     return (
       <MemoriesPage
+        decides={decides}
         teams={teams}
         {...(store === undefined || entity === undefined
           ? {}

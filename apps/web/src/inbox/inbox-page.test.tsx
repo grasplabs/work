@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
 
+import type {
+  BrainContestedFact,
+  BrainMemoryPlace,
+  BrainMemoryShown,
+} from "@grasp-os/shared/brain-memories";
 import { brainGapErrors } from "@grasp-os/shared/brain-records";
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import {
@@ -208,6 +213,8 @@ const shown = async ({
   decisions = [],
   recorded = Promise.resolve(),
   reread,
+  conflicts = [],
+  confirmed = "done",
 }: {
   asked?: GapAskedNotification[];
   stopped?: EventsStoppedNotification[];
@@ -226,11 +233,19 @@ const shown = async ({
   recorded?: Promise<unknown>;
   /** What every read after the first waits for before it is back. */
   reread?: Promise<unknown>;
+  /** Facts sources disagree on that are the person's to settle. */
+  conflicts?: BrainContestedFact[];
+  /**
+   * How core answers keeping a side: settled, settled or changed
+   * elsewhere already (the fact then waits no more), or refused.
+   */
+  confirmed?: "done" | "nothing" | "refused";
 }) => {
   windowOf(width);
   let open = asked;
   let waits = requests;
   let undecided = decisions;
+  let disputed = conflicts;
   const answered: string[] = [];
   // Every answer to a Brain question that reached core, taken or not.
   const tried: string[] = [];
@@ -283,14 +298,29 @@ const shown = async ({
       };
     },
   };
+  const brainMemories = {
+    confirm: async ({ store, memory }: BrainMemoryPlace) => {
+      answered.push(`keep ${store} ${memory}`);
+      await Promise.resolve();
+      if (confirmed === "refused") {
+        throw new Error("The connection dropped");
+      }
+      disputed = disputed.filter(
+        ({ sides }) => !sides.some(({ id }) => id === memory)
+      );
+      return confirmed;
+    },
+  };
   const core = {
     withSession: async <T,>(
       action: (session: {
         brain: typeof brain;
         permissions: typeof permissions;
         decisions: typeof decided;
+        brainMemories: typeof brainMemories;
       }) => Promise<T>
-    ): Promise<T> => await action({ brain, permissions, decisions: decided }),
+    ): Promise<T> =>
+      await action({ brain, permissions, decisions: decided, brainMemories }),
   };
   let reads = 0;
   const rootRoute = createRootRoute({ component: Outlet });
@@ -302,13 +332,19 @@ const shown = async ({
       asked: GapAskedNotification[];
       requests: Permission[];
       decisions: DecisionView[];
+      disputes: BrainContestedFact[];
     }> => {
       await Promise.resolve();
       reads += 1;
       if (reads > 1) {
         await reread;
       }
-      return { asked: open, requests: waits, decisions: undecided };
+      return {
+        asked: open,
+        requests: waits,
+        decisions: undecided,
+        disputes: disputed,
+      };
     },
   });
   const Inbox = () => {
@@ -316,10 +352,12 @@ const shown = async ({
       asked: notifications,
       requests: pending,
       decisions: waitingOn,
+      disputes,
     }: {
       asked: GapAskedNotification[];
       requests: Permission[];
       decisions: DecisionView[];
+      disputes: BrainContestedFact[];
     } = inbox.useLoaderData();
     const { item } = inbox.useSearch();
     const waiting = {
@@ -351,6 +389,7 @@ const shown = async ({
       decisions: { state: "ready", data: waitingOn },
       heldStarts: { state: "ready", data: [] },
       bindings: { state: "ready", data: [] },
+      conflicts: { state: "ready", data: disputes },
     } satisfies Waiting;
     return (
       <InboxPage
@@ -633,6 +672,64 @@ const read = async (id: string) => {
   await pressRow(`request:${id}`);
   return { row: rowText(`request:${id}`), open: panelTitle() };
 };
+
+/** A side of Acme's status, as the person may read it. */
+const sideOf = (
+  id: string,
+  statement: string,
+  more: Partial<BrainMemoryShown> = {}
+): BrainMemoryShown => ({
+  store: "shared",
+  id,
+  about: "e-acme",
+  attribute: "status",
+  object: null,
+  value: null,
+  type: "fact",
+  statement,
+  quote: null,
+  source: { source: { producer: "upload", id: `u-${id}` }, version: 2 },
+  yours: false,
+  learnedAt: "2026-11-16T09:00:00.000Z",
+  endedAt: null,
+  confirmed: null,
+  contested: true,
+  validFrom: null,
+  validUntil: null,
+  ...more,
+});
+
+/** Sources disagree on Acme's status: renewing, or churned in someone's own word. */
+const acmeStatus = (): BrainContestedFact => ({
+  about: {
+    entity: { store: "shared", id: "e-acme" },
+    kind: "customer",
+    name: "Acme",
+    unreadable: false,
+    borrowed: false,
+  },
+  attribute: "status",
+  sides: [
+    sideOf("m-renewing", "Acme renews in March", {
+      quote: "They'll renew in March",
+    }),
+    sideOf("m-churned", "Acme churned", {
+      source: null,
+      learnedAt: "2026-11-15T09:00:00.000Z",
+    }),
+  ],
+  more: false,
+});
+
+const acmeItem = "conflict:shared:e-acme#status";
+
+/** The panel's sides: what each says, as a screen reader reads its words. */
+const sidesShown = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      "aside ul[aria-label='What each source says'] > li"
+    ),
+  ].map((each) => each.textContent);
 
 /** Answers the Brain question open in words of the person's own. */
 const answerBrainQuestion = async () => {
@@ -1252,6 +1349,91 @@ describe("the inbox", () => {
         open: "Grant app-1: read on Connection invoices?",
         rows: ["request:1"],
       },
+    });
+  });
+
+  it("shows a fact sources disagree on with what each side says, where it came from and when, and the way to its document", async () => {
+    await shown({ conflicts: [acmeStatus()], at: `/inbox?item=${acmeItem}` });
+    expect({
+      row: rowText(acmeItem),
+      title: document.querySelector("aside h2")?.textContent,
+      sides: sidesShown(),
+      keeps: [...document.querySelectorAll("aside button")]
+        .filter((each) => each.textContent === "Keep this one")
+        .map((each) => each.getAttribute("aria-label")),
+      open: [...document.querySelectorAll("aside a")]
+        .find((each) => each.textContent === "Open in Memories")
+        ?.getAttribute("href"),
+    }).toStrictEqual({
+      row: "Acme",
+      title: "Which is right about Acme?",
+      sides: [
+        "Acme renews in March“They'll renew in March”From an upload, version 2·Learned Nov 16, 2026Keep this one",
+        "Acme churnedSomeone's own word·Learned Nov 15, 2026Keep this one",
+      ],
+      keeps: [
+        "Keep this one: Acme renews in March",
+        "Keep this one: Acme churned",
+      ],
+      open: "/brain/memories?store=shared&entity=e-acme",
+    });
+  });
+
+  it("keeps the side pressed, and the settled fact leaves the inbox", async () => {
+    const page = await shown({
+      conflicts: [acmeStatus()],
+      at: `/inbox?item=${acmeItem}`,
+    });
+    await press("Keep this one");
+    await settle();
+    expect({
+      answered: page.answered,
+      said: document.querySelector("output")?.textContent,
+      rows: rows(),
+      nothing: document.body.textContent.includes("Nothing waits for you"),
+    }).toStrictEqual({
+      answered: ["keep shared m-renewing"],
+      said: "Kept: Acme renews in March",
+      rows: [],
+      nothing: true,
+    });
+  });
+
+  it("says so when a fact was settled elsewhere already, and keeps it in place until the person moves on", async () => {
+    await shown({
+      conflicts: [acmeStatus()],
+      at: `/inbox?item=${acmeItem}`,
+      confirmed: "nothing",
+    });
+    await press("Keep this one");
+    await settle();
+    expect({
+      said: panelText().includes(
+        "This was settled or changed elsewhere. Look at it again in Memories."
+      ),
+      kept: sidesShown().length,
+      off: pressable(buttonOf("Keep this one")),
+    }).toStrictEqual({ said: true, kept: 2, off: false });
+  });
+
+  it("keeps a fact whose side core couldn't keep, with why, to try again", async () => {
+    const page = await shown({
+      conflicts: [acmeStatus()],
+      at: `/inbox?item=${acmeItem}`,
+      confirmed: "refused",
+    });
+    await press("Keep this one");
+    await settle();
+    expect({
+      said: panelText().includes("The connection dropped"),
+      rows: rows(),
+      again: pressable(buttonOf("Keep this one")),
+      answered: page.answered,
+    }).toStrictEqual({
+      said: true,
+      rows: [acmeItem],
+      again: true,
+      answered: ["keep shared m-renewing"],
     });
   });
 });

@@ -26,9 +26,8 @@ import {
 } from "./memories-page-harness.tsx";
 
 // What the Memories page does with what its actions answer, against core's
-// `brainMemories` faked, answers held back where order matters: a failed
-// confirmation keeps its button; one that finds nothing to confirm, and a
-// correction that finds nothing to correct, say so and read the page
+// `brainMemories` faked, answers held back where order matters: a
+// correction that finds nothing to correct says so and reads the page
 // again; a reply for an entity no longer open, or for a list read again
 // since, is dropped; the box is locked while a correction saves; a page
 // of no cards that has more still offers them; an Undo or an add that
@@ -50,16 +49,11 @@ const memory = (
 ): BrainMemoryShown =>
   memoryOf(id, "Acme", value, { about: "e-acme", ...more });
 
-/** Acme's two sides of its status, the ones in `confirmed` confirmed by the person. */
-const sides = (confirmed: ReadonlySet<string> = new Set()) =>
-  [
-    memory("m-a", "Renewing", { contested: true }),
-    memory("m-b", "Churned", { contested: true }),
-  ].map((side) =>
-    confirmed.has(side.id)
-      ? { ...side, confirmed: { at: "2026-11-11T09:00:00.000Z", byYou: true } }
-      : side
-  );
+/** Acme's two sides of its status, which nobody settled. */
+const sides = () => [
+  memory("m-a", "Renewing", { contested: true }),
+  memory("m-b", "Churned", { contested: true }),
+];
 
 /** Acme's document: `memories` as core reads them now. */
 const acmeRead = (memories: () => BrainMemoryShown[]) => ({
@@ -95,77 +89,26 @@ const correcting = async (statement: string): Promise<void> => {
   );
 };
 
+/** Corrects the memory saying `statement`, as a change the person makes. */
+const corrects = async (statement: string): Promise<void> => {
+  await correcting(statement);
+  await sendIn("What is right", "Paused");
+};
+
+/** Core takes a correction, after `meanwhile`. */
+const correctedAfter =
+  (meanwhile: () => void = () => {}) =>
+  async () => {
+    meanwhile();
+    return await Promise.resolve({ memory: "m-new", entity: "e-own" });
+  };
+
 const changedText =
   "This memory has changed or is no longer yours to read. Look at it again first.";
 
 describe("the Memories page's actions", () => {
   afterEach(() => {
     closePage();
-  });
-
-  it("keeps a failed confirmation's button, with why, and reads nothing again", async () => {
-    const calls: string[] = [];
-    await showPage(
-      {
-        memories: async () => {
-          calls.push("memories");
-          return await Promise.resolve({
-            entity: acme,
-            memories: sides(),
-            next: null,
-          });
-        },
-        confirm: async () => {
-          calls.push("confirm");
-          await Promise.resolve();
-          throw new Error("The connection dropped");
-        },
-      },
-      atAcme
-    );
-    await press(buttons("This one is right")[0]);
-    expect({
-      said: document.body.textContent.includes("The connection dropped"),
-      calls,
-      disabled: buttons("This one is right")[0]?.disabled,
-    }).toStrictEqual({
-      said: true,
-      calls: ["memories", "confirm"],
-      disabled: false,
-    });
-  });
-
-  it("says so and reads the page again when there is nothing to confirm", async () => {
-    const calls: string[] = [];
-    let gone = false;
-    await showPage(
-      {
-        memories: async () => {
-          calls.push("memories");
-          return await Promise.resolve({
-            entity: acme,
-            memories: gone ? [memory("m-a", "Renewing")] : sides(),
-            next: null,
-          });
-        },
-        confirm: async () => {
-          calls.push("confirm");
-          gone = true;
-          return await Promise.resolve("nothing");
-        },
-      },
-      atAcme
-    );
-    await press(buttons("This one is right")[0]);
-    expect({
-      said: document.body.textContent.includes(changedText),
-      calls,
-      offered: buttons("This one is right").length,
-    }).toStrictEqual({
-      said: true,
-      calls: ["memories", "confirm", "memories"],
-      offered: 0,
-    });
   });
 
   it("drops a reply for an entity no longer open", async () => {
@@ -291,22 +234,19 @@ describe("the Memories page's actions", () => {
                 statement: "Churned",
                 source: null,
                 yours: true,
-                // A side to settle: what the page offers to confirm.
-                contested: true,
               }),
             ],
             next: null,
           }),
-        confirm: async () => {
-          // Meanwhile, the shared entity it stands for went out of reach.
+        // Meanwhile, the shared entity it stands for went out of reach.
+        correct: correctedAfter(() => {
           lost = true;
-          return await Promise.resolve("done");
-        },
+        }),
       },
       { at: "/brain/memories?store=own&entity=e-own" }
     );
     const before = document.querySelector("h1")?.textContent;
-    await press(buttons("This one is right")[0]);
+    await corrects("Churned");
     expect({
       before,
       after: document.querySelector("h1")?.textContent,
@@ -326,15 +266,14 @@ describe("the Memories page's actions", () => {
               ? { entity: null, memories: [], next: null }
               : { entity: acme, memories: sides(), next: null }
           ),
-        confirm: async () => {
+        correct: correctedAfter(() => {
           lost = true;
-          return await Promise.resolve("done");
-        },
+        }),
       },
       atAcme
     );
     const before = document.querySelector("h1")?.textContent;
-    await press(buttons("This one is right")[0]);
+    await corrects("Acme is Renewing");
     expect({
       before,
       after: document.querySelector("h1")?.textContent,
@@ -363,14 +302,13 @@ describe("the Memories page's actions", () => {
               : sides(),
             next: null,
           }),
-        confirm: async () => {
+        correct: correctedAfter(() => {
           forgotten = true;
-          return await Promise.resolve("done");
-        },
+        }),
       },
       atAcme
     );
-    await press(buttons("This one is right")[0]);
+    await corrects("Acme is Renewing");
     await press(buttons("History")[0]);
     expect({
       heading: document.querySelector("h1")?.textContent,
@@ -416,11 +354,11 @@ describe("the Memories page's actions", () => {
               })
             : await fresh.promise;
         },
-        confirm: async () => await Promise.resolve("done"),
+        correct: correctedAfter(),
       },
       atAcme
     );
-    await press(buttons("This one is right")[0]);
+    await corrects("Acme is Renewing");
     const during = buttons("Show more")[0]?.disabled;
     await act(async () => {
       fresh.release({
@@ -439,7 +377,7 @@ describe("the Memories page's actions", () => {
 
   it("sends one call for two clicks in one tick", async () => {
     let mores = 0;
-    let confirms = 0;
+    let forgets = 0;
     await showPage(
       {
         memories: async (_entity: BrainEntityRef, next?: unknown) => {
@@ -452,19 +390,26 @@ describe("the Memories page's actions", () => {
             });
           }
           return await Promise.resolve({
-            entity: acme,
-            memories: sides(),
-            next: { memory: "m-b" },
+            entity: { ...acme, entity: { store: "own", id: "e-own" } },
+            memories: [
+              memoryOf("m-mine", "e-own", "Paying", {
+                store: "own",
+                source: null,
+                yours: true,
+              }),
+            ],
+            next: { memory: "m-mine" },
           });
         },
-        confirm: async () => {
-          confirms += 1;
+        forget: async () => {
+          forgets += 1;
           return await Promise.resolve("done");
         },
       },
-      atAcme
+      { at: "/brain/memories?store=own&entity=e-own" }
     );
-    for (const label of ["Show more", "This one is right"]) {
+    await press(sentence("e-own is Paying"));
+    for (const label of ["Show more", "Forget"]) {
       // oxlint-disable-next-line no-await-in-loop -- one control after another
       await act(async () => {
         const [button] = buttons(label);
@@ -475,33 +420,7 @@ describe("the Memories page's actions", () => {
       // oxlint-disable-next-line no-await-in-loop -- each settles in turn
       await settle();
     }
-    expect({ mores, confirms }).toStrictEqual({ mores: 1, confirms: 1 });
-  });
-
-  it("clears a failed confirmation's message once the page is read again", async () => {
-    let tries = 0;
-    await showPage(
-      {
-        ...acmeRead(() => sides()),
-        confirm: async () => {
-          tries += 1;
-          if (tries === 1) {
-            throw Object.assign(new Error("The store failed"), {
-              code: "brain.store_failed",
-            });
-          }
-          return await Promise.resolve("done");
-        },
-      },
-      atAcme
-    );
-    await press(buttons("This one is right")[0]);
-    const said = document.body.textContent.includes("The store failed");
-    await press(buttons("This one is right")[1]);
-    expect({
-      said,
-      after: document.body.textContent.includes("The store failed"),
-    }).toStrictEqual({ said: true, after: false });
+    expect({ mores, forgets }).toStrictEqual({ mores: 1, forgets: 1 });
   });
 
   it("says so when a forgotten memory can no longer be saved again, and keeps the page as it is", async () => {
@@ -569,7 +488,7 @@ const versionOf = (next: unknown): string => {
  * A faked core whose shelf and Acme's document are read anew at each
  * version: every row and every cursor carries the version it was read
  * at, and each has a second page. Each further page asked for records its
- * cursor's version; a confirmation moves the version on.
+ * cursor's version; a correction moves the version on.
  */
 const versioned = () => {
   const cursors: string[] = [];
@@ -615,10 +534,9 @@ const versioned = () => {
         next: { v: String(state.version) },
       });
     },
-    confirm: async () => {
+    correct: correctedAfter(() => {
       state.version += 1;
-      return await Promise.resolve("done");
-    },
+    }),
   };
   return { state, api };
 };
@@ -641,21 +559,21 @@ const pagedLists: {
     fresh: ["Shelf v2 p1", "Shelf v2 p2"],
     change: async () => {
       await press(link("Acme"));
-      await press(buttons("This one is right")[0]);
+      await corrects("Acme is Renewing");
     },
     back: async () => {
       await press(link("Memories"));
     },
   },
   {
-    name: "a document, after a confirmation in it",
+    name: "a document, after a correction in it",
     stale: "Acme is Memory v1 p2",
     fresh: ["Acme is Memory v2 p1", "Acme is Memory v2 p2"],
     open: async () => {
       await press(link("Acme"));
     },
     change: async () => {
-      await press(buttons("This one is right")[0]);
+      await corrects("Acme is Renewing");
     },
     back: async () => {
       await settle();

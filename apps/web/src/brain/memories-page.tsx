@@ -1,5 +1,4 @@
 import type {
-  BrainContestedFact,
   BrainEntityKind,
   BrainEntityRef,
   BrainMemoryPageNext,
@@ -7,12 +6,6 @@ import type {
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
 import { brainShelfSearchMaxLength } from "@grasp-os/shared/brain-memories";
-import { Badge } from "@grasp-os/ui/components/badge";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@grasp-os/ui/components/collapsible";
 import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
@@ -33,27 +26,11 @@ import {
   TabsList,
   TabsTrigger,
 } from "@grasp-os/ui/components/tabs";
-import { Text } from "@grasp-os/ui/components/text";
-import {
-  ChevronRightIcon,
-  Icon,
-  SearchIcon,
-  TriangleAlertIcon,
-} from "@grasp-os/ui/lib/icons";
-import {
-  colors,
-  font,
-  media,
-  radius,
-  size,
-  space,
-} from "@grasp-os/ui/lib/tokens.stylex";
-import { plural } from "@lingui/core/macro";
+import { Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { media, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 
 import { useHeldCoreRead } from "../apps/use-core-read.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
@@ -67,23 +44,21 @@ import {
 import { MemoryDocument } from "./memory-document.tsx";
 import { ShareDialog, SharedDisclosure, useShared } from "./memory-share.tsx";
 import type { Team } from "./memory-share.tsx";
-import { EntityName, useAttributeLabel } from "./memory-words.tsx";
 
 // The Brain's memories (GRA-1746), as a shelf: a miniature-sheet card for
 // each thing the Brain remembers that the person may read, of every kind,
 // the person themselves first (memory-card/), each with a dossier of the
 // first of what it holds, how many memories and whether sources disagree
-// on something nobody settled; searched by name and by what memories say, and sorted by kind
-// with the tabs over it. A card opens its document (memory-document.tsx).
-// Core answers each from what they may read alone; what is theirs alone is
-// marked with a lock. Over the shelf, only when there is any: the
-// disagreements waiting to be settled; under it, what they shared with
-// others (GRA-1815). Texts are shown as text, never markup.
+// on something nobody settled; searched by name and by what memories say,
+// and sorted by kind with the tabs over it. A card opens its document
+// (memory-document.tsx). Core answers each from what they may read alone;
+// what is theirs alone is marked with a lock. What sources disagree on
+// waits in the Inbox of whoever settles it (inbox/conflicts.ts), not here;
+// under the shelf, what they shared with others (GRA-1815). Texts are
+// shown as text, never markup.
 
 /** How long typing rests before the shelf is searched for it. */
 const searchRest = 250;
-
-const ring = `${size.ringWidth} solid ${colors.ring}`;
 
 const styles = stylex.create({
   // A page of the brain: its own pane that scrolls, round the library's page column.
@@ -107,67 +82,7 @@ const styles = stylex.create({
     maxWidth: { default: "18rem", [media.maxSm]: "none" },
     marginInlineStart: "auto",
   },
-  // The arrow at the end of a fact's row.
-  arrow: {
-    display: "inline-flex",
-    flexShrink: 0,
-    color: colors.mutedForeground,
-  },
-  // What waits to be settled: a calm, warm note over the shelf.
-  callout: {
-    paddingBlock: space["3"],
-    paddingInline: space["4"],
-    backgroundColor: `color-mix(in oklab, ${colors.warning} 7%, ${colors.card})`,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: `color-mix(in oklab, ${colors.warning} 32%, ${colors.border})`,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-  },
-  warm: { display: "inline-flex", color: colors.warning },
-  trigger: { display: "inline-flex", alignItems: "center", gap: space["2"] },
-  facts: {
-    display: "flex",
-    flexDirection: "column",
-    margin: 0,
-    marginBlockStart: space["2"],
-    padding: 0,
-    listStyle: "none",
-  },
-  // One fact to settle: the whole row opens its document.
-  fact: {
-    position: "relative",
-    display: "flex",
-    alignItems: "center",
-    gap: space["3"],
-    paddingBlock: space["2"],
-    borderBlockStartWidth: { default: 1, ":first-child": 0 },
-    borderBlockStartStyle: "solid",
-    borderBlockStartColor: `color-mix(in oklab, ${colors.warning} 18%, ${colors.border})`,
-  },
-  factName: { flexGrow: 1, minWidth: 0, overflowWrap: "anywhere" },
-  factLink: {
-    color: colors.foreground,
-    fontWeight: font.weightMedium,
-    textDecorationLine: {
-      default: "none",
-      ":hover": { default: "none", [media.hover]: "underline" },
-    },
-    textUnderlineOffset: size.linkUnderlineOffset,
-    borderRadius: radius.sm,
-    outline: { default: "none", ":focus-visible": ring },
-    outlineOffset: size.ringOffset,
-    // The link's press reaches over its whole row.
-    "::after": {
-      content: "''",
-      position: "absolute",
-      inset: 0,
-    },
-  },
 });
-
-/** A card's or a fact's link, styled as one. */
-type Look = stylex.StyleXStyles;
 
 /** The kinds the shelf sorts by, after all of it. */
 type Filter = "all" | "own" | "routines" | "people" | "customers" | "things";
@@ -224,10 +139,6 @@ const useFilterName = (): ((filter: Filter) => string) => {
   return (filter) => names[filter];
 };
 
-/** A contested fact's key, for React and for `usePaged`. */
-const keyOfFact = ({ about, attribute }: BrainContestedFact): string =>
-  `${keyOf(about.entity)}#${attribute}`;
-
 /** The entities on the shelf matching `search`, as read at `changes`. */
 const useShelf = (search: string | null, changes: number) =>
   usePaged(
@@ -239,37 +150,6 @@ const useShelf = (search: string | null, changes: number) =>
     },
     ({ entity }: BrainShelfEntity) => keyOf(entity)
   );
-
-/** The facts sources disagree on, as read at `changes`. */
-const useContested = (changes: number) =>
-  usePaged(
-    `contested#${changes}`,
-    "contested",
-    async (memories, next?: BrainMemoryPageNext) => {
-      const page = await memories.contested(next);
-      return { items: page.facts, next: page.next };
-    },
-    keyOfFact
-  );
-
-/** The link that opens an entity's document. */
-const DocumentLink = ({
-  entity,
-  look,
-  children,
-}: {
-  entity: BrainEntityRef;
-  look: Look;
-  children: ReactNode;
-}) => (
-  <Link
-    search={{ store: entity.store, entity: entity.id }}
-    to="/brain/memories"
-    {...stylex.props(look)}
-  >
-    {children}
-  </Link>
-);
 
 /** The shelf: every card matching the search and the kind, a page at a time. */
 const Shelf = ({
@@ -335,92 +215,8 @@ const Shelf = ({
 };
 
 /**
- * The facts sources disagree on that nobody settled yet, as a calm, warm
- * note over the shelf that opens to them, each a row to where it is
- * settled: none while there are none.
- */
-const Disagreements = ({
-  contested,
-  own,
-}: {
-  contested: ReturnType<typeof useContested>;
-  own: string | null;
-}) => {
-  const attributeLabel = useAttributeLabel();
-  const { first, items, next } = contested;
-  if (first === undefined) {
-    return null;
-  }
-  if (first.state !== "ready") {
-    return <NotLoadedState again={contested.again} heading="h2" page={first} />;
-  }
-  // A confirmed side settles its fact: its sides stay current.
-  const unsettled = items.filter(({ sides }) =>
-    sides.every(({ confirmed }) => confirmed === null)
-  );
-  if (unsettled.length === 0 && next === null) {
-    return null;
-  }
-  const count = unsettled.length;
-  return (
-    <div {...stylex.props(styles.callout)}>
-      <Collapsible fitContent variant="plain">
-        <CollapsibleTrigger weight="normal">
-          <span {...stylex.props(styles.trigger)}>
-            {next === null ? (
-              plural(count, {
-                one: "# disagreement to settle",
-                other: "# disagreements to settle",
-              })
-            ) : (
-              <Trans>Disagreements to settle</Trans>
-            )}
-            <span {...stylex.props(styles.warm)}>
-              <Icon icon={TriangleAlertIcon} />
-            </span>
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div {...stylex.props(styles.stack)}>
-            <ul {...stylex.props(styles.facts)}>
-              {unsettled.map((fact) => (
-                <li key={keyOfFact(fact)} {...stylex.props(styles.fact)}>
-                  <Text as="span" size="sm">
-                    <span {...stylex.props(styles.factName)}>
-                      <DocumentLink
-                        entity={fact.about.entity}
-                        look={styles.factLink}
-                      >
-                        <EntityName
-                          entity={fact.about}
-                          you={
-                            fact.about.entity.store === "own" &&
-                            fact.about.entity.id === own
-                          }
-                        />
-                      </DocumentLink>
-                    </span>
-                  </Text>
-                  <Badge size="sm" variant="secondary">
-                    {attributeLabel(fact.attribute)}
-                  </Badge>
-                  <span {...stylex.props(styles.arrow)}>
-                    <Icon icon={ChevronRightIcon} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <ShowMore listing={contested} />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
-  );
-};
-
-/**
  * The shelf, under the page's title: the kinds and the search on one line,
- * what waits to be settled, the cards, then what the person shared.
+ * the cards, then what the person shared.
  */
 const ShelfView = ({
   typed,
@@ -430,7 +226,6 @@ const ShelfView = ({
   changes,
   onChanged,
   teams,
-  own,
 }: {
   typed: string;
   onTyped: (typed: string) => void;
@@ -441,12 +236,10 @@ const ShelfView = ({
   changes: number;
   onChanged: () => void;
   teams: Team[];
-  own: string | null;
 }) => {
   const { t } = useLingui();
   const filterName = useFilterName();
   const shelf = useShelf(search, changes);
-  const contested = useContested(changes);
   const shared = useShared(changes);
   const [chosen, setChosen] = useState<Filter>("all");
   // A kind's tab shows only while some card of the shelf as read is of it
@@ -512,7 +305,6 @@ const ShelfView = ({
               </InputGroup>
             </form>
           </div>
-          <Disagreements contested={contested} own={own} />
           {tabbed ? <TabsContent value={filter}>{cards}</TabsContent> : cards}
           <SharedDisclosure
             onChanged={onChanged}
@@ -529,9 +321,12 @@ const ShelfView = ({
 /** The Brain's memories page: the shelf, or the document of the entity in the address. */
 export const MemoriesPage = ({
   teams,
+  decides,
   open,
 }: {
   teams: Team[];
+  /** Whether the person settles what the company's sources disagree on (an admin): theirs waits in their Inbox. */
+  decides: boolean;
   /** The entity whose document shows (a card's link, or another page's). */
   open?: BrainEntityRef;
 }) => {
@@ -588,7 +383,6 @@ export const MemoriesPage = ({
               setSearch(wanted);
             }}
             onTyped={setTyped}
-            own={own}
             search={search}
             teams={teams}
             typed={typed}
@@ -596,6 +390,7 @@ export const MemoriesPage = ({
         ) : (
           <MemoryDocument
             changes={changes}
+            decides={decides}
             entity={open}
             onChanged={changed}
             onShare={(memory, about) => {

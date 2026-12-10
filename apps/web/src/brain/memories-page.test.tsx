@@ -1,11 +1,9 @@
 // @vitest-environment happy-dom
 import type {
-  BrainContestedFact,
   BrainCorrection,
   BrainEntityListed,
   BrainEntityRef,
   BrainMemoryPageNext,
-  BrainMemoryPlace,
   BrainMemoryShown,
   BrainRemembering,
   BrainStoreCursor,
@@ -34,11 +32,11 @@ import { MemoriesPage } from "./memories-page.tsx";
 
 // The Brain's Memories page, against core's `brainMemories` as the page
 // reaches it over RPC, faked: a shelf of cards, the person themselves
-// first, a page at a time, searched; the disagreements nobody settled;
-// and a card's document: its memories as sentences, a footnote under
-// each, a fact sources disagree on settled with a click, a correction
-// made in place, a memory of their own forgotten and saved again, one
-// added, and the history; and a refusal said.
+// first, a page at a time, searched; and a card's document: its memories
+// as sentences, a footnote under each, a fact sources disagree on led to
+// the Inbox of whoever settles it, a correction made in place, a memory
+// of their own forgotten and saved again, one added, and the history;
+// and a refusal said.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
@@ -68,14 +66,11 @@ const lost: BrainEntityListed = {
   borrowed: true,
 };
 
-/** Acme's sides of its status, confirmed by the person once `confirmed`. */
-const sides = (confirmed: boolean): BrainMemoryShown[] => [
+/** Acme's sides of its status, which nobody settled. */
+const sides = (): BrainMemoryShown[] => [
   memoryOf("m-renewing", "Acme", "Renewing", {
     about: "e-acme",
     contested: true,
-    confirmed: confirmed
-      ? { at: "2026-11-11T09:00:00.000Z", byYou: true }
-      : null,
   }),
   memoryOf("m-churned", "Acme", "Churned", {
     about: "e-acme",
@@ -95,7 +90,6 @@ const faked = (failing = 0) => {
   const corrections: BrainCorrection[] = [];
   const remembered: BrainRemembering[] = [];
   const forgotten: string[] = [];
-  let confirmed = false;
   const failOnce = () => {
     if (failures > 0) {
       failures -= 1;
@@ -129,21 +123,11 @@ const faked = (failing = 0) => {
               cardOf(acme, {
                 count: 4,
                 preview: ["Acme is Renewing", "Acme is Churned"],
-                contested: !confirmed,
+                contested: true,
               }),
             ],
             next: { store: "shared" as const, after: { entity: "e-acme" } },
           };
-    },
-    contested: async () => {
-      calls.push("contested");
-      const fact: BrainContestedFact = {
-        about: acme,
-        attribute: "status",
-        sides: sides(confirmed),
-        more: false,
-      };
-      return await Promise.resolve({ facts: [fact], next: null });
     },
     memories: async (
       entity: BrainEntityRef,
@@ -183,7 +167,7 @@ const faked = (failing = 0) => {
         : {
             entity: acme,
             memories: [
-              ...sides(confirmed),
+              ...sides(),
               // Drawn from what an agent fetched from a connection.
               memoryOf("m-fetched", "Acme", "Expanding", {
                 about: "e-acme",
@@ -205,11 +189,6 @@ const faked = (failing = 0) => {
             ],
             next: { memory: "m-contact" },
           };
-    },
-    confirm: async ({ store, memory }: BrainMemoryPlace) => {
-      calls.push(`confirm ${store} ${memory}`);
-      confirmed = true;
-      return await Promise.resolve("done" as const);
     },
     correct: async (correction: BrainCorrection) => {
       calls.push(`correct ${correction.wrong.memory}`);
@@ -322,7 +301,7 @@ describe(MemoriesPage, () => {
         "Something you corrected, which you can no longer readOnly you1 memory",
       ],
       acmeHref: "/brain/memories?store=shared&entity=e-acme",
-      calls: ["shelf", "contested", "shelf shared"],
+      calls: ["shelf", "shelf shared"],
     });
   });
 
@@ -363,28 +342,63 @@ describe(MemoriesPage, () => {
     });
   });
 
-  it("whispers the disagreements nobody settled, each a link to its document, and nothing once settled", async () => {
-    const { api } = faked();
+  it("keeps the shelf calm: no list of disagreements over the cards, only the card's own quiet mark", async () => {
+    const { api, calls } = faked();
     await showPage(api);
-    const [whisper] = buttons("1 disagreement to settle");
-    const factLink = [...document.querySelectorAll("a")].find(
-      (each) => each.textContent === "Acme"
-    );
-    await press(factLink);
-    await press(buttons("This one is right")[0]);
-    await press(link("Memories"));
 
     expect({
-      whisper: whisper !== undefined,
-      fact: factLink?.closest("li")?.textContent,
-      // Nothing shared, so no list of it either.
-      shared: pageText().includes("What you shared"),
-      after: pageText().includes("to settle"),
+      list: pageText().includes("to settle"),
+      settle: link("Settle in Inbox"),
+      mark: pageText().includes("Sources disagree on something here"),
+      calls,
     }).toStrictEqual({
-      whisper: true,
-      fact: "AcmeStatus",
-      shared: false,
-      after: false,
+      list: false,
+      settle: undefined,
+      mark: true,
+      calls: ["shelf"],
+    });
+  });
+
+  it("leads from a document to the Inbox where its disagreement waits, for whoever settles it, its sides among the rest", async () => {
+    const { api } = faked();
+    const acmeAt = "/brain/memories?store=shared&entity=e-acme";
+    // A member who wrote neither side: told of it, not asked.
+    await showPage(api, { at: acmeAt });
+    const member = {
+      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
+      settle: link("Settle in Inbox"),
+    };
+    closePage();
+    // An admin settles what the company's sources disagree on.
+    await showPage(api, { at: acmeAt, decides: true });
+    const admin = {
+      meta: document.querySelector("h1")?.nextElementSibling?.textContent,
+      settle: link("Settle in Inbox")?.getAttribute("href"),
+    };
+    await openLine("Acme is Churned");
+
+    expect({
+      member,
+      admin,
+      // One paper of every current memory, the sides in it, no question asked.
+      papers: document.querySelectorAll("article ul").length,
+      asked: buttons("This one is right").length,
+      noted: lineOf("Acme is Churned")?.textContent.includes(
+        "Sources disagree on this"
+      ),
+      quiet: lineOf("Acme is growing into logistics")?.textContent.includes(
+        "Sources disagree"
+      ),
+    }).toStrictEqual({
+      member: { meta: "Customer·4 memories·1 disagreement", settle: undefined },
+      admin: {
+        meta: "Customer·4 memories·1 disagreement·Settle in Inbox",
+        settle: "/inbox?item=conflict%3Ashared%3Ae-acme%23status",
+      },
+      papers: 1,
+      asked: 0,
+      noted: true,
+      quiet: false,
     });
   });
 
@@ -417,10 +431,10 @@ describe(MemoriesPage, () => {
       history: (
         buttons("History")[0]?.closest("div")?.textContent ?? ""
       ).includes("Acme is Prospect"),
-      calls: calls.slice(2),
+      calls: calls.slice(1),
     }).toStrictEqual({
       heading: "Acme",
-      meta: "Customer·4 memories",
+      meta: "Customer·4 memories·1 disagreement",
       fetched: [true, true, true, true],
       open: ["false", "true"],
       historyBefore: 0,
@@ -437,30 +451,6 @@ describe(MemoriesPage, () => {
       heading: document.querySelector("h1")?.textContent,
       meta: document.querySelector("h1")?.nextElementSibling?.textContent,
     }).toStrictEqual({ heading: "You", meta: "Only you·1 memory" });
-  });
-
-  it("asks which side of a disagreement is right, settles it with one click, and then shows who confirmed it", async () => {
-    const { api, calls } = faked();
-    await showPage(api, { at: "/brain/memories?store=shared&entity=e-acme" });
-    const asked = pageText().includes("Sources disagree — which one is right?");
-    const label = buttons("This one is right")[0]?.getAttribute("aria-label");
-    await press(buttons("This one is right")[0]);
-    await openLine("Acme is Renewing");
-
-    expect({
-      asked,
-      label,
-      askedAfter: pageText().includes("which one is right?"),
-      confirmedBy:
-        lineOf("Acme is Renewing")?.textContent.includes("Confirmed by you"),
-      calls: calls.slice(1),
-    }).toStrictEqual({
-      asked: true,
-      label: "Say this one is right: Acme is Renewing",
-      askedAfter: false,
-      confirmedBy: true,
-      calls: ["confirm shared m-renewing", "memories e-acme"],
-    });
   });
 
   it("corrects a memory in place: Escape puts it back, Enter saves it under one id a retry keeps, new words get a new one", async () => {
@@ -598,7 +588,7 @@ describe(MemoriesPage, () => {
   });
 
   it("says why core refused, in the page's words for its code", async () => {
-    await showPage({ shelf: refused, contested: refused, shared: refused });
+    await showPage({ shelf: refused, shared: refused });
     expect(pageText()).toContain("Sign in to continue.");
   });
 });

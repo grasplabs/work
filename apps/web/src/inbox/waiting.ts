@@ -1,3 +1,4 @@
+import type { BrainContestedFact } from "@grasp-os/shared/brain-memories";
 import type { PendingAction, UnknownOutcome } from "@grasp-os/shared/connect";
 import type { DecisionView } from "@grasp-os/shared/decisions";
 import type { HeldStart } from "@grasp-os/shared/held-starts";
@@ -42,6 +43,10 @@ export interface Waiting {
   skillShares?: Loaded<SkillShareItem[]>;
   /** Everyone's open calls of unknown outcome, to follow up. The organization's admins, on the inbox's page only. */
   everyonesOutcomes?: Loaded<Outcomes>;
+  /** Facts sources disagree on that nobody settled, which are the person's to settle (`conflicts.ts`). */
+  conflicts?: Loaded<BrainContestedFact[]>;
+  /** The entity that is the person themselves, which a conflict about them names as "You". */
+  ownEntity?: string | null;
 }
 
 /** Who counts what waits: what they may act on follows from their role. */

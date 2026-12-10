@@ -7,7 +7,7 @@ import type { Target } from "./items.ts";
 // A link to what an inbox item is about, as the prototype's
 // (`components/target-link.tsx`): here a workflow, an App (or a
 // section of its settings), an integration's account, a chat, the
-// brain, or a decision's own page.
+// brain, a thing the Brain remembers, or a decision's own page.
 
 export const TargetLink = ({
   destination,
@@ -62,6 +62,18 @@ export const TargetLink = ({
       <Link
         params={{ decision: destination.decision }}
         to="/decisions/$decision"
+        {...props}
+      />
+    );
+  }
+  if (destination.kind === "memory") {
+    return (
+      <Link
+        search={{
+          store: destination.entity.store,
+          entity: destination.entity.id,
+        }}
+        to="/brain/memories"
         {...props}
       />
     );

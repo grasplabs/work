@@ -28,7 +28,7 @@ import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { Textarea } from "@grasp-os/ui/components/textarea";
 import {
-  CheckIcon,
+  ArrowUpRightIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   Icon,
@@ -37,7 +37,6 @@ import {
   PlusIcon,
   ShareIcon,
   TrashIcon,
-  TriangleAlertIcon,
   UndoIcon,
 } from "@grasp-os/ui/lib/icons";
 import {
@@ -55,12 +54,13 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ErrorText } from "../error-text.tsx";
 import { formatDate } from "../format.ts";
 import { NotLoadedState } from "../frame/page-states.tsx";
+import { conflictItemId, isConflictFor } from "../inbox/conflicts.ts";
 import { useAsk, usePaged } from "./memories-asks.ts";
 import { ShowMore } from "./memories-show-more.tsx";
 import { memoryLineMarker } from "./memory-line.stylex.ts";
@@ -86,15 +86,15 @@ import {
 // under the pointer or focus. A sentence opens a footnote under it, one
 // at a time: what the source said, where it came from, and what the
 // person can do (correct it in place, share it, take it back, forget
-// it). Facts sources disagree on and nobody settled come first, each
-// side a click from being the one that is right. Under them a line to
-// add something of their own, and the history, closed, while there is
-// any. Texts are shown as text, never markup.
+// it). A fact sources disagree on and nobody settled is settled in the
+// Inbox of whoever settles it (inbox/conflicts.ts): the head links there,
+// and its sides stay among the rest, a quiet note in their footnotes.
+// Under them a line to add something of their own, and the history,
+// closed, while there is any. Texts are shown as text, never markup.
 
 const ring = `${size.ringWidth} solid ${colors.ring}`;
 const hairline = `1px solid ${colors.border}`;
 const softRule = `1px solid color-mix(in oklab, ${colors.border} 70%, transparent)`;
-const warmEdge = `1px solid color-mix(in oklab, ${colors.warning} 32%, ${colors.border})`;
 
 const styles = stylex.create({
   // An editorial reading measure, in the page column's middle.
@@ -146,7 +146,8 @@ const styles = stylex.create({
     flexGrow: 1,
     minWidth: 0,
   },
-  heroMark: { flexShrink: 0, alignSelf: "center" },
+  // The way to the Inbox, beside the head's count: words and an arrow.
+  settle: { display: "inline-flex", alignItems: "center", gap: space["1"] },
   lines: {
     display: "flex",
     flexDirection: "column",
@@ -171,51 +172,6 @@ const styles = stylex.create({
     opacity: 0.85,
   },
   divided: { borderBlockStart: { default: hairline, ":first-child": "none" } },
-  // A fact sources disagree on: a calm, warm card of its sides.
-  dispute: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["4"],
-    padding: space["5"],
-    backgroundColor: `color-mix(in oklab, ${colors.warning} 6%, ${colors.card})`,
-    border: warmEdge,
-    borderRadius: radius.xl,
-    cornerShape: radius.shape,
-  },
-  disputeHead: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space["2"],
-  },
-  warm: { display: "inline-flex", color: colors.warning },
-  sides: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  // One side: its own paper card.
-  side: {
-    overflow: "clip",
-    backgroundColor: colors.card,
-    border: hairline,
-    borderRadius: radius.lg,
-    cornerShape: radius.shape,
-    boxShadow: shadow.sm,
-  },
-  sideFoot: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: space["2"],
-    paddingBlock: space["3"],
-    paddingInline: space["4"],
-    borderBlockStart: softRule,
-  },
   // A sentence, as a button that opens its footnote: the words read as
   // the page's, its date and a chevron at the end of the line.
   sentence: {
@@ -246,7 +202,6 @@ const styles = stylex.create({
     transitionDuration: motionVars.hover,
     transitionTimingFunction: duration.ease,
   },
-  sideSentence: { paddingInline: space["4"] },
   words: {
     display: "flex",
     flexDirection: "column",
@@ -295,7 +250,6 @@ const styles = stylex.create({
     backgroundColor: `color-mix(in oklab, ${colors.muted} 42%, transparent)`,
     borderBlockStart: softRule,
   },
-  sideFootnote: { paddingInline: space["4"] },
   quote: {
     paddingInlineStart: space["3"],
     borderInlineStart: `2px solid ${colors.border}`,
@@ -354,57 +308,6 @@ export const memoryKeyOf = ({ store, id }: BrainMemoryShown): string =>
 const useChangedText = (): string => {
   const { t } = useLingui();
   return t`This memory has changed or is no longer yours to read. Look at it again first.`;
-};
-
-/** Settles a fact sources disagree on: confirms `memory` over the sides that say otherwise. */
-const ConfirmButton = ({
-  memory,
-  read,
-  onConfirmed,
-}: {
-  memory: BrainMemoryShown;
-  /** The read of the page it is on: a failure shows until the next. */
-  read: number;
-  onConfirmed: () => void;
-}) => {
-  const { t } = useLingui();
-  const { busy, failure, ask } = useAsk(
-    `confirm#${memoryKeyOf(memory)}`,
-    `${read}`
-  );
-  const changedText = useChangedText();
-  const { statement } = memory;
-  return (
-    <>
-      <Button
-        aria-label={t`Say this one is right: ${statement}`}
-        disabled={busy}
-        onClick={() => {
-          void ask(
-            async (memories) =>
-              await memories.confirm({
-                store: memory.store,
-                memory: memory.id,
-              }),
-            (outcome) => {
-              if (outcome === "nothing") {
-                sayChanged(changedText);
-              }
-              // Read again on either answer: what stands now shows.
-              onConfirmed();
-            }
-          );
-        }}
-        size="sm"
-        type="button"
-        variant="outline"
-      >
-        <Icon icon={CheckIcon} />
-        {t`This one is right`}
-      </Button>
-      <ErrorText>{failure}</ErrorText>
-    </>
-  );
 };
 
 /**
@@ -654,9 +557,13 @@ const MemoryWhen = ({ memory }: { memory: BrainMemoryShown }) => {
  * A memory's facts, for its footnote: where it came from, what it is
  * filed under with what it holds (its value, or the entity a relation
  * names), whose it is, and a confirmation where one settled a
- * disagreement (a saved memory is otherwise taken as correct).
+ * disagreement (a saved memory is otherwise taken as correct), or that
+ * sources disagree on it while nobody settled it.
  */
-const useMemoryFacts = (memory: BrainMemoryShown): ReactNode[] => {
+const useMemoryFacts = (
+  memory: BrainMemoryShown,
+  unsettled: boolean
+): ReactNode[] => {
   const { t } = useLingui();
   const attributeLabel = useAttributeLabel();
   const onlyYou = useOnlyYou();
@@ -683,6 +590,7 @@ const useMemoryFacts = (memory: BrainMemoryShown): ReactNode[] => {
     ...(filed === null ? [] : [filed]),
     ...(memory.store === "own" ? [onlyYou] : []),
     ...(settledBy === null ? [] : [settledBy]),
+    ...(unsettled ? [t`Sources disagree on this`] : []),
   ];
 };
 
@@ -761,15 +669,14 @@ const LineActions = ({
 
 /**
  * One memory, a sentence that opens its footnote: what the source said,
- * where it came from, its marks, and what the person can do. A side of a
- * fact nobody settled offers to be the one that is right beside it.
+ * where it came from, its marks, and what the person can do.
  */
 const MemoryLine = ({
   memory,
   open,
   onOpenChange,
   read,
-  onSettled,
+  unsettled,
   onChanged,
   onShare,
   onForgotten,
@@ -779,27 +686,19 @@ const MemoryLine = ({
   onOpenChange: (open: boolean) => void;
   /** The read of the page it is on. */
   read: number;
-  /**
-   * Settles the fact `memory` is a side of, when nobody did: the page
-   * reads it again, and the question goes.
-   */
-  onSettled: (() => void) | undefined;
+  /** Whether it is a side of a fact sources disagree on that nobody settled. */
+  unsettled: boolean;
   onChanged: () => void;
   /** Opens the share of `memory`: where what it is about is named. */
   onShare: ((memory: BrainMemoryShown) => void) | undefined;
   onForgotten: (forgotten: Forgotten) => void;
 }) => {
   const [correcting, setCorrecting] = useState(false);
-  const facts = useMemoryFacts(memory);
+  const facts = useMemoryFacts(memory, unsettled);
   const { statement, quote } = memory;
   const current = memory.endedAt === null;
-  // A side of a fact nobody settled: its own card, its origin and date
-  // under its words so the sides compare before either is opened.
-  const side = onSettled !== undefined;
   return (
-    <li
-      {...stylex.props(memoryLineMarker, side ? styles.side : styles.divided)}
-    >
+    <li {...stylex.props(memoryLineMarker, styles.divided)}>
       <Collapsible
         onOpenChange={(next) => {
           if (!next) {
@@ -813,29 +712,15 @@ const MemoryLine = ({
         <CollapsibleTrigger asChild>
           <button
             type="button"
-            {...stylex.props(
-              stylex.defaultMarker(),
-              styles.sentence,
-              side && styles.sideSentence
-            )}
+            {...stylex.props(stylex.defaultMarker(), styles.sentence)}
           >
             <span {...stylex.props(styles.words)}>
               <Text as="span">{statement}</Text>
-              {side ? (
-                <MetaLine
-                  facts={[
-                    <MemoryOrigin key="origin" memory={memory} />,
-                    <MemoryWhen key="when" memory={memory} />,
-                  ]}
-                />
-              ) : null}
             </span>
             <span {...stylex.props(styles.aside)}>
-              {side ? null : (
-                <Text as="span" color="muted" size="xs">
-                  <MemoryWhen memory={memory} />
-                </Text>
-              )}
+              <Text as="span" color="muted" size="xs">
+                <MemoryWhen memory={memory} />
+              </Text>
               <span {...stylex.props(styles.chevron)}>
                 <Icon icon={ChevronDownIcon} />
               </span>
@@ -845,9 +730,7 @@ const MemoryLine = ({
         {/* The panel clips while it opens; the footnote's room is inside it. */}
         <CollapsibleContent asChild>
           <div>
-            <div
-              {...stylex.props(styles.footnote, side && styles.sideFootnote)}
-            >
+            <div {...stylex.props(styles.footnote)}>
               {quote === null || quote === statement ? null : (
                 <span {...stylex.props(styles.quote)}>
                   <Text color="secondary" size="sm">
@@ -886,11 +769,6 @@ const MemoryLine = ({
           </div>
         </CollapsibleContent>
       </Collapsible>
-      {onSettled === undefined ? null : (
-        <span {...stylex.props(styles.sideFoot)}>
-          <ConfirmButton memory={memory} onConfirmed={onSettled} read={read} />
-        </span>
-      )}
     </li>
   );
 };
@@ -1021,63 +899,62 @@ const disputesOf = (current: readonly BrainMemoryShown[]): Dispute[] => {
     .map(([attribute, sides]) => ({ attribute, sides }));
 };
 
-/** A fact sources disagree on that nobody settled: its sides, each a click from being the one that is right. */
-const DisputeSection = ({
-  attribute,
-  children,
-}: {
-  attribute: BrainMemoryAttribute;
-  children: ReactNode;
-}) => {
-  const { t } = useLingui();
-  const label = useAttributeLabel()(attribute);
-  return (
-    <section
-      aria-label={t`Sources disagree on: ${label}`}
-      {...stylex.props(styles.dispute)}
-    >
-      <span {...stylex.props(styles.disputeHead)}>
-        <span {...stylex.props(styles.warm)}>
-          <Icon icon={TriangleAlertIcon} />
-        </span>
-        <Text as="span" size="sm" weight="medium">
-          <Trans>Sources disagree — which one is right?</Trans>
-        </Text>
-        <Badge size="sm" variant="secondary">
-          {label}
-        </Badge>
-      </span>
-      <ul {...stylex.props(styles.sides)}>{children}</ul>
-    </section>
-  );
-};
-
 /**
  * The document's head: the way back, the entity's tile beside its name,
- * what it is and how many memories, and how many disagreements wait.
+ * what it is and how many memories, and how many disagreements wait, with
+ * the way to the Inbox where the first that is the person's waits.
  */
 const DocumentHead = ({
   opened: ref,
   entity,
   named,
   heading,
-  title,
   count,
-  disputes,
+  unsettled,
+  decides,
 }: {
   opened: BrainEntityRef;
   /** The entity as read: null when there is none to read, undefined while read. */
   entity: BrainEntityListed | null | undefined;
   named: ReactNode;
   heading: string;
-  title: RefObject<HTMLHeadingElement | null>;
   /** How many current memories. */
   count: number;
-  /** How many facts wait to be settled. */
-  disputes: number;
+  /** The facts that wait to be settled. */
+  unsettled: readonly Dispute[];
+  /** Whether the person settles what the company's sources disagree on. */
+  decides: boolean;
 }) => {
   const kindName = useKindName();
   const onlyYou = useOnlyYou();
+  // The first the person settles waits in their Inbox, under its own item.
+  const theirs = unsettled.find(({ sides }) =>
+    isConflictFor(ref, sides, decides)
+  );
+  const disputes = unsettled.length;
+  const waiting =
+    disputes === 0
+      ? []
+      : [
+          plural(disputes, {
+            one: "# disagreement",
+            other: "# disagreements",
+          }),
+          ...(theirs === undefined
+            ? []
+            : [
+                <TextLink asChild key="inbox">
+                  <Link
+                    search={{ item: conflictItemId(ref, theirs.attribute) }}
+                    to="/inbox"
+                    {...stylex.props(styles.settle)}
+                  >
+                    <Trans>Settle in Inbox</Trans>
+                    <Icon icon={ArrowUpRightIcon} />
+                  </Link>
+                </TextLink>,
+              ]),
+        ];
   return (
     <header {...stylex.props(styles.head)}>
       <Link to="/brain/memories" {...stylex.props(styles.back)}>
@@ -1096,7 +973,7 @@ const DocumentHead = ({
             may no longer read is named as one there isn't. One whose
             every memory they may read was forgotten names nothing, and
             its memories still come as history: said so. */}
-          <Heading id={heading} level={1} ref={title} size="lg" tabIndex={-1}>
+          <Heading id={heading} level={1} size="lg">
             {named}
           </Heading>
           {entity === undefined || entity === null ? null : (
@@ -1112,23 +989,11 @@ const DocumentHead = ({
                   </Badge>
                 ),
                 memoryCount(count),
+                ...waiting,
               ]}
             />
           )}
         </div>
-        {disputes === 0 ? null : (
-          <Badge
-            icon={TriangleAlertIcon}
-            size="sm"
-            style={styles.heroMark}
-            variant="warning"
-          >
-            {plural(disputes, {
-              one: "# disagreement",
-              other: "# disagreements",
-            })}
-          </Badge>
-        )}
       </div>
     </header>
   );
@@ -1138,6 +1003,7 @@ const DocumentHead = ({
 export const MemoryDocument = ({
   entity: ref,
   you,
+  decides,
   changes,
   onChanged,
   onShare,
@@ -1146,6 +1012,8 @@ export const MemoryDocument = ({
   entity: BrainEntityRef;
   /** Whether it is the person themselves. */
   you: boolean;
+  /** Whether the person settles what the company's sources disagree on (an admin). */
+  decides: boolean;
   /** How many changes the person made: each reads it again. */
   changes: number;
   onChanged: () => void;
@@ -1176,8 +1044,7 @@ export const MemoryDocument = ({
   // as the person may read it now, or one about a person, never (core's
   // `publishAs`).
   const share = shareFor(entity, onShare);
-  const title = useRef<HTMLHeadingElement>(null);
-  const line = (memory: BrainMemoryShown, settle: boolean) => {
+  const line = (memory: BrainMemoryShown) => {
     const key = memoryKeyOf(memory);
     return (
       <MemoryLine
@@ -1192,19 +1059,10 @@ export const MemoryDocument = ({
         onOpenChange={(open) => {
           setOpenLine(open ? key : undefined);
         }}
-        onSettled={
-          settle
-            ? () => {
-                // The question goes with what it asked: focus stays on
-                // the page, at its title.
-                title.current?.focus();
-                onChanged();
-              }
-            : undefined
-        }
         onShare={share}
         open={openLine === key}
         read={changes}
+        unsettled={disputed.has(key)}
       />
     );
   };
@@ -1224,12 +1082,12 @@ export const MemoryDocument = ({
     <article aria-labelledby={heading} {...stylex.props(styles.page)}>
       <DocumentHead
         count={current.length}
-        disputes={disputes.length}
+        decides={decides}
         entity={entity}
         heading={heading}
         named={named}
         opened={ref}
-        title={title}
+        unsettled={disputes}
       />
       {first !== undefined && first.state !== "ready" ? (
         <NotLoadedState again={memories.again} heading="h2" page={first} />
@@ -1241,18 +1099,11 @@ export const MemoryDocument = ({
           </Trans>
         </Text>
       ) : null}
-      {disputes.map(({ attribute, sides }) => (
-        <DisputeSection attribute={attribute} key={attribute}>
-          {sides.map((side) => line(side, true))}
-        </DisputeSection>
-      ))}
-      {current.some((memory) => !disputed.has(memoryKeyOf(memory))) ? (
+      {current.length === 0 ? null : (
         <ul {...stylex.props(styles.lines, styles.paper)}>
-          {current
-            .filter((memory) => !disputed.has(memoryKeyOf(memory)))
-            .map((memory) => line(memory, false))}
+          {current.map((memory) => line(memory))}
         </ul>
-      ) : null}
+      )}
       {forgotten.length === 0 ? null : (
         <ul {...stylex.props(styles.lines, styles.forgottenList)}>
           {forgotten.map((gone) => (
@@ -1287,7 +1138,7 @@ export const MemoryDocument = ({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <ul {...stylex.props(styles.lines, styles.paper, styles.faded)}>
-                {history.map((memory) => line(memory, false))}
+                {history.map((memory) => line(memory))}
               </ul>
             </CollapsibleContent>
           </Collapsible>

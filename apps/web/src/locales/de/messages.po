@@ -8,6 +8,7 @@ msgstr ""
 "Language: de\n"
 
 #: src/brain/memory-document.tsx
+#: src/inbox/conflict-detail.tsx
 msgid "“{quote}”"
 msgstr "„{quote}“"
 
@@ -388,10 +389,6 @@ msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen abgelehnt:
 #: src/settings/event-source-activity.tsx
 msgid "{count, plural, one {# delivery told to try again in the last seven days: a workflow it starts or a run waiting for it couldn't take it then.} other {# deliveries told to try again in the last seven days: a workflow they start or a run waiting for them couldn't take them then.}}"
 msgstr "{count, plural, one {# Zustellung in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie startet, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.} other {# Zustellungen in den letzten sieben Tagen zum erneuten Versuch aufgefordert: Ein Workflow, den sie starten, oder eine Ausführung, die auf sie wartet, konnte sie gerade nicht annehmen.}}"
-
-#: src/brain/memories-page.tsx
-msgid "{count, plural, one {# disagreement to settle} other {# disagreements to settle}}"
-msgstr "{count, plural, one {# Widerspruch zu klären} other {# Widersprüche zu klären}}"
 
 #: src/brain/brain.ts
 msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
@@ -1684,6 +1681,11 @@ msgstr "{toolCount, plural, one {# Tool} other {# Tools}}"
 msgid "{top} spent the most this month."
 msgstr "{top} hat diesen Monat am meisten ausgegeben."
 
+#. an inbox row: what a memory is filed under, then why it waits
+#: src/inbox/items.ts
+msgid "{topic} · Sources disagree"
+msgstr "{topic} · Quellen widersprechen sich"
+
 #: src/settings/interviews.tsx
 msgid "{toSend, plural, one {# link to send} other {# links to send}}"
 msgstr "{toSend, plural, one {# Link zu senden} other {# Links zu senden}}"
@@ -2291,7 +2293,7 @@ msgctxt "settings group"
 msgid "Account"
 msgstr "Konto"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Kundenverantwortliche Person"
@@ -2904,7 +2906,7 @@ msgstr "Schon da, falls Sie eine davon meinen"
 msgid "Already removed"
 msgstr "Bereits entfernt"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Auch genannt"
@@ -3918,7 +3920,7 @@ msgstr "Automatisch: {modelName}"
 msgid "Automatic: same as the default model"
 msgstr "Automatisch: wie das Standardmodell"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Availability"
 msgstr "Verfügbarkeit"
@@ -5092,7 +5094,7 @@ msgstr "Company Brain, nur lesen. Dies kann abrufen und nachschlagen, was alle i
 msgid "Company instructions"
 msgstr "Anweisungen des Unternehmens"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Beschwerde"
@@ -5425,7 +5427,7 @@ msgstr "Verbindet mit Anmeldedaten"
 msgid "Consent"
 msgstr "Zustimmung"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contact"
 msgstr "Kontakt"
@@ -5492,12 +5494,12 @@ msgstr "Weiter als Grasp-Mitarbeiter"
 msgid "Contract"
 msgstr "Vertrag"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Vertragsende"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Contract value"
 msgstr "Vertragswert"
@@ -5647,7 +5649,7 @@ msgstr "Korrigieren: {statement}"
 msgid "Cost"
 msgstr "Kosten"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Kosten"
@@ -5870,7 +5872,7 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Customer"
 msgstr "Kunde"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Customer"
 msgstr "Kunde"
@@ -5958,7 +5960,7 @@ msgstr "Tage"
 msgid "Days it runs"
 msgstr "Tage, an denen er läuft"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Deadline"
 msgstr "Frist"
@@ -5991,7 +5993,7 @@ msgctxt "inbox item kind"
 msgid "Decision"
 msgstr "Entscheidung"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Decision"
 msgstr "Entscheidung"
@@ -6064,7 +6066,7 @@ msgstr "Standard"
 msgid "Default model"
 msgstr "Standardmodell"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
 msgstr "Definition"
@@ -6279,7 +6281,7 @@ msgstr "In den Interviews des Teams beschrieben."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Beschrieben, aber nicht gesehen: {toldOnly}."
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Beschreibung"
@@ -6488,10 +6490,6 @@ msgstr "Verzeichnis"
 msgctxt "sources disagree on something, on a card"
 msgid "Disagreement"
 msgstr "Widerspruch"
-
-#: src/brain/memories-page.tsx
-msgid "Disagreements to settle"
-msgstr "Zu klärende Widersprüche"
 
 #: src/drafts/draft-history.tsx
 msgid "Discard all unpublished changes"
@@ -6867,7 +6865,7 @@ msgstr "Fällig am {due}"
 msgid "Dunes"
 msgstr "Dünen"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Dauer"
@@ -7083,7 +7081,7 @@ msgstr "Glut"
 msgid "Employee interviews"
 msgstr "Interviews mit Mitarbeitenden"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Employer"
 msgstr "Arbeitgeber"
@@ -7613,7 +7611,7 @@ msgstr "Alles, was wir sagen, direkt zum Nachlesen."
 msgid "Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead."
 msgstr "Alles, was Sie mir erzählt haben, wird endgültig entfernt und lässt sich nicht zurückholen. Stimmt nur etwas nicht? Dann korrigieren Sie es lieber mit „Fügen Sie es hinzu“."
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Belege"
@@ -7644,7 +7642,7 @@ msgstr "Genau das, was gesendet wird"
 msgid "Example"
 msgstr "Beispiel"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Expertise"
 msgstr "Fachwissen"
@@ -7789,7 +7787,7 @@ msgstr "Am schnellsten. Für einfache Routineaufgaben."
 msgid "Favourites"
 msgstr "Favoriten"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Funktion"
@@ -8239,7 +8237,7 @@ msgstr "Hat einen neuen Sicherheitshinweis zu genehmigten Paketen gefunden"
 msgid "Found in {source}"
 msgstr "Gefunden in {source}"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Häufigkeit"
@@ -8471,7 +8469,7 @@ msgstr "Zu Grasp"
 msgid "Goal"
 msgstr "Ziel"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Goal"
 msgstr "Ziel"
@@ -9645,7 +9643,7 @@ msgctxt "a table's indexes"
 msgid "Indexes"
 msgstr "Indizes"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Industry"
 msgstr "Branche"
@@ -9687,7 +9685,7 @@ msgstr "Eingabe, als JSON"
 msgid "Installed Grasp's skills with a release"
 msgstr "Grasps Skills mit einem Release installiert"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Instruction"
 msgstr "Anweisung"
@@ -10318,6 +10316,14 @@ msgstr "Mein Interview behalten"
 msgid "Keep the compliance checks"
 msgstr "Compliance-Prüfungen im Blick behalten"
 
+#: src/inbox/conflict-detail.tsx
+msgid "Keep this one"
+msgstr "Diese behalten"
+
+#: src/inbox/conflict-detail.tsx
+msgid "Keep this one: {statement}"
+msgstr "Diese behalten: {statement}"
+
 #: src/make/examples.ts
 msgid "Keep track of the month-end close: who does what, and remind people when they're late."
 msgstr "Behalte den Monatsabschluss im Blick: wer was macht, und erinnere die Leute, wenn sie spät dran sind."
@@ -10374,6 +10380,10 @@ msgstr "Seit {date} von Hand aus {team} herausgehalten."
 msgid "Kept something the chat can no longer read from the model"
 msgstr "Etwas, das der Chat nicht mehr lesen darf, vom Modell ferngehalten"
 
+#: src/inbox/conflict-detail.tsx
+msgid "Kept: {statement}"
+msgstr "Behalten: {statement}"
+
 #: src/connections/connect-dialog.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
@@ -10427,7 +10437,7 @@ msgstr "Bekannt"
 msgid "Language"
 msgstr "Sprache"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Language"
 msgstr "Sprache"
@@ -10533,7 +10543,7 @@ msgstr "Layout"
 msgid "Lead"
 msgstr "Teamleitung"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Lead"
 msgstr "Leitung"
@@ -10547,6 +10557,7 @@ msgid "Leads get their link {when}. Everyone else right after their lead has tal
 msgstr "Teamleitungen erhalten ihren Link {when}. Alle anderen direkt, nachdem ihre Teamleitung mit mir gesprochen hat."
 
 #: src/brain/memory-document.tsx
+#: src/inbox/conflict-detail.tsx
 msgid "Learned {learned}"
 msgstr "Erfahren am {learned}"
 
@@ -10946,7 +10957,7 @@ msgstr "Der Wert wird geladen"
 msgid "Loading…"
 msgstr "Wird geladen…"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Location"
 msgstr "Standort"
@@ -11207,7 +11218,7 @@ msgstr "{app} verwalten"
 msgid "Manage {label}"
 msgstr "{label} verwalten"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
 msgstr "Vorgesetzte Person"
@@ -11277,7 +11288,7 @@ msgctxt "a group of an app's tools"
 msgid "Meetings"
 msgstr "Meetings"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Member"
 msgstr "Mitglied"
@@ -11504,6 +11515,10 @@ msgstr "Weitere Erinnerungen widersprechen ihr."
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "In den nächsten Interviews werden mehr Menschen danach gefragt."
+
+#: src/inbox/conflict-detail.tsx
+msgid "More sources say something else. Memories shows them all."
+msgstr "Weitere Quellen sagen etwas anderes. Unter Erinnerungen siehst du sie alle."
 
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
@@ -11888,7 +11903,7 @@ msgstr "Nächste Ausführung {when} ({zone})"
 msgid "Next run: {next}"
 msgstr "Nächste Ausführung: {next}"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Nächster Schritt"
@@ -13485,6 +13500,7 @@ msgstr "Nur Sie"
 #: src/brain/memories-page.tsx
 #: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
+#: src/inbox/items.ts
 msgctxt "a memory nobody else may read"
 msgid "Only you"
 msgstr "Nur Sie"
@@ -13584,6 +13600,10 @@ msgstr "Als ganze Seite öffnen"
 #: src/apps/preview-controls.tsx
 msgid "Open in a new tab"
 msgstr "In neuem Tab öffnen"
+
+#: src/inbox/conflict-detail.tsx
+msgid "Open in Memories"
+msgstr "In Erinnerungen öffnen"
 
 #: src/agents/agent-templates.ts
 msgid "Open invoices in the accounting system, with their due dates."
@@ -13868,7 +13888,7 @@ msgstr "Sie sind verantwortlich"
 msgid "Owner"
 msgstr "Eigentümer"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owner"
 msgstr "Verantwortliche Person"
@@ -13879,7 +13899,7 @@ msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Verantwortliche Person"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Owns"
 msgstr "Verantwortet"
@@ -14352,7 +14372,7 @@ msgstr "Position"
 msgid "Prague"
 msgstr "Prag"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Vorliebe"
@@ -14442,7 +14462,7 @@ msgstr "Vorheriger Monat"
 msgid "Previous page"
 msgstr "Vorherige Seite"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Preis"
@@ -14486,7 +14506,7 @@ msgctxt "kind of app"
 msgid "Projects and tasks"
 msgstr "Projekte und Aufgaben"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Promise"
 msgstr "Zusage"
@@ -14552,7 +14572,7 @@ msgctxt "business process"
 msgid "Purchase-to-Pay"
 msgstr "Purchase-to-Pay"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Purpose"
 msgstr "Zweck"
@@ -15272,7 +15292,7 @@ msgstr "Umbenannt in {name}"
 msgid "Renames the table {from} to {to}; its records go with it."
 msgstr "Benennt die Tabelle {from} in {to} um; ihre Datensätze gehen mit."
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Verlängerungsdatum"
@@ -15345,7 +15365,7 @@ msgstr "Angefragt am {date}"
 msgid "Required"
 msgstr "Pflicht"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Anforderung"
@@ -15427,7 +15447,7 @@ msgctxt "a tool's state"
 msgid "Responded"
 msgstr "Beantwortet"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Responsibility"
 msgstr "Verantwortung"
@@ -15620,7 +15640,7 @@ msgstr "Risk-to-Compliance"
 msgid "Role"
 msgstr "Rolle"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Role"
 msgstr "Rolle"
@@ -16070,10 +16090,6 @@ msgstr "Angeben, dass es geschehen ist?"
 msgid "Say it like you'd tell a colleague. Grasp works out what to make."
 msgstr "Sagen Sie es so, wie Sie es einer Kollegin erzählen würden. Grasp überlegt, was es baut."
 
-#: src/brain/memory-document.tsx
-msgid "Say this one is right: {statement}"
-msgstr "Sagen, dass dies stimmt: {statement}"
-
 #: src/chat/chat-subject.ts
 msgid "Say what should change"
 msgstr "Sagen Sie, was sich ändern soll"
@@ -16099,6 +16115,10 @@ msgstr "Planen Sie die Interviews"
 #: src/workflows/trigger-description.ts
 msgid "Schedule trigger"
 msgstr "Zeitplan-Auslöser"
+
+#: src/inbox/items.ts
+msgid "Scope"
+msgstr "Sichtbar für"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
@@ -16595,6 +16615,10 @@ msgstr "Einstellungen von {appName}"
 msgid "Settings sections"
 msgstr "Bereiche der Einstellungen"
 
+#: src/brain/memory-document.tsx
+msgid "Settle in Inbox"
+msgstr "Im Posteingang klären"
+
 #: src/settings/event-sources.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Setup"
@@ -16662,6 +16686,11 @@ msgstr "Mit Ihrem Team teilen"
 #: src/brain/memory-document.tsx
 msgid "Share…"
 msgstr "Teilen…"
+
+#: src/inbox/items.ts
+msgctxt "a memory others may read"
+msgid "Shared"
+msgstr "Geteilt"
 
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
@@ -17331,6 +17360,7 @@ msgid "Something went wrong. Try again, and contact Grasp support if it keeps ha
 msgstr "Etwas ist schiefgelaufen. Versuchen Sie es erneut, und wenden Sie sich an den Grasp-Support, wenn es wieder passiert."
 
 #: src/brain/memory-words.tsx
+#: src/inbox/items.ts
 msgid "Something you corrected, which you can no longer read"
 msgstr "Etwas, das Sie korrigiert haben und nicht mehr lesen dürfen"
 
@@ -17396,17 +17426,18 @@ msgstr "Quellen"
 msgid "Sources disagree"
 msgstr "Quellen widersprechen sich"
 
-#: src/brain/memory-document.tsx
-msgid "Sources disagree — which one is right?"
-msgstr "Quellen widersprechen sich – welche stimmt?"
-
 #: src/brain/memory-card/memory-card.tsx
 msgid "Sources disagree on something here"
 msgstr "Hier widersprechen sich Quellen bei etwas"
 
 #: src/brain/memory-document.tsx
-msgid "Sources disagree on: {label}"
-msgstr "Quellen widersprechen sich bei: {label}"
+msgid "Sources disagree on this"
+msgstr "Quellen widersprechen sich hierzu"
+
+#: src/inbox/conflict-detail.tsx
+#: src/inbox/items.ts
+msgid "Sources say different things. Pick the one Grasp should keep."
+msgstr "Quellen sagen Verschiedenes. Wähle, was Grasp behalten soll."
 
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
@@ -17608,7 +17639,7 @@ msgstr "Aussagen"
 msgid "Status"
 msgstr "Status"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Status"
 msgstr "Status"
@@ -17636,7 +17667,7 @@ msgstr "Bleiben vollständig anonym und werden erst sichtbar, wenn 5 oder mehr K
 msgid "Step"
 msgstr "Schritt"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Step"
 msgstr "Schritt"
@@ -17808,6 +17839,10 @@ msgstr "Endet mit"
 msgid "Stored encrypted. Only the last four characters remain visible."
 msgstr "Verschlüsselt gespeichert. Nur die letzten vier Zeichen bleiben sichtbar."
 
+#: src/inbox/items.ts
+msgid "Subject"
+msgstr "Worum es geht"
+
 #: src/chat/draft-card.tsx
 msgctxt "an email's field"
 msgid "Subject"
@@ -17854,7 +17889,7 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Supplier"
 msgstr "Lieferant"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
 msgstr "Liefert"
@@ -18031,7 +18066,7 @@ msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Team"
 msgstr "Team"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Team"
 msgstr "Team"
@@ -18132,7 +18167,7 @@ msgstr "Terminalausgabe"
 msgid "Terms"
 msgstr "Nutzungsbedingungen"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Terms"
 msgstr "Konditionen"
@@ -20142,10 +20177,6 @@ msgstr "Das braucht Ihre Antwort nicht mehr: Es wurde bereits geklärt."
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "Das funktioniert nicht mehr: Sein Zugriff wurde zurückgezogen, oder das KI-Modell ist nicht mehr erlaubt."
 
-#: src/brain/memory-document.tsx
-msgid "This one is right"
-msgstr "Das stimmt"
-
 #: src/sign-in-errors.ts
 msgid "This organization doesn't let Grasp staff sign in right now."
 msgstr "Diese Organisation lässt Grasp-Mitarbeitende gerade nicht anmelden."
@@ -20552,6 +20583,10 @@ msgstr "Das wurde aus dem Brain gelöscht und kann nicht erneut hinzugefügt wer
 msgid "This was removed from the Brain, so it can't be added again."
 msgstr "Das wurde aus dem Brain entfernt, deshalb kann es nicht erneut hinzugefügt werden."
 
+#: src/inbox/conflict-detail.tsx
+msgid "This was settled or changed elsewhere. Look at it again in Memories."
+msgstr "Das wurde anderswo schon geklärt oder geändert. Sieh es dir in Erinnerungen noch einmal an."
+
 #: src/error-words.ts
 msgid "This webhook no longer exists."
 msgstr "Diesen Webhook gibt es nicht mehr."
@@ -20880,6 +20915,10 @@ msgstr "Erlaubte Werkzeuge: {tools}"
 msgid "Tools allowed: none recorded"
 msgstr "Erlaubte Werkzeuge: keine erfasst"
 
+#: src/inbox/items.ts
+msgid "Topic"
+msgstr "Thema"
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Gesamtkosten"
@@ -20903,7 +20942,7 @@ msgstr "Transkript"
 msgid "Triangle"
 msgstr "Dreieck"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Trigger"
 msgstr "Auslöser"
@@ -21337,7 +21376,7 @@ msgstr "Eine App genutzt"
 msgid "Used by"
 msgstr "Verwendet von"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Used by"
 msgstr "Genutzt von"
@@ -21362,7 +21401,7 @@ msgstr "Hat etwas verwendet, das nur seine Person lesen kann; was er für andere
 msgid "User"
 msgstr "Nutzer"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Nutzt"
@@ -21416,7 +21455,7 @@ msgstr "Die Werte konnten nicht geladen werden."
 msgid "Values were erased with the person who wrote them."
 msgstr "Die Werte wurden mit der Person gelöscht, die sie geschrieben hat."
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Variant"
 msgstr "Variante"
@@ -21589,7 +21628,7 @@ msgctxt "a workflow step"
 msgid "Wait"
 msgstr "Warten"
 
-#: src/brain/memory-words.tsx
+#: src/brain/attribute-labels.ts
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Wartezeit"
@@ -21999,6 +22038,10 @@ msgstr "Was jede Ausführung aus dem Ereignis erhält"
 #: src/workflows/workflow-triggers.tsx
 msgid "What each run gets from the message"
 msgstr "Was jede Ausführung aus der Nachricht erhält"
+
+#: src/inbox/conflict-detail.tsx
+msgid "What each source says"
+msgstr "Was jede Quelle sagt"
 
 #: src/routes/_shell.settings.instructions.tsx
 msgid "What every chat in the company starts with. Only admins change them."
@@ -22591,6 +22634,10 @@ msgstr "Welche Apps kann {name} nutzen?"
 msgid "Which colours should it have?"
 msgstr "Welche Farben soll er haben?"
 
+#: src/inbox/items.ts
+msgid "Which is right about {name}?"
+msgstr "Was stimmt über {name}?"
+
 #: src/settings/interview-links.tsx
 msgid "Which links to show"
 msgstr "Welche Links angezeigt werden"
@@ -22808,6 +22855,7 @@ msgid "Within the hour of the step before"
 msgstr "Innerhalb einer Stunde nach dem Schritt davor"
 
 #: src/brain/memory-words.tsx
+#: src/inbox/items.ts
 msgid "Without a name"
 msgstr "Ohne Namen"
 
@@ -23129,6 +23177,7 @@ msgid "You"
 msgstr "Sie"
 
 #: src/brain/memory-words.tsx
+#: src/inbox/items.ts
 msgctxt "the person themselves, as the Brain names them"
 msgid "You"
 msgstr "Sie"

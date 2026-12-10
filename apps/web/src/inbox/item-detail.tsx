@@ -60,6 +60,7 @@ import { useCoreAction } from "../use-core-action.ts";
 import { useCore } from "../use-core.ts";
 import { PendingBindingList } from "../workflows/binding-approvals.tsx";
 import { ApprovalRequest } from "./approval-request.tsx";
+import { ConflictDetail } from "./conflict-detail.tsx";
 import { DecisionCard } from "./decision-card.tsx";
 import { kindLabel, kindMark } from "./inbox-kind.tsx";
 import type { InboxItem, InboxSource, Target } from "./items.ts";
@@ -1111,6 +1112,9 @@ export const ItemDetail = (frame: Frame) => {
   }
   if (source.type === "decision") {
     return <DecisionItem frame={frame} source={source} />;
+  }
+  if (source.type === "conflict") {
+    return <ConflictDetail frame={frame} source={source} />;
   }
   return <ElsewhereItem frame={frame} />;
 };

@@ -2,6 +2,7 @@ import type { BrainEntityRef } from "@grasp-os/shared/brain-memories";
 import { createFileRoute, useRouteContext } from "@tanstack/react-router";
 
 import { MemoriesPage } from "../brain/memories-page.tsx";
+import { decidesRequests } from "../inbox/waiting.ts";
 
 // Brain › Memories: a shelf of what the new Brain remembers that the
 // person may read, and each thing's document, with where each memory
@@ -21,6 +22,7 @@ const Memories = () => {
   const { store, entity } = Route.useSearch();
   return (
     <MemoriesPage
+      decides={decidesRequests(identity)}
       teams={identity.teams}
       {...(store === undefined || entity === undefined
         ? {}

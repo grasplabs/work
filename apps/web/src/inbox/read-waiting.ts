@@ -16,6 +16,7 @@ import { codeText } from "../error-words.ts";
 import { loadFromCore } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { readWorkflowTitles, titledDecision } from "../workflows/reads.ts";
+import { isConflictForViewer } from "./conflicts.ts";
 import { readOutcomes } from "./everyones-outcomes.ts";
 import { markShownRead } from "./notifications-page.ts";
 import { decidesRequests } from "./waiting.ts";
@@ -64,6 +65,35 @@ const partOf = <T>(
 };
 
 /**
+ * The facts sources disagree on that are the person's to settle: the
+ * first page of those they may read, their own store's first, as the
+ * Brain keeps them apart from the feed; and, where one of theirs alone
+ * may be about them, who they themselves are, named "You" there as the
+ * Memories page does.
+ */
+const readConflicts = async (
+  core: Pick<CoreConnection, "withSession">,
+  identity: Identity
+): Promise<Pick<Waiting, "conflicts" | "ownEntity">> => {
+  const conflicts = await loadFromCore(core, async (session) => {
+    const { facts } = await session.brainMemories.contested();
+    return facts.filter((fact) => isConflictForViewer(fact, identity));
+  });
+  const own =
+    conflicts.state === "ready" &&
+    conflicts.data.some(({ about }) => about.entity.store === "own")
+      ? await loadFromCore(
+          core,
+          async (session) => await session.brainMemories.ownEntity()
+        )
+      : undefined;
+  return {
+    conflicts,
+    ...(own?.state === "ready" ? { ownEntity: own.data } : {}),
+  };
+};
+
+/**
  * What waits on the person: core's feed of it, in one read, and the names
  * permission requests are shown with. Reading it marks the
  * notifications it lists as read, as the inbox, which shows them, does;
@@ -88,12 +118,14 @@ export const readWaiting = async (
   } = {}
 ): Promise<Waiting> => {
   // Everyone's, read beside the feed: the person's own are in the feed
-  // already, for them to answer, so they are left out here.
-  const [feed, everyonesOutcomes] = await Promise.all([
+  // already, for them to answer, so they are left out here. Beside them
+  // too, the facts sources disagree on that are the person's to settle.
+  const [feed, everyonesOutcomes, conflicts] = await Promise.all([
     loadFromCore(core, async (session) => await session.waiting.list()),
     listOutcomes && decidesRequests(identity)
       ? readOutcomes(core, identity.userId, left)
       : undefined,
+    readConflicts(core, identity),
   ]);
   const notifications = partOf(feed, "notifications", (read) => {
     const listed = read.items.flatMap((item) =>
@@ -228,5 +260,6 @@ export const readWaiting = async (
         }
       : {}),
     ...(everyonesOutcomes === undefined ? {} : { everyonesOutcomes }),
+    ...conflicts,
   };
 };

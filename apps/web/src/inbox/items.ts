@@ -1,4 +1,8 @@
 import type {
+  BrainContestedFact,
+  BrainEntityRef,
+} from "@grasp-os/shared/brain-memories";
+import type {
   PendingAction,
   UnknownOutcome,
   UnknownOutcomeListing,
@@ -16,10 +20,12 @@ import type {
   BindingApprovalItem,
   SkillShareItem,
 } from "@grasp-os/shared/waiting";
+import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 
 import { requestAsker, requestQuestion } from "../activity/pending.tsx";
 import type { PendingRequests } from "../activity/pending.tsx";
+import { attributeLabelOf } from "../brain/attribute-labels.ts";
 import { eventNameOf } from "../connections/event-names.ts";
 import {
   connectionLabel,
@@ -27,6 +33,7 @@ import {
 } from "../connections/integrations.ts";
 import { formatDateTime } from "../format.ts";
 import type { Loaded } from "../load-from-core.tsx";
+import { conflictItemId } from "./conflicts.ts";
 import type { NotificationsPage } from "./notifications-page.ts";
 import { decidesRequests } from "./waiting.ts";
 import type { Viewer, Waiting } from "./waiting.ts";
@@ -82,7 +89,9 @@ export type Target =
   | { kind: "chat"; chat: string }
   | { kind: "brain" }
   | { kind: "skills" }
-  | { kind: "decision"; decision: string };
+  | { kind: "decision"; decision: string }
+  /** A thing the Brain remembers: its document on the Memories page. */
+  | { kind: "memory"; entity: BrainEntityRef };
 
 /** What an item was made from: what its page shows of it and acts on. */
 export type InboxSource =
@@ -104,7 +113,9 @@ export type InboxSource =
   | { type: "stoppedEvents"; notification: EventsStoppedNotification }
   | { type: "droppedEvents"; notification: EventsDroppedNotification }
   | { type: "appMessage"; notification: AppMessageNotification }
-  | { type: "decision"; decision: DecisionView };
+  | { type: "decision"; decision: DecisionView }
+  /** A fact sources disagree on; `you` when it is about the person themselves. */
+  | { type: "conflict"; fact: BrainContestedFact; you: boolean };
 
 export interface InboxItem {
   /** Stable from one read to the next: its kind and what it is about, e.g. "held:<id>". */
@@ -751,6 +762,73 @@ const decisionItems = (
     };
   });
 
+/** What a fact sources disagree on is about, as the inbox names it. */
+const conflictSubject = (fact: BrainContestedFact, you: boolean): string => {
+  if (you) {
+    return t({
+      message: "You",
+      context: "the person themselves, as the Brain names them",
+    });
+  }
+  if (fact.about.unreadable) {
+    return t`Something you corrected, which you can no longer read`;
+  }
+  return fact.about.name ?? t`Without a name`;
+};
+
+/**
+ * A fact sources disagree on that nobody settled, for the person whose it
+ * is to settle (`conflicts.ts`): settled here by keeping one side, which
+ * the Brain confirms over the others.
+ */
+const conflictItems = (
+  facts: readonly BrainContestedFact[],
+  own: string | null | undefined,
+  readAt: string
+): InboxItem[] =>
+  facts.map((fact) => {
+    const { entity } = fact.about;
+    const you = entity.store === "own" && entity.id === own;
+    const name = conflictSubject(fact, you);
+    const topic = attributeLabelOf(fact.attribute, i18n);
+    // When the newest side was learned: what made it a question.
+    const date =
+      fact.sides
+        .map(({ learnedAt }) => learnedAt)
+        .toSorted()
+        .at(-1) ?? readAt;
+    return {
+      id: conflictItemId(entity, fact.attribute),
+      kind: "conflict",
+      title: t`Which is right about ${name}?`,
+      context: name,
+      summary: t({
+        message: `${topic} · Sources disagree`,
+        comment:
+          "an inbox row: what a memory is filed under, then why it waits",
+      }),
+      body: [t`Sources say different things. Pick the one Grasp should keep.`],
+      facts: [
+        { label: t`Subject`, value: name },
+        { label: t`Topic`, value: topic },
+        {
+          label: t`Scope`,
+          value:
+            entity.store === "own"
+              ? t({
+                  message: "Only you",
+                  context: "a memory nobody else may read",
+                })
+              : t({ message: "Shared", context: "a memory others may read" }),
+        },
+      ],
+      about: { kind: "memory", entity },
+      date,
+      urgent: false,
+      source: { type: "conflict", fact, you },
+    };
+  });
+
 /** What is ready of a part of what waits; nothing of one that couldn't be read. */
 const readyOf = <T>(part: Loaded<T> | undefined): T | undefined =>
   part?.state === "ready" ? part.data : undefined;
@@ -821,6 +899,7 @@ export const inboxItems = (
   const skillShares = decidesRequests(viewer)
     ? (readyOf(waiting.skillShares) ?? [])
     : [];
+  const conflicts = readyOf(waiting.conflicts) ?? [];
   const reconnect = (readyOf(waiting.reconnect) ?? []).map(
     ({ integration, connection }): InboxItem => {
       const app = connectionLabel(connection, integration);
@@ -873,6 +952,7 @@ export const inboxItems = (
       : droppedEventsItems(notifications, me)),
     ...(notifications === undefined ? [] : appMessageItems(notifications, me)),
     ...reconnect,
+    ...conflictItems(conflicts, waiting.ownEntity, readAt),
   ].toSorted(order);
 };
 
@@ -889,6 +969,7 @@ export const unread = (waiting: Waiting): Loaded<unknown>[] => {
     waiting.bindings,
     waiting.skillShares,
     waiting.everyonesOutcomes,
+    waiting.conflicts,
   ];
   return parts.filter(
     (part): part is Loaded<unknown> =>

@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import type {
+  BrainContestedFact,
+  BrainMemoryShown,
+} from "@grasp-os/shared/brain-memories";
 import type { PendingAction, UnknownOutcome } from "@grasp-os/shared/connect";
 import {
   appIdSchema,
@@ -784,5 +788,122 @@ describe(TargetLink, () => {
       request: `/apps/${app}/settings?section=connections`,
       app: `/apps/${app}`,
     });
+  });
+});
+
+/** A side of Acme's status, as the person may read it. */
+const side = (id: string, learnedAt: string): BrainMemoryShown => ({
+  store: "shared",
+  id,
+  about: "e-acme",
+  attribute: "status",
+  object: null,
+  value: id,
+  type: "fact",
+  statement: `Acme is ${id}`,
+  quote: null,
+  source: null,
+  yours: false,
+  learnedAt,
+  endedAt: null,
+  confirmed: null,
+  contested: true,
+  validFrom: null,
+  validUntil: null,
+});
+
+/** Sources disagree on Acme's status, and on something of the person's own about themselves. */
+const contested: BrainContestedFact[] = [
+  {
+    about: {
+      entity: { store: "shared", id: "e-acme" },
+      kind: "customer",
+      name: "Acme",
+      unreadable: false,
+      borrowed: false,
+    },
+    attribute: "status",
+    sides: [
+      side("Renewing", "2026-10-11T09:00:00.000Z"),
+      side("Churned", "2026-10-13T10:00:00.000Z"),
+    ],
+    more: false,
+  },
+  {
+    about: {
+      entity: { store: "own", id: "e-me" },
+      kind: "person",
+      name: null,
+      unreadable: false,
+      borrowed: false,
+    },
+    attribute: "preference",
+    sides: [side("Short", "2026-10-01T09:00:00.000Z")],
+    more: false,
+  },
+];
+
+describe("a fact sources disagree on", () => {
+  const items = inboxItems(
+    {
+      ...waiting(),
+      conflicts: { state: "ready", data: contested },
+      ownEntity: "e-me",
+    },
+    member,
+    readAt
+  ).filter(({ kind }) => kind === "conflict");
+
+  it("asks which is right, by what it is about and what it is filed under, dated by its newest side, and leads to its document", async () => {
+    expect({
+      items: items.map(
+        ({ id, title, context, summary, date, urgent, facts }) => ({
+          id,
+          title,
+          context,
+          summary,
+          date,
+          urgent,
+          facts,
+        })
+      ),
+      href: await hrefOf(items[0]?.about),
+    }).toStrictEqual({
+      items: [
+        {
+          id: "conflict:shared:e-acme#status",
+          title: "Which is right about Acme?",
+          context: "Acme",
+          summary: "Status · Sources disagree",
+          date: "2026-10-13T10:00:00.000Z",
+          urgent: false,
+          facts: [
+            { label: "Subject", value: "Acme" },
+            { label: "Topic", value: "Status" },
+            { label: "Scope", value: "Shared" },
+          ],
+        },
+        {
+          id: "conflict:own:e-me#preference",
+          title: "Which is right about You?",
+          context: "You",
+          summary: "Preference · Sources disagree",
+          date: "2026-10-01T09:00:00.000Z",
+          urgent: false,
+          facts: [
+            { label: "Subject", value: "You" },
+            { label: "Topic", value: "Preference" },
+            { label: "Scope", value: "Only you" },
+          ],
+        },
+      ],
+      href: "/brain/memories?store=shared&entity=e-acme",
+    });
+  });
+
+  it("says when they couldn't be read", () => {
+    expect(
+      unread({ ...waiting(), conflicts: { state: "offline" } })
+    ).toStrictEqual([{ state: "offline" }]);
   });
 });
