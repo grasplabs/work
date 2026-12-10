@@ -14,7 +14,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route as brainRoute } from "../routes/_shell.brain.tsx";
 import { untilShown } from "../test-dom.ts";
@@ -27,6 +27,12 @@ import { testWorkspace } from "./test-workspace.ts";
 // the bar as it is until that page's skeleton replaces the Brain.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The layout's own code, which its route's component brings in a file of its
+// own (the router plugin's code splitting): fetched while this file loads,
+// before any hook or test runs, so none of the time one is given goes to it,
+// however busy the machine is.
+await brainRoute.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -166,12 +172,6 @@ const brainOn = async (start: string) => {
 };
 
 describe("the Brain's bar", () => {
-  // The layout's own code, which its component brings in a file of its
-  // own: fetched before the tests, never in the time one is given.
-  beforeAll(async () => {
-    await brainRoute.options.component?.preload?.();
-  });
-
   afterEach(() => {
     act(() => {
       root?.unmount();

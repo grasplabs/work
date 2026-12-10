@@ -37,6 +37,12 @@ import { InterviewPage } from "./page.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The English catalog, which the page loads as they pick English (i18n.ts
+// `chooseLocale`): fetched while this file loads, before any hook or test
+// runs or any test's clock is faked, so none of the time one is given goes to
+// it, however busy the machine is.
+await import("../locales/en/messages.po");
+
 let root: Root | undefined;
 
 /** The page's clock as it opens. */

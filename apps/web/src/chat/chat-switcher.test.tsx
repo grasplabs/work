@@ -19,7 +19,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 
@@ -31,6 +31,11 @@ import { ChatSwitcherProvider, useChatsSearch } from "./chat-switcher.tsx";
 // core lists it now; and the same keys close it again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The window's code, which loads the first time it opens: fetched while this
+// file loads, before any hook or test runs, so none of the time one is given
+// goes to it, however busy the machine is.
+await import("./chat-window.tsx");
 
 /** Every mark the list watches is in view as soon as it is watched: the person scrolled to it. */
 class InView {
@@ -316,9 +321,6 @@ const type = async (text: string): Promise<void> => {
   });
 };
 
-/** How long the window's code may take to load, built the first time. */
-const loadMs = 30_000;
-
 const retry = () =>
   dialog()?.querySelector('[data-command-value="more-chats-retry"]');
 
@@ -341,12 +343,6 @@ const endOf = (id: string) => {
 };
 
 describe("the chats window", () => {
-  // The window's code loads the first time it opens: loaded once here, so
-  // no test waits on it being built.
-  beforeAll(async () => {
-    await import("./chat-window.tsx");
-  }, loadMs);
-
   afterEach(() => {
     act(() => {
       root?.unmount();

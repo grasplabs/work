@@ -40,6 +40,12 @@ import { AiProvidersSettings } from "./ai-providers.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await aiPage.options.component?.preload?.();
+
 /** A key as an admin pastes it. */
 const pastedKey = "sk-test-0123456789abcdefa3f2";
 

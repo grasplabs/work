@@ -2,7 +2,6 @@
 import { partFunction } from "@grasp-os/shared/interview-voice";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -46,6 +45,16 @@ import { freshProgress } from "./progress.ts";
 // closed tab) ends the conversation and tells core, kept alive so it
 // outlives the page; one the page ended itself leaves nothing for the
 // page's going.
+
+// ElevenLabs's SDK and its audio worklets, which the page loads as a
+// conversation opens (live.ts): fetched while this file loads, before any hook
+// or test runs or any test's clock is faked, so none of the time one is given
+// goes to it, however busy the machine is.
+await Promise.all([
+  import("@elevenlabs/client"),
+  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+]);
 
 type Options = Parameters<StartAgent>[0];
 
@@ -206,12 +215,6 @@ const join = async () => {
 };
 
 describe("the live interview with the ElevenLabs agent", () => {
-  // ElevenLabs's SDK, loaded before any test's clock starts: the page
-  // loads it as a conversation opens.
-  beforeAll(async () => {
-    await import("@elevenlabs/client");
-  });
-
   beforeEach(() => {
     vi.useFakeTimers();
   });

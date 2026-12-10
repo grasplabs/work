@@ -37,6 +37,12 @@ import { newLineRow } from "./unread.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// An answer's thinking as a card, which the thread loads on its own (`lazy`)
+// once an answer shows one: fetched while this file loads, before any hook or
+// test runs, so none of the time one is given goes to it, however busy the
+// machine is.
+await import("./thinking-card.tsx");
+
 let root: Root | undefined;
 
 /** The memories the page undid, by id, in order. */
@@ -2005,17 +2011,12 @@ describe(ChatThread, () => {
       statements: [],
       workflows: [{ id: "wf-report", name: "Weekly report", hours: 6 }],
     });
-    // The drawing is a lazy import: its first load outlasts waitFor's default
-    // second on a busy runner.
-    await vi.waitFor(
-      async () => {
-        await act(async () => {
-          await Promise.resolve();
-        });
-        expect(document.querySelector('a[href^="/brain"] svg')).not.toBeNull();
-      },
-      { timeout: 10_000 }
-    );
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(document.querySelector('a[href^="/brain"] svg')).not.toBeNull();
+    });
 
     expect({ unread, drawn: await wayToBrain() }).toStrictEqual({
       unread: {
@@ -2030,8 +2031,7 @@ describe(ChatThread, () => {
         picture: true,
       },
     });
-    // As long as the drawing's first load may take, beside the waits above.
-  }, 20_000);
+  });
 });
 
 /** An answer. */

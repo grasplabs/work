@@ -17,7 +17,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CoreConnection } from "../core-connection.ts";
 import { navigation } from "../navigation.ts";
@@ -35,6 +35,13 @@ import { GlobalChatProvider } from "./global-chat.tsx";
 // leave the page as it is without them, never in error.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The route's own code, which its component brings in a file of its own (the
+// router plugin's code splitting), and the thread's, which Chat's page loads
+// ahead as it shows: fetched while this file loads, before any hook or test
+// runs, so none of the time one is given goes to it, however busy the machine
+// is.
+await Promise.all([startRoute.options.component?.preload?.(), preloadThread()]);
 
 let root: Root | undefined;
 
@@ -254,14 +261,6 @@ const drawnFromClick = async (
 };
 
 describe("Make something, opened from a link", () => {
-  // The route's own code, and the thread's, which Chat's page loads
-  // ahead as it shows: loaded before any test, as the app loads them,
-  // never within a test's time, however busy the machine.
-  beforeAll(async () => {
-    await startRoute.options.component?.preload?.();
-    await preloadThread();
-  }, 60_000);
-
   afterEach(() => {
     act(() => {
       root?.unmount();

@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -35,6 +34,17 @@ import type { Live, LiveHandlers } from "./live.ts";
 // Each also leaves nothing behind, passed or failed: what it joined is
 // closed and what it asked ahead let go of after it, its timers run out on
 // its own clock, and nothing in it waits on real time.
+
+// ElevenLabs's SDK, its audio worklets and live.ts's own modules, loaded cold
+// once: fetched while this file loads, before any hook or test runs, so none of
+// the time one is given goes to it, however busy the machine is. Each test's
+// own copy of live.ts, loaded afresh, finds them built.
+await Promise.all([
+  import("./live.ts"),
+  import("@elevenlabs/client"),
+  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+]);
 
 /** What opens a conversation, as the loop asks for it. */
 const request = {
@@ -171,12 +181,6 @@ const settled = async (): Promise<void> => {
 };
 
 describe("a conversation's opening asked ahead", () => {
-  // ElevenLabs's SDK and live.ts's own modules, loaded cold once.
-  beforeAll(async () => {
-    await import("@elevenlabs/client");
-    await import("./live.ts");
-  });
-
   // live.ts loaded afresh for each test, with all the SDK code it loads as
   // a conversation opens, before the test's clock starts: loading takes
   // real time (seconds on a loaded machine), and a test that timed out on

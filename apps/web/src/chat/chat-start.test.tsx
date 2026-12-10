@@ -28,7 +28,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   describe,
   expect,
   it,
@@ -61,6 +60,11 @@ import { typeInPrompt } from "./test-typing.ts";
 // faked at its session.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The thread's code, which the chat's page a question opens draws, as the app
+// loads it ahead: fetched while this file loads, before any hook or test runs,
+// so none of the time one is given goes to it, however busy the machine is.
+await preloadThread();
 
 let root: Root | undefined;
 
@@ -468,12 +472,6 @@ const write = async (words: string) => {
 };
 
 describe("Chat's page from Make something", () => {
-  // The thread's code, which the chat's page a question opens draws: in
-  // before any test, as the app loads it ahead, never within a test's time.
-  beforeAll(async () => {
-    await preloadThread();
-  }, 60_000);
-
   afterEach(() => {
     act(() => {
       root?.unmount();

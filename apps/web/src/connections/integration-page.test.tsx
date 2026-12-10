@@ -23,7 +23,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.connectors.$integration.tsx";
 import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
@@ -44,6 +44,15 @@ import { Route as ListRoute } from "../routes/_shell.connectors.index.tsx";
 // at once, and Recommended reads of the Brain only its tools and teams.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The pages' own code, which each route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Promise.all([
+  Route.options.component?.preload?.(),
+  ListRoute.options.component?.preload?.(),
+]);
 
 // Someone who asked for less motion: nothing waits on animations the test
 // DOM can't run.
@@ -764,16 +773,6 @@ const issuesWords = () =>
   wordsOf(control("What Grasp may do: Issues") ?? document.body);
 
 describe("the Connectors pages, back from a sign-in", () => {
-  // The router's plugin splits each page's code from its route: loaded
-  // once here, as a browser does the first time it opens a page, and not
-  // in any one test's time.
-  beforeAll(async () => {
-    await shown("/connectors/composio:hubspot", [made]);
-    unmounted();
-    await shown("/connectors", [made]);
-    unmounted();
-  }, 60_000);
-
   afterEach(unmounted);
 
   it("keeps the accounts that loaded when the catalog didn't, saying beside them why it didn't", async () => {

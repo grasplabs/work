@@ -11,7 +11,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { SessionEnded } from "../core-connection.ts";
 import { keptKey } from "../onboarding/kept.ts";
@@ -31,6 +31,12 @@ import { keepWhileSigningIn } from "./signing-in.ts";
 // page says to wait a moment, and asks again.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -143,12 +149,6 @@ const unmounted = (): void => {
 };
 
 describe("an interview link that opens nothing", () => {
-  // The page's own file loads once, before the first test's clock starts.
-  beforeAll(async () => {
-    await shown("");
-    unmounted();
-  }, 60_000);
-
   afterEach(unmounted);
 
   it("says the interview can't be opened, in their language from core's code, and signs out whoever is signed in for another account", async () => {

@@ -13,7 +13,7 @@ import {
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Route } from "../routes/_shell.settings.members.tsx";
 
@@ -24,6 +24,12 @@ import { Route } from "../routes/_shell.settings.members.tsx";
 // staff see the page as an admin does, the way to erase someone included.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The page's own code, which its route's component brings in a file of its own
+// (the router plugin's code splitting): fetched while this file loads, before
+// any hook or test runs, so none of the time one is given goes to it, however
+// busy the machine is.
+await Route.options.component?.preload?.();
 
 let root: Root | undefined;
 
@@ -215,12 +221,6 @@ const unmounted = (): void => {
 };
 
 describe("Settings › Members and roles", () => {
-  // The page's own file loads once, before the first test's clock starts.
-  beforeAll(async () => {
-    await shown();
-    unmounted();
-  }, 60_000);
-
   afterEach(unmounted);
 
   it("changes a role from the member's row at once, but asks before making someone an admin", async () => {

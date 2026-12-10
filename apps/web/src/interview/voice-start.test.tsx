@@ -17,7 +17,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -58,6 +57,18 @@ import { piecesOf, useSaying } from "./speech.ts";
 //   or the microphone be had.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// ElevenLabs's SDK and its audio worklets, which the page loads as a
+// conversation opens (live.ts), and the English catalog, which it loads as
+// they pick English (i18n.ts `chooseLocale`): fetched while this file loads,
+// before any hook or test runs or any test's clock is faked, so none of the
+// time one is given goes to it, however busy the machine is.
+await Promise.all([
+  import("../locales/en/messages.po"),
+  import("@elevenlabs/client"),
+  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+]);
 
 let root: Root | undefined;
 
@@ -354,15 +365,6 @@ const toReady = async (): Promise<void> => {
 };
 
 describe("the voice as the interview starts", () => {
-  beforeAll(async () => {
-    // What the page loads ahead for the conversation, loaded before any test's clock is faked.
-    await Promise.all([
-      import("@elevenlabs/client"),
-      import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-      import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-    ]);
-  });
-
   beforeEach(() => {
     vi.useFakeTimers({ now });
     for (const context of contexts) {

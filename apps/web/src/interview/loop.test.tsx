@@ -45,6 +45,16 @@ import type { LoopWords } from "./words.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// ElevenLabs's SDK and its audio worklets, which the page loads as a
+// conversation opens (live.ts): fetched while this file loads, before any hook
+// or test runs or any test's clock is faked, so none of the time one is given
+// goes to it, however busy the machine is.
+await Promise.all([
+  import("@elevenlabs/client"),
+  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+]);
+
 const words: LoopWords = {
   locale: "en",
   yes: "Yes, that’s correct.",
@@ -254,11 +264,8 @@ const refusal = (error: string, status: number, code?: string): Response =>
   Response.json({ error, status, code }, { status });
 
 describe("the interview as it runs", () => {
-  beforeAll(async () => {
+  beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
-    // ElevenLabs's SDK, loaded before any test's clock starts: the page
-    // loads it as a conversation opens.
-    await import("@elevenlabs/client");
   });
 
   beforeEach(() => {

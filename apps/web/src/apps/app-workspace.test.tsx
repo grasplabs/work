@@ -51,7 +51,6 @@ import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import {
   afterEach,
-  beforeAll,
   describe,
   expect,
   it,
@@ -112,6 +111,11 @@ const wrote = (times: number): ChatWork[] => [
 // found from core, or the one handed over.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+// The chat's thread, which loads on its own (`lazy`) with its Markdown and
+// highlighting: fetched while this file loads, before any hook or test runs, so
+// none of the time one is given goes to it, however busy the machine is.
+await import("../chat/thread.tsx");
 
 /** The tab's slot for the App's chat, which Grasp's chat shows here. */
 const deskSlot = slotOf({ kind: "app", id: "invoice-desk" });
@@ -1063,13 +1067,6 @@ const moreMenus = async (): Promise<string[][]> => {
 };
 
 describe(AppWorkspace, () => {
-  // The chat's thread loads on its own (`lazy`), the first
-  // time with its Markdown and highlighting: loaded once here, so what a
-  // test waits for in it never races that first load on a busy machine.
-  beforeAll(async () => {
-    await import("../chat/thread.tsx");
-  });
-
   afterEach(() => {
     vi.unstubAllGlobals();
     act(() => {

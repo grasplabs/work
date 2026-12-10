@@ -67,6 +67,16 @@ import { InterviewPage } from "./page.tsx";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// ElevenLabs's SDK and its audio worklets, which the page loads as a
+// conversation opens (live.ts): fetched while this file loads, before any hook
+// or test runs or any test's clock is faked, so none of the time one is given
+// goes to it, however busy the machine is.
+await Promise.all([
+  import("@elevenlabs/client"),
+  import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
+  import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
+]);
+
 /** A message the page sent the agent, as its JSON. */
 const sentSchema = z.looseObject({ type: z.string() });
 
@@ -422,14 +432,8 @@ const opened = async (
 };
 
 describe("the interview page in its live conversation", () => {
-  beforeAll(async () => {
+  beforeAll(() => {
     i18n.loadAndActivate({ locale: "en", messages: {} });
-    // What the page loads as the conversation opens, loaded before any test's clock is faked.
-    await Promise.all([
-      import("@elevenlabs/client"),
-      import("@elevenlabs/client/worklets/rawAudioProcessor.js?url"),
-      import("@elevenlabs/client/worklets/audioConcatProcessor.js?url"),
-    ]);
   });
 
   beforeEach(() => {
