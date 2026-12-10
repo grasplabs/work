@@ -28,7 +28,7 @@ import { formatDay } from "../format.ts";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { TEAM_FOLDER } from "./brain-atlas.ts";
 import type { AtlasRegion } from "./brain-atlas.ts";
-import { BrainViewSwitch } from "./brain-overview.tsx";
+import { BrainViewSwitch } from "./brain-view-switch.tsx";
 import type { Brain, Note } from "./brain.ts";
 import { OrganizeSpacesDialog } from "./organize-spaces-dialog.tsx";
 

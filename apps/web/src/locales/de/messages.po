@@ -50,11 +50,6 @@ msgstr "{0, plural, one {# gefunden} other {# gefunden}}"
 msgid "{0, plural, one {# page} other {# pages}}"
 msgstr "{0, plural, one {# Seite} other {# Seiten}}"
 
-#. placeholder {0}: sources.length
-#: src/brain/brain-overview.tsx
-msgid "{0, plural, one {# source} other {# sources}}"
-msgstr "{0, plural, one {# Quelle} other {# Quellen}}"
-
 #. placeholder {0}: teamNotes.length
 #: src/brain/space-page.tsx
 msgid "{0, plural, one {# team} other {# teams}}"
@@ -64,11 +59,6 @@ msgstr "{0, plural, one {# Team} other {# Teams}}"
 #: src/brain/forget.tsx
 msgid "{0, plural, one {# thing that was said in it goes with it.} other {# things that were said in it go with it.}}"
 msgstr "{0, plural, one {# Aussage daraus geht mit.} other {# Aussagen daraus gehen mit.}}"
-
-#. placeholder {0}: tools.length
-#: src/brain/brain-overview.tsx
-msgid "{0, plural, one {# tool} other {# tools}}"
-msgstr "{0, plural, one {# Tool} other {# Tools}}"
 
 #. placeholder {0}: missing.length
 #: src/onboarding/leads-step.tsx
@@ -596,6 +586,10 @@ msgstr "{count, plural, one {Ausführungen, # Sache wartet auf Sie} other {Ausf�
 msgid "{count, plural, one {Send reminder to # team} other {Send reminder to # teams}}"
 msgstr "{count, plural, one {Erinnerung an # Team senden} other {Erinnerung an # Teams senden}}"
 
+#: src/brain/brain-overview.tsx
+msgid "{count, plural, one {Show # page} other {Show all # pages}}"
+msgstr "{count, plural, one {# Seite anzeigen} other {Alle # Seiten anzeigen}}"
+
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {Show # unchanged line} other {Show # unchanged lines}}"
 msgstr "{count, plural, one {# unveränderte Zeile zeigen} other {# unveränderte Zeilen zeigen}}"
@@ -860,10 +854,6 @@ msgstr "{kinds}, bis zu {maxSize}"
 #: src/onboarding/sources-step.tsx
 msgid "{kinds}. Pick where your company keeps them. I only read what you share."
 msgstr "{kinds}. Wähle, wo dein Unternehmen sie ablegt. Ich lese nur, was du teilst."
-
-#: src/brain/brain-overview.tsx
-msgid "{knowledgeCount, plural, one {# knowledge page} other {# knowledge pages}}"
-msgstr "{knowledgeCount, plural, one {# Wissensseite} other {# Wissensseiten}}"
 
 #: src/connections/connect-dialog.tsx
 msgid "{label} (optional)"
@@ -1302,6 +1292,10 @@ msgstr "{only} nutzt es"
 msgid "{open, plural, one {# open question} other {# open questions}}"
 msgstr "{open, plural, one {# offene Frage} other {# offene Fragen}}"
 
+#: src/brain/brain-overview.tsx
+msgid "{open, plural, one {# thing still open} other {# things still open}}"
+msgstr "{open, plural, one {# Punkt noch offen} other {# Punkte noch offen}}"
+
 #: src/onboarding/plan-story.tsx
 msgid "{others, plural, one {{when}, the one person taking part gets a link for a short chat with me about their day, the tools they use, and where their time goes.} other {{when}, all # people taking part get their own link for a short chat with me about their day, the tools they use, and where their time goes.}}"
 msgstr "{others, plural, one {{when} bekommt die eine teilnehmende Person einen Link für ein kurzes Gespräch mit mir über den Arbeitstag, die genutzten Tools und wohin die Zeit geht.} other {{when} bekommen alle # Teilnehmenden einen eigenen Link für ein kurzes Gespräch mit mir über ihren Arbeitstag, die genutzten Tools und wohin ihre Zeit geht.}}"
@@ -1557,6 +1551,10 @@ msgstr "{source} → {target}"
 msgid "{source} to {target}: {value}, {share}"
 msgstr "{source} zu {target}: {value}, {share}"
 
+#: src/brain/brain-overview.tsx
+msgid "{sources, plural, one {# source} other {# sources}}"
+msgstr "{sources, plural, one {# Quelle} other {# Quellen}}"
+
 #: src/brain/brain.ts
 msgid "{sources, plural, one {Time-consuming work that could be automated, raised in # source by {teams}.} other {Time-consuming work that could be automated, raised in # sources by {teams}.}}"
 msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quelle von {teams}.} other {Zeitraubende Arbeit, die sich automatisieren ließe, angesprochen in # Quellen von {teams}.}}"
@@ -1724,10 +1722,6 @@ msgstr "{total, plural, one {Zu welchem Workflow die eine Ausführung dieser Woc
 #: src/settings/ai-spend.tsx
 msgid "{total} so far this month."
 msgstr "{total} bisher in diesem Monat."
-
-#: src/brain/brain-overview.tsx
-msgid "{totalSpaces, plural, one {# space} other {# spaces}}"
-msgstr "{totalSpaces, plural, one {# Bereich} other {# Bereiche}}"
 
 #: src/frame/ui-words.tsx
 msgid "{trigger}, {chosen}"
@@ -2827,6 +2821,7 @@ msgid "AI tool"
 msgstr "KI-Tool"
 
 #: src/brain/atlas-overlays.tsx
+#: src/brain/brain-overview.tsx
 #: src/routes/_shell.workflows.runs.tsx
 msgid "All"
 msgstr "Alle"
@@ -3357,7 +3352,7 @@ msgstr "Anwendung"
 msgid "Applications"
 msgstr "Anwendungen"
 
-#: src/brain/brain-overview.tsx
+#: src/brain/overview-shelf.ts
 msgid "Applications and systems across teams"
 msgstr "Anwendungen und Systeme in allen Teams"
 
@@ -4900,6 +4895,7 @@ msgid "Clear"
 msgstr "Leeren"
 
 #: src/agents/setup/apps-picker.tsx
+#: src/brain/brain-overview.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -5513,10 +5509,6 @@ msgstr "Widersprochen von: {said}"
 #: src/brain/brain.ts
 msgid "Conversations"
 msgstr "Gespräche"
-
-#: src/brain/brain-overview.tsx
-msgid "Conversations, documents, and connected feeds"
-msgstr "Gespräche, Dokumente und verbundene Quellen"
 
 #: src/brain/brain-atlas.ts
 msgid "Conversations, documents, and connections"
@@ -7660,7 +7652,6 @@ msgstr "Läuft morgen um {time} ab"
 
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
-#: src/export/export-menu.tsx
 msgid "Export"
 msgstr "Exportieren"
 
@@ -9312,6 +9303,10 @@ msgstr "Woran sie es merken würden: {notice}."
 msgid "How they would notice: not said yet."
 msgstr "Woran sie es merken würden: noch nicht genannt."
 
+#: src/brain/brain-overview.tsx
+msgid "How things are done here"
+msgstr "Wie hier gearbeitet wird"
+
 #: src/brain/skills-page.tsx
 msgid "How things are done here: guidance that never grants access."
 msgstr "Wie hier gearbeitet wird: Anleitungen, die nie Zugriff gewähren."
@@ -10649,6 +10644,10 @@ msgstr "Lass uns Grasp entdecken."
 msgid "Lets {field} in {table} hold more. Every record already fits."
 msgstr "Lässt {field} in {table} mehr aufnehmen. Jeder Datensatz passt bereits."
 
+#: src/brain/brain-overview.tsx
+msgid "Library"
+msgstr "Bibliothek"
+
 #: src/apps/release-controls.tsx
 msgid "Lift hold"
 msgstr "Aufbewahrung aufheben"
@@ -11204,10 +11203,6 @@ msgstr "Als gesendet markieren"
 msgid "Mark selected as sent"
 msgstr "Auswahl als gesendet markieren"
 
-#: src/export/export-menu.tsx
-msgid "Markdown (.md)"
-msgstr "Markdown (.md)"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -11278,6 +11273,7 @@ msgstr "Mitgliedern des Teams in {field}"
 msgid "Members see it in Connectors."
 msgstr "Mitglieder sehen es unter Konnektoren."
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
@@ -11863,6 +11859,10 @@ msgstr "Nächster Monat"
 msgid "Next page"
 msgstr "Nächste Seite"
 
+#: src/brain/brain-overview.tsx
+msgid "Next pages"
+msgstr "Nächste Seiten"
+
 #: src/interview/words.ts
 msgid "Next person"
 msgstr "Nächste Person"
@@ -12189,6 +12189,11 @@ msgstr "Noch keine Seite"
 #: src/brain/space-page.tsx
 msgid "No pages in this space yet."
 msgstr "Noch keine Seiten in diesem Bereich."
+
+#. Use the quotation marks of your language.
+#: src/brain/brain-overview.tsx
+msgid "No pages match “{query}”"
+msgstr "Keine Seiten passen zu „{query}“"
 
 #: src/apps/app-card/app-card.tsx
 msgid "No preview yet"
@@ -12862,6 +12867,10 @@ msgstr "Eine im Chat gestellte Frage vermerkt, um sie im eigenen Brain der Perso
 msgid "Nothing about this task needs settling."
 msgstr "Bei dieser Aufgabe ist nichts zu klären."
 
+#: src/brain/brain-overview.tsx
+msgid "Nothing added yet"
+msgstr "Noch nichts hinzugefügt"
+
 #: src/drafts/share-with-team.tsx
 msgid "Nothing changed since the live version."
 msgstr "Seit der Live-Version hat sich nichts geändert."
@@ -12893,6 +12902,14 @@ msgstr "Hier ist nichts"
 #: src/connections/connection-tools.tsx
 msgid "Nothing here can be used in chats yet: every tool stays on Never until you allow it."
 msgstr "Hiervon kann noch nichts in Chats genutzt werden: Jedes Tool bleibt auf Nie, bis Sie es erlauben."
+
+#: src/brain/brain-overview.tsx
+msgid "Nothing in {spaceName} matches. Search all spaces, or try other words."
+msgstr "In {spaceName} passt nichts. Durchsuchen Sie alle Bereiche oder versuchen Sie andere Wörter."
+
+#: src/brain/brain-overview.tsx
+msgid "Nothing in the Brain yet"
+msgstr "Noch nichts im Brain"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing in the Brain you may read yet"
@@ -13699,6 +13716,7 @@ msgstr "Operator"
 msgid "Opinions and feedback:"
 msgstr "Meinungen und Feedback:"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/opportunities-frame.tsx
 msgctxt "the Brain's opportunities page"
@@ -13848,7 +13866,7 @@ msgstr "Außerhalb von Grasp"
 msgid "Over"
 msgstr "Vorbei"
 
-#: src/brain/brain-overview.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 #: src/routes/_shell.brain.index.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Overview"
@@ -13937,6 +13955,10 @@ msgstr "Seiten"
 #: src/brain/space-page.tsx
 msgid "Pages & playbooks"
 msgstr "Seiten & Playbooks"
+
+#: src/brain/brain-overview.tsx
+msgid "Pages appear here as Grasp learns about the company, from interviews, documents and connections."
+msgstr "Seiten erscheinen hier, sobald Grasp mehr über das Unternehmen erfährt: aus Interviews, Dokumenten und Verbindungen."
 
 #: src/brain/brain-activity.tsx
 msgid "Pages it changed"
@@ -14098,10 +14120,6 @@ msgstr "Den Zeitplan eines Agenten pausiert oder fortgesetzt"
 #: src/agents/agent-templates.ts
 msgid "Payment pal"
 msgstr "Zahlungsfreund"
-
-#: src/export/export-menu.tsx
-msgid "PDF"
-msgstr "PDF"
 
 #: src/brain/sources-page.tsx
 msgid "PDF, Word, Excel or transcripts, up to {size}."
@@ -14448,6 +14466,10 @@ msgstr "Vorheriger Monat"
 #: src/frame/ui-words.tsx
 msgid "Previous page"
 msgstr "Vorherige Seite"
+
+#: src/brain/brain-overview.tsx
+msgid "Previous pages"
+msgstr "Vorherige Seiten"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -14896,10 +14918,6 @@ msgstr "Beleg"
 #: src/workflows/runs-panel.tsx
 msgid "Recent runs"
 msgstr "Letzte Ausführungen"
-
-#: src/brain/brain-overview.tsx
-msgid "Recently updated"
-msgstr "Zuletzt aktualisiert"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/agents/setup/apps-step.tsx
@@ -16136,6 +16154,10 @@ msgstr "{name} durchsuchen"
 msgid "Search actions"
 msgstr "Aktionen suchen"
 
+#: src/brain/brain-overview.tsx
+msgid "Search all spaces"
+msgstr "Alle Bereiche durchsuchen"
+
 #: src/agents/setup/apps-picker.tsx
 #: src/onboarding/connector-search.tsx
 #: src/routes/_shell.connectors.index.tsx
@@ -16188,6 +16210,10 @@ msgstr "Mitglieder suchen"
 #: src/settings/ai-providers.tsx
 msgid "Search models"
 msgstr "Modelle suchen"
+
+#: src/brain/brain-overview.tsx
+msgid "Search pages"
+msgstr "Seiten durchsuchen"
 
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
@@ -16746,6 +16772,7 @@ msgid "Show again"
 msgstr "Wieder anzeigen"
 
 #: src/frame/ui-words.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Show all"
 msgstr "Alles anzeigen"
 
@@ -16791,10 +16818,6 @@ msgstr "Weniger anzeigen"
 msgid "Show hidden levels"
 msgstr "Ausgeblendete Ebenen anzeigen"
 
-#: src/routes/_shell.brain.$noteId.tsx
-msgid "Show in the brain"
-msgstr "Im Gehirn zeigen"
-
 #: src/settings/add-connection/words.ts
 msgid "Show key"
 msgstr "Schlüssel anzeigen"
@@ -16805,6 +16828,7 @@ msgstr "Schlüssel anzeigen"
 #: src/chat/held-writes.tsx
 #: src/connections/app/words.ts
 #: src/frame/ui-words.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Show less"
 msgstr "Weniger anzeigen"
 
@@ -17090,6 +17114,7 @@ msgctxt "inbox item kind: a skill someone asked to share with the company"
 msgid "Skill"
 msgstr "Skill"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/skills-page.tsx
 msgctxt "the Brain's skills page"
@@ -17377,7 +17402,6 @@ msgctxt "where a citation comes from"
 msgid "Source"
 msgstr "Quelle"
 
-#: src/brain/brain-overview.tsx
 #: src/brain/brain.ts
 #: src/chat/chat-markdown.ts
 #: src/routes/_shell.brain.$noteId.tsx
@@ -17385,6 +17409,7 @@ msgstr "Quelle"
 msgid "Sources"
 msgstr "Quellen"
 
+#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
 #: src/brain/sources-page.tsx
 msgctxt "the Brain's sources page"
@@ -17706,6 +17731,7 @@ msgstr "Schritte"
 
 #: src/brain/atlas-map.ts
 #: src/brain/brain.ts
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Still open"
 msgstr "Noch offen"
 
@@ -17846,6 +17872,7 @@ msgid "Summarise documents"
 msgstr "Dokumente zusammenfassen"
 
 #: src/interview/summary.tsx
+#: src/routes/_shell.brain.$noteId.tsx
 msgid "Summary"
 msgstr "Zusammenfassung"
 
@@ -19818,7 +19845,6 @@ msgid "This correction was already saved in a different form. Make the correctio
 msgstr "Diese Korrektur wurde bereits in anderer Form gespeichert. Nehmen Sie die Korrektur erneut vor."
 
 #: src/brain/note-actions.tsx
-#: src/export/export-menu.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Das konnte nicht exportiert werden. Versuchen Sie es noch einmal."
 
@@ -20868,8 +20894,8 @@ msgctxt "a kind of thing the Brain remembers"
 msgid "Tools"
 msgstr "Werkzeuge"
 
-#: src/brain/brain-overview.tsx
 #: src/brain/brain-section.tsx
+#: src/brain/overview-shelf.ts
 msgid "Tools & Systems"
 msgstr "Tools & Systeme"
 
@@ -20982,6 +21008,10 @@ msgstr "Erneut versuchen"
 #: src/frame/setting-up.tsx
 msgid "Try again to set up {name}."
 msgstr "Versuche noch einmal, {name} einzurichten."
+
+#: src/brain/brain-overview.tsx
+msgid "Try other words, or clear the search."
+msgstr "Versuchen Sie andere Wörter oder löschen Sie die Suche."
 
 #: src/chat/chat-window.tsx
 msgid "Try the search again"
@@ -21208,6 +21238,10 @@ msgstr "Bis zu {maxSize}"
 #: src/frame/ui-words.tsx
 msgid "Up to {most}."
 msgstr "Höchstens {most}."
+
+#: src/brain/brain-overview.tsx
+msgid "Updated {date}"
+msgstr "Aktualisiert am {date}"
 
 #: src/activity/audit-words.ts
 msgid "Updated Grasp"
@@ -22020,9 +22054,17 @@ msgstr "Was im Weg steht"
 msgid "What Grasp could automate, largest first."
 msgstr "Was Grasp automatisieren könnte, das Größte zuerst."
 
+#: src/brain/brain-overview.tsx
+msgid "What Grasp could take on"
+msgstr "Was Grasp übernehmen könnte"
+
 #: src/chat/answer-steps.tsx
 msgid "What Grasp did"
 msgstr "Was Grasp getan hat"
+
+#: src/brain/brain-overview.tsx
+msgid "What Grasp knows about the company, space by space."
+msgstr "Was Grasp über das Unternehmen weiß, Bereich für Bereich."
 
 #: src/connections/app/words.ts
 #: src/connections/permissions/permission-choice.tsx
@@ -22245,6 +22287,7 @@ msgstr "Was das Brain aus dieser Version gelernt hat"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Was das Brain aus Quellen und aus Ihren Angaben lernt, erscheint hier."
 
+#: src/brain/brain-overview.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"

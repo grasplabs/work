@@ -5,6 +5,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@grasp-os/ui/components/tabs";
+import { MessageSquareIcon } from "@grasp-os/ui/lib/icons";
 import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
@@ -13,14 +14,10 @@ import { useEffect, useRef, useState } from "react";
 import type { Kern, StatementRow } from "../article-kern.ts";
 import { isTeamClaim } from "../brain.ts";
 import { KindLabel } from "../statement-kind.tsx";
-import { PartHeading, StatementLine } from "./kern.tsx";
+import { StatementLine } from "./kern.tsx";
+import { Surface } from "./surface.tsx";
 
 const styles = stylex.create({
-  part: {
-    display: "flex",
-    flexDirection: "column",
-    gap: space["3"],
-  },
   kind: {
     display: "inline-flex",
     alignItems: "center",
@@ -41,7 +38,7 @@ const styles = stylex.create({
 
 /**
  * The statements one kind at a time, a tab per kind, so the page stays as short as the longest
- * kind. From the prototype's `components/brain-article/statements-by-kind.tsx`. A link to one
+ * kind, in a card of the page. From the prototype's `components/brain-article/statements-by-kind.tsx`. A link to one
  * statement (`activeId`) opens its kind's tab and brings it into view.
  */
 export const StatementsByKind = ({
@@ -57,7 +54,7 @@ export const StatementsByKind = ({
   onRemove?: ((statement: Statement) => void) | undefined;
 }) => {
   const { t } = useLingui();
-  const box = useRef<HTMLElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const kindOf = (id: string | undefined) =>
     rows.find((row) => row.statement.id === id)?.statement.kind;
   const [tab, setTab] = useState(kindOf(activeId) ?? kern.counts[0]?.kind);
@@ -78,47 +75,52 @@ export const StatementsByKind = ({
       ?.scrollIntoView({ block: "center" });
   }, [activeId]);
   return (
-    <section ref={box} {...stylex.props(styles.part)}>
-      <PartHeading count={rows.length} title={t`What they told us`} />
-      <Tabs
-        onValueChange={(value) => {
-          const chosen = kern.counts.find((each) => each.kind === value);
-          if (chosen !== undefined) {
-            setTab(chosen.kind);
-          }
-        }}
-        value={tab}
-      >
-        <TabsList variant="line">
-          {kern.counts.map(({ kind, count }) => (
-            <TabsTrigger key={kind} value={kind}>
-              <span {...stylex.props(styles.kind)}>
-                <KindLabel kind={kind} />
-                <span {...stylex.props(styles.count)}>{count}</span>
-              </span>
-            </TabsTrigger>
+    <Surface
+      count={rows.length}
+      icon={MessageSquareIcon}
+      title={t`What they told us`}
+    >
+      <div ref={box}>
+        <Tabs
+          onValueChange={(value) => {
+            const chosen = kern.counts.find((each) => each.kind === value);
+            if (chosen !== undefined) {
+              setTab(chosen.kind);
+            }
+          }}
+          value={tab}
+        >
+          <TabsList variant="line">
+            {kern.counts.map(({ kind, count }) => (
+              <TabsTrigger key={kind} value={kind}>
+                <span {...stylex.props(styles.kind)}>
+                  <KindLabel kind={kind} />
+                  <span {...stylex.props(styles.count)}>{count}</span>
+                </span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {kern.counts.map(({ kind }) => (
+            <TabsContent key={kind} value={kind}>
+              <ul {...stylex.props(styles.list)}>
+                {rows
+                  .filter((row) => row.statement.kind === kind)
+                  .map((row) => (
+                    <StatementLine
+                      key={row.statement.id}
+                      // Never a team's claim: it stands while five of its
+                      // people back it (GRA-1748).
+                      onRemove={
+                        isTeamClaim(row.statement.id) ? undefined : onRemove
+                      }
+                      row={row}
+                    />
+                  ))}
+              </ul>
+            </TabsContent>
           ))}
-        </TabsList>
-        {kern.counts.map(({ kind }) => (
-          <TabsContent key={kind} value={kind}>
-            <ul {...stylex.props(styles.list)}>
-              {rows
-                .filter((row) => row.statement.kind === kind)
-                .map((row) => (
-                  <StatementLine
-                    key={row.statement.id}
-                    // Never a team's claim: it stands while five of its
-                    // people back it (GRA-1748).
-                    onRemove={
-                      isTeamClaim(row.statement.id) ? undefined : onRemove
-                    }
-                    row={row}
-                  />
-                ))}
-            </ul>
-          </TabsContent>
-        ))}
-      </Tabs>
-    </section>
+        </Tabs>
+      </div>
+    </Surface>
   );
 };

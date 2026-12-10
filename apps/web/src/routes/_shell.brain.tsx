@@ -95,13 +95,18 @@ const crumbsTo = (
 };
 
 const noteBarStyles = stylex.create({
+  // The crumbs and the note's actions in one row, over the page in its own column.
   row: {
-    boxSizing: "border-box",
     display: "flex",
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "space-between",
     gap: space["4"],
+  },
+  // A Brain page's column (note-page.tsx): its measure, with its gutter's room before it on a
+  // wider window.
+  pageColumn: {
+    boxSizing: "border-box",
     width: "100%",
     maxWidth: {
       default: `calc(44rem + ${space["16"]})`,
@@ -150,13 +155,19 @@ const BrainLayout = () => {
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
       <div {...stylex.props(brainStyles.page)}>
         {note === undefined ? null : (
-          <div {...stylex.props(noteBarStyles.row)}>
-            <PageCrumbs crumbs={noteCrumbs ?? []} />
-            {onArticle(note) ? null : (
-              <div {...stylex.props(noteBarStyles.actions)}>
-                <NoteActions note={note} workspace={workspace} />
-              </div>
+          // Over the note, in the same column as its page: a team's or a subject's, or a Brain page's.
+          <div
+            {...stylex.props(
+              noteBarStyles.row,
+              onArticle(note)
+                ? brainStyles.noteColumn
+                : noteBarStyles.pageColumn
             )}
+          >
+            <PageCrumbs crumbs={noteCrumbs ?? []} />
+            <div {...stylex.props(noteBarStyles.actions)}>
+              <NoteActions note={note} workspace={workspace} />
+            </div>
           </div>
         )}
         <Outlet />
