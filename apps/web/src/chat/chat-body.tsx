@@ -10,13 +10,14 @@ import {
   MessageScrollerViewport,
 } from "@grasp-os/ui/components/message-scroller";
 import { Icon, RefreshCwIcon } from "@grasp-os/ui/lib/icons";
-import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { failureText } from "../error-words.ts";
+import { panelFoot } from "../frame/panels/open-margin.stylex.ts";
 import { notLoadedText } from "../load-from-core.tsx";
 import { AskOrCompose } from "./asked-questions.tsx";
 import { BuildsFailure, workOf } from "./builds.tsx";
@@ -63,15 +64,17 @@ const styles = stylex.create({
   },
   stack: { display: "grid", gap: space["2"] },
   // The box at the chat's foot, and what stands with it: as far in from
-  // the panel's sides and foot as the page's words are (#2503's).
+  // the panel's sides and foot as the page's words are (#2503's), or,
+  // docked beside the page, as far from the gutter's seam as from the
+  // window's end and foot (the panels' `panelFoot`).
   footer: {
     display: "flex",
     flexDirection: "column",
     flexShrink: 0,
     gap: space["1"],
-    paddingInline: size.appShellPageInline,
+    paddingInline: panelFoot.room,
     paddingBlockStart: space["2"],
-    paddingBlockEnd: size.appShellPageInline,
+    paddingBlockEnd: panelFoot.room,
   },
   // On a chat's page the column is already in from the card's sides: the
   // box in as far as the thread's rows are, so it is as wide as the thread.
