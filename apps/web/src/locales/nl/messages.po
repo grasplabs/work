@@ -2439,7 +2439,7 @@ msgstr "Tijd toevoegen"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Add a topic, like prep for my meetings, then press Enter"
-msgstr "Voeg een onderwerp toe, zoals voorbereiding op mijn meetings, en druk op Enter"
+msgstr "Voeg een onderwerp toe, zoals meetingvoorbereiding, en druk op Enter"
 
 #: src/home/home-preferences-dialog.tsx
 msgid "Add a topic, like recruiting reminders, then press Enter"
@@ -5220,8 +5220,8 @@ msgid "Connect the apps your work runs on"
 msgstr "Koppel de apps waar je werk op draait"
 
 #: src/home/home-preferences-parts.tsx
-msgid "Connect your apps on Integrations, and Grasp reads them for you."
-msgstr "Koppel je apps bij Integraties, dan leest Grasp ze voor je."
+msgid "Connect your apps on Connectors, and Grasp reads them for you."
+msgstr "Koppel je apps bij Connectoren, dan leest Grasp ze voor je."
 
 #: src/home/home-greeting.tsx
 msgid "Connect your apps, and I'll check them for you."

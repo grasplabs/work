@@ -1,17 +1,23 @@
 import type { HomePreferences } from "@grasp-os/shared/home-brief";
 import { Button } from "@grasp-os/ui/components/button";
 import { Text } from "@grasp-os/ui/components/text";
-import { Icon, SlidersHorizontalIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@grasp-os/ui/components/tooltip";
+import { Icon, PencilIcon, UndoIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { createContext, use } from "react";
 
+import { useChatToggles } from "../chat/global-chat.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { listStyles } from "./home-list-styles.ts";
+import { homeStyles } from "./home-styles.ts";
 
-// Tuning Home: the pill under the list that opens its preferences
+// Tuning Home: the quiet button at the card's end, beside the chat's,
+// that opens its preferences
 // (home-preferences-dialog.tsx), and, over the cards, what was just
 // changed (a rule a card's "Not useful" added, preferences saved) with the
 // way back: Undo for the rule just added, and Open preferences. What the
@@ -62,22 +68,37 @@ const styles = stylex.create({
   },
 });
 
-/** Home's button for its preferences, a pill under the list beside Show all. */
+/**
+ * Home's button for its preferences: at the page bar's height, just before
+ * the chat's button where the card has one (frame/app-frame.tsx), else in
+ * its place.
+ */
 export const TuneButton = () => {
   const { t } = useLingui();
   const tune = useHomeTune();
+  const toggles = useChatToggles();
+  const label = t({
+    message: "Tune Home",
+    context: "opens Home's preferences",
+  });
   return (
-    <button
-      aria-haspopup="dialog"
-      onClick={() => {
-        tune.open();
-      }}
-      type="button"
-      {...stylex.props(listStyles.pill, focusRing)}
-    >
-      <Icon icon={SlidersHorizontalIcon} />
-      {t({ message: "Tune Home", context: "opens Home's preferences" })}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          aria-haspopup="dialog"
+          aria-label={label}
+          onClick={() => {
+            tune.open();
+          }}
+          size="icon-xs"
+          style={[homeStyles.tune, toggles && homeStyles.tuneBesideChat]}
+          variant="ghost"
+        >
+          <Icon icon={PencilIcon} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 };
 

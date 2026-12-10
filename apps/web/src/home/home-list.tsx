@@ -4,6 +4,7 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@grasp-os/ui/components/item";
+import { ChevronRightIcon, Icon } from "@grasp-os/ui/lib/icons";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
@@ -18,7 +19,8 @@ import { HomeSourceBadge } from "./home-source-badge.tsx";
 // order and with their titles, its source's mark on a tile (a check once
 // settled this visit) and what to do, nothing more. A row leads to its
 // card (`?item=`), which comes into view with a ring; the row of the card
-// looked at stands out. Past the first few, the rest fold under Show all.
+// looked at stands out, and a row shows its chevron only under the pointer
+// or with focus. Past the first few, the rest fold under Show all.
 
 /** Rows the list shows before Show all. */
 export const SHOWN_ROWS = 6;
@@ -47,7 +49,7 @@ const HomeListRow = ({
       step !== undefined && arrival.row(step)
     )}
   >
-    <Item active={selected} asChild size="sm">
+    <Item active={selected} asChild showChevron={false} size="sm">
       <Link
         onClick={() => {
           onPick(item.id);
@@ -78,6 +80,9 @@ const HomeListRow = ({
             </span>
           </ItemTitle>
         </ItemContent>
+        <span aria-hidden="true" {...stylex.props(listStyles.rowChevron)}>
+          <Icon icon={ChevronRightIcon} />
+        </span>
       </Link>
     </Item>
   </li>
@@ -111,7 +116,10 @@ export const HomeList = ({
   );
   const rest = rows.slice(SHOWN_ROWS);
   return (
-    <ul aria-label={t`What waits on you`} {...stylex.props(listStyles.list)}>
+    <ul
+      aria-label={t`What waits on you`}
+      {...stylex.props(listStyles.list, listStyles.listOutset)}
+    >
       {rows
         .slice(0, SHOWN_ROWS)
         .map((each, index) => row(each, beat(2.4 + index * 0.5)))}

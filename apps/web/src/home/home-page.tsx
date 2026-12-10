@@ -5,7 +5,6 @@ import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import type { WaitingRead } from "../inbox/read-waiting.ts";
 import { notLoadedText } from "../load-from-core.tsx";
@@ -21,18 +20,17 @@ import { HomePreferencesDialog } from "./home-preferences-dialog.tsx";
 import type { HomeSourceConnection } from "./home-sources.ts";
 import { readSources } from "./home-sources.ts";
 import { homeStyles } from "./home-styles.ts";
-import { HomeTuneContext, TuneStatus } from "./home-tune.tsx";
+import { HomeTuneContext, TuneButton, TuneStatus } from "./home-tune.tsx";
 import type { HomeTune, Tuned } from "./home-tune.tsx";
 
 // Home: what waits on the person and what their brief found, for every
 // person, calm, with no bar of its own, in two columns. On the left the
 // greeting, what Grasp read and how many things are ready for review
-// (with Look again), the list of them, and under it Show all, what waits
-// for later and Tune Home; on the right a card each, in the same order,
-// to act on in place, under what Home's preferences just changed. The
-// count here and the sidebar's are the same reads (`countOpenHomeItems`).
-// The weekly report's row stands at the head of the list on the day it is
-// ready, at its foot on every other day.
+// (with Look again), the list of them, and under it Show all and what
+// waits for later; on the right a card each, in the same order, to act on
+// in place, under what Home's preferences just changed. Tune Home stands
+// at the card's end, beside the chat's button. The count here and the
+// sidebar's are the same reads (`countOpenHomeItems`).
 
 export const HomePage = ({
   read,
@@ -40,8 +38,6 @@ export const HomePage = ({
   sources,
   chosen,
   name,
-  report,
-  reportReady,
 }: {
   read: WaitingRead;
   /** The person's brief today; none when core couldn't say. */
@@ -52,10 +48,6 @@ export const HomePage = ({
   chosen: string | undefined;
   /** The person's first name, for the greeting. */
   name: string | undefined;
-  /** The weekly report's row, while the company has a programme. */
-  report: ReactNode;
-  /** The report is ready today: its row leads the list. */
-  reportReady: boolean;
 }) => {
   const { t, i18n } = useLingui();
   const router = useRouter();
@@ -93,6 +85,7 @@ export const HomePage = ({
   return (
     <HomeTuneContext value={tune}>
       <div {...stylex.props(homeStyles.screen)}>
+        <TuneButton />
         <div {...stylex.props(homeStyles.pane)}>
           <div {...stylex.props(homeStyles.frame)}>
             <div {...stylex.props(homeStyles.page)}>
@@ -110,7 +103,6 @@ export const HomePage = ({
                   summary={brief?.summaryText ?? null}
                 />
                 <div>
-                  {reportReady ? report : null}
                   {rows.length === 0 ? null : (
                     <HomeList
                       all={all}
@@ -130,7 +122,6 @@ export const HomePage = ({
                     onBack={onBack}
                   />
                 </div>
-                {reportReady ? null : report}
               </div>
               <div ref={stream} {...stylex.props(homeStyles.cards)}>
                 <TuneStatus

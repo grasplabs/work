@@ -5220,8 +5220,8 @@ msgid "Connect the apps your work runs on"
 msgstr "Conecta las apps con las que trabajas"
 
 #: src/home/home-preferences-parts.tsx
-msgid "Connect your apps on Integrations, and Grasp reads them for you."
-msgstr "Conecta tus apps en Integraciones y Grasp las leerá por ti."
+msgid "Connect your apps on Connectors, and Grasp reads them for you."
+msgstr "Conecta tus apps en Conectores y Grasp las leerá por ti."
 
 #: src/home/home-greeting.tsx
 msgid "Connect your apps, and I'll check them for you."
