@@ -9,7 +9,6 @@ import type {
   Goal,
   Source,
   Stakeholder,
-  Statement,
   Team,
   ThinkingGround,
   Tool,
@@ -48,13 +47,19 @@ import {
   openGaps,
   redactGapAnswer,
 } from "./brain-gaps.ts";
+import { knownOf, servedBrain } from "./brain-known.ts";
+import type { HeldWorkspace } from "./brain-known.ts";
 import {
   addBrainRecords,
   datedInOrder,
   readBrainRecords,
   stepsOf,
 } from "./brain-records.ts";
-import type { HeldRecords, OnboardingHeld } from "./brain-records.ts";
+import type {
+  HeldRecords,
+  HeldStatement,
+  OnboardingHeld,
+} from "./brain-records.ts";
 import { takesBrainSync } from "./brain-sync.ts";
 import { teamGroupsOf } from "./brain-team-groups.ts";
 import { askMorePeople, workKnowledge } from "./brain-work.ts";
@@ -106,8 +111,11 @@ import { listWorkflowResources } from "./workflow-resources.ts";
 // | candidates,        | signed in, after the onboarding's; a record's counts and |
 // | statements, teams, | stakeholders for an onboarding team join that team, for  |
 // | gaps               | whoever reads it; gaps with what became of them.         |
-// |                    | The onboarding's statements are the team's claims five   |
-// |                    | or more of its people made (GRA-1084)                    |
+// |                    | The onboarding's statements are its teams' claims and    |
+// |                    | the company's opinions (GRA-1987). Each statement comes  |
+// |                    | with the marker the floor allows, the same for every     |
+// |                    | reader, and each piece of work and team with how far it  |
+// |                    | is known (brain-known.ts)                                |
 // | workflows          | the brain's records, as the onboarding drew them, for    |
 // |                    | everyone signed in                                       |
 //
@@ -1024,7 +1032,7 @@ const withoutGoneKickoffTeams = (
  */
 const claimStatements = async (
   claims: readonly StandingClaim[]
-): Promise<Statement[]> =>
+): Promise<HeldStatement[]> =>
   await Promise.all(
     claims.map(async ({ source, team, kind, text }) => ({
       id: `${onboardingIdPrefix}claim-${source}`,
@@ -1043,7 +1051,9 @@ const claimStatements = async (
  * (`opinionsSource`), never who or how many back it. Its id starts with
  * the onboarding's prefix, so the page never quotes it as someone's words.
  */
-const opinionStatements = (opinions: readonly StandingOpinion[]): Statement[] =>
+const opinionStatements = (
+  opinions: readonly StandingOpinion[]
+): HeldStatement[] =>
   opinions.map(({ source, kind, text }) => ({
     id: `${companyOpinionIdPrefix}${source}`,
     kind,
@@ -1168,7 +1178,7 @@ export const brainTeams = async (env: Env): Promise<Team[]> => {
 export const readThinkingBrain = async (
   env: Env,
   person: Pick<Identity, "role">
-): Promise<Pick<Workspace, "teams" | "statements" | "workflows">> => {
+): Promise<Pick<HeldWorkspace, "teams" | "statements" | "workflows">> => {
   const { records, teams } = await readBrainCore(env, person);
   return {
     teams,
@@ -1235,11 +1245,14 @@ export const readBrainTools = async (
   };
 };
 
-/** The brain's workspace, as `person` may read it. */
-export const readBrain = async (
+/**
+ * The brain's workspace, as `person` may read it, before the floor
+ * (brain-known.ts): what `brain.work` reads, and `readBrain` serves.
+ */
+const readHeldBrain = async (
   env: Env,
   person: Identity
-): Promise<Workspace> => {
+): Promise<HeldWorkspace> => {
   const [core, name, connections, groups, weeks] = await Promise.all([
     readBrainCore(env, person),
     organizationName(env),
@@ -1281,10 +1294,22 @@ export const readBrain = async (
 };
 
 /**
+ * The brain's workspace, as `person` may read it (`brain.read`): each
+ * statement with the marker the floor allows, and how far each piece of
+ * work and team is known (brain-known.ts).
+ */
+export const readBrain = async (
+  env: Env,
+  person: Identity
+): Promise<Workspace> => servedBrain(await readHeldBrain(env, person));
+
+/**
  * What a picture of a chat's thinking is drawn from, as `person` may read
  * it (`brain.thinking`): the teams, what each said with the team whose
  * source said it, and the workflows with their hours a week. Narrower than
- * `readBrain`: no Knowledge, nothing else of the brain.
+ * `readBrain`: no Knowledge, nothing else of the brain. Only the statements
+ * the floor ties to their source and team (brain-known.ts): a picture
+ * names who said what by its team.
  */
 export const readThinkingGround = async (
   env: Env,
@@ -1296,19 +1321,26 @@ export const readThinkingGround = async (
   const sources = new Map(
     read.map((source) => [source.id, witnessed(teams, source)])
   );
+  const known = knownOf({ ...records, sources: read, teams });
   return {
-    teams: teams.map(({ id, name }) => ({ id, name })),
-    statements: records.statements.map((statement) => {
-      const source = sources.get(statement.sourceId);
-      return {
-        id: statement.id,
-        text: statement.text,
-        kind: statement.kind,
-        sourceId: statement.sourceId,
-        teamId: source?.teamIds?.[0] ?? statement.teamIds[0] ?? "",
-        ...(source?.who === undefined ? {} : { who: source.who }),
-      };
-    }),
+    teams: teams.map(({ id, name }) => ({
+      id,
+      name,
+      known: known.teams.get(id) ?? "waiting",
+    })),
+    statements: records.statements
+      .filter(({ id }) => known.tied.has(id))
+      .map((statement) => {
+        const source = sources.get(statement.sourceId);
+        return {
+          id: statement.id,
+          text: statement.text,
+          kind: statement.kind,
+          sourceId: statement.sourceId,
+          teamId: source?.teamIds?.[0] ?? statement.teamIds[0] ?? "",
+          ...(source?.who === undefined ? {} : { who: source.who }),
+        };
+      }),
     workflows: records.workflows.map((workflow) => ({
       id: workflow.id,
       name: workflow.name,
@@ -1340,7 +1372,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readHeldBrain(this.#env, person)
         )
     );
   }
@@ -1353,7 +1385,7 @@ export class BrainRpc extends CoreRpcTarget implements BrainApi {
           this.#env,
           person,
           id,
-          async () => await readBrain(this.#env, person)
+          async () => await readHeldBrain(this.#env, person)
         )
     );
   }

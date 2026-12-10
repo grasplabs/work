@@ -160,7 +160,7 @@ export const TeamWork = ({
             {work.map((note) => (
               <li key={note.id} {...stylex.props(styles.row)}>
                 <Mark
-                  state={note.tags.includes("drawn") ? "known" : "waiting"}
+                  state={note.tags.includes("waiting") ? "waiting" : "known"}
                 />
                 <Link
                   params={{ noteId: note.id }}

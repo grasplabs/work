@@ -486,8 +486,16 @@ describe("show_thinking in a chat", slow, () => {
       work: ground.workflows.find(({ id }) => id === work?.id),
       keys: Object.keys(ground).toSorted(),
     }).toStrictEqual({
-      teams: brain.teams.map(({ id, name }) => ({ id, name })),
-      statements: brain.statements.map(({ id }) => id),
+      // Each team as the page knows it, and only what the page ties to its
+      // source and team (brain-known.ts).
+      teams: brain.teams.map(({ id, name }) => ({
+        id,
+        name,
+        known: brain.known.teams[id],
+      })),
+      statements: brain.statements
+        .filter(({ sourceId }) => sourceId !== undefined)
+        .map(({ id }) => id),
       saidBy: teamId,
       work:
         work === undefined

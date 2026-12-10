@@ -1,6 +1,7 @@
 import type { Workspace } from "@grasp-os/shared/brain";
 import { describe, expect, it } from "vite-plus/test";
 
+import { noteMarkdown } from "./brain-markdown.ts";
 import {
   buildBrain,
   folderTree,
@@ -312,19 +313,94 @@ describe("the inventory", () => {
       ),
     };
     const compliance = noteIn(notYet, "team-compliance");
-    expect({
-      notInterviewed: compliance.tags.includes("not-interviewed"),
-      open: compliance.open,
-    }).toStrictEqual({
-      notInterviewed: true,
-      open: ["Interviewed: the head of compliance"],
-    });
+    expect(compliance.open).toStrictEqual([
+      "Interviewed: the head of compliance",
+    ]);
     expect(words(compliance, "Interviewed")).toMatch(
       /^Head of compliance, invited Aug 29, 2026, not interviewed yet/u
     );
     expect(words(noteIn(notYet, "company"), "Interviews")).toMatch(
       /^Stakeholders of 4 of 5 invited teams/u
     );
+  });
+
+  it("marks each team and piece of work as core knows it, whatever was interviewed or drawn", () => {
+    const told: Workspace = {
+      ...ws,
+      known: {
+        work: { ...ws.known.work, "cand-email": "waiting" },
+        teams: { ...ws.known.teams, "team-mortgage": "waiting" },
+      },
+    };
+    const mortgage = noteIn(told, "team-mortgage");
+    expect({
+      mortgage: [mortgage.tags.includes("waiting"), mortgage.summary],
+      // Drawn as a workflow, and still not known.
+      email: noteIn(told, "cand-email").tags.includes("waiting"),
+      revenue: noteIn(ws, "team-revenue").tags.includes("waiting"),
+      finance: noteIn(ws, "team-finance").tags.includes("known"),
+      report: noteIn(ws, "cand-report").tags.includes("waiting"),
+    }).toStrictEqual({
+      mortgage: [true, "9 people. Not known yet."],
+      email: true,
+      revenue: true,
+      finance: true,
+      report: true,
+    });
+  });
+
+  it("leaves a statement core ties to no source off its source's and team's pages, and links it to the note it is on in the export", () => {
+    const invoices = ws.statements.filter(
+      ({ candidateId }) => candidateId === "cand-invoices"
+    );
+    const ids = new Set(invoices.map(({ id }) => id));
+    const [first] = invoices;
+    // Below core's floor: what it rests on and its week, never its source or team.
+    const below: Workspace = {
+      ...ws,
+      statements: ws.statements.map((statement) => {
+        if (!ids.has(statement.id)) {
+          return statement;
+        }
+        const { sourceId: _tied, ...told } = statement;
+        return { ...told, teamIds: [] };
+      }),
+      gaps: [
+        ...ws.gaps,
+        {
+          id: "gap-invoice-owner",
+          question: "Who approves an invoice when the manager is away?",
+          owner: "CFO",
+          sourceId: "src-finance",
+          about: [first?.id ?? ""],
+        },
+      ],
+    };
+    const quoted = (id: string) =>
+      noteIn(below, id)
+        .timeline.flatMap(({ quotes }) => quotes)
+        .filter(({ statementId }) => ids.has(statementId));
+    const gap = noteIn(below, "gap-invoice-owner");
+    expect({
+      source: quoted(first?.sourceId ?? ""),
+      team: noteIn(below, "team-finance").statementIds.filter((id) =>
+        ids.has(id)
+      ),
+      teams: words(noteIn(below, "cand-invoices"), "Teams"),
+      summary: noteIn(below, "cand-invoices").summary,
+      exported: noteMarkdown(gap, {
+        baseUrl: "https://grasp.example",
+        exportedOn: "2026-12-10",
+      }).includes(
+        `(https://grasp.example/brain/gap-invoice-owner#${first?.id ?? ""})`
+      ),
+    }).toStrictEqual({
+      source: [],
+      team: [],
+      teams: undefined,
+      summary: "Time-consuming work that could be automated.",
+      exported: true,
+    });
   });
 
   it("keeps an interview as an article on its source, and roles on its team", () => {
@@ -536,6 +612,8 @@ describe("a living brain", () => {
           id: "st-new",
           kind: "tool" as const,
           text: "We now export Exact to Excel",
+          restsOn: "said" as const,
+          week: "2026-W40",
           sourceId: "src-agent-finance",
           teamIds: ["team-compliance"],
           toolIds: ["tool-exact"],
@@ -697,6 +775,7 @@ describe("a brain of a deployment that holds nothing yet", () => {
         matches: ["Microsoft 365"],
       },
     ],
+    known: { work: {}, teams: {} },
   };
 
   it("is the company, its vision page and the empty source folders, linked to nothing that isn't there", () => {
@@ -811,6 +890,10 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
     gaps: [],
     workflows: [],
     connections: [],
+    known: {
+      work: {},
+      teams: { "team-finance": "waiting", "team-legal": "waiting" },
+    },
   };
 
   it("files the interview, the document and its tool, and counts only the interviewed team as interviewed", () => {
@@ -826,7 +909,8 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
         ].map((id) => [id, at(id).path])
       ),
       interviewed: words(at("team-finance"), "Interviewed"),
-      legal: at("team-legal").tags.includes("not-interviewed"),
+      // Interviewed or not, a team is known only as core says.
+      finance: at("team-finance").tags.includes("waiting"),
       dangling: notes
         .flatMap(({ links }) => links)
         .filter((id) => !ids.has(id)),
@@ -841,7 +925,7 @@ describe("a brain of the onboarding alone, as core reads it for an admin", () =>
         "tool.document-exact-online": ["2 Inventory", "Tools", "Mentioned"],
       },
       interviewed: "Yes",
-      legal: true,
+      finance: true,
       dangling: [],
     });
   });

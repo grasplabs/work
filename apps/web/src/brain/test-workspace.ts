@@ -5,12 +5,16 @@ import type {
   TranscriptTurn,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 
 /**
  * A small made-up company for the brain's tests, in the shape a core adapter fills: a vision with
  * goals, six teams, their interviews and what was said in them, the tools named and the
  * applications seen, the workflows drawn and the gaps still open. Every statement is found word
- * for word in its source's transcript, as the brain expects. Not shipped: only tests import it.
+ * for word in its source's transcript, as the brain expects. Every statement is tied to its source,
+ * as core ties one once its work is heard; each team and piece of work is known as core would
+ * say, but the revenue team and the weekly report, which still wait. Not shipped: only tests
+ * import it.
  */
 
 /** "00:30" from seconds. */
@@ -42,6 +46,9 @@ const statement = (
   id,
   kind,
   text,
+  // Its week is its source's, set once the sources are (`testWorkspace`).
+  restsOn: "said",
+  week: "",
   sourceId,
   teamIds,
   toolIds,
@@ -831,7 +838,10 @@ export const testWorkspace = (): Workspace => ({
     },
   ],
   sources,
-  statements,
+  statements: statements.map((each) => ({
+    ...each,
+    week: isoWeekOf(sources.find(({ id }) => id === each.sourceId)?.date ?? ""),
+  })),
   candidates: [
     { id: "cand-email", name: "Email triage", workflowId: "email-triage" },
     { id: "cand-invoices", name: "Supplier invoice approval" },
@@ -939,4 +949,24 @@ export const testWorkspace = (): Workspace => ({
       matches: ["CRM"],
     },
   ],
+  known: {
+    work: {
+      "email-triage": "heard",
+      "client-onboarding": "heard",
+      "cand-email": "heard",
+      "cand-invoices": "heard",
+      "cand-report": "waiting",
+      "cand-complaints": "heard",
+      "cand-file-handover": "heard",
+      "cand-onboarding": "heard",
+    },
+    teams: {
+      "team-service": "heard",
+      "team-mortgage": "heard",
+      "team-finance": "heard",
+      "team-compliance": "heard",
+      "team-onboarding": "heard",
+      "team-revenue": "waiting",
+    },
+  },
 });

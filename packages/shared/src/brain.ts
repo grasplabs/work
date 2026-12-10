@@ -14,7 +14,7 @@ import type {
   WorkflowVersionRecord,
 } from "./brain-records.ts";
 import { defineErrorFamily } from "./errors.ts";
-import type { WorkKnowledge } from "./work-knowledge.ts";
+import type { Confidence, RestsOn, WorkKnowledge } from "./work-knowledge.ts";
 
 /** The standard business processes a workflow belongs to. */
 export type ProcessId = "o2c" | "i2r" | "p2p" | "r2c" | "r2r" | "h2r";
@@ -224,12 +224,22 @@ export type StatementKind =
   | "rule"
   | "wish";
 
-/** One claim from one source, in the words it was said. */
+/**
+ * One claim, in the words it was said, as `brain.read` serves it: what it
+ * rests on and its week always; its source and teams only where the floor
+ * lets every reader tie it to them (work-knowledge.ts).
+ */
 export interface Statement {
   id: string;
   kind: StatementKind;
   text: string;
-  sourceId: string;
+  /** What it rests on: people said it, a document says it, Grasp saw it in use, or a run did it. */
+  restsOn: RestsOn;
+  /** The ISO week its source came in: `2026-W42`. */
+  week: string;
+  /** Its source; left out below the floor. */
+  sourceId?: string;
+  /** The teams it speaks for; none below the floor. */
   teamIds: string[];
   toolIds: string[];
   /** The candidate process it is about, if any. */
@@ -362,6 +372,15 @@ export interface Workspace {
   gaps: Gap[];
   workflows: Workflow[];
   connections: Connection[];
+  /**
+   * How far the brain knows each piece of work (each workflow and
+   * candidate) and each team, by id: core's one rule, the same for every
+   * reader (work-knowledge.ts).
+   */
+  known: {
+    work: Record<string, Confidence>;
+    teams: Record<string, Confidence>;
+  };
 }
 
 /** Most statements one call takes out of the brain. */
@@ -394,13 +413,16 @@ export interface BrainForgetPreview {
 
 /**
  * What a picture of a chat's thinking is drawn from (`brain.thinking`):
- * the brain's teams, what each said with the team that said it (the one
- * its source speaks for) and the role of who did, and its workflows with
- * their hours a week, `null` where they aren't known.
+ * the brain's teams with how far each is known, what each said with the
+ * team that said it (the one its source speaks for) and the role of who
+ * did, and its workflows with their hours a week, `null` where they
+ * aren't known.
  */
 export interface ThinkingGround {
-  teams: Pick<Team, "id" | "name">[];
-  statements: (Pick<Statement, "id" | "text" | "kind" | "sourceId"> & {
+  teams: (Pick<Team, "id" | "name"> & { known: Confidence })[];
+  /** Only what the floor lets every reader tie to its source and team (work-knowledge.ts). */
+  statements: (Pick<Statement, "id" | "text" | "kind"> & {
+    sourceId: string;
     teamId: string;
     who?: string;
   })[];

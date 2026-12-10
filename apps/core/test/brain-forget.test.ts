@@ -190,7 +190,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
     expect({
       preview,
       left: after.statements
-        .filter(({ sourceId }) => [ids.source, ids.other].includes(sourceId))
+        .filter(({ id }) => Object.values(ids).includes(id))
         .map(({ id }) => id),
       other: after.sources.find(({ id }) => id === ids.other)?.title,
     }).toStrictEqual({
@@ -294,8 +294,7 @@ describe("taking things out of the brain", { timeout: 120_000 }, () => {
 
     expect({
       outcomes,
-      kept: after.statements.filter(({ sourceId }) => sourceId === ids.source)
-        .length,
+      kept: after.statements.filter(({ id }) => id === ids.blocker).length,
     }).toStrictEqual({
       outcomes: {
         memberPreview: "role.forbidden",

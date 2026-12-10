@@ -44,6 +44,36 @@ const idp = mockIdp();
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
+/**
+ * The piece of work `work`, and four conversations about it naming
+ * `teamIds`: with one more statement about it, five told it, so
+ * `brain.read` ties each to its source and teams (brain-known.ts).
+ */
+const toldByFourMore = (
+  work: string,
+  teamIds: string[]
+): BrainRecordInput[] => [
+  { type: "candidate", id: work, name: `Work ${work}` },
+  ...[1, 2, 3, 4].flatMap((index): BrainRecordInput[] => [
+    {
+      type: "source",
+      id: `${work}-src-${index}`,
+      kind: "interview",
+      title: "Interview",
+      date: today(),
+    },
+    {
+      type: "statement",
+      id: `${work}-st-${index}`,
+      kind: "blocker",
+      text: "Contracts wait for a signature.",
+      sourceId: `${work}-src-${index}`,
+      teamIds,
+      candidateId: work,
+    },
+  ]),
+];
+
 /** Grasp's first conversation with the company. */
 const kickoffTranscript = `Anna (CEO): We are an accounting firm in Utrecht with two teams.
 Jakob (Grasp): Where do you want to be in two years?
@@ -319,6 +349,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       gaps: [],
       workflows: [],
       connections: true,
+      known: { work: {}, teams: {} },
     });
   });
 
@@ -573,6 +604,17 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
       leadTalked: progress?.teams.map(({ id, leadTalked }) => [id, leadTalked]),
       sources: shown(workspace.sources),
       tools: workspace.tools.filter(({ name }) => name.includes(tag)),
+      // A lead's interview, which admins alone read, never makes a team
+      // heard: every reader reads the same of each team (brain-known.ts).
+      finance: workspace.known.teams.finance,
+      // Of each team both read: a kickoff team the admin's roster joined
+      // is read by the admin as that roster team.
+      differ: asMember.teams
+        .filter(({ id }) => Object.hasOwn(workspace.known.teams, id))
+        .filter(
+          ({ id }) => asMember.known.teams[id] !== workspace.known.teams[id]
+        )
+        .map(({ id }) => id),
       member: {
         // The kickoff an earlier test brought in is the company's: this
         // test's sources alone.
@@ -641,6 +683,8 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
           sourceId: `src.document-${first.id}`,
         },
       ],
+      finance: "waiting",
+      differ: [],
       member: { sources: [], tools: [] },
     });
   });
@@ -847,6 +891,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         teamIds: [legal],
         sourceId: source,
       },
+      ...toldByFourMore(`work-${tag}`, [legal, finance]),
       {
         type: "statement",
         id: `st-${tag}`,
@@ -854,6 +899,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         text: `Close the books in ${tag} days.`,
         sourceId: source,
         teamIds: [legal, finance],
+        candidateId: `work-${tag}`,
       },
     ]);
     // The next kickoff names Finance alone: Legal is gone, as an earlier
@@ -1105,6 +1151,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         date: today(),
         role: "General counsel",
       },
+      ...toldByFourMore(`${source}-work`, [firstLegal]),
       {
         type: "statement",
         id: `${source}-st`,
@@ -1112,6 +1159,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         text: "Contracts wait for a signature.",
         sourceId: source,
         teamIds: [firstLegal],
+        candidateId: `${source}-work`,
       },
     ]);
 
@@ -1282,6 +1330,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         title: "Legal interview",
         date: today(),
       },
+      ...toldByFourMore(`${source}-work`, [kickoffTeam?.id ?? ""]),
       {
         type: "statement",
         id: `${source}-st`,
@@ -1289,6 +1338,7 @@ describe("the brain's workspace", { timeout: 120_000 }, () => {
         text: "Contracts wait for a signature.",
         sourceId: source,
         teamIds: [kickoffTeam?.id ?? ""],
+        candidateId: `${source}-work`,
       },
     ]);
     // The roster names the team too: the kickoff's joins it.

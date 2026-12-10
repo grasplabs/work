@@ -166,24 +166,13 @@ export const teamOfWork = (ws: Workspace, note: Note): string | undefined => {
   );
 };
 
-/** Waiting, from the tags the brain already writes. */
-const WAITING_TAGS = ["not-interviewed", "never-mentioned", "reported"];
+/** Waiting, as core knows each team and piece of work: the tag the brain writes of it (`known` in core's read). */
+const WAITING_TAGS = ["waiting"];
 
-/** The waiting in a region, said as facts: each kind of "not yet" on its own. */
+/** The waiting in a region, said as a fact. */
 const waitingLabelOf = (notes: Note[], total: number): string | undefined => {
-  const tagged = (tag: string) =>
-    notes.filter((note) => note.tags.includes(tag)).length;
-  const uninterviewed = tagged("not-interviewed");
-  const unnamed = tagged("never-mentioned");
-  const unseen = tagged("reported");
-  const said = [
-    uninterviewed > 0
-      ? t`${uninterviewed} of ${total} not interviewed yet`
-      : "",
-    unnamed > 0 ? t`${unnamed} of ${total} seen in use, never named` : "",
-    unseen > 0 ? t`${unseen} of ${total} named, not seen in use` : "",
-  ].filter(Boolean);
-  return said.length > 0 ? said.join(" · ") : undefined;
+  const waiting = notes.filter((note) => note.tags.includes("waiting")).length;
+  return waiting > 0 ? t`${waiting} of ${total} not known yet` : undefined;
 };
 
 /** What is known in the sources: conversations, documents and the connections that came in. */
@@ -384,7 +373,8 @@ export const atlasOf = (ws: Workspace, brain: Brain): Atlas => {
     }
   }
   for (const note of brain.notes.filter(
-    (each) => each.kind === "tool" && each.tags.includes("reported")
+    // No tool is known yet: nothing watches tools in use.
+    (each) => each.kind === "tool"
   )) {
     const name = note.title;
     open.push({
@@ -470,7 +460,7 @@ export const signalPaths = (ws: Workspace, atlas: Atlas): RegionId[][] => {
   const paths: RegionId[][] = [];
   for (const statement of ws.statements) {
     const stops = [
-      statement.sourceId,
+      statement.sourceId ?? "",
       ...statement.teamIds,
       statement.candidateId ?? "",
     ];

@@ -1,12 +1,6 @@
 import { actorOf } from "@grasp-os/shared/audit";
 import { brainErrors } from "@grasp-os/shared/brain";
-import type {
-  Source,
-  Statement,
-  StatementKind,
-  Team,
-  Workspace,
-} from "@grasp-os/shared/brain";
+import type { StatementKind, Team, Workspace } from "@grasp-os/shared/brain";
 import { minTeamShown } from "@grasp-os/shared/onboarding";
 import { isAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
@@ -21,6 +15,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { auditedBatch, outboxed } from "./audit-outbox.ts";
+import { knownOf, restsOnOf, weekOf } from "./brain-known.ts";
+import type { HeldWorkspace } from "./brain-known.ts";
+import type { HeldStatement } from "./brain-records.ts";
 import { onboardingStore } from "./onboarding/store-stub.ts";
 
 // What Grasp knows about a piece of work, for its Knowledge tab
@@ -30,8 +27,9 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // packages/shared/src/work-knowledge.ts, each held by
 // apps/core/test/work-knowledge.test.ts. A piece of work is the brain's
 // workflow, as the onboarding drew it, or a candidate the brain was given.
-// Everything is read from the brain as `brain.read` gives it to the same
-// person: nothing here reads more than they may.
+// Everything is read from the brain as `brain.read` reads it for the same
+// person, before its floor, and told by the same rule (brain-known.ts):
+// nothing here reads more than they may.
 
 /** The part of the story each of a drawing's one-line answers tells. */
 const answerAbout = {
@@ -42,22 +40,6 @@ const answerAbout = {
   ai: "wish",
   own: "tool",
 } as const satisfies Record<string, KnownAbout>;
-
-/** What a source says a sentence rests on. */
-const restsOnOf = (source: Source | undefined): RestsOn => {
-  if (source === undefined) {
-    return "said";
-  }
-  if (source.kind === "interview" || source.kind === "chat") {
-    return "said";
-  }
-  if (source.kind === "runLog") {
-    return "done";
-  }
-  return source.connection === "pulse" || source.connection === "signIn"
-    ? "seen"
-    : "written";
-};
 
 /** How many people of `team` hold `role`, as its newest count says; 0 when it doesn't. */
 const holdersOf = (team: Team, role: string): number =>
@@ -83,9 +65,9 @@ const byOf = (
 
 /** The sentences of a statement the brain holds about the work. */
 const statementSentence = (
-  ws: Workspace,
-  statement: Statement,
-  heard: boolean
+  ws: HeldWorkspace,
+  statement: HeldStatement,
+  tied: boolean
 ): KnownSentence => {
   const source = ws.sources.find(({ id }) => id === statement.sourceId);
   const team = ws.teams.find(({ id }) => id === statement.teamIds[0]);
@@ -95,8 +77,8 @@ const statementSentence = (
     about: kind,
     text: statement.text,
     restsOn: restsOnOf(source),
-    week: isoWeekOf(source?.date ?? ""),
-    by: byOf(heard, team, source?.who),
+    week: weekOf(source),
+    by: byOf(tied, team, source?.who),
   };
 };
 
@@ -146,58 +128,46 @@ const drawingSentences = (
 };
 
 /**
- * What `ws`, the brain as one person reads it, knows about the piece of
- * work `id`; undefined when it knows of no such piece of work.
+ * What `ws`, the brain as one person reads it before its floor, knows
+ * about the piece of work `id`; undefined when it knows of no such piece
+ * of work.
  */
 export const knowledgeOf = (
-  ws: Workspace,
+  ws: HeldWorkspace,
   id: string,
   { canAskMore, moreAsked }: { canAskMore: boolean; moreAsked: boolean }
 ): WorkKnowledge | undefined => {
-  const workflow = ws.workflows.find((each) => each.id === id);
-  const candidate = ws.candidates.find((each) => each.id === id);
-  if (workflow === undefined && candidate === undefined) {
+  const known = knownOf(ws);
+  const confidence = known.work.get(id);
+  if (confidence === undefined) {
     return undefined;
   }
+  const workflow = ws.workflows.find((each) => each.id === id);
+  const candidate = ws.candidates.find((each) => each.id === id);
   const drawing = workflow?.drawings?.at(-1);
   const team = ws.teams.find(({ id: teamId }) => teamId === workflow?.teamId);
+  // Who said a statement of another source is named only where the floor
+  // ties it (`knownOf`), never because a drawing of the work stands: one
+  // person who shared how their team works never makes the team and a role
+  // show beside a statement they didn't choose to share. A drawing names
+  // its team alone, as the team's (GRA-1987).
   const statements = ws.statements.filter(
     (statement) => statement.candidateId === id
   );
-  // Heard: a drawing of it stands (one shows from the first person who
-  // told it, GRA-1987, and only while it stands), or five or more
-  // conversations said what the brain holds of it.
-  const conversations = new Set(
-    statements
-      .filter(
-        ({ sourceId }) =>
-          restsOnOf(
-            ws.sources.find(({ id: source }) => source === sourceId)
-          ) === "said"
-      )
-      .map(({ sourceId }) => sourceId)
-  );
-  // Who said a statement of another source is named only on that source's
-  // own floor, five or more conversations, never because a drawing of the
-  // work stands: one person who shared how their team works never makes
-  // the team and a role show beside a statement they didn't choose to
-  // share. A drawing names its team alone, as the team's (GRA-1987).
-  const statementsHeard = conversations.size >= minTeamShown;
-  const heard = drawing !== undefined || statementsHeard;
   // More of its team may still be heard about a drawn piece of work: it
   // shows from the first who told it (GRA-1987), and asking only puts it
   // first for the team's next newcomers. Any other, only until it is heard.
-  const askable = drawing !== undefined || !heard;
+  const askable = drawing !== undefined || confidence === "waiting";
   return {
     id,
     name: workflow?.name ?? candidate?.name ?? id,
     sentences: [
       ...(drawing === undefined ? [] : drawingSentences(drawing, team, true)),
       ...statements.map((statement) =>
-        statementSentence(ws, statement, statementsHeard)
+        statementSentence(ws, statement, known.tied.has(statement.id))
       ),
     ],
-    confidence: heard ? "heard" : "waiting",
+    confidence,
     canAskMore: canAskMore && askable,
     moreAsked: moreAsked && askable,
   };
@@ -214,7 +184,7 @@ export const workKnowledge = async (
   env: Env,
   person: Identity,
   id: unknown,
-  read: () => Promise<Workspace>
+  read: () => Promise<HeldWorkspace>
 ): Promise<WorkKnowledge> => {
   const work = brainErrors.parse("brain.invalid", workIdSchema, id);
   const [ws, asked] = await Promise.all([
@@ -240,7 +210,7 @@ export const askMorePeople = async (
   env: Env,
   person: Identity,
   id: unknown,
-  read: () => Promise<Workspace>
+  read: () => Promise<HeldWorkspace>
 ): Promise<WorkKnowledge> => {
   if (!isAdmin(person.role)) {
     throw roleErrors.create("role.forbidden");

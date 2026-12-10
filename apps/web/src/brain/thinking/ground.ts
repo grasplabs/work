@@ -14,8 +14,9 @@ import type { FigureWork } from "./hours.ts";
 // drawn (shapes.ts): the brain page takes it from the brain it built
 // (`groundOf`), with each team's state in the atlas and each workflow's
 // note; an answer's card from core's narrow read (`brain.thinking`,
-// `cardGround`), with no brain to build, where every team is known and no
-// workflow opens a note.
+// `cardGround`), with no brain to build, each team as core knows it, and
+// no workflow opens a note. Only statements core ties to their source and
+// team (its floor) are drawn.
 
 /** A team the shape may show, in the brain's order. */
 export interface GroundTeam {
@@ -25,10 +26,11 @@ export interface GroundTeam {
 }
 
 /** Something a team in the brain said, with that team and who said it, as a role. */
-export type GroundStatement = Pick<
-  Statement,
-  "id" | "text" | "kind" | "sourceId"
-> & { teamId: string; who?: string };
+export type GroundStatement = Pick<Statement, "id" | "text" | "kind"> & {
+  sourceId: string;
+  teamId: string;
+  who?: string;
+};
 
 /** What a shape of Grasp's thinking is drawn from. */
 export interface ShapeGround {
@@ -71,15 +73,16 @@ export const groundOf = (
   const inBrain = new Set(teams.map(({ id }) => id));
   const speaker = speakerOf(ws);
   const statements = ws.statements.flatMap((statement): GroundStatement[] => {
+    const { sourceId } = statement;
     const teamId = speaker(statement);
-    const who = ws.sources.find(({ id }) => id === statement.sourceId)?.who;
-    return inBrain.has(teamId)
+    const who = ws.sources.find(({ id }) => id === sourceId)?.who;
+    return sourceId !== undefined && inBrain.has(teamId)
       ? [
           {
             id: statement.id,
             text: statement.text,
             kind: statement.kind,
-            sourceId: statement.sourceId,
+            sourceId,
             teamId,
             ...(who === undefined ? {} : { who }),
           },
@@ -102,12 +105,12 @@ export const groundOf = (
   return { teams, statements, works };
 };
 
-/** What an answer's card draws a thinking from: core's narrow read, every team known. */
+/** What an answer's card draws a thinking from: core's narrow read, each team as core knows it. */
 export const cardGround = (read: ThinkingGround): ShapeGround => {
-  const teams = read.teams.map(({ id, name }): GroundTeam => ({
+  const teams = read.teams.map(({ id, name, known }): GroundTeam => ({
     id,
     name,
-    state: "known",
+    state: known === "heard" ? "known" : "waiting",
   }));
   const inBrain = new Set(teams.map(({ id }) => id));
   return {

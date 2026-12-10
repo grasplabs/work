@@ -4,6 +4,7 @@ import {
   brainRecordsMaxPerType,
 } from "@grasp-os/shared/brain-records";
 import type { RosterInput } from "@grasp-os/shared/onboarding";
+import { isoWeekOf } from "@grasp-os/shared/work-knowledge";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -157,8 +158,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
       staffList: workspace.sources.find(({ id }) => id === "src-roster"),
       tool: workspace.tools.find(({ id }) => id === ids.tool),
       candidate: workspace.candidates.find(({ id }) => id === ids.candidate),
-      statements: workspace.statements.filter(({ sourceId }) =>
-        [ids.source, "src-roster"].includes(sourceId)
+      statements: workspace.statements.filter(({ id }) =>
+        [ids.blocker, ids.followUp, ids.wish].includes(id)
       ),
     }).toStrictEqual({
       added: { added: 7, unchanged: 0 },
@@ -201,14 +202,18 @@ describe("the brain's records", { timeout: 120_000 }, () => {
         ai: "none",
       },
       candidate: { id: ids.candidate, name: "Invoice entry" },
-      // In the order they were added, the earlier one never edited.
+      // In the order they were added, the earlier one never edited; each
+      // with what it rests on and its week, and below the floor (one
+      // conversation told the work) never its source or team
+      // (work-knowledge.test.ts).
       statements: [
         {
           id: ids.blocker,
           kind: "blocker",
           text: "Invoices are typed over by hand.",
-          sourceId: ids.source,
-          teamIds: ["finance"],
+          restsOn: "said",
+          week: "2026-W43",
+          teamIds: [],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
           pain: "high",
@@ -217,8 +222,9 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.followUp,
           kind: "blocker",
           text: "Typing invoices over still takes a day a week.",
-          sourceId: ids.source,
-          teamIds: ["finance"],
+          restsOn: "said",
+          week: "2026-W43",
+          teamIds: [],
           toolIds: [ids.tool],
           candidateId: ids.candidate,
           followsUp: ids.blocker,
@@ -228,7 +234,8 @@ describe("the brain's records", { timeout: 120_000 }, () => {
           id: ids.wish,
           kind: "wish",
           text: "Clients get their numbers within a week.",
-          sourceId: "src-roster",
+          restsOn: "written",
+          week: isoWeekOf(new Date().toISOString()),
           teamIds: [],
           toolIds: [],
         },

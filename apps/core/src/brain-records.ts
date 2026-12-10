@@ -538,12 +538,21 @@ interface ForTeam<T> {
   value: T;
 }
 
+/**
+ * A statement as the brain holds it: always with its source and teams.
+ * Core's alone: `brain.read` serves it with the marker the floor allows
+ * (brain-known.ts).
+ */
+export type HeldStatement = Omit<Statement, "restsOn" | "week" | "sourceId"> & {
+  sourceId: string;
+};
+
 /** The brain's records, as the brain reads them, oldest first. */
 export interface HeldRecords {
   sources: Source[];
   tools: Tool[];
   candidates: Candidate[];
-  statements: Statement[];
+  statements: HeldStatement[];
   /** Its team records, each with the counts and stakeholders added for it. */
   teams: Team[];
   /** Counts added for teams that aren't records: the onboarding's. */
