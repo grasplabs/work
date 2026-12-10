@@ -95,6 +95,10 @@ export const AppFrame = ({
 }) => {
   const cover = useChatCover(panels);
   const { covered, phone } = cover.place;
+  // Full screen the chat's own head stands where its button does, with
+  // its Close and Leave full screen: the button would lie over them. On a
+  // phone the chat starts under the bar's row, which keeps the button.
+  const chatOver = panels?.covered === true && !phone;
   // Room at the page bar's end for the chat's button wherever the chat
   // stands beside the page, as #2503's bar keeps it (app-shell's
   // `data-shell-panels`): only while the button is there, never for a
@@ -110,7 +114,7 @@ export const AppFrame = ({
       covered={covered}
       overlay={
         <>
-          <ChatToggle style={styles.chatToggle} />
+          {chatOver ? null : <ChatToggle style={styles.chatToggle} />}
           {/* On a phone the chat lies over the page under the bar's row,
               which keeps the menu's button, as #2503's shell does. */}
           {phone ? (

@@ -33,6 +33,7 @@ import {
   unavailableText,
 } from "./models-unavailable.tsx";
 import { shownPending, usePending } from "./pending-question.ts";
+import { reading } from "./reading.stylex.ts";
 import { ChatSources } from "./sources.tsx";
 import { useSubjectBar } from "./subject-bar.tsx";
 import type { ChatThread as ChatThreadType } from "./thread.tsx";
@@ -76,12 +77,34 @@ const styles = stylex.create({
     paddingBlockStart: space["2"],
     paddingBlockEnd: panelFoot.room,
   },
-  // On a chat's page the column is already in from the card's sides: the
-  // box in as far as the thread's rows are, so it is as wide as the thread.
+  // In the chat's column (`chatColumn`) the box stands in as far as the
+  // thread's rows put their words (MessageScrollerItem's own space4): its
+  // edges are the edges of the answers' words and of the person's
+  // questions.
   footerInColumn: { paddingInline: space["4"] },
   // The box as wide as the foot it stands in, as #2503's: full screen and
   // on a chat's page, its column's width, never the box's own most.
   box: { maxWidth: "none" },
+});
+
+/**
+ * One reading column in the middle, down what holds the chat: its thread
+ * over its box, as a chat's own page (chat-page.tsx) and the chat full
+ * screen (chat-panel.tsx) both lay it out, so the two are the same width
+ * and the box's edges are the thread's words' (`ChatFooter`'s `inColumn`).
+ */
+export const chatColumn = stylex.create({
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minHeight: 0,
+    width: "100%",
+    maxWidth: reading.width,
+    marginInline: "auto",
+    paddingBlockStart: space["2"],
+    paddingInline: space["4"],
+  },
 });
 
 // The conversation, with its Markdown and code highlighting, loads once a
@@ -434,8 +457,8 @@ export const ChatConversation = ({
 
 /**
  * The box to ask in, or the agent's questions in its place; dictating only
- * while the chat is seen (`listening`); `inColumn` on a chat's page, as
- * wide as its thread.
+ * while the chat is seen (`listening`); `inColumn` in the chat's column
+ * (`chatColumn`), as wide as its thread's words.
  */
 export const ChatFooter = ({
   chat,

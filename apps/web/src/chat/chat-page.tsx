@@ -1,5 +1,4 @@
 import type { ChatSummary } from "@grasp-os/shared/chat";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -12,13 +11,17 @@ import {
 import { SiteHeader } from "../frame/site-header.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { setActiveChat } from "./active-chat.ts";
-import { boxOf, ChatConversation, ChatFooter } from "./chat-body.tsx";
+import {
+  boxOf,
+  ChatConversation,
+  chatColumn,
+  ChatFooter,
+} from "./chat-body.tsx";
 import { useChatList } from "./chat-list.ts";
 import { ChatMoreMenu, useRenameChat } from "./chat-more.tsx";
 import { useFollowedChat } from "./chat-watch.ts";
 import { useGlobalChat } from "./global-chat.tsx";
 import { usePending } from "./pending-question.ts";
-import { reading } from "./reading.stylex.ts";
 
 // A chat as its own page (routes/_shell.chats.$chatId.tsx), as #2503 has
 // it: its title in the page's bar, renamed where it stands or from the
@@ -39,18 +42,6 @@ const styles = stylex.create({
     flexDirection: "column",
     height: "100%",
     minHeight: 0,
-  },
-  // One reading column in the middle: the thread over the box.
-  column: {
-    display: "flex",
-    flexDirection: "column",
-    flexGrow: 1,
-    minHeight: 0,
-    width: "100%",
-    maxWidth: reading.width,
-    marginInline: "auto",
-    paddingBlockStart: space["2"],
-    paddingInline: space["4"],
   },
 });
 
@@ -128,7 +119,7 @@ export const ChatPage = ({
           },
         ]}
       />
-      <section aria-label={name} {...stylex.props(styles.column)}>
+      <section aria-label={name} {...stylex.props(chatColumn.column)}>
         {ours ? (
           <>
             <ChatConversation

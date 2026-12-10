@@ -80,6 +80,21 @@ const styles = stylex.create({
   handle: { touchAction: "none" },
   // Its focus ring inside its own box: the window clips what stands outside it.
   ring: { outlineOffset: `calc(-1 * ${size.ringWidth})` },
+  // Full screen the head is no bar: no name, no line under it (the panels' `headLine`), only its
+  // buttons, the page bar's small ones, at the card's end, in the bar's room: centred on its height,
+  // the last one's glyph as far from the card's end as the page's words, as the chat's own button
+  // stands there beside the page (app-frame.tsx `chatToggle`). Over the conversation, whose column
+  // keeps that room clear (chat-panel.tsx `barless`).
+  corner: {
+    position: "absolute",
+    insetBlockStart: `calc((${size.appShellBar} - ${size.sidebarIconButton}) / 2)`,
+    insetInlineEnd: `calc(${size.appShellPageInline} - (${size.sidebarIconButton} - ${size.sidebarIcon}) / 2)`,
+    zIndex: 1,
+    display: "flex",
+    color: colors.sidebarForeground,
+  },
+  // Its buttons the page bar's gap apart.
+  cornerActions: { gap: space["1"] },
   // The name and the buttons over the handle.
   above: { position: "relative" },
   // Floating, a press on the name's room (not on its words) goes through to the handle under it.
@@ -138,6 +153,8 @@ const styles = stylex.create({
   },
   // Floating, the window is a layer over the page: its scroll keeps the wheel (PRODUCT-RULES 5).
   contained: { overscrollBehavior: "contain" },
+  // No room of its own: the host lays its own column out round it (a chat full screen).
+  bare: { paddingInline: 0, paddingBlockStart: 0 },
   // Filled by one thing that scrolls itself (a Thread): no scroll of its own, and that one thing the
   // body's whole height, so its own scroll has a height to work in. The same room round it.
   fill: {
@@ -228,6 +245,9 @@ const menuOf = ({
     (item): item is DropdownMenuMoreItem => item !== undefined
   );
 
+/** The head's buttons: the bar's own (32px) beside the page, the page bar's small ones (28px) full screen. */
+type HeadButtonSize = "icon-sm" | "icon-xs";
+
 /** The head's own controls: full screen, then "…" with everything else. */
 const HeadControls = ({
   setPlacement,
@@ -239,6 +259,7 @@ const HeadControls = ({
   narrow,
   onRename,
   menu,
+  buttonSize,
 }: {
   setPlacement?: (placement: PanelPlacement) => void;
   next: PanelPlacement;
@@ -249,6 +270,7 @@ const HeadControls = ({
   narrow: boolean;
   onRename: (() => void) | undefined;
   menu: readonly DropdownMenuMoreItem[];
+  buttonSize: HeadButtonSize;
 }) => {
   const { t } = useLingui();
   const page = pageHref !== undefined || pageRender !== undefined;
@@ -290,16 +312,51 @@ const HeadControls = ({
           onClick={() => {
             onExpandedChange(!expanded);
           }}
-          size="icon-sm"
+          size={buttonSize}
           variant="ghost"
         >
           <Icon icon={expanded ? Minimize2Icon : Maximize2Icon} />
         </Button>
       )}
       {items.length > 0 && (
-        <DropdownMenuMore aria-label={t`More actions`} items={items} />
+        <DropdownMenuMore
+          aria-label={t`More actions`}
+          items={items}
+          size={buttonSize}
+        />
       )}
     </>
+  );
+};
+
+/** The head's buttons at its end: its own controls, then Close; one gap apart, closer full screen. */
+const HeadEnd = ({
+  onClose,
+  ...controls
+}: Parameters<typeof HeadControls>[0] & {
+  onClose: (() => void) | undefined;
+}) => {
+  const { t } = useLingui();
+  return (
+    <div
+      {...stylex.props(
+        styles.above,
+        styles.actions,
+        controls.expanded && styles.cornerActions
+      )}
+    >
+      <HeadControls {...controls} />
+      {onClose === undefined ? null : (
+        <Button
+          aria-label={t`Close`}
+          onClick={onClose}
+          size={controls.buttonSize}
+          variant="ghost"
+        >
+          <Icon icon={XIcon} />
+        </Button>
+      )}
+    </div>
   );
 };
 
@@ -321,19 +378,31 @@ export const PanelHead = ({
   const { setPlacement, handleMovePress, handleMoveKey } = place;
   const hint = useId();
   const next = place.placement === "floating" ? "docked" : "floating";
+  // The head is the window's handle floating, and docked the pull's that floats it.
+  const handles = place.floating || place.pullable;
+  // Full screen the name isn't shown, so there is none to rename where it stands.
+  const rename =
+    !expanded && renamable(title)
+      ? () => {
+          setRenameAsked(renameAsked + 1);
+        }
+      : undefined;
+  // Full screen: only the buttons, at the card's end, with no bar, no name and no handle (it can't
+  // move then). The same element and buttons either way, so the one pressed keeps the focus.
   return (
     <div
       ref={setHead}
       data-slot="app-shell-panel-head"
       data-floating={place.floating ? "" : undefined}
+      data-expanded={expanded ? "" : undefined}
       {...stylex.props(
-        styles.head,
-        (place.floating || place.pullable) && styles.handle
+        expanded ? styles.corner : styles.head,
+        handles && styles.handle
       )}
     >
       {/* Floating, the head's ground is the window's handle: a control of its own under the name and
           the buttons, dragged, or focused and moved with the arrow keys. */}
-      {(place.floating || place.pullable) && (
+      {handles && (
         <button
           type="button"
           aria-label={t`Move the panel`}
@@ -356,45 +425,31 @@ export const PanelHead = ({
           {t`Arrow keys move it, Shift for a longer step, End docks it beside the page, Escape goes back to the page`}
         </span>
       )}
-      <div
-        data-head-title=""
-        {...stylex.props(
-          styles.title,
-          styles.above,
-          (place.floating || place.pullable) && styles.passThrough
-        )}
-      >
-        <RenameAsked value={renameAsked}>{title}</RenameAsked>
-      </div>
-      <div {...stylex.props(styles.above, styles.actions)}>
-        <HeadControls
-          setPlacement={setPlacement}
-          next={next}
-          pageHref={pageHref}
-          pageRender={pageRender}
-          expanded={expanded}
-          onExpandedChange={onExpandedChange}
-          narrow={narrow}
-          onRename={
-            renamable(title)
-              ? () => {
-                  setRenameAsked(renameAsked + 1);
-                }
-              : undefined
-          }
-          menu={menu}
-        />
-        {onClose === undefined ? null : (
-          <Button
-            aria-label={t`Close`}
-            onClick={onClose}
-            size="icon-sm"
-            variant="ghost"
-          >
-            <Icon icon={XIcon} />
-          </Button>
-        )}
-      </div>
+      {expanded ? null : (
+        <div
+          data-head-title=""
+          {...stylex.props(
+            styles.title,
+            styles.above,
+            handles && styles.passThrough
+          )}
+        >
+          <RenameAsked value={renameAsked}>{title}</RenameAsked>
+        </div>
+      )}
+      <HeadEnd
+        setPlacement={setPlacement}
+        next={next}
+        pageHref={pageHref}
+        pageRender={pageRender}
+        expanded={expanded}
+        onExpandedChange={onExpandedChange}
+        narrow={narrow}
+        onRename={rename}
+        menu={menu}
+        buttonSize={expanded ? "icon-xs" : "icon-sm"}
+        onClose={onClose}
+      />
     </div>
   );
 };
@@ -409,13 +464,23 @@ export interface PanelBodyProps {
    * @default false
    */
   fill?: boolean;
+  /**
+   * The page's room under the head and at its sides. Without it, none: the host lays out its own
+   * column round what it holds, as a chat full screen does.
+   * @default true
+   */
+  inset?: boolean;
 }
 
 /**
  * The panel's content under its head: the page's room under the head's line and at its sides, and
  * its own scroll with no bar. Put a box or a foot after it, not in it.
  */
-export const PanelBody = ({ children, fill = false }: PanelBodyProps) => {
+export const PanelBody = ({
+  children,
+  fill = false,
+  inset = true,
+}: PanelBodyProps) => {
   const { floating } = use(PanelPlaceContext);
   return (
     <div
@@ -424,7 +489,8 @@ export const PanelBody = ({ children, fill = false }: PanelBodyProps) => {
       {...stylex.props(
         styles.body,
         floating && styles.contained,
-        fill && styles.fill
+        fill && styles.fill,
+        !inset && styles.bare
       )}
     >
       {children}
