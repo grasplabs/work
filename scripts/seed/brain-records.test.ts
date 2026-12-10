@@ -1,4 +1,5 @@
 import {
+  brainGapSubjects,
   brainRecordSchema,
   brainRecordsSchema,
   onboardingSourceIds,
@@ -23,7 +24,6 @@ import {
   goalLinks,
   inCalls,
   servingWorkflows,
-  signingIn,
 } from "./brain-records.ts";
 
 // The Brain's seed is data core checks only once a stack runs: these hold
@@ -47,40 +47,60 @@ const countOf = (type: BrainRecord["type"]): number =>
 const fateOf = (id: string): string =>
   gapFates.find(({ gap }) => gap === id)?.does ?? "open";
 
-/** Every id `record` names besides its own. */
-const namedBy = (record: BrainRecord): string[] => {
+/** What a reference must be: a record of that type, or for `note` any a question may be about. */
+type Named = BrainRecord["type"] | "note";
+
+/** Every record `record` names besides itself, with the type it must have. */
+const namedBy = (record: BrainRecord): { type: Named; id: string }[] => {
+  const of = (type: Named, ids: readonly string[]) =>
+    ids.map((id) => ({ type, id }));
   switch (record.type) {
     case "source": {
-      return record.teamIds;
+      return of("team", record.teamIds);
     }
     case "tool": {
-      return [record.sourceId, ...record.teamIds];
+      return [
+        ...of("source", [record.sourceId]),
+        ...of("team", record.teamIds),
+      ];
     }
     case "statement": {
       return [
-        record.sourceId,
-        ...record.teamIds,
-        ...record.toolIds,
-        ...(record.candidateId === undefined ? [] : [record.candidateId]),
-        ...(record.followsUp === undefined ? [] : [record.followsUp]),
+        ...of("source", [record.sourceId]),
+        ...of("team", record.teamIds),
+        ...of("tool", record.toolIds),
+        ...of(
+          "candidate",
+          record.candidateId === undefined ? [] : [record.candidateId]
+        ),
+        ...of(
+          "statement",
+          record.followsUp === undefined ? [] : [record.followsUp]
+        ),
       ];
     }
     case "team":
     case "goal": {
-      return [record.sourceId];
+      return of("source", [record.sourceId]);
     }
     case "teamCount":
     case "stakeholder": {
-      return [record.sourceId, record.teamId];
+      return [
+        ...of("source", [record.sourceId]),
+        ...of("team", [record.teamId]),
+      ];
     }
     case "gap": {
-      return [record.sourceId, ...record.about];
+      return [...of("source", [record.sourceId]), ...of("note", record.about)];
     }
     case "goalVersion": {
-      return [record.sourceId, record.goalId];
+      return [
+        ...of("source", [record.sourceId]),
+        ...of("goal", [record.goalId]),
+      ];
     }
     case "goalLink": {
-      return [record.goalId];
+      return of("goal", [record.goalId]);
     }
     case "candidate": {
       return [];
@@ -94,6 +114,12 @@ const namedBy = (record: BrainRecord): string[] => {
     }
   }
 };
+
+/** Whether a record of type `held` is what a reference of type `named` needs. */
+const fits = (named: Named, held: BrainRecord["type"]): boolean =>
+  named === "note"
+    ? brainGapSubjects.some((subject) => subject === held)
+    : named === held;
 
 describe(brainRecords, () => {
   it("makes calls `brain.addRecords` takes", () => {
@@ -110,22 +136,23 @@ describe(brainRecords, () => {
     );
   });
 
-  it("names only what the onboarding gives or an earlier record added", () => {
-    const held = new Set([
-      ...onboardingSourceIds,
-      ...teamKeys.map(placing.team),
+  it("names only what the onboarding gives or an earlier record added, of the type it must be", () => {
+    const held = new Map<string, BrainRecord["type"]>([
+      ...[...onboardingSourceIds].map((id) => [id, "source"] as const),
+      ...teamKeys.map((key) => [placing.team(key), "team"] as const),
     ]);
-    const missing: string[] = [];
+    const wrong: string[] = [];
     for (const record of records) {
-      missing.push(
-        ...namedBy(brainRecordSchema.parse(record))
-          .filter((id) => !held.has(id))
-          .map((id) => `${record.id} names ${id}`)
-      );
-      held.add(record.id);
+      for (const { type, id } of namedBy(brainRecordSchema.parse(record))) {
+        const found = held.get(id);
+        if (found === undefined || !fits(type, found)) {
+          wrong.push(`${record.id} names ${id} as a ${type}`);
+        }
+      }
+      held.set(record.id, record.type);
     }
 
-    expect(missing).toStrictEqual([]);
+    expect(wrong).toStrictEqual([]);
   });
 
   it("with the interviews' claims and opinions, fills the Brain as its pictures show it", () => {
@@ -166,20 +193,21 @@ describe(brainRecords, () => {
     ]);
   });
 
-  it("settles only questions it added, through someone who signs in", () => {
-    const gaps = new Map(
-      records.flatMap((record) =>
-        record.type === "gap" ? [[record.id, record.owner] as const] : []
-      )
+  it("settles only questions it added, each owner and answerer a job on the staff list", () => {
+    const gaps = records.flatMap((record) =>
+      record.type === "gap" ? [record] : []
     );
     const jobs = new Set(members().map(({ title }) => title));
+    const answerers = gapFates.flatMap((fate) =>
+      fate.does === "answer" || fate.does === "redact" ? [fate.by] : []
+    );
 
-    expect(gapFates.filter(({ gap }) => !gaps.has(gap))).toStrictEqual([]);
-    expect(signingIn.filter((job) => !jobs.has(job))).toStrictEqual([]);
     expect(
-      gapFates.filter(
-        (fate) =>
-          fate.does === "ask" && !signingIn.includes(gaps.get(fate.gap) ?? "")
+      gapFates.filter(({ gap }) => !gaps.some(({ id }) => id === gap))
+    ).toStrictEqual([]);
+    expect(
+      [...gaps.map(({ owner }) => owner), ...answerers].filter(
+        (job) => !jobs.has(job)
       )
     ).toStrictEqual([]);
   });
@@ -240,14 +268,29 @@ describe(roster, () => {
     expect(parsed.teams).toHaveLength(teams.length);
   });
 
-  it("has someone who told the work of every team with a claim or a drawing", () => {
+  it("has someone who told the work of every team with a claim", () => {
     const told = new Set(
       teams.filter(({ othersTalked }) => othersTalked > 0).map(({ key }) => key)
     );
 
-    expect(
-      [...claims, ...drawings].filter(({ team }) => !told.has(team))
-    ).toStrictEqual([]);
+    expect(claims.filter(({ team }) => !told.has(team))).toStrictEqual([]);
+  });
+
+  it("draws work only for a team whose lead and whose people talked", () => {
+    // Core keeps a drawing only while its team's map stands on its lead's
+    // interview, and while someone in the team told its work.
+    const drawable = new Set(
+      teams
+        .filter(
+          ({ leadTalkedDaysAgo, othersTalked }) =>
+            leadTalkedDaysAgo !== undefined && othersTalked > 0
+        )
+        .map(({ key }) => key)
+    );
+
+    expect(drawings.filter(({ team }) => !drawable.has(team))).toStrictEqual(
+      []
+    );
   });
 });
 

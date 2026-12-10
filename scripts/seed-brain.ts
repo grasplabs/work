@@ -1,13 +1,13 @@
 /**
  * `vp run seed:brain`: fills a fresh local stack (`vp run dev`) with the
  * Brain of Kestrelbrook Logistics (scripts/seed/brain-company.ts), a
- * made-up freight forwarder, so the Brain's map and every kind of page in
- * it has something to show: the board's vision and goals, four groups of
- * teams with their pieces of work, what was said about each, the tools,
- * the questions still open, asked, answered and closed, and what came in.
- * A demo for looking at the Brain; the rest of the product stays as a
- * fresh stack has it, but for the admin's five draft workflows that serve
- * the goals.
+ * made-up freight forwarder, so the Brain's map and its pages (`/brain`,
+ * what `brain.read` gives) have something to show: the board's vision and
+ * goals, four groups of teams with their pieces of work, what was said
+ * about each, the tools, the questions still open, asked, answered and
+ * closed, and what came in. A demo for looking at those pages; the rest of
+ * the product stays as a fresh stack has it, but for the admin's five
+ * draft workflows that serve the goals.
  *
  * Everything an API does goes through core's API as the person who would
  * do it: the admin names the company, confirms the staff list, adds the
@@ -31,12 +31,23 @@
  *
  * Those claims, drawings and opinions stand until something recounts
  * them: saving the staff list again, or an interview saved, withdrawn or
- * deleted, takes down the ones the interviews here don't back. The
- * admin's own pages for the onboarding (/setup) get nothing: no plan, no
- * tallies. A drawing is of a piece of work the onboarding found itself,
- * which the Brain shows on its team's page: none of the pieces of work the
- * admin adds carries one, as a record can't name a drawn workflow
- * (`candidate` in @grasp-os/shared/brain-records).
+ * deleted, takes down the ones the interviews here don't back. A drawing
+ * is of a piece of work the onboarding found itself, which the Brain
+ * shows on its team's page: none of the pieces of work the admin adds
+ * carries one, as a record can't name a drawn workflow (`candidate` in
+ * @grasp-os/shared/brain-records).
+ *
+ * What it leaves empty beyond those pages:
+ *
+ * - The Brain the agent reads (Brain › Memories, a chat's recall) gets
+ *   none of the kickoff, claims, drawings or opinions written here: the
+ *   onboarding hands each over as it makes it, and these weren't made.
+ * - The drawn pieces of work have the seed's own ids and no piece of work
+ *   in the onboarding's team maps (`works`), so asking more people about
+ *   one (`brain.askMorePeople`) answers that it isn't found, and the
+ *   opportunities count nothing by workflow.
+ * - The admin's own pages for the onboarding (/setup): no plan, no
+ *   tallies.
  *
  * It fills a fresh stack only, never one seeded with `vp run seed` or
  * `vp run seed:onboarding`: both save a staff list of their own company,
@@ -144,7 +155,9 @@ const nameThem = (people: { userId: string; name: string }[]): void => {
 /**
  * The id of the source that stands for all of a team's interviews, as
  * core gives it (apps/core/src/onboarding/brain-intake.ts, `intakeIds`):
- * what a drawing names as where it came from.
+ * what a drawing names as where it came from. Made here the same way, as
+ * that module reaches Worker-only ones (`cloudflare:` imports, through
+ * its drawing's model) that a script can't load.
  */
 const interviewsSourceOf = async (teamId: string): Promise<string> => {
   const hash = await sha256Hex(teamId);

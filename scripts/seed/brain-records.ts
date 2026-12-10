@@ -415,9 +415,9 @@ interface WorkSeed {
 }
 
 /**
- * The teams' pieces of work. Operations has twenty, so its region of the
- * map holds more than it shows at once and folds them; IT has none, as
- * nobody there talked yet.
+ * The teams' pieces of work. Operations has twenty, and its region of the
+ * map shows every one: it folds only above twenty. IT has none, as nobody
+ * there talked yet.
  */
 const works: WorkSeed[] = [
   // Sales

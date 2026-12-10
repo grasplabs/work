@@ -1017,26 +1017,6 @@ export const drawings: DrawingSeed[] = [
     },
   },
   {
-    key: "carrier-invoice",
-    team: "purchasing",
-    name: "Matching a carrier's invoice to its loads",
-    local: "Vervoerdersfactuur controleren",
-    drawn: {
-      state: "mapping",
-      starts: "A carrier's invoice arrives in the purchasing mailbox.",
-      steps: [
-        step("Find the loads the invoice names", "Buyer", "Routeboard", 6),
-        step("Compare each line with the agreed rate", "Buyer", "Ledgerly", 8),
-        step("Approve it for payment, or send it back", "Buyer", "Ledgerly", 2),
-      ],
-      waits: [],
-      differently: [],
-      right: "Every line at the agreed rate.",
-      next: "The invoice is paid in the weekly run.",
-      open: ["How many invoices a week are sent back."],
-    },
-  },
-  {
     key: "quote",
     team: "sales",
     name: "Quoting a lane",
