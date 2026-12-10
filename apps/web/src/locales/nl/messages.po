@@ -15205,7 +15205,7 @@ msgstr "{value} verwijderen"
 
 #: src/brain/forget.tsx
 msgid "Remove {what} from the brain?"
-msgstr "{what} uit het brein verwijderen?"
+msgstr "Wil je {what} uit het brein verwijderen?"
 
 #: src/agents/agent-wakes.tsx
 msgid "Remove {when}, for {person}"
@@ -19272,11 +19272,6 @@ msgstr "De dienst zei: {said}"
 #: src/onboarding/company-step.tsx
 msgid "The sign-in didn’t connect"
 msgstr "De aanmelding is niet gekoppeld"
-
-#: src/brain/note/statements.tsx
-msgctxt "where a statement came from"
-msgid "the source"
-msgstr "de bron"
 
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"

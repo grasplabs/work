@@ -19273,11 +19273,6 @@ msgstr "El servicio dijo: {said}"
 msgid "The sign-in didn’t connect"
 msgstr "El inicio de sesión no se conectó"
 
-#: src/brain/note/statements.tsx
-msgctxt "where a statement came from"
-msgid "the source"
-msgstr "la fuente"
-
 #: src/workflows/version-source.tsx
 msgid "The source files of version {sourceVersion}"
 msgstr "Los archivos fuente de la versión {sourceVersion}"

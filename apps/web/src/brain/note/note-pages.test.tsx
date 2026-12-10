@@ -88,6 +88,16 @@ const fakeCore = () => {
   return { core, forgotten };
 };
 
+/** Waits until `found` finds what the page draws once what it waits on has come. */
+const drawn = async <T,>(found: () => T | null | undefined): Promise<T> =>
+  await vi.waitFor(() => {
+    const value = found();
+    if (value === null || value === undefined) {
+      throw new Error("Not drawn yet");
+    }
+    return value;
+  });
+
 /** Note `noteId`'s page for someone of `role`, the brain read from `workspace`. */
 const notePage = async (
   noteId: string,
@@ -138,6 +148,7 @@ const notePage = async (
     );
     await router.load();
   });
+  await drawn(() => document.querySelector("article h1"));
   return { forgotten };
 };
 
@@ -201,15 +212,19 @@ const askToRemove = async (id: string): Promise<Element> => {
     row(id).querySelector('button[aria-label="More for this statement"]')
   );
   await press(
-    [...document.querySelectorAll('[role="menuitem"]')].find(
-      (each) => each.textContent.trim() === "Remove from the brain"
+    await drawn(() =>
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        (each) => each.textContent.trim() === "Remove from the brain"
+      )
     )
   );
-  const question = document.querySelector('[role="alertdialog"]');
-  if (question === null) {
-    throw new Error("No question");
-  }
-  return question;
+  // Asked once core said what goes with it: its answer that removes it is then pressable.
+  await drawn(() =>
+    [...document.querySelectorAll("button")].find(
+      (each) => each.textContent.trim() === "Remove it" && !each.disabled
+    )
+  );
+  return await drawn(() => document.querySelector('[role="alertdialog"]'));
 };
 
 /** What the marker under statement `id` says, and where its links go. */

@@ -152,17 +152,18 @@ const styles = stylex.create({
     color: colors.foreground,
     overflowWrap: "break-word",
   },
+  // The kind's label stays at the start; the rest wraps beside it.
   marker: {
     display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
+    alignItems: "baseline",
     columnGap: space["2"],
-    rowGap: space["1"],
     margin: 0,
     fontSize: font.textSm,
     lineHeight: font.textSmLine,
     color: colors.mutedForeground,
   },
+  kind: { flexShrink: 0 },
+  markerText: { minWidth: 0, overflowWrap: "break-word" },
   rests: { fontWeight: font.weightMedium, color: colors.foreground },
   floor: {
     display: "flex",
@@ -247,10 +248,10 @@ const Marker = ({
     : undefined;
   return (
     <p {...stylex.props(styles.marker)}>
-      <Badge size="sm" variant="secondary">
+      <Badge size="sm" style={styles.kind} variant="secondary">
         {i18n._(statementKindLabel[statement.kind])}
       </Badge>
-      <span>
+      <span {...stylex.props(styles.markerText)}>
         <span {...stylex.props(styles.rests)}>
           {i18n._(restsOnWord[statement.restsOn])}
         </span>
@@ -297,7 +298,7 @@ const RemovalWords = ({
   const words = statementWords(statement.id, statement.text);
   return (
     <>
-      <span {...stylex.props(styles.quote)}>“{words}”</span>
+      <span {...stylex.props(styles.quote)}>{words}</span>
       <span {...stylex.props(styles.line)}>
         {t`It is one statement, shown on each of these. Removing it takes it off all of them:`}
       </span>
@@ -309,10 +310,7 @@ const RemovalWords = ({
               : source.title}
           </span>
           <span {...stylex.props(styles.standsOnKind)}>
-            {t({
-              message: "the source",
-              context: "where a statement came from",
-            })}
+            {i18n._(kindWord("source"))}
           </span>
         </span>
         {notes.map((note) => (

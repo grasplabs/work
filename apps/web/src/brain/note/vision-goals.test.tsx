@@ -181,6 +181,12 @@ const visionPage = async (
     );
     await router.load();
   });
+  // The page, once the brain it is drawn from is read.
+  await vi.waitFor(() => {
+    if (document.querySelector('[aria-label="Board goals"]') === null) {
+      throw new Error("Not drawn yet");
+    }
+  });
   return sent;
 };
 
