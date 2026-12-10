@@ -3,6 +3,7 @@ import type {
   BrainMemoryShown,
   BrainShelfEntity,
 } from "@grasp-os/shared/brain-memories";
+import { SidebarProvider } from "@grasp-os/ui/components/sidebar";
 import { Toaster } from "@grasp-os/ui/components/toast";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -177,7 +178,10 @@ export const showPage = async (
     root = createRoot(host);
     root.render(
       <I18nProvider i18n={i18n}>
-        <RouterProvider router={router} />
+        {/* A document's bar, the Artifact workspace's, has the sidebar's button. */}
+        <SidebarProvider>
+          <RouterProvider router={router} />
+        </SidebarProvider>
         <Toaster />
       </I18nProvider>
     );
@@ -221,6 +225,12 @@ export const link = (label: string): HTMLAnchorElement | undefined =>
   [...document.querySelectorAll("a")].find((each) =>
     each.textContent.startsWith(label)
   );
+
+/** The document bar's Back, to the shelf. */
+export const backButton = (): HTMLButtonElement | undefined =>
+  document.querySelector<HTMLButtonElement>(
+    'button[aria-label="Back to Memories"]'
+  ) ?? undefined;
 
 /** The sentence of the memory saying `statement`, which opens its footnote. */
 export const sentence = (statement: string): HTMLButtonElement | undefined =>

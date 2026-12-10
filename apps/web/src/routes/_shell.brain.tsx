@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatches } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { atlasOf, TEAM_FOLDER } from "../brain/brain-atlas.ts";
 import type { Atlas } from "../brain/brain-atlas.ts";
@@ -99,9 +100,55 @@ const crumbsTo = (
   return crumbs;
 };
 
+/** Whether a memory's document is open, in the full-bleed Artifact workspace on Memories. */
+const useMemoryOpen = (): boolean =>
+  useMatches({
+    select: (matches): boolean => {
+      const leaf = matches.at(-1);
+      if (leaf?.fullPath !== "/brain/memories") {
+        return false;
+      }
+      const { search } = leaf;
+      return (
+        typeof search === "object" &&
+        search !== null &&
+        "store" in search &&
+        search.store !== undefined &&
+        "entity" in search &&
+        search.entity !== undefined
+      );
+    },
+    structuralSharing: true,
+  });
+
+/**
+ * The Brain's room in the card: a page's, with room for the chat's bar
+ * while it stands at the card's foot; or, for a page that draws its own
+ * bar (`full`), the whole card.
+ */
+const BrainBody = ({
+  full,
+  chatBar,
+  children,
+}: {
+  full: boolean;
+  chatBar: boolean;
+  children: ReactNode;
+}) => (
+  <div
+    {...stylex.props(
+      full ? brainStyles.canvasBody : brainStyles.body,
+      !full && chatBar && brainStyles.underChatBar
+    )}
+  >
+    {children}
+  </div>
+);
+
 const BrainLayout = () => {
   const { t, i18n } = useLingui();
   const chatBar = useChatBarShown();
+  const memoryOpen = useMemoryOpen();
   const loaded = Route.useLoaderData();
   // The bar names the page shown (current-page.ts): the one beneath it,
   // its skeleton included, never one still being opened or one left.
@@ -160,24 +207,25 @@ const BrainLayout = () => {
   }
   return (
     <>
-      <SiteHeader
-        actions={
-          // A Brain page's actions; a team's or a subject's article keeps its own.
-          note === undefined || onArticle(note) ? undefined : (
-            <NoteActions note={note} workspace={workspace} />
-          )
-        }
-        crumbs={crumbs}
-      />
-      <div
-        {...stylex.props(brainStyles.body, chatBar && brainStyles.underChatBar)}
-      >
+      {/* A memory's document draws its own bar, the Artifact workspace's. */}
+      {memoryOpen ? null : (
+        <SiteHeader
+          actions={
+            // A Brain page's actions; a team's or a subject's article keeps its own.
+            note === undefined || onArticle(note) ? undefined : (
+              <NoteActions note={note} workspace={workspace} />
+            )
+          }
+          crumbs={crumbs}
+        />
+      )}
+      <BrainBody chatBar={chatBar} full={memoryOpen}>
         {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}
         <div {...stylex.props(brainStyles.page)}>
           <Outlet />
           <NoteReveal />
         </div>
-      </div>
+      </BrainBody>
     </>
   );
 };

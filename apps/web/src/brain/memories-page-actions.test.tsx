@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { Held } from "./memories-page-harness.tsx";
 import {
+  backButton,
   buttons,
   cardOf,
   closePage,
@@ -126,7 +127,7 @@ describe("the Memories page's actions", () => {
       },
     });
     await press(link("Acme"));
-    await press(link("Memories"));
+    await press(backButton());
     await press(link("Globex"));
     await act(async () => {
       replies.get("e-globex")?.release({
@@ -562,7 +563,7 @@ const pagedLists: {
       await corrects("Acme is Renewing");
     },
     back: async () => {
-      await press(link("Memories"));
+      await press(backButton());
     },
   },
   {

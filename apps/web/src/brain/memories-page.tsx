@@ -63,6 +63,14 @@ const searchRest = 250;
 const styles = stylex.create({
   // A page of the brain: its own pane that scrolls, round the library's page column.
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
+  // A document: the Artifact workspace, filling the card.
+  workspace: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
   page: { display: "flex", flexDirection: "column", gap: space["6"] },
   stack: { display: "flex", flexDirection: "column", gap: space["3"] },
   body: { display: "flex", flexDirection: "column", gap: space["5"] },
@@ -367,51 +375,55 @@ export const MemoriesPage = ({
     "own-entity"
   );
   const own = ownRead?.state === "ready" ? ownRead.data : null;
-  return (
-    // A page of the brain, in the library's page column: a new view starts
-    // at its top.
-    <div
-      key={open === undefined ? "shelf" : keyOf(open)}
-      {...stylex.props(styles.pane)}
-    >
-      <Container size="lg">
-        {open === undefined ? (
-          <ShelfView
-            changes={changes}
-            onChanged={changed}
-            onSearch={() => {
-              setSearch(wanted);
-            }}
-            onTyped={setTyped}
-            search={search}
-            teams={teams}
-            typed={typed}
-          />
-        ) : (
-          <MemoryDocument
-            changes={changes}
-            decides={decides}
-            entity={open}
-            onChanged={changed}
-            onShare={(memory, about) => {
-              setSharing({ memory, about, opening: crypto.randomUUID() });
-            }}
-            you={open.store === "own" && open.id === own}
-          />
-        )}
-      </Container>
-      {sharing === undefined ? null : (
-        <ShareDialog
-          about={sharing.about}
-          key={sharing.opening}
-          memory={sharing.memory}
-          onClose={() => {
-            setSharing(undefined);
+  const sharingDialog =
+    sharing === undefined ? null : (
+      <ShareDialog
+        about={sharing.about}
+        key={sharing.opening}
+        memory={sharing.memory}
+        onClose={() => {
+          setSharing(undefined);
+        }}
+        onShared={changed}
+        opening={sharing.opening}
+      />
+    );
+  if (open !== undefined) {
+    // A document fills the card from edge to edge, in the Artifact
+    // workspace with its own bar: a new one starts at its top.
+    return (
+      <div key={keyOf(open)} {...stylex.props(styles.workspace)}>
+        <MemoryDocument
+          changes={changes}
+          decides={decides}
+          entity={open}
+          onChanged={changed}
+          onShare={(memory, about) => {
+            setSharing({ memory, about, opening: crypto.randomUUID() });
           }}
-          onShared={changed}
-          opening={sharing.opening}
+          you={open.store === "own" && open.id === own}
         />
-      )}
+        {sharingDialog}
+      </div>
+    );
+  }
+  return (
+    // A page of the brain, in the library's page column.
+    <div {...stylex.props(styles.pane)}>
+      <Container size="lg">
+        <ShelfView
+          changes={changes}
+          onChanged={changed}
+          onSearch={() => {
+            setSearch(wanted);
+          }}
+          onTyped={setTyped}
+          search={search}
+          teams={teams}
+          typed={typed}
+        />
+      </Container>
+      {sharingDialog}
     </div>
   );
 };

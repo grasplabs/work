@@ -788,6 +788,10 @@ msgstr "{hidden, plural, one {Nog # tonen} other {Nog # tonen}}"
 msgid "{hiddenTitle} is hidden for every admin until its evidence changes."
 msgstr "{hiddenTitle} is verborgen voor alle beheerders tot het bewijs ervoor verandert."
 
+#: src/brain/memory-document.tsx
+msgid "{historyCount, plural, one {# earlier memory} other {# earlier memories}}"
+msgstr "{historyCount, plural, one {# eerdere herinnering} other {# eerdere herinneringen}}"
+
 #: src/frame/ui-words.tsx
 msgid "{host} +{more}"
 msgstr "{host} +{more}"
@@ -1266,6 +1270,10 @@ msgstr "{names} gebruiken het"
 msgid "{needs, plural, one {# needs you} other {# need you}}"
 msgstr "{needs, plural, one {# wacht op jou} other {# wachten op jou}}"
 
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "{number} / {total}"
+msgstr "{number} / {total}"
+
 #: src/brain/opportunity-drafts.ts
 msgid "{number}. {step} (a person approves this step)"
 msgstr "{number}. {step} (een persoon keurt deze stap goed)"
@@ -1464,6 +1472,10 @@ msgstr "{role}, nog niet uitgenodigd, nog niet geïnterviewd"
 msgid "{rows, plural, one {# row to import.} other {# rows to import.}}"
 msgstr "{rows, plural, one {# rij om te importeren.} other {# rijen om te importeren.}}"
 
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "{rows, plural, one {# row} other {# rows}} · {columns, plural, one {# column} other {# columns}}"
+msgstr "{rows, plural, one {# rij} other {# rijen}} · {columns, plural, one {# kolom} other {# kolommen}}"
+
 #: src/workflows/workflow-rows.tsx
 msgid "{runs, plural, one {# done} other {# done}}"
 msgstr "{runs, plural, one {# klaar} other {# klaar}}"
@@ -1508,6 +1520,10 @@ msgstr "{share} van de vragen beantwoord · 30 dagen"
 #: src/routes/_shell.connectors.index.tsx
 msgid "{shown, plural, one {# connector shown} other {# connectors shown}}"
 msgstr "{shown, plural, one {# connector getoond} other {# connectoren getoond}}"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "{shown} / {count}"
+msgstr "{shown} / {count}"
 
 #: src/workflows/listed-count.tsx
 msgid "{shown} entries or more"
@@ -3960,6 +3976,10 @@ msgstr "Terug"
 msgid "Back 10 seconds"
 msgstr "10 seconden terug"
 
+#: src/brain/memory-document.tsx
+msgid "Back to Memories"
+msgstr "Terug naar Herinneringen"
+
 #: src/frame/ui-words.tsx
 msgid "Back to reference {number}"
 msgstr "Terug naar verwijzing {number}"
@@ -4979,6 +4999,11 @@ msgstr "Sluiten"
 msgid "Close {name}"
 msgstr "{name} sluiten"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Close {title}"
+msgstr "{title} sluiten"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Close find"
 msgstr "Zoeken sluiten"
@@ -6719,6 +6744,10 @@ msgstr "Stippen"
 msgid "Double-click or press F2 to rename"
 msgstr "Dubbelklik of druk op F2 om de naam te wijzigen"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Download"
+msgstr "Downloaden"
+
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
 #: src/workflows/version-source.tsx
@@ -6734,6 +6763,10 @@ msgstr "{name} downloaden"
 #: src/workflows/version-source.tsx
 msgid "Download {path}"
 msgstr "{path} downloaden"
+
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Download {title}"
+msgstr "{title} downloaden"
 
 #: src/brain/note-actions.tsx
 #: src/chat/chat-more.tsx
@@ -7945,6 +7978,7 @@ msgstr "Zoek een record op zijn ID"
 msgid "Find every invoice more than 14 days past its due date."
 msgstr "Zoek elke factuur die meer dan 14 dagen over de vervaldatum is."
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Find in the file"
 msgstr "Zoeken in het bestand"
@@ -8013,6 +8047,7 @@ msgstr "Eerst je werk in grote lijnen, daarna zoomen we in op één onderdeel. W
 msgid "First, let me quickly show you how everything works. You can just talk to me like you would to a colleague."
 msgstr "Eerst laat ik je heel even zien hoe alles werkt. Je kunt gewoon tegen me praten, zoals je tegen een collega zou doen."
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Fit"
 msgstr "Passend"
@@ -9231,6 +9266,10 @@ msgctxt "an app's settings section"
 msgid "History"
 msgstr "Geschiedenis"
 
+#: src/brain/memory-document.tsx
+msgid "History & details"
+msgstr "Geschiedenis & details"
+
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
 msgstr "Ingedrukt houden om de sleutel te verwijderen"
@@ -10407,6 +10446,7 @@ msgid "Keyboard shortcuts"
 msgstr "Sneltoetsen"
 
 #: src/apps/resource-bindings.tsx
+#: src/brain/memory-document.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Kind"
 msgstr "Soort"
@@ -10500,6 +10540,10 @@ msgstr "Laatste run"
 #: src/agents/agents-overview.tsx
 msgid "Last run failed"
 msgstr "Laatste run mislukt"
+
+#: src/brain/memory-document.tsx
+msgid "Last updated"
+msgstr "Laatst bijgewerkt"
 
 #: src/agents/agent-overview.tsx
 msgid "Last updated {changedAt}"
@@ -11309,6 +11353,11 @@ msgstr "leden van het team in {field}"
 msgid "Members see it in Connectors."
 msgstr "Leden zien het bij Connectoren."
 
+#: src/brain/memory-document.tsx
+msgctxt "how many memories"
+msgid "Memories"
+msgstr "Herinneringen"
+
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
 #: src/brain/memory-document.tsx
@@ -11520,6 +11569,10 @@ msgstr "In de volgende interviews worden meer mensen erover gevraagd."
 msgid "More sources say something else. Memories shows them all."
 msgstr "Meer bronnen zeggen iets anders. Bij Herinneringen zie je ze allemaal."
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "More view options"
+msgstr "Meer weergaveopties"
+
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
 msgstr "Er is meer gevonden dan er past: dit is het beste ervan."
@@ -11537,6 +11590,7 @@ msgid "More workflows spent less."
 msgstr "Meer workflows gaven minder uit."
 
 #: src/apps/app-card/app-card.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 msgid "More, {title}"
 msgstr "Meer, {title}"
 
@@ -11871,6 +11925,7 @@ msgctxt "what starts a workflow next"
 msgid "Next"
 msgstr "Volgende"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Next match"
 msgstr "Volgende treffer"
@@ -12067,6 +12122,10 @@ msgstr "Geen beschrijving."
 msgid "No documents for now, that’s fine. You can always upload them later."
 msgstr "Nog geen documenten, geen probleem. Je kunt ze later altijd nog toevoegen."
 
+#: src/brain/memory-document.tsx
+msgid "No earlier history yet."
+msgstr "Nog geen eerdere geschiedenis."
+
 #: src/settings/interview-links.tsx
 msgid "No email address"
 msgstr "Geen e-mailadres"
@@ -12153,6 +12212,7 @@ msgstr "Niet meer aangeboden"
 msgid "No longer waits for you"
 msgstr "Wacht niet meer op je"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 msgid "No matches"
@@ -13833,6 +13893,10 @@ msgstr "Ons eerste gesprek is verwijderd. Ik ben nog bezig de rest te wissen—d
 msgid "Outcome unknown"
 msgstr "Uitkomst onbekend"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "Outline"
+msgstr "Overzicht"
+
 #: src/connections/descriptions.ts
 msgid "Outlook mail and calendars, and files in OneDrive and SharePoint."
 msgstr "Outlook-mail en -agenda's, en bestanden in OneDrive en SharePoint."
@@ -14450,6 +14514,7 @@ msgstr "Vorige"
 msgid "Previous hash"
 msgstr "Vorige hash"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Previous match"
 msgstr "Vorige treffer"
@@ -16692,6 +16757,11 @@ msgctxt "a memory others may read"
 msgid "Shared"
 msgstr "Gedeeld"
 
+#: src/brain/memory-document.tsx
+msgctxt "a memory others may read too"
+msgid "Shared"
+msgstr "Gedeeld"
+
 #: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Gedeeld op {when}"
@@ -17168,6 +17238,14 @@ msgctxt "what a carousel's slide is"
 msgid "slide"
 msgstr "dia"
 
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "Slide {number} of {total}"
+msgstr "Dia {number} van {total}"
+
+#: src/frame/artifact-viewer/renderers.tsx
+msgid "Slides"
+msgstr "Dia’s"
+
 #: src/settings/composer-settings.tsx
 msgctxt "the chat box's edge"
 msgid "Smooth"
@@ -17359,6 +17437,7 @@ msgstr "Er ging iets mis. In de balk bovenaan staat hoe je dit oplost."
 msgid "Something went wrong. Try again, and contact Grasp support if it keeps happening."
 msgstr "Er ging iets mis. Probeer het opnieuw, en neem contact op met Grasp-support als het blijft gebeuren."
 
+#: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/inbox/items.ts
 msgid "Something you corrected, which you can no longer read"
@@ -21535,6 +21614,10 @@ msgstr "Versies"
 msgid "Vienna"
 msgstr "Wenen"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
+msgid "View"
+msgstr "Weergave"
+
 #: src/frame/ui-words.tsx
 msgctxt "a table's view settings"
 msgid "View"
@@ -22678,6 +22761,10 @@ msgstr "Wie kan ze wijzigen?"
 msgid "Who can open it"
 msgstr "Wie de app kan openen"
 
+#: src/brain/memory-document.tsx
+msgid "Who can read it"
+msgstr "Wie het kan lezen"
+
 #: src/apps/app-data-model.tsx
 msgid "Who can see and change its records"
 msgstr "Wie de records kan zien en wijzigen"
@@ -22854,6 +22941,7 @@ msgstr "Heeft een uitnodiging ingetrokken"
 msgid "Within the hour of the step before"
 msgstr "Binnen het uur na de stap ervoor"
 
+#: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/inbox/items.ts
 msgid "Without a name"
@@ -23176,6 +23264,7 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "Jij"
 
+#: src/brain/memory-document.tsx
 #: src/brain/memory-words.tsx
 #: src/inbox/items.ts
 msgctxt "the person themselves, as the Brain names them"
@@ -23853,6 +23942,7 @@ msgid "Zoom {percent}%"
 msgstr "Zoom {percent}%"
 
 #: src/brain/atlas-overlays.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
@@ -23860,12 +23950,14 @@ msgid "Zoom in"
 msgstr "Inzoomen"
 
 #: src/brain/atlas-overlays.tsx
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/frame/ui-words.tsx
 #: src/inbox/report-viewer.tsx
 #: src/workflows/canvas/workflow-canvas.tsx
 msgid "Zoom out"
 msgstr "Uitzoomen"
 
+#: src/frame/artifact-viewer/artifact-workspace.tsx
 #: src/inbox/report-viewer.tsx
 msgid "Zoom to fit"
 msgstr "Zoomen naar passend"
