@@ -1274,13 +1274,13 @@ describe("Chat's page from Make something", () => {
     });
   });
 
-  it("puts the scene the person chose in Appearance behind it, not the default sand", async () => {
+  it("puts the scene the person chose in Appearance behind Make something, not the default sand", async () => {
     chooseLook(identity.userId, {
       backdrop: "cliffs",
       pattern: "bayer",
       tone: "aurora",
     });
-    await shown();
+    await shown({ kind: "app" }, { kind: "app", blueprints: [blueprint] });
 
     expect(
       [
