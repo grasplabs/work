@@ -486,6 +486,8 @@ msgstr "{count, plural, one {# exécution} other {# exécutions}}"
 msgid "{count, plural, one {# team, with its roles} other {# teams, with their roles}}"
 msgstr "{count, plural, one {# équipe, avec ses rôles} other {# équipes, avec leurs rôles}}"
 
+#. What a staff list added to the brain, when it gives no roles
+#: src/brain/brain.ts
 #: src/onboarding/company-step.tsx
 msgid "{count, plural, one {# team} other {# teams}}"
 msgstr "{count, plural, one {# équipe} other {# équipes}}"

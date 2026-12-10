@@ -443,12 +443,13 @@ const teamTold = () => {
   };
 };
 
-/** Whether the staff list's table has a column of roles, and says of any team its roles are not listed. */
+/** Whether the staff list's table has a column of roles, says of any team its roles are not listed, and says it added teams with their roles. */
 const rolesColumn = () => ({
   column: [...document.querySelectorAll("th")].some(
     (each) => each.textContent === "Roles"
   ),
   notListed: document.body.textContent.includes("Not listed"),
+  added: document.body.textContent.includes("teams, with their roles"),
 });
 
 /** Whether the company's page counts the invited teams interviewed. */
@@ -704,6 +705,8 @@ describe("a note's page", () => {
     };
     refused = false;
     await press(tryAgainInMoreVoices());
+    // Try again looks at what its read drew a frame later: settled here, not in the next test.
+    await framePassed();
 
     expect({ failed, again: moreVoices()?.textContent }).toStrictEqual({
       failed: { inFact: true, partOnly: true },
@@ -806,7 +809,7 @@ describe("a team's page", () => {
     });
   });
 
-  it("lists the staff list's roles for an admin, and leaves their column out for a member, whom core tells none, rather than say Not listed for every team", async () => {
+  it("lists the staff list's roles for an admin, and leaves them out for a member, whom core tells none: no column saying Not listed for every team, nor teams added with their roles", async () => {
     expect({
       admin: await readAs(
         "admin",
@@ -821,8 +824,8 @@ describe("a team's page", () => {
       ),
     }).toStrictEqual({
       // The roster gives some teams no titles: for an admin that is so.
-      admin: { column: true, notListed: true },
-      member: { column: false, notListed: false },
+      admin: { column: true, notListed: true, added: true },
+      member: { column: false, notListed: false, added: false },
     });
   });
 

@@ -734,12 +734,22 @@ export const sourceContents = (
   return { rows: directoryRows(ws, source, sourceId) };
 };
 
-/** What an import added, in a few words: "6 teams, with their roles". */
+/**
+ * What an import added, in a few words: "6 teams, with their roles". The
+ * roles only where some team on the list has them, as its table's Roles
+ * column (brain-source-contents.tsx): core gives them an admin alone.
+ */
 const importedText = (contents: SourceContents): string => {
   const count = contents.rows.length;
-  return plural(count, {
-    one: "# team, with its roles",
-    other: "# teams, with their roles",
+  if (contents.rows.some((row) => row.roles.length > 0)) {
+    return plural(count, {
+      one: "# team, with its roles",
+      other: "# teams, with their roles",
+    });
+  }
+  return t({
+    message: plural(count, { one: "# team", other: "# teams" }),
+    comment: "What a staff list added to the brain, when it gives no roles",
   });
 };
 
