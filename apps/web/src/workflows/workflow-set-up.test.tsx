@@ -402,22 +402,23 @@ const takenDown = async (): Promise<void> => {
     root?.unmount();
     toast.dismiss();
   });
-  root = undefined;
   await act(async () => {
     await vi.runOnlyPendingTimersAsync();
   });
-  document.body.replaceChildren();
 };
 
 describe("a new workflow's page while Grasp builds it", () => {
   // The page's own code is split from its route (the router's
   // autoCodeSplitting) and loads the first time it opens, some 230
   // modules; the chat's thread loads on its own too. Both are loaded once
-  // here, so no test's first render waits on them on a busy machine.
+  // here, so no test's first render waits on them on a busy machine; cold,
+  // on a busy runner, that takes seconds.
   beforeAll(async () => {
-    await Route.options.component?.preload?.();
-    await import("../chat/thread.tsx");
-  });
+    await Promise.all([
+      createRouter({ routeTree: createRootRoute() }).loadRouteChunk(Route),
+      import("../chat/thread.tsx"),
+    ]);
+  }, 60_000);
 
   beforeEach(() => {
     ended = false;
@@ -428,10 +429,20 @@ describe("a new workflow's page while Grasp builds it", () => {
 
   afterEach(async () => {
     ended = true;
-    await acting;
-    await takenDown();
-    vi.useRealTimers();
-    forgetActiveChats();
+    const last = acting;
+    acting = Promise.resolve();
+    try {
+      // An act that never settles keeps React's act scope open for good,
+      // so no later test in the file could render whatever this did: it
+      // waits, and fails at the hook's timeout, naming the stuck test.
+      await last;
+      await takenDown();
+    } finally {
+      root = undefined;
+      document.body.replaceChildren();
+      vi.useRealTimers();
+      forgetActiveChats();
+    }
   });
 
   it("sets it up calmly while Grasp builds it: its name, Setting up, Share off, and nothing of the canvas", async () => {
