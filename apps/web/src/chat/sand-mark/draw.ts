@@ -52,6 +52,9 @@ const markHeight = 24.6524;
 /** How tall the mark stands, as a share of the canvas's height. */
 const markShare = 0.56;
 
+/** How far below the canvas's middle the mark's middle stands, as a share of its height. */
+const markDrop = 0.06;
+
 /** How far out the ring round the whole mark runs, as a share of the mark's height. */
 const ringShare = 0.11;
 
@@ -149,7 +152,7 @@ const insidePart = (x: number, y: number, part: readonly Point[]): boolean => {
 const place = (width: number, height: number): Placed => {
   const scale = (height * markShare) / markHeight;
   const left = (width - markWidth * scale) / 2;
-  const top = (height - markHeight * scale) / 2;
+  const top = (height - markHeight * scale) / 2 + height * markDrop;
   const parts = markParts.map((part) =>
     part.map(([x, y]): Point => [left + x * scale, top + y * scale])
   );
@@ -237,7 +240,21 @@ interface Scene {
 interface Colours {
   grain: string;
   light: string;
+  /** Light grains on a dark ground: the light adds to them, glowing; on a light ground it covers them. */
+  glows: boolean;
 }
+
+/** A colour's relative luminance, 0 to 1, as a canvas draws it: one pixel, read back. */
+const luminanceOf = (
+  probe: OffscreenCanvasRenderingContext2D,
+  colour: string
+): number => {
+  probe.clearRect(0, 0, 1, 1);
+  probe.fillStyle = colour;
+  probe.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = probe.getImageData(0, 0, 1, 1).data;
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+};
 
 /** The sand for `placed`: its grains, a step of them, and drawing them. */
 const sandFor = (scene: Scene, first: Placed) => {
@@ -351,7 +368,7 @@ const sandFor = (scene: Scene, first: Placed) => {
     if (lights.length > 0) {
       // The light: the grains it passes, brighter and a little larger, and its own line along
       // the edge, its tail fading.
-      ctx.globalCompositeOperation = "lighter";
+      ctx.globalCompositeOperation = colours.glows ? "lighter" : "source-over";
       ctx.fillStyle = colours.light;
       for (const grain of grains) {
         if (grain.lit > 0.05) {
@@ -419,12 +436,20 @@ export const startSandMark = (
   }
   // The canvas takes its colours from its own style, so they follow the theme: its text colour
   // for the grains, its outline's for the light. Read every `colourFrames` frames, not each one.
+  // Whether the light glows is read off the grains' colour, so it follows the scheme too.
   let read: Colours | undefined;
   let readFor = 0;
+  const probe = new OffscreenCanvas(1, 1).getContext("2d", {
+    willReadFrequently: true,
+  });
   const colours = (): Colours => {
     if (read === undefined || readFor <= 0) {
       const style = getComputedStyle(element);
-      read = { grain: style.color, light: style.outlineColor };
+      read = {
+        grain: style.color,
+        light: style.outlineColor,
+        glows: probe === null || luminanceOf(probe, style.color) > 0.5,
+      };
       readFor = colourFrames;
     }
     readFor -= 1;

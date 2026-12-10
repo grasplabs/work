@@ -10,17 +10,18 @@ import { nothingDrawn } from "../backdrop/drawing.ts";
 import type { Drawing } from "../backdrop/drawing.ts";
 
 const styles = stylex.create({
-  // The grains in the page's text colour, the light in Grasp's lime (draw.ts reads both off
-  // the canvas), fading out towards its foot, as the mark stands over the greeting.
+  // The grains in the page's text colour, the light in Grasp's lime on a dark ground and deep
+  // mint on a light one (draw.ts reads both off the canvas), the whole fading out towards its
+  // foot, where the greeting stands over it.
   canvas: {
     display: "block",
     width: "100%",
     height: "100%",
     color: colors.foreground,
     outlineStyle: "none",
-    outlineColor: colors.brandLime,
+    outlineColor: `light-dark(${colors.mintDeep}, ${colors.brandLime})`,
     maskImage:
-      "linear-gradient(to bottom, black 0%, black 72%, transparent 100%)",
+      "linear-gradient(to bottom, black 0%, black 48%, transparent 86%)",
   },
 });
 
