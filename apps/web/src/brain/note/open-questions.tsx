@@ -127,11 +127,14 @@ export const OpenQuestions = ({
   byId,
   alsoAbout,
   title,
+  id: sectionId,
 }: {
   note: Note;
   workspace: Workspace;
   byId: ReadonlyMap<string, Note>;
   alsoAbout?: readonly string[];
+  /** Where a link on the page leads to the section. */
+  id?: string;
   /** The section's heading. @default "Still open" */
   title?: string;
 }) => {
@@ -155,6 +158,7 @@ export const OpenQuestions = ({
   return (
     <NoteSection
       count={gaps.length}
+      id={sectionId}
       title={
         title ??
         t({

@@ -133,7 +133,7 @@ export const Sources = ({ note }: { note: Note }) => {
   const shown = all ? refs : refs.slice(0, SOURCES_SHOWN);
   const more = refs.length - shown.length;
   return (
-    <NoteSection count={refs.length} title={sourcesTitle}>
+    <NoteSection title={sourcesTitle}>
       <ul {...stylex.props(styles.sources)}>
         {shown.map((ref) => (
           <li key={ref.to ?? ref.label}>

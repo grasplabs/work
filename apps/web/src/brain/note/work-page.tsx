@@ -23,7 +23,7 @@ import { NoteLayout } from "./note-layout.tsx";
 import { kindWord, noteParent, weekParts } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
-import { Statements, statementsOf } from "./statements.tsx";
+import { markerWho, Statements, statementsOf } from "./statements.tsx";
 import { TrustLine } from "./trust-line.tsx";
 
 // A piece of work's page (GRA-2531): its Note and what Grasp knows of it as
@@ -146,13 +146,7 @@ export const MoreVoices = ({ work }: { work: string }) => {
   );
 };
 
-export const WorkPage = ({
-  note,
-  workspace,
-  brain,
-  byId,
-  opened,
-}: NotePageProps) => {
+export const WorkPage = ({ note, workspace, byId, opened }: NotePageProps) => {
   const { t, i18n } = useLingui();
   const statements = statementsOf(note, workspace);
   const state = workspace.known.work[note.id] ?? "waiting";
@@ -166,7 +160,18 @@ export const WorkPage = ({
   const restsOn = (["said", "written", "seen", "done"] as const).filter(
     (kind) => statements.some(({ restsOn: rests }) => rests === kind)
   );
-  const tied = statements.some(({ sourceId }) => given(sourceId));
+  // As the markers name it, so the fact never says more than the rows show;
+  // why a row names nobody yet is said once, above the statements.
+  const named = statements.filter(
+    (statement) => markerWho(workspace, statement, i18n) !== undefined
+  ).length;
+  let whoSaid = t`Not beside any statement yet.`;
+  if (named > 0) {
+    whoSaid =
+      named === statements.length
+        ? t`Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.`
+        : t`Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it.`;
+  }
   const newest = statements
     .map(({ week }) => week)
     .toSorted()
@@ -222,9 +227,7 @@ export const WorkPage = ({
       ? [
           {
             name: t`Who said it`,
-            value: tied
-              ? t`Shown beside each statement as a team, and a role where five or more people in the team hold it.`
-              : t`Not shown yet. A team is named beside a statement once five conversations have told this piece of work, so that nobody can be picked out.`,
+            value: whoSaid,
           },
         ]
       : []),
@@ -262,7 +265,7 @@ export const WorkPage = ({
     >
       <OpenQuestions byId={byId} note={note} workspace={workspace} />
       <Statements
-        brain={brain}
+        byId={byId}
         opened={opened}
         statements={statements}
         workspace={workspace}

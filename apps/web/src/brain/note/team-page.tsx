@@ -4,7 +4,7 @@ import { UsersIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
@@ -20,6 +20,7 @@ import { Mark } from "../region-marks.tsx";
 import { Facts, NoteLinks, Sources } from "./facts.tsx";
 import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
+import { MentionedBy } from "./mentioned-by.tsx";
 import { NoteLayout, NoteSection } from "./note-layout.tsx";
 import { kindWord, regionParent } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
@@ -166,13 +167,9 @@ const Handovers = ({
               {otherNote === undefined ? (
                 t`With ${name}`
               ) : (
-                <>
-                  {t({
-                    message: "With",
-                    context: "a handover: with this team",
-                  })}{" "}
-                  <NoteLink note={otherNote} />
-                </>
+                <Trans context="a handover: with this team">
+                  With <NoteLink note={otherNote} />
+                </Trans>
               )}
             </h3>
             <ul {...stylex.props(styles.rows)}>
@@ -198,7 +195,7 @@ const Handovers = ({
                         </span>
                         {first === undefined ? null : (
                           <span {...stylex.props(styles.quote)}>
-                            “{statementWords(first.id, first.text)}”
+                            {statementWords(first.id, first.text)}
                           </span>
                         )}
                       </span>
@@ -450,14 +447,13 @@ export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
           ))}
         </p>
       ) : null}
-      <div id="team-questions">
-        <OpenQuestions
-          alsoAbout={work.map(({ id }) => id)}
-          byId={byId}
-          note={note}
-          workspace={workspace}
-        />
-      </div>
+      <OpenQuestions
+        alsoAbout={work.map(({ id }) => id)}
+        byId={byId}
+        id="team-questions"
+        note={note}
+        workspace={workspace}
+      />
       <TeamWork work={work} workspace={workspace} />
       <Handovers
         byId={byId}
@@ -501,6 +497,7 @@ export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
           />
         </NoteSection>
       ) : null}
+      <MentionedBy byId={byId} note={note} workspace={workspace} />
       <History note={note} />
     </NoteLayout>
   );

@@ -1,10 +1,10 @@
 import type { Workspace } from "@grasp-os/shared/brain";
-import type { MessageDescriptor } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 
 import { atlasOf } from "../brain-atlas.ts";
 import { kindLabel } from "../brain.ts";
-import type { Brain, Note, NoteKind } from "../brain.ts";
+import type { Brain, Note, NoteKind, NoteRef } from "../brain.ts";
 import type { NoteParent } from "./note-layout.tsx";
 
 /** What every kind's page is given: the note, the brain it is in, and what was read to build it. */
@@ -67,4 +67,32 @@ export const kindWord = (kind: NoteKind): MessageDescriptor => {
     });
   }
   return kindLabel[kind];
+};
+
+/**
+ * Source `sourceId` as the brain names it: its note's title (in the
+ * reader's language, or that it was removed from the brain), linked to
+ * its page; a source the brain keeps no note of only by its title, or as
+ * removed; nothing for one the reader has not been given.
+ */
+export const sourceRef = (
+  workspace: Workspace,
+  byId: ReadonlyMap<string, Note>,
+  sourceId: string,
+  i18n: I18n
+): NoteRef | undefined => {
+  const note = byId.get(sourceId);
+  if (note !== undefined) {
+    return { label: note.title, to: note.id };
+  }
+  const source = workspace.sources.find(({ id }) => id === sourceId);
+  if (source === undefined) {
+    return undefined;
+  }
+  return {
+    label:
+      source.removedAt === undefined
+        ? source.title
+        : i18n._(msg`Removed from the brain`),
+  };
 };

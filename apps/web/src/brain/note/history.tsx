@@ -106,11 +106,7 @@ export const History = ({
     all || newest.length <= SHOWN + 2 ? newest : newest.slice(0, SHOWN);
   const earlier = newest.length - shown.length;
   return (
-    // No count while nothing has happened yet, only what is still to come.
-    <NoteSection
-      count={newest.length > 0 ? newest.length : undefined}
-      title={t`History`}
-    >
+    <NoteSection title={t`History`}>
       <ul {...stylex.props(styles.list)}>
         {note.open.map((item) => (
           <li key={item} {...stylex.props(styles.moment)}>

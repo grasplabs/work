@@ -1450,6 +1450,10 @@ msgstr "{role} (unbekannt)"
 msgid "{role} can answer it"
 msgstr "Beantworten kann: {role}"
 
+#: src/brain/note/statements.tsx
+msgid "{role} in {name}"
+msgstr "{role} im Team {name}"
+
 #: src/brain/brain.ts
 msgid "{role}, invited {date}, not interviewed yet"
 msgstr "{role}, eingeladen am {date}, noch nicht interviewt"
@@ -1720,6 +1724,11 @@ msgstr "{trigger}: {model}"
 #: src/chat/answer-steps.tsx
 msgid "{unknown, plural, one {a connection} other {# connections}}"
 msgstr "{unknown, plural, one {einer Verbindung} other {# Verbindungen}}"
+
+#. After the workflows serving a goal that the reader may open: how many more serve it
+#: src/brain/note/goal-page.tsx
+msgid "{unnamed, plural, one {And # more you have no role in.} other {And # more you have no role in.}}"
+msgstr "{unnamed, plural, one {Und # weiterer, in dem Sie keine Rolle haben.} other {Und # weitere, in denen Sie keine Rolle haben.}}"
 
 #: src/workflows/today-lanes.tsx
 msgid "{unseen, plural, one {# more run today, of a workflow you can't see} other {# more runs today, of workflows you can't see}}"
@@ -3122,10 +3131,6 @@ msgstr "Ein Upload ins Brain ist fehlgeschlagen"
 msgid "and {more} more"
 msgstr "und {more} weitere"
 
-#: src/brain/note/goal-page.tsx
-msgid "And {unnamed} more you have no role in."
-msgstr "Und {unnamed} weitere, in denen Sie keine Rolle haben."
-
 #: src/apps/app-data.tsx
 msgid "And more."
 msgstr "Und weitere."
@@ -4030,6 +4035,14 @@ msgstr "Berlin"
 #: src/brain/note/team-page.tsx
 msgid "Beside a statement, a team is named once five conversations have told its piece of work, and a role only where five or more people in the team hold it."
 msgstr "Neben einer Aussage wird ein Team genannt, sobald fünf Gespräche seinen Arbeitsablauf erzählt haben, und eine Rolle nur dort, wo fünf oder mehr Personen im Team sie innehaben."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Neben jeder Aussage: ihre Teams, und die Rolle der Person, die sie gemacht hat, wo fünf oder mehr Personen in deren Team sie innehaben."
+
+#: src/brain/note/work-page.tsx
+msgid "Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it."
+msgstr "Bisher neben einigen Aussagen: ihre Teams, und die Rolle der Person, die sie gemacht hat, wo fünf oder mehr Personen in deren Team sie innehaben."
 
 #: src/settings/sections.ts
 msgid "Billing"
@@ -7690,7 +7703,6 @@ msgstr "Läuft morgen um {time} ab"
 
 #: src/activity/audit-log.tsx
 #: src/brain/own-export.tsx
-#: src/export/export-menu.tsx
 msgid "Export"
 msgstr "Exportieren"
 
@@ -11257,10 +11269,6 @@ msgstr "Als gesendet markieren"
 msgid "Mark selected as sent"
 msgstr "Auswahl als gesendet markieren"
 
-#: src/export/export-menu.tsx
-msgid "Markdown (.md)"
-msgstr "Markdown (.md)"
-
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Marketing"
@@ -12623,6 +12631,10 @@ msgstr "Noch nicht verfügbar"
 msgid "Not available: it came from something that has since been removed, so later runs start without it."
 msgstr "Nicht verfügbar: Er stammte aus etwas, das inzwischen entfernt wurde, daher starten spätere Ausführungen ohne diesen Wert."
 
+#: src/brain/note/work-page.tsx
+msgid "Not beside any statement yet."
+msgstr "Noch neben keiner Aussage gezeigt."
+
 #: src/connections/app/words.ts
 msgid "Not blocked"
 msgstr "Nicht gesperrt"
@@ -12863,10 +12875,6 @@ msgstr "Noch nicht geteilt"
 #: src/agents/agent-page.tsx
 msgid "Not shown"
 msgstr "Nicht angezeigt"
-
-#: src/brain/note/work-page.tsx
-msgid "Not shown yet. A team is named beside a statement once five conversations have told this piece of work, so that nobody can be picked out."
-msgstr "Noch nicht gezeigt. Neben einer Aussage wird ein Team genannt, sobald fünf Gespräche diesen Arbeitsablauf erzählt haben, damit niemand herausgegriffen werden kann."
 
 #: src/routes/_shell.settings.members.tsx
 #: src/routes/_shell.settings.security.tsx
@@ -14195,10 +14203,6 @@ msgstr "Den Zeitplan eines Agenten pausiert oder fortgesetzt"
 msgid "Payment pal"
 msgstr "Zahlungsfreund"
 
-#: src/export/export-menu.tsx
-msgid "PDF"
-msgstr "PDF"
-
 #: src/brain/sources-page.tsx
 msgid "PDF, Word, Excel or transcripts, up to {size}."
 msgstr "PDF, Word, Excel oder Transkripte, bis {size}."
@@ -15328,6 +15332,7 @@ msgstr "Aus dem Gedächtnis entfernt"
 
 #: src/brain/brain.ts
 #: src/brain/forget.tsx
+#: src/brain/note/note-props.ts
 msgid "Removed from the brain"
 msgstr "Aus dem Gehirn entfernt"
 
@@ -16613,12 +16618,12 @@ msgid "Set aside entries the audit trail couldn't take"
 msgstr "Einträge beiseitegelegt, die der Audit-Trail nicht aufnehmen konnte"
 
 #: src/brain/note/goal-page.tsx
-msgid "Set by the board in {where}, and reworded since."
-msgstr "Von der Geschäftsleitung gesetzt in: {where}, und seitdem neu formuliert."
+msgid "Set by the board, and reworded since."
+msgstr "Von der Geschäftsleitung gesetzt und seitdem neu formuliert."
 
 #: src/brain/note/goal-page.tsx
-msgid "Set by the board in {where}."
-msgstr "Von der Geschäftsleitung gesetzt in: {where}."
+msgid "Set by the board."
+msgstr "Von der Geschäftsleitung gesetzt."
 
 #: src/connections/permissions/permission-choice.tsx
 msgid "Set each action to Off, Read or Write."
@@ -17010,10 +17015,6 @@ msgstr "Die ersten {runsPageSize} Ausführungen werden angezeigt; es gibt weiter
 #: src/workflows/traces.tsx
 msgid "Showing the first part of this run"
 msgstr "Der erste Teil dieser Ausführung wird angezeigt"
-
-#: src/brain/note/work-page.tsx
-msgid "Shown beside each statement as a team, and a role where five or more people in the team hold it."
-msgstr "Neben jeder Aussage als Team gezeigt, und als Rolle, wo fünf oder mehr Personen im Team sie innehaben."
 
 #: src/apps/app-settings.tsx
 msgid "Shown with the App. It opens the App to nobody: who may use it is who it is shared with."
@@ -19959,7 +19960,6 @@ msgid "This correction was already saved in a different form. Make the correctio
 msgstr "Diese Korrektur wurde bereits in anderer Form gespeichert. Nehmen Sie die Korrektur erneut vor."
 
 #: src/brain/note-actions.tsx
-#: src/export/export-menu.tsx
 msgid "This couldn't be exported. Try again."
 msgstr "Das konnte nicht exportiert werden. Versuchen Sie es noch einmal."
 
@@ -22928,11 +22928,6 @@ msgid "Wishes"
 msgstr "Wünsche"
 
 #: src/brain/note/team-page.tsx
-msgctxt "a handover: with this team"
-msgid "With"
-msgstr "Mit"
-
-#: src/brain/note/team-page.tsx
 msgid "With {name}"
 msgstr "Mit {name}"
 
@@ -22943,6 +22938,11 @@ msgstr "Mit {parts}"
 #: src/brain/brain.ts
 msgid "With {person}"
 msgstr "Mit {person}"
+
+#: src/brain/note/team-page.tsx
+msgctxt "a handover: with this team"
+msgid "With <0/>"
+msgstr "Mit <0/>"
 
 #: src/apps/app-data.tsx
 msgctxt "a change's source: deleted with a record it pointed at"

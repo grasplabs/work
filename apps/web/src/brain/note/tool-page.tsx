@@ -19,13 +19,7 @@ import { TrustLine } from "./trust-line.tsx";
 // marker; and at the side who names it, the pieces of work it runs, and
 // whether Grasp can reach it.
 
-export const ToolPage = ({
-  note,
-  workspace,
-  brain,
-  byId,
-  opened,
-}: NotePageProps) => {
+export const ToolPage = ({ note, workspace, byId, opened }: NotePageProps) => {
   const { t, i18n } = useLingui();
   const tool = workspace.tools.find(({ id }) => id === note.id);
   const statements = statementsOf(note, workspace);
@@ -96,7 +90,7 @@ export const ToolPage = ({
     >
       <OpenQuestions byId={byId} note={note} workspace={workspace} />
       <Statements
-        brain={brain}
+        byId={byId}
         opened={opened}
         statements={statements}
         workspace={workspace}

@@ -34,6 +34,12 @@ import { testWorkspace } from "../test-workspace.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's own code, which its route's component brings in a file of
+// its own (the router plugin's code splitting): fetched while this file
+// loads, before any hook or test runs, so none of the time one is given
+// goes to it, however busy the machine is.
+await noteRoute.options.component?.preload?.();
+
 let root: Root | undefined;
 
 const goal: Goal = {
@@ -181,12 +187,10 @@ const visionPage = async (
     );
     await router.load();
   });
-  // The page, once the brain it is drawn from is read.
-  await vi.waitFor(() => {
-    if (document.querySelector('[aria-label="Board goals"]') === null) {
-      throw new Error("Not drawn yet");
-    }
-  });
+  // Drawn once the router loaded it: the brain it is read from came with it.
+  if (document.querySelector('[aria-label="Board goals"]') === null) {
+    throw new Error("The Vision page is not drawn");
+  }
   return sent;
 };
 

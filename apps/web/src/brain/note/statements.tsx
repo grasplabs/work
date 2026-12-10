@@ -3,7 +3,6 @@ import type {
   StatementKind,
   Workspace,
 } from "@grasp-os/shared/brain";
-import { minTeamShown } from "@grasp-os/shared/onboarding";
 import type { RestsOn } from "@grasp-os/shared/work-knowledge";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { DropdownMenuMore } from "@grasp-os/ui/components/dropdown-menu";
@@ -17,13 +16,14 @@ import {
   size,
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
-import type { MessageDescriptor } from "@lingui/core";
+import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 
+import { formatList } from "../../format.ts";
 import { ClaimBasis } from "../aggregate.tsx";
 import {
   given,
@@ -31,11 +31,11 @@ import {
   statementKindLabel,
   statementWords,
 } from "../brain.ts";
-import type { Brain } from "../brain.ts";
+import type { Note } from "../brain.ts";
 import { useCanForget, useForget } from "../forget.tsx";
-import { latest } from "../history.ts";
+import { witnessOf } from "../witness.ts";
 import { NoteSection } from "./note-layout.tsx";
-import { kindWord } from "./note-props.ts";
+import { kindWord, sourceRef } from "./note-props.ts";
 
 // What the brain holds about a note, as the body of its page: each
 // statement as a row, grouped by what part of the story it tells, with
@@ -206,45 +206,46 @@ const weekNumberOf = (week: string): number => Number(week.slice(-2));
 
 /**
  * Who said a statement, as the company may read it, where core ties it to
- * them: the role in its team where five or more in the team hold it, then
- * the teams. Nothing below the floor.
+ * them: its teams, the speaker's own with their role where five or more in
+ * that team hold it (witness.ts). Nothing below the floor.
  */
 export const markerWho = (
   ws: Workspace,
-  statement: Statement
+  statement: Statement,
+  i18n: I18n
 ): string | undefined => {
   if (!given(statement.sourceId)) {
     return undefined;
   }
-  const teams = statement.teamIds.flatMap((id) => {
+  const source = ws.sources.find(({ id }) => id === statement.sourceId);
+  const witness = source === undefined ? undefined : witnessOf(ws, source);
+  const names = statement.teamIds.flatMap((id) => {
     const team = ws.teams.find((each) => each.id === id);
-    return team ? [team] : [];
+    if (team === undefined) {
+      return [];
+    }
+    const role = team.id === witness?.team.id ? witness.role : undefined;
+    const { name } = team;
+    return [role === undefined ? name : i18n._(msg`${role} in ${name}`)];
   });
-  const [first] = teams;
-  const names = teams.map((team) => team.name).join(", ");
-  if (first === undefined) {
-    return undefined;
-  }
-  const role = ws.sources.find(({ id }) => id === statement.sourceId)?.who;
-  const holders =
-    latest(first.counts)?.roles?.find((each) => each.name === role)?.people ??
-    0;
-  return given(role) && holders >= minTeamShown ? `${role}, ${names}` : names;
+  return names.length === 0 ? undefined : formatList(names);
 };
 
 /** The marker under a statement: its kind, what it rests on, who, the week and its source, as far as core ties it. */
 const Marker = ({
   statement,
   workspace,
+  byId,
 }: {
   statement: Statement;
   workspace: Workspace;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const { t, i18n } = useLingui();
-  const who = markerWho(workspace, statement);
+  const who = markerWho(workspace, statement, i18n);
   const week = weekNumberOf(statement.week);
   const source = given(statement.sourceId)
-    ? workspace.sources.find(({ id }) => id === statement.sourceId)
+    ? sourceRef(workspace, byId, statement.sourceId, i18n)
     : undefined;
   return (
     <p {...stylex.props(styles.marker)}>
@@ -262,15 +263,19 @@ const Marker = ({
         {source === undefined ? null : (
           <>
             {" · "}
-            <TextLink asChild>
-              <Link
-                hash={statement.id}
-                params={{ noteId: source.id }}
-                to="/brain/$noteId"
-              >
-                {source.title}
-              </Link>
-            </TextLink>
+            {source.to === undefined ? (
+              source.label
+            ) : (
+              <TextLink asChild>
+                <Link
+                  hash={statement.id}
+                  params={{ noteId: source.to }}
+                  to="/brain/$noteId"
+                >
+                  {source.label}
+                </Link>
+              </TextLink>
+            )}
           </>
         )}
       </span>
@@ -282,17 +287,17 @@ const Marker = ({
 const RemovalWords = ({
   statement,
   workspace,
-  brain,
+  byId,
 }: {
   statement: Statement;
   workspace: Workspace;
-  brain: Pick<Brain, "notes">;
+  byId: ReadonlyMap<string, Note>;
 }) => {
   const { t, i18n } = useLingui();
   const source = given(statement.sourceId)
-    ? workspace.sources.find(({ id }) => id === statement.sourceId)
+    ? sourceRef(workspace, byId, statement.sourceId, i18n)
     : undefined;
-  const notes = brain.notes.filter(
+  const notes = [...byId.values()].filter(
     (note) => note.kind !== "source" && note.statementIds.includes(statement.id)
   );
   const words = statementWords(statement.id, statement.text);
@@ -307,7 +312,7 @@ const RemovalWords = ({
           <span>
             {source === undefined
               ? i18n._(unnamedSource[statement.restsOn])
-              : source.title}
+              : source.label}
           </span>
           <span {...stylex.props(styles.standsOnKind)}>
             {i18n._(kindWord("source"))}
@@ -330,11 +335,13 @@ const RemovalWords = ({
 const StatementRow = ({
   statement,
   workspace,
+  byId,
   opened,
   onRemove,
 }: {
   statement: Statement;
   workspace: Workspace;
+  byId: ReadonlyMap<string, Note>;
   opened: boolean;
   onRemove: ((statement: Statement) => void) | undefined;
 }) => {
@@ -351,7 +358,7 @@ const StatementRow = ({
         {isTeamClaim(statement.id) ? (
           <ClaimBasis statementId={statement.id} />
         ) : null}
-        <Marker statement={statement} workspace={workspace} />
+        <Marker byId={byId} statement={statement} workspace={workspace} />
       </div>
       {onRemove === undefined ? null : (
         <DropdownMenuMore
@@ -384,13 +391,13 @@ const StatementRow = ({
 export const Statements = ({
   statements,
   workspace,
-  brain,
+  byId,
   opened,
   title,
 }: {
   statements: readonly Statement[];
   workspace: Workspace;
-  brain: Pick<Brain, "notes">;
+  byId: ReadonlyMap<string, Note>;
   opened?: string | undefined;
   /** The section's heading. @default "What the brain knows" */
   title?: string;
@@ -416,7 +423,7 @@ export const Statements = ({
           { statements: [statement.id] },
           t`this statement`,
           <RemovalWords
-            brain={brain}
+            byId={byId}
             statement={statement}
             workspace={workspace}
           />
@@ -450,6 +457,7 @@ export const Statements = ({
               <ul {...stylex.props(styles.rows)}>
                 {shown.map((statement) => (
                   <StatementRow
+                    byId={byId}
                     key={statement.id}
                     onRemove={isTeamClaim(statement.id) ? undefined : remove}
                     opened={statement.id === opened}

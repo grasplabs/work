@@ -595,13 +595,7 @@ const Mentions = ({ note }: { note: Note }) => {
  * what was said in it, with the same statement rows every note's page
  * has. None for a note with nothing more.
  */
-const SourceBody = ({
-  note,
-  workspace,
-  brain,
-  byId,
-  opened,
-}: NotePageProps) => {
+const SourceBody = ({ note, workspace, byId, opened }: NotePageProps) => {
   const { t } = useLingui();
   // An import has no text of its own: what it brought in is its content.
   const contents = workspace.sources.some((source) => source.id === note.id)
@@ -613,7 +607,7 @@ const SourceBody = ({
         <SourceContentsTable byId={byId} contents={contents} />
       ) : null}
       <Statements
-        brain={brain}
+        byId={byId}
         opened={opened}
         statements={statementsOf(note, workspace)}
         title={t`What was said`}

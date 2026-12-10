@@ -6,6 +6,7 @@ import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { Text } from "@grasp-os/ui/components/text";
 import { RocketIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { Link, useRouteContext } from "@tanstack/react-router";
@@ -20,7 +21,7 @@ import { Facts, NoteLinks, Sources } from "./facts.tsx";
 import type { NoteFact } from "./facts.tsx";
 import { History } from "./history.tsx";
 import { NoteLayout, NoteSection } from "./note-layout.tsx";
-import { kindWord, noteParent } from "./note-props.ts";
+import { kindWord, noteParent, sourceRef } from "./note-props.ts";
 import type { NotePageProps } from "./note-props.ts";
 import { openQuestionsAbout, OpenQuestions } from "./open-questions.tsx";
 import { TrustLine } from "./trust-line.tsx";
@@ -122,7 +123,14 @@ const ServingWorkflows = ({
       ))}
       {unnamed > 0 ? (
         <li {...stylex.props(styles.row)}>
-          {t`And ${unnamed} more you have no role in.`}
+          {t({
+            message: plural(unnamed, {
+              one: "And # more you have no role in.",
+              other: "And # more you have no role in.",
+            }),
+            comment:
+              "After the workflows serving a goal that the reader may open: how many more serve it",
+          })}
         </li>
       ) : null}
     </ul>
@@ -137,8 +145,11 @@ export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
   const set = history[0]?.value;
   const now = history.at(-1)?.value;
   const before = history.at(-1)?.previous;
-  const sourceTitle = (id: string) =>
-    workspace.sources.find((source) => source.id === id)?.title ?? id;
+  // Where the board set or reworded it, as the brain names that source.
+  const whereIn = (sourceId: string) => {
+    const ref = sourceRef(workspace, byId, sourceId, i18n);
+    return ref === undefined ? null : <NoteLinks refs={[ref]} />;
+  };
   const facts: NoteFact[] = [
     ...(set === undefined
       ? []
@@ -150,11 +161,7 @@ export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
             }),
             value: (
               <>
-                <NoteLinks
-                  refs={[
-                    { label: sourceTitle(set.sourceId), to: set.sourceId },
-                  ]}
-                />
+                {whereIn(set.sourceId)}
                 {formatDay(set.date)}
               </>
             ),
@@ -170,11 +177,7 @@ export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
             }),
             value: (
               <>
-                <NoteLinks
-                  refs={[
-                    { label: sourceTitle(now.sourceId), to: now.sourceId },
-                  ]}
-                />
+                {whereIn(now.sourceId)}
                 {formatDay(now.date)}
               </>
             ),
@@ -188,13 +191,13 @@ export const GoalPage = ({ note, workspace, byId }: NotePageProps) => {
           },
         ]),
   ];
-  const where = set === undefined ? "" : sourceTitle(set.sourceId);
+  // Where it was set is the fact beside it, linked as the brain names it.
   let setWords = t`Not set by the board yet.`;
   if (set !== undefined) {
     setWords =
       history.length > 1
-        ? t`Set by the board in ${where}, and reworded since.`
-        : t`Set by the board in ${where}.`;
+        ? t`Set by the board, and reworded since.`
+        : t`Set by the board.`;
   }
   const vision = byId.get("vision");
   const drawn = workspace.workflows.filter(({ goalId }) => goalId === note.id);

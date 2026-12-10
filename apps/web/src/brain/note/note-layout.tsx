@@ -100,7 +100,7 @@ const styles = stylex.create({
     scrollMarginBlockStart: space["6"],
   },
   count: {
-    marginInlineStart: space["2"],
+    marginInlineStart: space["1"],
     fontWeight: font.weightNormal,
     color: colors.mutedForeground,
     fontVariantNumeric: "tabular-nums",
@@ -155,7 +155,7 @@ export const NoteSection = ({
 }: {
   title: string;
   count?: number | undefined;
-  id?: string;
+  id?: string | undefined;
   level?: 2 | 3;
   children: ReactNode;
 }) => {
@@ -169,7 +169,10 @@ export const NoteSection = ({
       <Heading id={headingId} level={level} size="2xs">
         {title}
         {count === undefined ? null : (
-          <span {...stylex.props(styles.count)}>{count}</span>
+          <>
+            {" "}
+            <span {...stylex.props(styles.count)}>{count}</span>
+          </>
         )}
       </Heading>
       {children}

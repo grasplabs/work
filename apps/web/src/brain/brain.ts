@@ -2008,7 +2008,7 @@ export const buildBrain = (read: Workspace): Brain => {
     // Step 2: teams, tools, statements, candidates and gaps. What the client agreed to sits on the source folders' pages.
     ...ws.teams.map((team) => teamDraft(cx, team)),
     ...ws.tools.map((tool) => toolDraft(cx, tool)),
-    // Statements are not notes: each is a highlight in the source it was said in (see transcript.ts).
+    // Statements are not notes: each is a row on the page of its source and of each note it is about (note/statements.tsx).
     ...ws.candidates.map((candidate) => candidateDraft(cx, candidate)),
     ...ws.gaps.map((gap) => gapDraft(cx, gap)),
     ...sourceDrafts(cx)

@@ -8,6 +8,7 @@ import type {
   Statement,
   Workspace,
 } from "@grasp-os/shared/brain";
+import { companyOpinionsSourceId } from "@grasp-os/shared/brain-records";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import {
@@ -34,6 +35,12 @@ import { testWorkspace } from "../test-workspace.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+// The page's own code, which its route's component brings in a file of
+// its own (the router plugin's code splitting): fetched while this file
+// loads, before any hook or test runs, so none of the time one is given
+// goes to it, however busy the machine is.
+await noteRoute.options.component?.preload?.();
+
 let root: Root | undefined;
 
 /** `workspace` as core sends it while the weekly report's piece of work is below the floor: its statements tied to no source and no team. */
@@ -47,6 +54,15 @@ const reportBelowFloor = (workspace: Workspace): Workspace => ({
     return { ...rest, teamIds: [] };
   }),
 });
+
+/** A source as the onboarding names one, for a team's claims. */
+const interviews: Source = {
+  id: "onb-src-ops",
+  kind: "interview",
+  title: "Interviews with Ops",
+  date: "2026-10-20",
+  how: "7 people",
+};
 
 /** What goes with `target`, as core says it: the statements asked about, no source. */
 const goes = (target: BrainForgetTarget): BrainForgetPreview => ({
@@ -88,15 +104,14 @@ const fakeCore = () => {
   return { core, forgotten };
 };
 
-/** Waits until `found` finds what the page draws once what it waits on has come. */
-const drawn = async <T,>(found: () => T | null | undefined): Promise<T> =>
-  await vi.waitFor(() => {
-    const value = found();
-    if (value === null || value === undefined) {
-      throw new Error("Not drawn yet");
-    }
-    return value;
-  });
+/** What `found` finds on the page as drawn now; a test fails at once on what is not there. */
+const drawn = <T,>(found: () => T | null | undefined): T => {
+  const value = found();
+  if (value === null || value === undefined) {
+    throw new Error("Not drawn");
+  }
+  return value;
+};
 
 /** Note `noteId`'s page for someone of `role`, the brain read from `workspace`. */
 const notePage = async (
@@ -148,7 +163,7 @@ const notePage = async (
     );
     await router.load();
   });
-  await drawn(() => document.querySelector("article h1"));
+  drawn(() => document.querySelector("article h1"));
   return { forgotten };
 };
 
@@ -212,19 +227,19 @@ const askToRemove = async (id: string): Promise<Element> => {
     row(id).querySelector('button[aria-label="More for this statement"]')
   );
   await press(
-    await drawn(() =>
+    drawn(() =>
       [...document.querySelectorAll('[role="menuitem"]')].find(
         (each) => each.textContent.trim() === "Remove from the brain"
       )
     )
   );
   // Asked once core said what goes with it: its answer that removes it is then pressable.
-  await drawn(() =>
+  drawn(() =>
     [...document.querySelectorAll("button")].find(
       (each) => each.textContent.trim() === "Remove it" && !each.disabled
     )
   );
-  return await drawn(() => document.querySelector('[role="alertdialog"]'));
+  return drawn(() => document.querySelector('[role="alertdialog"]'));
 };
 
 /** What the marker under statement `id` says, and where its links go. */
@@ -237,6 +252,31 @@ const markerOf = (id: string) => {
     ),
   };
 };
+
+/** What `read` finds on note `noteId`'s page for a member, the brain read from `workspace`; the page then gone again. */
+const readOnPage = async <T,>(
+  noteId: string,
+  workspace: Workspace,
+  read: () => T
+): Promise<T> => {
+  await notePage(noteId, "user", workspace);
+  const found = read();
+  act(() => {
+    root?.unmount();
+  });
+  document.body.replaceChildren();
+  return found;
+};
+
+/** The fact "Who said it", and whether the note above the statements says why some name nobody. */
+const whoSaid = () => ({
+  fact: [...document.querySelectorAll("dt")].find(
+    (each) => each.textContent === "Who said it"
+  )?.nextElementSibling?.textContent,
+  floor: document.body.textContent.includes(
+    "Some of these show no team and no source yet."
+  ),
+});
 
 describe("a note's page", () => {
   afterEach(() => {
@@ -346,6 +386,111 @@ describe("a note's page", () => {
     });
   });
 
+  it("names the speaker's role only beside their own team, and each source as the brain names it: in the reader's words, or as removed from the brain", async () => {
+    const workspace = testWorkspace();
+    const opinions: Source = {
+      id: companyOpinionsSourceId,
+      kind: "interview",
+      title: "Opinions as core worded them",
+      date: "2026-10-20",
+      how: "Interviews",
+    };
+    const opinion: Statement = {
+      id: "onb-opinion-0123456789abcdef",
+      kind: "timeSink",
+      text: "Typing invoices in again by hand costs people a lot of time.",
+      restsOn: "said",
+      week: "2026-W43",
+      sourceId: opinions.id,
+      teamIds: ["team-service"],
+      toolIds: [],
+      candidateId: "cand-email",
+    };
+    await notePage("cand-email", "user", {
+      ...workspace,
+      sources: [
+        ...workspace.sources.map((each) =>
+          each.id === "src-service"
+            ? { ...each, title: "", removedAt: "2026-11-30" }
+            : each
+        ),
+        opinions,
+      ],
+      // Said by someone on the service desk, a role fourteen in customer service hold, of mortgage advice first.
+      statements: [
+        ...workspace.statements.map((each) =>
+          each.id === "st-sorting"
+            ? { ...each, teamIds: ["team-mortgage", "team-service"] }
+            : each
+        ),
+        opinion,
+      ],
+    });
+    const sorting = markerOf("st-sorting");
+    const removed = markerOf("st-inbox");
+    const said = markerOf(opinion.id);
+
+    expect({
+      who: sorting.text.includes(
+        "Mortgage advice and Service desk in Customer service"
+      ),
+      removed: {
+        named: removed.text.includes("Removed from the brain"),
+        links: removed.links,
+      },
+      opinions: {
+        named: said.text.includes("What people across the company say"),
+        links: said.links,
+      },
+    }).toStrictEqual({
+      who: true,
+      removed: { named: true, links: ["/brain/src-service#st-inbox"] },
+      opinions: {
+        named: true,
+        links: [`/brain/${companyOpinionsSourceId}#${opinion.id}`],
+      },
+    });
+  });
+
+  it("says beside how many statements who said it stands, as their rows show it, and why only where some show nobody", async () => {
+    const below = reportBelowFloor(testWorkspace());
+    // The finance team's claim of the report, beside what is still below the floor.
+    const claimed: Workspace = {
+      ...below,
+      sources: [...below.sources, interviews],
+      statements: [
+        ...below.statements,
+        {
+          id: "onb-st-0123456789abcdef0123456789abcdef",
+          kind: "timeSink",
+          text: "The report is put together by hand each Monday.",
+          restsOn: "said",
+          week: "2026-W43",
+          sourceId: interviews.id,
+          teamIds: ["team-finance"],
+          toolIds: [],
+          candidateId: "cand-report",
+        },
+      ],
+    };
+
+    expect({
+      all: await readOnPage("cand-email", testWorkspace(), whoSaid),
+      none: await readOnPage("cand-report", below, whoSaid),
+      some: await readOnPage("cand-report", claimed, whoSaid),
+    }).toStrictEqual({
+      all: {
+        fact: "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.",
+        floor: false,
+      },
+      none: { fact: "Not beside any statement yet.", floor: true },
+      some: {
+        fact: "Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it.",
+        floor: true,
+      },
+    });
+  });
+
   it("says a piece of work still waits without a count of the conversations that told it", async () => {
     await notePage("cand-report", "user", reportBelowFloor(testWorkspace()));
     const trust = [...document.querySelectorAll("article header p")].find(
@@ -359,14 +504,29 @@ describe("a note's page", () => {
   });
 });
 
-/** Each handover on the page: the piece of work, and who told it. */
+/** Each handover on the page: the piece of work, what was said of it, and who told it. */
 const handovers = () =>
   [...document.querySelectorAll<HTMLElement>("#team-handovers li")].map(
     (each) => ({
       work: each.querySelector("a")?.textContent,
+      said: each.firstElementChild?.lastElementChild?.textContent,
       told: each.lastElementChild?.textContent,
     })
   );
+
+/** The test company with its mortgage handover told once, by `id`: a statement of its own, or a team's claim. */
+const handoverToldOnce = (id: string): Workspace => {
+  const workspace = testWorkspace();
+  return {
+    ...workspace,
+    statements: workspace.statements.flatMap((each) => {
+      if (each.id === "st-handover-onboarding") {
+        return [];
+      }
+      return each.id === "st-handover-mortgage" ? [{ ...each, id }] : [each];
+    }),
+  };
+};
 
 describe("a team's page", () => {
   afterEach(() => {
@@ -377,46 +537,47 @@ describe("a team's page", () => {
     document.body.replaceChildren();
   });
 
-  it("says who told each handover: both teams, or the team whose conversation it was said in", async () => {
-    await notePage("team-mortgage", "user");
-    const both = handovers();
-    act(() => {
-      root?.unmount();
-    });
-    document.body.replaceChildren();
-    const workspace = testWorkspace();
-    await notePage("team-mortgage", "user", {
-      ...workspace,
-      statements: workspace.statements.filter(
-        ({ id }) => id !== "st-handover-onboarding"
-      ),
-    });
+  it("says what was said of each handover, quoted once and a team's claim not at all, and who told it: both teams, or the team whose conversation it was said in", async () => {
+    const work =
+      "Handing a signed mortgage file from advice to client onboarding without retyping it";
 
-    expect({ both, one: handovers() }).toStrictEqual({
+    expect({
+      both: await readOnPage("team-mortgage", testWorkspace(), handovers),
+      one: await readOnPage(
+        "team-mortgage",
+        handoverToldOnce("st-handover-mortgage"),
+        handovers
+      ),
+      claim: await readOnPage(
+        "team-mortgage",
+        handoverToldOnce("onb-st-0123456789abcdef0123456789abcdef"),
+        handovers
+      ),
+    }).toStrictEqual({
       both: [
         {
-          work: "Handing a signed mortgage file from advice to client onboarding without retyping it",
+          work,
+          said: "“We hand the signed file to client onboarding by email”",
           told: "Told by both teams",
         },
       ],
       one: [
         {
-          work: "Handing a signed mortgage file from advice to client onboarding without retyping it",
+          work,
+          said: "“We hand the signed file to client onboarding by email”",
+          told: "Told by Mortgage advice",
+        },
+      ],
+      claim: [
+        {
+          work,
+          said: "We hand the signed file to client onboarding by email",
           told: "Told by Mortgage advice",
         },
       ],
     });
   });
 });
-
-/** A source as the onboarding names one, for a team's claims. */
-const interviews: Source = {
-  id: "onb-src-ops",
-  kind: "interview",
-  title: "Interviews with Ops",
-  date: "2026-10-20",
-  how: "7 people",
-};
 
 /** The service team's email triage, with a team's claim, a company's opinion and an admin's own statement added. */
 const withClaims = (): Workspace => {
