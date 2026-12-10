@@ -3,16 +3,19 @@ import type { IconData } from "@grasp-os/ui/lib/icons";
 
 import {
   AnthropicLogo,
+  AttioLogo,
   CanvaLogo,
   GoogleLogo,
   HubSpotLogo,
   LinearLogo,
   MicrosoftLogo,
+  MiroLogo,
   MistralLogo,
   NotionLogo,
   OpenAiLogo,
   OpenRouterLogo,
   SentryLogo,
+  WebflowLogo,
 } from "./brand-logos.ts";
 
 // The marks the product draws itself, for Grasp's own connectors: core
@@ -40,6 +43,9 @@ export const brands = {
   notion: { logo: NotionLogo, name: "Notion" },
   sentry: { logo: SentryLogo, name: "Sentry" },
   canva: { logo: CanvaLogo, name: "Canva" },
+  attio: { logo: AttioLogo, name: "Attio" },
+  miro: { logo: MiroLogo, name: "Miro" },
+  webflow: { logo: WebflowLogo, name: "Webflow" },
   hubspot: { logo: HubSpotLogo, name: "HubSpot" },
 } as const;
 

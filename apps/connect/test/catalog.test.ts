@@ -125,7 +125,7 @@ describe("the catalog", () => {
     ).toStrictEqual([
       // The tests' apps that sign in with a key or a login, among the
       // suites, by how many tools each has, then by name.
-      ["native", "pipedrive", "Pipedrive"],
+      ["native", "sample-openapi", "Pipedrive"],
       ["native", "microsoft", "Microsoft 365"],
       ["native", "google", "Google Workspace"],
       ["native", "sample-login", "Sample login app"],
@@ -141,10 +141,16 @@ describe("the catalog", () => {
       ["native", "sample-login-host", "Sample login app on a host of its own"],
       // The tests' sample app whose sign-in pins a tenant is a suite too.
       ["native", "sample-tenant", "Sample tenant app"],
+      ["connector", "attio", "Attio"],
       ["connector", "canva", "Canva"],
+      ["connector", "granola", "Granola"],
       ["connector", "linear", "Linear"],
+      ["connector", "miro", "Miro"],
+      ["connector", "moneybird", "Moneybird"],
       ["connector", "notion", "Notion"],
+      ["connector", "pipedrive", "Pipedrive"],
       ["connector", "sentry", "Sentry"],
+      ["connector", "webflow", "Webflow"],
       ["connector", "sample-tracker", "Sample tracker"],
       ["connector", "sample-chat", "Sample chat"],
       ["composio", "hubspot", "HubSpot"],
@@ -184,7 +190,7 @@ describe("the catalog", () => {
         ...(categories.length === 0 ? [] : [categories]),
       ])
     ).toStrictEqual([
-      ["pipedrive", null, undefined, "Other"],
+      ["sample-openapi", null, undefined, "Other"],
       [
         "microsoft",
         null,
@@ -211,10 +217,16 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", null, undefined, "Other"],
       ["sample-login-host", null, undefined, "Other"],
       ["sample-tenant", null, undefined, "Other"],
+      ["attio", null, [], "CRM", ["CRM"]],
       ["canva", null, [], "Design and media", ["Design"]],
+      ["granola", null, [], "Files and documents", ["Meeting notes"]],
       ["linear", null, [], "Projects and tasks", ["Issue tracking"]],
+      ["miro", null, [], "Design and media", ["Whiteboard"]],
+      ["moneybird", null, [], "Finance and accounting", ["Accounting"]],
       ["notion", null, [], "Files and documents", ["Documents", "Wiki"]],
+      ["pipedrive", null, [], "CRM", ["CRM"]],
       ["sentry", null, [], "Developer tools", ["Error monitoring"]],
+      ["webflow", null, [], "Design and media", ["Website builder"]],
       // The tests' built-in that says nothing of how the catalog shows it.
       ["sample-tracker", null, undefined, "Other"],
       ["sample-chat", null, [], "Chat"],
@@ -244,7 +256,7 @@ describe("the catalog", () => {
         .filter(({ source }) => source === "native")
         .map(({ id, signInHost }) => [id, signInHost])
     ).toStrictEqual([
-      ["pipedrive", undefined],
+      ["sample-openapi", undefined],
       ["microsoft", "login.microsoftonline.com"],
       ["google", "accounts.google.com"],
       ["sample-login", undefined],
@@ -357,7 +369,7 @@ describe("the catalog", () => {
   it("lists toolkits Composio holds no app for as taking a key where they take one, else as needing the organization's own, and leaves out those without tools or an account, and items it can't read", async () => {
     const { entries } = await exports.default.catalog();
     expect(entries.map(({ id, auth }) => [id, auth])).toStrictEqual([
-      ["pipedrive", "key"],
+      ["sample-openapi", "key"],
       ["microsoft", "managed"],
       ["google", "managed"],
       ["sample-login", "key"],
@@ -372,10 +384,16 @@ describe("the catalog", () => {
       ["sample-cookie-expiry", "key"],
       ["sample-login-host", "key"],
       ["sample-tenant", "managed"],
+      ["attio", "managed"],
       ["canva", "managed"],
+      ["granola", "managed"],
       ["linear", "managed"],
+      ["miro", "managed"],
+      ["moneybird", "managed"],
       ["notion", "managed"],
+      ["pipedrive", "managed"],
       ["sentry", "managed"],
+      ["webflow", "managed"],
       ["sample-tracker", "key"],
       ["sample-chat", "managed"],
       ["hubspot", "managed"],

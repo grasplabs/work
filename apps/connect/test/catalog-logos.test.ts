@@ -84,7 +84,7 @@ describe("a catalog entry's logo", () => {
     ).toStrictEqual({
       "native:microsoft": null,
       "native:google": null,
-      "native:pipedrive": null,
+      "native:sample-openapi": null,
       "native:sample-login": null,
       "native:sample-key": null,
       "native:sample-deals": null,
@@ -99,10 +99,16 @@ describe("a catalog entry's logo", () => {
       "native:sample-tenant": null,
       // The built-ins serving their vendors' MCP servers, the tests' own
       // too, have none: the web draws theirs.
+      "connector:attio": null,
       "connector:canva": null,
+      "connector:granola": null,
       "connector:linear": null,
+      "connector:miro": null,
+      "connector:moneybird": null,
       "connector:notion": null,
+      "connector:pipedrive": null,
       "connector:sentry": null,
+      "connector:webflow": null,
       "connector:sample-tracker": null,
       "connector:sample-chat": null,
       "composio:hubspot": catalogLogoUrl("composio", "hubspot"),

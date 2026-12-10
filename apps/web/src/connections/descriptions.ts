@@ -39,21 +39,47 @@ const ownDescriptions: Readonly<
     },
   },
   connector: {
+    attio: {
+      words: msg`Find, create and update records, lists and tasks in Attio.`,
+      english: "Find, create and update records, lists and tasks in Attio.",
+    },
+    canva: {
+      words: msg`Find, create and edit designs in Canva.`,
+      english: "Find, create and edit designs in Canva.",
+    },
+    granola: {
+      words: msg`Search and read your meeting notes and transcripts in Granola.`,
+      english: "Search and read your meeting notes and transcripts in Granola.",
+    },
     linear: {
       words: msg`Find, create and update issues and projects in Linear.`,
       english: "Find, create and update issues and projects in Linear.",
+    },
+    miro: {
+      words: msg`Read, create and edit boards in Miro.`,
+      english: "Read, create and edit boards in Miro.",
+    },
+    moneybird: {
+      words: msg`Find, create and update invoices, contacts and hours in Moneybird.`,
+      english:
+        "Find, create and update invoices, contacts and hours in Moneybird.",
     },
     notion: {
       words: msg`Search, read and write pages and databases in Notion.`,
       english: "Search, read and write pages and databases in Notion.",
     },
+    pipedrive: {
+      words: msg`Find, create and update deals, contacts and activities in Pipedrive.`,
+      english:
+        "Find, create and update deals, contacts and activities in Pipedrive.",
+    },
     sentry: {
       words: msg`Look into the errors your software reports to Sentry.`,
       english: "Look into the errors your software reports to Sentry.",
     },
-    canva: {
-      words: msg`Find, create and edit designs in Canva.`,
-      english: "Find, create and edit designs in Canva.",
+    webflow: {
+      words: msg`Build and manage sites, pages and CMS content in Webflow.`,
+      english: "Build and manage sites, pages and CMS content in Webflow.",
     },
   },
 };

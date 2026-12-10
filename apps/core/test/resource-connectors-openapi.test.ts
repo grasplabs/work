@@ -38,7 +38,7 @@ const dealsFiles = (status: string) =>
     {
       name: "Deals",
       permissions: [
-        'permission.connection("crm", {\n  contract: "pipedrive.deals@1",\n  actions: ["list"],\n})',
+        'permission.connection("crm", {\n  contract: "sample-openapi.deals@1",\n  actions: ["list"],\n})',
       ],
     },
     {
@@ -81,7 +81,7 @@ const dealsApp = async () => {
   const token = `token-${crypto.randomUUID()}`;
   const { connectionId } = await env.CONNECT.connectWithKey({
     person: await personOf(env, await admin.api.whoami()),
-    provider: "pipedrive",
+    provider: "sample-openapi",
     scope: "shared",
     key: token,
   });
