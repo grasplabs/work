@@ -387,7 +387,10 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_resource_params": { company: "parameters they set" },
   "core.app_workflow_bindings": { company: "bindings they made" },
   "core.workflow_candidate_runs": { company: "candidate runs (D3)" },
-  "core.brain_gap_states": { company: "who answered a gap, by ID" },
+  "core.brain_gap_states": {
+    company:
+      "who answered a gap, by ID; the role they answered as, a title of the staff list, stays with the answer",
+  },
   "core.brain_uploads": {
     company:
       "who uploaded which file into the Brain for a team or everyone, by ID and the file's name; their uploads for themselves alone, by ID with no name, go with brain_sources once the Brain erased them; a file's text is the Brain's",

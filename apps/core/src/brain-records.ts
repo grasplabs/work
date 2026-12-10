@@ -576,7 +576,7 @@ interface ForWorkflow {
 /** A gap as added, before what became of it. */
 export type GapRecord = Omit<
   Gap,
-  "askedAt" | "closedAt" | "answer" | "answeredBy"
+  "step" | "askedAt" | "closedAt" | "answer" | "answeredAs" | "answeredBy"
 >;
 
 /** Puts `record` where the brain reads it, as the brain's own type. */

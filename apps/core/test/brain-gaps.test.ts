@@ -16,6 +16,15 @@ import { auditedDuring, outcome, signedInApi, unique } from "./sign-in.ts";
 // asked about or closed unanswered by someone who isn't an admin; an
 // answer written over, or a closed gap reopened, by asking it again too;
 // an owner buried in notices of one gap; an answer in the audit log.
+//
+// An answer is signed by a role, never a person, but for the company's
+// admins (GRA-2528). What can go wrong, tried below: a member reading who
+// answered through `brain.read`, `brain.openGaps` or the gap an answer
+// returns (a chat's agent, in agent-brain.test.ts); a role only one person
+// holds, not told before saving; a title changed after answering
+// rewriting the answer's role; an answerer erased, or gone, still named;
+// a removed answer, or a question closed without one, read as answered;
+// an answer kept before roles were.
 
 const idp = mockIdp();
 
@@ -49,6 +58,32 @@ const rosterWith = async (
           email: String(person.email),
           team: "finance",
           title: role,
+        })),
+      ],
+    })
+  );
+};
+
+/**
+ * Saves a staff list of `entries`, each a person and their title: one
+ * signed in, by the email they sign in with, or someone with no address,
+ * by name; Ann is the Finance team's accountant.
+ */
+const staffListOf = async (
+  admin: Signed,
+  ...entries: [Signed | string, string][]
+): Promise<void> => {
+  await admin.api.onboarding.saveRoster(
+    await teamsMade({
+      teams: roster.teams,
+      people: [
+        ...roster.people,
+        ...entries.map(([who, title], index) => ({
+          id: `p-${index}`,
+          name: typeof who === "string" ? who : `Holder ${index + 1}`,
+          email: typeof who === "string" ? "" : String(who.person.email),
+          team: "finance",
+          title,
         })),
       ],
     })
@@ -446,7 +481,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     });
   });
 
-  it("are asked by an admin of who holds the role, answered once by any member in their own name, and audited without the answer", async () => {
+  it("are asked by an admin of who holds the role, answered once by any member, and audited without the answer", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const owner = await signedInApi(idp, "user");
@@ -454,7 +489,6 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     await admin.api.brain.addRecords(records);
     // The question's role, as the staff list gives a title: case aside.
     await rosterWith(admin, "head of Finance", owner);
-    const { name } = await member.api.whoami();
 
     const refusedAsk = await outcome(member.api.brain.askAboutGap(ids.gap));
     const refusedClose = await outcome(member.api.brain.closeGap(ids.gap));
@@ -504,6 +538,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "asked",
         askedAt: today,
       },
       // The owner is asked; nobody else.
@@ -515,16 +550,18 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         },
       ],
       toldMember: [],
+      // Signed by no role, as the staff list gives the member none, and
+      // by no name, as they aren't an admin.
       answered: {
         id: ids.gap,
         question: "How many invoices come in a month?",
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "answered",
         askedAt: today,
         closedAt: today,
         answer: "About 400.",
-        answeredBy: name,
       },
       // The ask names whom by id; the answer itself isn't in the log.
       events: [
@@ -553,10 +590,10 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "answered",
         askedAt: today,
         closedAt: today,
         answer: "About 400.",
-        answeredBy: name,
       },
     });
   });
@@ -617,9 +654,11 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
       owner.api.brain.openGaps(),
       owner.api.brain.read(),
     ]);
-    expect(inbox.filter(({ id }) => ours.has(id))).toStrictEqual(
-      onPage.filter(({ id }) => id === asked.ids.gap)
-    );
+    expect(
+      inbox
+        .filter(({ id }) => ours.has(id))
+        .map(({ signedAs: _signature, ...gap }) => gap)
+    ).toStrictEqual(onPage.filter(({ id }) => id === asked.ids.gap));
   });
 
   it("are asked again by an admin while open, of who holds the role by then: the newest ask kept, the owner's one notice unread again, each ask audited, and never once closed", async () => {
@@ -715,6 +754,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "asked",
         askedAt: today,
       },
       again: {
@@ -723,6 +763,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "asked",
         askedAt: later,
       },
       refused: "role.forbidden",
@@ -758,6 +799,7 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "closedUnanswered",
         askedAt: later,
         closedAt: today,
       },
@@ -873,13 +915,12 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
     const answerAfter = await outcome(
       member.api.brain.answerGap(ids.gap, "Yes.")
     );
+    const read = await member.api.brain.read();
 
     expect({
       outcomes,
-      closed: {
-        answer: closed.answer,
-        closedAt: closed.closedAt !== undefined,
-      },
+      closed,
+      read: read.gaps.find(({ id }) => id === ids.gap),
       answerAfter,
     }).toStrictEqual({
       outcomes: {
@@ -887,35 +928,195 @@ describe("the brain's teams and gaps", { timeout: 120_000 }, () => {
         unknown: "brain.gap_not_found",
         notAGap: "brain.gap_not_found",
       },
-      closed: { answer: undefined, closedAt: true },
+      // Closed without an answer, as every member reads it.
+      closed: {
+        id: ids.gap,
+        question: "How many invoices come in a month?",
+        owner: "Head of finance",
+        sourceId: ids.source,
+        about: [ids.candidate],
+        step: "closedUnanswered",
+        closedAt: new Date().toISOString().slice(0, 10),
+      },
+      read: closed,
       answerAfter: "brain.gap_closed",
     });
   });
 });
 
 describe("the brain's gap answers", { timeout: 120_000 }, () => {
-  it("show who answered by their name now", async () => {
+  it("are signed for every member by the role who answered held then, and named for the company's admins alone, by their name now", async () => {
     const admin = await signedInApi(idp, "admin");
-    const member = await signedInApi(idp, "user");
+    const owner = await signedInApi(idp, "user");
+    const reader = await signedInApi(idp, "user");
     const { ids, records } = gapRecords(unique());
     await admin.api.brain.addRecords(records);
+    await staffListOf(admin, [owner, "Head of finance"]);
+    await admin.api.brain.askAboutGap(ids.gap);
 
-    await member.api.brain.answerGap(ids.gap, "About 400.");
+    // Before saving, the owner reads how their answer will be signed.
+    const told = await owner.api.brain.openGaps();
+    const returned = await owner.api.brain.answerGap(ids.gap, "About 400.");
+    // Their title, and their name, change after they answered.
+    await staffListOf(admin, [owner, "Controller"]);
     await env.DB.prepare("UPDATE users SET name = ? WHERE id = ?")
-      .bind("Renamed Person", member.userId)
+      .bind("Renamed Person", owner.userId)
       .run();
-    const read = await admin.api.brain.read();
+    const [asReader, asAdmin] = await Promise.all([
+      reader.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const today = new Date().toISOString().slice(0, 10);
+    const answered = {
+      id: ids.gap,
+      question: "How many invoices come in a month?",
+      owner: "Head of finance",
+      sourceId: ids.source,
+      about: [ids.candidate],
+      step: "answered",
+      askedAt: today,
+      closedAt: today,
+      answer: "About 400.",
+      answeredAs: "Head of finance",
+    };
 
-    expect(read.gaps.find(({ id }) => id === ids.gap)?.answeredBy).toBe(
-      "Renamed Person"
-    );
+    expect({
+      told: told.find(({ id }) => id === ids.gap)?.signedAs,
+      returned,
+      reader: asReader.gaps.find(({ id }) => id === ids.gap),
+      admin: asAdmin.gaps.find(({ id }) => id === ids.gap),
+    }).toStrictEqual({
+      // Nobody else on the staff list holds it: the role names them.
+      told: { role: "Head of finance", onlyHolder: true },
+      returned: answered,
+      reader: answered,
+      admin: { ...answered, answeredBy: "Renamed Person" },
+    });
   });
 
-  it("are redacted by the company's admins alone, keeping the gap closed, and audited", async () => {
+  it("tell who is about to answer how it will be signed: by a role others hold too, by no role without a title, and as given by no role when kept before roles were", async () => {
+    const admin = await signedInApi(idp, "admin");
+    const untitled = await signedInApi(idp, "admin");
+    const controller = await signedInApi(idp, "admin");
+    const owner = await signedInApi(idp, "user");
+    const other = await signedInApi(idp, "user");
+    const reader = await signedInApi(idp, "user");
+    const shared = gapRecords(unique());
+    const unsigned = gapRecords(unique());
+    const old = gapRecords(unique());
+    await admin.api.brain.addRecords([
+      ...shared.records,
+      ...unsigned.records,
+      ...old.records,
+    ]);
+    await staffListOf(
+      admin,
+      [owner, "Head of finance"],
+      [other, "head of  Finance"],
+      [controller, "Controller"],
+      // Someone with no address holds a role all the same.
+      ["Dana", "Controller"]
+    );
+    await admin.api.brain.askAboutGap(shared.ids.gap);
+    const { name: untitledName } = await untitled.api.whoami();
+    const { name: ownerName } = await owner.api.whoami();
+    /** How `person`'s answer to the shared gap will be signed. */
+    const signatureOf = async (person: Signed) => {
+      const open = await person.api.brain.openGaps();
+      return open.find(({ id }) => id === shared.ids.gap)?.signedAs;
+    };
+    const told = {
+      owner: await signatureOf(owner),
+      other: await signatureOf(other),
+      controller: await signatureOf(controller),
+      untitled: await signatureOf(untitled),
+    };
+
+    await owner.api.brain.answerGap(shared.ids.gap, "About 400.");
+    await untitled.api.brain.answerGap(unsigned.ids.gap, "About 300.");
+    // An answer kept before answers kept their role.
+    await env.DB.prepare(
+      "INSERT INTO brain_gap_states (gap_id, closed_at, answer, answered_by) VALUES (?, ?, ?, ?)"
+    )
+      .bind(old.ids.gap, Date.now(), "About 200.", owner.userId)
+      .run();
+    const [asReader, asAdmin] = await Promise.all([
+      reader.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    /** What a reader reads of `gap`'s answer: its words, role and name. */
+    const signed = (read: typeof asReader, gap: string) => {
+      const found = read.gaps.find(({ id }) => id === gap);
+      return {
+        answer: found?.answer,
+        answeredAs: found?.answeredAs,
+        answeredBy: found?.answeredBy,
+      };
+    };
+
+    expect({
+      told,
+      reader: {
+        shared: signed(asReader, shared.ids.gap),
+        unsigned: signed(asReader, unsigned.ids.gap),
+        old: signed(asReader, old.ids.gap),
+      },
+      admin: {
+        shared: signed(asAdmin, shared.ids.gap),
+        unsigned: signed(asAdmin, unsigned.ids.gap),
+        old: signed(asAdmin, old.ids.gap),
+      },
+    }).toStrictEqual({
+      told: {
+        // Two hold it, as each of them writes it.
+        owner: { role: "Head of finance", onlyHolder: false },
+        other: { role: "head of  Finance", onlyHolder: false },
+        controller: { role: "Controller", onlyHolder: false },
+        untitled: { onlyHolder: false },
+      },
+      reader: {
+        shared: {
+          answer: "About 400.",
+          answeredAs: "Head of finance",
+          answeredBy: undefined,
+        },
+        unsigned: {
+          answer: "About 300.",
+          answeredAs: undefined,
+          answeredBy: undefined,
+        },
+        old: {
+          answer: "About 200.",
+          answeredAs: undefined,
+          answeredBy: undefined,
+        },
+      },
+      admin: {
+        shared: {
+          answer: "About 400.",
+          answeredAs: "Head of finance",
+          answeredBy: ownerName,
+        },
+        unsigned: {
+          answer: "About 300.",
+          answeredAs: undefined,
+          answeredBy: untitledName,
+        },
+        old: {
+          answer: "About 200.",
+          answeredAs: undefined,
+          answeredBy: ownerName,
+        },
+      },
+    });
+  });
+
+  it("are removed by the company's admins alone, with who gave them and their role, the gap read as an answer removed, and audited", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
     const { ids, records } = gapRecords(unique());
     await admin.api.brain.addRecords(records);
+    await staffListOf(admin, [member, "Head of finance"]);
     await member.api.brain.answerGap(ids.gap, "Ask Ann, she knows.");
 
     const byMember = await outcome(member.api.brain.redactGapAnswer(ids.gap));
@@ -923,13 +1124,17 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
     const events = await auditedDuring(async () => {
       redacted = await admin.api.brain.redactGapAnswer(ids.gap);
     });
-    const read = await member.api.brain.read();
-    const gap = read.gaps.find(({ id }) => id === ids.gap);
+    const [asMember, asAdmin] = await Promise.all([
+      member.api.brain.read(),
+      admin.api.brain.read(),
+    ]);
+    const gap = asMember.gaps.find(({ id }) => id === ids.gap);
 
     expect({
       byMember,
       redacted,
       gap,
+      admin: asAdmin.gaps.find(({ id }) => id === ids.gap),
       events: events
         .filter(({ action }) => action.startsWith("brain.gap"))
         .map(({ action, target }) => ({ action, target })),
@@ -942,8 +1147,10 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
         owner: "Head of finance",
         sourceId: ids.source,
         about: [ids.candidate],
+        step: "answerRemoved",
         closedAt: new Date().toISOString().slice(0, 10),
       },
+      admin: gap,
       events: [
         {
           action: "brain.gap.redacted",
@@ -953,29 +1160,43 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("keep their answer, said by no one, once the person who gave it is erased", async () => {
+  it("keep their answer and its role, named by no one, once the person who gave it is erased", async () => {
     const admin = await signedInApi(idp, "admin");
     const leaver = await signedInApi(idp, "user");
     const tag = unique();
     const { ids, records } = gapRecords(tag);
     await admin.api.brain.addRecords(records);
+    await staffListOf(admin, [leaver, "Head of finance"]);
     await leaver.api.brain.answerGap(ids.gap, `Ask the office, ${tag}.`);
-    const readBefore = await admin.api.brain.read();
-    const before = readBefore.gaps.find(({ id }) => id === ids.gap);
+    const { name } = await leaver.api.whoami();
+    /** What the admin reads of the gap's answer: its words, role and name. */
+    const answerNow = async () => {
+      const read = await admin.api.brain.read();
+      const gap = read.gaps.find(({ id }) => id === ids.gap);
+      return {
+        answer: gap?.answer,
+        answeredAs: gap?.answeredAs,
+        answeredBy: gap?.answeredBy,
+      };
+    };
 
     await admin.api.members.remove(leaver.userId);
+    const left = await answerNow();
     await admin.api.members.erase(leaver.userId, String(leaver.person.name));
-    const readAfter = await admin.api.brain.read();
-    const after = readAfter.gaps.find(({ id }) => id === ids.gap);
+    const erased = await answerNow();
 
-    expect({
-      before: typeof before?.answeredBy,
-      answeredBy: after?.answeredBy,
-      answer: after?.answer,
-    }).toStrictEqual({
-      before: "string",
-      answeredBy: undefined,
-      answer: `Ask the office, ${tag}.`,
+    expect({ left, erased }).toStrictEqual({
+      // Gone from the company, they are still who answered.
+      left: {
+        answer: `Ask the office, ${tag}.`,
+        answeredAs: "Head of finance",
+        answeredBy: name,
+      },
+      erased: {
+        answer: `Ask the office, ${tag}.`,
+        answeredAs: "Head of finance",
+        answeredBy: undefined,
+      },
     });
   });
 });

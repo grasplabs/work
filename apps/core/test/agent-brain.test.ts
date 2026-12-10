@@ -106,9 +106,10 @@ describe("a chat's brain", setUpTime, () => {
     });
   });
 
-  it("reads the questions still open as the person, and none of an answer", async () => {
+  it("reads the questions still open as the person, and none of an answer nor who gave it", async () => {
     const admin = await signedInApi(idp, "admin");
     const member = await signedInApi(idp, "user");
+    const answerer = await signedInApi(idp, "user");
     const records: BrainRecordInput[] = [
       {
         type: "source",
@@ -136,7 +137,8 @@ describe("a chat's brain", setUpTime, () => {
     ];
     await admin.api.brain.addRecords(records);
     const secret = "Refunds go through Ann, cell 555 0100.";
-    await member.api.brain.answerGap("gap-answered", secret);
+    await answerer.api.brain.answerGap("gap-answered", secret);
+    const { name } = await answerer.api.whoami();
     const { stub, newChat } = await personalChatsOf(
       member.userId,
       askGaps,
@@ -151,6 +153,7 @@ describe("a chat's brain", setUpTime, () => {
     const text = read?.text ?? "";
     expect(recalled?.text).not.toContain(secret);
     expect(text).not.toContain(secret);
+    expect(text).not.toContain(name);
     expect(returnedOf(text)).toStrictEqual([
       {
         id: "gap-open",

@@ -621,6 +621,10 @@ const answerChangedTo = (question: string): string =>
 const gapNoticed = (question: string): string =>
   t`Question raised: ${question}`;
 const answeredOn = (date: string): string => t`Answered on ${date}.`;
+const closedUnansweredOn = (date: string): string =>
+  t`Closed on ${date} without an answer.`;
+const answerRemovedOn = (date: string): string =>
+  t`Answered on ${date}. The answer was removed.`;
 const openSince = (date: string): string =>
   t`Open since ${date}. Until it is answered, this stays unknown, never zero.`;
 
@@ -661,6 +665,13 @@ const answeredLater = (): string =>
     message: "Answered",
     comment: "Something that has not happened yet, on a timeline",
   });
+
+/**
+ * Who answered a gap, for its note: the role that answered, and for the
+ * company's admins, who alone are given it, the name too.
+ */
+const answeredByText = (gap: Pick<Gap, "answeredAs" | "answeredBy">): string =>
+  [gap.answeredAs, gap.answeredBy].filter(given).join(" · ");
 
 const VISION = "vision";
 const COMPANY = "company";
@@ -1543,6 +1554,29 @@ const candidateDraft = (cx: Context, candidate: Candidate): Draft => {
   };
 };
 
+/** What became of a closed gap, on its note's timeline. */
+const closedEvent = (gap: Gap, closed: string): NoteEvent => {
+  if (gap.step === "closedUnanswered") {
+    return event(closed, t`Closed without an answer`);
+  }
+  if (gap.step === "answerRemoved") {
+    return event(closed, t`Answered, then the answer was removed`);
+  }
+  return event(closed, answeredLater(), { detail: answeredByText(gap) });
+};
+
+/** A closed gap's summary: answered, closed without one, or its answer removed. */
+const closedSummary = (gap: Gap, closed: string): string => {
+  const day = formatDay(closed);
+  if (gap.step === "closedUnanswered") {
+    return closedUnansweredOn(day);
+  }
+  if (gap.step === "answerRemoved") {
+    return answerRemovedOn(day);
+  }
+  return answeredOn(day);
+};
+
 /** Something not known yet. Its points are filled once the notes it is about exist. */
 const gapDraft = (cx: Context, gap: Gap): Draft => {
   const closed = given(gap.closedAt) ? gap.closedAt : undefined;
@@ -1556,7 +1590,7 @@ const gapDraft = (cx: Context, gap: Gap): Draft => {
     summary:
       closed === undefined
         ? openSince(formatDay(dateIn(cx, gap.sourceId)))
-        : answeredOn(formatDay(closed)),
+        : closedSummary(gap, closed),
     points: [],
     timeline: [
       event(dateIn(cx, gap.sourceId), noticedIn(titleIn(cx, gap.sourceId)), {
@@ -1566,9 +1600,7 @@ const gapDraft = (cx: Context, gap: Gap): Draft => {
           .filter((statement) => gap.about.includes(statement.id))
           .map((statement) => quote(statement)),
       }),
-      ...(closed === undefined
-        ? []
-        : [event(closed, answeredLater(), { detail: gap.answeredBy })]),
+      ...(closed === undefined ? [] : [closedEvent(gap, closed)]),
     ],
     open:
       closed === undefined
@@ -1817,7 +1849,7 @@ const gapPoints = (cx: Context, gap: Gap): NotePoint[] =>
   points(
     // An answer given in Grasp, in the words of who gave it.
     point(t`Answer`, gap.answer ?? ""),
-    point(t`Answered by`, gap.answeredBy ?? ""),
+    point(t`Answered by`, answeredByText(gap)),
     point(t`Who can answer`, gap.owner),
     point(
       t({ message: "About", context: "note property: what a note is about" }),

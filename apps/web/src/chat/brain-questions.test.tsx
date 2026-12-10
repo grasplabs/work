@@ -33,6 +33,7 @@ let root: Root | undefined;
 
 const open: Gap = {
   id: "gap-open",
+  step: "notAsked",
   question: "How many invoices come in a month?",
   owner: "Head of finance",
   sourceId: "src-1",
@@ -40,6 +41,7 @@ const open: Gap = {
 };
 const closed: Gap = {
   id: "gap-closed",
+  step: "answered",
   question: "Who approves a refund?",
   owner: "Head of finance",
   sourceId: "src-1",
