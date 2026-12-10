@@ -15,23 +15,14 @@ import {
   InputGroupClear,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
-import {
-  Item,
-  ItemContent,
-  ItemDescription,
-  ItemGrid,
-  ItemMedia,
-  ItemTitle,
-} from "@grasp-os/ui/components/item";
-import {
-  PageHeader,
-  PageHeaderToolbar,
-} from "@grasp-os/ui/components/page-header";
+import { PageHeader } from "@grasp-os/ui/components/page-header";
 import { Section, SectionHeader } from "@grasp-os/ui/components/section-header";
 import {
-  ToggleGroup,
-  ToggleGroupItem,
-} from "@grasp-os/ui/components/toggle-group";
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@grasp-os/ui/components/tabs";
 import {
   markScrollEdges,
   useScrollEdges,
@@ -47,14 +38,12 @@ import {
   StickyNoteIcon,
   ZapIcon,
 } from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
 import { edgeFade, scrollbarHidden } from "@grasp-os/ui/lib/styles";
-import { space } from "@grasp-os/ui/lib/tokens.stylex";
+import { colors, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { i18n } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
 import { useId, useRef, useState } from "react";
 
 import { formatDay } from "../format.ts";
@@ -62,6 +51,7 @@ import { CalmPage } from "../frame/calm-page.tsx";
 import type { Atlas } from "./brain-atlas.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
+import { FolderCard } from "./folder-card.tsx";
 import { useLessMotion } from "./less-motion.ts";
 import { pageMatches, shelvesOf } from "./overview-shelf.ts";
 import type { Shelf, ShelfPage } from "./overview-shelf.ts";
@@ -69,11 +59,12 @@ import { PageCard } from "./page-card.tsx";
 
 // The Brain's own page (`/brain`), the company's knowledge as a shelf: the company's name in the
 // serif over what it is, then each space's pages as sheets of paper in their pockets
-// (page-card.tsx), as the Skills library draws its skills, then the Library. The row under the
-// title narrows the shelf to one space or to what is searched, and opens the 3D map: in the page,
-// clear of the corner where the chat opens. Browsing every space, each space's pages stand in one
-// row that scrolls sideways, so a space never wraps onto a second row; one space chosen, or a
-// search, lays its pages out in full, row under row.
+// (page-card.tsx), as the Skills library draws its skills, then the Library, each of its
+// collections a folder (folder-card.tsx). The row under the title narrows the shelf: the spaces as
+// tabs at its start, a search and the 3D map at its end, all on one hairline, as the Apps page's
+// row stands; in the page, clear of the corner where the chat opens. Browsing every space, each
+// space's pages stand in one row that scrolls sideways, so a space never wraps onto a second row;
+// one space chosen, or a search, lays its pages out in full, row under row.
 
 /**
  * How many pages a space's row holds while the whole shelf is browsed, its featured page aside.
@@ -94,14 +85,58 @@ const ALL = "all";
 const isFeatured = (page: ShelfPage, shelf: Shelf): boolean =>
   page.note.kind === "vision" || shelf.pages.length === 1;
 
+/** The width under which the row's tabs and its search stack, measured on the row itself. */
+const NARROW = "@container (width < 40rem)";
+
+/** The row's one hairline, drawn as the line tabs draw theirs, so the two meet as one. */
+const hairline = `linear-gradient(${colors.border}, ${colors.border})`;
+
 const styles = stylex.create({
   pane: { flexGrow: 1, minHeight: 0, overflowY: "auto" },
-  // The search takes the toolbar's room up to a comfortable width, and the whole row when stacked.
+  // The row under the title, measured on itself.
+  barFrame: { containerType: "inline-size", width: "100%", minWidth: 0 },
+  // The spaces' tabs at its start and the search and map at its end, on one hairline: the tabs
+  // draw it under themselves, the end's room carries it on to the row's end. Narrow, the search
+  // and map stand over the tabs, so the tabs stay right over the shelf they choose.
+  bar: {
+    display: "flex",
+    flexDirection: { default: "row", [NARROW]: "column-reverse" },
+    alignItems: "stretch",
+    rowGap: space[3],
+    minWidth: 0,
+  },
+  barEnd: {
+    display: "flex",
+    flexGrow: 1,
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: space[2],
+    minWidth: 0,
+    paddingBlock: space[1],
+    paddingInlineStart: { default: space[6], [NARROW]: 0 },
+    backgroundImage: { default: hairline, [NARROW]: "none" },
+    backgroundSize: "100% 1px",
+    backgroundPosition: "center bottom",
+    backgroundRepeat: "no-repeat",
+  },
+  // With no tabs beside it, the end carries the hairline alone, at every width.
+  barAlone: { backgroundImage: hairline },
+  // The search takes the row's room up to a comfortable width, and the whole row when stacked.
   search: {
     flexGrow: 1,
     minWidth: 0,
-    maxWidth: { default: "18rem", "@container (width < 40rem)": "none" },
+    maxWidth: { default: "18rem", [NARROW]: "none" },
   },
+  // The spaces' shelves, under the row as the page's sections stand under its header.
+  shelves: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space[8],
+    minWidth: 0,
+  },
+  // In a tab's panel, which keeps its own room under the tabs: the rest of the page's gap.
+  shelvesInPanel: { paddingBlockStart: space[4] },
   // The shelf's grid, by its own width: one page a row on a narrow room, then two and three, and
   // four across the full page, the rhythm of every library of cards.
   room: { containerType: "inline-size", width: "100%", minWidth: 0 },
@@ -145,6 +180,26 @@ const styles = stylex.create({
   },
   steps: { display: "flex", alignItems: "center", gap: space[1] },
   library: { display: "flex", flexDirection: "column", gap: space[3] },
+  // The Library's folders, by the room's width as the shelf's pages: one a row, then two, then all
+  // of them in one row.
+  folders: {
+    display: "grid",
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@container (width >= 30rem)": "repeat(2, minmax(0, 1fr))",
+      "@container (width >= 56rem)": "repeat(4, minmax(0, 1fr))",
+    },
+    columnGap: space[4],
+    rowGap: space[5],
+  },
+  // A member's three folders fill the row from 44rem.
+  threeFolders: {
+    gridTemplateColumns: {
+      default: "minmax(0, 1fr)",
+      "@container (width >= 30rem)": "repeat(2, minmax(0, 1fr))",
+      "@container (width >= 44rem)": "repeat(3, minmax(0, 1fr))",
+    },
+  },
 });
 
 /** What the company is, in a line: the company page's own summary, once the Brain knows its trade and size. */
@@ -334,38 +389,9 @@ const ShelfSection = ({
   );
 };
 
-/** A way into one of the Brain's own pages: its icon, its name and a line about it, then a chevron. */
-const LibraryLink = ({
-  to,
-  icon,
-  title,
-  line,
-}: {
-  to:
-    | "/brain/sources"
-    | "/brain/memories"
-    | "/brain/skills"
-    | "/brain/opportunities";
-  icon: IconData;
-  title: string;
-  line: string;
-}) => (
-  <Item asChild size="sm" variant="outline">
-    <Link to={to}>
-      <ItemMedia variant="icon">
-        <Icon icon={icon} />
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{line}</ItemDescription>
-      </ItemContent>
-    </Link>
-  </Item>
-);
-
 /**
  * The Library, under the shelf: the Brain's sources, memories and skills, and for an admin its
- * opportunities, each a small card that opens its own page.
+ * opportunities, each a folder that opens its own page.
  */
 const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
   const { t } = useLingui();
@@ -373,44 +399,49 @@ const Library = ({ sources, admin }: { sources: number; admin: boolean }) => {
   return (
     <nav aria-labelledby={id} {...stylex.props(styles.library)}>
       <SectionHeader id={id} size="sm" title={t`Library`} />
-      <ItemGrid columns={admin ? 4 : 3} tileSize="sm">
-        <LibraryLink
-          icon={FolderIcon}
-          line={
-            sources === 0
-              ? t`Nothing added yet`
-              : plural(sources, { one: "# source", other: "# sources" })
-          }
-          title={t({ message: "Sources", context: "the Brain's sources page" })}
-          to="/brain/sources"
-        />
-        <LibraryLink
-          icon={StickyNoteIcon}
-          line={t`What the Brain remembers`}
-          title={t({
-            message: "Memories",
-            context: "the Brain's memories page",
-          })}
-          to="/brain/memories"
-        />
-        <LibraryLink
-          icon={ZapIcon}
-          line={t`How things are done here`}
-          title={t({ message: "Skills", context: "the Brain's skills page" })}
-          to="/brain/skills"
-        />
-        {admin ? (
-          <LibraryLink
-            icon={SparklesIcon}
-            line={t`What Grasp could take on`}
+      <div {...stylex.props(styles.room)}>
+        <div {...stylex.props(styles.folders, !admin && styles.threeFolders)}>
+          <FolderCard
+            icon={FolderIcon}
+            line={
+              sources === 0
+                ? t`Nothing added yet`
+                : plural(sources, { one: "# source", other: "# sources" })
+            }
             title={t({
-              message: "Opportunities",
-              context: "the Brain's opportunities page",
+              message: "Sources",
+              context: "the Brain's sources page",
             })}
-            to="/brain/opportunities"
+            to="/brain/sources"
           />
-        ) : null}
-      </ItemGrid>
+          <FolderCard
+            icon={StickyNoteIcon}
+            line={t`What the Brain remembers`}
+            title={t({
+              message: "Memories",
+              context: "the Brain's memories page",
+            })}
+            to="/brain/memories"
+          />
+          <FolderCard
+            icon={ZapIcon}
+            line={t`How things are done here`}
+            title={t({ message: "Skills", context: "the Brain's skills page" })}
+            to="/brain/skills"
+          />
+          {admin ? (
+            <FolderCard
+              icon={SparklesIcon}
+              line={t`What Grasp could take on`}
+              title={t({
+                message: "Opportunities",
+                context: "the Brain's opportunities page",
+              })}
+              to="/brain/opportunities"
+            />
+          ) : null}
+        </div>
+      </div>
     </nav>
   );
 };
@@ -507,112 +538,137 @@ export const BrainOverview = ({
     .filter(({ pages }) => pages.length > 0);
   const sources = brain.notes.filter((note) => note.kind === "source").length;
   const empty = shelves.length === 0;
+  // One space needs no choosing between spaces.
+  const tabbed = shelves.length > 1;
+
+  const end = (
+    <div {...stylex.props(styles.barEnd, !tabbed && styles.barAlone)}>
+      {empty ? null : (
+        <InputGroup size="sm" style={styles.search}>
+          <InputGroupAddon>
+            <Icon icon={SearchIcon} />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label={t`Search pages`}
+            onValueChange={setQuery}
+            placeholder={t`Search pages`}
+            type="search"
+            value={query}
+          />
+          <InputGroupClear aria-label={t`Clear search`} />
+        </InputGroup>
+      )}
+      <Button onClick={onOpenMap} size="sm" variant="outline">
+        <Icon icon={BrainIcon} />
+        {t`3D Map`}
+      </Button>
+    </div>
+  );
+
+  const bar = (
+    <div {...stylex.props(styles.barFrame)}>
+      <div {...stylex.props(styles.bar)}>
+        {tabbed ? (
+          <TabsList aria-label={t`Spaces`} variant="line">
+            <TabsTrigger value={ALL}>{t`All`}</TabsTrigger>
+            {shelves.map((shelf) => (
+              <TabsTrigger key={shelf.id} value={shelf.id}>
+                {shelf.name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        ) : null}
+        {end}
+      </div>
+    </div>
+  );
+
+  const shelf = (inPanel: boolean) => (
+    <div {...stylex.props(styles.shelves, inPanel && styles.shelvesInPanel)}>
+      {empty ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia illustration="nothing" />
+            <EmptyTitle>
+              <Trans>Nothing in the Brain yet</Trans>
+            </EmptyTitle>
+            <EmptyDescription>
+              <Trans>
+                Pages appear here as Grasp learns about the company, from
+                interviews, documents and connections.
+              </Trans>
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : null}
+
+      {!empty && shown.length === 0 ? (
+        <NoMatch
+          onAllSpaces={() => {
+            setChosen(ALL);
+          }}
+          onClear={() => {
+            setQuery("");
+          }}
+          query={query.trim()}
+          within={narrowed}
+        />
+      ) : null}
+
+      {shown.map(({ shelf: each, pages, more }) => (
+        <ShelfSection
+          inRow={browsing}
+          key={each.id}
+          pages={pages}
+          shelf={each}
+          {...(more
+            ? {
+                onShowAll: () => {
+                  setChosen(each.id);
+                },
+              }
+            : {})}
+        />
+      ))}
+    </div>
+  );
+
+  const header = (
+    <PageHeader
+      description={companyLine}
+      title={workspace.company.name || t`Company Knowledge`}
+      toolbar={bar}
+    />
+  );
 
   return (
     <div {...stylex.props(styles.pane)}>
       <CalmPage>
         <Container size="lg">
-          <PageHeader
-            description={companyLine}
-            title={workspace.company.name || t`Company Knowledge`}
-            toolbar={
-              <PageHeaderToolbar
-                end={
-                  <>
-                    {empty ? null : (
-                      <InputGroup size="sm" style={styles.search}>
-                        <InputGroupAddon>
-                          <Icon icon={SearchIcon} />
-                        </InputGroupAddon>
-                        <InputGroupInput
-                          aria-label={t`Search pages`}
-                          onValueChange={setQuery}
-                          placeholder={t`Search pages`}
-                          type="search"
-                          value={query}
-                        />
-                        <InputGroupClear aria-label={t`Clear search`} />
-                      </InputGroup>
-                    )}
-                    <Button onClick={onOpenMap} size="sm" variant="outline">
-                      <Icon icon={BrainIcon} />
-                      {t`3D Map`}
-                    </Button>
-                  </>
+          {tabbed ? (
+            // The spaces are tabs, and the shelf is the chosen tab's panel: one panel a space, of
+            // which only the chosen one is drawn.
+            <Tabs
+              onValueChange={(value) => {
+                if (value !== null) {
+                  setChosen(value);
                 }
-                start={
-                  // One space needs no choosing between spaces.
-                  shelves.length < 2 ? undefined : (
-                    <ToggleGroup
-                      aria-label={t`Spaces`}
-                      onValueChange={(values: unknown[]) => {
-                        const [value] = values;
-                        // Pressing the space chosen again keeps it.
-                        if (typeof value === "string") {
-                          setChosen(value);
-                        }
-                      }}
-                      size="sm"
-                      value={[narrowed?.id ?? ALL]}
-                    >
-                      <ToggleGroupItem value={ALL}>{t`All`}</ToggleGroupItem>
-                      {shelves.map((shelf) => (
-                        <ToggleGroupItem key={shelf.id} value={shelf.id}>
-                          {shelf.name}
-                        </ToggleGroupItem>
-                      ))}
-                    </ToggleGroup>
-                  )
-                }
-              />
-            }
-          />
-
-          {empty ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyMedia illustration="nothing" />
-                <EmptyTitle>
-                  <Trans>Nothing in the Brain yet</Trans>
-                </EmptyTitle>
-                <EmptyDescription>
-                  <Trans>
-                    Pages appear here as Grasp learns about the company, from
-                    interviews, documents and connections.
-                  </Trans>
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : null}
-
-          {!empty && shown.length === 0 ? (
-            <NoMatch
-              onAllSpaces={() => {
-                setChosen(ALL);
               }}
-              onClear={() => {
-                setQuery("");
-              }}
-              query={query.trim()}
-              within={narrowed}
-            />
-          ) : null}
-
-          {shown.map(({ shelf, pages, more }) => (
-            <ShelfSection
-              inRow={browsing}
-              key={shelf.id}
-              pages={pages}
-              shelf={shelf}
-              {...(more
-                ? {
-                    onShowAll: () => {
-                      setChosen(shelf.id);
-                    },
-                  }
-                : {})}
-            />
-          ))}
+              value={narrowed?.id ?? ALL}
+            >
+              {header}
+              {[ALL, ...shelves.map((each) => each.id)].map((value) => (
+                <TabsContent key={value} value={value}>
+                  {shelf(true)}
+                </TabsContent>
+              ))}
+            </Tabs>
+          ) : (
+            <>
+              {header}
+              {shelf(false)}
+            </>
+          )}
 
           <Library admin={admin} sources={sources} />
         </Container>

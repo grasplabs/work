@@ -150,12 +150,15 @@ const search = async (host: HTMLElement, words: string): Promise<void> => {
   });
 };
 
-/** Where the Library's cards lead, for an admin or not; the page is put away after. */
-const libraryLinks = async (admin: boolean): Promise<(string | null)[]> => {
+/** Where the Library's folders lead and what each says, for an admin or not; the page is put away after. */
+const libraryLinks = async (
+  admin: boolean
+): Promise<{ to: string | null; says: string }[]> => {
   const { host } = await shown(company(), undefined, admin);
-  const found = [...host.querySelectorAll("nav a")].map((each) =>
-    each.getAttribute("href")
-  );
+  const found = [...host.querySelectorAll("nav a")].map((each) => ({
+    to: each.getAttribute("href"),
+    says: (each.textContent ?? "").trim(),
+  }));
   act(() => {
     root?.unmount();
   });
@@ -258,7 +261,8 @@ describe("the Brain's overview", () => {
       before,
       after: tools()?.querySelectorAll("article").length,
       spaces: texts(host, "h2"),
-      chosen: host.querySelector('[aria-pressed="true"]')?.textContent,
+      chosen: host.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
     }).toStrictEqual({
       before: 8,
       after: 9,
@@ -290,10 +294,13 @@ describe("the Brain's overview", () => {
     });
   });
 
-  it("opens the Brain's own pages from the Library, its opportunities for an admin alone", async () => {
+  it("opens the Brain's own pages from the Library's folders, each its name and one line, its opportunities for an admin alone", async () => {
+    const member = await libraryLinks(false);
+    const admin = await libraryLinks(true);
     expect({
-      member: await libraryLinks(false),
-      admin: await libraryLinks(true),
+      member: member.map(({ to }) => to),
+      admin: admin.map(({ to }) => to),
+      says: admin.map(({ says }) => says),
     }).toStrictEqual({
       member: ["/brain/sources", "/brain/memories", "/brain/skills"],
       admin: [
@@ -302,6 +309,43 @@ describe("the Brain's overview", () => {
         "/brain/skills",
         "/brain/opportunities",
       ],
+      says: [
+        expect.stringMatching(/^Sources\d+ sources?$/u),
+        "MemoriesWhat the Brain remembers",
+        "SkillsHow things are done here",
+        "OpportunitiesWhat Grasp could take on",
+      ],
+    });
+  });
+
+  it("chooses a space from the tabs of every space, the shelf the chosen tab's panel", async () => {
+    const { host } = await shown(company());
+    const tabs = () => texts(host, '[role="tablist"] [role="tab"]');
+    const chosen = () =>
+      host.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+    const before = { tabs: tabs(), chosen: chosen() };
+    await press(button(host, "Company"));
+    expect({
+      list: host.querySelector('[role="tablist"]')?.getAttribute("aria-label"),
+      before,
+      after: {
+        chosen: chosen(),
+        spaces: texts(host, '[role="tabpanel"] h2'),
+      },
+    }).toStrictEqual({
+      list: "Spaces",
+      before: {
+        tabs: [
+          "All",
+          "Company",
+          "Front office",
+          "Back office",
+          "Other teams",
+          "Tools & Systems",
+        ],
+        chosen: "All",
+      },
+      after: { chosen: "Company", spaces: ["Company"] },
     });
   });
 
