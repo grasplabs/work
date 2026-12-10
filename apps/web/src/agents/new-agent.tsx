@@ -446,6 +446,7 @@ export const NewAgent = ({
   taken,
   company,
   own,
+  initialTemplate,
 }: {
   /** The person making it: a schedule chosen here works for them. */
   personId: string;
@@ -455,15 +456,20 @@ export const NewAgent = ({
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;
+  /** A starting point picked before (`?template=`): the first question starts on it. */
+  initialTemplate?: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const words = useWording();
   const navigate = useNavigate();
   const { failure, run } = useCoreAction();
-  const [draft, setDraft] = useState<Draft>({
-    ...blank,
+  const [draft, setDraft] = useState<Draft>(() => {
     // An admin's starts as the company's, as the guided setup's does.
-    audience: company ? "everyone" : "me",
+    const start: Draft = { ...blank, audience: company ? "everyone" : "me" };
+    const found = agentTemplates.find(({ key }) => key === initialTemplate);
+    return found === undefined
+      ? start
+      : { ...start, template: found.key, job: i18n._(found.job) };
   });
   const [at, setAt] = useState(0);
   const [answers, setAnswers] = useState<Partial<Record<Step, QuestionAnswer>>>(

@@ -346,6 +346,18 @@ const tabs = () =>
     chosen: tab.getAttribute("aria-selected") === "true",
   }));
 
+/** Where each link that says `label` leads. */
+const links = (label: string): (string | null)[] =>
+  [...document.querySelectorAll("a")]
+    .filter((link) => link.textContent === label)
+    .map((link) => link.getAttribute("href"));
+
+/** Where each starting point of the empty page's start leads. */
+const starters = (): (string | null)[] =>
+  [...document.querySelectorAll('[aria-label="Starting points"] a')].map(
+    (link) => link.getAttribute("href")
+  );
+
 /** The overview's tab named `name`. */
 const tabNamed = (name: string) =>
   [...document.querySelectorAll("[role='tab']")].find(
@@ -454,16 +466,39 @@ describe("the company's agents, on pages of their own", () => {
       });
     });
 
-    it("tells someone who may make an agent of their own that they can, where they have none", async () => {
+    it("starts someone who may make an agent of their own from one New agent and three starting points, where they have none", async () => {
       await mounted(
         <Overview makes={false} makesOwn managed={undefined} own={[]} />
       );
       expect({
-        said: document.body.textContent?.includes(
-          "Make an agent of your own. Only you see it."
-        ),
-        newAgent: document.querySelector("a[href='/agents/new']") !== null,
-      }).toStrictEqual({ said: true, newAgent: true });
+        heading: document.querySelector("h2")?.textContent,
+        newAgent: links("New agent"),
+        starters: starters(),
+      }).toStrictEqual({
+        heading: "Set up your first agent",
+        // One New agent a page: the start's, none in the header.
+        newAgent: ["/agents/new"],
+        starters: [
+          "/agents/new?way=manual&template=inbox",
+          "/agents/new?way=manual&template=meetings",
+          "/agents/new?way=manual&template=day",
+        ],
+      });
+    });
+
+    it("starts an admin with none of their own from the same block under My agents", async () => {
+      await mounted(<Overview at="mine" makes makesOwn managed={allShared} />);
+      expect({
+        heading: document.querySelector("h2")?.textContent,
+        starters: starters(),
+      }).toStrictEqual({
+        heading: "Set up your first agent",
+        starters: [
+          "/agents/new?way=manual&template=inbox",
+          "/agents/new?way=manual&template=meetings",
+          "/agents/new?way=manual&template=day",
+        ],
+      });
     });
 
     it("shows an admin how many agents of their own each person has and what they cost, never their names, and turns them off", async () => {

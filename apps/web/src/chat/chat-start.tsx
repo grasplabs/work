@@ -28,8 +28,11 @@ import { useLook } from "./backdrop-look.ts";
 import { Backdrop } from "./backdrop/backdrop.tsx";
 import { preloadThread } from "./chat-body.tsx";
 import { useGoToChat } from "./chat-link.ts";
+import { useChatList } from "./chat-list.ts";
 import { Composer } from "./composer.tsx";
 import { useGlobalChat } from "./global-chat.tsx";
+import { HomeFirstRun } from "./home-first-run.tsx";
+import type { HomeFacts } from "./home-starters.ts";
 import {
   ModelsUnavailableNotice,
   unavailableText,
@@ -51,6 +54,10 @@ import { useAsk } from "./use-ask.ts";
 // and send: nothing is asked until they do. Asking starts a new chat in
 // Grasp's one chat (global-chat.tsx), which opens full screen over the
 // page with the answer coming in, as on every other page.
+// Someone who has never chatted (no chat in their list, none archived)
+// finds a few starting points under the box (home-first-run.tsx), chosen
+// from what Grasp knows of them; anyone who has chatted finds the box
+// alone, and nothing more is read for them.
 
 const NARROW = media.maxSm;
 
@@ -220,6 +227,7 @@ export const ChatStart = ({
   ideas,
   opportunity,
   opportunityId,
+  firstRunFacts,
 }: {
   make: ChatMake | undefined;
   ideas: Loaded<MakeIdeas> | undefined;
@@ -227,6 +235,8 @@ export const ChatStart = ({
   opportunity?: Promise<Loaded<Opportunity | undefined>> | undefined;
   /** That opportunity's ID, whose draft the box keeps. */
   opportunityId?: string | undefined;
+  /** What a first time's starters are chosen from, given: they show whatever the list holds. */
+  firstRunFacts?: HomeFacts | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const { offered, modelsUnavailable, retry } = useGlobalChat();
@@ -240,6 +250,15 @@ export const ChatStart = ({
   const away = isMobile || state === "collapsed";
   const unavailable = unavailableText(modelsUnavailable);
   const goToChat = useGoToChat();
+  // A first time: nothing else on the page, and no chat yet, live or archived.
+  const chatList = useChatList();
+  const firstRun =
+    make === undefined &&
+    opportunityId === undefined &&
+    ((chatList.loaded &&
+      chatList.chats.length === 0 &&
+      chatList.archived === 0) ||
+      firstRunFacts !== undefined);
   const { composer } = useAsk(
     undefined,
     offered?.models,
@@ -292,7 +311,10 @@ export const ChatStart = ({
         <section aria-labelledby="new-chat" {...stylex.props(styles.screen)}>
           <div
             ref={column}
-            {...stylex.props(styles.column, make === undefined && styles.bare)}
+            {...stylex.props(
+              styles.column,
+              make === undefined && !firstRun && styles.bare
+            )}
           >
             <Greeting making={make !== undefined} />
             <div {...stylex.props(styles.ask)}>
@@ -307,6 +329,14 @@ export const ChatStart = ({
                 why={modelsUnavailable}
               />
             </div>
+            {firstRun ? (
+              <HomeFirstRun
+                facts={firstRunFacts}
+                onPick={(text) => {
+                  composer.onText(text);
+                }}
+              />
+            ) : null}
             {make === undefined ? null : (
               <Making
                 ideas={ideas}

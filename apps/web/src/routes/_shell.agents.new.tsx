@@ -25,11 +25,13 @@ import type { Loaded } from "../load-from-core.tsx";
 // make neither kind is sent to the Agents page. It starts by asking which
 // way (agents/new-agent-start.tsx): set up by hand
 // (agents/manual-agent.tsx), or in a chat (agents/new-agent.tsx).
+// A starting point picked before (`?template=`, the empty Agents page's,
+// agents/agent-start.tsx) comes along to either way, its job filled in.
 
 const NewAgentPage = () => {
   const { t } = useLingui();
   const { identity } = Route.useRouteContext();
-  const { way } = Route.useSearch();
+  const { way, template } = Route.useSearch();
   const page = Route.useLoaderData();
   const company = isAdmin(identity.role);
   const crumbs = [{ label: t`Agents`, to: "/agents" }, { label: t`New agent` }];
@@ -40,11 +42,12 @@ const NewAgentPage = () => {
   return (
     <>
       <SiteHeader crumbs={crumbs} />
-      {way === undefined ? <NewAgentStart /> : null}
+      {way === undefined ? <NewAgentStart template={template} /> : null}
       {way === "manual" ? (
         <ManualAgent
           apps={apps}
           company={company}
+          initialTemplate={template}
           models={models}
           own={ownOn}
           personId={identity.userId}
@@ -55,6 +58,7 @@ const NewAgentPage = () => {
       {way === "chat" ? (
         <NewAgent
           company={company}
+          initialTemplate={template}
           own={ownOn}
           personId={identity.userId}
           taken={taken}
@@ -128,9 +132,14 @@ export const Route = createFileRoute("/_shell/agents/new")({
   staticData: { chat: chatPresence.barless },
   validateSearch: (
     search: Record<string, unknown>
-  ): { way?: NewAgentWay | undefined } => {
+  ): { way?: NewAgentWay | undefined; template?: string | undefined } => {
     const way = newAgentWayOf(search.way);
-    return way === undefined ? {} : { way };
+    // Only a starting point there is: any other key is dropped.
+    const template = agentTemplates.find(({ key }) => key === search.template);
+    return {
+      ...(way === undefined ? {} : { way }),
+      ...(template === undefined ? {} : { template: template.key }),
+    };
   },
   component: NewAgentPage,
   pendingComponent: NewAgentLoading,

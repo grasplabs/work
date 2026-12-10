@@ -253,6 +253,7 @@ export const ManualAgent = ({
   personId,
   company,
   own,
+  initialTemplate,
 }: {
   /** The models the organization chose, which an agent can be given. */
   models: readonly string[];
@@ -267,6 +268,8 @@ export const ManualAgent = ({
   company: boolean;
   /** Whether the company lets people have agents of their own. */
   own: boolean;
+  /** A starting point picked before (`?template=`): its job and brief start the setup, unnamed. */
+  initialTemplate?: string | undefined;
 }) => {
   const { t, i18n } = useLingui();
   const navigate = useNavigate();
@@ -276,9 +279,20 @@ export const ManualAgent = ({
   // Who it may be for: one of their own only while the company lets them,
   // the company's only for its admins.
   const offered = audiences.filter((each) => (each === "me" ? own : company));
-  const [setup, setSetup] = useState<Setup>({
-    ...blank,
-    audience: company ? "everyone" : "me",
+  const [setup, setSetup] = useState<Setup>(() => {
+    const start: Setup = { ...blank, audience: company ? "everyone" : "me" };
+    const found = agentTemplates.find(({ key }) => key === initialTemplate);
+    if (found === undefined) {
+      return start;
+    }
+    const brief = briefOf(found, i18n);
+    return {
+      ...start,
+      template: found.key,
+      job: i18n._(found.job),
+      instructions: instructionsOf(brief, i18n),
+      goal: brief.goal,
+    };
   });
   const asked = steps.filter((each) =>
     each === "audience"

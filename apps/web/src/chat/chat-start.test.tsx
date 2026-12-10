@@ -49,6 +49,7 @@ import { ChatStart } from "./chat-start.tsx";
 import type { MakeIdeas } from "./chat-start.tsx";
 import { startOf } from "./chat-starts.ts";
 import { GlobalChatProvider } from "./global-chat.tsx";
+import type { HomeFacts } from "./home-starters.ts";
 import { typeInPrompt } from "./test-typing.ts";
 
 // Chat's own page from Make something: ideas to start from in place of the
@@ -128,6 +129,7 @@ const shown = async (
   ideas?: MakeIdeas,
   {
     from,
+    firstRun,
     models = Promise.resolve(["openai/gpt-5"]),
     modelsAgain = models,
     efforts = {},
@@ -137,6 +139,8 @@ const shown = async (
     otherBuildLive = false,
   }: {
     from?: Opportunity;
+    /** What a first time's starters are chosen from, given. */
+    firstRun?: HomeFacts;
     /** What core says the models are, once it does. */
     models?: Promise<string[]>;
     /** What it says when the page asks again (Try again). */
@@ -285,6 +289,7 @@ const shown = async (
             : Promise.resolve({ state: "ready", data: from })
         }
         opportunityId={from === undefined ? undefined : "opportunity-1"}
+        firstRunFacts={firstRun}
       />
     ),
   });
@@ -669,6 +674,42 @@ describe("Chat's page from Make something", () => {
         "create What waits on me today? null",
         "send chat-1 What waits on me today?",
       ],
+    });
+  });
+
+  it("offers someone's first time a few starting points, one filling the box and asking nothing, the others leading to their pages", async () => {
+    const { asked } = await shown(undefined, undefined, {
+      firstRun: {
+        brainNotes: 4,
+        brainTeams: 2,
+        topOpportunity: undefined,
+        hasMail: false,
+        canBuild: true,
+        appCount: 0,
+      },
+    });
+    const starters = [
+      ...document.querySelectorAll('[aria-label="Ways to start"] li > *'),
+    ].map((each) => ({
+      title: each.querySelector("span > span")?.textContent,
+      opens: each.getAttribute("href"),
+    }));
+    const summary = [...document.querySelectorAll("button")].find((each) =>
+      each.textContent?.startsWith("What Grasp knows about us")
+    );
+    await act(async () => {
+      summary?.click();
+      await Promise.resolve();
+    });
+
+    expect({ starters, box: box().textContent, asked }).toStrictEqual({
+      starters: [
+        { title: "What Grasp knows about us", opens: null },
+        { title: "Connect your mail", opens: "/connectors" },
+        { title: "Build your first App", opens: "/?make=app" },
+      ],
+      box: "Summarise what you know about our company, team by team, and where you still have questions.",
+      asked: [],
     });
   });
 
