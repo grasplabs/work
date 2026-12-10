@@ -6195,6 +6195,10 @@ msgstr "{name} weigeren"
 msgid "Deny the packages for {subject}"
 msgstr "Pakketten voor {subject} weigeren"
 
+#: src/apps/apps-overview.tsx
+msgid "Describe it and Grasp builds it."
+msgstr "Beschrijf hem en Grasp bouwt hem."
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Beschrijf de App"
@@ -6686,6 +6690,11 @@ msgid "Downloaded a file"
 msgstr "Een bestand gedownload"
 
 #: src/workflows/workflow-settings.tsx
+msgid "Draft"
+msgstr "Concept"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
 msgid "Draft"
 msgstr "Concept"
 
@@ -11709,6 +11718,10 @@ msgstr "Nieuw"
 msgid "New agent"
 msgstr "Nieuwe agent"
 
+#: src/apps/apps-overview.tsx
+msgid "New app"
+msgstr "Nieuwe app"
+
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "Nieuwe apps kunnen beginnen vanuit versie {version} van {name}, als kopie zonder de gegevens ervan. {name} zelf blijft zoals hij is."
@@ -13474,7 +13487,6 @@ msgstr "Alleen jij ziet het terwijl je het uitprobeert. Je deelt het als het goe
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Alleen jij ziet hem. Vertel Grasp in de chat wat er moet veranderen en deel hem dan met je team."
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Alleen jij ziet dit"
@@ -14485,6 +14497,11 @@ msgstr "Publiceren"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "{name} publiceren"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
+msgid "Published"
+msgstr "Gepubliceerd"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"
@@ -20923,6 +20940,10 @@ msgstr "Toegestane tools: geen vastgelegd"
 msgid "Tools have no state"
 msgstr "Tools hebben geen status"
 
+#: src/apps/apps-overview.tsx
+msgid "Tools your company built with Grasp, ready to open."
+msgstr "Tools die je bedrijf met Grasp heeft gebouwd, klaar om te openen."
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Totale kosten"
@@ -23782,7 +23803,6 @@ msgstr "Je team heeft nog niets"
 msgid "Your team has this one"
 msgstr "Je team heeft deze"
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Your team uses it"
 msgstr "Je team gebruikt het"

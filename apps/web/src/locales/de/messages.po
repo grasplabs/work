@@ -6195,6 +6195,10 @@ msgstr "{name} ablehnen"
 msgid "Deny the packages for {subject}"
 msgstr "Pakete für {subject} ablehnen"
 
+#: src/apps/apps-overview.tsx
+msgid "Describe it and Grasp builds it."
+msgstr "Beschreiben Sie sie, und Grasp baut sie."
+
 #: src/apps/app-start.tsx
 msgid "Describe the App"
 msgstr "Beschreiben Sie die App"
@@ -6686,6 +6690,11 @@ msgid "Downloaded a file"
 msgstr "Eine Datei heruntergeladen"
 
 #: src/workflows/workflow-settings.tsx
+msgid "Draft"
+msgstr "Entwurf"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
 msgid "Draft"
 msgstr "Entwurf"
 
@@ -11709,6 +11718,10 @@ msgstr "Neu"
 msgid "New agent"
 msgstr "Neuer Agent"
 
+#: src/apps/apps-overview.tsx
+msgid "New app"
+msgstr "Neue App"
+
 #: src/apps/blueprints.tsx
 msgid "New Apps can start from version {version} of {name}, as a copy with none of its data. {name} itself stays as it is."
 msgstr "Neue Apps können mit Version {version} von {name} beginnen, als Kopie ohne ihre Daten. {name} selbst bleibt, wie sie ist."
@@ -13474,7 +13487,6 @@ msgstr "Nur Sie sehen es, während Sie es ausprobieren. Sie teilen es, wenn es p
 msgid "Only you see it. Tell Grasp in the chat what to change, then share it with your team."
 msgstr "Nur Sie sehen sie. Sagen Sie Grasp im Chat, was sich ändern soll, und teilen Sie sie dann mit Ihrem Team."
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Only you see this"
 msgstr "Nur Sie sehen das"
@@ -14485,6 +14497,11 @@ msgstr "Veröffentlichen"
 #: src/drafts/share-with-team.tsx
 msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
+
+#: src/apps/apps-overview.tsx
+msgctxt "an App's status"
+msgid "Published"
+msgstr "Veröffentlicht"
 
 #: src/activity/audit-words.ts
 msgid "Published a version"
@@ -20923,6 +20940,10 @@ msgstr "Erlaubte Werkzeuge: keine erfasst"
 msgid "Tools have no state"
 msgstr "Tools haben keinen Zustand"
 
+#: src/apps/apps-overview.tsx
+msgid "Tools your company built with Grasp, ready to open."
+msgstr "Tools, die Ihr Unternehmen mit Grasp gebaut hat, bereit zum Öffnen."
+
 #: src/frame/ui-words.tsx
 msgid "Total cost"
 msgstr "Gesamtkosten"
@@ -23782,7 +23803,6 @@ msgstr "Ihr Team hat noch nichts"
 msgid "Your team has this one"
 msgstr "Ihr Team hat diese"
 
-#: src/apps/apps-overview.tsx
 #: src/drafts/status-badge.tsx
 msgid "Your team uses it"
 msgstr "Ihr Team nutzt es"
