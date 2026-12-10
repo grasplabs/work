@@ -308,7 +308,8 @@ const readGap = async (
  * open ones they may answer from their inbox (`brain.openGaps`):
  * every one for the company's own admins, asked of someone or not; for
  * anyone else only those asked of them (a `gap_asked` notification of
- * theirs), so nobody reads from here what was asked of someone else.
+ * theirs), so nobody reads from here what was asked of someone else; none
+ * for Grasp's staff, who answer none.
  * Taken from what `brain.read` serves, not read again from the records,
  * so a gap says here exactly what it says there: nothing an admin took
  * out of the brain, and a kickoff's team by the team that followed it.
@@ -318,6 +319,9 @@ export const openGaps = async (
   person: Identity,
   gaps: readonly Gap[]
 ): Promise<Gap[]> => {
+  if (person.staff) {
+    return [];
+  }
   const open = gaps.filter(({ closedAt }) => closedAt === undefined);
   if (isAdmin(person.role) || open.length === 0) {
     return open;

@@ -1196,7 +1196,7 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
     });
   });
 
-  it("are never answered by Grasp's staff, who aren't told how an answer would be signed", async () => {
+  it("are never answered by Grasp's staff, who aren't told how an answer would be signed nor listed any to answer", async () => {
     const admin = await signedInApi(idp, "admin");
     const { ids, records } = gapRecords(unique());
     await admin.api.brain.addRecords(records);
@@ -1206,13 +1206,19 @@ describe("the brain's gap answers", { timeout: 120_000 }, () => {
     const staff = core.authenticate();
 
     const answered = await outcome(staff.brain.answerGap(ids.gap, "Yes."));
-    const { gaps } = await staff.brain.read();
+    const [{ gaps }, inbox] = await Promise.all([
+      staff.brain.read(),
+      staff.brain.openGaps(),
+    ]);
 
     expect({
       answered,
+      inbox,
       gap: gaps.find(({ id }) => id === ids.gap),
     }).toStrictEqual({
       answered: "role.forbidden",
+      // Theirs to answer from an inbox: none.
+      inbox: [],
       gap: {
         id: ids.gap,
         question: "How many invoices come in a month?",

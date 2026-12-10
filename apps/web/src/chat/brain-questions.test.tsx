@@ -38,6 +38,8 @@ const open: Gap = {
   owner: "Head of finance",
   sourceId: "src-1",
   about: [],
+  // A reader with no title on the staff list may answer it, unsigned.
+  signedAs: { onlyHolder: false },
 };
 const closed: Gap = {
   id: "gap-closed",
@@ -201,6 +203,16 @@ describe(BrainQuestions, () => {
       calls: ["answer gap-open: About 400."],
       changed: 1,
     });
+  });
+
+  it("offers no Answer on a question core says the reader can't answer, as for Grasp's staff", async () => {
+    const { signedAs: _signature, ...unanswerable } = open;
+    await shown([unanswerable], { role: "admin" });
+
+    expect(buttons()).toStrictEqual([
+      "Ask Head of finance",
+      "Close without an answer",
+    ]);
   });
 
   it("lets the company's admin have the owner asked, once", async () => {

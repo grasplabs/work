@@ -81,6 +81,9 @@ const Question = ({
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState("");
   const asked = gap.askedAt !== undefined;
+  // Core says how the reader's answer would be signed on every open
+  // question they may answer, and on no other: Grasp's staff answer none.
+  const canAnswer = gap.signedAs !== undefined;
   const send = async (): Promise<void> => {
     if (await onAnswer(draft)) {
       setWriting(false);
@@ -135,16 +138,18 @@ const Question = ({
         </div>
       ) : (
         <div {...stylex.props(styles.presses)}>
-          <Button
-            disabled={busy}
-            onClick={() => {
-              setWriting(true);
-            }}
-            size="xs"
-            variant="outline"
-          >
-            <Trans>Answer</Trans>
-          </Button>
+          {canAnswer ? (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setWriting(true);
+              }}
+              size="xs"
+              variant="outline"
+            >
+              <Trans>Answer</Trans>
+            </Button>
+          ) : null}
           {canAsk && !asked ? (
             <Button
               aria-describedby={pausedBy}
