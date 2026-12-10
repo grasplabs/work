@@ -522,8 +522,9 @@ describe("a connector's server", () => {
     });
   });
 
-  it("is connected with a key only once its server takes it: a key it refuses is said to be refused, a server failing otherwise says nothing of the key, and neither leaves a connection or a key", async () => {
+  it("is connected with a key only once its server takes it: a key it refuses is said to be refused, a server failing otherwise says nothing of the key, and neither leaves a connection or a key, nor touches one already connected", async () => {
     const origin = "https://mcp.keyed.example";
+    const elsewhere = "https://elsewhere.example";
     const url = keyServer(origin, "right-key");
     const serve = servers.get(origin);
     const bob = someone();
@@ -534,19 +535,19 @@ describe("a connector's server", () => {
         auth: { kind: "header", header: "X-Api-Key" },
       })
     );
+    const connectAs = async (key: string) =>
+      await exports.default.connectWithKey({
+        person: bob,
+        provider,
+        scope: "personal",
+        key,
+      });
     const connectAnswered = async (
       key: string,
-      answer?: (request: Request) => Response
+      answer?: (request: Request) => Response | Promise<Response>
     ) => {
       servers.set(origin, answer ?? serve ?? (() => new Response(null)));
-      return await outcome(
-        exports.default.connectWithKey({
-          person: bob,
-          provider,
-          scope: "personal",
-          key,
-        })
-      );
+      return await outcome(connectAs(key));
     };
     const ends = {
       // The server's own refusal of a key it doesn't take: 401.
@@ -555,9 +556,33 @@ describe("a connector's server", () => {
         "right-key",
         () => new Response(null, { status: 403 })
       ),
+      // A server speaking only the older revisions, which refuses the key
+      // at its handshake.
+      olderWrongKey: await connectAnswered("right-key", async (request) => {
+        const { method } = await rpcOf(request);
+        return method === "initialize"
+          ? new Response(null, { status: 401 })
+          : new Response("Bad Request", { status: 400 });
+      }),
+      rateLimited: await connectAnswered(
+        "right-key",
+        () =>
+          new Response(null, { status: 403, headers: { "retry-after": "30" } })
+      ),
       down: await connectAnswered(
         "right-key",
         () => new Response(null, { status: 503 })
+      ),
+      unreachable: await connectAnswered("right-key", () => {
+        throw new TypeError("Network connection lost.");
+      }),
+      redirected: await connectAnswered(
+        "right-key",
+        () =>
+          new Response(null, {
+            status: 307,
+            headers: { location: `${elsewhere}/mcp` },
+          })
       ),
       notMcp: await connectAnswered(
         "right-key",
@@ -567,18 +592,43 @@ describe("a connector's server", () => {
           })
       ),
     };
-    const left = await env.DB.prepare(
-      "SELECT (SELECT COUNT(*) FROM connections WHERE provider = ?1) AS connections, (SELECT COUNT(*) FROM connection_tokens t JOIN connections c ON c.id = t.connection_id WHERE c.provider = ?1) AS keys"
-    )
-      .bind(provider)
-      .first();
-    const rightKey = await connectAnswered("right-key");
+    const keysOf = async () =>
+      await env.DB.prepare(
+        "SELECT (SELECT COUNT(*) FROM connections WHERE provider = ?1 AND status = 'active') AS connections, (SELECT COUNT(*) FROM connection_tokens t JOIN connections c ON c.id = t.connection_id WHERE c.provider = ?1) AS keys"
+      )
+        .bind(provider)
+        .first();
+    const left = await keysOf();
+    servers.set(origin, serve ?? (() => new Response(null)));
+    const { connectionId } = await connectAs("right-key");
+    // A wrong key given again for it is refused, and the key it holds
+    // still reads for it.
+    const wrongAfter = await connectAnswered("wrong-key");
+    const read = await callAs(chatAgent(bob), {
+      connectionId,
+      action: "list_notes",
+      input: {},
+    });
+    const kept = await keysOf();
     const recorded = await events();
+    const refusals = {
+      wrongKey: "connection.key_rejected",
+      forbidden: "connection.key_rejected",
+      olderWrongKey: "connection.key_rejected",
+      rateLimited: "connection.provider_refused",
+      down: "connection.provider_refused",
+      unreachable: "connection.provider_refused",
+      redirected: "connection.provider_refused",
+      notMcp: "connection.provider_refused",
+    };
 
     expect({
       ends,
       left,
-      rightKey,
+      wrongAfter,
+      read: read.output,
+      kept,
+      toElsewhere: sent.filter(({ url: to }) => to.startsWith(elsewhere)),
       connects: recorded
         .filter(({ action }) => action === "connection.connect")
         .map(({ detail }) => ({
@@ -589,20 +639,19 @@ describe("a connector's server", () => {
         JSON.stringify(recorded).includes(key)
       ),
     }).toStrictEqual({
-      ends: {
-        wrongKey: "connection.key_rejected",
-        forbidden: "connection.key_rejected",
-        down: "connection.provider_refused",
-        notMcp: "connection.provider_refused",
-      },
+      ends: refusals,
       left: { connections: 0, keys: 0 },
-      rightKey: "ok",
+      wrongAfter: "connection.key_rejected",
+      read: JSON.stringify("[]"),
+      kept: { connections: 1, keys: 1 },
+      toElsewhere: [],
       connects: [
-        { outcome: "failed", reason: "connection.key_rejected" },
-        { outcome: "failed", reason: "connection.key_rejected" },
-        { outcome: "failed", reason: "connection.provider_refused" },
-        { outcome: "failed", reason: "connection.provider_refused" },
+        ...Object.values(refusals).map((reason) => ({
+          outcome: "failed",
+          reason,
+        })),
         { outcome: "ok", reason: undefined },
+        { outcome: "failed", reason: "connection.key_rejected" },
       ],
       keyAudited: false,
     });

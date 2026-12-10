@@ -1,6 +1,7 @@
 import {
   connectorManifestSchema,
   mcpServerKey,
+  retryAfterOf,
 } from "@grasp-os/runtime/connector";
 import type {
   ConnectorManifest,
@@ -648,20 +649,24 @@ export const networkAddressOf = (mcp: McpManifest): string | undefined =>
 export const maxListedTools = 500;
 
 /**
- * The statuses a server refuses a key with: it isn't one it takes (401),
- * or it takes it for nothing it serves (403). Connect reads both as
- * access refused wherever it reads a provider's answer.
+ * Whether `response` refuses the key it was sent with: it isn't one the
+ * server takes (401), or it takes it for nothing it serves (403), as
+ * connect reads both wherever it reads a provider's answer. A 403 with a
+ * `retry-after` is a rate limit, not a refusal, as a pause reads it
+ * (pause.ts `pauseSecondsOf`).
  */
-const keyRefusals: ReadonlySet<number> = new Set([401, 403]);
+const refusesKey = (response: Response): boolean =>
+  response.status === 401 ||
+  (response.status === 403 && retryAfterOf(response) === undefined);
 
 /**
  * Whether the server at `url` lists its tools for `key` in `header`,
  * asked the connection's way out (`send`). Throws
  * `connect.server_unsupported` for a server that speaks no protocol
  * version connect does, and `connection.key_rejected` for one that
- * refused the key (`keyRefusals`): either way another try with the same
- * key would fail the same. Any other failure (a 5xx, no answer, an
- * answer that isn't MCP) is no word on the key.
+ * refused the key (`refusesKey`): either way another try with the same
+ * key would fail the same. Any other failure (a 5xx, a rate limit, no
+ * answer, a redirect, an answer that isn't MCP) is no word on the key.
  */
 const keyWorks = async (
   url: string,
@@ -669,15 +674,18 @@ const keyWorks = async (
   key: string,
   send: Outbound
 ): Promise<boolean> => {
-  // The status of the server's last answer: the one the list failed on.
-  let answered: number | undefined;
+  // Whether the server's last answer refused the key: the one the list
+  // failed on. Cleared as each request goes, so a request that gets no
+  // answer is never read by an earlier one's.
+  let refused = false;
   const server = modernMcpServer(url, async (request) => {
     const headers = new Headers(request.headers);
     headers.set(header, key);
+    refused = false;
     const response = await send(
       new Request(request, { headers, redirect: "manual" })
     );
-    answered = response.status;
+    refused = refusesKey(response);
     return response;
   });
   try {
@@ -687,11 +695,7 @@ const keyWorks = async (
     if (error instanceof McpError && error.version === "unsupported") {
       throw connectErrors.create("connect.server_unsupported");
     }
-    if (
-      error instanceof McpError &&
-      answered !== undefined &&
-      keyRefusals.has(answered)
-    ) {
+    if (error instanceof McpError && refused) {
       throw connectionErrors.create("connection.key_rejected");
     }
     if (error instanceof McpError) {
