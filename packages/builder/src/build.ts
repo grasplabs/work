@@ -108,7 +108,7 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     const { lock, types } = request;
     // The lock and its types lock as one, a types-only version that is
     // refused left out (types.ts counts it missing).
-    await store.fetchedAll(
+    const complete = await store.fetchedAll(
       {
         ...lock,
         direct: { ...types.direct, ...lock.direct },
@@ -122,7 +122,12 @@ export const builtFor = async (task: BuildTask): Promise<BuildAnswer> => {
     );
     const { head, object } = await packageTypes(store, lock, types);
     await writeFile(answerFile(dir), [headLine(head), ...object]);
-    return { status: 200, outcome: "built", downloads };
+    return {
+      status: 200,
+      outcome: "built",
+      ...(complete ? {} : { why: "incomplete" }),
+      downloads,
+    };
   } catch (error) {
     if (error instanceof StoreError && error.kind !== "unavailable") {
       return {

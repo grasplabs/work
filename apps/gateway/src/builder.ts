@@ -47,9 +47,9 @@ import { savedAsPassed } from "./saved-stream.ts";
 // builder checks it (400) before either. Only a 200 the builder says was
 // built whole (`cacheableHeader`, builder-instance.ts) is kept, and only
 // once every byte its length says (`answerLengthHeader`) has passed:
-// never a refusal, a build with an entry too large, a failure, or an
-// answer cut short or cancelled (saved-stream.ts). Neither header reaches
-// core. Which organization built it first is never kept.
+// never a refusal, a build too large, an incomplete types answer, a
+// failure, or an answer cut short or cancelled (saved-stream.ts). Neither
+// header reaches core. Which organization built it first is never kept.
 
 /** What the package builder binds. */
 interface BuilderEnv {
@@ -89,15 +89,16 @@ const keyOf = async (
   `builds/${version}/${await sha256Hex(canonicalJson({ version, pathname, request }))}`;
 
 /**
- * `request`'s body, read and checked as the builder reads it: the
- * request, as read and as sent, or the answer refusing it.
+ * `request`'s body, read, checked as the builder reads it, and hashed
+ * under `version`: the path, cache key and raw bytes (the parsed object
+ * tree is dropped before any R2 or Durable Object wait), or the answer
+ * refusing it.
  */
 const readRequest = async (
   request: Request,
-  pathname: "/build" | "/types"
-): Promise<
-  Response | { pathname: string; request: BuilderRequest; bytes: Uint8Array }
-> => {
+  pathname: "/build" | "/types",
+  version: string
+): Promise<Response | { pathname: string; key: string; bytes: Uint8Array }> => {
   // SAFETY: a request's body in workerd is a byte stream, of Uint8Array
   // chunks; its type says `any` only for streams in general.
   const stream = request.body as ReadableStream<Uint8Array> | null;
@@ -122,7 +123,11 @@ const readRequest = async (
   }
   const read = requestOf(pathname, body);
   return "request" in read
-    ? { pathname, request: read.request, bytes }
+    ? {
+        pathname,
+        key: await keyOf(version, pathname, read.request),
+        bytes,
+      }
     : refused(400, read.error);
 };
 
@@ -153,12 +158,13 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     }
     const read = await readRequest(
       request,
-      pathname === "/build" ? "/build" : "/types"
+      pathname === "/build" ? "/build" : "/types",
+      version
     );
     if (read instanceof Response) {
       return read;
     }
-    const key = await keyOf(version, read.pathname, read.request);
+    const { key } = read;
     const kept = await this.kept(key);
     if (kept !== null) {
       return new Response(kept.body, {

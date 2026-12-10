@@ -3164,6 +3164,9 @@ describe("the package builder", () => {
       });
 
       expect(response.status).toBe(200);
+      expect(
+        JSON.parse(response.headers.get("x-builder-log") ?? "null")
+      ).toMatchObject({ outcome: "built", why: "incomplete" });
     });
 
     it("refuses types whose versions, types-only ones too, are more than a build may download, for now, never leaving one out for it", async () => {

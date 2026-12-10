@@ -480,12 +480,15 @@ export const storeAt = (
   /**
    * Each of `lock`'s versions fetched; one of `optional` (a types-only
    * version) refused, for good or for now, is left out rather than
-   * failing them all, unless the build's packages are too large.
+   * failing them all, unless the build's packages are too large. Returns
+   * false when any optional version failed transiently (`refusedForNow`),
+   * so the caller knows the answer is incomplete and must not be cached.
    */
   const fetchedAll = async (
     lock: GraspLock,
     optional: ReadonlySet<string> = new Set()
-  ): Promise<void> => {
+  ): Promise<boolean> => {
+    let complete = true;
     await eachAtMost(
       Object.values(lock.packages),
       limits.fetchesAtOnce,
@@ -502,10 +505,14 @@ export const storeAt = (
           ) {
             throw error;
           }
+          if (error.kind === "refusedForNow") {
+            complete = false;
+          }
           await rm(filesOf(locked), { recursive: true, force: true });
         }
       }
     );
+    return complete;
   };
   /** The link `name` makes in `modules` to version `version`'s folder of the layout: where it is, and where it leads. */
   const edge = (modules: string, name: string, version: string) => {

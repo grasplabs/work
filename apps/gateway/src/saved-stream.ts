@@ -53,12 +53,31 @@ export const savedAsPassed = ({
   };
   const reader = source.getReader();
   let passedOn = 0;
+  // The last byte of a `length`-byte stream is written to `toSave` only
+  // once EOF is seen: FixedLengthStream commits to R2 as soon as its
+  // final byte lands, so holding 1 byte stops an overlong stream from
+  // being kept before its trailing chunk is read.
+  let tail: Uint8Array | undefined;
+  /** Reads until a non-empty chunk or EOF (skipping zero-length byte chunks). */
+  const readNonEmpty = async (): Promise<ReadableStreamReadResult<unknown>> => {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- skip empty byte chunks
+      const next = await reader.read();
+      if (
+        next.done ||
+        !(next.value instanceof Uint8Array) ||
+        next.value.byteLength > 0
+      ) {
+        return next;
+      }
+    }
+  };
   return new ReadableStream<Uint8Array>(
     {
       pull: async (controller) => {
         let next: ReadableStreamReadResult<unknown>;
         try {
-          next = await reader.read();
+          next = await readNonEmpty();
         } catch (error) {
           await saved(async () => {
             await toSave.abort(error);
@@ -76,27 +95,69 @@ export const savedAsPassed = ({
             controller.error(short);
             return;
           }
+          const last = tail;
+          tail = undefined;
           await saved(async () => {
+            if (last !== undefined) {
+              await toSave.write(last);
+            }
             await toSave.close();
           });
           controller.close();
           return;
         }
         const part: unknown = next.value;
-        if (part instanceof Uint8Array) {
-          passedOn += part.byteLength;
+        if (!(part instanceof Uint8Array)) {
+          const invalid = new TypeError(`${who} sent a non-byte chunk.`);
+          try {
+            await reader.cancel(invalid);
+          } catch {
+            // Ended already.
+          }
+          await saved(async () => {
+            await toSave.abort(invalid);
+          });
+          controller.error(invalid);
+          return;
+        }
+        passedOn += part.byteLength;
+        if (passedOn > length) {
+          const long = new Error(`${who} sent more than ${length} bytes.`);
+          try {
+            await reader.cancel(long);
+          } catch {
+            // Ended already.
+          }
+          await saved(async () => {
+            await toSave.abort(long);
+          });
+          controller.error(long);
+          return;
+        }
+        if (passedOn === length) {
+          const prefix = part.subarray(0, part.byteLength - 1);
+          tail = part.subarray(part.byteLength - 1);
+          if (prefix.byteLength > 0) {
+            await saved(async () => {
+              await toSave.write(prefix);
+            });
+          }
+        } else {
           await saved(async () => {
             await toSave.write(part);
           });
-          controller.enqueue(part);
         }
+        controller.enqueue(part);
       },
       // The reader stopped: the save is left short, nothing kept.
       cancel: async (reason) => {
-        await reader.cancel(reason);
-        await saved(async () => {
-          await toSave.abort(reason);
-        });
+        try {
+          await reader.cancel(reason);
+        } finally {
+          await saved(async () => {
+            await toSave.abort(reason);
+          });
+        }
       },
     },
     { highWaterMark: 0 }

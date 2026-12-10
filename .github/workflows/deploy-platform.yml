@@ -246,9 +246,11 @@ jobs:
       - if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/router
         run: node ../../scripts/wrangler-deploy.ts --stage "$STAGE"
-      # The package builder's tarball bucket (apps/gateway/src/builder.ts),
-      # in the EU: a bucket's jurisdiction is set only when it is created,
-      # so create it before the gateway's first deploy binds it.
+      # The package builder's tarball and build-cache bucket
+      # (apps/gateway/src/builder.ts), in the EU: a bucket's jurisdiction is
+      # set only when it is created, so create it before the gateway's first
+      # deploy binds it, and expire cached build answers under `builds/`
+      # after 30 days so old builder versions never accumulate forever.
       - name: Create the package builder's bucket in the EU
         if: ${{ !inputs.secrets-only && steps.head.outputs.current == 'true' }}
         working-directory: apps/admin
@@ -259,6 +261,7 @@ jobs:
           if [ "$found" = "0" ]; then
             cf r2 buckets create --name "$bucket" --cf-r2-jurisdiction eu > /dev/null
           fi
+          cf r2 buckets lifecycle update "$bucket" --cf-r2-jurisdiction eu --force --rules '[{"id":"expire-builds","enabled":true,"conditions":{"prefix":"builds/"},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":2592000}}}]' > /dev/null
       # The gateway (apps/gateway, GRA-1217), next to the router:
       # every placed client's core reaches its own connect in its stage's
       # dispatch namespace through it, sends its mail through it, and will

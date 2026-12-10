@@ -90,12 +90,17 @@ const locked = await Promise.all(
 );
 const packages = Object.fromEntries(locked);
 const direct = Object.fromEntries(versions);
+// Against a deployed stage, vary `requested` per run so the gateway's
+// build cache never hides a broken container start or package store on a
+// gateway-only deploy; the builder ignores `requested`, so its output
+// bytes stay identical.
 const body = JSON.stringify({
   contract: packageBuilderContract,
   lock: {
     lockfileVersion: 2,
     registry: npmRegistryOrigin,
-    requested: direct,
+    requested:
+      stage === undefined ? direct : { ...direct, ms: `smoke-${Date.now()}` },
     direct,
     entries: versions.map(([name]) => name).toSorted(),
     packages,

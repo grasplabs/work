@@ -26,10 +26,11 @@ import { packagesHost } from "./package-store.ts";
 // platform's own cap on an object's pending work (15 minutes).
 //
 // A 200 of a build the builder says was built whole (its log record's
-// `outcome`) is marked cacheable (`cacheableHeader`): the same request
-// makes the same answer under the same builder, which the gateway keeps
-// for the next to ask it (builder.ts). Anything else (a refusal, a build
-// with an entry too large, a failure) is never kept.
+// `outcome`, with no `why` such as an incomplete types fetch) is marked
+// cacheable (`cacheableHeader`): the same request makes the same answer
+// under the same builder, which the gateway keeps for the next to ask it
+// (builder.ts). Anything else (a refusal, a build too large, an
+// incomplete types answer, a failure) is never kept.
 
 /** The port the builder serves on in its container (packages/builder's src/main.ts). */
 const builderPort = 8080;
@@ -60,6 +61,7 @@ const serving = async (port: Fetcher): Promise<boolean> => {
     const health = await port.fetch("http://container/health", {
       signal: AbortSignal.timeout(1000),
     });
+    await health.body?.cancel();
     return health.ok;
   } catch {
     return false;
@@ -130,7 +132,11 @@ export class BuilderInstance extends DurableObject {
       const passed = new Response(readable, answer);
       passed.headers.delete(logHeader);
       passed.headers.delete(cacheableHeader);
-      if (answer.status === 200 && record.data?.outcome === "built") {
+      if (
+        answer.status === 200 &&
+        record.data?.outcome === "built" &&
+        record.data.why === undefined
+      ) {
         passed.headers.set(cacheableHeader, "true");
       }
       this.ctx.waitUntil(

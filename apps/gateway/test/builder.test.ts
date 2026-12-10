@@ -307,8 +307,8 @@ const goneWhile = async (
   return status;
 };
 
-/** A container whose builder answers `status`, its log saying `outcome`, the answer marked by the container itself as one to keep. */
-const answeringWith = (status: number, outcome: string) =>
+/** A container whose builder answers `status`, its log saying `outcome` (and optional `why`), the answer marked by the container itself as one to keep. */
+const answeringWith = (status: number, outcome: string, why?: string) =>
   standIn(
     async () =>
       await Promise.resolve(
@@ -320,6 +320,7 @@ const answeringWith = (status: number, outcome: string) =>
               level: "info",
               event: "builder.built",
               outcome,
+              ...(why === undefined ? {} : { why }),
             }),
           },
         })
@@ -719,6 +720,29 @@ describe("the gateway's package builder", () => {
               "x-answer-length": "8",
             },
           }),
+        "long chunk": () =>
+          new Response(encoder.encode("more than eight"), {
+            headers: {
+              "x-builder-cacheable": "true",
+              "x-answer-length": "8",
+            },
+          }),
+        "long trailing": () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                controller.enqueue(encoder.encode("12345678"));
+                controller.enqueue(encoder.encode("9"));
+                controller.close();
+              },
+            }),
+            {
+              headers: {
+                "x-builder-cacheable": "true",
+                "x-answer-length": "8",
+              },
+            }
+          ),
       };
       const seen: Record<string, unknown> = {};
       for (const [asked, answer] of Object.entries(answers)) {
@@ -781,6 +805,18 @@ describe("the gateway's package builder", () => {
         short: {
           status: 200,
           read: "The builder sent 4 of 8 bytes.",
+          again: "built again",
+          reached: 2,
+        },
+        "long chunk": {
+          status: 200,
+          read: "The builder sent more than 8 bytes.",
+          again: "built again",
+          reached: 2,
+        },
+        "long trailing": {
+          status: 200,
+          read: "The builder sent more than 8 bytes.",
           again: "built again",
           reached: 2,
         },
@@ -1392,19 +1428,24 @@ describe("the gateway's package builder", () => {
     it("marks as one the gateway may keep only a 200 its builder says was built whole, never its container's own mark", async () => {
       const marks = await Promise.all(
         [
-          ["built-whole", 200, "built"],
-          ["too-large", 200, "too large"],
-          ["refused", 422, "refused"],
-        ].map(async ([name, status, outcome]) => {
+          ["built-whole", 200, "built", undefined],
+          ["built-incomplete", 200, "built", "incomplete"],
+          ["too-large", 200, "too large", undefined],
+          ["refused", 422, "refused", undefined],
+        ].map(async ([name, status, outcome, why]) => {
           const { cacheable } = await askedWith(
             String(name),
-            answeringWith(Number(status), String(outcome))
+            answeringWith(
+              Number(status),
+              String(outcome),
+              why === undefined ? undefined : String(why)
+            )
           );
           return cacheable;
         })
       );
 
-      expect(marks).toStrictEqual(["true", null, null]);
+      expect(marks).toStrictEqual(["true", null, null, null]);
     });
 
     it("has its object wait for the container's teardown, made once the answer is read, and for a lost one's", async () => {
