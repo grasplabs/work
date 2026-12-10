@@ -418,6 +418,7 @@ const words: Readonly<Record<string, MessageDescriptor>> = {
   "brain.restoring": msg`The Brain is being restored and can't take anything new right now. Try again in a few minutes.`,
   "brain.restore_refused": msg`This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way.`,
   "brain.correction_reused": msg`This correction was already saved in a different form. Make the correction again.`,
+  "brain.memory_reused": msg`This memory was already saved in a different form. Write it again.`,
   "brain.audience_not_yours": msg`You can share only with a team you're in, or with everyone, and with at least three people.`,
   "brain.share_reused": msg`This was already shared with different people. Share it again.`,
   "brain.share_taken_back": msg`This share was withdrawn or replaced. Share it again if you still want to.`,

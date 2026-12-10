@@ -2836,23 +2836,23 @@ export type EntitiesCursor = z.infer<typeof entitiesCursorSchema>;
 
 /**
  * Entities to find for a reader: of a kind, holding an exact identifier,
- * or a name (compared folded, whole), any of them together; at least one.
+ * or a name (compared folded, whole), matching a `search`, any of them
+ * together; with none of them, every entity they may see. A `search`
+ * matches an entity with a name they may see that holds it (folded, as a
+ * name is compared), or that a memory they may read is about whose
+ * statement holds each of its words, as written or as the start of a
+ * word (folded, as search folds words): never by what they may not read.
  * A page of at most `limit`, after `after`.
  */
-export const entitiesRequestSchema = z
-  .strictObject({
-    reader: readerSchema,
-    kind: z.enum(entityKinds).optional(),
-    identifier: identifierSchema.optional(),
-    name: someText(valueMaxLength).optional(),
-    after: entitiesCursorSchema.optional(),
-    limit: z.int().min(1).max(memoriesReadMax).default(memoriesReadMax),
-  })
-  .refine(
-    ({ kind, identifier, name }) =>
-      kind !== undefined || identifier !== undefined || name !== undefined,
-    { message: "Names no kind, identifier or name" }
-  );
+export const entitiesRequestSchema = z.strictObject({
+  reader: readerSchema,
+  kind: z.enum(entityKinds).optional(),
+  identifier: identifierSchema.optional(),
+  name: someText(valueMaxLength).optional(),
+  search: someText(valueMaxLength).optional(),
+  after: entitiesCursorSchema.optional(),
+  limit: z.int().min(1).max(memoriesReadMax).default(memoriesReadMax),
+});
 export type EntitiesRequest = z.input<typeof entitiesRequestSchema>;
 
 /**
@@ -2871,8 +2871,10 @@ export interface EntityPage {
    * it (what makes it seen, and where it stands), the memory that gave
    * its name, and the earliest that gave each name or identifier asked;
    * and the first such memory of the entity past the page, which `more`
-   * says follows. None for what rests on a writer's word. For the host
-   * to keep with what it hands on (a run's pins); never shown to anyone.
+   * says follows. None for what rests on a writer's word, nor for what a
+   * `search` matched: only a person's own page searches, and hands on
+   * nothing. For the host to keep with what it hands on (a run's pins);
+   * never shown to anyone.
    */
   restsOn: SourceVersionRef[];
   /**

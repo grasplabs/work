@@ -62,7 +62,7 @@ describe("sharing a memory with everyone in a small company", () => {
     await expect(anna.api.brainMemories.publish(share())).rejects.toThrow(
       brainMemoryErrors.create("brain.audience_not_yours").message
     );
-    const benFinds = await ben.api.brainMemories.entities("customer");
+    const benFinds = await ben.api.brainMemories.shelf();
     await signedInApi(idp, "user");
     const larger = await anna.api.brainMemories.shareAudiences();
     const shared = await anna.api.brainMemories.publish(share());

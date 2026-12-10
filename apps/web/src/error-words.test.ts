@@ -217,6 +217,7 @@ const areaCodes: [string, string][] = [
   }),
   ...personCodes(brainMemoryErrors, {
     "brain.correction_reused": true,
+    "brain.memory_reused": true,
     "brain.audience_not_yours": true,
     "brain.share_reused": true,
     "brain.share_taken_back": true,

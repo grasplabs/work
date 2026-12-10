@@ -7,6 +7,10 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: nl\n"
 
+#: src/brain/memory-document.tsx
+msgid "“{quote}”"
+msgstr "‘{quote}’"
+
 #. A statement, quoted. Use the quotation marks of your language.
 #: src/brain/brain.ts
 msgid "“{text}”"
@@ -385,6 +389,10 @@ msgstr "{count, plural, one {# levering geweigerd in de laatste zeven dagen: het
 msgid "{count, plural, one {# delivery told to try again in the last seven days: a workflow it starts or a run waiting for it couldn't take it then.} other {# deliveries told to try again in the last seven days: a workflow they start or a run waiting for them couldn't take them then.}}"
 msgstr "{count, plural, one {# levering kreeg in de laatste zeven dagen het verzoek het opnieuw te proberen: een workflow die ze start of een run die erop wacht kon ze toen niet aannemen.} other {# leveringen kregen in de laatste zeven dagen het verzoek het opnieuw te proberen: een workflow die ze starten of een run die erop wacht kon ze toen niet aannemen.}}"
 
+#: src/brain/memories-page.tsx
+msgid "{count, plural, one {# disagreement to settle} other {# disagreements to settle}}"
+msgstr "{count, plural, one {# tegenstrijdigheid om op te lossen} other {# tegenstrijdigheden om op te lossen}}"
+
 #: src/brain/brain.ts
 msgid "{count, plural, one {# employee interviewed} other {# employees interviewed}}"
 msgstr "{count, plural, one {# medewerker geïnterviewd} other {# medewerkers geïnterviewd}}"
@@ -416,6 +424,10 @@ msgstr "{count, plural, one {# interview in week {week}} other {# interviews in 
 #: src/chat/approval-parts.tsx
 msgid "{count, plural, one {# item} other {# items}}"
 msgstr "{count, plural, one {# item} other {# items}}"
+
+#: src/brain/memory-words.tsx
+msgid "{count, plural, one {# memory} other {# memories}}"
+msgstr "{count, plural, one {# herinnering} other {# herinneringen}}"
 
 #: src/frame/ui-words.tsx
 msgid "{count, plural, one {# more line} other {# more lines}}"
@@ -884,6 +896,11 @@ msgstr "{label}, alleen-lezen"
 #: src/brain/brain-markdown.ts
 msgid "{label}:"
 msgstr "{label}:"
+
+#. what a memory is filed under, and the value it holds
+#: src/brain/memory-document.tsx
+msgid "{label}: {held}"
+msgstr "{label}: {held}"
 
 #: src/frame/ui-words.tsx
 msgid "{label}. {summary}"
@@ -1838,9 +1855,13 @@ msgstr "**Grasp:**"
 msgid "**You:**"
 msgstr "**Jij:**"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "<0>{label}</0>: {held}"
 msgstr "<0>{label}</0>: {held}"
+
+#: src/brain/memories-page.tsx
+msgid "<0><1><2/></1></0>: {label}"
+msgstr "<0><1><2/></1></0>: {label}"
 
 #: src/interview/countdown.tsx
 msgid "1 minute left"
@@ -2188,7 +2209,7 @@ msgstr "Waarover"
 msgid "About {about}: {statement}"
 msgstr "Over {about}: {statement}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "About {aboutShown}"
 msgstr "Over {aboutShown}"
 
@@ -2270,7 +2291,7 @@ msgctxt "settings group"
 msgid "Account"
 msgstr "Account"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Accounteigenaar"
@@ -2507,6 +2528,14 @@ msgstr "Voeg realistische testgegevens toe aan de App, een paar records per tabe
 #: src/apps/indexes-view.tsx
 msgid "Add search"
 msgstr "Zoeken toevoegen"
+
+#: src/brain/memory-document.tsx
+msgid "Add something to remember"
+msgstr "Iets toevoegen om te onthouden"
+
+#: src/brain/memory-document.tsx
+msgid "Add something to remember…"
+msgstr "Iets toevoegen om te onthouden…"
 
 #: src/chat/draft-card.tsx
 msgid "Add task"
@@ -2865,7 +2894,7 @@ msgstr "Staat er al, voor het geval je een van deze bedoelt"
 msgid "Already removed"
 msgstr "Al verwijderd"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Also called"
 msgstr "Ook wel"
@@ -3295,6 +3324,11 @@ msgstr "Moet hij iets altijd weten?"
 msgid "App"
 msgstr "App"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "App"
+msgstr "App"
+
 #: src/apps/app-data.tsx
 #: src/connections/connection-list.tsx
 msgid "App {app}"
@@ -3461,11 +3495,6 @@ msgstr "Met goedkeuring vervangt hij de eigen skill {name} van het team {team} v
 #: src/routes/_shell.apps.$app.tsx
 #: src/routes/_shell.apps.index.tsx
 #: src/settings/stephen-settings.tsx
-msgid "Apps"
-msgstr "Apps"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Apps"
 msgstr "Apps"
 
@@ -3879,7 +3908,7 @@ msgstr "Automatisch: {modelName}"
 msgid "Automatic: same as the default model"
 msgstr "Automatisch: hetzelfde als het standaardmodel"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Availability"
 msgstr "Beschikbaarheid"
@@ -4238,7 +4267,8 @@ msgstr "Kan nu niet worden getoond."
 #: src/apps/field-editor.tsx
 #: src/apps/release-controls.tsx
 #: src/brain/goals-editor.tsx
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-words.tsx
 #: src/chat/brain-questions.tsx
@@ -4861,6 +4891,7 @@ msgid "Clear"
 msgstr "Wissen"
 
 #: src/agents/setup/apps-picker.tsx
+#: src/brain/memories-page.tsx
 #: src/frame/ui-words.tsx
 #: src/routes/_shell.connectors.index.tsx
 #: src/settings/add-connection/words.ts
@@ -5051,7 +5082,7 @@ msgstr "Company Brain, alleen lezen. Dit kan oproepen en opzoeken wat iedereen i
 msgid "Company instructions"
 msgstr "Instructies van het bedrijf"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Complaint"
 msgstr "Klacht"
@@ -5103,7 +5134,7 @@ msgstr "Bevestig je goedkeuring"
 msgid "Confirm your rejection"
 msgstr "Bevestig je afwijzing"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Confirmed"
 msgstr "Bevestigd"
 
@@ -5129,7 +5160,7 @@ msgstr "Bevestigd door de {role}"
 msgid "Confirmed by the board"
 msgstr "Bevestigd door de directie"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Confirmed by you"
 msgstr "Door jou bevestigd"
 
@@ -5316,6 +5347,11 @@ msgstr "Bezig met koppelen…"
 msgid "Connection"
 msgstr "Verbinding"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Connection"
+msgstr "Koppeling"
+
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
 msgid "Connection"
@@ -5344,11 +5380,6 @@ msgstr "Verbindingstrigger voor {workflow} ({event})"
 #: src/brain/brain.ts
 msgid "Connections"
 msgstr "Koppelingen"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Connections"
-msgstr "Verbindingen"
 
 #: src/apps/settings-sections.ts
 msgctxt "an app's settings section"
@@ -5384,7 +5415,7 @@ msgstr "Koppelt met inloggegevens"
 msgid "Consent"
 msgstr "Toestemming"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Contact"
 msgstr "Contactpersoon"
@@ -5451,12 +5482,12 @@ msgstr "Doorgaan als Grasp-medewerker"
 msgid "Contract"
 msgstr "Contract"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Contract end"
 msgstr "Einde contract"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Contract value"
 msgstr "Contractwaarde"
@@ -5489,7 +5520,7 @@ msgctxt "a source of the Brain"
 msgid "Copied from a connected system"
 msgstr "Gekopieerd uit een gekoppeld systeem"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Copied from a connected system, version {version}"
 msgstr "Gekopieerd uit een gekoppeld systeem, versie {version}"
 
@@ -5586,6 +5617,10 @@ msgstr "URL van {name} kopiëren"
 msgid "Copying didn't work"
 msgstr "Kopiëren is niet gelukt"
 
+#: src/brain/memory-document.tsx
+msgid "Correct"
+msgstr "Corrigeren"
+
 #: src/settings/interview-links.tsx
 msgid "Correct the address"
 msgstr "Corrigeer het adres"
@@ -5594,11 +5629,15 @@ msgstr "Corrigeer het adres"
 msgid "Correct the address of {name}"
 msgstr "Corrigeer het adres van {name}"
 
+#: src/brain/memory-document.tsx
+msgid "Correct: {statement}"
+msgstr "Corrigeren: {statement}"
+
 #: src/activity/audit-event.tsx
 msgid "Cost"
 msgstr "Kosten"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Cost"
 msgstr "Kosten"
@@ -5816,15 +5855,15 @@ msgctxt "a step's state"
 msgid "current step"
 msgstr "huidige stap"
 
-#: src/brain/memories-page.tsx
-msgctxt "what the Brain remembers about something"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Customer"
 msgstr "Klant"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Customers"
-msgstr "Klanten"
+#: src/brain/memory-words.tsx
+msgctxt "what the Brain remembers about something"
+msgid "Customer"
+msgstr "Klant"
 
 #: src/frame/ui-words.tsx
 msgctxt "cells cut out"
@@ -5904,7 +5943,7 @@ msgstr "Dagen"
 msgid "Days it runs"
 msgstr "Dagen waarop hij draait"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Deadline"
 msgstr "Deadline"
@@ -5937,7 +5976,7 @@ msgctxt "inbox item kind"
 msgid "Decision"
 msgstr "Beslissing"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Decision"
 msgstr "Besluit"
@@ -6010,7 +6049,7 @@ msgstr "Standaard"
 msgid "Default model"
 msgstr "Standaardmodel"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Definition"
 msgstr "Definitie"
@@ -6225,7 +6264,7 @@ msgstr "Beschreven in de interviews van het team."
 msgid "Described, but not seen: {toldOnly}."
 msgstr "Beschreven, maar niet gezien: {toldOnly}."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Description"
 msgstr "Beschrijving"
@@ -6429,6 +6468,10 @@ msgstr "Werkte niet"
 #: src/settings/directory-reads.tsx
 msgid "Directory"
 msgstr "Directory"
+
+#: src/brain/memories-page.tsx
+msgid "Disagreements to settle"
+msgstr "Tegenstrijdigheden om op te lossen"
 
 #: src/drafts/draft-history.tsx
 msgid "Discard all unpublished changes"
@@ -6804,7 +6847,7 @@ msgstr "Uiterlijk {due}"
 msgid "Dunes"
 msgstr "Duinen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Duration"
 msgstr "Duur"
@@ -7020,7 +7063,7 @@ msgstr "Gloed"
 msgid "Employee interviews"
 msgstr "Interviews met medewerkers"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Employer"
 msgstr "Werkgever"
@@ -7400,7 +7443,7 @@ msgstr "Elk woord helpt {who} hier beter in te worden."
 #: src/agents/agent-facts.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/words.ts
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/app/words.ts
 #: src/onboarding/leads-step.tsx
@@ -7550,7 +7593,7 @@ msgstr "Alles wat we zeggen, direct terug te lezen."
 msgid "Everything you told me is removed for good and cannot be brought back. Is only something wrong? Then put it right with “Add it” instead."
 msgstr "Alles wat je me hebt verteld, wordt voorgoed verwijderd en is niet terug te halen. Klopt er alleen iets niet? Verbeter het dan met ‘Voeg het toe’."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Evidence"
 msgstr "Onderbouwing"
@@ -7581,7 +7624,7 @@ msgstr "Precies wat wordt verstuurd"
 msgid "Example"
 msgstr "Voorbeeld"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Expertise"
 msgstr "Expertise"
@@ -7726,7 +7769,7 @@ msgstr "Het snelst. Voor eenvoudige routinetaken."
 msgid "Favourites"
 msgstr "Favorieten"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Feature"
 msgstr "Functie"
@@ -7736,7 +7779,7 @@ msgctxt "a source of the Brain"
 msgid "Fetched from a connection"
 msgstr "Opgehaald uit een verbinding"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Fetched from a connection, version {version}"
 msgstr "Opgehaald uit een verbinding, versie {version}"
 
@@ -8119,6 +8162,10 @@ msgstr "Voor als de aanbieder van het standaardmodel uitvalt"
 msgid "For whom"
 msgstr "Voor wie"
 
+#: src/brain/memory-document.tsx
+msgid "Forget"
+msgstr "Vergeten"
+
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation"
 msgstr "Ons eerste gesprek wissen"
@@ -8126,6 +8173,10 @@ msgstr "Ons eerste gesprek wissen"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Forget our first conversation?"
 msgstr "Ons eerste gesprek wissen?"
+
+#: src/brain/memory-document.tsx
+msgid "Forget: {statement}"
+msgstr "Vergeten: {statement}"
 
 #: src/activity/audit-words.ts
 msgid "Forgot an erased member as the one who answered the Brain's questions"
@@ -8135,9 +8186,13 @@ msgstr "Een gewist lid vergeten als degene die de vragen van het Brain beantwoor
 msgid "Forgot something? Add it"
 msgstr "Iets vergeten? Voeg het toe"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Forgotten, kept as history"
 msgstr "Vergeten, bewaard als geschiedenis"
+
+#: src/brain/memory-document.tsx
+msgid "Forgotten: {statement}"
+msgstr "Vergeten: {statement}"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -8164,7 +8219,7 @@ msgstr "Heeft een nieuw beveiligingsadvies voor goedgekeurde pakketten gevonden"
 msgid "Found in {source}"
 msgstr "Gevonden in {source}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Frequency"
 msgstr "Frequentie"
@@ -8182,11 +8237,11 @@ msgstr "Van {from}"
 msgid "From {from} · {job}"
 msgstr "Van {from} · {job}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a chat app, version {version}"
 msgstr "Uit een chat-app, versie {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a chat, version {version}"
 msgstr "Uit een chat, versie {version}"
 
@@ -8194,7 +8249,7 @@ msgstr "Uit een chat, versie {version}"
 msgid "From a webhook"
 msgstr "Via een webhook"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From a workflow run, version {version}"
 msgstr "Uit een workflowrun, versie {version}"
 
@@ -8203,7 +8258,7 @@ msgctxt "inbox item kind: something an App told the person"
 msgid "From an App"
 msgstr "Van een App"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From an upload, version {version}"
 msgstr "Uit een upload, versie {version}"
 
@@ -8211,7 +8266,7 @@ msgstr "Uit een upload, versie {version}"
 msgid "From Google Drive. I read only the files you add."
 msgstr "Uit Google Drive. Ik lees alleen de bestanden die je toevoegt."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From how a team works, version {version}"
 msgstr "Uit hoe een team werkt, versie {version}"
 
@@ -8219,19 +8274,19 @@ msgstr "Uit hoe een team werkt, versie {version}"
 msgid "From SharePoint or OneDrive. I read only the files you add."
 msgstr "Uit SharePoint of OneDrive. Ik lees alleen de bestanden die je toevoegt."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From the company's teams, version {version}"
 msgstr "Uit de teams van het bedrijf, versie {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From the company's vision, version {version}"
 msgstr "Uit de visie van het bedrijf, versie {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From what people across the company say, version {version}"
 msgstr "Uit wat mensen in het hele bedrijf zeggen, versie {version}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From what your team said, version {version}"
 msgstr "Uit wat je team zei, versie {version}"
 
@@ -8243,7 +8298,7 @@ msgstr "Uit jullie {suite}, jullie documenten en wat mensen aanvroegen."
 msgid "From your documents and what people asked for."
 msgstr "Uit jullie documenten en wat mensen aanvroegen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "From your interview, version {version}"
 msgstr "Uit je interview, versie {version}"
 
@@ -8396,7 +8451,7 @@ msgstr "Naar Grasp"
 msgid "Goal"
 msgstr "Doel"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Goal"
 msgstr "Doel"
@@ -9144,6 +9199,7 @@ msgid "Hire-to-Retire"
 msgstr "Hire-to-Retire"
 
 #: src/apps/app-data.tsx
+#: src/brain/memory-document.tsx
 msgid "History"
 msgstr "Geschiedenis"
 
@@ -9538,10 +9594,6 @@ msgstr "In Workflows"
 msgid "In your apps"
 msgstr "In je apps"
 
-#: src/brain/memories-page.tsx
-msgid "In your own words, as you would tell a colleague."
-msgstr "In je eigen woorden, zoals je het een collega zou vertellen."
-
 #: src/frame/app-sidebar.tsx
 #: src/inbox/inbox-page.tsx
 #: src/inbox/inbox-pending.tsx
@@ -9573,7 +9625,7 @@ msgctxt "a table's indexes"
 msgid "Indexes"
 msgstr "Indexen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Industry"
 msgstr "Branche"
@@ -9615,7 +9667,7 @@ msgstr "Invoer, als JSON"
 msgid "Installed Grasp's skills with a release"
 msgstr "De skills van Grasp met een release geïnstalleerd"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Instruction"
 msgstr "Instructie"
@@ -9987,10 +10039,6 @@ msgstr "Het ging vandaag door geen andere workflow."
 msgid "It works in no app."
 msgstr "Hij werkt in geen enkele app."
 
-#: src/brain/memories-page.tsx
-msgid "It's wrong"
-msgstr "Dit klopt niet"
-
 #: src/frame/ui-words.tsx
 msgid "item"
 msgstr "item"
@@ -10282,6 +10330,10 @@ msgstr "Behouden"
 msgid "Kept access at the provider for an account connected again"
 msgstr "De toegang bij de provider behouden voor een opnieuw gekoppeld account"
 
+#: src/brain/memory-document.tsx
+msgid "Kept as your own word, for you alone. Enter saves, Escape cancels."
+msgstr "Bewaard als je eigen woord, alleen voor jou. Enter slaat op, Escape annuleert."
+
 #: src/workflows/kept-state.tsx
 msgid "Kept between runs"
 msgstr "Bewaard tussen runs"
@@ -10325,7 +10377,6 @@ msgid "Keyboard shortcuts"
 msgstr "Sneltoetsen"
 
 #: src/apps/resource-bindings.tsx
-#: src/brain/memories-page.tsx
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Kind"
 msgstr "Soort"
@@ -10352,7 +10403,7 @@ msgstr "Bekend"
 msgid "Language"
 msgstr "Taal"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Language"
 msgstr "Taal"
@@ -10458,7 +10509,7 @@ msgstr "Opmaak"
 msgid "Lead"
 msgstr "Teamleider"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Lead"
 msgstr "Leiding"
@@ -10471,7 +10522,7 @@ msgstr "Leadopvolger"
 msgid "Leads get their link {when}. Everyone else right after their lead has talked to me."
 msgstr "Teamleiders krijgen hun link {when}. De rest van het team zodra hun teamleider met mij heeft gesproken."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Learned {learned}"
 msgstr "Geleerd op {learned}"
 
@@ -10871,7 +10922,7 @@ msgstr "De waarde wordt geladen"
 msgid "Loading…"
 msgstr "Laden…"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Location"
 msgstr "Locatie"
@@ -11132,7 +11183,7 @@ msgstr "{app} beheren"
 msgid "Manage {label}"
 msgstr "{label} beheren"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Manager"
 msgstr "Leidinggevende"
@@ -11202,7 +11253,7 @@ msgctxt "a group of an app's tools"
 msgid "Meetings"
 msgstr "Vergaderingen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Member"
 msgstr "Lid"
@@ -11225,6 +11276,7 @@ msgstr "Leden zien het bij Connectoren."
 
 #: src/brain/brain-section.tsx
 #: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 #: src/brain/sources-page.tsx
 msgctxt "the Brain's memories page"
 msgid "Memories"
@@ -11428,10 +11480,6 @@ msgstr "Meer herinneringen spreken het tegen."
 #: src/brain/work-knowledge.tsx
 msgid "More people are asked about it in the next interviews."
 msgstr "In de volgende interviews worden meer mensen erover gevraagd."
-
-#: src/brain/memories-page.tsx
-msgid "More sources say other things: open it to see them all."
-msgstr "Meer bronnen zeggen iets anders: open het om ze allemaal te zien."
 
 #: src/brain/sources-page.tsx
 msgid "More was found than fits: these are the best of it."
@@ -11816,7 +11864,7 @@ msgstr "Volgende run {when} ({zone})"
 msgid "Next run: {next}"
 msgstr "Volgende run: {next}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Next step"
 msgstr "Volgende stap"
@@ -12053,7 +12101,7 @@ msgstr "geen regels"
 msgid "No longer declared"
 msgstr "Niet meer gedeclareerd"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "No longer held since {ended}"
 msgstr "Geldt niet meer sinds {ended}"
 
@@ -12859,6 +12907,10 @@ msgstr "Er is nog niets met je gedeeld."
 msgid "Nothing matches “{query}”."
 msgstr "Niets komt overeen met ‘{query}’."
 
+#: src/brain/memories-page.tsx
+msgid "Nothing matches {search}"
+msgstr "Niets komt overeen met {search}"
+
 #: src/onboarding/connector-search.tsx
 msgid "Nothing matches. Type its name to ask for it."
 msgstr "Niets gevonden. Typ de naam om het aan te vragen."
@@ -12879,13 +12931,13 @@ msgstr "Zolang hij gepauzeerd is, start er niets nieuws. Geplande tijden die voo
 msgid "Nothing new: it needs no admin."
 msgstr "Niets nieuws: er is geen beheerder nodig."
 
-#: src/brain/memories-page.tsx
-msgid "Nothing of this kind you may read yet"
-msgstr "Nog niets van deze soort dat jij mag lezen"
-
 #: src/brain/opportunities-page.tsx
 msgid "Nothing proposed yet"
 msgstr "Nog niets voorgesteld"
+
+#: src/brain/memories-page.tsx
+msgid "Nothing remembered yet"
+msgstr "Nog niets onthouden"
 
 #: src/settings/directory-placement.tsx
 msgid "Nothing shared with a team reaches them yet. Add each to one, and the directory keeps your choice."
@@ -12955,17 +13007,13 @@ msgstr "Er is niets toegevoegd. Corrigeer deze rijen en probeer het opnieuw."
 msgid "Nothing yet"
 msgstr "Nog niets"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Nothing you can read"
 msgstr "Niets wat je mag lezen"
 
 #: src/brain/sources-page.tsx
 msgid "Nothing you may read holds {missing}."
 msgstr "Niets wat je mag lezen bevat {missing}."
-
-#: src/brain/memories-page.tsx
-msgid "Nothing you may read is disputed."
-msgstr "Niets wat jij mag lezen wordt betwist."
 
 #: src/brain/sources-page.tsx
 msgid "Nothing you may read matched."
@@ -13410,7 +13458,7 @@ msgstr "Alleen wie hem maakte"
 msgid "Only you"
 msgstr "Alleen jij"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgctxt "a memory nobody else may read"
 msgid "Only you"
@@ -13795,7 +13843,7 @@ msgstr "Jij bent eigenaar"
 msgid "Owner"
 msgstr "Eigenaar"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Owner"
 msgstr "Eigenaar"
@@ -13806,7 +13854,7 @@ msgctxt "who answers for an app"
 msgid "Owner"
 msgstr "Eigenaar"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Owns"
 msgstr "Is eigenaar van"
@@ -14045,11 +14093,6 @@ msgstr "personen"
 msgid "People"
 msgstr "Mensen"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "People"
-msgstr "Personen"
-
 #: src/brain/brain-source-contents.tsx
 msgctxt "column: how many people"
 msgid "People"
@@ -14111,6 +14154,11 @@ msgstr "Persoon"
 
 #: src/apps/field-kinds.tsx
 msgctxt "a kind of field"
+msgid "Person"
+msgstr "Persoon"
+
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
 msgid "Person"
 msgstr "Persoon"
 
@@ -14274,7 +14322,7 @@ msgstr "Positie"
 msgid "Prague"
 msgstr "Praag"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Preference"
 msgstr "Voorkeur"
@@ -14364,7 +14412,7 @@ msgstr "Vorige maand"
 msgid "Previous page"
 msgstr "Vorige pagina"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Price"
 msgstr "Prijs"
@@ -14377,10 +14425,10 @@ msgstr "Privacy"
 msgid "Problems"
 msgstr "Problemen"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Products"
-msgstr "Producten"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Product"
+msgstr "Product"
 
 #: src/routes/_shell.settings.profile.tsx
 #: src/settings/sections.ts
@@ -14393,17 +14441,17 @@ msgstr "Profiel"
 msgid "Progress"
 msgstr "Voortgang"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Projects"
-msgstr "Projecten"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Project"
+msgstr "Project"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
 msgid "Projects and tasks"
 msgstr "Projecten en taken"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Promise"
 msgstr "Toezegging"
@@ -14469,7 +14517,7 @@ msgctxt "business process"
 msgid "Purchase-to-Pay"
 msgstr "Purchase-to-Pay"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Purpose"
 msgstr "Doel"
@@ -14636,7 +14684,7 @@ msgstr "Gelezen uit een gedeelde verbinding"
 msgid "Read from a shared connection on {readOn}"
 msgstr "Gelezen uit een gedeelde verbinding op {readOn}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Read from a shared connection, version {version}"
 msgstr "Gelezen uit een gedeelde verbinding, versie {version}"
 
@@ -15189,7 +15237,7 @@ msgstr "Hernoemd tot {name}"
 msgid "Renames the table {from} to {to}; its records go with it."
 msgstr "Hernoemt de tabel {from} naar {to}; de records gaan mee."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Renewal date"
 msgstr "Verlengingsdatum"
@@ -15262,7 +15310,7 @@ msgstr "Aangevraagd op {date}"
 msgid "Required"
 msgstr "Verplicht"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Requirement"
 msgstr "Eis"
@@ -15344,7 +15392,7 @@ msgctxt "a tool's state"
 msgid "Responded"
 msgstr "Beantwoord"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Responsibility"
 msgstr "Verantwoordelijkheid"
@@ -15537,7 +15585,7 @@ msgstr "Risk-to-Compliance"
 msgid "Role"
 msgstr "Rol"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Role"
 msgstr "Rol"
@@ -15575,10 +15623,10 @@ msgstr "Geheim vernieuwen"
 msgid "Rotate the secret of {name}?"
 msgstr "Het geheim van {name} vernieuwen?"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Routines"
-msgstr "Routines"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Routine"
+msgstr "Routine"
 
 #: src/frame/ui-words.tsx
 msgctxt "a table's row, one"
@@ -15895,7 +15943,7 @@ msgstr "Eerst opslaan"
 msgid "Save link"
 msgstr "Link opslaan"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Save the correction"
 msgstr "Correctie opslaan"
 
@@ -15922,6 +15970,10 @@ msgstr "Opgeslagen als {named}"
 #: src/apps/blueprints.tsx
 msgid "Saved as a blueprint"
 msgstr "Opgeslagen als blueprint"
+
+#: src/brain/memory-document.tsx
+msgid "Saved for you alone. <0><1>See your own notes on it</1></0>"
+msgstr "Alleen voor jou opgeslagen. <0><1>Bekijk je eigen notities hierover</1></0>"
 
 #: src/activity/audit-words.ts
 msgid "Saved instructions"
@@ -15978,11 +16030,7 @@ msgstr "Zeggen dat het is gebeurd?"
 msgid "Say it like you'd tell a colleague. Grasp works out what to make."
 msgstr "Zeg het zoals je het een collega zou vertellen. Grasp bedenkt wat het maakt."
 
-#: src/brain/memories-page.tsx
-msgid "Say this is wrong: {statement}"
-msgstr "Zeggen dat dit niet klopt: {statement}"
-
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Say this one is right: {statement}"
 msgstr "Zeggen dat deze klopt: {statement}"
 
@@ -16074,6 +16122,10 @@ msgstr "Je nieuwste berichten zijn nog niet doorzoekbaar. Verwijder chats die je
 msgid "Search events by person or ID"
 msgstr "Gebeurtenissen zoeken op persoon of ID"
 
+#: src/brain/memories-page.tsx
+msgid "Search finds names and what memories you may read say. Try other words."
+msgstr "Zoeken vindt namen en wat herinneringen zeggen die je mag lezen. Probeer andere woorden."
+
 #: src/apps/indexes-view.tsx
 msgid "Search in {searched}"
 msgstr "Zoeken in {searched}"
@@ -16086,10 +16138,18 @@ msgstr "Links zoeken"
 msgid "Search members"
 msgstr "Leden zoeken"
 
+#: src/brain/memories-page.tsx
+msgid "Search memories"
+msgstr "Herinneringen doorzoeken"
+
 #: src/frame/ui-words.tsx
 #: src/settings/ai-providers.tsx
 msgid "Search models"
 msgstr "Modellen zoeken"
+
+#: src/brain/memories-page.tsx
+msgid "Search names and what they hold"
+msgstr "Zoek op namen en wat erover bekend is"
 
 #: src/onboarding/leads-step.tsx
 msgid "Search people"
@@ -16505,7 +16565,7 @@ msgstr "Instellen"
 msgid "Shape"
 msgstr "Vorm"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/drafts/share-with-team.tsx
 msgid "Share"
 msgstr "Delen"
@@ -16535,7 +16595,7 @@ msgstr "Delen zodra het klaar is"
 msgid "Share the report"
 msgstr "Verslag delen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Share this memory?"
 msgstr "Deze herinnering delen?"
 
@@ -16547,7 +16607,7 @@ msgstr "Deel in plaats daarvan deze versie"
 msgid "Share with a team"
 msgstr "Met een team delen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Share with others: {statement}"
 msgstr "Delen met anderen: {statement}"
 
@@ -16559,11 +16619,11 @@ msgstr "Met het bedrijf delen"
 msgid "Share with your team"
 msgstr "Delen met je team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "Share…"
 msgstr "Delen…"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared {when}"
 msgstr "Gedeeld op {when}"
 
@@ -16591,19 +16651,19 @@ msgstr "Gedeelde uploads"
 msgid "Shared with"
 msgstr "Gedeeld met"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with a team you are no longer in."
 msgstr "Gedeeld met een team waar je niet meer in zit."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with everyone."
 msgstr "Gedeeld met iedereen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared with team {team}."
 msgstr "Gedeeld met team {team}."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Shared. It shows under the same name for those you shared it with."
 msgstr "Gedeeld. Wie het mag lezen, ziet het onder dezelfde naam."
 
@@ -16712,7 +16772,7 @@ msgid "Show less"
 msgstr "Minder tonen"
 
 #: src/brain/learned-section.tsx
-#: src/brain/memories-page.tsx
+#: src/brain/memories-show-more.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/answer-steps.tsx
 #: src/chat/approval-parts.tsx
@@ -17187,7 +17247,7 @@ msgstr "Iemand heeft dit bestand opgeslagen sinds je begon. Zet je wijzigingen o
 msgid "Someone starts it, here or by asking Grasp."
 msgstr "Iemand start hem, hier of door het Grasp te vragen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Someone's own word"
 msgstr "Iemands eigen woord"
 
@@ -17230,11 +17290,7 @@ msgstr "Er ging iets mis. In de balk bovenaan staat hoe je dit oplost."
 msgid "Something went wrong. Try again, and contact Grasp support if it keeps happening."
 msgstr "Er ging iets mis. Probeer het opnieuw, en neem contact op met Grasp-support als het blijft gebeuren."
 
-#: src/brain/memories-page.tsx
-msgid "something without a name"
-msgstr "iets zonder naam"
-
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Something you corrected, which you can no longer read"
 msgstr "Iets wat je hebt gecorrigeerd en niet meer mag lezen"
 
@@ -17296,10 +17352,21 @@ msgctxt "where an answer comes from"
 msgid "Sources"
 msgstr "Bronnen"
 
-#: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 msgid "Sources disagree"
 msgstr "Bronnen spreken elkaar tegen"
+
+#: src/brain/memory-document.tsx
+msgid "Sources disagree — which one is right?"
+msgstr "Bronnen spreken elkaar tegen. Welke klopt?"
+
+#: src/brain/memories-page.tsx
+msgid "Sources disagree on something here"
+msgstr "Bronnen spreken elkaar hier ergens tegen"
+
+#: src/brain/memory-document.tsx
+msgid "Sources disagree on: {label}"
+msgstr "Bronnen spreken elkaar tegen over: {label}"
 
 #: src/brain/sources-page.tsx
 msgid "Sources you may read"
@@ -17501,7 +17568,7 @@ msgstr "Uitspraken"
 msgid "Status"
 msgstr "Status"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Status"
 msgstr "Status"
@@ -17529,7 +17596,7 @@ msgstr "Blijven volledig anoniem en worden pas zichtbaar als 5 of meer collega's
 msgid "Step"
 msgstr "Stap"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Step"
 msgstr "Stap"
@@ -17742,12 +17809,12 @@ msgstr "Samenvatter"
 msgid "Sums up the week's work for the team."
 msgstr "Vat het werk van de week samen voor het team."
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Suppliers"
-msgstr "Leveranciers"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Supplier"
+msgstr "Leverancier"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Supplies"
 msgstr "Levert"
@@ -17846,15 +17913,15 @@ msgstr "{integrationName} van {appName} afhalen"
 msgid "Take {name} on for the company"
 msgstr "{name} overnemen voor het bedrijf"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back"
 msgstr "Terugnemen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back what you shared"
 msgstr "Terugnemen wat je deelde"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "Take back what you shared: {statement}"
 msgstr "Terugnemen wat je deelde: {statement}"
 
@@ -17919,12 +17986,17 @@ msgstr "taken"
 msgid "Team"
 msgstr "Team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Team"
+msgstr "Team"
+
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Team"
 msgstr "Team"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 #: src/brain/sources-page.tsx
 #: src/connections/connection-audience.tsx
 msgid "Team {name}"
@@ -17978,11 +18050,6 @@ msgstr "Teamomvang onbekend."
 msgid "Teams"
 msgstr "Teams"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Teams"
-msgstr "Teams"
-
 #: src/onboarding/send-plan-form.tsx
 msgctxt "the teams that get links"
 msgid "Teams"
@@ -18008,6 +18075,11 @@ msgstr "Technische details"
 msgid "Tell me again"
 msgstr "Nog een keer"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Term"
+msgstr "Begrip"
+
 #: src/frame/ui-words.tsx
 msgid "Terminal"
 msgstr "Terminal"
@@ -18020,12 +18092,7 @@ msgstr "Terminaluitvoer"
 msgid "Terms"
 msgstr "Voorwaarden"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
-msgid "Terms"
-msgstr "Voorwaarden"
-
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Terms"
 msgstr "Voorwaarden"
@@ -19250,7 +19317,7 @@ msgstr "Wat ze ons vertelden"
 msgid "They use"
 msgstr "Ze gebruiken"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "They will read exactly what is below, as someone's own word, without your name. Your own memory stays yours alone, and you can take the copy back."
 msgstr "Zij lezen precies wat hieronder staat, als iemands eigen woord, zonder je naam. Je eigen herinnering blijft van jou alleen, en je kunt de kopie terugnemen."
 
@@ -19580,6 +19647,10 @@ msgstr "Deze browser is te oud"
 #: src/pages/frame-failure.tsx
 msgid "This browser is too old for App pages. Update it, or open this page in a current Chrome, Edge, Firefox or Safari."
 msgstr "Deze browser is te oud voor app-pagina’s. Werk hem bij of open deze pagina in een recente Chrome, Edge, Firefox of Safari."
+
+#: src/brain/memory-document.tsx
+msgid "This can no longer be saved again here. Add it again from what you know."
+msgstr "Dit kan hier niet meer opnieuw worden opgeslagen. Voeg het opnieuw toe vanuit wat je weet."
 
 #: src/error-words.ts
 msgid "This can't be used for this App. Choose one of the options in the list."
@@ -19984,13 +20055,18 @@ msgstr "Deze lijst is veranderd. Ga terug naar de eerste pagina."
 msgid "This list is too large. I can take up to {peopleMost} people in up to {teamsMost} teams."
 msgstr "Deze lijst is te groot. Ik kan tot {peopleMost} mensen in maximaal {teamsMost} teams aan."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "This memory has changed or is no longer yours to read. Look at it again first."
 msgstr "Deze herinnering is veranderd of je mag hem niet meer lezen. Bekijk hem eerst opnieuw."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "This memory has changed or is no longer yours to share. Look at it again first."
 msgstr "Deze herinnering is veranderd of je mag hem niet meer delen. Bekijk hem eerst opnieuw."
+
+#: src/error-words.ts
+msgid "This memory was already saved in a different form. Write it again."
+msgstr "Deze herinnering is al in een andere vorm opgeslagen. Schrijf hem opnieuw."
 
 #: src/error-words.ts
 msgid "This message couldn't be sent. Reload the page and send it again."
@@ -20026,7 +20102,7 @@ msgstr "Dit heeft je antwoord niet meer nodig: het is al opgelost."
 msgid "This no longer works: its access was withdrawn, or the AI model is no longer allowed."
 msgstr "Dit werkt niet meer: de toegang is ingetrokken, of het AI-model is niet meer toegestaan."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "This one is right"
 msgstr "Deze klopt"
 
@@ -20747,12 +20823,12 @@ msgstr "Iemand uit een team gehaald"
 msgid "Tool"
 msgstr "Tool"
 
-#: src/brain/brain.ts
-msgid "Tools"
-msgstr "Tools"
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Tool"
+msgstr "Tool"
 
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
+#: src/brain/brain.ts
 msgid "Tools"
 msgstr "Tools"
 
@@ -20787,7 +20863,7 @@ msgstr "Transcript"
 msgid "Triangle"
 msgstr "Driehoek"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Trigger"
 msgstr "Trigger"
@@ -20813,11 +20889,12 @@ msgctxt "a workflow's settings section"
 msgid "Triggers"
 msgstr "Triggers"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "True from {from}"
 msgstr "Geldt vanaf {from}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "True until {until}"
 msgstr "Geldt tot {until}"
 
@@ -20967,6 +21044,7 @@ msgid "Unconfirmed change"
 msgstr "Onbevestigde wijziging"
 
 #: src/agents/agent-wakes.tsx
+#: src/brain/memory-document.tsx
 #: src/chat/saved-memory.tsx
 #: src/drafts/share-with-team.tsx
 #: src/frame/ui-words.tsx
@@ -20993,6 +21071,10 @@ msgstr "Ongedaan maken"
 msgctxt "take an answer back before it counts"
 msgid "Undo"
 msgstr "Ongedaan maken"
+
+#: src/brain/memory-document.tsx
+msgid "Undo forgetting: {statement}"
+msgstr "Vergeten ongedaan maken: {statement}"
 
 #: src/frame/ui-words.tsx
 msgid "Undone"
@@ -21215,7 +21297,7 @@ msgstr "Een App gebruikt"
 msgid "Used by"
 msgstr "Gebruikt door"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Used by"
 msgstr "Gebruikt door"
@@ -21240,7 +21322,7 @@ msgstr "Heeft iets gebruikt wat alleen de eigen persoon kan lezen, dus wat hij v
 msgid "User"
 msgstr "Gebruiker"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Uses"
 msgstr "Gebruikt"
@@ -21273,7 +21355,8 @@ msgstr "Waarde"
 msgid "Value for {name}"
 msgstr "Waarde voor {name}"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
+#: src/brain/memory-share.tsx
 msgid "Value: {held}"
 msgstr "Waarde: {held}"
 
@@ -21293,7 +21376,7 @@ msgstr "De waarden konden niet geladen worden."
 msgid "Values were erased with the person who wrote them."
 msgstr "De waarden zijn gewist met de persoon die ze schreef."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Variant"
 msgstr "Variant"
@@ -21466,7 +21549,7 @@ msgctxt "a workflow step"
 msgid "Wait"
 msgstr "Wachten"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "what the Brain remembers about something"
 msgid "Wait"
 msgstr "Wachten"
@@ -21931,13 +22014,9 @@ msgstr "Wat hij niet wist"
 msgid "What he may do"
 msgstr "Wat hij mag"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "What is right"
 msgstr "Wat wel klopt"
-
-#: src/brain/memories-page.tsx
-msgid "What is right?"
-msgstr "Wat klopt er wel?"
 
 #: src/settings/teams.tsx
 msgid "What is shared with this team stops being shared with its members through it, and the workflows it owns no longer have a team. Its members stay in the organization."
@@ -22118,7 +22197,6 @@ msgstr "Wat het Brain uit deze versie leerde"
 msgid "What the Brain learns from sources and from what you tell it shows here."
 msgstr "Wat het Brain leert uit bronnen en uit wat jij het vertelt, staat hier."
 
-#: src/brain/memories-page.tsx
 #: src/brain/sources-page.tsx
 msgid "What the Brain remembers"
 msgstr "Wat het Brain onthoudt"
@@ -22282,7 +22360,7 @@ msgstr "Wat je vertelt over je werk wordt alleen op teamniveau gedeeld, nooit he
 msgid "What you set here is what Grasp's assistant may do in every chat and in Teams."
 msgstr "Wat je hier instelt, is wat de assistent van Grasp mag doen in elke chat en in Teams."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "What you shared"
 msgstr "Wat je hebt gedeeld"
 
@@ -22425,10 +22503,6 @@ msgstr "Waar het deze maand naartoe ging"
 msgid "Where people reach him"
 msgstr "Waar mensen hem bereiken"
 
-#: src/brain/memories-page.tsx
-msgid "Where sources disagree"
-msgstr "Waar bronnen elkaar tegenspreken"
-
 #: src/apps/app-integrations.tsx
 msgid "Where the App’s data comes from. Those its code asks for are here by themselves; add any other it needs. Adding one connects nothing."
 msgstr "Waar de gegevens van de app vandaan komen. Die waar zijn code om vraagt, staan hier vanzelf; voeg elke andere toe die hij nodig heeft. Toevoegen verbindt niets."
@@ -22565,7 +22639,7 @@ msgctxt "a file uploaded into the Brain"
 msgid "Who may read it"
 msgstr "Wie het mag lezen"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgctxt "a memory shared with others"
 msgid "Who may read it"
 msgstr "Wie het mag lezen"
@@ -22693,7 +22767,7 @@ msgstr "Heeft een uitnodiging ingetrokken"
 msgid "Within the hour of the step before"
 msgstr "Binnen het uur na de stap ervoor"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgid "Without a name"
 msgstr "Zonder naam"
 
@@ -22753,6 +22827,11 @@ msgctxt "a kind of note in the brain: work worth turning into a workflow"
 msgid "Workflow"
 msgstr "Workflow"
 
+#: src/brain/memory-words.tsx
+msgctxt "a kind of thing the Brain remembers, as one"
+msgid "Workflow"
+msgstr "Workflow"
+
 #: src/activity/pending.tsx
 #: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
@@ -22805,11 +22884,6 @@ msgstr "Workflows"
 
 #: src/brain/brain.ts
 msgctxt "a group of notes in the brain: work worth turning into workflows"
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/memories-page.tsx
-msgctxt "a kind of thing the Brain remembers"
 msgid "Workflows"
 msgstr "Workflows"
 
@@ -23014,7 +23088,7 @@ msgctxt "the person interviewed"
 msgid "You"
 msgstr "Jij"
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 msgctxt "the person themselves, as the Brain names them"
 msgid "You"
 msgstr "Jij"
@@ -23069,11 +23143,15 @@ msgstr "Je kunt tot 7 dagen na het gesprek alles wijzigen of verwijderen."
 msgid "You can choose places only on a connection shared with the company."
 msgstr "Je kunt alleen plekken kiezen op een koppeling die met het bedrijf is gedeeld."
 
+#: src/brain/memory-document.tsx
+msgid "You can no longer add to this. Look at it again first."
+msgstr "Je kunt hier niets meer aan toevoegen. Bekijk het eerst opnieuw."
+
 #: src/workflows/workflow-triggers.tsx
 msgid "You can no longer build this workflow, so you can't add a trigger to it. Ask its owner to share it with you as a builder, or ask an admin if you can no longer build any workflows."
 msgstr "Je kunt deze workflow niet meer bouwen, dus je kunt er geen trigger aan toevoegen. Vraag de eigenaar om hem als bouwer met je te delen, of vraag het een beheerder als je helemaal geen workflows meer kunt bouwen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "You can no longer read this memory."
 msgstr "Je kunt deze herinnering niet meer lezen."
 
@@ -23093,7 +23171,7 @@ msgstr "Je kunt een upload alleen delen met jezelf, een team waar je in zit, of 
 msgid "You can share only with a team you're in, or with everyone, and with at least three people."
 msgstr "Je kunt alleen delen met een team waar je in zit, of met iedereen, en met minstens drie mensen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-share.tsx
 msgid "You can share with a team of yours, or with everyone, once it has three people or more."
 msgstr "Je kunt delen met een team van je, of met iedereen, zodra het drie of meer mensen heeft."
 
@@ -23109,7 +23187,7 @@ msgstr "Je kunt deze App niet openen"
 msgid "You can't open this App: your role doesn't allow it, or it uses data you aren't allowed to see."
 msgstr "Je kunt deze app niet openen: je rol staat het niet toe, of hij gebruikt gegevens die je niet mag zien."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-document.tsx
 msgid "You can't read anything the Brain remembers about this."
 msgstr "Je mag niets lezen van wat het Brain hierover onthoudt."
 
@@ -23201,10 +23279,6 @@ msgstr "Je hebt hem nog niet gedraaid"
 #: src/workflows/runs-panel.tsx
 msgid "You haven't run it yet. Only your own runs show here."
 msgstr "Je hebt hem nog niet gedraaid. Alleen je eigen runs staan hier."
-
-#: src/brain/memories-page.tsx
-msgid "You haven't shared any of your memories."
-msgstr "Je hebt nog geen van je herinneringen gedeeld."
 
 #: src/error-words.ts
 msgid "You no longer have access to Grasp."
@@ -23477,10 +23551,6 @@ msgstr "Je gesprekken worden verwijderd. Als er nog over zijn, probeer het dan z
 msgid "Your conversations in chat apps"
 msgstr "Je gesprekken in chat-apps"
 
-#: src/brain/memories-page.tsx
-msgid "Your correction is kept as your own word, for you alone, and shown beside what the Brain holds. What others read stays as it is."
-msgstr "Je correctie wordt bewaard als je eigen woord, alleen voor jou, en naast wat het Brain weet getoond. Wat anderen lezen, blijft zoals het is."
-
 #: src/settings/directory-reads.tsx
 msgid "Your directory didn’t let Grasp list them, so nobody was suspended for an account deleted there. Connect the directory again with an admin account."
 msgstr "Je directory liet Grasp ze niet opsommen, dus niemand is geschorst vanwege een account dat daar is verwijderd. Koppel de directory opnieuw met een beheerdersaccount."
@@ -23553,7 +23623,7 @@ msgstr "Je eigen sleutel"
 msgid "Your own key is connected and works. You can keep it, or change it here."
 msgstr "Je eigen sleutel is gekoppeld en werkt. Je kunt hem houden, of hier wijzigen."
 
-#: src/brain/memories-page.tsx
+#: src/brain/memory-words.tsx
 #: src/brain/sources-page.tsx
 msgid "Your own word"
 msgstr "Je eigen woord"

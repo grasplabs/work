@@ -196,7 +196,7 @@ describe("erasing a member who shared memories", { timeout: 180_000 }, () => {
             })
         )
       );
-      const entities = await person.api.brainMemories.entities("customer");
+      const entities = await person.api.brainMemories.shelf();
       return {
         recall: recalled
           .flatMap(({ memories }) => memories)

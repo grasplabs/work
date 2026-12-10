@@ -7,8 +7,8 @@ import { z } from "zod";
 import { drainObjectOutbox } from "../src/audit-outbox.ts";
 import {
   codeEntitiesAs,
-  entitiesAs,
   memoriesAs,
+  shelfAs,
   workBrain,
 } from "../src/brain-next.ts";
 import type { StoredMemory } from "../src/brain-next.ts";
@@ -240,14 +240,11 @@ const routineOn = async (
   userId: string,
   source: string
 ): Promise<ReadRoutine | null> => {
-  let from: Parameters<typeof entitiesAs>[2]["from"];
+  let from: Parameters<typeof shelfAs>[2]["from"];
   do {
     // oxlint-disable-next-line no-await-in-loop -- each page after the last
-    const page = await entitiesAs(env, userId, {
-      kind: "routine",
-      ...(from === undefined ? {} : { from }),
-    });
-    for (const entity of page.items) {
+    const page = await shelfAs(env, userId, from === undefined ? {} : { from });
+    for (const entity of page.items.filter(({ kind }) => kind === "routine")) {
       // oxlint-disable-next-line no-await-in-loop -- one routine at a time
       const { memories } = await memoriesAs(env, userId, {
         entity: { store: entity.store, id: entity.id },

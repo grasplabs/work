@@ -39,9 +39,10 @@ export type ChatSavedMemory = z.infer<typeof chatSavedMemorySchema>;
 export type BrainMemoryOutcome = "done" | "nothing";
 
 // The Brain's Memories page (`session.brainMemories`, GRA-1746): the
-// entities a person may see, by kind; what the Brain remembers about one,
-// history included, each memory with where it came from; the facts sources
-// disagree on; and the person's settling of one or correction. Core answers
+// entities a person may see, of every kind, as a shelf of cards they can
+// search; what the Brain remembers about one, history included, each
+// memory with where it came from; the facts sources disagree on; and the
+// person's settling of one, correction, or memory of their own. Core answers
 // each from what they may read alone, as if nothing else existed. An
 // entity and a memory are in one of two stores: the person's own, whose
 // content is theirs alone (nobody else sees it, admins included), or the
@@ -164,11 +165,28 @@ export interface BrainMemoryPageNext {
   after?: BrainStoreCursor;
 }
 
-/** A page of entities, and where the next goes on: null at the last. */
-export interface BrainEntityPage {
-  entities: BrainEntityListed[];
+/**
+ * An entity on the person's shelf of memories, with its card: whether it
+ * is the person themselves, how many memories about it are current for
+ * them, the first few of those statements, and whether sources disagree
+ * on a fact of it that nobody settled yet as they may see it. Core reads
+ * each from what they may read alone.
+ */
+export interface BrainShelfEntity extends BrainEntityListed {
+  you: boolean;
+  count: number;
+  preview: string[];
+  contested: boolean;
+}
+
+/** A page of the shelf, and where the next goes on: null at the last. */
+export interface BrainShelfPage {
+  entities: BrainShelfEntity[];
   next: BrainMemoryPageNext | null;
 }
+
+/** Most characters of a search of the shelf: the Brain's bound on a name. */
+export const brainShelfSearchMaxLength = 500;
 
 /** A memory, as the person may read it. Times are ISO 8601. */
 export interface BrainMemoryShown {
@@ -250,6 +268,33 @@ export interface BrainMemoryRef {
 
 /** Most characters of a correction: the Brain's bound on a memory's value. */
 export const brainCorrectionMaxLength = 500;
+
+/** Most characters of a memory the person adds: the Brain's bound on a statement. */
+export const brainMemoryStatementMaxLength = 1000;
+
+/**
+ * A memory the person adds about an entity they may see, in their own
+ * word, for them alone: what it says, and the id of this one add, minted
+ * once when they start it, so a retry saves it once. Its type (a fact
+ * unless given), and its attribute and value, as a forgotten memory of
+ * theirs had them, when the page saves that again (an Undo).
+ */
+export interface BrainRemembering {
+  about: BrainEntityRef;
+  statement: string;
+  change: string;
+  type?: BrainMemoryShown["type"];
+  attribute?: BrainMemoryAttribute;
+  value?: string;
+}
+
+/**
+ * What an add saved: the person's own memory, theirs alone, and the
+ * entity of their own store it is about; the same again for a retry of
+ * it. Null when the entity isn't one they may see, alike for one there
+ * isn't.
+ */
+export type BrainRemembered = { memory: string; entity: string } | null;
 
 /**
  * A correction of a memory: what is right, in the person's own words, and
@@ -346,11 +391,16 @@ export interface BrainSharedPage {
 export interface BrainMemoriesApi {
   /** Undoes a memory saved for them in their own word: it stops being current, and stays as history; what its save replaced is current again. */
   forget: (memory: string) => Promise<BrainMemoryOutcome>;
-  /** A page of the entities of `kind` they may see: their own store's first, then the shared one's. */
-  entities: (
-    kind: BrainEntityKind,
+  /**
+   * A page of their shelf: the entities they may see, of every kind, each
+   * with its card, matching `search` when given (names, and what memories
+   * they may read say); their own store's first, then the shared one's.
+   * Unsearched, they themselves lead the first page.
+   */
+  shelf: (
+    search?: string | null,
     next?: BrainMemoryPageNext | null
-  ) => Promise<BrainEntityPage>;
+  ) => Promise<BrainShelfPage>;
   /** A page of what the Brain remembers about an entity that they may read, history included. */
   memories: (
     entity: BrainEntityRef,
@@ -362,6 +412,8 @@ export interface BrainMemoriesApi {
   confirm: (memory: BrainMemoryPlace) => Promise<BrainMemoryOutcome>;
   /** Says a memory is wrong, with what is right: saved as their own word, for them alone, and confirmed. */
   correct: (correction: BrainCorrection) => Promise<BrainCorrected>;
+  /** Adds a memory about an entity they may see, as their own word, for them alone. */
+  remember: (remembering: BrainRemembering) => Promise<BrainRemembered>;
   /**
    * The id of the entity that is the person themselves, in their own
    * store (what they said about themselves is filed under it); null until
@@ -386,10 +438,12 @@ export interface BrainMemoriesApi {
   shareAudiences: () => Promise<BrainShareAudiences>;
 }
 
-/** What core answers a correction it can't take as it is. */
+/** What core answers a correction, an add or a share it can't take as it is. */
 export const brainMemoryErrors = defineErrorFamily({
   "brain.correction_reused":
     "This correction was already saved in a different form. Make the correction again.",
+  "brain.memory_reused":
+    "This memory was already saved in a different form. Write it again.",
   "brain.audience_not_yours":
     "You can share only with a team you're in, or with everyone, and with at least three people.",
   "brain.share_reused":

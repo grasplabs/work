@@ -105,7 +105,6 @@ const EntityLink = ({
           search={{
             store: about.entity.store,
             entity: about.entity.id,
-            kind: about.kind,
           }}
           to="/brain/memories"
         >
