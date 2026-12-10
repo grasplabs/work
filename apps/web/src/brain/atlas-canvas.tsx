@@ -585,11 +585,7 @@ const litRegionsOf = (atlas: Atlas, lit: string[]): Set<number> =>
 
 /** What the pointer is over: a name wins, as it lies on top. */
 const hoveredOf = (named: Over, under: Over): Over =>
-  named.region !== undefined ||
-  named.neuron !== undefined ||
-  named.exit !== undefined
-    ? named
-    : under;
+  named.neuron !== undefined || named.exit !== undefined ? named : under;
 
 /** Follows the size an element is shown at; the function it gives back stops. */
 const watchSize = (
@@ -639,7 +635,6 @@ const watchPills = (
   };
 };
 
-/** How large the canvas is shown, as it changes. */
 /**
  * The name the pointer or the focus is on in a region: a note's, a way out's. It goes with the view
  * it was on: in the next region, the way out that was pressed is not pointed at, as it never saw
@@ -655,6 +650,7 @@ const useNamed = (region: RegionId | undefined) => {
   return [named, setNamed] as const;
 };
 
+/** How large the canvas is shown, as it changes. */
 const useSize = (box: RefObject<HTMLDivElement | null>) => {
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -1084,7 +1080,6 @@ export const BrainAtlas = ({
     litRegions,
     thinking,
     hovered,
-    under,
     pointed,
     spotted: spottedOf(spot),
     reduce,
@@ -1122,11 +1117,10 @@ export const BrainAtlas = ({
   });
   useEffect(() => {
     const element = canvas.current;
-    const underIs = (found: Over) => {
-      const before = latest.current.under.region;
-      if (found.region !== before) {
-        if (before !== undefined) {
-          light.current?.(before, "pointer", false);
+    const underIs = (found: Over, before: Over) => {
+      if (found.region !== before.region) {
+        if (before.region !== undefined) {
+          light.current?.(before.region, "pointer", false);
         }
         if (found.region !== undefined) {
           light.current?.(found.region, "pointer", true);

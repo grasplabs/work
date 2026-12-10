@@ -584,6 +584,10 @@ describe("the list beside the brain", () => {
     await untilShown("table");
     // Grasp's thinking, drawn over the brain once its chat is read: its dive shows.
     await untilShown('[data-brain-map] > [data-shown="true"]');
+    // The page's own work for it done, as before a key the person presses: its keys follow the thought.
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect({ kept: press("ArrowRight"), lit: litRows() }).toStrictEqual({
       kept: true,
       lit: [],

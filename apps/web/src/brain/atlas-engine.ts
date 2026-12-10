@@ -76,7 +76,6 @@ export interface AtlasLive {
   litRegions: Set<number>;
   thinking: boolean;
   hovered: Over;
-  under: Over;
   pointed?: RegionId;
   spotted: number;
   reduce: boolean;
@@ -409,14 +408,15 @@ const spread = (
  * Draws the atlas on `element` for as long as it is shown: the brain or a region's map as `latest`
  * asks for it each frame, flowing from one into the next; names placed over it in `overlays`; the
  * pointer turning, panning and zooming, and choosing. It says what the pointer is over through
- * `setUnder`. Gives back what the zoom buttons can ask, and how to stop it.
+ * `setUnder`, with what it was over before, the moment it changes. Gives back what the zoom buttons
+ * can ask, and how to stop it.
  */
 export const runAtlas = (
   element: HTMLCanvasElement,
   cloud: AtlasDots,
   latest: { current: AtlasLive },
   overlays: Map<string, HTMLElement>,
-  setUnder: (over: Over) => void
+  setUnder: (over: Over, before: Over) => void
 ): { controls: AtlasControls; stop: () => void } | null => {
   const context = element.getContext("2d");
   if (!context) {
@@ -468,6 +468,16 @@ export const runAtlas = (
   // The reader's own turning, panning and zooming, on top of where the view puts things; reset when the view changes.
   const user = { yaw: 0, pitch: 0, x: 0, y: 0, zoom: 1, view: "" };
   let idleSince = 0;
+  // What the pointer is over, kept here the moment it changes: the page's own copy (`latest`) follows
+  // only once React has drawn it, too late for a pointer that moves on at once. A new region lets go
+  // of it, as the names it was over are gone.
+  let under: Over = {};
+  let underIn = latest.current.view.region;
+  const underIs = (found: Over) => {
+    const before = under;
+    under = found;
+    setUnder(found, before);
+  };
   // How long the brain has swayed in all: it holds where it is while it is pointed at, and goes on from there.
   let swayed = 0;
   // When the camera set off into a note, and whether its dots were handed over.
@@ -530,12 +540,18 @@ export const runAtlas = (
 
   // The turn the view wants: at rest with the reader's turning and a slow sway, or facing the open region.
   const wantedTurn = (time: number, since: number): Turn => {
-    const { frame: place, reduce: still, hovered: over } = latest.current;
+    const {
+      frame: place,
+      reduce: still,
+      hovered: over,
+      pointed,
+    } = latest.current;
     if (place && (!goalTurning || waitingFor)) {
       return place.turn;
     }
+    // It holds while a region is pointed at, on the canvas or as the page lit it (a name the pointer rests on).
     const resting =
-      !(still || pointer.down || over.region) &&
+      !(still || pointer.down || (over.region ?? pointed) !== undefined) &&
       time - idleSince > 1.2 &&
       morphAt < 0;
     if (resting) {
@@ -1470,6 +1486,10 @@ export const runAtlas = (
     const since = then < 0 ? 1 / 60 : Math.min(time - then, 0.1);
     then = time;
     const state = latest.current;
+    if (state.view.region !== underIn) {
+      underIn = state.view.region;
+      underIs({});
+    }
     const still = state.reduce;
     const width = element.clientWidth;
     const height = element.clientHeight;
@@ -1603,13 +1623,12 @@ export const runAtlas = (
     pointer.y = py;
     idleSince = performance.now() / 1000;
     const found = pointer.dragged ? {} : over(px, py);
-    const current = latest.current.under;
     const changed =
-      found.region !== current.region ||
-      found.neuron !== current.neuron ||
-      found.mini !== current.mini;
+      found.region !== under.region ||
+      found.neuron !== under.neuron ||
+      found.mini !== under.mini;
     if (changed) {
-      setUnder(found);
+      underIs(found);
     }
     element.style.cursor = cursorFor(found);
   };
@@ -1662,7 +1681,7 @@ export const runAtlas = (
 
   const onLeave = () => {
     if (!pointer.down) {
-      setUnder({});
+      underIs({});
     }
   };
 
