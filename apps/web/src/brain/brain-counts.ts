@@ -22,6 +22,16 @@ export const TOOLS = "tools";
 /** Where something is counted: a region of the brain, or the tools. */
 export type Place = RegionId | typeof TOOLS;
 
+/**
+ * A place pointed at (`on`) or let go, by the pointer or the focus: an event the list and the map
+ * send the page, which lights one place, the one the last event named.
+ */
+export type Lighting = (
+  place: Place,
+  by: "pointer" | "focus",
+  on: boolean
+) => void;
+
 /** A question still open, and the one place it is counted. */
 export interface OpenQuestion {
   id: string;

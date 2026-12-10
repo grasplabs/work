@@ -19,7 +19,7 @@ import type { Spot } from "../brain/atlas-overlays.tsx";
 import { atlasOf, signalPaths } from "../brain/brain-atlas.ts";
 import type { Atlas, RegionId } from "../brain/brain-atlas.ts";
 import { countRows, inCompanyOrder, TOOLS } from "../brain/brain-counts.ts";
-import type { Place } from "../brain/brain-counts.ts";
+import type { Lighting, Place } from "../brain/brain-counts.ts";
 import { useBrainData } from "../brain/brain-data.ts";
 import type { Brain } from "../brain/brain.ts";
 import type { BrainDots } from "../brain/dot-ink.ts";
@@ -197,6 +197,9 @@ const keyIsElsewhere = (event: KeyboardEvent): boolean => {
   return typing || event.metaKey || event.ctrlKey || event.altKey;
 };
 
+/** What lit the place lit: an arrow, the pointer or the focus. */
+type LitBy = "keys" | "pointer" | "focus";
+
 const ARROWS = new Set(["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"]);
 
 /** Enter on a button or a link is that one's own. */
@@ -270,35 +273,23 @@ const AtlasPage = () => {
   const controls = useRef<AtlasControls>(null);
   // The regions in the list's order, which the keys step through on the whole brain.
   const order = inCompanyOrder(atlas).map((each) => each.id);
-  // The keys' place on the whole brain, before it is entered.
-  const [cursor, setCursor] = useState(-1);
-  // Seen whole, the row of the list pointed at lights its region, and the region pointed at lights its row.
-  const [fromList, setFromList] = useState<Place>();
-  const [fromMap, setFromMap] = useState<RegionId>();
-  // Going into a region leaves nothing lit for when the whole brain shows again: the row followed never saw the pointer leave.
+  // Seen whole, one place is lit on the map and in the list, and Enter goes into it: the one the
+  // last event named, an arrow, the pointer or the focus coming onto a region or a row. Letting go
+  // of it clears it only where what lit it lets go. Going into a region leaves nothing lit.
+  const [lit, setLit] = useState<{ place: Place; by: LitBy }>();
   const [litIn, setLitIn] = useState(region);
   if (litIn !== region) {
     setLitIn(region);
-    setFromList(undefined);
+    setLit(undefined);
   }
-  // One region is lit on the map and in the list, and Enter goes into it: whichever of the keys'
-  // choice and the pointer on the map came last (the pointer resting on a region gives way to the
-  // keys until it moves to another one); else the row with the focus or the pointer.
-  const chosen = order[cursor];
-  const keyed = chosen ?? fromMap;
-  const listed = fromList === TOOLS ? undefined : fromList;
-  const pointed = region === undefined ? (keyed ?? listed) : undefined;
-  const fromListed = (place?: Place) => {
-    setFromList(place);
-    if (place !== undefined) {
-      setCursor(-1);
-    }
-  };
-  const fromMapped = (lifted: RegionId | undefined) => {
-    setFromMap(lifted);
-    if (lifted !== undefined) {
-      setCursor(-1);
-    }
+  const litPlace = region === undefined ? lit?.place : undefined;
+  const light: Lighting = (place, by, on) => {
+    setLit((before) => {
+      if (on) {
+        return { place, by };
+      }
+      return before?.place === place && before.by === by ? undefined : before;
+    });
   };
   // The note the camera is going in on, on its way to its page. Leaving the view it began in
   // (a crumb, a group, the browser's back) ends it: the note may not be on the next one.
@@ -315,7 +306,6 @@ const AtlasPage = () => {
 
   // Going anywhere in the brain puts the picture of an answer's thinking away.
   const go = (next: AtlasView) => {
-    setCursor(-1);
     thinking.putAway();
     void navigate({ search: searchOf(next) });
   };
@@ -338,11 +328,16 @@ const AtlasPage = () => {
     void navigate({ to: "/brain/$noteId", params: { noteId: dive } });
   };
 
-  // Enter goes into what the keys chose, or on the whole brain the pointer: a region, a folder, a note.
+  // Enter goes into what is lit: a region or the list of tools, a folder, a note.
   const enter = () => {
     const [noteId] = neuron?.noteIds ?? [];
-    if (region === undefined && keyed !== undefined) {
-      go({ region: keyed });
+    if (litPlace === TOOLS) {
+      void navigate({
+        to: "/brain/sections/$sectionId",
+        params: { sectionId: TOOLS },
+      });
+    } else if (litPlace !== undefined) {
+      go({ region: litPlace });
     } else if (neuron?.kind === "cluster") {
       go({ region, group: clusterFolder(neuron.id) });
     } else if (noteId !== undefined) {
@@ -352,9 +347,17 @@ const AtlasPage = () => {
 
   const arrow = (forward: boolean) => {
     if (region === undefined) {
-      // From none lit, forward is the first region and back the last.
-      const from = cursor === -1 && !forward ? order.length : cursor;
-      setCursor((from + (forward ? 1 : -1) + order.length) % order.length);
+      // From none lit (or the tools), forward is the first region and back the last.
+      const at =
+        litPlace === undefined || litPlace === TOOLS
+          ? -1
+          : order.indexOf(litPlace);
+      const from = at === -1 && !forward ? order.length : at;
+      const next =
+        order[(from + (forward ? 1 : -1) + order.length) % order.length];
+      if (next !== undefined) {
+        setLit({ place: next, by: "keys" });
+      }
       return;
     }
     const next = nextNeuron(neurons, view.note, forward);
@@ -442,9 +445,9 @@ const AtlasPage = () => {
                   : { region, group, neurons: shown }
               );
             }}
-            onLift={fromMapped}
+            onLight={light}
             onOpen={open}
-            pointed={pointed}
+            pointed={litPlace === TOOLS ? undefined : litPlace}
             signals={signals}
             spot={spot}
             view={view}
@@ -461,8 +464,8 @@ const AtlasPage = () => {
         {/* Seen whole, the regions counted, beside the brain or under it. */}
         {region === undefined ? (
           <RegionList
-            lit={keyed}
-            onLight={fromListed}
+            lit={litPlace}
+            onLight={light}
             rows={countRows(atlas)}
             style={page.list}
             title={company?.title ?? ""}

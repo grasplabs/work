@@ -894,10 +894,8 @@ export const runAtlas = (
     inMap: boolean,
     into: number
   ): Lighting => {
-    const lifted =
-      !inMap && !waitingFor
-        ? (state.pointed ?? state.hovered.region)
-        : undefined;
+    // Seen whole, the region the page lit (`pointed`): what the pointer is on tells the page first.
+    const lifted = !inMap && !waitingFor ? state.pointed : undefined;
     const liftedIndex = lifted ? REGION_IDS.indexOf(lifted) : -1;
     const wayOut = inMap && into < 0 ? (state.hovered.exit ?? -1) : -1;
     const { focus, wired } = inMap

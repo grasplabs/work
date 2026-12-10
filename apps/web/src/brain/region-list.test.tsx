@@ -183,29 +183,6 @@ const handled = (event: Event) => {
   event.preventDefault();
 };
 
-/** The regions' names on the brain that stand lifted: those not drawn as most of them are. */
-const liftedOnMap = (): string[] => {
-  const names = [
-    ...document.querySelectorAll<HTMLButtonElement>("[data-brain-map] button"),
-  ].filter((button) =>
-    rowLinks().some((link) => button.textContent.startsWith(link.textContent))
-  );
-  const looks = names.map((button) => button.className);
-  const [plain] = looks.toSorted(
-    (one, other) =>
-      looks.filter((each) => each === other).length -
-      looks.filter((each) => each === one).length
-  );
-  return names
-    .filter((button) => button.className !== plain)
-    .map(
-      (button) =>
-        rowLinks().find((link) =>
-          button.textContent.startsWith(link.textContent)
-        )?.textContent ?? ""
-    );
-};
-
 /** A region's name on the brain, as its button. */
 const nameOnMap = (name: string): HTMLButtonElement => {
   const found = [
@@ -215,6 +192,48 @@ const nameOnMap = (name: string): HTMLButtonElement => {
     throw new Error(`No name ${name} on the brain`);
   }
   return found;
+};
+
+/** The regions' names on the brain that stand lifted. */
+const liftedOnMap = (): string[] =>
+  [...document.querySelectorAll("[data-brain-map] button[data-lifted]")].map(
+    (button) =>
+      rowLinks().find((link) => button.textContent.startsWith(link.textContent))
+        ?.textContent ?? ""
+  );
+
+/** What the map and the list light, by name. */
+const litNow = () => ({ map: liftedOnMap(), list: litRows() });
+
+/** The pointer coming to rest on a region's name on the brain. */
+const pointAt = (name: string) => {
+  act(() => {
+    nameOnMap(name).dispatchEvent(
+      new PointerEvent("pointerover", { bubbles: true })
+    );
+  });
+};
+
+/** The keys' focus coming onto `element`, as Tab brings it. */
+const focusOn = (element: HTMLElement | undefined) => {
+  act(() => {
+    element?.focus();
+  });
+};
+
+/** A row's link in the list, by name. */
+const rowLink = (name: string): HTMLAnchorElement | undefined =>
+  rowLinks().find((link) => link.textContent === name);
+
+/** Enter where focus is not on a control: what the page goes into. */
+const enterGoes = async (
+  router: Awaited<ReturnType<typeof brainOn>>
+): Promise<string> => {
+  press("Enter");
+  await act(async () => {
+    await Promise.resolve();
+  });
+  return `${router.state.location.pathname} ${String(router.state.location.search.region)}`;
 };
 
 /** A chat in which Grasp showed its thinking in the brain, on a core that answers its watch. */
@@ -390,7 +409,7 @@ describe("the list beside the brain", () => {
     act(() => {
       back?.focus();
     });
-    // The row focused lights its region on the brain; the keys' choice is let go.
+    // The row focused lights its region on the brain, and in the list; the keys' choice is let go.
     const focused = litRows();
     // On a row the arrows are the browser's: Tab moves between the rows.
     const onRow = back === undefined ? false : press("ArrowRight", back);
@@ -420,9 +439,9 @@ describe("the list beside the brain", () => {
     }).toStrictEqual({
       last: ["What came in"],
       stepped: ["Front office"],
-      focused: [],
+      focused: ["Back office"],
       onRow: true,
-      stillFocused: [],
+      stillFocused: ["Back office"],
       afterHandled: [],
       at: "/brain",
       region: "occipital",
@@ -463,11 +482,9 @@ describe("the list beside the brain", () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
     const back = nameOnMap("Back office");
-    act(() => {
-      back.focus();
-    });
+    focusOn(back);
     const kept = press("ArrowRight", back);
-    const lit = { list: litRows(), map: liftedOnMap() };
+    const lit = litNow();
     // Enter on the name is the name's own: the button goes into its region.
     const enterKept = press("Enter", back);
     await act(async () => {
@@ -481,36 +498,80 @@ describe("the list beside the brain", () => {
       region: router.state.location.search.region,
     }).toStrictEqual({
       kept: true,
-      lit: { list: ["Back office"], map: ["Back office"] },
+      lit: { map: ["Back office"], list: ["Back office"] },
       enterKept: true,
       region: "occipital",
     });
   });
 
-  it("lights one region on the brain and in the list, whichever of the pointer and the keys came last, and goes into it", async () => {
+  it("lights the keys' choice on the brain and in the list once they come after the pointer, and goes into it", async () => {
     const router = await brainOn("/brain", withToolQuestion());
     await untilShown("table");
-    act(() => {
-      nameOnMap("Back office").dispatchEvent(
-        new PointerEvent("pointerover", { bubbles: true })
-      );
-    });
-    const pointedAt = { list: litRows(), map: liftedOnMap() };
+    pointAt("Back office");
+    const pointed = litNow();
     // The pointer rests where it is; the keys came last.
     press("ArrowRight");
-    const stepped = { list: litRows(), map: liftedOnMap() };
-    press("Enter");
-    await act(async () => {
-      await Promise.resolve();
+    const stepped = litNow();
+    expect({ pointed, stepped, goes: await enterGoes(router) }).toStrictEqual({
+      pointed: { map: ["Back office"], list: ["Back office"] },
+      stepped: { map: ["Other teams"], list: ["Other teams"] },
+      goes: "/brain cerebellum",
     });
+  });
+
+  it("lights the row the focus comes to, over the region the pointer rests on, with or without the keys before", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    pointAt("Front office");
+    focusOn(rowLink("Board"));
+    const tabbed = litNow();
+    // Letting go of the row lets go of what it lit: the pointer's region came before it.
+    act(() => {
+      rowLink("Board")?.blur();
+    });
+    const left = litNow();
+    press("ArrowRight");
+    focusOn(rowLink("Back office"));
+    const tabbedAfterKeys = litNow();
     expect({
-      pointedAt,
-      stepped,
-      region: router.state.location.search.region,
+      tabbed,
+      left,
+      tabbedAfterKeys,
+      goes: await enterGoes(router),
     }).toStrictEqual({
-      pointedAt: { list: ["Back office"], map: ["Back office"] },
-      stepped: { list: ["Board"], map: ["Board"] },
-      region: "frontal",
+      tabbed: { map: ["Board"], list: ["Board"] },
+      left: { map: [], list: [] },
+      tabbedAfterKeys: { map: ["Back office"], list: ["Back office"] },
+      goes: "/brain occipital",
+    });
+  });
+
+  it("lights no region on the brain while the tools' row has the focus, whatever the pointer rests on, and goes to the tools", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    pointAt("Front office");
+    focusOn(rowLink("Tools"));
+    expect({ lit: litNow(), goes: await enterGoes(router) }).toStrictEqual({
+      lit: { map: [], list: ["Tools"] },
+      goes: "/brain/sections/tools undefined",
+    });
+  });
+
+  it("lights a region's name the focus comes to on the brain, though the pointer lifted it before the keys moved on", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    pointAt("Front office");
+    press("ArrowRight");
+    const stepped = litNow();
+    focusOn(nameOnMap("Front office"));
+    expect({
+      stepped,
+      tabbed: litNow(),
+      goes: await enterGoes(router),
+    }).toStrictEqual({
+      stepped: { map: ["Back office"], list: ["Back office"] },
+      tabbed: { map: ["Front office"], list: ["Front office"] },
+      goes: "/brain parietal",
     });
   });
 

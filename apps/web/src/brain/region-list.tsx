@@ -16,7 +16,7 @@ import { useId } from "react";
 import type { ReactNode } from "react";
 
 import { TOOLS } from "./brain-counts.ts";
-import type { CountRow, Place } from "./brain-counts.ts";
+import type { CountRow, Lighting, Place } from "./brain-counts.ts";
 import { OpenCount } from "./region-marks.tsx";
 
 // The list beside the brain: a row per region and one for the tools, each
@@ -54,21 +54,21 @@ const RowLink = ({
   children,
 }: {
   row: CountRow;
-  onLight: (place?: Place) => void;
+  onLight: Lighting;
   children: ReactNode;
 }) => {
   const light = {
     onBlur: () => {
-      onLight();
+      onLight(row.id, "focus", false);
     },
     onFocus: () => {
-      onLight(row.id);
+      onLight(row.id, "focus", true);
     },
     onPointerEnter: () => {
-      onLight(row.id);
+      onLight(row.id, "pointer", true);
     },
     onPointerLeave: () => {
-      onLight();
+      onLight(row.id, "pointer", false);
     },
   };
   return row.id === TOOLS ? (
@@ -114,7 +114,7 @@ const Row = ({
 }: {
   row: CountRow;
   lit: boolean;
-  onLight: (place?: Place) => void;
+  onLight: Lighting;
 }) => {
   const { t } = useLingui();
   const notes = row.id === TOOLS ? undefined : row.notes;
@@ -169,7 +169,7 @@ export const RegionList = ({
   rows: CountRow[];
   /** The row lit with its region on the brain. */
   lit: Place | undefined;
-  onLight: (place?: Place) => void;
+  onLight: Lighting;
   style?: stylex.StyleXStyles;
 }) => {
   const { t } = useLingui();
