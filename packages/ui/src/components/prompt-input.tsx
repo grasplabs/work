@@ -913,6 +913,10 @@ const travel = stylex.keyframes({
   to: { transform: `translateX(calc(-50% * var(${WAY}, 1)))` },
 });
 
+// The card's lift: a short, tight shadow just under its edge and a little softer one round it, so
+// it stands off the page crisply, never in a haze.
+const cardLift = `0 1px 2px ${colors.shadowColorSoft}, 0 4px 12px color-mix(in oklab, ${colors.shadowColorSoft} 60%, transparent)`;
+
 const styles = stylex.create({
   root: {
     display: "grid",
@@ -1071,10 +1075,11 @@ const styles = stylex.create({
   info: { color: colors.info },
   warning: { color: colors.warning },
   destructive: { color: colors.destructive },
-  // The card: text over the footer, the one corner of the prompt input, at medium lift. Its parts
-  // keep their own insets (the text 16px, the footer's buttons 8px, which the card's corner nests
-  // round). While the text has focus the edge goes a step stronger with a faint halo: no ring, the
-  // caret says where the words go.
+  // The card: text over the footer, the one corner of the prompt input, drawn crisp: a hairline
+  // edge, the outline Button's own, and a short, tight lift under it rather than a wide soft
+  // shadow. Its parts keep their own insets (the text 16px, the footer's buttons 8px, which the
+  // card's corner nests round). While the text has focus the edge goes a step stronger with a halo
+  // hardly there: no ring, the caret says where the words go.
   card: {
     [iconVars.size]: size.iconSm,
     [iconVars.stroke]: size.iconStroke,
@@ -1093,9 +1098,9 @@ const styles = stylex.create({
     cornerShape: radius.shape,
     backgroundColor: { default: colors.card, ":disabled": colors.muted },
     boxShadow: {
-      default: shadow.md,
-      // Writing in it: a faint edge and a halo hardly there, so the card stays calm.
-      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} color-mix(in oklab, ${colors.promptInputBorderFocus} 50%, transparent), 0 0 0 2px color-mix(in oklab, ${colors.inputFocusHalo} 25%, transparent), ${shadow.md}`,
+      default: `inset 0 0 0 ${size.hairline} ${colors.bevelMutedBorder}, ${cardLift}`,
+      // Writing in it: the edge a step stronger and a halo hardly there, so the card stays calm.
+      ":has([contenteditable=true]:focus)": `inset 0 0 0 ${size.hairline} ${colors.inputBorderHover}, 0 0 0 3px color-mix(in oklab, ${colors.inputFocusHalo} 50%, transparent), ${cardLift}`,
     },
     color: colors.foreground,
     cursor: { default: "text", ":disabled": "not-allowed" },
@@ -3980,7 +3985,7 @@ export const PromptInputSubmit = ({
     onStop !== undefined
   );
   const compact = form?.compact === true;
-  // Nothing typed yet: quiet rather than dimmed. A box out of use stays disabled.
+  // Nothing typed yet: an outline, quiet rather than dimmed. A box out of use stays disabled.
   const quiet =
     off && !working && form?.disabled !== true && form?.loading !== true;
   const press = async (event: MouseEvent<HTMLElement>) => {
@@ -4009,12 +4014,12 @@ export const PromptInputSubmit = ({
       )}
       <Button
         asChild
-        variant={off && !working ? "ghost" : "default"}
+        variant={off && !working ? "outline" : "default"}
         size="icon-sm"
         aria-label={ariaLabel ?? (stoppable ? words.stop : words.submit)}
-        // With nothing to send it is as quiet as the microphone beside it, not a dimmed button: out
-        // of use as it says (`aria-disabled`), and a press does nothing. Once there is something to
-        // send it is the primary button.
+        // With nothing to send it is an outline, its arrow in a hairline edge, not a dimmed button:
+        // out of use as it says (`aria-disabled`), and a press does nothing. Once there is something
+        // to send it is the primary button, filled.
         disabled={off && !quiet}
         aria-disabled={quiet ? true : undefined}
         focusableWhenDisabled={working}
