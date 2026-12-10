@@ -59,6 +59,28 @@ const withToolQuestion = (): Workspace => {
   };
 };
 
+/** The test company with a piece of work no team is named for yet, and a question still open about it. */
+const withWorkOfNoTeam = (): Workspace => {
+  const ws = testWorkspace();
+  return {
+    ...ws,
+    candidates: [
+      ...ws.candidates,
+      { id: "cand-archive", name: "Archiving closed files" },
+    ],
+    gaps: [
+      ...ws.gaps,
+      {
+        id: "gap-archive",
+        question: "How long are closed files kept?",
+        owner: "Head of compliance",
+        sourceId: "src-service",
+        about: ["cand-archive"],
+      },
+    ],
+  };
+};
+
 /** The test company with a team nobody has heard yet, in the back office. */
 const withWaitingTeam = (): Workspace => {
   const ws = testWorkspace();
@@ -261,7 +283,7 @@ describe("the Brain's lists", () => {
     }).toStrictEqual({
       count: 7,
       rows: 7,
-      heads: ["Team", "State", "Workflows", "Tools", "Still open"],
+      heads: ["Team", "State", "Pieces of work", "Tools", "Still open"],
       list: [
         "# Front office 3",
         "Customer service | Known | 1 | 3 | 1 1 question still open",
@@ -294,7 +316,7 @@ describe("the Brain's lists", () => {
     }).toStrictEqual({
       count: 6,
       rows: 6,
-      heads: ["Workflow", "State", "In Workflows", "Still open"],
+      heads: ["Piece of work", "State", "In Workflows", "Still open"],
       list: [
         "# Customer service 1",
         "Email triage | Known | Drawn | 1 1 question still open",
@@ -311,6 +333,25 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("counts a question about a piece of work no team is named for on that piece of work's own row", async () => {
+    await listOn("/brain/sections/workflows", withWorkOfNoTeam());
+    await untilShown("table");
+    const all = listRead().slice(-2);
+    await choose("With a question still open");
+    expect({ all, open: listRead() }).toStrictEqual({
+      all: [
+        "# No team yet 1",
+        "Archiving closed files | Known | Not drawn yet | 1 1 question still open",
+      ],
+      open: [
+        "# Customer service 1",
+        "Email triage | Known | Drawn | 1 1 question still open",
+        "# No team yet 1",
+        "Archiving closed files | Known | Not drawn yet | 1 1 question still open",
+      ],
+    });
+  });
+
   it("shows whether Grasp can reach each tool, with the way to the connectors for an admin, and marks the tool a question still open names", async () => {
     await listOn("/brain/sections/tools", withToolQuestion());
     await untilShown("table");
@@ -320,8 +361,9 @@ describe("the Brain's lists", () => {
       heads: headsRead(),
       list: listRead(),
       filter: filterRead(),
-      manage: [...document.querySelectorAll("table a[href='/connectors']")]
-        .length,
+      manage: [...document.querySelectorAll("table a[href='/connectors']")].map(
+        (link) => link.getAttribute("aria-label")
+      ),
     };
     act(() => {
       root?.unmount();
@@ -331,19 +373,24 @@ describe("the Brain's lists", () => {
     await untilShown("table");
     expect({
       admin,
-      member: document.querySelectorAll("table a[href='/connectors']").length,
+      member: {
+        links: document.querySelectorAll("table a[href='/connectors']").length,
+        manage: document
+          .querySelector("table")
+          ?.textContent?.includes("Manage"),
+      },
     }).toStrictEqual({
       admin: {
         count: 7,
         rows: 7,
         heads: ["Tool", "Named by", "Grasp access", "Still open"],
         list: [
-          "Outlook | 1 team | ConnectedManage | None yet",
-          "CRM | 2 teams | Can be connectedManage | 1 1 question still open",
+          "Outlook | 1 team | Connected · Manage | None yet",
+          "CRM | 2 teams | Can be connected · Manage | 1 1 question still open",
           "Microsoft Copilot | 1 team | No connector yet | None yet",
           "Mortgage portal | 1 team | No connector yet | None yet",
-          "Excel | 1 team | ConnectedManage | None yet",
-          "Word | 1 team | ConnectedManage | None yet",
+          "Excel | 1 team | Connected · Manage | None yet",
+          "Word | 1 team | Connected · Manage | None yet",
           "Exact Online | 1 team | No connector yet | None yet",
         ],
         filter: [
@@ -351,9 +398,14 @@ describe("the Brain's lists", () => {
           "Grasp can reach it 3",
           "Named in a question still open 1",
         ],
-        manage: 4,
+        manage: [
+          "Manage the connection to Outlook",
+          "Manage the connection to CRM",
+          "Manage the connection to Excel",
+          "Manage the connection to Word",
+        ],
       },
-      member: 0,
+      member: { links: 0, manage: false },
     });
   });
 
@@ -371,7 +423,7 @@ describe("the Brain's lists", () => {
     }).toStrictEqual({
       count: 6,
       rows: 6,
-      heads: ["Gap", "Step", "Since"],
+      heads: ["Question", "Step", "Since"],
       list: [
         "# CFO can answer 1",
         "What is the monthly budget for AI?About Vision page | Still open | Aug 25, 2026",
@@ -564,6 +616,71 @@ describe("the Brain's lists", () => {
     });
   });
 
+  it("finds rows by the heading they stand under", async () => {
+    await listOn("/brain/sections/workflows", testWorkspace());
+    await untilShown("table");
+    await type("finance");
+    const work = listRead();
+    act(() => {
+      root?.unmount();
+    });
+    document.body.replaceChildren();
+    await listOn("/brain/sections/gaps", withToolQuestion());
+    await untilShown("table");
+    await type("head of it");
+    expect({ work, questions: listRead() }).toStrictEqual({
+      work: [
+        "# Finance 2",
+        "Supplier invoice approval | Known | Not drawn yet | None yet",
+        "Weekly management report | Known | Not drawn yet | None yet",
+      ],
+      questions: [
+        "# Head of IT can answer 2",
+        "Who allowed ChatGPT? | Still open | Aug 22, 2026",
+        "May the CRM hold customers' complaints?About CRM | Still open | Aug 26, 2026",
+      ],
+    });
+  });
+
+  it("filters and searches at once, shows every row for a choice the list hasn't got, and adds no step to the history", async () => {
+    const router = await listOn(
+      "/brain/sections/teams?show=nonsense",
+      withWaitingTeam()
+    );
+    await untilShown("table");
+    const unknown = { filter: filterRead(), rows: rowsShown() };
+    const steps = router.history.length;
+    await choose("Known");
+    await type("b");
+    await type("back");
+    await type("back office");
+    expect({
+      unknown,
+      search: { ...router.state.location.search },
+      list: listRead(),
+      count: countShown(),
+      added: router.history.length - steps,
+    }).toStrictEqual({
+      unknown: {
+        filter: [
+          "*All 7",
+          "Known 6",
+          "Still waiting 1",
+          "With a question still open 2",
+        ],
+        rows: 7,
+      },
+      search: { show: "known", q: "back office" },
+      list: [
+        "# Back office 2",
+        "Finance | Known | 2 | 4 | None yet",
+        "Compliance | Known | 1 | None yet | 1 1 question still open",
+      ],
+      count: 2,
+      added: 0,
+    });
+  });
+
   it("sends the Vision list's address to the Vision page", async () => {
     const router = await listOn("/brain/sections/vision", testWorkspace());
     await untilShown("[data-note-page]");
@@ -597,7 +714,7 @@ describe("the Brain's lists", () => {
       },
     }).toStrictEqual({
       teams: {
-        heads: ["Team", "State", "Workflows", "Tools", "Still open"],
+        heads: ["Team", "State", "Pieces of work", "Tools", "Still open"],
         list: [
           "# Front office 3",
           "Customer service | Known | 1 | 3 | 1 1 question still open",
@@ -628,7 +745,7 @@ describe("the Brain's lists", () => {
         .querySelector("input[type=search]")
         ?.getAttribute("aria-label"),
     }).toStrictEqual({
-      heads: ["Team", "Zustand", "Workflows", "Tools", "Noch offen"],
+      heads: ["Team", "Zustand", "Tätigkeiten", "Tools", "Noch offen"],
       filter: ["*Alle 7", "Bekannt 6", "Wartet noch 1", "Mit offener Frage 2"],
       search: "Diese Liste durchsuchen",
     });

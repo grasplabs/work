@@ -13,6 +13,7 @@ import {
   InputGroupClear,
   InputGroupInput,
 } from "@grasp-os/ui/components/input-group";
+import { Link as TextLink } from "@grasp-os/ui/components/link";
 import {
   PageHeader,
   PageHeaderToolbar,
@@ -71,7 +72,8 @@ export type ListCell =
   | {
       kind: "words";
       words: string;
-      link?: { label: string; to: "/connectors" };
+      /** A link after the words: what it says, and its name for a screen reader, which says what it is for. */
+      link?: { label: string; name: string; to: "/connectors" };
     }
   | { kind: "count"; count: number }
   | { kind: "state"; waiting: boolean }
@@ -140,7 +142,6 @@ const styles = stylex.create({
   state: { display: "inline-flex", alignItems: "center", gap: space["2"] },
   // Over the row's own link, which stretches across the row.
   above: { position: "relative", zIndex: 1 },
-  link: { color: "inherit" },
   count: { color: colors.mutedForeground, fontVariantNumeric: "tabular-nums" },
   figure: { fontVariantNumeric: "tabular-nums" },
 });
@@ -193,11 +194,14 @@ const Cell = ({ cell, text }: { cell: ListCell; text: string }) => {
   return cell.link === undefined ? (
     text
   ) : (
-    <span {...stylex.props(styles.state)}>
-      {text}
-      <Link to={cell.link.to} {...stylex.props(styles.above)}>
-        {cell.link.label}
-      </Link>
+    <span>
+      {text}{" "}
+      <span aria-hidden="true" {...stylex.props(styles.count)}>
+        ·
+      </span>{" "}
+      <TextLink aria-label={cell.link.name} asChild style={styles.above}>
+        <Link to={cell.link.to}>{cell.link.label}</Link>
+      </TextLink>
     </span>
   );
 };
@@ -225,13 +229,11 @@ const GroupHeading = <Row extends ListRow>({
         {group.page === undefined ? (
           group.name
         ) : (
-          <Link
-            params={{ noteId: group.page }}
-            to="/brain/$noteId"
-            {...stylex.props(styles.link)}
-          >
-            {group.name}
-          </Link>
+          <TextLink asChild variant="plain">
+            <Link params={{ noteId: group.page }} to="/brain/$noteId">
+              {group.name}
+            </Link>
+          </TextLink>
         )}
       </Text>{" "}
       <span {...stylex.props(styles.count)}>{shown}</span>
@@ -261,7 +263,7 @@ const Row = <Row extends ListRow>({
           {row.name}
         </Link>
         {row.detail === undefined ? null : (
-          <Text color="muted" size="xs">
+          <Text as="span" color="muted" size="xs">
             {row.detail}
           </Text>
         )}
@@ -315,17 +317,22 @@ export const BrainList = <Row extends ListRow>({
   // A choice the address names that this list doesn't have shows every row.
   const chosen = options.find((option) => option.value === search.show);
   const query = folded(search.q ?? "").trim();
+  const headings = groups.some((group) => group.name !== undefined);
+  // A row is found by every word shown with it, its group's heading too where headings show.
   const words = new Map(
-    all.map((row) => [
-      row.id,
-      folded(
-        [
-          row.name,
-          row.detail ?? "",
-          ...columns.map((column) => textOf(column.cell(row))),
-        ].join(" ")
-      ),
-    ])
+    groups.flatMap((group) =>
+      group.rows.map((row) => [
+        row.id,
+        folded(
+          [
+            headings ? (group.name ?? "") : "",
+            row.name,
+            row.detail ?? "",
+            ...columns.map((column) => textOf(column.cell(row))),
+          ].join(" ")
+        ),
+      ])
+    )
   );
   const kept = (row: Row) =>
     (chosen === undefined || chosen.keeps(row)) &&
@@ -339,7 +346,6 @@ export const BrainList = <Row extends ListRow>({
     .map((option) => ({ option, count: all.filter(option.keeps).length }))
     .filter(({ option, count }) => count > 0 || option === chosen);
   const span = columns.length + 1;
-  const headings = groups.some((group) => group.name !== undefined);
   return (
     <div {...stylex.props(styles.scroll)}>
       <Container size="lg">

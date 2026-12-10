@@ -1,12 +1,3 @@
-import {
-  AppWindowIcon,
-  CircleHelpIcon,
-  FileDocIcon,
-  UsersIcon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
-
 import type { Folder, Group, Note } from "./brain.ts";
 
 // The parts of the brain, as the prototype has them
@@ -19,7 +10,6 @@ export interface BrainSection {
   /** Its folder's id in `Note.path`, joined with "/". */
   key: string;
   group: Group;
-  icon: IconData;
 }
 
 export const brainSections: BrainSection[] = [
@@ -27,31 +17,26 @@ export const brainSections: BrainSection[] = [
     slug: "teams",
     key: "2 Inventory/Teams",
     group: "teams",
-    icon: UsersIcon,
   },
   {
     slug: "workflows",
     key: "2 Inventory/Candidates",
     group: "candidates",
-    icon: WorkflowIcon,
   },
   {
     slug: "tools",
     key: "2 Inventory/Tools",
     group: "tools",
-    icon: AppWindowIcon,
   },
   {
     slug: "gaps",
     key: "2 Inventory/Gaps",
     group: "gaps",
-    icon: CircleHelpIcon,
   },
   {
     slug: "sources",
     key: "Sources",
     group: "sources",
-    icon: FileDocIcon,
   },
 ];
 

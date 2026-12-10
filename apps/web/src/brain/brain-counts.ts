@@ -43,7 +43,11 @@ export interface OpenQuestion {
   place: Place;
   /** The note it is counted under in that place: the team whose work it is about, else what it is about. */
   holder?: string;
-  /** The note that placed it: the first it is about that has a region, the one whose own row on a list counts it. */
+  /**
+   * The note whose own row on a list counts it: the first it is about that has a region, else the
+   * first it is about, such as a piece of work no team is named for yet. Where it is counted stays
+   * `place` and `holder`.
+   */
   placedBy?: string;
 }
 
@@ -133,13 +137,14 @@ export const openQuestionsOf = (
       }
       const holder =
         placed === undefined ? undefined : (teamOf.get(placed) ?? placed);
+      const placedBy = placed ?? subjects[0];
       return {
         id: gap.id,
         noteId: gap.id,
         subjects,
         place,
         ...(holder === undefined ? {} : { holder }),
-        ...(placed === undefined ? {} : { placedBy: placed }),
+        ...(placedBy === undefined ? {} : { placedBy }),
       };
     });
   return [...open, ...boardQuestionsOf(ws, notes)];
@@ -202,7 +207,7 @@ export const countRows = (atlas: Atlas): CountRow[] => [
 export const openUnder = (atlas: Atlas, noteId: string): number =>
   atlas.open.filter((item) => item.holder === noteId).length;
 
-/** How many of the questions counted under Tools name `toolId`: what its card on the list of tools says. */
+/** How many of the questions counted under Tools name `toolId`: what its row on the list of tools says. */
 export const openAboutTool = (atlas: Atlas, toolId: string): number =>
   atlas.tools.open.filter((item) => item.subjects.includes(toolId)).length;
 

@@ -528,8 +528,8 @@ msgid "{count, plural, one {Add # document} other {Add # documents}}"
 msgstr "{count, plural, one {# document toevoegen} other {# documenten toevoegen}}"
 
 #: src/brain/thinking/use-thinking.ts
-msgid "{count, plural, one {Adding up the hours of # workflow} other {Adding up the hours of # workflows}}"
-msgstr "{count, plural, one {De uren van # workflow optellen} other {De uren van # workflows optellen}}"
+msgid "{count, plural, one {Adding up the hours of # piece of work} other {Adding up the hours of # pieces of work}}"
+msgstr "{count, plural, one {De uren van # stuk werk optellen} other {De uren van # stukken werk optellen}}"
 
 #: src/chat/thread.tsx
 msgid "{count, plural, one {Asked you a question} other {Asked you # questions}}"
@@ -568,8 +568,8 @@ msgid "{count, plural, one {Open a web page on {where}} other {Open web pages on
 msgstr "{count, plural, one {Een webpagina op {where} openen} other {Webpagina's op {where} openen}}"
 
 #: src/brain/thinking/use-thinking.ts
-msgid "{count, plural, one {Reading # workflow} other {Reading # workflows}}"
-msgstr "{count, plural, one {# workflow lezen} other {# workflows lezen}}"
+msgid "{count, plural, one {Reading # piece of work} other {Reading # pieces of work}}"
+msgstr "{count, plural, one {# stuk werk lezen} other {# stukken werk lezen}}"
 
 #: src/workflows/runs-panel.tsx
 msgid "{count, plural, one {Runs, # thing waiting for you} other {Runs, # things waiting for you}}"
@@ -1631,8 +1631,8 @@ msgid "{teams, plural, one {# team} other {# teams}}"
 msgstr "{teams, plural, one {# team} other {# teams}}"
 
 #: src/brain/brain.ts
-msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# workflow} other {# workflows}}"
-msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# workflow} other {# workflows}}"
+msgid "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# statement} other {# statements}}, {candidates, plural, one {# piece of work} other {# pieces of work}}"
+msgstr "{teams, plural, one {# team} other {# teams}}, {statements, plural, one {# uitspraak} other {# uitspraken}}, {candidates, plural, one {# stuk werk} other {# stukken werk}}"
 
 #: src/brain/brain.ts
 msgid "{teams, plural, one {Named by # team. Not seen in use yet, so its use is reported, not observed.} other {Named by # teams. Not seen in use yet, so its use is reported, not observed.}}"
@@ -6633,7 +6633,7 @@ msgctxt "stop dictating"
 msgid "Done"
 msgstr "Klaar"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/rests-on.ts
 msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Gedaan"
@@ -8277,18 +8277,6 @@ msgstr "Functie"
 msgctxt "files of an App"
 msgid "Functions"
 msgstr "Functies"
-
-#: src/brain/brain.ts
-msgid "Gap"
-msgstr "Leemte"
-
-#: src/brain/brain.ts
-msgid "Gap noticed: {question}"
-msgstr "Leemte opgemerkt: {question}"
-
-#: src/brain/brain.ts
-msgid "Gaps"
-msgstr "Leemtes"
 
 #: src/agents/agent-templates.ts
 msgid "Gathers what to know before each meeting."
@@ -11159,6 +11147,11 @@ msgstr "{app} beheren"
 #: src/settings/ai-providers.tsx
 msgid "Manage {label}"
 msgstr "{label} beheren"
+
+#: src/brain/brain-lists.tsx
+msgctxt "a link on the Brain's list of tools, as a screen reader says it"
+msgid "Manage the connection to {tool}"
+msgstr "Koppeling met {tool} beheren"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -14229,6 +14222,26 @@ msgstr "Gekozen in de chat"
 msgid "Picked up {name}, position {position} of {total}."
 msgstr "{name} opgepakt, positie {position} van {total}."
 
+#: src/brain/brain.ts
+msgctxt "a kind of note in the brain: work worth turning into a workflow"
+msgid "Piece of work"
+msgstr "Stuk werk"
+
+#: src/brain/brain.ts
+msgctxt "a group of notes in the brain: work worth turning into workflows"
+msgid "Pieces of work"
+msgstr "Stukken werk"
+
+#: src/brain/brain.ts
+msgctxt "note property: the pieces of work a source spoke about"
+msgid "Pieces of work"
+msgstr "Stukken werk"
+
+#: src/brain/brain.ts
+msgctxt "note property: the pieces of work a team told"
+msgid "Pieces of work"
+msgstr "Stukken werk"
+
 #: src/frame/ui-words.tsx
 msgid "Pin to the end"
 msgstr "Aan het eind vastzetten"
@@ -14549,9 +14562,23 @@ msgstr "Queries, mutaties en acties van {app}"
 msgid "Question"
 msgstr "Vraag"
 
+#: src/brain/brain.ts
+msgctxt "a kind of note in the brain: something still unknown"
+msgid "Question"
+msgstr "Vraag"
+
 #: src/frame/ui-words.tsx
 msgid "Question {current} of {total}"
 msgstr "Vraag {current} van {total}"
+
+#: src/brain/brain.ts
+msgid "Question raised: {question}"
+msgstr "Vraag gesteld: {question}"
+
+#: src/brain/brain.ts
+msgctxt "a group of notes in the brain: what is still unknown"
+msgid "Questions"
+msgstr "Vragen"
 
 #: src/chat/thread.tsx
 msgid "Queued"
@@ -15819,7 +15846,7 @@ msgstr "Draait zonder te vragen, behalve wanneer een chat een webadres zou bezoe
 msgid "Runs your company's workflows."
 msgstr "Voert de workflows van je bedrijf uit."
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/rests-on.ts
 msgctxt "what something known rests on: people said it"
 msgid "Said"
 msgstr "Gezegd"
@@ -16289,7 +16316,7 @@ msgstr "Bekijk wat Grasp-medewerkers hebben gedaan"
 msgid "See what your team sees"
 msgstr "Zien wat je team ziet"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/rests-on.ts
 msgctxt "what something known rests on: Grasp saw it in use"
 msgid "Seen"
 msgstr "Gezien"
@@ -21511,8 +21538,8 @@ msgid "Vision"
 msgstr "Visie"
 
 #: src/brain/brain.ts
-msgid "Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word."
-msgstr "Visie bevat de doelen van de directie, Teams hoe elk team werkt, Workflows het tijdrovende werk dat geautomatiseerd kan worden, Tools de apps die in gebruik zijn, Leemtes wat nog onbekend is, en Bronnen elk gesprek en document, woord voor woord."
+msgid "Vision holds the board’s goals, Teams how each team works, Pieces of work the time-consuming work that could be automated, Tools the apps in use, Questions what is still unknown, and Sources every conversation and document, word for word."
+msgstr "Visie bevat de doelen van de directie, Teams hoe elk team werkt, Stukken werk het tijdrovende werk dat geautomatiseerd kan worden, Tools de apps die in gebruik zijn, Vragen wat nog onbekend is, en Bronnen elk gesprek en document, woord voor woord."
 
 #: src/brain/brain.ts
 msgid "Vision page"
@@ -22571,6 +22598,10 @@ msgid "Which links to show"
 msgstr "Welke links te tonen"
 
 #: src/brain/brain-lists.tsx
+msgid "Which pieces of work to show"
+msgstr "Welke stukken werk je ziet"
+
+#: src/brain/brain-lists.tsx
 msgid "Which questions to show"
 msgstr "Welke vragen je ziet"
 
@@ -22589,10 +22620,6 @@ msgstr "Welke tools geblokkeerd zijn"
 #: src/brain/brain-lists.tsx
 msgid "Which tools to show"
 msgstr "Welke tools je ziet"
-
-#: src/brain/brain-lists.tsx
-msgid "Which workflows to show"
-msgstr "Welke workflows je ziet"
 
 #: src/workflows/workflow-flow.tsx
 msgid "While"
@@ -22866,11 +22893,6 @@ msgstr "Bepaald wat er beter kan"
 msgid "Workflow"
 msgstr "Workflow"
 
-#: src/brain/brain.ts
-msgctxt "a kind of note in the brain: work worth turning into a workflow"
-msgid "Workflow"
-msgstr "Workflow"
-
 #: src/activity/pending.tsx
 #: src/apps/app-data.tsx
 msgid "Workflow {workflow}"
@@ -22921,18 +22943,8 @@ msgstr "Workflowstart"
 msgid "Workflows"
 msgstr "Workflows"
 
-#: src/brain/brain.ts
-msgctxt "a group of notes in the brain: work worth turning into workflows"
-msgid "Workflows"
-msgstr "Workflows"
-
 #: src/brain/memories-page.tsx
 msgctxt "a kind of thing the Brain remembers"
-msgid "Workflows"
-msgstr "Workflows"
-
-#: src/brain/brain.ts
-msgctxt "note property: the workflows a source spoke about"
 msgid "Workflows"
 msgstr "Workflows"
 
@@ -23069,7 +23081,7 @@ msgstr "Wordt opgeschreven"
 msgid "Written"
 msgstr "Geschreven"
 
-#: src/brain/work-knowledge.tsx
+#: src/brain/rests-on.ts
 msgctxt "what something known rests on: a document says it"
 msgid "Written"
 msgstr "Geschreven"

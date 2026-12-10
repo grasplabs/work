@@ -104,7 +104,7 @@ interface TeamRow extends StateRow {
 const toolsPerTeam = (notes: Note[], teams: ReadonlySet<string>) => {
   const counts = new Map<string, number>();
   for (const note of notes) {
-    if (note.kind !== "tool" && note.kind !== "app") {
+    if (note.kind !== "tool") {
       continue;
     }
     for (const id of new Set(note.links)) {
@@ -198,13 +198,9 @@ export const WorkList = ({ search, onSearch }: ListProps) => {
     const flow = given(flowId)
       ? workspace.workflows.find((each) => each.id === flowId)
       : undefined;
-    let drawn = t`Not drawn yet`;
-    if (flow !== undefined) {
-      drawn = i18n._(statusLabel[flow.status]);
-    } else if (given(flowId)) {
-      // A workflow the reader is not shown: nothing said about it.
-      drawn = "";
-    }
+    // A workflow the reader is not shown reads as not drawn, as on the note page, so nothing hints at it.
+    const drawn =
+      flow === undefined ? t`Not drawn yet` : i18n._(statusLabel[flow.status]);
     return {
       id: note.id,
       name: note.title,
@@ -261,7 +257,7 @@ export const WorkList = ({ search, onSearch }: ListProps) => {
   return (
     <BrainList
       columns={columns}
-      filterLabel={t`Which workflows to show`}
+      filterLabel={t`Which pieces of work to show`}
       groups={groups}
       icon={WorkflowIcon}
       nameHead={i18n._(kindLabel.candidate)}
@@ -307,13 +303,19 @@ export const ToolsList = ({
   const { brain, workspace } = useBrainData();
   const atlas = atlasOf(workspace, brain);
   const words = useReachWords();
-  const manage = {
+  // Every row's link says Manage; its name says whose connection, so a list of links tells them apart.
+  const manageOf = (tool: string) => ({
     label: t({
       message: "Manage",
       context: "a tool's connection, on the Brain's list of tools",
     }),
+    name: t({
+      message: `Manage the connection to ${tool}`,
+      context:
+        "a link on the Brain's list of tools, as a screen reader says it",
+    }),
     to: "/connectors" as const,
-  };
+  });
   const teamIds = new Set(workspace.teams.map((team) => team.id));
   const folder = findFolder(folderTree(brain.notes), "2 Inventory/Tools");
   const folders = folder === undefined ? [] : noteGroups(folder);
@@ -324,7 +326,7 @@ export const ToolsList = ({
       ? { name: group.name }
       : {}),
     rows: group.notes
-      .filter((note) => note.kind === "tool" || note.kind === "app")
+      .filter((note) => note.kind === "tool")
       .map((note) => {
         const connection = connectionFor(workspace, [note.title]);
         let reach: ToolRow["reach"] = "none";
@@ -360,7 +362,7 @@ export const ToolsList = ({
         kind: "words",
         words: words[row.reach],
         // An admin goes to the connectors from a tool Grasp has one for.
-        ...(admin && row.reach !== "none" ? { link: manage } : {}),
+        ...(admin && row.reach !== "none" ? { link: manageOf(row.name) } : {}),
       }),
     },
     {

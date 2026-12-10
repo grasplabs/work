@@ -183,10 +183,13 @@ export const kindLabel: Record<NoteKind, MessageDescriptor> = {
   app: msg`Application`,
   statement: msg`Statement`,
   candidate: msg({
-    message: "Workflow",
+    message: "Piece of work",
     context: "a kind of note in the brain: work worth turning into a workflow",
   }),
-  gap: msg`Gap`,
+  gap: msg({
+    message: "Question",
+    context: "a kind of note in the brain: something still unknown",
+  }),
   source: msg`Source`,
 };
 
@@ -212,10 +215,13 @@ export const groupLabel: Record<Group, MessageDescriptor> = {
   tools: msg`Tools`,
   statements: msg`Statements`,
   candidates: msg({
-    message: "Workflows",
+    message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
   }),
-  gaps: msg`Gaps`,
+  gaps: msg({
+    message: "Questions",
+    context: "a group of notes in the brain: what is still unknown",
+  }),
   sources: msg`Sources`,
 };
 
@@ -385,10 +391,13 @@ const folderLabel: Record<string, MessageDescriptor> = {
   Rules: msg`Rules`,
   Wishes: msg`Wishes`,
   Candidates: msg({
-    message: "Workflows",
+    message: "Pieces of work",
     context: "a group of notes in the brain: work worth turning into workflows",
   }),
-  Gaps: msg`Gaps`,
+  Gaps: msg({
+    message: "Questions",
+    context: "a group of notes in the brain: what is still unknown",
+  }),
   Sources: msg`Sources`,
   Conversations: msg({
     message: "Conversations",
@@ -491,7 +500,7 @@ const companySummary = (sector: string, people: number): string =>
 /** The home's article, kept short so the blocks below show: what the brain holds, and its six parts. */
 const howTheBrainWorks = (company: string): string[] => [
   t`Everything Grasp learned about ${company}, each fact traceable to the conversation, document or connection it came from.`,
-  t`Vision holds the board’s goals, Teams how each team works, Workflows the time-consuming work that could be automated, Tools the apps in use, Gaps what is still unknown, and Sources every conversation and document, word for word.`,
+  t`Vision holds the board’s goals, Teams how each team works, Pieces of work the time-consuming work that could be automated, Tools the apps in use, Questions what is still unknown, and Sources every conversation and document, word for word.`,
 ];
 
 /** What the brain holds: "5 teams, 40 statements, 6 workflows". */
@@ -500,7 +509,7 @@ const inTheBrain = (
   statements: number,
   candidates: number
 ): string =>
-  t`${plural(teams, { one: "# team", other: "# teams" })}, ${plural(statements, { one: "# statement", other: "# statements" })}, ${plural(candidates, { one: "# workflow", other: "# workflows" })}`;
+  t`${plural(teams, { one: "# team", other: "# teams" })}, ${plural(statements, { one: "# statement", other: "# statements" })}, ${plural(candidates, { one: "# piece of work", other: "# pieces of work" })}`;
 
 /** "4 of 5 invited teams". */
 const interviewedOf = (done: number, invited: number): string => {
@@ -565,14 +574,20 @@ const linkedTitle: [NoteKind, MessageDescriptor][] = [
   [
     "candidate",
     msg({
-      message: "Workflows",
+      message: "Pieces of work",
       context:
         "a group of notes in the brain: work worth turning into workflows",
     }),
   ],
   ["tool", msg`Tools`],
   ["app", msg`Applications`],
-  ["gap", msg`Gaps`],
+  [
+    "gap",
+    msg({
+      message: "Questions",
+      context: "a group of notes in the brain: what is still unknown",
+    }),
+  ],
 ];
 
 // Short sentences on notes, each with its value named for the translators. A role is the client's
@@ -600,7 +615,8 @@ const goalAdjusted = (goal: string): string => t`Adjusted: ${goal}`;
 const questionAnswered = (question: string): string => t`Answered: ${question}`;
 const answerChangedTo = (question: string): string =>
   t`Changed the answer to: ${question}`;
-const gapNoticed = (question: string): string => t`Gap noticed: ${question}`;
+const gapNoticed = (question: string): string =>
+  t`Question raised: ${question}`;
 const answeredOn = (date: string): string => t`Answered on ${date}.`;
 const openSince = (date: string): string =>
   t`Open since ${date}. Until it is answered, this stays unknown, never zero.`;
@@ -1620,8 +1636,8 @@ const sourcePoints = (
     ),
     point(
       t({
-        message: "Workflows",
-        context: "note property: the workflows a source spoke about",
+        message: "Pieces of work",
+        context: "note property: the pieces of work a source spoke about",
       }),
       unique(said.map((statement) => statement.candidateId).filter(given)).map(
         (id) => ({
@@ -1765,8 +1781,8 @@ const teamPoints = (cx: Context, team: Team): NotePoint[] => {
     ),
     point(
       t({
-        message: "Workflows",
-        context: "note property: the workflows a tool or team is part of",
+        message: "Pieces of work",
+        context: "note property: the pieces of work a team told",
       }),
       refsIn(
         cx,
