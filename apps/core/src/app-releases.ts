@@ -48,7 +48,15 @@ import type { AppId } from "@grasp-os/shared/ids";
 import { canonicalText, deepFreeze } from "@grasp-os/shared/json";
 import { lazyPromise } from "@grasp-os/shared/lazy";
 import { errorFields, log } from "@grasp-os/shared/log";
-import { packageFileOf } from "@grasp-os/shared/packages";
+import {
+  isPackageAssetType,
+  packageFileOf,
+  packageFileTypes,
+} from "@grasp-os/shared/packages";
+import type {
+  LoadedPackageFile,
+  PackageAssetType,
+} from "@grasp-os/shared/packages";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
 import { dataErrors } from "@grasp-os/shared/stores";
@@ -377,16 +385,19 @@ const storedPackages = (env: Env, manifest: ReleaseManifest): PackageReader => {
 /**
  * Where a release keeps the files of its approved packages its server
  * code loads (`packages/<graph>/<address>.js`), those its pages load
- * (`page-packages/…`) and those only its tests load (`test-packages/…`):
+ * (`page-packages/…`, a stylesheet or a file one points at by its type,
+ * `<sha256>.css`) and those only its tests load (`test-packages/…`):
  * their graph in their path, which the manifest's hash covers.
  */
-const packagePattern =
-  /^(?<kind>packages|page-packages|test-packages)\/(?<graph>[0-9a-f]{64})\/(?<name>[0-9a-f]{64}\.js)$/u;
+const packagePattern = new RegExp(
+  `^(?<kind>packages|page-packages|test-packages)/(?<graph>[0-9a-f]{64})/(?<name>[0-9a-f]{64}\\.(?:${Object.keys(packageFileTypes).join("|")}))$`,
+  "u"
+);
 
 /** What a release's package files are loaded by. */
 type PackageKind = "packages" | "page-packages" | "test-packages";
 
-/** The artifact path of the file of an approved package of `graph` named `name` (`<address>.js`), for `kind`. */
+/** The artifact path of the file of an approved package of `graph` named `name` (`<address>.<type>`), for `kind`. */
 const packageArtifactPath = (
   kind: PackageKind,
   graph: string,
@@ -549,6 +560,11 @@ const sealedPagesSchema = z.strictObject({
     z.strictObject({
       sha256: z.string().regex(/^[0-9a-f]{64}$/u),
       size: z.int().min(0),
+      type: z
+        .custom<PackageAssetType>(
+          (value) => typeof value === "string" && isPackageAssetType(value)
+        )
+        .optional(),
     })
   ),
   packageGraph: z
@@ -1572,14 +1588,14 @@ interface PackageCopy {
 const copiesOf = (
   kind: PackageKind,
   graph: string | null | undefined,
-  packages: Readonly<Record<string, { sha256: string; size: number }>>,
+  packages: Readonly<Record<string, LoadedPackageFile>>,
   manifest: string | null
 ): PackageCopy[] =>
   graph === null || graph === undefined
     ? []
-    : Object.entries(packages).map(([address, { sha256, size }]) => ({
+    : Object.entries(packages).map(([address, { sha256, size, type }]) => ({
         entry: {
-          path: packageArtifactPath(kind, graph, `${address}.js`),
+          path: packageArtifactPath(kind, graph, `${address}.${type ?? "js"}`),
           sha256,
           bytes: size,
         },

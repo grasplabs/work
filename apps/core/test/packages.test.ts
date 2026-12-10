@@ -1700,7 +1700,14 @@ describe("the package builder", () => {
     const manifest = (size: number, stated = sha256): string =>
       `${JSON.stringify({
         files: [
-          { address: sha256, sha256: stated, size, imports: [], kit: [] },
+          {
+            address: sha256,
+            sha256: stated,
+            size,
+            type: "js",
+            imports: [],
+            kit: [],
+          },
         ],
         entries: { [name]: { file: sha256, exports: ["a"], commonJs: false } },
         refused: {},
@@ -1775,6 +1782,7 @@ describe("the package builder", () => {
           address: await sha256Hex(`${at}`),
           sha256: await sha256Hex(code),
           size: new TextEncoder().encode(code).byteLength,
+          type: "js",
           imports: [],
           kit: at === 0 ? kit : [],
         }))
@@ -1948,7 +1956,14 @@ describe("core's reading of the package builder's answers", () => {
     const sha256 = await sha256Hex(code);
     const head = `${JSON.stringify({
       files: [
-        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+        {
+          address: sha256,
+          sha256,
+          size: code.length,
+          type: "js",
+          imports: [],
+          kit: [],
+        },
       ],
       entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
       refused: {},
@@ -2003,7 +2018,14 @@ describe("core's reading of the package builder's answers", () => {
     const sha256 = await sha256Hex(code);
     const head = `${JSON.stringify({
       files: [
-        { address: sha256, sha256, size: code.length, imports: [], kit: [] },
+        {
+          address: sha256,
+          sha256,
+          size: code.length,
+          type: "js",
+          imports: [],
+          kit: [],
+        },
       ],
       entries: { a: { file: sha256, exports: ["x"], commonJs: false } },
       refused: {},

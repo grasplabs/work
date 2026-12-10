@@ -518,10 +518,12 @@ const mostOf = (target: "browser" | "worker"): number =>
  * `line`, a build's manifest for `request`, read: what was asked and
  * approved, and no more. Every entry asked for and approved (in
  * `request.lock.entries`) among its entries or refused, never both, and
- * nothing else in either; each entry's file among its files, and every
- * file each imports too; the kit's modules only where a page's file
- * imports them (none in an App's server); and its files together no more
- * than its target takes (`serverPackageBytes`, `pagePackageBytes`).
+ * nothing else in either; each entry's file one of its modules, and every
+ * file each loads among its files too; the kit's modules only where a
+ * page's module imports them (none in an App's server); a file that is no
+ * module (a stylesheet, or a file one points at) only in a page's build,
+ * at the SHA-256 of its bytes, loading no module; and its files together
+ * no more than its target takes (`serverPackageBytes`, `pagePackageBytes`).
  * `undefined` for anything else, which is no answer core keeps.
  */
 const manifestOf = (
@@ -545,10 +547,12 @@ const manifestOf = (
   );
   const built = Object.keys(manifest.entries);
   const refused = Object.keys(manifest.refused);
-  const addresses = new Set(manifest.files.map(({ address }) => address));
+  const types = new Map(
+    manifest.files.map(({ address, type }) => [address, type])
+  );
   const kit = request.target === "browser" ? kitNames : new Set<string>();
   const whole =
-    addresses.size === manifest.files.length &&
+    types.size === manifest.files.length &&
     [...built, ...refused].every((entry) => approvedAsked.has(entry)) &&
     built.every((entry) => !Object.hasOwn(manifest.refused, entry)) &&
     [...approvedAsked].every(
@@ -556,11 +560,18 @@ const manifestOf = (
         Object.hasOwn(manifest.entries, entry) ||
         Object.hasOwn(manifest.refused, entry)
     ) &&
-    Object.values(manifest.entries).every(({ file }) => addresses.has(file)) &&
+    Object.values(manifest.entries).every(
+      ({ file }) => types.get(file) === "js"
+    ) &&
     manifest.files.every(
-      ({ imports, kit: kitImports }) =>
-        imports.every((address) => addresses.has(address)) &&
-        kitImports.every((name) => kit.has(name))
+      ({ address, sha256, type, imports, kit: kitImports }) =>
+        imports.every((imported) => types.has(imported)) &&
+        kitImports.every((name) => kit.has(name)) &&
+        (type === "js" ||
+          (request.target === "browser" &&
+            address === sha256 &&
+            kitImports.length === 0 &&
+            imports.every((imported) => types.get(imported) !== "js")))
     ) &&
     manifest.files.reduce((sum, { size }) => sum + size, 0) <=
       mostOf(request.target);

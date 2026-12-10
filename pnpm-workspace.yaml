@@ -302,7 +302,8 @@ catalog:
   # The kit's one-time-code input.
   input-otp: 1.5.0
   # The CSS parser the motion lint (scripts/lint) works a duration out with,
-  # as Vite and Tailwind already resolve it.
+  # as Vite and Tailwind already resolve it; and what the package builder
+  # bundles a package's stylesheets with (packages/builder/src/assets.ts).
   lightningcss: 1.33.0
   lucide-react: 1.47.0
   react: 19.3.0

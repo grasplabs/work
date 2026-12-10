@@ -1852,7 +1852,7 @@ export class AppPreview extends CoreObject {
       {
         revision,
         artifact: frame.artifact,
-        refresh: refreshOf(revision, frame.page, shows, frame.packages),
+        refresh: refreshOf(revision, frame.page, shows, frame),
         graphs: [
           ...new Set(
             [frame.page.code.packageGraph, frame.serverGraph].filter(

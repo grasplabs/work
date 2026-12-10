@@ -8,6 +8,7 @@ import { forgetManifests } from "./packages/build.ts";
 import { PackageFileGoneError } from "./packages/files.ts";
 import {
   packageFileNames,
+  pageCss,
   previewFrame,
   previewPackageFiles,
   stageFrame,
@@ -30,14 +31,15 @@ const encoder = new TextEncoder();
  * draft at `revision` (@grasp-os/runtime's preview-runtime.ts): its route
  * tree's module, by address, the App's modules it loads, the kit's files
  * its import map names, its packages' files by the name its import map
- * points each at (`packages`, as `stagedPreview` answers them), and the
- * App's version it is of, when it shows one (`PreviewRefresh.appVersion`).
+ * points each at (`packages`), its CSS with its packages' stylesheets
+ * (`css`), both as `stagedPreview` answers them, and the App's version it
+ * is of, when it shows one (`PreviewRefresh.appVersion`).
  */
 export const refreshOf = (
   revision: number,
   { code }: Pick<BuiltPage, "code">,
   appVersion: number | undefined,
-  packages: Readonly<Record<string, string>>
+  { packages, css }: { packages: Readonly<Record<string, string>>; css: string }
 ): PreviewRefresh => ({
   revision,
   entry: code.addresses[code.entry] ?? "",
@@ -47,7 +49,7 @@ export const refreshOf = (
       encoder.encode(text).byteLength,
     ])
   ),
-  css: code.css,
+  css,
   // Every file of the kit, each the hash of its bytes: a release of the
   // kit changes what a name holds, and a frame's import map, fixed once it
   // loaded, holds the old.
@@ -107,8 +109,9 @@ export const previewBuild = async (
 /**
  * `built`, a build of App `id`'s preview, staged where its frame loads it
  * (`previewFrame`, `stageFrame`): its frame's artifact, whether it was
- * staged now, as none before had, and the name each of its package files
- * is served under (`packageFileNames`), named once for both. Only the
+ * staged now, as none before had, the name each of its package files
+ * is served under (`packageFileNames`), named once for both, and its CSS
+ * as its frame puts it in place (`pageCss`). Only the
  * draft as it is now takes updates (`updates`), and only its frame's
  * policy allows them: one opened read-only stays as it was, staged apart
  * from the draft's writes. One that takes them is told to `staging`
@@ -130,6 +133,7 @@ export const stagedPreview = async (
   artifact: string;
   staged: boolean;
   packages: Record<string, string>;
+  css: string;
 }> => {
   const { scope, artifact } = await previewFrame(id, built.artifact, {
     updates,
@@ -152,6 +156,7 @@ export const stagedPreview = async (
     artifact,
     staged,
     packages: packageFileNames(named, built.code.packageGraph),
+    css: pageCss(named, scope, built.code.css),
   };
 };
 

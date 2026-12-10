@@ -1,7 +1,7 @@
 {
   "name": "@grasp-os/builder",
   "private": true,
-  "description": "The package builder: bundles an App's approved npm packages with Rolldown, one process per build, in a container on Cloudflare and as a process on-prem",
+  "description": "The package builder: bundles an App's approved npm packages with Rolldown (their stylesheets with Lightning CSS), one process per build, in a container on Cloudflare and as a process on-prem",
   "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
@@ -13,6 +13,7 @@
   "dependencies": {
     "@grasp-os/shared": "workspace:*",
     "enhanced-resolve": "catalog:",
+    "lightningcss": "catalog:",
     "modern-tar": "catalog:",
     "rolldown": "catalog:",
     "zod": "catalog:"

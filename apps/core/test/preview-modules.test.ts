@@ -14,7 +14,12 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { App } from "../src/app.ts";
 import { appHost } from "../src/durable-objects.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
-import { frameKey, frameStaged, stageFrame } from "../src/page-frame.ts";
+import {
+  frameKey,
+  frameStaged,
+  pageModuleResponse,
+  stageFrame,
+} from "../src/page-frame.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -130,6 +135,40 @@ const withPackageFile = async (app: string, by: string) => {
     css: "",
   };
   return { text, bytes, sha256, code };
+};
+
+/**
+ * A build of `app` whose package's module imports its stylesheet, which
+ * points at an image (the package builder's `assets.ts`): as
+ * `withPackageFile`, the stylesheet and the image kept as the builder
+ * keeps every file, by the SHA-256 of their bytes, and named by it.
+ */
+const withPackageAssets = async (app: string, by: string) => {
+  const { code } = await withPackageFile(app, by);
+  // Bytes no text decoder keeps as they are.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00]);
+  const pngSha = await sha256HexOfBytes(png);
+  const css = new TextEncoder().encode(
+    `.desk{background:url("./${pngSha}.png")}`
+  );
+  const cssSha = await sha256HexOfBytes(css);
+  await env.FILES.put(packageFileKey(pngSha), png, { sha256: pngSha });
+  await env.FILES.put(packageFileKey(cssSha), css, { sha256: cssSha });
+  return {
+    png,
+    pngSha,
+    css,
+    cssSha,
+    code: {
+      ...code,
+      packages: {
+        ...code.packages,
+        [cssSha]: { sha256: cssSha, size: css.byteLength, type: "css" },
+        [pngSha]: { sha256: pngSha, size: png.byteLength, type: "png" },
+      } as const,
+      css: ".page{color:red}",
+    },
+  };
 };
 
 /** Whether a preview's build of `artifact` counts as staged `since` from now (`frameStaged`). */
@@ -649,6 +688,116 @@ describe(
         otherSpelling: await status(`${sha256}.${graph}.${otherSpelling}.js`),
         served: await status(at),
       }).toStrictEqual({ sameBytes: true, otherSpelling: 404, served: 200 });
+    });
+
+    it("loads a package's stylesheet before the page's own CSS, from its frame's scope, and the image it points at beside it: each as its type, inert, never sniffed, kept privately, and no import map entry for either", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { png, css, cssSha, pngSha, code } = await withPackageAssets(
+        app,
+        builder.userId
+      );
+      const artifact = `${"d".repeat(59)}efefe`;
+      await stageFrame(env, artifact, code, { app, preview: true });
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
+      );
+      const { scope } = modulePartsOf(frame.page.entry);
+      const served = async (name: string) => {
+        const response = await fromFrame(
+          new URL(name, frame.page.entry).href,
+          frame.cookie,
+          { "sec-fetch-dest": "style" }
+        );
+        return {
+          status: response.status,
+          type: response.headers.get("content-type"),
+          policy: response.headers.get("content-security-policy"),
+          sniff: response.headers.get("x-content-type-options"),
+          resource: response.headers.get("cross-origin-resource-policy"),
+          cache: response.headers.get("cache-control"),
+          bytes: [...new Uint8Array(await response.arrayBuffer())],
+        };
+      };
+      const statusOf = async (name: string): Promise<number> => {
+        const { status } = await served(name);
+        return status;
+      };
+      const inert = {
+        status: 200,
+        policy: "sandbox; default-src 'none'; frame-ancestors 'none'",
+        sniff: "nosniff",
+        resource: "same-origin",
+        cache: "private, max-age=31536000, immutable",
+      };
+      expect({
+        css: frame.page.css,
+        mapped: Object.keys(frame.packageMap).length,
+        stylesheet: await served(`${cssSha}.css`),
+        image: await served(`${pngSha}.png`),
+        // Its type is in its name: no other spelling of it is served.
+        asOther: await statusOf(`${pngSha}.css`),
+        asModule: await statusOf(`${pngSha}.js`),
+        withQuery: await statusOf(`${pngSha}.png?v=1`),
+      }).toStrictEqual({
+        css: `@import url("/_app/${scope}/${cssSha}.css");\n.page{color:red}`,
+        mapped: 1,
+        stylesheet: {
+          ...inert,
+          type: "text/css; charset=utf-8",
+          bytes: [...css],
+        },
+        image: { ...inert, type: "image/png", bytes: [...png] },
+        asOther: 404,
+        asModule: 404,
+        withQuery: 404,
+      });
+    });
+
+    it("serves a package's stylesheet only where its build staged it, for its own App on its own address: another App's frame, the published address, and a mark changed in R2 are refused, the changed one dropped with its build's manifest", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { id: otherApp } = await builder.api.apps.create({ name: "Other" });
+      const { cssSha, code } = await withPackageAssets(app, builder.userId);
+      const artifact = `${"d".repeat(58)}efefef`;
+      await stageFrame(env, artifact, code, { app, preview: true });
+      const url = new URL(`https://app.example/_app/${artifact}/${cssSha}.css`);
+      const status = async (
+        owner: { app: string; draft: boolean },
+        at: URL = url
+      ): Promise<number | undefined> => {
+        const response = await pageModuleResponse(env, owner, at);
+        await response?.body?.cancel();
+        return response?.status;
+      };
+      const standing = {
+        own: await status({ app, draft: true }),
+        otherApp: await status({ app: otherApp, draft: true }),
+        published: await status({ app, draft: false }),
+        otherScope: await status(
+          { app, draft: true },
+          new URL(`https://app.example/_app/${"e".repeat(64)}/${cssSha}.css`)
+        ),
+      };
+      // The mark moved to another graph in R2, its MAC as it was.
+      const key = `page-modules/${artifact}/${cssSha}.css`;
+      const mark = await env.FILES.head(key);
+      await env.FILES.put(key, "", {
+        customMetadata: { ...mark?.customMetadata, graph: "5".repeat(64) },
+      });
+      expect({
+        standing,
+        changed: await status({ app, draft: true }),
+        mark: await env.FILES.head(key),
+        manifest: await env.FILES.head(frameKey(artifact)),
+      }).toStrictEqual({
+        standing: { own: 200, otherApp: 404, published: 404, otherScope: 404 },
+        changed: 404,
+        mark: null,
+        manifest: null,
+      });
     });
 
     it("trusts a preview's staged build naming the builder's files only for a quarter of how long they are kept, and one naming none at any age", async () => {

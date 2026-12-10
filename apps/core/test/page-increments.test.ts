@@ -257,6 +257,7 @@ const approved = (
         address,
         sha256: "0".repeat(64),
         size: 0,
+        type: "js",
         imports: [],
         kit: [],
       })),

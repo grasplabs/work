@@ -320,18 +320,18 @@ export const pagePackageBytes = 64 * 1024 * 1024;
  * (`checkMemoryCeiling`, 90 MiB) and the kit's types 3.3 MB, leaving
  * about 30 MB for the JavaScript heap, the compiled checker and these
  * types, which it holds whole as the check reads them. The real requests'
- * graphs hold 0.02 to 4.7 MB. Past it, the checker answers before
- * reading any of them that they are past what one check can hold, and
- * the App's packages are typed loosely (core's pages.ts `loosely`): no
- * App is refused for its packages' types.
+ * graphs hold 0.02 to 4.7 MB. The package builder packs the packages
+ * smallest first up to it: a package whose types don't fit beside the
+ * smaller ones is typed loosely alone (`tooLarge`), the others keep their
+ * types. No App is refused for its packages' types.
  */
 export const checkTypesBytes = 8 * 1024 * 1024;
 
 /**
  * The most of a lock's package types' list (`packageTypesSchema`'s
- * `files`, as JSON) the package builder writes in their head: past it, as
- * past `checkTypesBytes`, it writes none of their files and types every
- * entry loosely, saying so (`tooLarge`). About 6,000 declaration files at
+ * `files`, as JSON) the package builder writes in their head: a package
+ * whose files' list doesn't fit beside the smaller packages', as one past
+ * `checkTypesBytes`, is typed loosely alone (`tooLarge`). About 6,000 declaration files at
  * their usual path's length, where a check of 8 MiB of them holds a few
  * thousand; the head's other parts (its entries, and how its at most
  * 1,000 packages link) take about 350 KiB at most, so the head stays
@@ -756,27 +756,80 @@ export const packageFileName = (entry: string): string =>
  * deployed apart (the gateway's builder, each client's release) never
  * read each other's other shape. A new shape is the next number.
  */
-export const packageBuilderContract = 4;
+export const packageBuilderContract = 5;
 
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
 
 /**
- * A file of an approved package's build, as the package builder made it:
- * named by its address (shared's module-addresses.ts, so modules that
- * import each other in a cycle are named too), `<address>.js`
- * (`packageFileOf`), importing the build's other files by theirs, as
- * `./<address>.js`, and the kit's React by its flat name
- * (`kitModuleName`), which a page's import map resolves. The same file is
- * the same name for every App.
+ * What a file of an approved package's build may be, by its extension,
+ * and the media type core serves it as, exactly: a module, the code a
+ * page or an App's server runs; and, for a page alone, a stylesheet and
+ * the WebAssembly, fonts, images and media a package's stylesheets and
+ * modules point at. Nothing else, never a document (HTML, XML) or a
+ * native Node.js addon: the builder refuses an import of any other kind.
+ */
+export const packageFileTypes = {
+  js: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  wasm: "application/wasm",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  mp4: "video/mp4",
+  webm: "video/webm",
+} as const;
+export type PackageFileType = keyof typeof packageFileTypes;
+
+/** A file of a page's build of its packages that is no module: a stylesheet, or a file one points at. */
+export type PackageAssetType = Exclude<PackageFileType, "js">;
+
+/** Whether `type` is one of `packageFileTypes`' that no module is. */
+export const isPackageAssetType = (type: string): type is PackageAssetType =>
+  type !== "js" && Object.hasOwn(packageFileTypes, type);
+
+/**
+ * A file of an approved package's build, as the package builder made it.
+ * A module (`js`) is named by its address (shared's module-addresses.ts,
+ * so modules that import each other in a cycle are named too),
+ * `<address>.js` (`packageFileOf`), importing the build's other modules
+ * by theirs, as `./<address>.js`, and the kit's React by its flat name
+ * (`kitModuleName`), which a page's import map resolves. A stylesheet or
+ * a file one points at, a page's alone, is named by the SHA-256 of its
+ * bytes, `<sha256>.<type>` (`packageAssetOf`), and what points at it does
+ * so relative to itself (`./<sha256>.woff2`, `new URL("<sha256>.wasm",
+ * import.meta.url)`), so every file of a build sits in one directory. The
+ * same file is the same name for every App.
  */
 export const packageFileSchema = z.strictObject({
   address: sha256Schema,
-  /** The SHA-256 of its bytes, which storage and a page check them by. */
+  /** The SHA-256 of its bytes, which storage and a page check them by: its address, where it is no module. */
   sha256: sha256Schema,
   size: z.number().int().min(0).max(pagePackageFileBytes),
-  /** The build's other files it imports, statically or as it runs, by address. */
+  /** What it is, by its extension (`packageFileTypes`). */
+  type: z.custom<PackageFileType>(
+    (value) =>
+      typeof value === "string" && Object.hasOwn(packageFileTypes, value)
+  ),
+  /**
+   * The build's other files it loads, by address: a module's, the modules
+   * it imports, statically or as it runs, the stylesheets its modules
+   * import and the files it points at; a stylesheet's, the files it
+   * points at; none of any other.
+   */
   imports: z.array(sha256Schema).max(packageBuildFiles),
-  /** The kit's modules it imports, by flat name. */
+  /** The kit's modules it imports, by flat name: a module's alone. */
   kit: z.array(z.string().max(256)).max(64),
 });
 export type PackageFile = z.infer<typeof packageFileSchema>;
@@ -813,6 +866,26 @@ export type PackageManifest = z.infer<typeof packageManifestSchema>;
 export const packageFileOf = (address: string): string => `${address}.js`;
 
 /**
+ * The name of a package build's file of SHA-256 `sha256` that is no
+ * module, of `type`: what the build's stylesheets and modules point at
+ * it by (`./<sha256>.<type>`), and what a page loads it as.
+ */
+export const packageAssetOf = (
+  sha256: string,
+  type: PackageAssetType
+): string => `${sha256}.${type}`;
+
+/**
+ * A file of an approved package's build that an App's code loads, as its
+ * build names it: the SHA-256 and size of its bytes, and, for one that is
+ * no module (a stylesheet, or a file one points at, a page's alone), its
+ * type, which says what it is served as (`packageFileTypes`).
+ */
+export type LoadedPackageFile = Pick<PackageFile, "sha256" | "size"> & {
+  type?: PackageAssetType;
+};
+
+/**
  * A lock's package types, for the type check of the App code that
  * imports them (packages/builder's `src/types.ts`): how the packages link
  * (`direct`, `edges`, as the lock has them), the entries typed loosely,
@@ -827,9 +900,10 @@ export const packageTypesSchema = z.strictObject({
   edges: z.record(z.string(), z.record(z.string(), z.string())),
   loose: z.array(packageEntrySchema).max(256),
   /**
-   * The entries typed loosely as their types are too large for one check
-   * (`checkTypesBytes`, `checkTypesListBytes`), where any is: none of the
-   * files is then written. Never a refusal.
+   * The entries typed loosely as their package's types don't fit in one
+   * check beside the smaller packages' (`checkTypesBytes`,
+   * `checkTypesListBytes`), where any is: none of that package's files is
+   * written, every other's is. Never a refusal.
    */
   tooLarge: z.array(packageEntrySchema).max(256).optional(),
   files: z

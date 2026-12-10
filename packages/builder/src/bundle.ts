@@ -9,10 +9,12 @@
  * tree shaking cuts the entry down; one taken whole is the entry itself,
  * or for a CommonJS one, its namespace as `"*"`.
  *
- * Each file Rolldown makes is then named by its address (shared's
+ * Each module Rolldown makes is then named by its address (shared's
  * module-addresses.ts), importing the others by theirs, so the same file
  * is the same name for every App; a page's imports of the kit's React by
  * its flat name (`kitModuleName`), which the page's import map resolves.
+ * A page's stylesheets, and the files they and its modules point at, are
+ * named by the SHA-256 of their bytes (assets.ts).
  *
  * An entry that turns out not to export a name the App takes is built
  * again without it, for the App's own check to refuse the import. A build
@@ -27,6 +29,7 @@ import { addressModules } from "@grasp-os/shared/module-addresses";
 import {
   entryLoads,
   entryPackage,
+  isPackageAssetType,
   kitModuleName,
   kitPeers,
   packageBuildFiles,
@@ -38,10 +41,17 @@ import {
 } from "@grasp-os/shared/packages";
 import type { PackageFile, PackageManifest } from "@grasp-os/shared/packages";
 import { build } from "rolldown";
-import type { OutputChunk, Plugin } from "rolldown";
+import type { OutputAsset, OutputChunk, Plugin } from "rolldown";
 import { esmExternalRequirePlugin } from "rolldown/plugins";
 import { parseSync } from "rolldown/utils";
 
+import {
+  assetFileName,
+  assetsPlugin,
+  assetTypeOf,
+  fileRefusal as kindRefusal,
+  stylesheetFileName,
+} from "./assets.ts";
 import { graspPlugin } from "./plugin.ts";
 import type { ResolvedFile } from "./plugin.ts";
 import type { BuilderLimits, BuildTarget } from "./settings.ts";
@@ -86,13 +96,16 @@ const field = (value: unknown, key: string): unknown =>
  * the `type` of the package.json the resolver found for it, then whether
  * it has `import` or `export` statements; both read through the view the
  * import was resolved in. A JSON or text file is an ES module Rolldown
- * makes of it.
+ * makes of it, and so is a stylesheet or a file a page loads (assets.ts).
  */
 const isCommonJs = (found: ResolvedFile): boolean => {
   if (/\.(?:cjs|cts)$/u.test(found.file)) {
     return true;
   }
-  if (/\.(?:mjs|mts|json|txt)$/u.test(found.file)) {
+  if (
+    /\.(?:mjs|mts|json|txt)$/u.test(found.file) ||
+    assetTypeOf(found.file) !== undefined
+  ) {
     return false;
   }
   if (field(found.manifest(), "type") === "module") {
@@ -105,57 +118,24 @@ const isCommonJs = (found: ResolvedFile): boolean => {
 };
 
 /**
- * What a package's file is, by its extension, where an App can't import
- * it: Rolldown builds JavaScript (and TypeScript), and makes a module of
- * JSON and text; anything else is refused (`fileRefusal`).
- */
-const notImported = (file: string): string | undefined => {
-  // As Rolldown tells them, by case: `UPPER.JSON` isn't JSON to it.
-  const extension = /\.(?<extension>[A-Za-z0-9]+)$/u.exec(path.basename(file))
-    ?.groups?.extension;
-  if (
-    extension === undefined ||
-    /^(?:[cm]?[jt]sx?|json|txt)$/u.test(extension)
-  ) {
-    return undefined;
-  }
-  const kinds: Record<string, string> = {
-    css: "a stylesheet",
-    wasm: "WebAssembly",
-    node: "a native Node.js addon",
-    svg: "an image",
-    png: "an image",
-    jpg: "an image",
-    jpeg: "an image",
-    gif: "an image",
-    webp: "an image",
-    avif: "an image",
-    ico: "an image",
-  };
-  return kinds[extension.toLowerCase()] ?? `a .${extension} file`;
-};
-
-/**
- * Why `entry` can't be imported, by the package file it resolves to
- * (`file`), never by the name it is imported by, so an `exports` alias
- * (`./data` for `./data.json`) is refused as the file is: a kind of file
- * Rolldown doesn't build, before the build, never parsed as code; or,
- * once Rolldown has failed on it (its error's `code`), a JSON file that
- * isn't valid JSON. One sentence each, in place of Rolldown's words.
+ * Why `entry` can't be imported for `target`, by the package file it
+ * resolves to (`file`), never by the name it is imported by, so an
+ * `exports` alias (`./data` for `./data.json`) is refused as the file is:
+ * a kind of file the build doesn't take there (assets.ts), before the
+ * build, never parsed as code; or, once Rolldown has failed on it (its
+ * error's `code`), a JSON file that isn't valid JSON. One sentence each,
+ * in place of Rolldown's words.
  */
 const fileRefusal = (
   entry: string,
   file: string,
+  target: BuildTarget,
   code?: unknown
-): string | undefined => {
-  const kind = notImported(file);
-  if (kind !== undefined) {
-    return `${entry} is ${kind}, which an App can't import from a package.`;
-  }
-  return code === "JSON_PARSE" && file.endsWith(".json")
+): string | undefined =>
+  kindRefusal(entry, file, target) ??
+  (code === "JSON_PARSE" && file.endsWith(".json")
     ? `${entry} isn't valid JSON, so an App can't import it.`
-    : undefined;
-};
+    : undefined);
 
 /** `value[key]` where it is a string, else "". */
 const textOf = (value: unknown, key: string): string => {
@@ -219,13 +199,50 @@ const kitNames = new Set(kitPeers.map(kitModuleName));
 
 const encoder = new TextEncoder();
 
+const sha256Of = (bytes: Uint8Array): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** Every name of `named` (files of a build no module is) that `text` names, as their bytes' SHA-256. */
+const pointedAt = (text: string, named: readonly string[]): string[] =>
+  named
+    .filter((name) => text.includes(name))
+    .map((name) => name.slice(0, name.indexOf(".")));
+
+/** A file no module is, `type` by its name's extension: its bytes, and the emitted files it points at. */
+const assetFile = (
+  fileName: string,
+  bytes: Uint8Array,
+  imports: readonly string[]
+): BuiltFile => {
+  const type = fileName.slice(fileName.indexOf(".") + 1);
+  if (!isPackageAssetType(type)) {
+    throw new TypeError(`${fileName} is of no type a page loads.`);
+  }
+  const sha256 = sha256Of(bytes);
+  return {
+    file: {
+      address: sha256,
+      sha256,
+      size: bytes.byteLength,
+      type,
+      imports: [...new Set(imports)].toSorted(),
+      kit: [],
+    },
+    bytes,
+  };
+};
+
 /**
- * Rolldown's `chunks` at their addresses: each one's bytes, what it
- * imports of the others and of the kit, and each of `entries`' file and
- * exports, CommonJS where `commonJs` says.
+ * Rolldown's `chunks` at their addresses, and its `assets` and each
+ * chunk's stylesheet (`stylesheetOf`, assets.ts) by the SHA-256 of their
+ * bytes: each one's bytes, what it loads of the others and imports of the
+ * kit, and each of `entries`' file and exports, CommonJS where `commonJs`
+ * says.
  */
 const addressed = async (
   chunks: readonly OutputChunk[],
+  assets: readonly OutputAsset[],
+  stylesheetOf: (chunk: string) => string | undefined,
   entries: readonly string[],
   commonJs: ReadonlySet<string>
 ): Promise<Built> => {
@@ -237,21 +254,43 @@ const addressed = async (
   );
   const addressOf = (fileName: string): string | undefined =>
     addresses[`./${fileName}`];
+  const emitted = assets.map(({ fileName }) => fileName);
+  const stylesheets = new Map(
+    chunks.flatMap((chunk) => {
+      const code = stylesheetOf(chunk.fileName);
+      return code === undefined
+        ? []
+        : [
+            [
+              chunk.fileName,
+              assetFile(
+                stylesheetFileName(code),
+                encoder.encode(code),
+                pointedAt(code, emitted)
+              ),
+            ] as const,
+          ];
+    })
+  );
   const files = chunks.map((chunk): BuiltFile => {
     const bytes = encoder.encode(modules[`./${chunk.fileName}`] ?? "");
     const imported = [...chunk.imports, ...chunk.dynamicImports];
+    const stylesheet = stylesheets.get(chunk.fileName)?.file.address;
     return {
       file: {
         address: addressOf(chunk.fileName) ?? "",
-        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sha256: sha256Of(bytes),
         size: bytes.byteLength,
+        type: "js",
         imports: [
-          ...new Set(
-            imported.flatMap((name) => {
+          ...new Set([
+            ...imported.flatMap((name) => {
               const address = addressOf(name);
               return address === undefined ? [] : [address];
-            })
-          ),
+            }),
+            ...(stylesheet === undefined ? [] : [stylesheet]),
+            ...pointedAt(chunk.code, emitted),
+          ]),
         ].toSorted(),
         kit: [
           ...new Set(imported.filter((name) => kitNames.has(name))),
@@ -261,8 +300,22 @@ const addressed = async (
     };
   });
   const byFile = new Map(chunks.map((chunk) => [chunk.fileName, chunk]));
+  // One file of each address: a stylesheet two chunks share is one.
+  const all = new Map(
+    [
+      ...files,
+      ...stylesheets.values(),
+      ...assets.map((asset) => {
+        const bytes =
+          typeof asset.source === "string"
+            ? encoder.encode(asset.source)
+            : asset.source;
+        return assetFile(asset.fileName, bytes, []);
+      }),
+    ].map((each) => [each.file.address, each])
+  );
   return {
-    files: files.toSorted(({ file: a }, { file: b }) =>
+    files: [...all.values()].toSorted(({ file: a }, { file: b }) =>
       a.address < b.address ? -1 : 1
     ),
     entries: Object.fromEntries(
@@ -301,6 +354,9 @@ const bundleOnce = async (
   const commonJs = new Set<string>();
   const taken = new Map(entries);
   const grasp = graspPlugin(path.dirname(appDir), target, refusals);
+  const assets = assetsPlugin(grasp, target, refusals, (file) =>
+    withoutWorkDir(file, path.dirname(appDir))
+  );
   /** The package file each entry resolves to, on the disk. */
   const fileOf = new Map<string, string>();
   const importer = path.join(appDir, "app.js");
@@ -333,7 +389,7 @@ const bundleOnce = async (
         if (found !== undefined) {
           fileOf.set(entry, found.file);
         }
-        const refusal = fileRefusal(entry, fileOf.get(entry) ?? "");
+        const refusal = fileRefusal(entry, fileOf.get(entry) ?? "", target);
         if (refusal !== undefined) {
           refusals.push(refusal);
           return this.error(refusal);
@@ -376,6 +432,9 @@ const bundleOnce = async (
       transform: { define: { "process.env.NODE_ENV": '"production"' } },
       plugins: [
         entryPlugin,
+        // Before the grasp plugin's `load`: a stylesheet or a file a page
+        // loads is its, read as bytes, never as a module's text.
+        assets.plugin,
         grasp.plugin,
         // A page's React is the kit's, never bundled; a CommonJS require
         // of it becomes an import, as a page has no `require`.
@@ -396,6 +455,7 @@ const bundleOnce = async (
         format: "esm",
         entryFileNames: "[name].js",
         chunkFileNames: "~[hash].js",
+        assetFileNames: assetFileName,
         hashCharacters: "base36",
         minify: true,
         // The kit's React by the flat name a page imports it by.
@@ -408,6 +468,8 @@ const bundleOnce = async (
     });
     const built = await addressed(
       output.filter((chunk) => chunk.type === "chunk"),
+      output.filter((asset) => asset.type === "asset"),
+      assets.stylesheetOf,
       entries.map(([entry]) => entry),
       commonJs
     );
@@ -470,7 +532,12 @@ const bundleOnce = async (
     const alone =
       only === undefined || others.length > 0
         ? undefined
-        : fileRefusal(only, fileOf.get(only) ?? "", field(first, "code"));
+        : fileRefusal(
+            only,
+            fileOf.get(only) ?? "",
+            target,
+            field(first, "code")
+          );
     // Rolldown's own words otherwise: their first line, without where
     // the builder works.
     const said = withoutWorkDir(

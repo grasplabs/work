@@ -18,9 +18,9 @@ import { errorFields, log } from "@grasp-os/shared/log";
 /** Where the package builder's files are kept. */
 export const packageFilesPrefix = "package-files/";
 
-/** Where a file of a package build is kept: by the SHA-256 of its bytes. */
+/** Where a file of a package build is kept, whatever its type: by the SHA-256 of its bytes. */
 export const packageFileKey = (sha256: string): string =>
-  `${packageFilesPrefix}${sha256}.js`;
+  `${packageFilesPrefix}${sha256}`;
 
 /** Where a lock's types blob is kept: by the SHA-256 of its bytes. */
 export const packageTypesBlobKey = (sha256: string): string =>

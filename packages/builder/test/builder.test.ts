@@ -16,9 +16,12 @@ import { gzipSync } from "node:zlib";
 
 import { npmRegistryOrigin } from "@grasp-os/shared/dependencies";
 import {
+  entryLoads,
+  isPackageAssetType,
   kitModuleName,
   needsNode,
   npmTarballPath,
+  packageAssetOf,
   packageBuildFiles,
   packageBuilderContract,
   packageFileOf,
@@ -170,7 +173,7 @@ const serve = (name: string, version: string, tarball: Uint8Array): string => {
 
 /** `pkg` as npm serves it, its package.json first unless its files have one; its integrity. */
 const published = async (pkg: FixturePackage): Promise<string> => {
-  const files: Record<string, string> = {
+  const files: Record<string, string | Uint8Array> = {
     "package.json": JSON.stringify({
       name: pkg.name,
       version: pkg.version,
@@ -289,6 +292,14 @@ const canonical = (value: unknown): string =>
       : item
   );
 
+/** The SHA-256 of `bytes`, hex. */
+const sha256Hex = (bytes: Uint8Array | string): string =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** The file name of the address `url` runs to, or none. */
+const urlFileName = (url: unknown): string =>
+  typeof url === "string" ? path.basename(new URL(url).pathname) : "";
+
 const decoder = new TextDecoder();
 
 /** `response`'s body: its first line as JSON, and the bytes after it. */
@@ -304,14 +315,16 @@ const framed = async (
 };
 
 /**
- * A build's answer read: its manifest, each file's code by address (each
- * file's bytes checked against the manifest's size and SHA-256, and no
- * byte past them), each entry's module and which stand in for CommonJS.
+ * A build's answer read: its manifest, each file's code and bytes by
+ * address (each file's bytes checked against the manifest's size and
+ * SHA-256, and no byte past them), each entry's module and which stand in
+ * for CommonJS.
  */
 const readBuild = async (response: Response) => {
   const { head, rest } = await framed(response);
   const manifest = packageManifestSchema.parse(head);
   const code = new Map<string, string>();
+  const bytesOf = new Map<string, Uint8Array>();
   let at = 0;
   for (const file of manifest.files) {
     const bytes = rest.subarray(at, at + file.size);
@@ -323,6 +336,7 @@ const readBuild = async (response: Response) => {
       throw new Error(`${file.address} isn't what the manifest says`);
     }
     code.set(file.address, decoder.decode(bytes));
+    bytesOf.set(file.address, bytes);
   }
   if (at !== rest.byteLength) {
     throw new Error("The answer has bytes past its manifest's files");
@@ -331,6 +345,7 @@ const readBuild = async (response: Response) => {
   return {
     manifest,
     code,
+    bytesOf,
     modules: Object.fromEntries(
       Object.entries(entries).map(([entry, { file }]) => [
         entry,
@@ -360,11 +375,19 @@ const built = async (
   return await readBuild(response);
 };
 
-/** `answer`'s files written to a new folder under their addresses: the folder. */
+/** `answer`'s files written to a new folder under their names (a module's address, another's SHA-256 and type): the folder. */
 const writtenOut = (answer: Awaited<ReturnType<typeof built>>): string => {
   const dir = mkdtempSync(path.join(work, "run-"));
-  for (const [address, code] of answer.code) {
-    writeFileSync(path.join(dir, packageFileOf(address)), code);
+  for (const { address, type } of answer.manifest.files) {
+    writeFileSync(
+      path.join(
+        dir,
+        isPackageAssetType(type)
+          ? packageAssetOf(address, type)
+          : packageFileOf(address)
+      ),
+      answer.bytesOf.get(address) ?? new Uint8Array()
+    );
   }
   return dir;
 };
@@ -399,7 +422,7 @@ const runOf = async (
 
 /** A refusal's App: package `subject` of `files`, and what else `extra` says. */
 const refusalApp = (
-  files: Record<string, string>,
+  files: Record<string, string | Uint8Array>,
   { packages = [], ...extra }: Partial<FixtureApp> = {}
 ): FixtureApp => ({
   name: "refusal",
@@ -699,35 +722,35 @@ describe("the package builder", () => {
     // are pinned, entries sorted, chunks named by their content.
     const golden: Record<string, string> = {
       "a star re-export from a module that runs setup":
-        "9771ac7ce64fc4d356533384b72945e73b284ca70339a146ebff2c4f7fa04b9b",
+        "44210cb7c55cdd13ae6c5b57e989b6a1131992a9246c8151646b0305584ab79a",
       "two side-effect-free entries importing different packages with side effects":
-        "d1bd5f556b525d26f81e06c89675e07bc87c6af48a435f11a21d882d8a980b4f",
+        "c316d805c86b29bbc58ae83c36a1a949453fe34406252e2c0b204d953f8357d0",
       "entries with side effects, in the order imported, one only another page takes":
-        "4a4e245bf96bad5fbfe1104451d82f15e962a80929564e14eaa445336c14f9f9",
+        "2df64ff37efdbfbc5398a2486a91e12b470877a1c278b3efdb2443882e1ef26b",
       "a CommonJS package requiring an ES module one, inside a function":
-        "745e3154d494aebdcedccf1ab9c88a7b60b33c855167c5d83ad040841f48fd4b",
+        "e1a0a06dc2911093c0b98839505b118a921aed19741872227f672aa89ba77782",
       "a guarded require of a package that throws as it loads":
-        "3404fa4d34ae468fb1ee9d5b321ac74e40d8c9b47698427da2aed69aeafe9538",
+        "c75415f4e549e4175a58d2c1b0d7d2802d9279cfad1866b2db64c4ede720bc4a",
       "two CommonJS packages requiring each other as they load":
-        "c9905ad4a433a963e96b99c060c39d2082f1a80fd4e2b69686fa169f91fa0efb",
+        "21daa5d17a8cebb11fffc6f42a7edabdbda4699b47e84e55a0b4f901a97d442a",
       "two ES module packages importing each other":
-        "cbd45fd1c26fd81a37049b33da4ce1ba6739d2fe6cd821963c5ea20d43687f93",
+        "aa99be1207f04d9a19051acfe8396da93aad03cbf0c45c71d8a90f52de8ad797",
       "a CommonJS default read by a .mjs module and by a plain ES module":
-        "072d1252d8ed7071e7b56a4aa49bf935364f0d9a86240990e613502629a4c472",
+        "4425c99028f5cd84f1614327dbd8993dd9b7ad8a23f1aafe004ecbaf5d473729",
       "a live binding through another package's export *":
-        "75bf41902c75c8fea9593c751e295fe68567886ffb5e59fc5139f609156a5fe1",
+        "0e330c0b77989b4e6051439906eea75138027c219df8dd030072917e29227f5b",
       "a namespace read by name":
-        "8c247efdd8ecb63698358574250bd8aedd89150bf334bfa8cd0b7b2b38fbadd5",
+        "30e8f23df3948785b60241f18968c59f8ce758772a46637fe5f37008fc144453",
       "an entry reaching a module its package lists with side effects, and a CommonJS entry":
-        "0dc184e5c919b70224ad4560bef6b7c5d895ab1d7a7166c852d256d959e9a39a",
+        "771ef4d63be4f513ed8ecfd65eef59b83e67ff103752882fac5a29230c71c497",
       "two versions of one package, two instances":
-        "de7b3a9c8082e956605f9c06bc3d65432481e4d422aead1c042c3cb3fe85cc6c",
+        "9e327c9abcd59972e64d24761d453a428a6197490b5dae3b8e883edad33f4c47",
       "a dual package required by CommonJS and imported by an ES module":
-        "8a2f6dd260bad76f5750344148ab216217c5b0e6a7f0513337ddfb8fe8ec2f83",
+        "b4611f620e64dc13c8033be448b0460e1036d2ff2a901d201d90abb718f8ad6d",
       "an import() of another package":
-        "6d78e6a8dff11b17366f941d9d5cb1c8f7698c2beda4147d0befeb00d469fe2d",
+        "4705539373c7f39a4b20152506ca570fc8c262ecff901ce89980f6baa5f25443",
       "a package's JSON files, a set imported whole and by property, and its package.json":
-        "2ebdd59cd2767971b93ab1e463cea77e237e62ddeb681b875645759ea355eadd",
+        "f2689463dad04da46c9897c95f6a3e32457be8e5d29ec3c2e3308b09392c184d",
     };
 
     it.each(cases)("builds $name to the same bytes every time", async (app) => {
@@ -1074,6 +1097,124 @@ describe("the package builder", () => {
       expect([answer.refused, answer.commonJs]).toStrictEqual([{}, []]);
       await expect(runOf(app)).resolves.toStrictEqual(["mdi", "mdi", "hello"]);
     });
+
+    it("builds a page's stylesheets, one the App imports from a package and one a package's module imports, each its @imports inlined and the fonts and images it points at beside it, named by their bytes' SHA-256", async () => {
+      // Bytes no text decoder keeps as they are.
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0x00, 0xfe]);
+      const woff2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x80, 0x81]);
+      const answer = await built(
+        refusalApp(
+          {
+            "index.js": 'import "./style.css"; export const value = 1;',
+            "style.css":
+              '@import "./base.css";\n@import url("https://elsewhere.example/more.css");\n.a{background:url("./img/pic.png?v=2#part")}\n@font-face{font-family:F;src:url(./font.woff2) format("woff2")}\n.b{background:url(https://elsewhere.example/x.png)}\n.c{background:url(./missing.png)}',
+            "base.css": ".base{color:red}",
+            "theme.css": ".theme{background:url(img/pic.png)}",
+            "img/pic.png": png,
+            "font.woff2": woff2,
+          },
+          { imports: { subject: ["value"], "subject/theme.css": [entryLoads] } }
+        )
+      );
+      const { files, entries } = answer.manifest;
+      const byAddress = new Map(files.map((file) => [file.address, file]));
+      const stylesheetOf = (entry: string): string => {
+        const module = byAddress.get(entries[entry]?.file ?? "");
+        const sheet = (module?.imports ?? []).find(
+          (address) => byAddress.get(address)?.type === "css"
+        );
+        return answer.code.get(sheet ?? "") ?? "";
+      };
+      const pngName = packageAssetOf(sha256Hex(png), "png");
+      const woff2Name = packageAssetOf(sha256Hex(woff2), "woff2");
+
+      expect(answer.refused).toStrictEqual({});
+      expect(files.map(({ type }) => type).toSorted()).toStrictEqual([
+        "css",
+        "css",
+        "js",
+        "js",
+        "png",
+        "woff2",
+      ]);
+      // Each that is no module at the SHA-256 of its bytes, as they are.
+      expect(
+        files
+          .filter(({ type }) => type !== "js")
+          .filter(
+            ({ address, sha256: hash }) =>
+              address !== hash ||
+              sha256Hex(answer.bytesOf.get(address) ?? new Uint8Array()) !==
+                hash
+          )
+      ).toStrictEqual([]);
+      expect({
+        size: byAddress.get(sha256Hex(png))?.size,
+        subject: stylesheetOf("subject"),
+        theme: stylesheetOf("subject/theme.css"),
+        // A stylesheet loads what it points at; its module loads it.
+        imports: files
+          .filter(({ type }) => type === "css")
+          .map(({ imports }) => imports.length)
+          .toSorted((a, b) => a - b),
+      }).toStrictEqual({
+        size: png.byteLength,
+        subject: `.base{color:red}.a{background:url("./${pngName}#part")}@font-face{font-family:F;src:url("./${woff2Name}")format("woff2")}.b{background:url("https://elsewhere.example/x.png")}.c{background:url("./missing.png")}`,
+        theme: `.theme{background:url("./${pngName}")}`,
+        imports: [1, 2],
+      });
+    });
+
+    it("points an import of a package's file, and `new URL(…, import.meta.url)` of one, at the file emitted beside the module, as it runs; one of no type a page loads, or missing, is left as written", async () => {
+      const wasm = new Uint8Array([
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+      ]);
+      const app = refusalApp(
+        {
+          "index.js": [
+            'import icon from "./icon.svg";',
+            "export const value = [",
+            '  new URL("./mod.wasm", import.meta.url).href,',
+            "  new URL(`./mod.wasm#x`, import.meta.url).href,",
+            "  icon,",
+            '  new URL("./worker.js", import.meta.url).href,',
+            '  new URL("./gone.wasm", import.meta.url).href,',
+            "];",
+          ].join("\n"),
+          "icon.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+          "mod.wasm": wasm,
+          "worker.js": "",
+        },
+        {
+          code: 'import { value } from "subject"; export const run = () => value;',
+        }
+      );
+      const answer = await built(app);
+      const run = await runOf(app);
+
+      expect(Array.isArray(run) ? run.map(urlFileName) : run).toStrictEqual([
+        packageAssetOf(sha256Hex(wasm), "wasm"),
+        packageAssetOf(sha256Hex(wasm), "wasm"),
+        packageAssetOf(
+          sha256Hex("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+          "svg"
+        ),
+        "worker.js",
+        "gone.wasm",
+      ]);
+      expect(Array.isArray(run) ? new URL(String(run[1])).hash : "").toBe("#x");
+      // The module loads both, so a page loads them with it.
+      expect(
+        answer.manifest.files
+          .find(({ type }) => type === "js")
+          ?.imports.map(
+            (address) =>
+              answer.manifest.files.find((file) => file.address === address)
+                ?.type
+          )
+          .toSorted()
+      ).toStrictEqual(["svg", "wasm"]);
+    });
   });
 
   describe("its refusals", () => {
@@ -1093,45 +1234,34 @@ describe("the package builder", () => {
       expect(Object.keys(answer.modules)).toStrictEqual(["subject"]);
     });
 
-    it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON builds, invalid JSON and a stylesheet or image are refused in their sentences", async () => {
+    it("tells an entry's kind by the file its package's exports map it to, never by its name: valid JSON, a stylesheet and an image build, invalid JSON is refused in its sentence", async () => {
       const valid = await built(aliased(JSON.stringify({ prefix: "mdi" })));
       const invalid = await built(aliased("{ prefix: 1 }"));
-      const sentences = {
-        "subject/logo": [
-          "subject/logo is an image, which an App can't import from a package.",
-        ],
-        "subject/styles": [
-          "subject/styles is a stylesheet, which an App can't import from a package.",
-        ],
-      };
+      const others = ["subject", "subject/logo", "subject/styles"];
 
       expect({
-        valid: [valid.refused, Object.keys(valid.modules)],
-        invalid: [invalid.refused, Object.keys(invalid.modules)],
+        valid: [valid.refused, Object.keys(valid.modules).toSorted()],
+        invalid: [invalid.refused, Object.keys(invalid.modules).toSorted()],
       }).toStrictEqual({
-        valid: [sentences, ["subject", "subject/data"]],
+        valid: [{}, [...others, "subject/data"].toSorted()],
         invalid: [
           {
-            ...sentences,
             "subject/data": [
               "subject/data isn't valid JSON, so an App can't import it.",
             ],
           },
-          ["subject"],
+          others,
         ],
       });
     });
 
     it.each([
-      ["style.css", "a stylesheet"],
-      ["module.wasm", "WebAssembly"],
       ["addon.node", "a native Node.js addon"],
-      ["logo.png", "an image"],
-      ["icon.svg", "an image"],
+      ["page.html", "a .html file"],
+      ["feed.xml", "a .xml file"],
       ["data.yaml", "a .yaml file"],
       // Rolldown tells a file's kind by its extension's case.
       ["DATA.JSON", "a .JSON file"],
-      ["LOGO.PNG", "an image"],
     ])(
       "refuses an entry of a file it can't build, %s, saying what kind of file it is",
       async (file, kind) => {
@@ -1153,17 +1283,93 @@ describe("the package builder", () => {
       }
     );
 
+    it("refuses a package whose module imports a native addon or a document, saying what kind of file it imports", async () => {
+      const answer = await built(
+        refusalApp({
+          "index.js":
+            'import addon from "./addon.node"; export const value = addon;',
+          "addon.node": "x",
+        })
+      );
+      const page = await built(
+        refusalApp({
+          "index.js":
+            'import page from "./page.html"; export const value = page;',
+          "page.html": "<script>alert(1)</script>",
+        })
+      );
+
+      expect([answer.refused, page.refused]).toStrictEqual([
+        {
+          subject: [
+            "subject/addon.node is a native Node.js addon, which an App can't import from a package.",
+          ],
+        },
+        {
+          subject: [
+            "subject/page.html is a .html file, which an App can't import from a package.",
+          ],
+        },
+      ]);
+    });
+
+    it.each([
+      ["style.css", "a stylesheet"],
+      ["module.wasm", "WebAssembly"],
+      ["font.woff2", "a font"],
+      ["logo.png", "an image"],
+      ["clip.mp4", "a video"],
+    ])(
+      "refuses %s for an App's server, as an entry or imported by a package's module, saying only a page loads it",
+      async (file, kind) => {
+        const entry = await built(
+          refusalApp(
+            { "index.js": "export const value = 1;", [file]: "x" },
+            {
+              imports: {
+                [`subject/${file}`]: [entryLoads],
+                subject: ["value"],
+              },
+            }
+          ),
+          builder(),
+          "worker"
+        );
+        const imported = await built(
+          refusalApp({
+            "index.js": `import ${JSON.stringify(`./${file}`)}; export const value = 1;`,
+            [file]: "x",
+          }),
+          builder(),
+          "worker"
+        );
+
+        expect([entry.refused, imported.refused]).toStrictEqual([
+          {
+            [`subject/${file}`]: [
+              `subject/${file} is ${kind}, which only a page loads, never an App's server: import it in a page.`,
+            ],
+          },
+          {
+            subject: [
+              `subject/${file} is ${kind}, which only a page loads, never an App's server: import it in a page.`,
+            ],
+          },
+        ]);
+      }
+    );
+
     it("imports a package's own JSON file named with a query as JSON, and refuses an entry it can't build named with one", async () => {
       const app = refusalApp(
         {
           "index.js":
             'import data from "./data.json?v=1"; export const value = data.name;',
           "data.json": JSON.stringify({ name: "from JSON" }),
-          "module.wasm": "x",
+          "addon.node": "x",
           "package.json": JSON.stringify({
             name: "subject",
             version: "1.0.0",
-            exports: { ".": "./index.js", "./data": "./module.wasm?x=1" },
+            exports: { ".": "./index.js", "./data": "./addon.node?x=1" },
           }),
         },
         {
@@ -1178,7 +1384,7 @@ describe("the package builder", () => {
       await expect(runOf(app)).resolves.toBe("from JSON");
       expect(refused.refused).toStrictEqual({
         "subject/data": [
-          "subject/data is WebAssembly, which an App can't import from a package.",
+          "subject/data is a native Node.js addon, which an App can't import from a package.",
         ],
       });
     });
@@ -2920,7 +3126,7 @@ describe("the package builder", () => {
       ]).toStrictEqual([200, 404, 404, 400, 200, 400, 400, 200, 400, 400]);
     });
 
-    it("types every entry loosely, saying so and writing none of their files, where a lock's declaration files together are past what one check holds", async () => {
+    it("types loosely only the package whose declaration files are past what one check holds, saying so and writing none of its files, every smaller package keeping its types", async () => {
       const fixture: FixtureApp = {
         name: "huge-types",
         packages: [
@@ -2960,22 +3166,31 @@ describe("the package builder", () => {
         packages: {},
       });
 
+      const smallTypes = "export declare const value: number;";
+
       expect({
         loose: head.list.loose,
         tooLarge: head.list.tooLarge,
-        files: head.list.files,
+        direct: head.list.direct,
+        files: head.list.files.map(([named]) => named),
         size: head.size,
-        written: object.length,
+        written: Buffer.concat(object).toString("utf-8").includes(smallTypes),
       }).toStrictEqual({
         loose: ["untyped"],
-        tooLarge: ["huge", "small"],
-        files: [],
-        size: 0,
-        written: 0,
+        tooLarge: ["huge"],
+        direct: { small: "1.0.0", untyped: "1.0.0" },
+        files: [
+          "small@1.0.0/package.json",
+          "small@1.0.0/index.d.ts",
+          "untyped@1.0.0/package.json",
+        ],
+        size: Buffer.concat(object).byteLength,
+        written: true,
       });
+      expect(head.size).toBeLessThan(1024);
     });
 
-    it("answers the types of a package of more declaration files than one head lists with a head, typing it loosely, saying so, none of them written", async () => {
+    it("answers the types of a package of more declaration files than one head lists with a head, typing it loosely, saying so, none of its files written, a smaller package's types written beside", async () => {
       // As an icon set's: thousands of small declaration files.
       const icons = Object.fromEntries(
         Array.from({ length: 21_500 }, (_, at) => [
@@ -2991,9 +3206,17 @@ describe("the package builder", () => {
             version: "1.0.0",
             files: { "index.js": "export const value = 1;", ...icons },
           },
+          {
+            name: "small",
+            version: "1.0.0",
+            files: {
+              "index.js": "export const value = 1;",
+              "index.d.ts": "export declare const value: number;",
+            },
+          },
         ],
-        direct: { icons: "1.0.0" },
-        imports: { icons: ["value"] },
+        direct: { icons: "1.0.0", small: "1.0.0" },
+        imports: { icons: ["value"], small: ["value"] },
         code: "",
       };
       const response = await ask(builder(), "/types", {
@@ -3007,13 +3230,15 @@ describe("the package builder", () => {
       expect({
         status,
         tooLarge: parsed.data?.list.tooLarge,
-        files: parsed.data?.list.files,
-        written: rest.byteLength,
+        direct: parsed.data?.list.direct,
+        files: parsed.data?.list.files.map(([named]) => named),
+        written: decoder.decode(rest),
       }).toStrictEqual({
         status: 200,
         tooLarge: ["icons"],
-        files: [],
-        written: 0,
+        direct: { small: "1.0.0" },
+        files: ["small@1.0.0/package.json", "small@1.0.0/index.d.ts"],
+        written: `${JSON.stringify({ name: "small", version: "1.0.0", main: "index.js" })}export declare const value: number;`,
       });
     });
 

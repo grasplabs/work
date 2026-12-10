@@ -10,12 +10,13 @@
  *
  * An entry is typed loosely (`loose`) where its package has no types
  * among the App's approved packages: never a refusal. A types-only
- * version that can't be fetched has no types here. Where their files
- * together are past what one check holds (`checkTypesBytes`), or their
- * list past what their head names (`checkTypesListBytes`), none is
- * read, and every entry with types is typed loosely instead, said as
- * too large (`tooLarge`): the same as a check past its memory with them
- * (core's pages.ts `loosely`).
+ * version that can't be fetched has no types here. What one check holds
+ * (`checkTypesBytes`), and what their head lists (`checkTypesListBytes`),
+ * is filled smallest package first (`fitting`): a package whose types,
+ * with what they reach, don't fit beside the smaller ones' has none of
+ * its files read, and its entries are typed loosely, said as too large
+ * (`tooLarge`), as a check past its memory with them is (core's pages.ts
+ * `loosely`); every smaller package keeps its types.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -100,45 +101,96 @@ const manifestOf = async (file: string): Promise<string> => {
   return parsed === undefined ? "{}" : JSON.stringify(parsed);
 };
 
+/** What a version's types take of one check: their bytes, and their list's in the head. */
+interface Weight {
+  bytes: number;
+  listBytes: number;
+}
+
 /**
- * Whether the files of `keys` (each package's declarations, and its
- * package.json as `manifestOf` writes it) would be past what one check
- * holds, their bytes (`checkTypesBytes`) or their list in the head
- * (`checkTypesListBytes`): counted as they are listed, stopping at the
- * first past either, nothing read but their sizes.
+ * What each of `keys`' files (each package's declarations, and its
+ * package.json as `manifestOf` writes it) take of one check, by package:
+ * their bytes, and their list's as the head's JSON lists them
+ * (`["<named>",<size>],`); nothing read but their sizes.
  */
-const pastOneCheck = async (
+const weightsOf = async (
   keys: readonly string[],
   declared: ReadonlyMap<string, { dir: string; files: string[] }>
-): Promise<boolean> => {
-  let bytes = 0;
-  let listBytes = 0;
-  const count = (named: string, size: number): boolean => {
-    bytes += size;
-    // `["<named>",<size>],` as the head's JSON lists it.
-    listBytes += JSON.stringify([named, size]).length + 1;
-    return bytes > checkTypesBytes || listBytes > checkTypesListBytes;
-  };
+): Promise<Map<string, Weight>> => {
+  const weights = new Map<string, Weight>();
   for (const key of keys) {
     const each = declared.get(key);
     if (each !== undefined) {
-      const manifest = encoder.encode(
-        // oxlint-disable-next-line no-await-in-loop -- one package after another
-        await manifestOf(path.join(each.dir, "package.json"))
+      const weight = { bytes: 0, listBytes: 0 };
+      const count = (named: string, size: number): void => {
+        weight.bytes += size;
+        weight.listBytes += JSON.stringify([named, size]).length + 1;
+      };
+      count(
+        `${key}/package.json`,
+        encoder.encode(
+          // oxlint-disable-next-line no-await-in-loop -- one package after another
+          await manifestOf(path.join(each.dir, "package.json"))
+        ).byteLength
       );
-      if (count(`${key}/package.json`, manifest.byteLength)) {
-        return true;
-      }
       for (const declaration of each.files) {
         // oxlint-disable-next-line no-await-in-loop -- one file after another
         const { size } = await stat(path.join(each.dir, declaration));
-        if (count(`${key}/${declaration}`, size)) {
-          return true;
-        }
+        count(`${key}/${declaration}`, size);
+      }
+      weights.set(key, weight);
+    }
+  }
+  return weights;
+};
+
+/**
+ * Of `names` (the App's own packages), each with the versions its types
+ * reach (`reachOf`), those whose types fit in one check (`checkTypesBytes`,
+ * `checkTypesListBytes`), filled smallest first by what each takes
+ * alone, a version several reach counted once; and the versions they
+ * reach. A package that doesn't fit beside the smaller ones is left out,
+ * and the next, smaller than what is left, may still fit.
+ */
+const fitting = (
+  names: readonly string[],
+  reachOf: (name: string) => readonly string[],
+  weights: ReadonlyMap<string, Weight>
+): { names: Set<string>; keys: Set<string> } => {
+  const weightOf = (keys: Iterable<string>): Weight => {
+    const sum = { bytes: 0, listBytes: 0 };
+    for (const key of keys) {
+      sum.bytes += weights.get(key)?.bytes ?? 0;
+      sum.listBytes += weights.get(key)?.listBytes ?? 0;
+    }
+    return sum;
+  };
+  const alone = new Map(names.map((name) => [name, weightOf(reachOf(name))]));
+  const order = names.toSorted((a, b) => {
+    const [one, two] = [alone.get(a), alone.get(b)];
+    return (
+      (one?.bytes ?? 0) - (two?.bytes ?? 0) ||
+      (one?.listBytes ?? 0) - (two?.listBytes ?? 0) ||
+      byCode(a, b)
+    );
+  });
+  const fit = { names: new Set<string>(), keys: new Set<string>() };
+  const taken = { bytes: 0, listBytes: 0 };
+  for (const name of order) {
+    const added = weightOf(reachOf(name).filter((key) => !fit.keys.has(key)));
+    if (
+      taken.bytes + added.bytes <= checkTypesBytes &&
+      taken.listBytes + added.listBytes <= checkTypesListBytes
+    ) {
+      taken.bytes += added.bytes;
+      taken.listBytes += added.listBytes;
+      fit.names.add(name);
+      for (const key of reachOf(name)) {
+        fit.keys.add(key);
       }
     }
   }
-  return false;
+  return fit;
 };
 
 /**
@@ -185,27 +237,17 @@ export const packageTypes = async (
     (entry) => !kitTyped(entryPackage(entry))
   );
   const loose = entries.filter((entry) => !typed(entryPackage(entry)));
-  const keys = [...declared.keys()].toSorted(byCode);
-  // What they would come to, measured by their sizes before a file is
-  // read: past what one check holds, none is.
-  if (await pastOneCheck(keys, declared)) {
-    // Their object, of no files.
-    return {
-      head: {
-        size: 0,
-        sha256: createHash("sha256").digest("hex"),
-        list: {
-          entries,
-          direct: {},
-          edges: {},
-          loose,
-          tooLarge: entries.filter((entry) => !loose.includes(entry)),
-          files: [],
-        },
-      },
-      object: [],
-    };
-  }
+  // What each package's types would take, measured by their sizes before
+  // a file is read: only those that fit in one check are read.
+  const fit = fitting(
+    names,
+    (name) => reachedOf(name).filter((key) => declared.has(key)),
+    await weightsOf([...declared.keys()], declared)
+  );
+  const tooLarge = entries.filter(
+    (entry) => !loose.includes(entry) && !fit.names.has(entryPackage(entry))
+  );
+  const keys = [...fit.keys].toSorted(byCode);
   const listed: [string, number][] = [];
   const object: Uint8Array[] = [];
   const hash = createHash("sha256");
@@ -239,11 +281,16 @@ export const packageTypes = async (
       sha256: hash.digest("hex"),
       list: {
         entries,
-        direct: Object.fromEntries(names.flatMap((name) => rootsOf(name))),
+        direct: Object.fromEntries(
+          names
+            .filter((name) => fit.names.has(name))
+            .flatMap((name) => rootsOf(name))
+        ),
         edges: Object.fromEntries(
-          [...handed].map((key) => [key, packages[key]?.dependencies ?? {}])
+          keys.map((key) => [key, packages[key]?.dependencies ?? {}])
         ),
         loose,
+        ...(tooLarge.length > 0 ? { tooLarge } : {}),
         files: listed,
       },
     },

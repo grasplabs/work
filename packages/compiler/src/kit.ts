@@ -3,7 +3,7 @@ import {
   packageFileName,
   packageManifestSchema,
 } from "@grasp-os/shared/packages";
-import type { PackageFile } from "@grasp-os/shared/packages";
+import type { LoadedPackageFile, PackageFile } from "@grasp-os/shared/packages";
 import { parse } from "es-module-lexer/js";
 import { z } from "zod";
 
@@ -447,14 +447,16 @@ export const entryAddresses = (
 
 /**
  * The files of `bundled` a build loads, by address, with their SHA-256
- * and size: those of the entries `imported` names (`packageModuleName`),
- * and every file they import in turn, as they run too.
+ * and size, and the type of each that is no module: those of the entries
+ * `imported` names (`packageModuleName`), and every file they load in
+ * turn, as they run too: the modules they import, their stylesheets, and
+ * the files those and they point at.
  */
 export const packageFilesFor = (
   bundled: BundledPackages | undefined,
   imported: Iterable<string>
-): Record<string, { sha256: string; size: number }> => {
-  const found: Record<string, { sha256: string; size: number }> = {};
+): Record<string, LoadedPackageFile> => {
+  const found: Record<string, LoadedPackageFile> = {};
   if (bundled === undefined) {
     return found;
   }
@@ -467,7 +469,11 @@ export const packageFilesFor = (
     if (file === undefined || Object.hasOwn(found, address)) {
       continue;
     }
-    found[address] = { sha256: file.sha256, size: file.size };
+    found[address] = {
+      sha256: file.sha256,
+      size: file.size,
+      ...(file.type === "js" ? {} : { type: file.type }),
+    };
     todo.push(...file.imports);
   }
   return found;
