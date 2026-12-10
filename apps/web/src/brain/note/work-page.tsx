@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 
 import { ErrorText } from "../../error-text.tsx";
 import { formatList } from "../../format.ts";
-import { NotLoadedState } from "../../frame/page-states.tsx";
+import { useReadAgainWhenBack } from "../../frame/page-states.tsx";
+import { PartNotLoaded } from "../../frame/part-not-loaded.tsx";
 import { loadFromCore } from "../../load-from-core.tsx";
 import type { Loaded } from "../../load-from-core.tsx";
 import { useCoreAction } from "../../use-core-action.ts";
@@ -62,6 +63,10 @@ export const MoreVoices = ({ work }: { work: string }) => {
   const [loaded, setLoaded] = useState<Loaded<WorkKnowledge>>();
   const readWork = async (): Promise<Loaded<WorkKnowledge>> =>
     await loadFromCore(core, async (session) => await session.brain.work(work));
+  // What was read stays until the new read lands.
+  const reread = async () => {
+    setLoaded(await readWork());
+  };
   useEffect(() => {
     let left = false;
     void (async () => {
@@ -77,6 +82,7 @@ export const MoreVoices = ({ work }: { work: string }) => {
       left = true;
     };
   }, [core, work]);
+  useReadAgainWhenBack(loaded, undefined, reread);
   const name = t({
     message: "More people",
     context: "fact: whether more people are asked about a piece of work",
@@ -88,15 +94,7 @@ export const MoreVoices = ({ work }: { work: string }) => {
     return (
       <FactRow
         name={name}
-        value={
-          <NotLoadedState
-            page={loaded}
-            reread={async () => {
-              // What was read stays until the new read lands.
-              setLoaded(await readWork());
-            }}
-          />
-        }
+        value={<PartNotLoaded onRetry={reread} page={loaded} />}
       />
     );
   }

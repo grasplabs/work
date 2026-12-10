@@ -1084,8 +1084,12 @@ const companyDraft = (cx: Context): Draft => {
         t`In the brain`,
         inTheBrain(ws.teams.length, ws.statements.length, ws.candidates.length)
       ),
+      // Which teams are invited is the onboarding's, which core gives an
+      // admin alone: with none known, the count would say "0 of 0".
       point(t`Interviews`, [
-        { label: interviewedOf(interviewed.length, invited.length) },
+        ...(invited.length > 0
+          ? [{ label: interviewedOf(interviewed.length, invited.length) }]
+          : []),
         ...(employeeSources.length > 0
           ? [{ label: employeesInterviewed(employeeSources.length) }]
           : []),
@@ -1746,8 +1750,17 @@ const teamPoints = (cx: Context, team: Team): NotePoint[] => {
     statement.teamIds.includes(team.id)
   );
   const [interview] = interviewsFor(ws, team);
+  // A team's lead, its invitation and its lead's interview are the
+  // onboarding's, which core gives an admin alone: said only of a team
+  // known to be invited or interviewed, never "No stakeholder named yet"
+  // to a reader core told none of it.
+  const asked =
+    interview !== undefined || ws.vision.inviteTeamIds.includes(team.id);
   return points(
-    point(t`Interviewed`, [interviewRef(latest(team.stakeholders), interview)]),
+    point(
+      t`Interviewed`,
+      asked ? [interviewRef(latest(team.stakeholders), interview)] : []
+    ),
     point(t`They told us`, said.length > 0 ? saidText(said) : t`Nothing yet`),
     point(
       t`They use`,
@@ -1859,7 +1872,21 @@ const isAbout = (
   }
 };
 
-/** Links between notes that exist, each connection once, and timelines oldest first. */
+/**
+ * Whether what links to a note may: only to a note that exists. A source
+ * the brain keeps no note of (a run log or an import past step 2, which
+ * stays a source) is named where it is, never a link to "Note not found".
+ */
+const linksUp = (entry: { to?: string }, ids: Set<string>): boolean =>
+  entry.to === undefined || ids.has(entry.to);
+
+/** `entry` named, linking nowhere. */
+const unlinked = <Entry extends { to?: string }>({
+  to: _nowhere,
+  ...entry
+}: Entry): Omit<Entry, "to"> => entry;
+
+/** Links between notes that exist, each connection once, timelines oldest first, and what links to no note named, not linked. */
 const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
   // A link to a statement is a link to the source it was said in.
   const saidIn = new Map(
@@ -1874,7 +1901,20 @@ const linkUp = (cx: Context, ids: Set<string>): [string, string][] => {
     );
     note.timeline = note.timeline
       .filter((entry) => given(entry.date))
-      .toSorted((a, b) => a.date.localeCompare(b.date));
+      .toSorted((a, b) => a.date.localeCompare(b.date))
+      .map((entry) => (linksUp(entry, ids) ? entry : unlinked(entry)));
+    // A ref to no note is named, not linked; one that would show only the id is left out.
+    note.points = note.points
+      .map((entry) => ({
+        ...entry,
+        refs: entry.refs.flatMap((ref) => {
+          if (linksUp(ref, ids)) {
+            return [ref];
+          }
+          return ref.label === ref.to ? [] : [unlinked(ref)];
+        }),
+      }))
+      .filter((entry) => entry.refs.length > 0);
     for (const target of note.links) {
       const key = [note.id, target].toSorted().join("|");
       if (!edges.has(key)) {
@@ -1927,11 +1967,12 @@ const finished = (
     .filter((statement) => isAbout(ws, note, statement))
     .toSorted((a, b) => a.week.localeCompare(b.week))
     .map((statement) => statement.id);
-  // Each a link to where it was said: only a statement the brain ties to its source.
+  // Each a link to where it was said: only a statement the brain ties to a source it keeps a note of.
   const mentions = ws.statements
     .filter(
       (statement) =>
         given(statement.sourceId) &&
+        ids.has(statement.sourceId) &&
         !statementIds.includes(statement.id) &&
         statement.sourceId !== note.id &&
         names.some((name) => name.test(statement.text))

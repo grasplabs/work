@@ -63,19 +63,20 @@ const unmounted = async (): Promise<void> => {
 };
 
 /**
- * After each test, once its last act has settled (test-acts.ts): the page
- * down, and the clock real again, each step whatever the one before threw.
+ * After each test: the clock real again first, so the next test never
+ * inherits a faked one, whatever this one left; then, once its last act
+ * has settled (test-acts.ts), the page down, whatever unmounting threw.
  */
 const tornDown = async (): Promise<void> => {
-  await actsEnded();
+  vi.useRealTimers();
   try {
+    await actsEnded();
     act(() => {
       root?.unmount();
     });
   } finally {
     root = undefined;
     document.body.replaceChildren();
-    vi.useRealTimers();
   }
 };
 

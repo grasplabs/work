@@ -9,6 +9,7 @@ import type {
   Workspace,
 } from "@grasp-os/shared/brain";
 import { companyOpinionsSourceId } from "@grasp-os/shared/brain-records";
+import type { WorkKnowledge } from "@grasp-os/shared/work-knowledge";
 import type { WorkflowSummary } from "@grasp-os/shared/workflows";
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
@@ -63,19 +64,20 @@ const unmounted = async (): Promise<void> => {
 };
 
 /**
- * After each test, once its last act has settled (test-acts.ts): the page
- * down, and the clock real again, each step whatever the one before threw.
+ * After each test: the clock real again first, so the next test never
+ * inherits a faked one, whatever this one left; then, once its last act
+ * has settled (test-acts.ts), the page down, whatever unmounting threw.
  */
 const tornDown = async (): Promise<void> => {
-  await actsEnded();
+  vi.useRealTimers();
   try {
+    await actsEnded();
     act(() => {
       root?.unmount();
     });
   } finally {
     root = undefined;
     document.body.replaceChildren();
-    vi.useRealTimers();
   }
 };
 
@@ -91,13 +93,15 @@ const reportBelowFloor = (workspace: Workspace): Workspace => ({
   }),
 });
 
-/** A source as the onboarding names one, for a team's claims. */
+/** The service team's interviews, as core names the one source of a team's claims (`teamInterviews`): its week, never who or how many. */
 const interviews: Source = {
-  id: "onb-src-ops",
+  id: "onb-src-service",
   kind: "interview",
-  title: "Interviews with Ops",
-  date: "2026-10-20",
-  how: "7 people",
+  title: "Interviews with Customer service",
+  date: "2026-10-19",
+  step: 2,
+  interviewee: "employee",
+  teamIds: ["team-service"],
 };
 
 /** What goes with `target`, as core says it: the statements asked about, no source. */
@@ -106,19 +110,37 @@ const goes = (target: BrainForgetTarget): BrainForgetPreview => ({
   statements: "statements" in target ? target.statements : [],
 });
 
-/** The company's workflows as core lists them for the reader. */
-type Overview = () => Promise<WorkflowSummary[]>;
+/** What a page reads from core for itself: the company's workflows as core lists them for the reader, and what Grasp knows of a piece of work. */
+interface Reads {
+  overview: () => Promise<WorkflowSummary[]>;
+  work: (id: string) => Promise<WorkKnowledge>;
+}
+
+/** What Grasp knows of piece of work `id`, as core answers `brain.work`: nobody more to ask. */
+const knownWork = async (id: string): Promise<WorkKnowledge> =>
+  await Promise.resolve({
+    id,
+    name: id,
+    sentences: [],
+    confidence: "heard",
+    canAskMore: false,
+    moreAsked: false,
+  });
+
+/** Core out of reach, as the tab's connection fails a read: an error with no code of core's. */
+const outOfReach = async (): Promise<never> =>
+  await Promise.reject(new Error("No connection"));
 
 /**
  * Core at the session over the brain `workspace`: what was asked of it to
- * take out, and the brain as it holds it now, without what it took out.
+ * take out, the brain as it holds it now, without what it took out, and
+ * `back`, which answers again after core was out of reach.
  */
-const fakeCore = (
-  workspace: Workspace,
-  overview: Overview = async () => await Promise.resolve([])
-) => {
+const fakeCore = (workspace: Workspace, reads: Partial<Reads> = {}) => {
   const forgotten: BrainForgetTarget[] = [];
   let held = workspace;
+  let connected = false;
+  const answered = new Set<() => void>();
   const session = {
     brain: {
       forgetPreview: async (
@@ -135,24 +157,33 @@ const fakeCore = (
         };
         return await Promise.resolve(goes(target));
       },
-      work: async (id: string) =>
-        await Promise.resolve({
-          id,
-          name: id,
-          sentences: [],
-          confidence: "heard" as const,
-          canAskMore: false,
-          moreAsked: false,
-        }),
+      work: reads.work ?? knownWork,
     },
-    workflows: { overview },
+    workflows: {
+      overview: reads.overview ?? (async () => await Promise.resolve([])),
+    },
   };
   const core = {
     withSession: async <T,>(
       action: (given: typeof session) => Promise<T>
     ): Promise<T> => await action(session),
+    get connected() {
+      return connected;
+    },
+    onConnected: (onAnswered: () => void) => {
+      answered.add(onAnswered);
+      return () => {
+        answered.delete(onAnswered);
+      };
+    },
   };
-  return { core, forgotten, held: () => held };
+  const back = () => {
+    connected = true;
+    for (const onAnswered of answered) {
+      onAnswered();
+    }
+  };
+  return { core, forgotten, held: () => held, back };
 };
 
 /** What `found` finds on the page as drawn now; a test fails at once on what is not there. */
@@ -164,14 +195,14 @@ const drawn = <T,>(found: () => T | null | undefined): T => {
   return value;
 };
 
-/** Note `noteId`'s page for someone of `role`, the brain read from `workspace`, and the company's workflows from `overview`. */
+/** Note `noteId`'s page for someone of `role`, the brain read from `workspace`, and what the page reads for itself from `reads`. */
 const notePage = async (
   noteId: string,
   role: "admin" | "user",
   workspace: Workspace = testWorkspace(),
-  overview?: Overview
+  reads: Partial<Reads> = {}
 ) => {
-  const { core, forgotten, held } = fakeCore(workspace, overview);
+  const { core, forgotten, held, back } = fakeCore(workspace, reads);
   const top = createRootRoute({ component: Outlet });
   const shell = createRoute({
     getParentRoute: () => top,
@@ -216,7 +247,7 @@ const notePage = async (
     await router.load();
   });
   drawn(() => document.querySelector("article h1"));
-  return { forgotten };
+  return { forgotten, back };
 };
 
 /** Lets what was started settle: core's answers, and what they render. */
@@ -305,16 +336,16 @@ const markerOf = (id: string) => {
   };
 };
 
-/** The company's opinions as core names their one source: in English, whatever the reader's language. */
+/** The company's opinions as core names their one source (`opinionsSource`): in English, whatever the reader's language, and no count of anyone. */
 const opinions: Source = {
   id: companyOpinionsSourceId,
   kind: "interview",
   title: "Opinions as core worded them",
   date: "2026-10-20",
-  how: "Interviews",
+  step: 2,
 };
 
-/** An opinion across the company on the service team's email triage: the company's, so no team's. */
+/** An opinion across the company, as core gives one (`opinionStatements`): the company's, so no team's and no piece of work's. */
 const opinion: Statement = {
   id: "onb-opinion-0123456789abcdef",
   kind: "timeSink",
@@ -324,7 +355,6 @@ const opinion: Statement = {
   sourceId: opinions.id,
   teamIds: [],
   toolIds: [],
-  candidateId: "cand-email",
 };
 
 /** The test company with `added` statements, and the opinions' source. */
@@ -337,17 +367,65 @@ const withOpinion = (...added: Statement[]): Workspace => {
   };
 };
 
+/** The run's statement of the email triage: a run log, which the brain keeps no note of past step 2. */
+const runStatement: Statement = {
+  id: "st-run",
+  kind: "timeSink",
+  text: "Each new client's emails are routed by a run.",
+  restsOn: "done",
+  week: "2026-W38",
+  sourceId: "src-runlog",
+  teamIds: ["team-service"],
+  toolIds: [],
+  candidateId: "cand-email",
+};
+
+/** What `read` finds on note `noteId`'s page for someone of `role`, the brain read from `workspace`; the page then gone again. */
+const readAs = async <T,>(
+  role: "admin" | "user",
+  noteId: string,
+  workspace: Workspace,
+  read: () => T
+): Promise<T> => {
+  await notePage(noteId, role, workspace);
+  const found = read();
+  await unmounted();
+  return found;
+};
+
 /** What `read` finds on note `noteId`'s page for a member, the brain read from `workspace`; the page then gone again. */
 const readOnPage = async <T,>(
   noteId: string,
   workspace: Workspace,
   read: () => T
-): Promise<T> => {
-  await notePage(noteId, "user", workspace);
-  const found = read();
-  await unmounted();
-  return found;
+): Promise<T> => await readAs("user", noteId, workspace, read);
+
+/** Whether the page keeps its one heading and offers no way away to Chat: what a part that didn't load leaves it. */
+const partOnly = (): boolean =>
+  document.querySelectorAll("h1").length === 1 &&
+  !document.body.textContent.includes("Go to Chat");
+
+/** The fact "More people" on a piece of work's page. */
+const moreVoices = () =>
+  [...document.querySelectorAll("dt")].find(
+    (each) => each.textContent === "More people"
+  )?.nextElementSibling;
+
+/** Which of a team's facts its page tells. */
+const teamTold = () => {
+  const names = new Set(
+    [...document.querySelectorAll("dt")].map((each) => each.textContent)
+  );
+  return {
+    size: names.has("Size"),
+    roles: names.has("Roles"),
+    lead: names.has("Lead interviewed"),
+    invited: names.has("Invited for interviews"),
+  };
 };
+
+/** Whether the company's page counts the invited teams interviewed. */
+const countsInvited = () => document.body.textContent.includes("invited team");
 
 /** The fact "Who said it", and whether the note above the statements says why some name nobody. */
 const whoSaid = () => ({
@@ -465,17 +543,11 @@ describe("a note's page", () => {
   });
 
   it("names the speaker's role only beside their own team, and each source as the brain names it: in the reader's words, or by its title alone where the brain keeps no note of it", async () => {
-    const workspace = withOpinion(opinion, {
-      id: "st-run",
-      kind: "timeSink",
-      text: "Each new client's emails are routed by a run.",
-      restsOn: "done",
-      week: "2026-W38",
-      sourceId: "src-runlog",
-      teamIds: ["team-service"],
-      toolIds: [],
-      candidateId: "cand-email",
-    });
+    const workspace = withOpinion(opinion, runStatement);
+    // An opinion is no piece of work's: it shows on the page of its source.
+    const said = await readOnPage(companyOpinionsSourceId, workspace, () =>
+      markerOf(opinion.id)
+    );
     await notePage("cand-email", "user", {
       ...workspace,
       // Said by someone on the service desk, a role fourteen in customer service hold, of mortgage advice first.
@@ -486,7 +558,6 @@ describe("a note's page", () => {
       ),
     });
     const sorting = markerOf("st-sorting");
-    const said = markerOf(opinion.id);
     const run = markerOf("st-run");
 
     expect({
@@ -513,29 +584,47 @@ describe("a note's page", () => {
 
   it("says beside how many statements who said it stands, as their rows show it, and why only where some show nobody", async () => {
     const below = reportBelowFloor(testWorkspace());
-    // The finance team's claim of the report, beside what is still below the floor.
+    // The finance team's statement of the report, beside what is still below the floor.
     const claimed: Workspace = {
       ...below,
-      sources: [...below.sources, interviews],
       statements: [
         ...below.statements,
         {
-          id: "onb-st-0123456789abcdef0123456789abcdef",
+          id: "st-report-monday",
           kind: "timeSink",
           text: "The report is put together by hand each Monday.",
           restsOn: "said",
           week: "2026-W43",
-          sourceId: interviews.id,
+          sourceId: "src-desk",
           teamIds: ["team-finance"],
           toolIds: [],
           candidateId: "cand-report",
         },
       ],
     };
+    // The procedure's rule of the email triage: written, and no team's.
+    const workspace = testWorkspace();
+    const untold: Workspace = {
+      ...workspace,
+      statements: [
+        ...workspace.statements,
+        {
+          id: "st-procedure-rule",
+          kind: "rule",
+          text: "A tagged email is answered within a working day.",
+          restsOn: "written",
+          week: "2026-W40",
+          sourceId: "src-procedure",
+          teamIds: [],
+          toolIds: [],
+          candidateId: "cand-email",
+        },
+      ],
+    };
 
     expect({
       all: await readOnPage("cand-email", testWorkspace(), whoSaid),
-      opinion: await readOnPage("cand-email", withOpinion(opinion), whoSaid),
+      untold: await readOnPage("cand-email", untold, whoSaid),
       none: await readOnPage("cand-report", below, whoSaid),
       some: await readOnPage("cand-report", claimed, whoSaid),
     }).toStrictEqual({
@@ -543,7 +632,7 @@ describe("a note's page", () => {
         fact: "Beside each statement: its teams, and the speaker's role where five or more people in their team hold it.",
         floor: false,
       },
-      opinion: {
+      untold: {
         fact: "Beside each statement a team told: its teams, and the speaker's role where five or more people in their team hold it.",
         floor: false,
       },
@@ -552,6 +641,50 @@ describe("a note's page", () => {
         fact: "Beside some statements so far: their teams, and the speaker's role where five or more people in their team hold it.",
         floor: true,
       },
+    });
+  });
+
+  it("names in its history a source the brain keeps no note of, without a link to where it would be", async () => {
+    const workspace = testWorkspace();
+    const moments = await readOnPage(
+      "cand-email",
+      { ...workspace, statements: [...workspace.statements, runStatement] },
+      () =>
+        [...document.querySelectorAll("li")]
+          .filter((each) =>
+            each.textContent.includes("Came up in Run log, client onboarding")
+          )
+          .map((each) => each.querySelectorAll("a").length)
+    );
+
+    expect(moments).toStrictEqual([0]);
+  });
+
+  it("says in its fact, as a part of the page, that whether more people are asked didn't load, and asks core again from there", async () => {
+    let refused = true;
+    await notePage("cand-email", "admin", testWorkspace(), {
+      work: async (id) =>
+        refused
+          ? await Promise.reject(
+              Object.assign(new Error("Not now"), { code: "forbidden" })
+            )
+          : { ...(await knownWork(id)), moreAsked: true },
+    });
+    await settled();
+    const failed = {
+      inFact: moreVoices()?.querySelector('[data-slot="part-failed"]') !== null,
+      partOnly: partOnly(),
+    };
+    refused = false;
+    await press(
+      [...(moreVoices()?.querySelectorAll("button") ?? [])].find((each) =>
+        each.textContent.includes("Try again")
+      )
+    );
+
+    expect({ failed, again: moreVoices()?.textContent }).toStrictEqual({
+      failed: { inFact: true, partOnly: true },
+      again: "More people are asked about it in the next interviews.",
     });
   });
 
@@ -592,10 +725,46 @@ const handoverToldOnce = (id: string): Workspace => {
   };
 };
 
+/** `workspace` as core sends it to a member (brain-rpc.ts): no team's lead, roles or invitation, which are the onboarding's and an admin's alone. */
+const asMember = (workspace: Workspace): Workspace => ({
+  ...workspace,
+  vision: { ...workspace.vision, inviteTeamIds: [] },
+  teams: workspace.teams.map((team) => ({
+    ...team,
+    counts: team.counts.map(({ roles: _admins, ...count }) => count),
+    stakeholders: [],
+  })),
+});
+
 describe("a team's page", () => {
   beforeEach(actsBegin);
 
   afterEach(tornDown);
+
+  it("tells an admin of a team's roles, its lead's interview and whether it is invited, and a member none of it, which core keeps for admins, rather than saying no", async () => {
+    expect({
+      admin: await readAs("admin", "team-service", testWorkspace(), teamTold),
+      member: await readOnPage(
+        "team-service",
+        asMember(testWorkspace()),
+        teamTold
+      ),
+    }).toStrictEqual({
+      admin: { size: true, roles: true, lead: true, invited: true },
+      member: { size: true, roles: false, lead: false, invited: false },
+    });
+  });
+
+  it("counts on the company's page the invited teams interviewed for an admin, and for a member, whom core tells of no invitation, not as none of none", async () => {
+    expect({
+      admin: await readAs("admin", "company", testWorkspace(), countsInvited),
+      member: await readOnPage(
+        "company",
+        asMember(testWorkspace()),
+        countsInvited
+      ),
+    }).toStrictEqual({ admin: true, member: false });
+  });
 
   it("says what was said of each handover, quoted once and a team's claim not at all, and who told it: both teams, or the team whose conversation it was said in", async () => {
     const work =
@@ -639,44 +808,22 @@ describe("a team's page", () => {
   });
 });
 
-/** The service team's email triage, with a team's claim, a company's opinion and an admin's own statement added. */
+/** A team's claim, as core gives one (`claimStatements`): the team's, citing its interviews, and no piece of work's. */
+const claim: Statement = {
+  id: "onb-claim-0123456789abcdef0123456789abcdef",
+  kind: "tool",
+  text: "Tickets come in through Zendesk.",
+  restsOn: "said",
+  week: "2026-W43",
+  sourceId: interviews.id,
+  teamIds: ["team-service"],
+  toolIds: [],
+};
+
+/** The test company with the service team's claim and a company's opinion, each with its source. */
 const withClaims = (): Workspace => {
-  const workspace = testWorkspace();
-  const said = (
-    id: string,
-    kind: Statement["kind"],
-    text: string
-  ): Statement => ({
-    id,
-    kind,
-    text,
-    restsOn: "said",
-    week: "2026-W43",
-    sourceId: interviews.id,
-    teamIds: ["team-service"],
-    toolIds: [],
-    candidateId: "cand-email",
-  });
-  return {
-    ...workspace,
-    sources: [...workspace.sources, interviews],
-    statements: [
-      ...workspace.statements,
-      said(
-        "onb-st-0123456789abcdef0123456789abcdef",
-        "tool",
-        "Tickets come in through Zendesk."
-      ),
-      {
-        ...said(
-          "onb-opinion-0123456789abcdef",
-          "timeSink",
-          "Typing invoices in again by hand costs people a lot of time."
-        ),
-        teamIds: [],
-      },
-    ],
-  };
+  const workspace = withOpinion(opinion, claim);
+  return { ...workspace, sources: [...workspace.sources, interviews] };
 };
 
 /** What the row of statement `id` says: its words, its basis, and whether it has the menu to remove it. */
@@ -699,11 +846,20 @@ describe("what a note's page says of the interviews", () => {
   afterEach(tornDown);
 
   it("reads a team's claim as how the team works and an opinion as the company's, never quoted, and offers to remove neither", async () => {
-    await notePage("cand-email", "admin", withClaims());
+    // Each where core's records put it: a claim on its team's interviews, an opinion on its source, a statement of the brain's own on its piece of work.
     expect({
-      claim: line("onb-st-0123456789abcdef0123456789abcdef"),
-      opinion: line("onb-opinion-0123456789abcdef"),
-      own: line("st-inbox"),
+      claim: await readAs("admin", interviews.id, withClaims(), () =>
+        line(claim.id)
+      ),
+      opinion: await readAs(
+        "admin",
+        companyOpinionsSourceId,
+        withClaims(),
+        () => line(opinion.id)
+      ),
+      own: await readAs("admin", "cand-email", withClaims(), () =>
+        line("st-inbox")
+      ),
     }).toStrictEqual({
       claim: {
         words: "Tickets come in through Zendesk.",
@@ -755,10 +911,13 @@ const serving = () => {
   const fact = [...document.querySelectorAll("dt")].find(
     (each) => each.textContent === "Reworded in"
   )?.nextElementSibling;
+  const part = document.querySelector('[data-slot="part-failed"]');
   return {
-    failed: document.body.textContent.includes(
-      "The workflows linked to this goal didn't load"
-    ),
+    // In its section, as a part of the page that did load: no heading of a page's own, nor its way to Chat.
+    failed:
+      part?.textContent.includes(
+        "The workflows linked to this goal didn't load"
+      ) === true && partOnly(),
     noRole: [...document.querySelectorAll("p")]
       .map((each) => each.textContent)
       .filter((text) => text.includes("no role in")),
@@ -776,21 +935,32 @@ describe("a goal's page", () => {
 
   afterEach(tornDown);
 
-  it("says where a goal was reworded as removed from the brain, and of the workflows serving it how many the reader has no role in, never when they didn't load", async () => {
+  it("says where a goal was reworded as removed from the brain, and of the workflows serving it how many the reader has no role in; out of reach, it says so in their place and reads them again once core answers", async () => {
     const linked = ["wf-numbers", "wf-reminders"];
     await notePage("goal-numbers", "user", numbersGoal(linked));
     await settled();
     const noneNamed = serving();
     await unmounted();
-    await notePage(
+    let reachable = false;
+    const { back } = await notePage(
       "goal-numbers",
       "user",
       numbersGoal(linked),
-      async () => await Promise.reject(new Error("The list was refused."))
+      {
+        overview: async () =>
+          reachable ? await Promise.resolve([]) : await outOfReach(),
+      }
     );
     await settled();
+    const failed = serving();
+    reachable = true;
+    await acted(async () => {
+      back();
+      await Promise.resolve();
+    });
+    await settled();
 
-    expect({ noneNamed, failed: serving() }).toStrictEqual({
+    expect({ noneNamed, failed, back: serving() }).toStrictEqual({
       noneNamed: {
         failed: false,
         noRole: ["2 workflows you have no role in serve it."],
@@ -799,6 +969,11 @@ describe("a goal's page", () => {
       failed: {
         failed: true,
         noRole: [],
+        reworded: { named: true, links: ["/brain/src-board-checkin"] },
+      },
+      back: {
+        failed: false,
+        noRole: ["2 workflows you have no role in serve it."],
         reworded: { named: true, links: ["/brain/src-board-checkin"] },
       },
     });

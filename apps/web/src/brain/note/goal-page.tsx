@@ -14,8 +14,12 @@ import { Link, useRouteContext } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { formatDay } from "../../format.ts";
-import { ErrorState, LoadingLines } from "../../frame/page-states.tsx";
-import { loadFromCore, notLoadedText } from "../../load-from-core.tsx";
+import {
+  LoadingLines,
+  useReadAgainWhenBack,
+} from "../../frame/page-states.tsx";
+import { PartNotLoaded } from "../../frame/part-not-loaded.tsx";
+import { loadFromCore } from "../../load-from-core.tsx";
 import type { Loaded } from "../../load-from-core.tsx";
 import { useCore } from "../../use-core.ts";
 import { listWorkflows } from "../../workflows/reads.ts";
@@ -98,7 +102,9 @@ const ServingWorkflows = ({
   const core = useCore();
   const [listed, setListed] = useState<Loaded<WorkflowSummary[]>>();
   const linked = goal.workflows.length;
-  const readListed = async () => await loadFromCore(core, listWorkflows);
+  const reread = async () => {
+    setListed(await loadFromCore(core, listWorkflows));
+  };
   useEffect(() => {
     let left = false;
     // Only the company's workflows linked to it need their names read.
@@ -114,6 +120,7 @@ const ServingWorkflows = ({
       left = true;
     };
   }, [core, linked]);
+  useReadAgainWhenBack(linked > 0 ? listed : undefined, undefined, reread);
   if (linked === 0 && drawn.length === 0) {
     return (
       <Text color="muted" size="sm">
@@ -152,14 +159,11 @@ const ServingWorkflows = ({
         </ul>
       ) : null}
       {linked > 0 && listed === undefined ? <LoadingLines lines={1} /> : null}
-      {listed !== undefined && listed.state !== "ready" ? (
-        <ErrorState
-          heading="h3"
-          reason={notLoadedText(listed, i18n)}
-          reread={async () => {
-            setListed(await readListed());
-          }}
-          title={t`The workflows linked to this goal didn't load`}
+      {linked > 0 && listed !== undefined ? (
+        <PartNotLoaded
+          onRetry={reread}
+          page={listed}
+          what={t`The workflows linked to this goal didn't load`}
         />
       ) : null}
       {unnamed > 0 ? (

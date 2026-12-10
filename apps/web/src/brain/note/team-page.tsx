@@ -1,4 +1,5 @@
 import type { Workspace } from "@grasp-os/shared/brain";
+import { isAdmin } from "@grasp-os/shared/roles";
 import { Link as TextLink } from "@grasp-os/ui/components/link";
 import { UsersIcon } from "@grasp-os/ui/lib/icons";
 import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
@@ -6,7 +7,7 @@ import type { I18n } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouteContext } from "@tanstack/react-router";
 import { Fragment } from "react";
 
 import { formatDay, formatList, formatNumber } from "../../format.ts";
@@ -275,10 +276,16 @@ const TeamWork = ({
   );
 };
 
-/** The team's facts: its size, roles, its lead's interview, whether it is invited, and who is named. */
+/**
+ * The team's facts: its size, roles, its lead's interview, whether it is
+ * invited, and who is named. Its lead, its lead's interview and which teams
+ * are invited are the onboarding's, which core gives an admin alone
+ * (brain-rpc.ts): for anyone else they are left out, never said as "No".
+ */
 const teamFacts = (
   workspace: Workspace,
   teamId: string,
+  admin: boolean,
   i18n: I18n
 ): NoteFact[] => {
   const team = workspace.teams.find(({ id }) => id === teamId);
@@ -313,26 +320,33 @@ const teamFacts = (
           },
         ]
       : []),
-    {
-      name: i18n._(
-        msg({
-          message: "Lead interviewed",
-          context: "fact: whether a team's lead was interviewed",
-        })
-      ),
-      value: interviewText(workspace, teamId, i18n),
-    },
-    {
-      name: i18n._(msg`Invited for interviews`),
-      value: i18n._(
-        workspace.vision.inviteTeamIds.includes(teamId)
-          ? msg({ message: "Yes", context: "a team is invited for interviews" })
-          : msg({
-              message: "No",
-              context: "a team is not invited for interviews",
-            })
-      ),
-    },
+    ...(admin
+      ? [
+          {
+            name: i18n._(
+              msg({
+                message: "Lead interviewed",
+                context: "fact: whether a team's lead was interviewed",
+              })
+            ),
+            value: interviewText(workspace, teamId, i18n),
+          },
+          {
+            name: i18n._(msg`Invited for interviews`),
+            value: i18n._(
+              workspace.vision.inviteTeamIds.includes(teamId)
+                ? msg({
+                    message: "Yes",
+                    context: "a team is invited for interviews",
+                  })
+                : msg({
+                    message: "No",
+                    context: "a team is not invited for interviews",
+                  })
+            ),
+          },
+        ]
+      : []),
     {
       name: i18n._(msg`Who is named`),
       value: i18n._(
@@ -345,6 +359,7 @@ const teamFacts = (
 /** A team's page: what it does, how far it is known, its work, where its work passes on, and its facts. */
 export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
   const { t, i18n } = useLingui();
+  const { identity } = useRouteContext({ from: "/_shell" });
   const team = workspace.teams.find(({ id }) => id === note.id);
   const state = workspace.known.teams[note.id] ?? "waiting";
   const work = brain.notes.filter(
@@ -405,7 +420,7 @@ export const TeamPage = ({ note, workspace, brain, byId }: NotePageProps) => {
         }
       : undefined,
   ].filter((each) => each !== undefined);
-  const facts = teamFacts(workspace, note.id, i18n);
+  const facts = teamFacts(workspace, note.id, isAdmin(identity.role), i18n);
   return (
     <NoteLayout
       facts={
