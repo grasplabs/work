@@ -292,6 +292,11 @@ export interface Gap {
    * none once that person is erased.
    */
   answeredBy?: string;
+  /**
+   * On an open gap, how the reader's own answer to it would be signed:
+   * for every member who may answer it, never Grasp's staff.
+   */
+  signedAs?: GapSignature;
 }
 
 /** How an answer of the person's own to a gap will be signed. */
@@ -306,11 +311,6 @@ export interface GapSignature {
    * that the role names them all the same.
    */
   onlyHolder: boolean;
-}
-
-/** An open gap the person may answer, with how their answer will be signed. */
-export interface OpenGap extends Gap {
-  signedAs: GapSignature;
 }
 
 /** One step of a drawn workflow, as far as the brain reads it. */
@@ -489,8 +489,8 @@ export interface BrainApi {
   askAboutGap: (gapId: string) => Promise<Gap>;
   /**
    * Answers an open gap in the person's own words, and closes it, signed
-   * by their role (`OpenGap.signedAs`) for every member and by their name
-   * as it is now for the company's admins: for every member, not Grasp's
+   * by their role (`Gap.signedAs`) for every member and by their name as
+   * it is now for the company's admins: for every member, not Grasp's
    * staff.
    */
   answerGap: (gapId: string, answer: string) => Promise<Gap>;
@@ -500,7 +500,7 @@ export interface BrainApi {
    * not; for anyone else only those asked of them. In the order the
    * brain added them, each with how their answer to it will be signed.
    */
-  openGaps: () => Promise<OpenGap[]>;
+  openGaps: () => Promise<Gap[]>;
   /**
    * What taking a source or statements out of the brain takes with it,
    * nothing taken yet: for the company's admins.

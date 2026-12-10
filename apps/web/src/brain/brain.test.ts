@@ -310,7 +310,11 @@ describe("the inventory", () => {
       const closing = shown.timeline.at(-1);
       return {
         summary: shown.summary,
-        closing: [closing?.title, closing?.detail],
+        // Its title, and its detail only when it has one.
+        closing:
+          closing === undefined
+            ? []
+            : [closing.title, ...("detail" in closing ? [closing.detail] : [])],
         by: words(shown, "Answered by"),
       };
     };
@@ -319,6 +323,9 @@ describe("the inventory", () => {
       answered: said(answered),
       // An admin reads who answered too.
       named: said({ ...answered, answeredBy: "Ada Lovelace" }),
+      // Signed by no role, as a member reads an answer whose answerer had
+      // no title or was erased.
+      unsigned: said({ ...unanswered, answer: "Above €10,000" }),
       closed: said({ ...unanswered, step: "closedUnanswered" }),
       removed: said({ ...unanswered, step: "answerRemoved" }),
     }).toStrictEqual({
@@ -332,14 +339,19 @@ describe("the inventory", () => {
         closing: ["Answered", "CFO · Ada Lovelace"],
         by: "CFO · Ada Lovelace",
       },
+      unsigned: {
+        summary: "Answered on Sep 15, 2026.",
+        closing: ["Answered"],
+        by: undefined,
+      },
       closed: {
         summary: "Closed on Sep 15, 2026 without an answer.",
-        closing: ["Closed without an answer", undefined],
+        closing: ["Closed without an answer"],
         by: undefined,
       },
       removed: {
         summary: "Answered on Sep 15, 2026. The answer was removed.",
-        closing: ["Answered, then the answer was removed", undefined],
+        closing: ["Answered, then the answer was removed"],
         by: undefined,
       },
     });

@@ -1,11 +1,6 @@
 import { actorOf, createAuditEvent } from "@grasp-os/shared/audit";
 import type { AuditActor } from "@grasp-os/shared/audit";
-import type {
-  Gap,
-  GapSignature,
-  GapStep,
-  OpenGap,
-} from "@grasp-os/shared/brain";
+import type { Gap, GapSignature, GapStep } from "@grasp-os/shared/brain";
 import {
   brainGapAnswerSchema,
   brainGapErrors,
@@ -14,7 +9,7 @@ import {
 } from "@grasp-os/shared/brain-records";
 import { issuesOf } from "@grasp-os/shared/errors";
 import type { RosterPerson } from "@grasp-os/shared/onboarding";
-import { isAdmin, requireAdmin } from "@grasp-os/shared/roles";
+import { isAdmin, requireAdmin, roleErrors } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -45,7 +40,8 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 // - Someone asking about or closing a gap who shouldn't: the company's own
 //   admins alone ask, close one unanswered and redact an answer. Every
 //   member may answer, in their own words, as the brain is theirs to fill
-//   in. Each answer is audited.
+//   in; Grasp's staff never do, so the company's memory is never signed
+//   by someone outside it. Each answer is audited.
 // - An answerer's name read by a member (GRA-2528): an answer is signed
 //   by a role, the answerer's title on the staff list when they answered
 //   (`signatureOf`), kept with it (`answered_as`), so a later change of
@@ -58,16 +54,19 @@ import { onboardingStore } from "./onboarding/store-stub.ts";
 //   only admins read it.
 // - A role that names its one holder: who answers is told before saving
 //   how their answer will be signed and whether they alone hold that role
-//   (`OpenGap.signedAs`, on `brain.openGaps`). With no title on the list
-//   an answer is signed by no role, never by a name.
+//   (`Gap.signedAs`, on every open gap a person reads, asked of them or
+//   not). With no title on the list an answer is signed by no role,
+//   never by a name.
 // - An answerer's name frozen at write: an answer keeps who gave it by
 //   user id, and an admin reads that person's name as it is now.
 // - An answer that can't be erased: an admin removes one, with who gave
 //   it and the role it was signed by, and the gap reads as an answer
 //   removed (`answer_removed_at`), never as closed without one; a
-//   person's erasure forgets them as anyone's answerer
+//   person's erasure forgets them as anyone's answerer, by name and by
+//   role, as a role one person held still points at them
 //   (`eraseGapAnswerer`, from person-erasure.ts's `brain` area): the
-//   answer stays the company's, signed by the role it was given as.
+//   answer stays the company's, unsigned. Someone who only left keeps
+//   their role on their answers.
 // - An answer written over, or a closed gap reopened: every close is
 //   guarded in SQL (`closed_at IS NULL`), so of two racing answers one
 //   lands and the other is refused, and nothing reopens a gap.
@@ -198,38 +197,6 @@ const gapOf = async (env: Env, gapId: unknown): Promise<GapRecord> => {
   return gap;
 };
 
-/**
- * `gaps`, each with what became of it, as `reader` reads them: who
- * answered, by name, for the company's admins alone.
- */
-export const gapsWith = async (
-  env: Env,
-  reader: Pick<Identity, "role">,
-  gaps: readonly GapRecord[]
-): Promise<Gap[]> => {
-  const states = await gapStatesOf(
-    env,
-    gaps.map(({ id }) => id)
-  );
-  const names = isAdmin(reader.role)
-    ? await namesOf(
-        env,
-        [...states.values()].flatMap(({ answeredBy }) => answeredBy ?? [])
-      )
-    : new Map<string, string>();
-  return gaps.map((gap) => gapWith(gap, states.get(gap.id), names));
-};
-
-/** `gap` with what became of it now, as `reader` reads it. */
-const readGap = async (
-  env: Env,
-  reader: Pick<Identity, "role">,
-  gap: GapRecord
-): Promise<Gap> => {
-  const [read] = await gapsWith(env, reader, [gap]);
-  return read ?? gapWith(gap, undefined, new Map());
-};
-
 /** A role or title as compared: case and spacing aside. */
 const roleKey = (role: string): string =>
   role.trim().replaceAll(/\s+/gu, " ").toLowerCase();
@@ -280,10 +247,65 @@ const signatureOf = (
   return { role, onlyHolder: holders.size === 1 };
 };
 
+/** Whether `gap` is still open: neither answered nor closed. */
+const isOpen = (gap: Gap): boolean => gap.closedAt === undefined;
+
+/**
+ * Who reads the brain's gaps: a person in their own session, by the
+ * address they sign in with, who may answer an open gap unless they are
+ * Grasp's staff; or a chat's agent acting for one, given no address, as it
+ * answers nothing.
+ */
+export type GapReader = Pick<Identity, "role" | "staff"> &
+  Partial<Pick<Identity, "email">>;
+
+/**
+ * `gaps`, each with what became of it, as `reader` reads them: who
+ * answered, by name, for the company's admins alone; on each open gap,
+ * for a reader who may answer it, how their answer would be signed, read
+ * from the staff list once, and only when a gap is open.
+ */
+export const gapsWith = async (
+  env: Env,
+  reader: GapReader,
+  gaps: readonly GapRecord[]
+): Promise<Gap[]> => {
+  const states = await gapStatesOf(
+    env,
+    gaps.map(({ id }) => id)
+  );
+  const names = isAdmin(reader.role)
+    ? await namesOf(
+        env,
+        [...states.values()].flatMap(({ answeredBy }) => answeredBy ?? [])
+      )
+    : new Map<string, string>();
+  const read = gaps.map((gap) => gapWith(gap, states.get(gap.id), names));
+  const { email } = reader;
+  if (email === undefined || reader.staff || !read.some(isOpen)) {
+    return read;
+  }
+  const people = await staffList(env);
+  return read.map((gap) =>
+    isOpen(gap)
+      ? { ...gap, signedAs: signatureOf(people, email, gap.owner) }
+      : gap
+  );
+};
+
+/** `gap` with what became of it now, as `reader` reads it. */
+const readGap = async (
+  env: Env,
+  reader: GapReader,
+  gap: GapRecord
+): Promise<Gap> => {
+  const [read] = await gapsWith(env, reader, [gap]);
+  return read ?? gapWith(gap, undefined, new Map());
+};
+
 /**
  * Of `gaps`, the brain's gaps as `person` reads them (`brainGaps`), the
- * open ones they may answer from their inbox (`brain.openGaps`), each
- * with how their answer to it would be signed (`signatureOf`):
+ * open ones they may answer from their inbox (`brain.openGaps`):
  * every one for the company's own admins, asked of someone or not; for
  * anyone else only those asked of them (a `gap_asked` notification of
  * theirs), so nobody reads from here what was asked of someone else.
@@ -295,30 +317,22 @@ export const openGaps = async (
   env: Env,
   person: Identity,
   gaps: readonly Gap[]
-): Promise<OpenGap[]> => {
+): Promise<Gap[]> => {
   const open = gaps.filter(({ closedAt }) => closedAt === undefined);
-  if (open.length === 0) {
-    return [];
+  if (isAdmin(person.role) || open.length === 0) {
+    return open;
   }
-  let theirs = open;
-  if (!isAdmin(person.role)) {
-    const asked = await drizzle(env.DB)
-      .select({ gap: notifications.gapId })
-      .from(notifications)
-      .where(
-        and(
-          eq(notifications.personId, person.userId),
-          eq(notifications.type, "gap_asked")
-        )
-      );
-    const ofThem = new Set(asked.map(({ gap }) => gap));
-    theirs = open.filter(({ id }) => ofThem.has(id));
-  }
-  const people = theirs.length === 0 ? [] : await staffList(env);
-  return theirs.map((gap) => ({
-    ...gap,
-    signedAs: signatureOf(people, person.email, gap.owner),
-  }));
+  const asked = await drizzle(env.DB)
+    .select({ gap: notifications.gapId })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.personId, person.userId),
+        eq(notifications.type, "gap_asked")
+      )
+    );
+  const ofThem = new Set(asked.map(({ gap }) => gap));
+  return open.filter(({ id }) => ofThem.has(id));
 };
 
 /** Most people one ask reaches: those holding the role, by name. */
@@ -502,7 +516,7 @@ const close = async (
 
 /**
  * Answers the open gap `gapId` in `person`'s words, signed by their role,
- * and closes it.
+ * and closes it: for every member, never Grasp's staff.
  */
 export const answerGap = async (
   env: Env,
@@ -510,6 +524,9 @@ export const answerGap = async (
   gapId: unknown,
   answer: unknown
 ): Promise<Gap> => {
+  if (person.staff) {
+    throw roleErrors.create("role.forbidden");
+  }
   const parsed = brainGapAnswerSchema.safeParse(answer);
   if (!parsed.success) {
     throw brainGapErrors.create("brain.gap_invalid", {
@@ -567,8 +584,8 @@ export const redactGapAnswer = async (
 
 /**
  * Forgets `userId` as anyone's answerer, as `actor`, when they are erased
- * (person-erasure.ts): their answers stay, as the company's, signed by the
- * role they gave them as and by no name.
+ * (person-erasure.ts): their answers stay, as the company's, unsigned: by
+ * no name and by no role, as a role one person held still names them.
  */
 export const eraseGapAnswerer = async (
   env: Env,
@@ -579,7 +596,7 @@ export const eraseGapAnswerer = async (
   await auditedBatch(env, db, [
     db
       .update(brainGapStates)
-      .set({ answeredBy: null })
+      .set({ answeredBy: null, answeredAs: null })
       .where(inArray(brainGapStates.answeredBy, [userId])),
     outboxedIfChanged(db, {
       actor,

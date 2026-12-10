@@ -126,7 +126,13 @@ describe("a Brain note's page", () => {
     const gaps: Gap[] = [
       gap,
       { ...gap, id: "g-2", step: "asked", askedAt: "2026-11-20" },
-      { ...gap, id: "g-3", answer: "Ten thousand a month" },
+      {
+        ...gap,
+        id: "g-3",
+        step: "answered",
+        closedAt: "2026-11-21",
+        answer: "Ten thousand a month",
+      },
     ];
     const workspace = { ...testWorkspace(), gaps };
     const asked: string[] = [];

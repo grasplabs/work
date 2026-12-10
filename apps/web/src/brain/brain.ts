@@ -1562,7 +1562,8 @@ const closedEvent = (gap: Gap, closed: string): NoteEvent => {
   if (gap.step === "answerRemoved") {
     return event(closed, t`Answered, then the answer was removed`);
   }
-  return event(closed, answeredLater(), { detail: answeredByText(gap) });
+  const by = answeredByText(gap);
+  return event(closed, answeredLater(), by === "" ? {} : { detail: by });
 };
 
 /** A closed gap's summary: answered, closed without one, or its answer removed. */

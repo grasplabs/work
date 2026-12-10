@@ -389,7 +389,7 @@ export const erasureInventory: Readonly<Record<string, ErasureClass>> = {
   "core.workflow_candidate_runs": { company: "candidate runs (D3)" },
   "core.brain_gap_states": {
     company:
-      "who answered a gap, by ID; the role they answered as, a title of the staff list, stays with the answer",
+      "who answered a gap, by ID, and the role they answered as, both cleared by the brain area; the answer stays, unsigned",
   },
   "core.brain_uploads": {
     company:
