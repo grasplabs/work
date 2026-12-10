@@ -42,6 +42,15 @@ const liveAddress = (): string =>
 /** The frame's socket to its App, as Cap'n Web holds it. */
 type Live = RpcStub<PageFrameApi>;
 
+/**
+ * How a connection closed: the refusal core closed its socket for, or
+ * that the frame closed it itself (`FrameLink.again`).
+ */
+interface Closing {
+  why?: Error;
+  again?: true;
+}
+
 /** The frame's link to its App (see the header). */
 export interface FrameLink {
   /**
@@ -54,6 +63,11 @@ export interface FrameLink {
    * refusal core closed its socket for, when it did; else `error`.
    */
   readonly failure: (live: Live, error: unknown) => unknown;
+  /**
+   * Whether `live`'s socket closed through `again`: what was followed
+   * over it is followed again at once, no loss of core's.
+   */
+  readonly closedAgain: (live: Live) => boolean;
   /**
    * Holds the page's heartbeat while a call waits on the socket
    * (`PageBridge.keepAlive`): once the page finds core no longer
@@ -184,11 +198,14 @@ export const frameLink = (
   let current: Promise<Live> | undefined;
   /** Core's refusal for good, once it closed a socket with one. */
   let refused: Error | undefined;
-  /** Each connection's refusal, once core closed its socket for one. */
-  const closedFor = new WeakMap<Live, { why?: Error }>();
+  /**
+   * How each connection closed: the refusal core closed its socket for,
+   * or that the frame closed it itself (`again`).
+   */
+  const closedFor = new WeakMap<Live, Closing>();
 
-  /** The sockets open now: the current one, and one closing. */
-  const sockets = new Set<WebSocket>();
+  /** The sockets open now, the current one and one closing, each with how it closed. */
+  const sockets = new Map<WebSocket, Closing>();
   /** Which connection is current: one that closed forgets only itself. */
   let generation = 0;
 
@@ -221,7 +238,7 @@ export const frameLink = (
       liveAddress(),
       build === undefined ? [pageLiveProtocol] : [pageLiveProtocol, build]
     );
-    const closing: { why?: Error } = {};
+    const closing: Closing = {};
     // Heard before Cap'n Web hears the close, and fails the calls on it:
     // each then finds what core refused it for (`failure`).
     socket.addEventListener("close", (event) => {
@@ -245,7 +262,7 @@ export const frameLink = (
     });
     const session = newWebSocketRpcSession<PageFrameApi>(socket);
     closedFor.set(session, closing);
-    sockets.add(socket);
+    sockets.set(socket, closing);
     return session;
   };
 
@@ -269,7 +286,8 @@ export const frameLink = (
     // A connection still renewing opens no socket now (`connect`).
     generation += 1;
     current = undefined;
-    for (const socket of sockets) {
+    for (const [socket, closing] of sockets) {
+      closing.again = true;
       socket.close();
     }
   };
@@ -280,6 +298,7 @@ export const frameLink = (
   return {
     live,
     failure: (on, error) => closedFor.get(on)?.why ?? error,
+    closedAgain: (on) => closedFor.get(on)?.again === true,
     hold: () => {
       waiting += 1;
       if (waiting === 1) {
@@ -610,12 +629,15 @@ export const frameTransport = (
           },
         };
       }
-      // The subscription's stub, once core answered, and whether core let
-      // go of it first; its stub is let go of once, whichever comes.
-      const state: { held?: HeldSubscription; lost: boolean; gone: boolean } = {
-        lost: false,
-        gone: false,
-      };
+      // The connection it is followed over, the subscription's stub once
+      // core answered, and whether core let go of it first; its stub is
+      // let go of once, whichever comes.
+      const state: {
+        on?: Live;
+        held?: HeldSubscription;
+        lost: boolean;
+        gone: boolean;
+      } = { lost: false, gone: false };
       const letGo = (): void => {
         if (state.held !== undefined && !state.gone) {
           state.gone = true;
@@ -629,12 +651,13 @@ export const frameTransport = (
           [Symbol.dispose]: (): void => {
             state.lost = true;
             letGo();
-            onLost();
+            onLost(state.on !== undefined && link.closedAgain(state.on));
           },
         }
       );
       try {
         const live = await link.live();
+        state.on = live;
         try {
           state.held = await live.watchQuery(request, callback);
         } catch (error) {

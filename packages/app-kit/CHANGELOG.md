@@ -11,6 +11,13 @@ Each entry:
 
 A change of behaviour alone needs an entry too, with the hash of the entry below it.
 
+## A preview's live queries follow its new code at once
+
+Surface: e204e0d8bac13bf0
+
+- Nothing to change: a client transport's `watch` tells `onLost` whether it closed the connection itself to follow everything again (`onLost(true)`). App code makes no client.
+- Behaviour: once the preview takes a write of its draft, every `useQuery` on the page reads again on the new code at once, however many writes came in a row. Before, each write within half a minute of the last waited longer, up to many seconds, before its queries read again.
+
 ## A download or a link is asked in a click's handler
 
 Surface: 32fcce25b40d6df1

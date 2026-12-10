@@ -475,4 +475,42 @@ describe("a frame's own link to its App", () => {
       sockets: ["socket", "socket"],
     });
   });
+
+  it("tells a query followed over a socket the frame closed to take new code to follow again at once, and one whose socket core closed that it was lost", async () => {
+    const { link, transport } = closingSockets([held, held]);
+    const told: (boolean | undefined)[] = [];
+    const follow = (): void => {
+      void failure(
+        transport.watch(
+          "{}",
+          () => null,
+          (again) => {
+            told.push(again);
+          }
+        )
+      );
+    };
+    follow();
+    await vi.waitFor(() => {
+      expect(core.open).toHaveLength(1);
+    });
+
+    // A preview's new code: the frame lets go of its socket, which closes.
+    link.again();
+    core.open[0]?.closeWith(1000);
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(1);
+    });
+    follow();
+    await vi.waitFor(() => {
+      expect(core.open).toHaveLength(2);
+    });
+    // Core goes away under the next.
+    core.open[1]?.closeWith(1006);
+    await vi.waitFor(() => {
+      expect(told).toHaveLength(2);
+    });
+
+    expect(told).toStrictEqual([true, false]);
+  });
 });

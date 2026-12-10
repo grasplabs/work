@@ -220,21 +220,23 @@ const reader = <T>(keep: boolean, turns?: Turns) => {
 };
 
 /**
- * Loader isolates' code, never kept (`reader`): the compiler's source is
- * 22 MB as a string, its kit 11 MB of types, and the connector builder's
- * esbuild WebAssembly 14 MB, while core's isolate has 128 MB for everything it does, the chat's
- * agent and the connections of the people on it included. Kept for good
- * in every isolate that ever built, they left too little for the rest,
- * and core ran out of memory (staging, November 2026). Only the Loader
- * needs them, to start an isolate: the compiler's stays warm under its
- * App's and release's name (`startAppCompiler`), and the Loader asks for its code
+ * Loader isolates' code, never kept (`reader`): each is mostly
+ * WebAssembly, oxc's 12 MB for the compiler and again for Ultracite,
+ * tsrs's 10 MB with 3 MB of the kit's types for the type checker, and
+ * esbuild's 13 MB for the connector builder (December 2026), while core's
+ * isolate has 128 MB for everything it does, the chat's agent and the
+ * connections of the people on it included. Kept for good in every
+ * isolate that ever built, they left too little for the rest, and core
+ * ran out of memory (staging, November 2026). Only the Loader needs them,
+ * to start an isolate: the compiler's stays warm under its App's and
+ * release's name (`startAppCompiler`), and the Loader asks for its code
  * only when it isn't, so a warm build reads none of it.
  *
- * A cold check starts the compiler's isolate and Ultracite's together:
- * their reads at once would be about 60 MB of the 128 (Ultracite's is
- * mostly oxc's 11 MB of WebAssembly). So the reads of
- * platform code run one at a time (`platformCodeTurns`): each holds its
- * copy only until the Loader has it, and then the next reads.
+ * A cold check starts the compiler's, the type checker's and Ultracite's
+ * isolates together: their reads at once would hold about 40 MB of the
+ * 128. So the reads of platform code run one at a time
+ * (`platformCodeTurns`): each holds its copy only until the Loader has
+ * it, and then the next reads.
  */
 const platformCodeTurns: Turns = {};
 

@@ -1277,6 +1277,51 @@ describe("the session client following a query", () => {
       stop();
     }
   });
+
+  it("follows a query again at once each time its transport closes the connection to follow everything again, however often, and waits only after a loss", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // What each follow is told once it is let go of.
+    const losses: ((again?: boolean) => void)[] = [];
+    const transport: ClientTransport = {
+      call: async () => await Promise.resolve(answered(null)),
+      watch: async (_request, onSnapshot, onLost) => {
+        losses.push(onLost);
+        await Promise.resolve();
+        onSnapshot({ revision: 1, result: answered(null) });
+        return { release: unheard };
+      },
+    };
+    const internals = clientInternals(new GraspClient(transport));
+    const stop = internals.subscribe(
+      internals.entry(api.notes.get, { id: noteId }),
+      unheard
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      // A preview takes five writes of its draft in a row, closing its
+      // connection for each so its queries are read on the new code.
+      for (let write = 0; write < 5; write += 1) {
+        losses.at(-1)?.(true);
+        // oxlint-disable-next-line no-await-in-loop -- one write after another
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      const afterWrites = losses.length;
+      // Core lets go of it: that one is followed again only after a wait.
+      losses.at(-1)?.();
+      await vi.advanceTimersByTimeAsync(0);
+      const atOnceAfterLoss = losses.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect({
+        afterWrites,
+        atOnceAfterLoss,
+        afterTheWait: losses.length,
+      }).toStrictEqual({ afterWrites: 6, atOnceAfterLoss: 6, afterTheWait: 7 });
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("the session client and a streaming action's cancel", () => {

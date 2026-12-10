@@ -1,13 +1,15 @@
 /**
  * V8's background JavaScript compilation off, for a local workerd that
- * builds packages: the tests' (vite.config.ts) and `vp run dev`'s
- * (scripts/dev.ts). Each package build loads a fresh Loader isolate
- * (esbuild's WebAssembly), which then sits idle in a runtime that lives on:
- * the one `isolate: false` keeps for a whole test worker, or the dev
- * server's. A Maglev or concurrent Sparkplug job of such an isolate that
- * needs a garbage collection waits on a V8 worker thread for the isolate's
- * main thread to run it, which workerd only does when it runs code in that
- * isolate again: never. On CI's 4-vCPU runners workerd has three worker
+ * builds in fresh isolates: the tests' (vite.config.ts) and `vp run dev`'s
+ * (scripts/dev.ts). Each connector build loads a fresh Loader isolate
+ * (esbuild's WebAssembly), as does a build or type check tried again after
+ * a stop in its warm one (oxc's, tsrs's: core's platform-sandbox.ts), and
+ * as App packages did before the package builder built them; each then
+ * sits idle in a runtime that lives on: the one `isolate: false` keeps for
+ * a whole test worker, or the dev server's. A Maglev or concurrent
+ * Sparkplug job of such an isolate that needs a garbage collection waits
+ * on a V8 worker thread for the isolate's main thread to run it, which
+ * workerd only does when it runs code in that isolate again: never. On CI's 4-vCPU runners workerd has three worker
  * threads; once three jobs wait like that, the runtime stops, and Vitest
  * never times its test out (GRA-554: the stalls of package-builds and
  * package-artifacts, each runtime's three worker threads parked in
