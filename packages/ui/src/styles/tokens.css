@@ -412,11 +412,11 @@
   /* The hairline round a field, drawn inside it: the quiet Button's own outline, so a field and the Button beside it share one edge, and a field reads by its white fill and its lift. */
   --damsko-input: var(--damsko-bevel-muted-border);
   /* field-edge under a pointer: one small step stronger. */
-  --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.16), oklch(0.96 0.02 150 / 0.22));
+  --damsko-input-border-hover: light-dark(oklch(0.173 0.028 169.36 / 0.13), oklch(0.96 0.02 150 / 0.16));
   /* The hairline of a field whose value is wrong: the danger tone itself, 3:1 or more on every ground, drawn inside so the field is no bigger. Its message says what is wrong, never the colour alone. */
   --damsko-input-border-invalid: var(--damsko-destructive);
   /* The hairline of a field you are typing in: one step darker than field-edge, a quiet grey-green, never the ink. 3:1 or more on the page, the field's fill and every ground round it, so the keyboard finds it (2.4.7), and plainly apart from the resting hairline. */
-  --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.22), oklch(0.96 0.02 150 / 0.26));
+  --damsko-input-border-focus: light-dark(oklch(0.173 0.028 169.36 / 0.15), oklch(0.96 0.02 150 / 0.19));
   /* The faint halo round a field in focus: the brand's mint at a low alpha, 3px wide. It says which field is live; the edge carries the contrast. */
   --damsko-input-focus-halo: light-dark(oklch(0.8005 0.1625 165.25 / 0.14), oklch(0.8 0.15 165 / 0.16));
   /* The halo round a wrong field in focus: the same faint 3px, tinted danger. */
