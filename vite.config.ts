@@ -54,6 +54,9 @@ const generated = [
   "packages/runtime/src/app/connector-catalog.gen.ts",
   // Each native tool's class, from the same connectors.
   "apps/core/src/native-tool-classes.gen.ts",
+  // The record of every contract the release's connectors have served, at
+  // its major, from the same connectors and main's record.
+  "apps/connect/contracts.gen.json",
   // The names core's RPC targets give their parameters, from their source.
   "apps/core/src/rpc-param-names.gen.ts",
   // What App pages can import from the kit, as the compiler's build

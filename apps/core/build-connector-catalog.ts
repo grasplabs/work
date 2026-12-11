@@ -14,24 +14,43 @@
  * action core can't read can't be bound, so it isn't in the catalog
  * either; nor is a contract left with no action.
  *
+ * Each contract is at the major the release's record gives it, which it
+ * writes first (connect's contracts.gen.json, runtime/connector's
+ * contract-change.ts): made from the record at the branch's merge base
+ * with main, so a major is set by what the branch changed since, never by
+ * an edit of the record itself, and connect's build reads the same one.
+ *
  * It also writes core's table of each native tool's class
  * (src/native-tool-classes.gen.ts), from the same manifests, which core
  * checks the chat's agent's calls against (src/tool-classes.ts).
  */
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  contractRecordText,
   generatedContracts,
+  majorsOf,
+  nextContractRecord,
+  raisedContracts,
   readContractSchema,
 } from "@grasp-os/runtime/connector";
-import type { ConnectorManifest } from "@grasp-os/runtime/connector";
+import type {
+  ConnectorManifest,
+  ContractRecord,
+} from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
 import { toolClassOf } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 
-import { connectorEntries, connectorManifests } from "../connect/build.ts";
+import {
+  connectorEntries,
+  connectorManifests,
+  contractRecordFile,
+  readContractRecord,
+} from "../connect/build.ts";
 
 const catalogFile = path.join(
   import.meta.dirname,
@@ -48,15 +67,90 @@ const classesFile = path.join(
 );
 
 /**
+ * What a change that breaks the bindings of one of the release's
+ * contracts does (runtime/connector's `contractBreaks`):
+ *
+ * - `raise`: the contract takes its next major, and the record says why.
+ *   Bindings to the major before stop until their App or workflow is
+ *   built again against the new one: connect serves one major of a
+ *   contract, so approving again can't bring them back.
+ * - `refuse`: typegen fails with why, and so does CI's `generated` job:
+ *   the change can't land until it serves the bindings it had.
+ */
+type OnBreak = "raise" | "refuse";
+
+/** The one place it is decided: see `OnBreak`. */
+const onBreak: OnBreak = "raise";
+
+/** `next`, unless it raises a major where a break is to be refused. */
+const settled = (
+  previous: ContractRecord,
+  next: ContractRecord,
+  decided: OnBreak
+): ContractRecord => {
+  const raised = raisedContracts(previous, next);
+  if (decided === "refuse" && raised.length > 0) {
+    throw new Error(
+      raised
+        .map(
+          ({ contract, raisedBy }) =>
+            `${contract.slice(0, contract.lastIndexOf("@"))} no longer serves its bindings: ${raisedBy.join("; ")}`
+        )
+        .join("\n")
+    );
+  }
+  return next;
+};
+
+const repository = path.join(import.meta.dirname, "../..");
+
+/**
+ * The record at the merge base of HEAD and main (origin/main, as
+ * scripts/check-migrations.ts reads it): none where main has none yet.
+ */
+const recordAtMergeBase = (): ContractRecord => {
+  const git = (...args: string[]): string =>
+    execFileSync("git", args, {
+      cwd: repository,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  let base: string;
+  try {
+    base = git("merge-base", "origin/main", "HEAD").trim();
+  } catch {
+    throw new Error(
+      "Typegen reads the record of connector contracts where this branch left main, and found no origin/main: fetch it (a shallow clone has none) and run it again"
+    );
+  }
+  const file = path
+    .relative(repository, contractRecordFile)
+    .split(path.sep)
+    .join("/");
+  try {
+    git("cat-file", "-e", `${base}:${file}`);
+  } catch {
+    return {};
+  }
+  return readContractRecord(git("show", `${base}:${file}`));
+};
+
+/**
  * Every generated contract of the connectors of `manifests`, by its
- * actions: the release's here, and core's tests' (test/global-setup.ts).
+ * actions, each at the major `record` gives it: the release's here, and
+ * core's tests', which have no record and so are each at their first
+ * (test/global-setup.ts).
  */
 export const catalogOf = (
-  manifests: readonly ConnectorManifest[]
+  manifests: readonly ConnectorManifest[],
+  record: ContractRecord = {}
 ): Map<string, Map<string, CatalogAction>> => {
   const catalog = new Map<string, Map<string, CatalogAction>>();
   for (const manifest of manifests) {
-    for (const [contract, served] of generatedContracts(manifest)) {
+    for (const [contract, served] of generatedContracts(
+      manifest,
+      majorsOf(record, manifest)
+    )) {
       const actions = new Map<string, CatalogAction>();
       for (const [action, { declared }] of served) {
         const input = readContractSchema(
@@ -369,7 +463,17 @@ ${byKey(tenants)
 
 if (import.meta.main) {
   const manifests = await connectorManifests(connectorEntries());
-  writeFileSync(catalogFile, connectorCatalogSource(catalogOf(manifests)));
+  const previous = recordAtMergeBase();
+  const record = settled(
+    previous,
+    nextContractRecord(previous, manifests),
+    onBreak
+  );
+  writeFileSync(contractRecordFile, contractRecordText(record));
+  writeFileSync(
+    catalogFile,
+    connectorCatalogSource(catalogOf(manifests, record))
+  );
   writeFileSync(
     classesFile,
     toolClassesSource(

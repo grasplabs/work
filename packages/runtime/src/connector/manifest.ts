@@ -1502,39 +1502,65 @@ export interface ContractAction {
 }
 
 /**
- * The one major version connector contracts are generated at: a change of
- * an action's shape is drift on the bindings that use it, never a new
- * major.
+ * The major a connector contract starts at, and stays at until a change
+ * breaks a binding made to it (contract-change.ts). A contract a build
+ * doesn't set the major of is at this one: every one of a client's
+ * connector, and of a test's.
  */
-export const generatedContractMajor = 1;
+export const firstContractMajor = 1;
+
+/**
+ * The majors of a connector's contracts, by each contract's name without
+ * it (`<connector>.<family>`), as the release's build sets them from its
+ * record (connect's contracts.gen.json). A family not in it is at
+ * `firstContractMajor`.
+ */
+export type ContractMajors = Readonly<Record<string, number>>;
 
 /** An action's name in a contract: what an App's declaration may list. */
 const contractActionPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 
 /**
- * The contracts `manifest` generates (spec 12): one per family of its
- * tools, `<connector>.<family>@1`, holding each tool of the family under
- * its name after the family (`users.messages.list` is `list` of
- * `mail.users.messages@1`). The family is all of the name but its last
- * part, as the mirror rule names a tool (`deals.followers.list` is `list`
- * of `crm.deals.followers@1`). Connect serves contracts from this, and the
- * SDK's connector catalog is typed from it, so both name the same
- * contracts and actions.
+ * The families of `manifest`'s tools that make its contracts, each named
+ * as its contract is but for the major (`<connector>.<family>`), with its
+ * actions: one per family of its tools, holding each tool of the family
+ * under its name after the family (`users.messages.list` is `list` of
+ * `mail.users.messages`). The family is all of the name but its last
+ * part, as the mirror rule names a tool (`deals.followers.list` is
+ * `list` of `crm.deals.followers`).
  */
-export const generatedContracts = (
+export const contractFamilies = (
   manifest: ConnectorManifest
 ): ReadonlyMap<string, ReadonlyMap<string, ContractAction>> => {
-  const contracts = new Map<string, Map<string, ContractAction>>();
+  const families = new Map<string, Map<string, ContractAction>>();
   for (const [tool, declared] of Object.entries(manifest.actions)) {
     const dot = tool.lastIndexOf(".");
     const action = tool.slice(dot + 1);
     if (dot > 0 && contractActionPattern.test(action)) {
-      const contract = `${manifest.name}.${tool.slice(0, dot)}@${generatedContractMajor}`;
-      const actions =
-        contracts.get(contract) ?? new Map<string, ContractAction>();
+      const family = `${manifest.name}.${tool.slice(0, dot)}`;
+      const actions = families.get(family) ?? new Map<string, ContractAction>();
       actions.set(action, { tool, declared });
-      contracts.set(contract, actions);
+      families.set(family, actions);
     }
   }
-  return contracts;
+  return families;
 };
+
+/**
+ * The contracts `manifest` generates (spec 12): one per family of its
+ * tools (`contractFamilies`), `<connector>.<family>@<major>`, at the
+ * major `majors` gives the family, else at `firstContractMajor`. Connect
+ * serves contracts from this, and the SDK's connector catalog is typed
+ * from it with the same majors, so both name the same contracts and
+ * actions.
+ */
+export const generatedContracts = (
+  manifest: ConnectorManifest,
+  majors: ContractMajors = {}
+): ReadonlyMap<string, ReadonlyMap<string, ContractAction>> =>
+  new Map(
+    [...contractFamilies(manifest)].map(([family, actions]) => [
+      `${family}@${Object.hasOwn(majors, family) ? majors[family] : firstContractMajor}`,
+      actions,
+    ])
+  );
