@@ -7,13 +7,23 @@ import microsoft365 from "../../../connectors/microsoft-365/src/index.ts";
 import {
   asksMore,
   contractBreaks,
+  contractRecordSchema,
+  contractRecordText,
+  majorsOf,
+  nextContractRecord,
+  raisedContracts,
 } from "../../src/connector/contract-change.ts";
 import type {
+  ContractRecord,
   RecordedAction,
   RecordedContract,
 } from "../../src/connector/contract-change.ts";
 import { readContractSchema } from "../../src/connector/contract-schema.ts";
-import type { ActionManifest } from "../../src/connector/manifest.ts";
+import { generatedContracts } from "../../src/connector/manifest.ts";
+import type {
+  ActionManifest,
+  ConnectorManifest,
+} from "../../src/connector/manifest.ts";
 
 // Whether a connector contract still serves the bindings made to it at
 // the same major (contract-change.ts): pure, so unit tests. Each row of
@@ -2250,6 +2260,204 @@ describe(asksMore, () => {
     cyclic.self = cyclic;
     expect(asks({}, { mail: cyclic })).toStrictEqual([
       "is held to other mail rules",
+    ]);
+  });
+});
+
+/** A declared action of the manifests below: a read, taking `input`. */
+const declared = (
+  input: Schema,
+  more: Partial<ActionManifest> = {}
+): ActionManifest => ({
+  description: "Lists items.",
+  routes: [{ method: "GET", host: "api.example.test", path: "/items" }],
+  readOnly: true,
+  reach: "own",
+  recovery: "none",
+  resource: null,
+  input: [],
+  contract: {
+    input,
+    output: object({ id: text() }, ["id"]),
+  },
+  ...more,
+});
+
+/** A connector named `example` with `actions`. */
+const manifest = (
+  actions: Record<string, ActionManifest>
+): ConnectorManifest => ({
+  name: "example",
+  provider: "example",
+  scopes: [],
+  hosts: ["api.example.test"],
+  credentialHosts: ["api.example.test"],
+  actions,
+});
+
+describe(nextContractRecord, () => {
+  const served = manifest({
+    "items.list": declared(object({ q: text() })),
+    "people.find": declared(object({ name: text() }, ["name"])),
+  });
+
+  test("starts each contract at 1, keeping what a binding reads", () => {
+    const record = nextContractRecord({}, [served]);
+    expect(Object.keys(record)).toStrictEqual([
+      "example.items",
+      "example.people",
+    ]);
+    expect(record["example.items"]?.major).toBe(1);
+    expect(record["example.items"]?.actions.list?.tool).toBe("items.list");
+  });
+
+  test("keeps a major while it serves, and raises it on a break alone", () => {
+    const previous: ContractRecord = nextContractRecord({}, [served]);
+    const widened = nextContractRecord(previous, [
+      manifest({
+        "items.list": declared(object({ q: text(), page: text() })),
+        "people.find": declared(object({ name: text() }, ["name"]), {
+          // What it asks for, not its shape: an admin's, no major.
+          readOnly: false,
+          // How a call of unknown outcome is recovered, and the requests
+          // it sends: the connector's own.
+          recovery: "repeat",
+          routes: [
+            {
+              method: "POST",
+              host: "api.example.test",
+              path: "/people/search",
+            },
+          ],
+        }),
+      }),
+    ]);
+    expect(widened["example.items"]?.major).toBe(1);
+    expect(widened["example.people"]?.major).toBe(1);
+    const narrowed = nextContractRecord(widened, [
+      manifest({
+        "items.list": declared(object({ q: text() }, ["q"])),
+      }),
+    ]);
+    expect(narrowed["example.items"]?.major).toBe(2);
+    // No longer served: kept as it was last served.
+    expect(narrowed["example.people"]).toStrictEqual(widened["example.people"]);
+  });
+
+  test("says why a major rose, and keeps saying it while the contract serves", () => {
+    const previous = nextContractRecord({}, [served]);
+    const required = manifest({
+      "items.list": declared(object({ q: text() }, ["q"])),
+    });
+    const raised = nextContractRecord(previous, [required]);
+    const why = ["list input.q: is required now"];
+    expect(raisedContracts(previous, raised)).toStrictEqual([
+      { contract: "example.items@2", raisedBy: why },
+    ]);
+    // Served again unchanged: the major stays, and so does why it rose.
+    const kept = nextContractRecord(raised, [required]);
+    expect(kept["example.items"]).toStrictEqual({
+      ...raised["example.items"],
+      raisedBy: why,
+    });
+    expect(raisedContracts(raised, kept)).toStrictEqual([]);
+  });
+
+  test("reads an action a binding can't read as gone, and one it can again as new", () => {
+    const previous = nextContractRecord({}, [served]);
+    const unreadable = manifest({
+      "items.list": declared(object({ q: text() })),
+      "items.get": declared({ $ref: "#/definitions/item" }),
+      "people.find": declared({ oneOf: [text()] }),
+    });
+    const next = nextContractRecord(previous, [unreadable]);
+    // Its one action can't be bound: the contract stays as last served.
+    expect(next["example.people"]).toStrictEqual(previous["example.people"]);
+    expect(Object.keys(next["example.items"]?.actions ?? {})).toStrictEqual([
+      "list",
+    ]);
+    expect(next["example.items"]?.major).toBe(1);
+  });
+
+  test("refuses a schema nested past what is read", () => {
+    let deep: Schema = text();
+    for (let level = 0; level < 40; level += 1) {
+      deep = object({ inner: deep });
+    }
+    const record = nextContractRecord({}, [
+      manifest({ "items.list": declared(deep) }),
+    ]);
+    expect(record).toStrictEqual({});
+  });
+
+  test("makes the same record again from the record it made", () => {
+    for (const { manifest: native } of [googleWorkspace, microsoft365]) {
+      const record = nextContractRecord({}, [native]);
+      expect(Object.keys(record).length).toBeGreaterThan(0);
+      expect(nextContractRecord(record, [native])).toStrictEqual(record);
+      for (const each of Object.values(record)) {
+        expect(each.major).toBe(1);
+        expect(contractBreaks(each, each)).toStrictEqual([]);
+        expect(asksMore(each, each)).toStrictEqual([]);
+      }
+    }
+  });
+
+  test("keeps no annotation, and reads keys in any order alike", () => {
+    const plain = nextContractRecord({}, [
+      manifest({ "items.list": declared(object({ q: text() }, ["q"])) }),
+    ]);
+    const annotated = nextContractRecord({}, [
+      manifest({
+        "items.list": declared({
+          additionalProperties: false,
+          required: ["q"],
+          properties: { q: { description: "What to find.", type: "string" } },
+          type: "object",
+          title: "Search",
+        }),
+      }),
+    ]);
+    expect(JSON.stringify(annotated)).toBe(JSON.stringify(plain));
+  });
+
+  test("writes the same text however the record was made, and reads it back", () => {
+    for (const { manifest: native } of [googleWorkspace, microsoft365]) {
+      const record = nextContractRecord({}, [native]);
+      const written = contractRecordText(record);
+      const readBack: ContractRecord = contractRecordSchema.parse(
+        JSON.parse(written)
+      );
+      expect(contractRecordText(readBack)).toBe(written);
+      expect(contractRecordText(nextContractRecord(readBack, [native]))).toBe(
+        written
+      );
+    }
+  });
+
+  test("gives a connector's contracts the majors its record holds, and the first to the rest", () => {
+    const record: ContractRecord = {
+      ...nextContractRecord({}, [served]),
+      "other.items": { major: 4, actions: {} },
+    };
+    const raised: ContractRecord = {
+      ...record,
+      "example.people": {
+        ...record["example.people"],
+        major: 2,
+        actions: record["example.people"]?.actions ?? {},
+      },
+    };
+    expect(majorsOf(raised, served)).toStrictEqual({
+      "example.items": 1,
+      "example.people": 2,
+    });
+    expect([
+      ...generatedContracts(served, majorsOf(raised, served)).keys(),
+    ]).toStrictEqual(["example.items@1", "example.people@2"]);
+    expect([...generatedContracts(served).keys()]).toStrictEqual([
+      "example.items@1",
+      "example.people@1",
     ]);
   });
 });

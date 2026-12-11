@@ -1,6 +1,8 @@
+import { toolReachSchema } from "@grasp-os/shared/connect";
 import type { ToolReach } from "@grasp-os/shared/connect";
-import { canonicalJson, isRecord } from "@grasp-os/shared/json";
+import { canonicalJson, isPlainObject, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
+import { z } from "zod";
 
 import {
   asRead,
@@ -18,6 +20,12 @@ import type { Told } from "../common/union-members.ts";
 import type { ValueDescriptor } from "../common/value-descriptor.ts";
 import { annotationKeywords } from "./contract-schema-check.ts";
 import { readContractSchema } from "./contract-schema.ts";
+import { contractFamilies, firstContractMajor } from "./manifest.ts";
+import type {
+  ConnectorManifest,
+  ContractAction,
+  ContractMajors,
+} from "./manifest.ts";
 
 // Whether a connector contract still serves the bindings made to it: the
 // rule that decides when a contract's interface major rises. A binding
@@ -63,12 +71,13 @@ import { readContractSchema } from "./contract-schema.ts";
 //   rises and its bindings stop until rebuilt. Kept rare by comparing
 //   what binds, not text: annotations (`description`, `title`, `default`,
 //   `examples`, `$schema`) and the order of keys are never compared (a
-//   descriptor holds neither, and string rules are read by keyword), the
-//   members of a union told apart match in any order, a nullable written
-//   as a list of types or as a union is the same, and an action compared
-//   with itself has no break (tested on every native action a binding can
-//   read). A union whose members can't be told apart breaks on any change,
-//   reordering included.
+//   descriptor holds neither, and string rules are read by keyword), nor
+//   kept in the record, so editing a description changes no line of it,
+//   the members of a union told apart match in any order, a nullable
+//   written as a list of types or as a union is the same, and an action
+//   compared with itself has no break (tested on every native action a
+//   binding can read). A union whose members can't be told apart breaks
+//   on any change, reordering included.
 // - Members of a union that overlap: a caller can't tell which one a
 //   value is, so it can't be proved what it reads of a value of another.
 //   Such a union is never compared member by member, and so never read
@@ -87,8 +96,18 @@ import { readContractSchema } from "./contract-schema.ts";
 //   schema's size, times its depth at most (tested on a union of 2,000
 //   members and on eight arrays four deep). Size is the caller's to bound,
 //   as it bounds a manifest.
+// - A record that changes when made again: `nextContractRecord` is a
+//   function of the record and the manifests alone, its keys in code-unit
+//   order, and making it again from the record it made, with the same
+//   manifests, changes nothing (`contractRecordText` writes it so).
+// - A major lowered or reused, by editing the record: the record a build
+//   compares with is the one it was made from (core's typegen reads it at
+//   the branch's merge base with main), never one edited beside the
+//   change, and a contract no longer served stays in it, so a family that
+//   comes back is compared with its last shape and never takes a major
+//   that meant another one.
 
-/** One action of a contract, as compared: what a binding reads of it. */
+/** One action of a contract, as a record keeps it: what a binding reads. */
 export interface RecordedAction {
   /** The connector's tool, e.g. `drive.files.list`. */
   readonly tool: string;
@@ -100,9 +119,9 @@ export interface RecordedAction {
   readonly mail: Json;
   readonly answersFile: boolean;
   readonly takesFiles: boolean;
-  /** Its input's JSON Schema. */
+  /** Its input's JSON Schema, canonical and without annotations. */
   readonly input: Json;
-  /** Its output's JSON Schema. */
+  /** Its output's JSON Schema, canonical and without annotations. */
   readonly output: Json;
 }
 
@@ -110,6 +129,24 @@ export interface RecordedAction {
 export interface RecordedContract {
   readonly actions: Readonly<Record<string, RecordedAction>>;
 }
+
+/** A contract as a record keeps it: at its major, and why it last rose. */
+export interface ContractAtMajor extends RecordedContract {
+  readonly major: number;
+  /**
+   * Why its major last rose, as `<action> <path>: <why>` for each break
+   * (`contractBreaks`): what a reviewer reads in the record's diff. None
+   * while it is at its first major.
+   */
+  readonly raisedBy?: readonly string[];
+}
+
+/**
+ * Every contract a connector or a release has served, by its name without
+ * the major (`<connector>.<family>`). One no longer served stays as it
+ * was last served, so a family that comes back is compared with that.
+ */
+export type ContractRecord = Readonly<Record<string, ContractAtMajor>>;
 
 /** Why a contract no longer serves its bindings at the same major. */
 export interface ContractBreak {
@@ -307,6 +344,35 @@ const readSide = (schema: Json): ReadSide | undefined => {
   return comparedInFull(parsed)
     ? { descriptor: read.schema.descriptor, schema: withoutAnnotations(parsed) }
     : undefined;
+};
+
+/** The actions of one family a binding can read, as a record keeps them. */
+const recordedActions = (
+  actions: ReadonlyMap<string, ContractAction>
+): Record<string, RecordedAction> => {
+  const recorded: Record<string, RecordedAction> = {};
+  for (const [name, { tool, declared }] of [...actions].toSorted(([a], [b]) =>
+    byCodeUnits(a, b)
+  )) {
+    const input = readSide(declared.contract.input);
+    const output = readSide(declared.contract.output);
+    // One a binding can't read binds nothing: it isn't in the contract
+    // anyone could be bound to.
+    if (input !== undefined && output !== undefined) {
+      recorded[name] = {
+        tool,
+        readOnly: declared.readOnly,
+        reach: declared.reach,
+        resource: declared.resource,
+        mail: declared.mail ?? null,
+        answersFile: declared.answersFile === true,
+        takesFiles: declared.takesFiles === true,
+        input: input.schema,
+        output: output.schema,
+      };
+    }
+  }
+  return recorded;
 };
 
 /** The words a broken side is described in. */
@@ -888,4 +954,127 @@ export const asksMore = (
       asks.push("is held to other mail rules");
     }
     return asks.map((why) => ({ action, why }));
+  });
+
+/**
+ * The record after `manifests` are served, from `previous`: each contract
+ * they serve with the actions a binding can read, at its major: the first
+ * for one never served, the major it had while it serves every binding
+ * made to it (`contractBreaks`), else the next one, with why. A contract
+ * no longer served, or with no action a binding can read, stays as it
+ * was.
+ */
+export const nextContractRecord = (
+  previous: ContractRecord,
+  manifests: readonly ConnectorManifest[]
+): ContractRecord => {
+  const next = new Map<string, ContractAtMajor>(Object.entries(previous));
+  for (const manifest of manifests) {
+    for (const [family, actions] of contractFamilies(manifest)) {
+      const recorded = recordedActions(actions);
+      if (Object.keys(recorded).length > 0) {
+        const was = next.get(family);
+        const breaks =
+          was === undefined ? [] : contractBreaks(was, { actions: recorded });
+        if (was === undefined) {
+          next.set(family, { major: firstContractMajor, actions: recorded });
+        } else if (breaks.length > 0) {
+          next.set(family, {
+            major: was.major + 1,
+            raisedBy: breaks.map(
+              ({ action, path, why }) => `${action} ${path}: ${why}`
+            ),
+            actions: recorded,
+          });
+        } else {
+          next.set(family, {
+            major: was.major,
+            ...(was.raisedBy === undefined ? {} : { raisedBy: was.raisedBy }),
+            actions: recorded,
+          });
+        }
+      }
+    }
+  }
+  return Object.fromEntries(
+    [...next].toSorted(([a], [b]) => byCodeUnits(a, b))
+  );
+};
+
+/** The majors `record` gives the contracts of `manifest`'s families. */
+export const majorsOf = (
+  record: ContractRecord,
+  manifest: ConnectorManifest
+): ContractMajors =>
+  Object.fromEntries(
+    [...contractFamilies(manifest).keys()].flatMap((family) => {
+      const recorded = Object.hasOwn(record, family)
+        ? record[family]
+        : undefined;
+      return recorded === undefined ? [] : [[family, recorded.major]];
+    })
+  );
+
+const recordedActionSchema = z.strictObject({
+  tool: z.string(),
+  readOnly: z.boolean(),
+  reach: toolReachSchema,
+  resource: z.string().nullable(),
+  mail: z.json(),
+  answersFile: z.boolean(),
+  takesFiles: z.boolean(),
+  input: z.json(),
+  output: z.json(),
+});
+
+/** A record of contracts as its file holds it (`contractRecordText`). */
+export const contractRecordSchema: z.ZodType<ContractRecord> = z.record(
+  z.string(),
+  z.strictObject({
+    major: z.int().min(firstContractMajor),
+    raisedBy: z.array(z.string()).min(1).optional(),
+    actions: z.record(z.string(), recordedActionSchema),
+  })
+);
+
+/** `value` with every object's keys in code-unit order, at every depth. */
+const withSortedKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(withSortedKeys);
+  }
+  if (!isPlainObject(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.keys(value)
+      .toSorted(byCodeUnits)
+      .map((key) => [key, withSortedKeys(value[key])])
+  );
+};
+
+/**
+ * `record` as its file holds it: canonical, every object's keys in
+ * code-unit order, and indented, so it is the same text however it was
+ * made and a change of one action is a change of its lines.
+ */
+export const contractRecordText = (record: ContractRecord): string =>
+  `${JSON.stringify(withSortedKeys(record), null, 2)}\n`;
+
+/** A contract whose major rose from one record to the next, and why. */
+export interface RaisedContract {
+  /** Its name at the major it rose to, e.g. `example.items@2`. */
+  readonly contract: string;
+  readonly raisedBy: readonly string[];
+}
+
+/** The contracts whose major rose from `previous` to `next`. */
+export const raisedContracts = (
+  previous: ContractRecord,
+  next: ContractRecord
+): RaisedContract[] =>
+  Object.entries(next).flatMap(([family, { major, raisedBy = [] }]) => {
+    const was = Object.hasOwn(previous, family) ? previous[family] : undefined;
+    return was !== undefined && major > was.major
+      ? [{ contract: `${family}@${major}`, raisedBy }]
+      : [];
   });
