@@ -2,7 +2,6 @@ import { size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 
-import { inboxStyles } from "../inbox-styles.ts";
 import { DayView } from "./day-view.tsx";
 import { PreferencesPanel } from "./preferences-panel.tsx";
 import { labDayFor } from "./sample-cards.ts";
@@ -15,6 +14,18 @@ import { toolDayFor } from "./sample-tools.ts";
 // day's list and opens preferences in a popup over the day (preferences-panel.tsx).
 
 const styles = stylex.create({
+  page: {
+    display: "flex",
+    height: "100%",
+    minHeight: 0,
+  },
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    flexGrow: 1,
+    minWidth: 0,
+    minHeight: 0,
+  },
   pane: {
     flexGrow: 1,
     minHeight: 0,
@@ -33,8 +44,8 @@ export const DayPage = ({ name }: { name: string }) => {
   const day = labDayFor(i18n.locale);
   const tools = toolDayFor(i18n.locale);
   return (
-    <div {...stylex.props(inboxStyles.page)}>
-      <div {...stylex.props(inboxStyles.column)}>
+    <div {...stylex.props(styles.page)}>
+      <div {...stylex.props(styles.column)}>
         <div {...stylex.props(styles.pane)}>
           <DayView day={day} name={name} tools={tools} />
         </div>

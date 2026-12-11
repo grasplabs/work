@@ -10,32 +10,8 @@ import type { ReactNode } from "react";
 
 const NeedsTopClearanceContext = createContext(false);
 
-/** Publishes whether floating corner controls occupy the top-left or top-right of the card. */
-export const TopClearanceProvider = ({
-  chatCorner = false,
-  children,
-}: {
-  chatCorner?: boolean;
-  children: ReactNode;
-}) => {
-  const { state, isMobile } = useSidebar();
-  return (
-    <NeedsTopClearanceContext value={isMobile || state === "collapsed"}>
-      <div
-        data-chat-corner={chatCorner ? "true" : undefined}
-        style={{ display: "contents" }}
-      >
-        {children}
-      </div>
-    </NeedsTopClearanceContext>
-  );
-};
-
-/** Whether a calm page needs extra top room to clear the floating top-left sidebar button. */
-export const useNeedsTopClearance = (): boolean =>
-  use(NeedsTopClearanceContext);
-
 const styles = stylex.create({
+  contents: { display: "contents" },
   // AppShellPage already provides a crisp 28px (space["7"]) top inset; only
   // add extra room when the floating sidebar trigger occupies the top-left corner.
   appShellPage: { marginBlockStart: 0 },
@@ -59,6 +35,31 @@ const styles = stylex.create({
     paddingBlockStart: `calc(${size.appShellBar} + ${space["2"]})`,
   },
 });
+
+/** Publishes whether floating corner controls occupy the top-left or top-right of the card. */
+export const TopClearanceProvider = ({
+  chatCorner = false,
+  children,
+}: {
+  chatCorner?: boolean;
+  children: ReactNode;
+}) => {
+  const { state, isMobile } = useSidebar();
+  return (
+    <NeedsTopClearanceContext value={isMobile || state === "collapsed"}>
+      <div
+        data-chat-corner={chatCorner ? "true" : undefined}
+        {...stylex.props(styles.contents)}
+      >
+        {children}
+      </div>
+    </NeedsTopClearanceContext>
+  );
+};
+
+/** Whether a calm page needs extra top room to clear the floating top-left sidebar button. */
+export const useNeedsTopClearance = (): boolean =>
+  use(NeedsTopClearanceContext);
 
 /** `AppShellPage` with crisp top spacing, stepping clear only when the sidebar is collapsed. */
 export const CalmPage = ({ children }: { children: ReactNode }) => {
