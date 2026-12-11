@@ -1455,7 +1455,7 @@ describe("events a connector declares", () => {
     }
   });
 
-  it("give a sync's places to another connection once its company's settings refuse a connection a token, asking Entra once, and not again a sync later", async () => {
+  it("give a sync's places to another connection once its company's settings refuse a connection a token, asking Entra once in the hour, its mailboxes due later then too, and read them all again once allowed", async () => {
     const person = someone();
     const blocked = connectionIdSchema.parse(
       await connectAccount(providers, person, ownAccount(person))
@@ -1479,16 +1479,29 @@ describe("events a connector declares", () => {
     await sync(listeners);
     await sync(listeners);
     later();
-    // The blocked connection's mailboxes fell due before the other's.
+    // The blocked connection's mailboxes fell due before the other's, but
+    // four, due at their own minutes within the hour.
     const due = Date.now();
+    const minuteMs = 60_000;
+    const staggered = [5, 15, 30, 45];
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE event_sources SET poll_at = ? WHERE connection_id = ?"
-      ).bind(due - 10 * 60_000, blocked),
+      ).bind(due - 10 * minuteMs, blocked),
       env.DB.prepare(
         "UPDATE event_sources SET poll_at = ? WHERE connection_id = ?"
-      ).bind(due - 60_000, healthy),
+      ).bind(due - minuteMs, healthy),
+      ...staggered.map((minutes, at) =>
+        env.DB.prepare(
+          "UPDATE event_sources SET poll_at = ? WHERE connection_id = ? AND resource = ?"
+        ).bind(due + minutes * minuteMs, blocked, `box-${at + 1}@acme.test`)
+      ),
     ]);
+    // The other's token outlasts the hour; the blocked one's ran out.
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(due + 24 * 60 * minuteMs) })
+      .where(eq(connectionTokens.connectionId, healthy));
     await drizzle(env.DB)
       .update(connectionTokens)
       .set({ accessExpiresAt: new Date(0) })
@@ -1501,36 +1514,53 @@ describe("events a connector declares", () => {
     // AADSTS53003: a Conditional Access rule blocks Grasp's app.
     providers.state.refresh = () =>
       providers.oauthError("invalid_grant", 400, [53_003]);
+    let first: Record<string, unknown>;
+    let inTheHour: number;
     try {
       await sync(listeners);
       const healthyAfter = await sourcesOf(healthy);
-      const first = {
+      first = {
         renewals: renewals() - before,
         blocked: await sourcesOf(blocked),
         healthy: healthyAfter?.due,
       };
-      later();
-      await sync(listeners);
-      expect({ first, renewals: renewals() - before }).toStrictEqual({
-        first: {
-          renewals: 1,
-          // The one read failed; the others wait the same hour with it,
-          // unread.
-          blocked: {
-            sources: readsPerSync + 1,
-            due: 0,
-            failures: 1,
-            soonest: 60 * 60_000,
-            latest: 60 * 60_000,
-          },
-          // Read in the same sync, in a place the blocked ones left.
-          healthy: 0,
-        },
-        renewals: 1,
-      });
+      // A sync at each minute a mailbox was due at, and at the hour's last.
+      for (const minutes of [1, ...staggered, 59]) {
+        vi.setSystemTime(due + minutes * minuteMs);
+        // oxlint-disable-next-line no-await-in-loop -- syncs in turn
+        await sync(listeners);
+      }
+      inTheHour = renewals() - before;
     } finally {
       providers.state.refresh = undefined;
     }
+    // Allowed again: each mailbox is read once its hour is up.
+    vi.setSystemTime(due + 60 * minuteMs);
+    await sync(listeners);
+    await sync(listeners);
+    const allowed = await sourcesOf(blocked);
+    expect({
+      first,
+      inTheHour,
+      allowed: { due: allowed?.due, failures: allowed?.failures },
+    }).toStrictEqual({
+      first: {
+        renewals: 1,
+        // The one read failed; the others, those due later in the hour
+        // too, wait the same hour with it, unread.
+        blocked: {
+          sources: readsPerSync + 1,
+          due: 0,
+          failures: 1,
+          soonest: 60 * minuteMs,
+          latest: 60 * minuteMs,
+        },
+        // Read in the same sync, in a place the blocked ones left.
+        healthy: 0,
+      },
+      inTheHour: 1,
+      allowed: { due: 0, failures: 0 },
+    });
   });
 
   it("send a poll the event's name, the permission's resource as its argument, and the source's cursor", async () => {
