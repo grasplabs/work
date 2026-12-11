@@ -1,4 +1,4 @@
-import type { CatalogTool, ConnectorToolView } from "@grasp-os/shared/connect";
+import type { CatalogTool, ConnectorTools } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
@@ -61,7 +61,7 @@ export const IntegrationAppPage = ({
   /** The read of its tools; none for an app the catalog doesn't list. */
   tools: Loaded<CatalogTool[]> | undefined;
   /** A connector's or a suite's tools as its admin blocks them; none for anyone else. */
-  blockable: Loaded<ConnectorToolView[]> | undefined;
+  blockable: Loaded<ConnectorTools> | undefined;
   /** The shared connections' audiences, read once for the page. */
   audiences: PageAudiences;
   /** Which workflows use each connection, once read. */

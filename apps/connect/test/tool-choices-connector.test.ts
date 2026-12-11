@@ -72,6 +72,9 @@ const droppingBeforeTheWrite = (connectionId: string, tool: string) =>
     }),
   });
 
+/** How long a test waits for a list read after an answer. */
+const waitForRead = { timeout: 10_000 };
+
 /** The calls Linear's server was sent so far. */
 const toolCalls = (): number =>
   linear.calls.filter(({ method }) => method === "tools/call").length;
@@ -153,10 +156,14 @@ const failingLists = (pages: "all" | "later pages"): (() => void) => {
     if (serve === undefined) {
       throw new Error("Expected the internet to be stood up");
     }
+    // A sign-in's token request is a form, not a JSON-RPC one.
     const body: unknown =
       new URL(request.url).origin === linearCopyOrigin &&
       request.method === "POST"
-        ? await request.clone().json()
+        ? await request
+            .clone()
+            .json()
+            .catch(() => {})
         : undefined;
     const listing = isRecord(body) && body.method === "tools/list";
     const laterPage =
@@ -231,10 +238,15 @@ describe("a connector's tool choice", () => {
   });
 });
 
+/** Linear's server listing tools by these `names`, none taking anything. */
+const listing = (names: string[]): LinearTool[] =>
+  names.map((name) => ({ name, inputSchema: { type: "object" } }));
+
 describe("a connector's tools Grasp never runs", () => {
-  it("leave nothing to choose once its list was read, and are counted, apart from a list still to be read", async () => {
+  it("leave nothing to choose once its list was read, and are counted, one or many, apart from a list it offers empty", async () => {
     const ada = admin();
-    linear.tools = [
+    const connector = await addLinear();
+    linear.tools = listing([
       "list_invoices",
       "get_invoice",
       "create_invoice",
@@ -243,33 +255,72 @@ describe("a connector's tools Grasp never runs", () => {
       "send_payment",
       "forward_invoice",
       "update_mail_rules",
-    ].map((name) => ({ name, inputSchema: { type: "object" } }));
-    const connector = await addLinear();
-    const connectionId = await connectLinear(connector, ada, "shared");
-    const anna = someone();
-    const unread = await connectLinear(connector, anna);
-    // Its read at connecting failed: nothing is kept.
-    await env.DB.batch([
-      env.DB.prepare(
-        "DELETE FROM connection_tools WHERE connection_id = ?"
-      ).bind(unread),
-      env.DB.prepare(
-        "UPDATE connections SET tool_list_read_at = NULL, tool_list_fresh_until = NULL WHERE id = ?"
-      ).bind(unread),
     ]);
+    const many = await connectLinear(connector, ada, "shared");
+    const anna = someone();
+    linear.tools = listing(["send_payment"]);
+    const one = await connectLinear(connector, anna);
+    const ben = someone();
+    linear.tools = [];
+    const empty = await connectLinear(connector, ben);
 
     expect({
-      read: await exports.default.connectionToolChoices({
+      many: await exports.default.connectionToolChoices({
         person: ada,
-        connectionId,
+        connectionId: many,
       }),
-      unread: await exports.default.connectionToolChoices({
+      one: await exports.default.connectionToolChoices({
         person: anna,
-        connectionId: unread,
+        connectionId: one,
+      }),
+      empty: await exports.default.connectionToolChoices({
+        person: ben,
+        connectionId: empty,
       }),
     }).toStrictEqual({
-      read: { read: true, never: 8, tools: [] },
+      many: { read: true, never: 8, tools: [] },
+      one: { read: true, never: 1, tools: [] },
+      empty: { read: true, never: 0, tools: [] },
+    });
+  });
+
+  it("are said to be unread while its list's read at connecting failed, which the page's ask reads again for the next", async () => {
+    const anna = someone();
+    const connector = await addLinear();
+    linear.tools = listing(["list_issues", "send_payment"]);
+    const listsServed = failingLists("all");
+    const connectionId = await connectLinear(connector, anna);
+    listsServed();
+    const ask = async () =>
+      await exports.default.connectionToolChoices({
+        person: anna,
+        connectionId,
+      });
+    const blockView = async () =>
+      await exports.default.connectorTools({ person: admin(), connector });
+
+    const unread = await ask();
+    const { lists: unreadLists } = await blockView();
+    await vi.waitFor(async () => {
+      await expect(ask()).resolves.toMatchObject({ read: true });
+    }, waitForRead);
+    const read = await ask();
+    const { lists: readLists } = await blockView();
+
+    expect({
+      unread,
+      unreadLists,
+      read: {
+        read: read.read,
+        never: read.never,
+        tools: read.tools.map(({ name }) => name),
+      },
+      readLists,
+    }).toStrictEqual({
       unread: { read: false, never: 0, tools: [] },
+      unreadLists: "unread",
+      read: { read: true, never: 1, tools: ["list_issues"] },
+      readLists: "read",
     });
   });
 });

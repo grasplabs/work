@@ -400,6 +400,17 @@ export interface ConnectorToolView {
 }
 
 /**
+ * A connector's or a suite's tools as an admin blocks them
+ * (`ConnectorToolView`), and whether a list holds them (`lists`): no
+ * active connection to it, none whose list was read yet, or one read. A
+ * suite's come with its release, so its lists are always `read`.
+ */
+export interface ConnectorTools {
+  lists: "unconnected" | "unread" | "read";
+  tools: ConnectorToolView[];
+}
+
+/**
  * What one tool of a connection to a connector or a native suite may do
  * when the chat's agent calls it (GRA-2383): nothing (`never`), read
  * (`read`, only for a tool that only reads), or change, each time held
@@ -1319,7 +1330,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * with their classes, and the names an admin blocked
    * (`ConnectorToolView`). Admins only.
    */
-  connectorTools: (connector: string) => Promise<ConnectorToolView[]>;
+  connectorTools: (connector: string) => Promise<ConnectorTools>;
   /**
    * Blocks one of a connector's tools by its name, or lets it through
    * again: a blocked tool is offered to nobody and refused at the call,
@@ -1361,7 +1372,7 @@ export interface ConnectionsApi extends StephenReachApi, AgentsApi {
    * Google Workspace's or Microsoft 365's tools (`provider`), with their
    * classes and whether an admin blocked them. Admins only.
    */
-  suiteTools: (provider: string) => Promise<ConnectorToolView[]>;
+  suiteTools: (provider: string) => Promise<ConnectorTools>;
   /**
    * Blocks a suite's tool by its name for every connection to it, or lets
    * it through again: no choice on any connection, an owner's included,
@@ -3324,9 +3335,7 @@ export interface ConnectApi
    * A connector's tools for an admin (`ConnectorToolView`): each its
    * connections' lists hold now, by name, and each name blocked.
    */
-  connectorTools: (
-    request: ConnectorToolsRequest
-  ) => Promise<ConnectorToolView[]>;
+  connectorTools: (request: ConnectorToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks a connector's tool by name for every connection to it, or lets
    * it through again, for an admin; audited once for a change, never for
@@ -3396,7 +3405,7 @@ export interface ConnectApi
    * A native suite's tools for an admin (`ConnectorToolView`), as this
    * release declares them, each with its class and whether it is blocked.
    */
-  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorToolView[]>;
+  suiteTools: (request: SuiteToolsRequest) => Promise<ConnectorTools>;
   /**
    * Blocks a native suite's tool by name for every connection to it, or
    * lets it through again, for an admin: no choice allows

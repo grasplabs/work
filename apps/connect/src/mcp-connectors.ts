@@ -20,7 +20,7 @@ import type {
   ActionShape,
   ConnectorContract,
   ConnectorContractAction,
-  ConnectorToolView,
+  ConnectorTools,
   ToolClass,
 } from "@grasp-os/shared/connect";
 import { connectionIdSchema } from "@grasp-os/shared/ids";
@@ -539,6 +539,37 @@ const keptTool = (row: typeof connectionTools.$inferSelect): ConnectorTool => ({
   annotations: row.annotations,
 });
 
+/**
+ * `connection`'s list as kept, read in one batch so the three belong
+ * together: whether it was read (`tool_list_read_at`), the tools it holds,
+ * and the names an admin blocked on its connector.
+ */
+export const keptListOf = async (
+  d1: D1Database,
+  connection: Pick<Connection, "id" | "server">
+): Promise<{ read: boolean; tools: ConnectorTool[]; blocked: Set<string> }> => {
+  const db = drizzle(d1);
+  const [[mark], rows, blocked] = await db.batch([
+    db
+      .select({ readAt: connections.toolListReadAt })
+      .from(connections)
+      .where(eq(connections.id, connection.id)),
+    db
+      .select()
+      .from(connectionTools)
+      .where(eq(connectionTools.connectionId, connection.id)),
+    db
+      .select({ name: connectorBlockedTools.name })
+      .from(connectorBlockedTools)
+      .where(eq(connectorBlockedTools.connectorId, connection.server)),
+  ]);
+  return {
+    read: mark !== undefined && mark.readAt !== null,
+    tools: rows.map(keptTool),
+    blocked: new Set(blocked.map(({ name }) => name)),
+  };
+};
+
 /** The tools kept for `connectionId` at its last read. */
 export const keptTools = async (
   db: D1Database,
@@ -962,7 +993,7 @@ const readOnceLater = async (
  * Freshness stays as it was, so a list that can't be read is still read
  * live where a call or a request needs it, and says why it can't be.
  */
-const refreshLater = (
+export const refreshLater = (
   env: Env,
   connection: Connection,
   later: (work: Promise<unknown>) => void
@@ -1338,12 +1369,16 @@ export const requireConnector = async (env: Env, id: string): Promise<void> => {
  * A connector's tools for an admin (`ConnectApi.connectorTools`): each
  * tool its active connections' lists hold as last read, by name, as the
  * list read last holds it, with its class by the rules on a shared
- * connection; and each name an admin blocked, held or not.
+ * connection; each name an admin blocked, held or not; and whether a list
+ * holds them (`lists`: no active connection, none read yet, or read),
+ * read in the same batch. A list not read yet (its read at connecting
+ * failed) is read after the answer (`later`), as a chat's ask reads it.
  */
 export const connectorTools = async (
   env: Env,
-  request: unknown
-): Promise<ConnectorToolView[]> => {
+  request: unknown,
+  later: (work: Promise<unknown>) => void
+): Promise<ConnectorTools> => {
   const { person, connector } = connectionErrors.parse(
     "connection.invalid",
     connectorToolsRequestSchema,
@@ -1380,28 +1415,55 @@ export const connectorTools = async (
       )
     )
     .as("newest");
-  const [rows, blocked] = await Promise.all([
+  const [rows, blockedRows, active] = await db.batch([
     db.select().from(newest).where(eq(newest.rank, 1)),
-    blockedToolsOf(env.DB, connector),
+    db
+      .select({ name: connectorBlockedTools.name })
+      .from(connectorBlockedTools)
+      .where(eq(connectorBlockedTools.connectorId, connector)),
+    db
+      .select()
+      .from(connections)
+      .where(
+        and(
+          eq(connections.server, connector),
+          eq(connections.serverKind, "connector"),
+          eq(connections.status, "active")
+        )
+      ),
   ]);
+  const unread = active.filter(({ toolListReadAt }) => toolListReadAt === null);
+  for (const connection of unread) {
+    refreshLater(env, connection, later);
+  }
+  let lists: ConnectorTools["lists"] = "read";
+  if (active.length === 0) {
+    lists = "unconnected";
+  } else if (unread.length === active.length) {
+    lists = "unread";
+  }
+  const blocked = new Set(blockedRows.map(({ name }) => name));
   const listed = new Map(rows.map((row) => [row.name, row]));
-  return [...new Set([...listed.keys(), ...blocked])].toSorted().map((name) => {
-    const tool = listed.get(name);
-    return {
-      name,
-      description: tool?.description ?? null,
-      class:
-        tool === undefined
-          ? null
-          : classByRules(
-              {
-                name,
-                inputSchema: storedSchema(tool.inputSchema),
-                annotations: tool.annotations,
-              },
-              "shared"
-            ),
-      blocked: blocked.has(name),
-    };
-  });
+  const tools = [...new Set([...listed.keys(), ...blocked])]
+    .toSorted()
+    .map((name) => {
+      const tool = listed.get(name);
+      return {
+        name,
+        description: tool?.description ?? null,
+        class:
+          tool === undefined
+            ? null
+            : classByRules(
+                {
+                  name,
+                  inputSchema: storedSchema(tool.inputSchema),
+                  annotations: tool.annotations,
+                },
+                "shared"
+              ),
+        blocked: blocked.has(name),
+      };
+    });
+  return { lists, tools };
 };

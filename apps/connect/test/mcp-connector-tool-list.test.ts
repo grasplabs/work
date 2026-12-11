@@ -427,7 +427,7 @@ describe("a tool an admin blocked", () => {
       connectionId,
       actions: ["list_issues"],
     });
-    const seen = await exports.default.connectorTools({
+    const { tools: seen } = await exports.default.connectorTools({
       person: admin(),
       connector,
     });
@@ -489,7 +489,7 @@ describe("a tool an admin blocked", () => {
       tool: "get_status",
       blocked: true,
     });
-    const before = await exports.default.connectorTools({
+    const { tools: before } = await exports.default.connectorTools({
       person: admin(),
       connector,
     });

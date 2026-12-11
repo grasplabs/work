@@ -1,5 +1,6 @@
 import type {
   ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ListedConnection,
 } from "@grasp-os/shared/connect";
@@ -194,28 +195,63 @@ const NeverNote = ({
 };
 
 /**
- * Above the block view: what a block does, and why it may be empty: no
- * list read yet (nobody connected it), or none Grasp runs on the lists read.
+ * What the lists say where the card's tools come from, as connect holds
+ * it (`lists`), never by timing: while nothing is shown, that nobody
+ * connected it, or that no list was read yet; once one was, how many of
+ * its tools Grasp never runs (`NeverNote`), or that it offers none.
  */
-const BlockNotes = ({
+const ListNote = ({
   name,
-  tools,
+  lists,
+  shown,
+  never,
 }: {
   name: string;
-  tools: readonly ConnectorToolView[];
+  lists: ConnectorTools["lists"];
+  /** How many tools the card shows. */
+  shown: number;
+  never: number;
 }) => {
   const { t } = useLingui();
-  const never = tools.filter((tool) => tool.class === "never").length;
+  if (lists === "read" && never > 0) {
+    return <NeverNote name={name} never={never} none={shown === 0} />;
+  }
+  if (shown > 0) {
+    return null;
+  }
+  if (lists === "read") {
+    return <RowAlert>{t`${name} offers no tools.`}</RowAlert>;
+  }
+  return lists === "unconnected" ? (
+    <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
+  ) : (
+    <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
+  );
+};
+
+/** Above the block view: what a block does, and why it may be empty (`ListNote`). */
+const BlockNotes = ({
+  name,
+  listed,
+  shown,
+}: {
+  name: string;
+  listed: ConnectorTools;
+  /** How many tools the block view shows. */
+  shown: number;
+}) => {
+  const { t } = useLingui();
   return (
     <>
       <RowAlert>
         {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
       </RowAlert>
-      {tools.length === 0 ? (
-        <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
-      ) : (
-        <NeverNote name={name} never={never} none={never === tools.length} />
-      )}
+      <ListNote
+        lists={listed.lists}
+        name={name}
+        never={listed.tools.filter((tool) => tool.class === "never").length}
+        shown={shown}
+      />
     </>
   );
 };
@@ -309,20 +345,14 @@ const ChoiceNotes = ({
     );
   }
   const off = tools.some(({ unavailable }) => unavailable === "class-off");
-  // Not read yet is said apart from read with nothing Grasp runs: only
-  // what connect holds (`listed.read`) tells them apart.
-  let empty: ReactNode = null;
-  if (!listed.read) {
-    empty = (
-      <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
-    );
-  } else if (tools.length === 0 && listed.never === 0) {
-    empty = <RowAlert>{t`${name} offers no tools.`}</RowAlert>;
-  }
   return (
     <>
-      {empty}
-      <NeverNote name={name} never={listed.never} none={tools.length === 0} />
+      <ListNote
+        lists={listed.read ? "read" : "unread"}
+        name={name}
+        never={listed.never}
+        shown={tools.length}
+      />
       {allowing}
       {closed && allowed > 0 ? (
         <RowAlert>
@@ -361,12 +391,12 @@ const openToNobody = (
  * an admin, or where it didn't load.
  */
 const useHeldBlocks = (
-  blockable: Loaded<ConnectorToolView[]> | undefined,
+  blockable: Loaded<ConnectorTools> | undefined,
   integration: string
-): ConnectorToolView[] | undefined => {
+): ConnectorTools | undefined => {
   const [held, setHeld] = useState<{
     integration: string;
-    tools: ConnectorToolView[];
+    tools: ConnectorTools;
   }>();
   const settled = blockable?.state === "ready" ? blockable.data : undefined;
   if (settled !== undefined && held?.tools !== settled) {
@@ -447,7 +477,7 @@ export const useConnectionTools = ({
   integration: Integration;
   identity: Identity;
   /** Its tools as its admin blocks them; none for anyone else. */
-  blockable: Loaded<ConnectorToolView[]> | undefined;
+  blockable: Loaded<ConnectorTools> | undefined;
   audiences: PageAudiences;
 }): ConnectionTools | undefined => {
   const { t } = useLingui();
@@ -462,7 +492,7 @@ export const useConnectionTools = ({
       (a, b) => Number(a.status !== "active") - Number(b.status !== "active")
     );
   const blocks = useHeldBlocks(blockable, integration.id);
-  const saving = useSavedBlocks(blocks);
+  const saving = useSavedBlocks(blocks?.tools);
   const current = shownOf(picked, choosable, blocks !== undefined);
   const connection = choosable.find(({ id }) => id === current);
   // Only a connection that works is read: one signed out says so instead.
@@ -535,14 +565,29 @@ export const useConnectionTools = ({
     onToolsChange: undefined,
     onBlock: undefined,
   };
-  if (current === BLOCKS && saving.shown !== undefined) {
+  if (
+    current === BLOCKS &&
+    blocks !== undefined &&
+    saving.shown !== undefined
+  ) {
+    const blockTools = blockToolsOf(
+      saving.shown,
+      integration.id,
+      t`No longer offered`
+    );
     return {
       ...shown,
-      tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
+      tools: blockTools,
       // Each switch holds still while its own block saves; the others stay
       // where a keyboard left them.
       editable: true,
-      notes: <BlockNotes name={integration.name} tools={saving.shown} />,
+      notes: (
+        <BlockNotes
+          listed={blocks}
+          name={integration.name}
+          shown={blockTools.length}
+        />
+      ),
       onBlock: async (tool, blocked) => {
         const done = await change(
           async (session) => {

@@ -55,7 +55,7 @@ import type {
   ConnectionSummary,
   ConnectionsApi,
   ConnectionToolChoices,
-  ConnectorToolView,
+  ConnectorTools,
   ListedConnection,
   RevocationToDo,
   OfferedCatalog,
@@ -1133,7 +1133,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A connector's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async connectorTools(connector: unknown): Promise<ConnectorToolView[]> {
+  async connectorTools(connector: unknown): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = connectorToolsRequestSchema
       .omit({ person: true })
@@ -1212,7 +1212,7 @@ export class ConnectionsRpc extends CoreRpcTarget implements ConnectionsApi {
    * A suite's tools for an admin, with their classes and the names
    * blocked, as the signed-in person: connect checks the role.
    */
-  async suiteTools(provider: unknown): Promise<ConnectorToolView[]> {
+  async suiteTools(provider: unknown): Promise<ConnectorTools> {
     const person = await this.#person();
     const parsed = suiteToolsRequestSchema
       .omit({ person: true })

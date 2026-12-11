@@ -20,6 +20,7 @@ import type {
   ConnectionPerson,
   ConnectionToolChoice,
   ConnectionToolChoices,
+  ConnectorTools,
   ConnectorToolView,
   ToolChoice,
   ToolClass,
@@ -49,7 +50,8 @@ import {
 } from "./db/schema.ts";
 import {
   blockedToolsOf,
-  keptTools,
+  keptListOf,
+  refreshLater,
   requireConnector,
 } from "./mcp-connectors.ts";
 import type { McpTool } from "./mcp.ts";
@@ -341,6 +343,8 @@ export const asChosen = (
  * more it offers that Grasp never runs, left out of them.
  */
 interface Choosable {
+  /** Whether its list was read: a suite's comes with the release. */
+  read: boolean;
   tools: Omit<ConnectionToolChoice, "choice">[];
   never: number;
 }
@@ -373,14 +377,15 @@ const nativeTools = async (
         blocked: blocked.has(name),
       };
     });
-  return { tools, never: declared.length - tools.length };
+  return { read: true, tools, never: declared.length - tools.length };
 };
 
 /**
  * Each tool `connection` offers to choose for, without its choice: a
  * connector's as its list was last kept (none read here), by the rules on
  * a connection of its scope, and whether an admin blocked it on its
- * connector; a suite's as its connector (`manifestFor`) declares it.
+ * connector, read at once with whether its list was read
+ * (`keptListOf`); a suite's as its connector (`manifestFor`) declares it.
  */
 const choosableTools = async (
   env: Env,
@@ -390,10 +395,7 @@ const choosableTools = async (
     const found = await manifestFor(env, connection.server);
     return await nativeTools(env, connection, found?.manifest);
   }
-  const [tools, blocked] = await Promise.all([
-    keptTools(env.DB, connection.id),
-    blockedToolsOf(env.DB, connection.server),
-  ]);
+  const { read, tools, blocked } = await keptListOf(env.DB, connection);
   const choosable = tools.flatMap((tool) => {
     const toolClass = classByRules(tool, connection.scope);
     return toolClass === "never"
@@ -408,7 +410,7 @@ const choosableTools = async (
           },
         ];
   });
-  return { tools: choosable, never: tools.length - choosable.length };
+  return { read, tools: choosable, never: tools.length - choosable.length };
 };
 
 /**
@@ -453,10 +455,14 @@ const choosableConnection = async (
  * for whoever sets them (`choosesFor`): `role.forbidden` for anyone else.
  * A connector's tools were read once its list was (`tool_list_read_at`,
  * cleared when it is to be read anew); a suite's come with its release.
+ * A list not read yet (its read at connecting failed) is read after the
+ * answer (`later`), as a chat's ask reads it (`refreshLater`), so the
+ * page shows its tools once it is.
  */
 export const toolChoicesView = async (
   env: Env,
-  request: unknown
+  request: unknown,
+  later: (work: Promise<unknown>) => void
 ): Promise<ConnectionToolChoices> => {
   const { person, connectionId } = connectionErrors.parse(
     "connection.invalid",
@@ -467,14 +473,16 @@ export const toolChoicesView = async (
   if (!choosesFor(person, connection)) {
     throw roleErrors.create("role.forbidden");
   }
-  const [{ tools, never }, chosen] = await Promise.all([
+  const [{ read, tools, never }, chosen] = await Promise.all([
     choosableTools(env, connection),
     choicesOf(env.DB, [connection.id]),
   ]);
+  if (!read) {
+    refreshLater(env, connection, later);
+  }
   const choices = chosen.get(connection.id) ?? {};
   return {
-    read:
-      connection.serverKind === "native" || connection.toolListReadAt !== null,
+    read,
     never,
     tools: tools
       .map((tool) => ({
@@ -730,7 +738,7 @@ const suiteToolsOf = (
 export const suiteTools = async (
   env: Env,
   request: unknown
-): Promise<ConnectorToolView[]> => {
+): Promise<ConnectorTools> => {
   const { person, provider } = connectionErrors.parse(
     "connection.invalid",
     suiteToolsRequestSchema,
@@ -740,9 +748,13 @@ export const suiteTools = async (
     throw roleErrors.create("role.forbidden");
   }
   const blocked = await suiteBlockedOf(env.DB, provider);
-  return suiteToolsOf(provider)
-    .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
-    .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name)));
+  // A suite's tools come with the release: there is no list to read.
+  return {
+    lists: "read",
+    tools: suiteToolsOf(provider)
+      .map((tool) => ({ ...tool, blocked: blocked.has(tool.name) }))
+      .toSorted((a, b) => (a.name < b.name ? -1 : Number(a.name > b.name))),
+  };
 };
 
 /**

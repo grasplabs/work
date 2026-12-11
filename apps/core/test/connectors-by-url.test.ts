@@ -225,7 +225,7 @@ describe("a connector made from a URL", slow, () => {
     await env.CONNECT.connectorToolClasses(connectionId);
     const member = await signedInApi(idp, "user");
     const toolOf = async (name: string) => {
-      const tools = await admin.api.connections.connectorTools(id);
+      const { tools } = await admin.api.connections.connectorTools(id);
       return tools.find((tool) => tool.name === name);
     };
 

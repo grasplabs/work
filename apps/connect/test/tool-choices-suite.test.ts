@@ -620,7 +620,7 @@ describe("a suite's tool an admin blocked", () => {
         exports.default.suiteTools({ person: someone(), provider: "microsoft" })
       ),
     };
-    const tools = await exports.default.suiteTools({
+    const { tools } = await exports.default.suiteTools({
       person: anAdmin,
       provider: "microsoft",
     });

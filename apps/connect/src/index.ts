@@ -33,7 +33,7 @@ import type {
   ConnectCall,
   ProposedConnectorVersion,
   ConnectionOwner,
-  ConnectorToolView,
+  ConnectorTools,
   ConnectionToolChoices,
   ToolChoice,
   PersonalAccount,
@@ -535,8 +535,10 @@ export default class Connect
     });
   }
 
-  async connectorTools(request: unknown): Promise<ConnectorToolView[]> {
-    return await connectorTools(this.env, request);
+  async connectorTools(request: unknown): Promise<ConnectorTools> {
+    return await connectorTools(this.env, request, (work) => {
+      this.ctx.waitUntil(work);
+    });
   }
 
   async blockConnectorTool(request: unknown): Promise<void> {
@@ -552,7 +554,9 @@ export default class Connect
   async connectionToolChoices(
     request: unknown
   ): Promise<ConnectionToolChoices> {
-    return await toolChoicesView(this.env, request);
+    return await toolChoicesView(this.env, request, (work) => {
+      this.ctx.waitUntil(work);
+    });
   }
 
   async setToolChoices(request: unknown): Promise<void> {
@@ -563,7 +567,7 @@ export default class Connect
     return await allowReadTools(this.env, request);
   }
 
-  async suiteTools(request: unknown): Promise<ConnectorToolView[]> {
+  async suiteTools(request: unknown): Promise<ConnectorTools> {
     return await suiteTools(this.env, request);
   }
 
