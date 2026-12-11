@@ -18,7 +18,7 @@ import {
 } from "vite-plus/test";
 import { z } from "zod";
 
-import { connections } from "../src/db/schema.ts";
+import { connections, connectionTokens } from "../src/db/schema.ts";
 import { pollTimeoutMs } from "../src/declared-events.ts";
 import {
   failedLimit,
@@ -1367,6 +1367,68 @@ describe("events a connector declares", () => {
       });
     }
   );
+
+  it("read a mailbox whose renewal Entra refuses for the company's own settings hourly from its first failure, as one they block, never holding it against the connection", async () => {
+    const person = someone();
+    const outlook = connectionIdSchema.parse(
+      await connectAccount(providers, person, ownAccount(person))
+    );
+    const listeners = [
+      {
+        type: "m365.mail.received",
+        connection: outlook,
+        resource: null,
+        owner: person.userId,
+        action: "users.messages.list",
+      },
+    ];
+    await sync(listeners);
+    later();
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, outlook));
+    // AADSTS53003: a Conditional Access rule blocks Grasp's app.
+    providers.state.refresh = () =>
+      providers.oauthError("invalid_grant", 400, [53_003]);
+    try {
+      await sync(listeners);
+      const first = await theSource();
+      const firstWait = first.poll_at - Date.now();
+      await syncWhenDue(listeners, failedLimit - 1);
+      const failed = await theSource();
+      const [connection] = await drizzle(env.DB)
+        .select({ status: connections.status })
+        .from(connections)
+        .where(eq(connections.id, outlook));
+      const recorded = await listening(
+        "connection.events.refused",
+        "connection.events.failed"
+      );
+      expect({
+        first: [first.failures, firstWait],
+        failed: [failed.failures, failed.poll_at - Date.now()],
+        recorded: recorded.map(({ action, detail }) => ({ action, detail })),
+        status: connection?.status,
+      }).toStrictEqual({
+        first: [1, 60 * 60_000],
+        failed: [failedLimit, 60 * 60_000],
+        recorded: [
+          {
+            action: "connection.events.failed",
+            detail: {
+              type: "m365.mail.received",
+              failures: failedLimit,
+              orgBlocked: true,
+            },
+          },
+        ],
+        status: "active",
+      });
+    } finally {
+      providers.state.refresh = undefined;
+    }
+  });
 
   it("send a poll the event's name, the permission's resource as its argument, and the source's cursor", async () => {
     const relay = await connected("sample-relay");

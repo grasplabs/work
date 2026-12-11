@@ -1358,3 +1358,134 @@ describe("a flow that can't finish", () => {
     ]);
   });
 });
+
+/** `connectionId`'s access token, run out. */
+const expireAccess = async (connectionId: string): Promise<void> => {
+  await drizzle(env.DB)
+    .update(connectionTokens)
+    .set({ accessExpiresAt: new Date(0) })
+    .where(eq(connectionTokens.connectionId, connectionId));
+};
+
+/** What became of `connectionId` once a renewal was answered `refused`. */
+const renewedAs = async (connectionId: string, refused: () => Response) => {
+  await expireAccess(connectionId);
+  providers.state.refresh = refused;
+  const renewal = await outcome(accessTokenFor(env, connectionId));
+  providers.state.refresh = undefined;
+  const [row] = await drizzle(env.DB)
+    .select({ status: connections.status })
+    .from(connections)
+    .where(eq(connections.id, connectionId));
+  const tokens = await drizzle(env.DB)
+    .select({ id: connectionTokens.connectionId })
+    .from(connectionTokens)
+    .where(eq(connectionTokens.connectionId, connectionId));
+  const recorded = await audit.events();
+  const marked = recorded.filter(
+    ({ action, target }) =>
+      action === "connection.needs_reauth" && target?.id === connectionId
+  );
+  return {
+    renewal,
+    status: row?.status,
+    tokensKept: tokens.length === 1,
+    marked: marked.length,
+  };
+};
+
+describe("a company whose own settings at Microsoft refuse Grasp a token", () => {
+  // AADSTS53003, a Conditional Access rule ("The access policy does not
+  // allow token issuance"), and AADSTS7000112, Grasp's app disabled in the
+  // tenant ("The application is disabled"), each with the `invalid_grant`
+  // that would otherwise mark the connection, and with another error.
+  it.each([
+    [53_003, "invalid_grant"],
+    [7_000_112, "invalid_grant"],
+    [53_003, "interaction_required"],
+    [7_000_112, "unauthorized_client"],
+  ])(
+    "keeps the connection and its tokens when Entra refuses its renewal with AADSTS%i (%s), saying whoever manages it at the company must allow Grasp, never to connect again",
+    async (code, error) => {
+      const anna = someone();
+      const connectionId = await connectAccount(
+        providers,
+        anna,
+        ownAccount(anna)
+      );
+      const refused = await renewedAs(connectionId, () =>
+        providers.oauthError(error, 400, [code])
+      );
+      // Once the company allows Grasp again, the same tokens renew.
+      const renewed = await outcome(accessTokenFor(env, connectionId));
+      expect({ refused, renewed }).toStrictEqual({
+        refused: {
+          renewal: "connection.org_blocked",
+          status: "active",
+          tokensKept: true,
+          marked: 0,
+        },
+        renewed: "ok",
+      });
+    }
+  );
+
+  it("still asks its person to connect again when the grant itself is gone, and only tries again later when Entra couldn't answer", async () => {
+    const anna = someone();
+    const gone = await connectAccount(providers, anna, ownAccount(anna));
+    const ben = someone();
+    const unanswered = await connectAccount(providers, ben, ownAccount(ben));
+    expect({
+      // AADSTS700082: the refresh token expired for inactivity.
+      gone: await renewedAs(gone, () =>
+        providers.oauthError("invalid_grant", 400, [700_082])
+      ),
+      unanswered: await renewedAs(unanswered, () =>
+        providers.oauthError("temporarily_unavailable", 503, [53_003])
+      ),
+    }).toStrictEqual({
+      gone: {
+        renewal: "connect.connection_inactive",
+        status: "needs_reauth",
+        tokensKept: false,
+        marked: 1,
+      },
+      unanswered: {
+        renewal: "connection.refresh_failed",
+        status: "active",
+        tokensKept: true,
+        marked: 0,
+      },
+    });
+  });
+
+  it("refuses a sign-in whose code Entra won't redeem for the company's settings, saying so, and connects nothing", async () => {
+    const anna = someone();
+    const blocked = await startAs(anna);
+    const failed = await startAs(anna);
+    providers.state.exchange = () =>
+      providers.oauthError("invalid_grant", 400, [53_003]);
+    const refused = await finish(
+      anna,
+      stateOf(blocked),
+      providers.authorize(blocked.href, ownAccount(anna))
+    );
+    providers.state.exchange = () =>
+      providers.oauthError("invalid_grant", 400, [70_008]);
+    const other = await finish(
+      anna,
+      stateOf(failed),
+      providers.authorize(failed.href, ownAccount(anna))
+    );
+    providers.state.exchange = undefined;
+    expect({
+      refused,
+      other,
+      connections: await ownConnections(anna),
+    }).toStrictEqual({
+      refused: "connection.org_blocked",
+      other: "connection.provider_refused",
+      connections: [],
+    });
+  });
+});

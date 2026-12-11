@@ -10,7 +10,11 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { connections, erasedPeople } from "../src/db/schema.ts";
+import {
+  connections,
+  connectionTokens,
+  erasedPeople,
+} from "../src/db/schema.ts";
 import { accessTokenFor } from "../src/tokens.ts";
 import {
   addConnection,
@@ -273,6 +277,36 @@ describe("reading a page of a sync", () => {
     await expect(read(request)).rejects.toMatchObject({
       code: "sync.inactive",
       details: { reason: "accessNotConfigured" },
+    });
+  });
+
+  it("says the company's own settings refuse Grasp when Entra refuses the connection's renewal for them, and reads again once they allow it", async () => {
+    feed.answer = () => Response.json({ changes: [], next: "1", more: false });
+    const connectionId = await ownConnection();
+    await drizzle(env.DB)
+      .update(connectionTokens)
+      .set({ accessExpiresAt: new Date(0) })
+      .where(eq(connectionTokens.connectionId, connectionId));
+    // AADSTS53003: a Conditional Access rule blocks Grasp's app.
+    providers.state.refresh = () =>
+      providers.oauthError("invalid_grant", 400, [53_003]);
+    const blocked = await outcomeOf(firstPage(connectionId));
+    const asked = sentToProvider().length;
+    providers.state.refresh = undefined;
+    const [row] = await drizzle(env.DB)
+      .select({ status: connections.status })
+      .from(connections)
+      .where(eq(connections.id, connectionId));
+    expect({
+      blocked,
+      asked,
+      status: row?.status,
+      allowed: await outcomeOf(firstPage(connectionId)),
+    }).toStrictEqual({
+      blocked: "sync.org_blocked",
+      asked: 0,
+      status: "active",
+      allowed: "ok",
     });
   });
 

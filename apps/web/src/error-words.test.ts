@@ -108,6 +108,7 @@ const areaCodes: [string, string][] = [
     "connection.provider_not_answering": true,
     "connection.wrong_account": true,
     "connection.refresh_failed": true,
+    "connection.org_blocked": true,
     "connection.directory_unreadable": true,
     "connection.directory_unchecked": true,
     "connection.already_connected": true,

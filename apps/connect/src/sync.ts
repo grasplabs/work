@@ -327,8 +327,9 @@ type FoundSync = Awaited<ReturnType<typeof syncOf>>;
 /**
  * What a send to a connection's connector that failed fails with: a
  * grant that ran out, or a renewal granted other access, is for its
- * person to reconnect; a paused connection waits; a renewal the provider
- * didn't answer, or a connector that didn't answer, a failure.
+ * person to reconnect; a paused connection waits; a renewal the company's
+ * own settings at the provider refuse is theirs to allow; a renewal the
+ * provider didn't answer, or a connector that didn't answer, a failure.
  */
 const sendFailure = (error: unknown): unknown => {
   if (connectErrors.codeOf(error) === "connect.connection_inactive") {
@@ -337,6 +338,11 @@ const sendFailure = (error: unknown): unknown => {
   const paused = pausedWait(error);
   if (paused !== undefined) {
     return syncErrors.create("sync.throttled", paused);
+  }
+  // The company's own settings refusing Grasp a token: as the vendor
+  // refusing the read for them.
+  if (connectionErrors.codeOf(error) === "connection.org_blocked") {
+    return syncErrors.create("sync.org_blocked");
   }
   if (
     connectionErrors.codeOf(error) !== undefined ||

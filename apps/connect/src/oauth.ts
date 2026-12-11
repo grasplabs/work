@@ -91,6 +91,7 @@ import { erasureBegan, ownerErased } from "./erased-people.ts";
 import { signedInSources } from "./events.ts";
 import {
   exchangeCode,
+  isOrgBlocked,
   maxAccountField,
   OAuthResponseError,
 } from "./oauth-client.ts";
@@ -1570,12 +1571,16 @@ const finishFlow = async (
       provider: provider.id,
       ...errorFields(exchangeError),
     });
-    const refused = signInRefusal(
-      provider.id,
-      exchangeError instanceof OAuthResponseError
-        ? exchangeError.oauthError
-        : undefined
-    );
+    // The company's own settings refusing Grasp a token (its sign-in's
+    // `orgBlockedCodes`): trying again, or connecting again, won't help.
+    const refused = isOrgBlocked(provider, exchangeError)
+      ? "connection.org_blocked"
+      : signInRefusal(
+          provider.id,
+          exchangeError instanceof OAuthResponseError
+            ? exchangeError.oauthError
+            : undefined
+        );
     await refuse(refused, { outcome: "failed" });
     throw connectionErrors.create(refused);
   }

@@ -98,6 +98,7 @@ import {
   maxWaitMs,
   readMaxItems,
   requestBudget,
+  sourceErrorOf,
 } from "./event-kinds.ts";
 import type {
   EventKind,
@@ -1880,7 +1881,7 @@ const failRead = async (
   maxWait = maxWaitMs
 ): Promise<void> => {
   const db = drizzle(env.DB);
-  const sourceError = error instanceof SourceError ? error : undefined;
+  const sourceError = sourceErrorOf(error);
   const held = heldBy(source);
   const failures = source.failures + 1;
   const refused = refusedAt(sourceError, failures);
@@ -2138,7 +2139,7 @@ const failSyncRead = async (
     await failRelistRead(env, source, error, leased, began, readAt);
     return false;
   }
-  const sourceError = error instanceof SourceError ? error : undefined;
+  const sourceError = sourceErrorOf(error);
   const now = Date.now();
   const failures = failuresAfter(source, sourceError);
   const failing = failures >= syncFailedLimit;
