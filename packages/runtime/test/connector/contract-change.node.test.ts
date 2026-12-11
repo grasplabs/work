@@ -78,10 +78,9 @@ const action = (more: Partial<RecordedAction> = {}): RecordedAction => ({
 });
 
 /** A contract of the one action `list`. */
-const contract = (
-  more: Partial<RecordedAction> = {},
-  major = 1
-): RecordedContract => ({ major, actions: { list: action(more) } });
+const contract = (more: Partial<RecordedAction> = {}): RecordedContract => ({
+  actions: { list: action(more) },
+});
 
 /** A contract of `list` taking `{ v }`, `v` required. */
 const takes = (v: Schema): RecordedContract =>
@@ -118,7 +117,6 @@ const rows: readonly Row[] = [
     name: "an action added",
     a: contract(),
     b: {
-      major: 1,
       actions: { list: action(), get: action({ tool: "items.get" }) },
     },
     forth: [],
@@ -560,7 +558,10 @@ const rows: readonly Row[] = [
     back: [],
   },
   {
-    // Two objects of the answer could each be what the one before became.
+    // Two objects of the answer could each be what the one before became:
+    // the one that still declares `n` keeps its promise. Back, `m` is a
+    // sibling's field, so the object answered with `n` can't be read as
+    // the one that declared `m`.
     name: "an answer's object that two objects could have become",
     a: answers({ anyOf: [object({ x: text(), n: text() }, ["x"]), text()] }),
     b: answers({
@@ -570,12 +571,130 @@ const rows: readonly Row[] = [
         text(),
       ],
     }),
+    forth: [],
+    back: [
+      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
+      "list output.v.o: isn't promised any more",
+    ],
+  },
+  {
+    // Neither object it could have become declares all it did.
+    name: "an answer's object split in two",
+    a: answers({
+      anyOf: [object({ x: text(), n: text(), p: text() }, ["x"]), text()],
+    }),
+    b: answers({
+      anyOf: [
+        object({ x: text(), n: text() }, ["x"]),
+        object({ x: text(), p: text() }, ["x"]),
+        text(),
+      ],
+    }),
     forth: [
       "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
     ],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    // A value with `y` was read as the member that declares `y`: its `x`
+    // was promised a format. Read as the member without `y`, it isn't.
+    name: "an answer's wider object of two overlapping drops a format",
+    a: answers({
+      anyOf: [
+        object({ x: text() }, ["x"]),
+        object({ x: text({ format: "date-time" }), y: text() }, ["x", "y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ x: text() }, ["x"]),
+        object({ x: text(), y: text() }, ["x", "y"]),
+      ],
+    }),
+    forth: ["list output.v.x: may no longer be in the format it promised"],
+    back: [],
+  },
+  {
+    name: "an answer's wider object of two overlapping drops a pattern",
+    a: answers({
+      anyOf: [
+        object({ x: text() }, ["x"]),
+        object({ x: text({ pattern: "^\\d+$" }), y: text() }, ["x", "y"]),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ x: text() }, ["x"]),
+        object({ x: text(), y: text() }, ["x", "y"]),
+      ],
+    }),
+    forth: ["list output.v.x: may no longer match the pattern it promised"],
+    back: [],
+  },
+  {
+    // A reader sees `n` and can't tell whether it holds a string or a
+    // number: the member that declared `n` promised a number.
+    name: "an answer's object given a field its sibling declares as another type",
+    a: answers({
+      anyOf: [object({}), object({ x: text(), n: number }, ["x", "n"])],
+    }),
+    b: answers({
+      anyOf: [
+        object({ n: text() }, ["n"]),
+        object({ x: text(), n: number }, ["x", "n"]),
+      ],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "an answer's object given a field a sibling in a nested union declares",
+    a: answers({
+      anyOf: [object({}), { anyOf: [object({ n: number }, ["n"]), text()] }],
+    }),
+    b: answers({
+      anyOf: [
+        object({ n: text() }, ["n"]),
+        { anyOf: [object({ n: number }, ["n"]), text()] },
+      ],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    name: "a nested union's object given a field an outer sibling declares",
+    a: answers({
+      anyOf: [object({ n: number }, ["n"]), { anyOf: [object({}), text()] }],
+    }),
+    b: answers({
+      anyOf: [
+        object({ n: number }, ["n"]),
+        { anyOf: [object({ n: text() }, ["n"]), text()] },
+      ],
+    }),
+    forth: ["list output.v: may answer what it didn't"],
+    back: ["list output.v: may answer what it didn't"],
+  },
+  {
+    // The same member, its union written in another order, beside one
+    // that could also have been what it became.
+    name: "an answer's object whose union is reordered beside an overlapping one",
+    a: answers({
+      anyOf: [
+        object({ x: text(), n: { anyOf: [text(), number] } }, ["x"]),
+        text(),
+      ],
+    }),
+    b: answers({
+      anyOf: [
+        object({ x: text(), n: { anyOf: [number, text()] } }, ["x"]),
+        object({ x: text(), m: text() }, ["x"]),
+        text(),
+      ],
+    }),
+    forth: [],
     back: [
-      "list output.v.m: isn't promised any more",
-      "list output.v.o: isn't promised any more",
+      "list output.v: has fields in a union that doesn't line up, so nothing of it can be proved",
     ],
   },
   {
@@ -761,7 +880,6 @@ describe(contractBreaks, () => {
     shifting.additionalProperties = false;
     expect(
       breaks(contract({ input: object({ id: text() }, ["id"]) }), {
-        major: 1,
         actions: { list: action({ input: shifting }) },
       })
     ).toStrictEqual(["list input.id: must match a pattern it didn't have to"]);
@@ -810,7 +928,6 @@ describe(contractBreaks, () => {
         ]);
       expect(actions.length).toBeGreaterThan(0);
       const all: RecordedContract = {
-        major: 1,
         actions: Object.fromEntries(actions),
       };
       expect(contractBreaks(all, all)).toStrictEqual([]);

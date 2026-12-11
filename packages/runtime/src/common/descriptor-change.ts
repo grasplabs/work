@@ -89,23 +89,48 @@ const childAt = (
   return undefined;
 };
 
+/** No field names: what a descriptor read outside a union is read beside. */
+const noFields: ReadonlySet<string> = new Set();
+
+/**
+ * The names of the fields `members` declare, each an object or a union of
+ * them, at the top: what a caller reading one member of a union may take
+ * a field of an answer for.
+ */
+export const fieldsOf = (
+  members: readonly ValueDescriptor[]
+): ReadonlySet<string> =>
+  new Set(
+    members.flatMap((member) => {
+      if (member.kind === "object") {
+        return Object.keys(member.fields);
+      }
+      return member.kind === "union" ? [...fieldsOf(member.members)] : [];
+    })
+  );
+
 /**
  * `answer` as a caller reading what `read` declared reads it, at any
  * depth: an object's fields `read` doesn't name left out, so a field added
  * to an answer is one no caller reads, and breaks none. One `read` names,
  * removed or retyped, still does. A union's member is read as the first of
- * `read`'s members it then fits, if any.
+ * `read`'s members it then fits, if any. A field one member doesn't name
+ * that another of the union does (`siblings`, `fieldsOf` them) is kept,
+ * for `assignable` to refuse: a caller seeing it can't tell which member
+ * it reads, nor so what the field holds, or what the rest promise.
  */
 export const asRead = (
   answer: ValueDescriptor,
-  read: ValueDescriptor
+  read: ValueDescriptor,
+  siblings: ReadonlySet<string> = noFields
 ): ValueDescriptor => {
   if (answer.kind === "union") {
-    return rebuilt(answer, (member) => asRead(member, read));
+    return rebuilt(answer, (member) => asRead(member, read, siblings));
   }
   if (read.kind === "union") {
+    const declared = new Set([...siblings, ...fieldsOf(read.members)]);
     for (const member of read.members) {
-      const seen = asRead(answer, member);
+      const seen = asRead(answer, member, declared);
       if (assignable(seen, member)) {
         return seen;
       }
@@ -118,9 +143,9 @@ export const asRead = (
   return rebuilt(answer, (child, place) => {
     const known = childAt(read, place);
     if (known === undefined) {
-      // An object's field the caller never read; any other child is kept
-      // as it is, for `assignable` to refuse.
-      return "field" in place ? undefined : child;
+      // An object's field no caller reads; any other child is kept as it
+      // is, for `assignable` to refuse.
+      return "field" in place && !siblings.has(place.field) ? undefined : child;
     }
     return asRead(child, known);
   });

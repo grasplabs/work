@@ -6,6 +6,7 @@ import { assignable } from "../common/descriptor-assignable.ts";
 import {
   asRead,
   asSent,
+  fieldsOf,
   stillAnswers,
   stillTakes,
 } from "../common/descriptor-change.ts";
@@ -96,9 +97,8 @@ export interface RecordedAction {
   readonly output: Json;
 }
 
-/** A contract at its major, with each action a binding can read. */
+/** A contract, with each action a binding can read. */
 export interface RecordedContract {
-  readonly major: number;
   readonly actions: Readonly<Record<string, RecordedAction>>;
 }
 
@@ -434,16 +434,18 @@ const descriptorOf = (schema: Schema): ValueDescriptor | undefined =>
  * nullable: a null is a member of its own), by side: what a caller sends
  * of `wide` (the input before) is taken by `narrow` (the input now); what
  * `wide` answers (the output now) is read as `narrow` (the output before)
- * is.
+ * is, beside the members of its union (`siblings`, the fields they
+ * declare): a field one of them declares is never read past.
  */
 const standsIn = (
   wide: ValueDescriptor,
   narrow: ValueDescriptor,
-  side: "input" | "output"
+  side: "input" | "output",
+  siblings: ReadonlySet<string>
 ): boolean =>
   side === "input"
     ? assignable(asSent(wide), narrow)
-    : assignable(asRead(wide, narrow), narrow);
+    : assignable(asRead(wide, narrow, siblings), narrow);
 
 const unmatched =
   "has string rules where its shapes don't line up, so nothing of it can be proved";
@@ -472,6 +474,11 @@ const residualBreaks = (
     descriptor: descriptorOf(schema),
   }));
   const narrowHolds = narrowMembers.some(({ schema }) => holdsResidual(schema));
+  const siblings = fieldsOf(
+    narrowMembers.flatMap(({ descriptor }) =>
+      descriptor === undefined ? [] : [descriptor]
+    )
+  );
   return membersOf(wide).flatMap((member): Found[] => {
     const descriptor = descriptorOf(member);
     // A null holds no string.
@@ -483,7 +490,7 @@ const residualBreaks = (
         (candidate) =>
           descriptor !== undefined &&
           candidate.descriptor !== undefined &&
-          standsIn(descriptor, candidate.descriptor, side)
+          standsIn(descriptor, candidate.descriptor, side, siblings)
       )
       // oxlint-disable-next-line no-use-before-define -- a schema nests in itself
       .map((candidate) => placeBreaks(candidate.schema, member, path, side));
@@ -611,25 +618,23 @@ const bare = (descriptor: ValueDescriptor): ValueDescriptor => ({
   presence: "required",
 });
 
-/** Whether two descriptors say the same, null and presence aside. */
-const sameShape = (a: ValueDescriptor, b: ValueDescriptor): boolean =>
-  JSON.stringify(bare(a)) === JSON.stringify(bare(b));
-
 const unmatchedFields =
   "has fields in a union that doesn't line up, so nothing of it can be proved";
 
 /**
  * The fields of an answer `before` declares and `after` doesn't, at each
  * place both have: a field both name, an array's items, a map's values,
- * and a union's member paired with the one member of `after` that
- * answers only what a caller reading it reads, never by position.
+ * and a union's member paired with each member of `after` that answers
+ * only what a caller reading it, beside its siblings, reads, never by
+ * position: one that still declares all it did serves it.
  * Leaving out an optional field serves the callers of `before`, but
  * forgets what it promised of it: a later version could answer it again
  * as something else, and serve `after`'s callers while breaking
  * `before`'s. So it is a break, and every version of a major promises at
- * least what the first did. Where a member declaring a field has no such
- * member in `after`, or several and none the same, that is a break too:
- * nothing can be proved of it.
+ * least what the first did. Where a member declaring a field has one
+ * such member, what it no longer declares is named; where it has none, or
+ * several and none serves it, that is a break too: nothing can be proved
+ * of it.
  */
 const undeclared = (
   before: ValueDescriptor,
@@ -637,21 +642,25 @@ const undeclared = (
   path: string
 ): Found[] => {
   if (before.kind === "union" || after.kind === "union") {
+    const was = descriptorMembers(before);
     const now = descriptorMembers(after);
-    return descriptorMembers(before).flatMap((member) => {
-      if (
-        !declaresField(member) ||
-        now.some((candidate) => sameShape(candidate, member))
-      ) {
+    const siblings = fieldsOf(was);
+    return was.flatMap((member) => {
+      if (!declaresField(member)) {
         return [];
       }
       const read = bare(member);
-      const matches = now.filter((candidate) =>
-        assignable(asRead(bare(candidate), read), read)
-      );
-      const [match] = matches;
-      return matches.length === 1 && match !== undefined
-        ? undeclared(member, match, path)
+      const each = now
+        .filter((candidate) =>
+          assignable(asRead(bare(candidate), read, siblings), read)
+        )
+        .map((candidate) => undeclared(member, candidate, path));
+      if (each.some((found) => found.length === 0)) {
+        return [];
+      }
+      const [only] = each;
+      return each.length === 1 && only !== undefined
+        ? only
         : [{ path, why: unmatchedFields }];
     });
   }
