@@ -53,8 +53,6 @@ export const prebuiltInputs = [
   "apps/core/src/codemode/asset.ts",
   "apps/core/build-codemode-sandbox.ts",
   "apps/core/build-connector-catalog.ts",
-  "apps/core/src/connector-contracts.ts",
-  "apps/core/src/connector-schema-check.ts",
   "apps/core/test/fixtures/assets",
   "apps/core/test/build-connect.ts",
   "apps/core/test/prebuilt.ts",
