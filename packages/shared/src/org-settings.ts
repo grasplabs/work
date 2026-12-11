@@ -73,7 +73,6 @@ export interface SignInProvider {
   tenantId?: string;
   /** The Google Workspace, pinned by its primary domain. */
   hostedDomain?: string;
-  clientId: string;
   /**
    * Whether it has its client secret, never the secret: on-prem the
    * install's own; on a Grasp-hosted deployment the one derived for the

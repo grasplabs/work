@@ -47,6 +47,9 @@ const shapes: Readonly<Record<number, string>> = {
   // The same structure; every core is given `APPS_ORIGIN`, without which a
   // core of this shape opens no App, and an admin before writes none.
   4: "0202ee4600db5830301ba5fcda8985b662f19e291bc139dcaeb873ffd27ff97e",
+  // Each IdP's `clientId` optional: a Grasp-hosted core's `SIGN_IN` names
+  // none, which a core before, requiring one, can't parse.
+  5: "99c55ce9f88c876e93b2f0f3b93ed6080bf3924c06001f3dc561f5ead108c1a4",
 };
 
 describe("the shape of the config a core must parse to let people in", () => {

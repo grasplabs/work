@@ -142,7 +142,6 @@ import {
   clientRuntimeProfile,
   derivedCoreConfig,
 } from "../deploy/core-config.ts";
-import type { SignInApps } from "../deploy/core-config.ts";
 import { configuredCoreVars } from "../deploy/core-vars.ts";
 import { DeployError, errorCode, startupRefusal } from "../deploy/errors.ts";
 import { databaseMigrations, migrateDatabases } from "../deploy/migrations.ts";
@@ -283,7 +282,6 @@ export interface ProvisionContext {
   db: AdminDatabase;
   store: ReleaseStore;
   secrets: DeploySecrets;
-  signInApps?: SignInApps;
   usualHosts?: string;
   interviewLinkOpen?: boolean;
   now?: () => Date;
@@ -1788,7 +1786,6 @@ const coreVarsOf = (
     startingFlow: loaded.client.startingFlow,
     closedFrom: loaded.client.closedFrom,
     domain: context.router.domain,
-    apps: context.signInApps ?? {},
     ...(context.router.oauthRelay === undefined
       ? {}
       : { oauthRelay: context.router.oauthRelay }),

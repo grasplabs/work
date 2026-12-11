@@ -160,14 +160,12 @@ describe("the organization's settings", () => {
           {
             provider: "microsoft",
             tenantId: signInConfig.entra.tenantId,
-            clientId: entraClient.id,
             secretSet: true,
             offered: true,
           },
           {
             provider: "google",
             hostedDomain: signInConfig.google.hostedDomain,
-            clientId: googleClient.id,
             secretSet: true,
             offered: true,
           },
@@ -179,12 +177,9 @@ describe("the organization's settings", () => {
     expect(JSON.stringify(signIn)).not.toContain(googleClient.secret);
   });
 
-  it("say a Grasp-hosted organization offers its providers once it no longer holds Grasp's sign-in secrets, as its sign-in page does", async () => {
+  it("say a Grasp-hosted organization, which holds none of Grasp's sign-in secrets, offers its providers, as its sign-in page does", async () => {
     const admin = await signedInApi(idp, "admin");
-    const coreEnv = hostedEnv("acme", {
-      ENTRA_CLIENT_SECRET: undefined,
-      GOOGLE_CLIENT_SECRET: undefined,
-    });
+    const coreEnv = hostedEnv("acme");
     const { core } = await openRpc(admin.session, {
       coreEnv,
       origin: hostedOrigin("acme"),

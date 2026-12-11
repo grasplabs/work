@@ -14,7 +14,6 @@ import {
   adminUnreachable,
   clientSignInSchema,
 } from "@grasp-os/shared/deployer/sign-in";
-import type { ClientSignInRecord } from "@grasp-os/shared/deployer/sign-in";
 import {
   signInConfigSchema,
   unreachableAdmins,
@@ -41,16 +40,6 @@ import { DeployError } from "./errors.ts";
 export const clientRuntimeProfile = "cloudflare";
 
 /**
- * Grasp's multi-tenant OAuth apps' client ids (not secret: their secrets
- * are shared secrets, src/deploy/context.ts). Unset while the admin has
- * none for that IdP.
- */
-export interface SignInApps {
-  entraClientId?: string;
-  googleClientId?: string;
-}
-
-/**
  * Grasp's own Google Workspace, by its primary domain: its people sign in
  * as Grasp's staff wherever the organization lets them (core's
  * src/staff-access.ts, a setting of its own, not this config), as core
@@ -59,28 +48,19 @@ export interface SignInApps {
 const graspWorkspace = "joingrasp.com";
 
 /**
- * Core's `SIGN_IN.staff`: Grasp's Google app and Workspace, so Grasp's
- * staff can sign in to the client's site; undefined while the admin has
- * no Google app, and then nobody does.
- */
-const staffSignInOf = (apps: SignInApps): SignInConfig["staff"] =>
-  apps.googleClientId === undefined
-    ? undefined
-    : { clientId: apps.googleClientId, hostedDomain: graspWorkspace };
-
-/**
  * Client `clientId`'s `SIGN_IN`, from its record's `signIn` (JSON), at
  * `https://<clientId>.<domain>`; undefined for a client without one.
  * Refused (`sign_in_incomplete`) when the record doesn't parse (its
- * message says `admin_unreachable` when no first admin could sign in), or
- * it names an IdP the admin has no app id for, so no deploy leaves its
- * people unable to sign in unnoticed.
+ * message says `admin_unreachable` when no first admin could sign in), so
+ * no deploy leaves its people unable to sign in unnoticed. It names no
+ * client id: a client signs in through the router's sign-in broker, which
+ * alone holds Grasp's Entra and Google apps (apps/router's
+ * sign-in-broker.ts).
  */
 const signInOf = (
   clientId: string,
   signIn: string | null,
   domain: string,
-  apps: SignInApps,
   oauthRelay: Stage | undefined
 ): SignInConfig | undefined => {
   if (signIn === null) {
@@ -108,23 +88,17 @@ const signInOf = (
     );
   }
   const { entraTenantId, googleHostedDomain } = record.data;
-  if (entraTenantId !== undefined && apps.entraClientId === undefined) {
-    throw incomplete("ENTRA_CLIENT_ID isn't set on the deployer");
-  }
-  if (googleHostedDomain !== undefined && apps.googleClientId === undefined) {
-    throw incomplete("GOOGLE_CLIENT_ID isn't set on the deployer");
-  }
   // The relay sends browsers back only to its stage's hosted domain.
   if (oauthRelay !== undefined && domain !== clientDomain(oauthRelay)) {
     throw incomplete(
       `the OAuth relay serves clients under ${clientDomain(oauthRelay)}, not ${domain}`
     );
   }
-  const staff = staffSignInOf(apps);
   const config = signInConfigSchema.safeParse({
     origin: `https://${clientId}.${domain}`,
-    // Relay mode: the client's IdPs send people back through the stage's
-    // OAuth relay (@grasp-os/shared/oauth-relay), so Grasp's shared OAuth
+    // Relay mode: the client signs in through the sign-in broker on the
+    // stage's relay host, and its connections come back through the OAuth
+    // relay there (@grasp-os/shared/oauth-relay), so Grasp's shared OAuth
     // apps name one redirect URI, not one per client.
     ...(oauthRelay === undefined
       ? {}
@@ -133,16 +107,12 @@ const signInOf = (
     admins: record.data.admins,
     ...(entraTenantId === undefined
       ? {}
-      : { entra: { tenantId: entraTenantId, clientId: apps.entraClientId } }),
+      : { entra: { tenantId: entraTenantId } }),
     ...(googleHostedDomain === undefined
       ? {}
-      : {
-          google: {
-            hostedDomain: googleHostedDomain,
-            clientId: apps.googleClientId,
-          },
-        }),
-    ...(staff === undefined ? {} : { staff }),
+      : { google: { hostedDomain: googleHostedDomain } }),
+    // Grasp's staff sign in to the client's site, with Google.
+    staff: { hostedDomain: graspWorkspace },
   });
   if (!config.success) {
     throw incomplete("core wouldn't take it");
@@ -202,27 +172,6 @@ const checkDeployedSignIn = (
 export const checkDeployedConfig = checkDeployedSignIn;
 
 /**
- * The IdP `signIn` names that the admin has no OAuth app id for
- * (`apps`), or null when it has one for each: a deploy would refuse such
- * a sign-in (`sign_in_incomplete`), so it's refused when saved.
- */
-export const missingSignInApp = (
-  signIn: Pick<ClientSignInRecord, "entraTenantId" | "googleHostedDomain">,
-  apps: SignInApps
-): "entra" | "google" | null => {
-  if (signIn.entraTenantId !== undefined && apps.entraClientId === undefined) {
-    return "entra";
-  }
-  if (
-    signIn.googleHostedDomain !== undefined &&
-    apps.googleClientId === undefined
-  ) {
-    return "google";
-  }
-  return null;
-};
-
-/**
  * Where client `clientId`'s Apps' addresses are in `stage`
  * (@grasp-os/shared/app-addresses): one label each below the stage's Apps'
  * domain, ending in the client's id, which the router finds the client's
@@ -245,12 +194,12 @@ export interface CoreConfigInputs {
   signIn: string | null;
   /** The domain clients are served under. */
   domain: string;
-  apps: SignInApps;
   /**
    * Relay mode (`oauthRelayOf`, src/deploy/context.ts): the stage whose
-   * OAuth relay the client's sign-in and connections come back through,
-   * as Grasp-hosted clients' do. Absent, they come back to the client's
-   * own origin, which needs its own OAuth apps.
+   * relay host the client signs in and connects accounts through, as
+   * Grasp-hosted clients do. Absent, its `SIGN_IN` names no relay, and
+   * with no OAuth app of its own nobody signs in there: a local run or a
+   * test, which no relay serves.
    */
   oauthRelay?: Stage;
   /**
@@ -282,12 +231,11 @@ export const derivedCoreConfig = ({
   stage,
   signIn,
   domain,
-  apps,
   oauthRelay,
   startingFlow = null,
   closedFrom = null,
 }: CoreConfigInputs): Record<string, unknown> => {
-  const config = signInOf(clientId, signIn, domain, apps, oauthRelay);
+  const config = signInOf(clientId, signIn, domain, oauthRelay);
   return {
     RUNTIME_PROFILE: clientRuntimeProfile,
     CLIENT_ID: clientId,

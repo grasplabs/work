@@ -97,9 +97,6 @@ export const deployerTestOptions = {
     CLIENT_DOMAIN: "grasp.test",
     // No admin hostname for alerts to link to, but where a test sets one.
     ADMIN_HOST: "",
-    // Grasp's OAuth apps, which clients' sign-in names (src/deploy/core-config.ts).
-    ENTRA_CLIENT_ID: "test-entra-app",
-    GOOGLE_CLIENT_ID: "test-google-app.apps.googleusercontent.com",
     DEPLOYER_MIGRATIONS: migrations,
     CORE_MIGRATION_FILES: coreMigrationFiles,
   },

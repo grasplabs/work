@@ -29,10 +29,18 @@ const isOrigin = (value: string): boolean => {
   return secure && url.origin === value;
 };
 
-/** A Google Workspace, pinned by its primary domain (`hd`), and the OAuth app it signs in through. */
+/**
+ * The install's own OAuth app at an IdP, by its client id: on-prem alone,
+ * where core signs in at the IdP itself. A Grasp-hosted deployment names
+ * none: it signs in through the sign-in broker, which alone holds Grasp's
+ * apps (@grasp-os/shared/sign-in-broker).
+ */
+const ownAppSchema = z.string().min(1).optional();
+
+/** A Google Workspace, pinned by its primary domain (`hd`), and the install's own OAuth app it signs in through. */
 const googleWorkspaceSchema = z.object({
   hostedDomain: domainSchema,
-  clientId: z.string().min(1),
+  clientId: ownAppSchema,
 });
 
 /**
@@ -65,8 +73,14 @@ const googleWorkspaceSchema = z.object({
  * (apps/deployer's core-config.ts). A core of this shape opens no App
  * without it, and an admin before it writes none: such an admin never
  * rolls a release of this shape out.
+ *
+ * 5: a Grasp-hosted core's `SIGN_IN` names no client id of Grasp's Entra
+ * and Google apps, which the router's sign-in broker alone holds. A core
+ * built before requires one for each IdP, so it can't parse what the
+ * deployer now writes, and none from before the broker (which signed in
+ * with those apps itself) is ever deployed again.
  */
-export const coreConfigShape = 4;
+export const coreConfigShape = 5;
 
 /**
  * How people sign in to a deployment: the `SIGN_IN` var. Its shape is
@@ -108,9 +122,7 @@ export const signInConfigSchema = z
      * other, as accounts are never linked by email (threat model R15).
      */
     /** The client's Microsoft Entra tenant, pinned. */
-    entra: z
-      .object({ tenantId: z.guid(), clientId: z.string().min(1) })
-      .optional(),
+    entra: z.object({ tenantId: z.guid(), clientId: ownAppSchema }).optional(),
     /** The client's Google Workspace, pinned by its primary domain (`hd`). */
     google: googleWorkspaceSchema.optional(),
     /**

@@ -26,11 +26,7 @@ const relayedAuthorizationUrl = async (
   }
   url.searchParams.set(
     "state",
-    await relayState(secret, {
-      kind: "connections",
-      label: client.label,
-      state,
-    })
+    await relayState(secret, { label: client.label, state })
   );
   return url.href;
 };

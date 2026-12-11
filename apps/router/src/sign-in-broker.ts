@@ -47,7 +47,7 @@ import { routeCache } from "./route-cache.ts";
 //   the verifier and nonce of the flow the browser's own cookie seals, and
 //   with the IdP's secret, which only the router holds. A callback without
 //   that cookie goes nowhere. A code caught on any other redirect URI (the
-//   relay's own paths forward theirs to deployments) fails at the IdP,
+//   relay's own path forwards its codes to deployments) fails at the IdP,
 //   which binds each code to its redirect URI.
 // - Forged identities: ID tokens are signed with the router's own key
 //   (`RELAY_SIGNING_KEY`), carry only the claims the IdP verified, and

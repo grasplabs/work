@@ -12,8 +12,6 @@ import { eq } from "drizzle-orm";
 
 import { actIfChanged, adminDatabase } from "../db/act.ts";
 import { clients } from "../db/schema.ts";
-import { signInApps } from "../deploy/context.ts";
-import { missingSignInApp } from "../deploy/core-config.ts";
 import { ProvisionError } from "./errors.ts";
 
 /**
@@ -78,13 +76,6 @@ export const createClient = async (
   }
   if (await isRouted(env, clientId)) {
     throw new ProvisionError("client_exists", `Client ${clientId} is routed`);
-  }
-  const missing = missingSignInApp(input.signIn, signInApps(env));
-  if (missing !== null) {
-    throw new ProvisionError(
-      "sign_in_app_missing",
-      `The admin has no ${missing} app id for ${clientId}'s sign-in`
-    );
   }
   const now = new Date();
   const created = await actIfChanged(
