@@ -98,7 +98,6 @@ import {
   flowAgreements,
   flowAgreementsOf,
   flowInterviews,
-  flowWaitsForGo,
   setupPlaceSchema,
   startingFlowOf,
   storedFlowOf,
@@ -254,7 +253,6 @@ import type { CompanyTeam } from "./company-teams.ts";
 import { storedDocumentReadingSchema } from "./document-reading.ts";
 import { checkedSupport } from "./drawing-support.ts";
 import type { Support } from "./drawing-support.ts";
-import { holdBehindClosedGate } from "./gate.ts";
 import { companyKickoffOf, companyKickoffText } from "./kickoff-company.ts";
 import type { CompanyKickoff } from "./kickoff-company.ts";
 import {
@@ -386,19 +384,6 @@ const deckAsksKey = "opportunity_deck_asks";
  * (mail.ts, `capped`), for the admin's notice; absent while it said none.
  */
 const mailLimitKey = "mail_limit";
-
-/**
- * How many times a change left the company waiting for Grasp's go behind
- * its gate, its admins owed a hold (`holdIfWaiting`), and the latest of
- * those times a hold was done for: owed while the first is ahead. Counted
- * up, never reset, so a hold done for an earlier change never stands for
- * a later one.
- */
-const holdOwedKey = "hold_owed";
-const holdDoneKey = "hold_done";
-
-/** How soon the alarm tries an owed hold again after one failed. */
-const holdRetryMs = 60_000;
 
 /**
  * Set while the last send, of the outbox's or a guest's code, was refused
@@ -5851,10 +5836,7 @@ export class Onboarding extends CoreObject {
    * before, never taken away, so going back a screen loses nothing. In
    * the log and the audit log by the screens' names, only when one is new.
    */
-  async finishSteps(
-    steps: readonly SetupStepId[],
-    by: AuditActor
-  ): Promise<SetupPlace> {
+  finishSteps(steps: readonly SetupStepId[], by: AuditActor): SetupPlace {
     const changed = this.ctx.storage.transactionSync(() => {
       const before = this.place();
       const next = withDone(before, steps);
@@ -5871,12 +5853,10 @@ export class Onboarding extends CoreObject {
           .filter((step) => !before.done.includes(step))
           .join(" "),
       });
-      this.#oweHold();
       return true;
     });
     if (changed) {
       this.#deliverAudit();
-      await this.#holdNow();
     }
     return this.place();
   }
@@ -5897,7 +5877,7 @@ export class Onboarding extends CoreObject {
    * by which steps are on, in order, which of Grasp's own, and how its
    * Grasp opens.
    */
-  async setFlow(flow: OnboardingFlow | null, by: AuditActor): Promise<boolean> {
+  setFlow(flow: OnboardingFlow | null, by: AuditActor): boolean {
     const next = flow ?? defaultFlow;
     const saved = this.ctx.storage.transactionSync(() => {
       if (
@@ -5930,84 +5910,12 @@ export class Onboarding extends CoreObject {
               opens: flow.opens,
             }
       );
-      this.#oweHold();
       return true;
     });
     if (saved) {
       this.#deliverAudit();
-      await this.#holdNow();
     }
     return saved;
-  }
-
-  /**
-   * Holds the company's admins out where it waits for Grasp's go: as
-   * closing the gate asks once its batch landed (gate.ts `closeGate`), so
-   * a last screen finished as it closed is held too. Owed first, so what
-   * fails is the alarm's to do again.
-   */
-  async holdIfWaiting(): Promise<void> {
-    this.ctx.storage.transactionSync(() => {
-      this.#oweHold();
-    });
-    await this.#holdNow();
-  }
-
-  /**
-   * Notes, in the transaction of the change just made, that the company's
-   * admins are owed a hold where it now waits for Grasp's go: every
-   * screen of a flow that opens only on it finished.
-   */
-  #oweHold(): void {
-    if (!flowWaitsForGo(this.#row().flow, this.place().done)) {
-      return;
-    }
-    const owed = Number(this.ctx.storage.kv.get(holdOwedKey) ?? 0);
-    this.ctx.storage.kv.put(holdOwedKey, owed + 1);
-  }
-
-  /** The hold owed, by its count; null when none is. */
-  #holdOwed(): number | null {
-    const owed = Number(this.ctx.storage.kv.get(holdOwedKey) ?? 0);
-    const done = Number(this.ctx.storage.kv.get(holdDoneKey) ?? 0);
-    return owed > done ? owed : null;
-  }
-
-  /**
-   * Does the hold owed: where the company still waits for Grasp's go,
-   * ends every session but staff's and interviews' behind a closed gate
-   * (gate.ts `holdBehindClosedGate`). Done once that is, or once the
-   * company no longer waits; a change made meanwhile is owed its own.
-   */
-  async #hold(): Promise<void> {
-    const owed = this.#holdOwed();
-    if (owed === null) {
-      return;
-    }
-    if (flowWaitsForGo(this.#row().flow, this.place().done)) {
-      await holdBehindClosedGate(this.env);
-    }
-    const done = Number(this.ctx.storage.kv.get(holdDoneKey) ?? 0);
-    if (owed > done) {
-      this.ctx.storage.kv.put(holdDoneKey, owed);
-    }
-  }
-
-  /** Does the hold owed now; one that fails is the alarm's, soon. */
-  async #holdNow(): Promise<void> {
-    try {
-      await this.#hold();
-    } catch (error) {
-      log.error("onboarding.hold_failed", errorFields(error));
-    }
-    await this.#armHold();
-  }
-
-  /** Sets the alarm for a hold still owed. */
-  async #armHold(): Promise<void> {
-    if (this.#holdOwed() !== null) {
-      await this.#alarmBy(Date.now() + holdRetryMs);
-    }
   }
 
   /** How Stephen is set up, and what the kickoff suggests. */
@@ -7866,11 +7774,6 @@ export class Onboarding extends CoreObject {
         });
         await this.#alarmBy(Date.now() + purgeRetryMs);
       }
-      // The company's admins held out as it waits for Grasp's go, where
-      // ending their sessions failed as the change was made.
-      await step("hold", async () => {
-        await this.#hold();
-      });
       await step("audit", async () => {
         await this.#drainAudit();
       });
@@ -7918,7 +7821,6 @@ export class Onboarding extends CoreObject {
       });
     } finally {
       // Set again whatever failed above, so what is left is tried again.
-      await this.#armHold();
       await this.#armLinks();
       await this.#armDrawing();
       await this.#armOpinions();

@@ -36,7 +36,6 @@ import {
   createWorkflowResource,
   setWorkflowAskable,
 } from "../src/workflow-resources.ts";
-import { adminCommands } from "./admin-command.ts";
 import { codeStep, keptAnswersOf, says, toolStep } from "./agent-chat.ts";
 import { requestGranted } from "./apps.ts";
 import { chatIdsOf } from "./code-step-trace.ts";
@@ -89,8 +88,7 @@ import { publishDefinition } from "./workflow-publishing.ts";
 // client's app, one signed for a moment long gone, and one changed after
 // signing are each refused with a 401 before anything is read; a resent
 // event is taken once. Then who gets in: only a person who linked their
-// Slack account to Grasp, in their own direct message with the bot, while
-// the company's gate lets them in (onboarding/gate.ts `memberMayBeIn`).
+// Slack account to Grasp, in their own direct message with the bot.
 // Anyone else gets one line, or the link to sign in by, sent through
 // connect to the fake Slack behind it (test/connect-providers.ts).
 
@@ -324,12 +322,6 @@ const linkedPerson = async () => {
     linkedHow: "sign_in_link",
   });
   return { userId, slackUser, api };
-};
-
-/** What was sent to Slack in `channel`, each call by its method and text. */
-const slackSaid = async (channel: string) => {
-  const calls = await slackSawIn(channel);
-  return calls.map(({ method, fields }) => [method, fields.text]);
 };
 
 /** What reached Slack for `channel`. */
@@ -703,28 +695,6 @@ describe("who gets in from Slack", () => {
     );
   });
 
-  it("tells a linked person the company's gate keeps out that Grasp isn't open yet, hands nothing on, and runs none of their presses", async () => {
-    const { slackUser } = await linkedPerson();
-    const channel = `D${unique().toUpperCase()}`;
-    const press = pressFrom(slackUser, {
-      channel,
-      actionId: startAction,
-      value: crypto.randomUUID(),
-    });
-    const commands = adminCommands();
-    await commands.close();
-    try {
-      const { handed } = await post(messageFrom(slackUser, { channel }));
-      await post(press, { form: true });
-      expect({ handed, said: await slackSaid(channel) }).toStrictEqual({
-        handed: [],
-        said: [["chat.postMessage", say("notOpenYet", "en")]],
-      });
-    } finally {
-      await commands.open();
-    }
-  });
-
   it("drops the bot's own messages and edits without a word", async () => {
     const { slackUser } = await linkedPerson();
     const ownChannel = `D${unique()}`;
@@ -749,6 +719,11 @@ describe("who gets in from Slack", () => {
     }).toStrictEqual({ handed: [], statuses: [200, 200], sent: [] });
   });
 });
+
+const slackSaid = async (channel: string) => {
+  const calls = await slackSawIn(channel);
+  return calls.map(({ method, fields }) => [method, fields.text]);
+};
 
 describe("a press on a card in Slack", () => {
   it("reaches the card's handler for a linked person in their own direct message, as a press in Teams does", async () => {

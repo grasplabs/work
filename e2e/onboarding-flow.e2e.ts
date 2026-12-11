@@ -5,7 +5,6 @@ import type {
 } from "@grasp-os/shared/onboarding-flow";
 import { expect } from "@playwright/test";
 
-import { localAdmin } from "../apps/core/test/sign-in-config.ts";
 import { adminCommand, adminSnapshot } from "./admin-steering.ts";
 import { test } from "./csp.ts";
 import { apiOf, signInAs, signInConfiguredAdmin, signInTo } from "./people.ts";
@@ -74,13 +73,13 @@ test("an admin whose company's flow is the AI step alone makes that one choice a
   }
 });
 
-test("an admin whose company's Grasp opens only on Grasp's go finishes, is told it opens soon, and comes in on the go", async ({
+test("an admin whose company's Grasp opens only on Grasp's go finishes, waits signed in, can't reach the platform, and is in on the go without signing in again", async ({
   page,
 }) => {
   const admin = await signInConfiguredAdmin();
   await adminCommand({ type: "onboarding.gate.close", payload: {} });
-  // The welcome alone: a screen no test before this one finished, as a
-  // flow set on an onboarding already finished would hold its admin at once.
+  // The welcome alone: a screen no test before this one finished, so the
+  // admin starts on it rather than waiting already.
   await adminCommand({
     type: "onboarding.flow",
     payload: { flow: { ...flowWithOnly(["welcome"]), opens: "go" } },
@@ -94,22 +93,31 @@ test("an admin whose company's Grasp opens only on Grasp's go finishes, is told 
     ).toBeVisible();
     await page.getByRole("button", { name: "English" }).click();
 
-    // The last screen opens nothing: the admin is signed out and told why.
-    await page.waitForURL((url) => url.pathname === "/sign-in");
+    // The last screen opens nothing: the admin waits, signed in.
+    const waiting = page.getByRole("heading", {
+      name: "Your setup is finished",
+    });
+    await expect(waiting).toBeVisible();
+    // No interviews in this flow, so none are spoken of.
     await expect(
-      page.getByText(
-        "Your company has finished setting up Grasp, and it opens for everyone soon."
-      )
+      page.getByText("Grasp will let you know when you can start using it.")
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "See how the interviews are going" })
+    ).toHaveCount(0);
     const { gate } = await adminSnapshot();
     expect(gate.open).toBe(false);
-    await expect(signInAs(localAdmin)).rejects.toThrow(/opens_soon/u);
 
-    // On Grasp's go, they sign in to the platform like everyone else.
+    // The platform stays closed to them, as anyone's in the setup.
+    await page.goto("/");
+    await page.waitForURL((url) => url.pathname === "/setup");
+    await expect(waiting).toBeVisible();
+
+    // On Grasp's go, their next page is the platform's, on the same session.
     await adminCommand({ type: "onboarding.gate.open", payload: {} });
-    await signInTo(page.context(), await signInConfiguredAdmin());
     await page.goto("/");
     await expect(page).toHaveURL((url) => url.pathname === "/");
+    await expect(waiting).toHaveCount(0);
   } finally {
     await adminCommand({ type: "onboarding.flow", payload: { flow: null } });
     await adminCommand({ type: "onboarding.gate.open", payload: {} });

@@ -42,8 +42,8 @@ describe("starting the onboarding over", () => {
 
   it("is refused by the object anywhere but a local stack", async () => {
     const stub = onboardingStore(env);
-    await runInDurableObject(stub, async (store: Onboarding) => {
-      await store.finishSteps(["welcome"], by);
+    await runInDurableObject(stub, (store: Onboarding) => {
+      store.finishSteps(["welcome"], by);
     });
     await expect(stub.startOverLocally()).resolves.toBeFalsy();
     const place = await stub.place();
@@ -57,11 +57,12 @@ describe("starting the onboarding over", () => {
         ...env,
         DEV_SKIP_ROUTER_SECRET: "true",
       });
-      await local.finishSteps(["welcome", "ai"], by);
+      local.finishSteps(["welcome", "ai"], by);
       await expect(local.startOverLocally()).resolves.toBeTruthy();
       expect(local.place()).toStrictEqual({ done: [] });
-      const again = await local.finishSteps(["welcome"], by);
-      expect(again.done).toStrictEqual(["welcome"]);
+      expect(local.finishSteps(["welcome"], by).done).toStrictEqual([
+        "welcome",
+      ]);
     });
   });
 });

@@ -30,11 +30,6 @@
  *   and unanswered.
  * - Someone Settings › Stephen doesn't let reach him, here or at all
  *   (`stephenFor`), is told so in one line, and nothing they wrote is read.
- * - A member the company's gate keeps out while it is onboarding (anyone
- *   but its admins, and its admins too while it waits for Grasp's go) is
- *   asked of the gate as their sign-in is (onboarding/gate.ts
- *   `memberMayBeIn`), told so in one line, and nothing they wrote is
- *   read. Their button presses run nothing.
  * - One of the client's own people Grasp hasn't seen yet whom the
  *   organization's directory holds, by the object id Teams verified, is
  *   made a member from it and answered at once, with no sign-in first
@@ -85,7 +80,6 @@ import { channelConversations } from "../db/core/schema.ts";
 import { insertWhere } from "../db/insert-where.ts";
 import { inJurisdiction } from "../durable-objects.ts";
 import { errorResponse } from "../errors.ts";
-import { memberMayBeIn } from "../onboarding/gate.ts";
 import { boundedText, jsonOf } from "../request-body.ts";
 import { stephenFor } from "../stephen-reach.ts";
 import { offerChannelLink } from "./accounts.ts";
@@ -198,8 +192,7 @@ type DoorLine =
   | "removed"
   | "signIn"
   | "signInAskAgain"
-  | "notTurnedOn"
-  | "notOpenYet";
+  | "notTurnedOn";
 
 /**
  * A Teams activity, as far as the door reads it. Its text is read only to
@@ -617,17 +610,6 @@ const notKnown = async (
 };
 
 /**
- * Whether the company's gate lets the member `userId` in now, asked as
- * their sign-in asks it (onboarding/gate.ts `memberMayBeIn`): anyone once
- * it is open; while it is closed, its admins, until the company waits
- * for Grasp's go. Without a sign-in config nobody is, as nobody signs in.
- */
-const gateLetsIn = async (env: Env, userId: string): Promise<boolean> => {
-  const config = signInConfig(env);
-  return config !== undefined && (await memberMayBeIn(env, config, userId));
-};
-
-/**
  * What the door does with a message before the Chat SDK sees it: the line
  * it sends and nothing more, or the member it is from.
  */
@@ -677,9 +659,6 @@ const gate = async (
   const writer = await writerOf(env, "teams", oid);
   switch (writer.kind) {
     case "member": {
-      if (!(await gateLetsIn(env, writer.userId))) {
-        return { line: "notOpenYet" };
-      }
       // Known only from the directory: answered while it still holds them.
       if (
         writer.fromDirectory &&
@@ -843,7 +822,7 @@ const slackPressResponse = async (
     return acknowledged;
   }
   const writer = await writerOf(env, "slack", user.id);
-  if (writer.kind !== "member" || !(await gateLetsIn(env, writer.userId))) {
+  if (writer.kind !== "member") {
     return acknowledged;
   }
   const reach = await stephenFor(env, writer.userId, "slack");
@@ -966,9 +945,7 @@ const slackGate = async (
   }
   const writer = await writerOf(env, "slack", event.user);
   if (writer.kind === "member") {
-    return (await gateLetsIn(env, writer.userId))
-      ? { userId: writer.userId }
-      : { line: "notOpenYet" };
+    return { userId: writer.userId };
   }
   await keepFirstQuestion(state, keptKey("slack", event.user), event.text);
   return { link: true };

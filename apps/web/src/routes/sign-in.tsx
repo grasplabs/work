@@ -43,7 +43,7 @@ const marks: Readonly<Record<string, IconData>> = {
 };
 
 /** Refusals that are no fault of the person's: said plainly, not as a refusal. */
-const plainCodes = new Set(["not_open_yet", "opens_soon"]);
+const plainCodes = new Set(["not_open_yet"]);
 
 /**
  * What no path of this site holds: control characters and spaces, which

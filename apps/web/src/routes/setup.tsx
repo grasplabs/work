@@ -11,7 +11,11 @@ import type {
 } from "@grasp-os/shared/onboarding";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
 import type { OnboardingDocument } from "@grasp-os/shared/onboarding-documents";
-import { flowOpening, flowScreens } from "@grasp-os/shared/onboarding-flow";
+import {
+  flowInterviews,
+  flowOpening,
+  flowScreens,
+} from "@grasp-os/shared/onboarding-flow";
 import type {
   OnboardingFlow,
   SetupPlace,
@@ -63,6 +67,7 @@ import type {
 } from "../onboarding/setup.ts";
 import { smoothly } from "../onboarding/smoothly.ts";
 import { StepVoice } from "../onboarding/step-voice.tsx";
+import { WaitingForGo } from "../onboarding/waiting-for-go.tsx";
 import { returnPathOf, signInErrorSearch } from "../sign-in-errors.ts";
 import { useCore } from "../use-core.ts";
 
@@ -121,32 +126,6 @@ const notePlace = async (
   } catch {
     // Said again with the next screen.
   }
-};
-
-/**
- * Where the admin who finished waits for Grasp's go: the sign-in page,
- * saying they are done and Grasp opens soon (`opens_soon`), as it says to
- * anyone who signs in meanwhile. Into the platform from there once Grasp
- * is open.
- */
-const waitingHref = `/sign-in?${new URLSearchParams({ returnTo: "/", error: "opens_soon" }).toString()}`;
-
-/**
- * Past the last screen of a flow that opens only on Grasp's go: core,
- * hearing every screen is finished, ends the admin's session (unless
- * Grasp gave its go already), and the page loads again where it is as it
- * finds the session gone. So the address is the waiting page's before
- * core hears it, and the page loads it again itself after: whichever load
- * comes first, it is that page. Should Grasp be open already, it sends
- * them on into the platform.
- */
-const waitForGo = async (
-  core: ReturnType<typeof useCore>,
-  finished: SetupPath
-): Promise<void> => {
-  window.history.replaceState(null, "", waitingHref);
-  await notePlace(core, [...finished]);
-  window.location.reload();
 };
 
 /**
@@ -219,6 +198,22 @@ const progressOf = (
         share: part.share,
       };
 
+/**
+ * Whether the admin waits for Grasp's go: in a flow that opens only on
+ * it, with no go yet, once they went past its last screen in this visit
+ * (`finishedNow`), or open the setup without a step asked for, every
+ * screen finished. A screen asked for by name is still theirs to see.
+ */
+const waitsForGo = (
+  data: Pick<Loaded, "flow" | "place" | "behind">,
+  path: SetupPath,
+  { finishedNow, asked }: { finishedNow: boolean; asked: boolean }
+): boolean =>
+  flowOpening(data.flow) === "go" &&
+  !data.behind &&
+  (finishedNow ||
+    (!asked && path.every((screen) => data.place.done.includes(screen))));
+
 const Setup = () => {
   const { i18n, t } = useLingui();
   // The parts the setup is told in, named on the track along the page's foot.
@@ -267,6 +262,11 @@ const Setup = () => {
     void turnTo(next);
   };
   const onGo = data !== null && flowOpening(data.flow) === "go";
+  // Past the last screen of a flow that opens only on Grasp's go, in this visit.
+  const [finishedNow, setFinishedNow] = useState(false);
+  const waiting =
+    data !== null &&
+    waitsForGo(data, path, { finishedNow, asked: asked !== undefined });
   // The screen after this one; past the last, every screen is finished
   // and the admin is in the platform, or waits for Grasp's go.
   const onward = async (): Promise<void> => {
@@ -275,11 +275,13 @@ const Setup = () => {
       await turnTo(next);
       return;
     }
-    if (onGo) {
-      await waitForGo(core, path);
+    await notePlace(core, [...path]);
+    // Grasp's go not given yet: they wait here (`waitsForGo`).
+    if (onGo && !data?.behind) {
+      setFinishedNow(true);
+      await navigate({ to: "/setup", replace: true });
       return;
     }
-    await notePlace(core, [...path]);
     await navigate({ to: "/" });
   };
 
@@ -293,6 +295,14 @@ const Setup = () => {
   // Never on the path: narrows the step to a screen that is shown.
   if (retired(step)) {
     return <Navigate replace to="/" />;
+  }
+  if (waiting) {
+    return (
+      <WaitingForGo
+        interviews={flowInterviews(data.flow)}
+        userId={identity.userId}
+      />
+    );
   }
   return (
     <CalmFrame
@@ -400,6 +410,8 @@ interface Loaded {
   places: OnboardingPlaces | null;
   /** What Grasp's AI has to call; null when core can't say. */
   ai: AiReadiness | null;
+  /** Whether the onboarding is behind the admin, as core says: where Grasp opens only on its go, once it gave it. */
+  behind: boolean;
 }
 
 export const Route = createFileRoute("/setup")({
@@ -469,6 +481,7 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
+        behind,
       ] = await Promise.all([
         session.onboarding.view(),
         session.onboarding.links(),
@@ -482,6 +495,7 @@ export const Route = createFileRoute("/setup")({
         aiReadinessOf(session),
         session.onboarding.place(),
         session.onboarding.flow(),
+        session.onboarding.behind(),
       ]);
       return {
         view,
@@ -496,6 +510,7 @@ export const Route = createFileRoute("/setup")({
         ai,
         place,
         flow,
+        behind,
       };
     }),
   component: Setup,

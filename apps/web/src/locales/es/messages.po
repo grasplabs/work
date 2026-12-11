@@ -8684,6 +8684,10 @@ msgstr "Grasp lo está construyendo. Tarda uno o dos minutos."
 msgid "Grasp is busy for a moment. Your interview opens by itself shortly."
 msgstr "Grasp está ocupado un momento. Tu entrevista se abrirá sola enseguida."
 
+#: src/onboarding/waiting-for-go.tsx
+msgid "Grasp is now processing your team’s interviews as they come in. Grasp will let you know when you can start using it."
+msgstr "Grasp está procesando las entrevistas de tu equipo a medida que llegan. Grasp te avisará cuando puedas empezar a usarlo."
+
 #: src/error-words.ts
 msgid "Grasp is still answering in this chat. Wait for it to finish, or stop it."
 msgstr "Grasp todavía está respondiendo en este chat. Espera a que termine o detenlo."
@@ -8871,6 +8875,10 @@ msgstr "Grasp se actualizó después de que se pidiera esto, así que no se pued
 #: src/route-error-reason.ts
 msgid "Grasp was updated while this page was open. Try again to load the new version."
 msgstr "Grasp se actualizó mientras esta página estaba abierta. Vuelve a intentarlo para cargar la nueva versión."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "Grasp will let you know when you can start using it."
+msgstr "Grasp te avisará cuando puedas empezar a usarlo."
 
 #: src/apps/app-code.tsx
 msgid "Grasp writes the first version in the chat."
@@ -16289,6 +16297,10 @@ msgstr "Seguridad"
 msgid "See an example"
 msgstr "Ver un ejemplo"
 
+#: src/onboarding/waiting-for-go.tsx
+msgid "See how the interviews are going"
+msgstr "Ver cómo van las entrevistas"
+
 #: src/drafts/draft-history.tsx
 msgid "See it"
 msgstr "Verla"
@@ -18312,6 +18324,14 @@ msgstr "Esa presentación de formación también ayuda"
 #: src/sign-in-errors.ts
 msgid "That way of signing in isn't set up here."
 msgstr "Esa forma de iniciar sesión no está configurada aquí."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "That’s everything I need from you for now. I’ll let you know when you can start using Grasp."
+msgstr "Eso es todo lo que necesito de ti por ahora. Te avisaré cuando puedas empezar a usar Grasp."
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "That’s everything I need from you for now. I’m working through your team’s interviews as they come in, and I’ll let you know when you can start using Grasp."
+msgstr "Eso es todo lo que necesito de ti por ahora. Voy procesando las entrevistas de tu equipo a medida que llegan, y te avisaré cuando puedas empezar a usar Grasp."
 
 #: src/onboarding/plan-story.tsx
 msgid "That’s everything. Here’s a quick look at what happens next."
@@ -23569,10 +23589,6 @@ msgstr "Tu empresa no ofrece esta aplicación."
 msgid "Your company doesn't offer this connection. An admin can offer it."
 msgstr "Tu empresa no ofrece esta conexión. Un administrador puede ofrecerla."
 
-#: src/sign-in-errors.ts
-msgid "Your company has finished setting up Grasp, and it opens for everyone soon. If you were invited to an interview, open the link you were sent."
-msgstr "Tu empresa ya ha terminado de configurar Grasp, y pronto estará abierto para todos. Si te han invitado a una entrevista, abre el enlace que te enviaron."
-
 #: src/apps/apps-overview.tsx
 msgid "Your company has no other Apps yet."
 msgstr "Tu empresa aún no tiene otras aplicaciones."
@@ -23747,6 +23763,10 @@ msgstr "Tu ejecución de la versión {version} terminó: {status}"
 #: src/pages/frame-failure.tsx
 msgid "Your session has ended"
 msgstr "Tu sesión ha terminado"
+
+#: src/onboarding/waiting-for-go.tsx
+msgid "Your setup is finished"
+msgstr "Tu configuración está lista"
 
 #: src/routes/_shell.settings.profile.tsx
 msgid "Your sign-in, which your admin changes"

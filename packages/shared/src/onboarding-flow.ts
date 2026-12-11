@@ -316,16 +316,3 @@ export const onboardingBehind = ({
  */
 export const flowOpening = (flow: OnboardingFlow): FlowOpens | "at_once" =>
   flowScreens(flow).length > 0 ? flow.opens : "at_once";
-
-/**
- * Whether the company waits for Grasp's go by this flow, with the screens
- * its admins finished (`done`): its Grasp opens only on that go, and every
- * screen is finished. While its gate is closed, its admins then stay out
- * with everyone else (core's onboarding/gate.ts).
- */
-export const flowWaitsForGo = (
-  flow: OnboardingFlow,
-  done: readonly string[]
-): boolean =>
-  flowOpening(flow) === "go" &&
-  flowScreens(flow).every((screen) => done.includes(screen));

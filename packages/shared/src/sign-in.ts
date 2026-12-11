@@ -15,9 +15,6 @@ const signInRefusals = [
   // The deployment is onboarding: only its admins and Grasp's staff come in
   // until Grasp's go (core's onboarding/gate.ts).
   "not_open_yet",
-  // The same, once its admins finished an onboarding that opens only on
-  // Grasp's go: they wait for it too.
-  "opens_soon",
 ] as const;
 export type SignInRefusal = (typeof signInRefusals)[number];
 

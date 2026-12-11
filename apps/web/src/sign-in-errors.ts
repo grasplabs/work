@@ -19,7 +19,6 @@ const messages: Readonly<Record<SignInErrorCode, MessageDescriptor>> = {
   email_missing: msg`This account has no email address, so Grasp can't sign you in with it. Ask your IT admin to add an email address to the account, or sign in with an account that has a mailbox.`,
   staff_access_off: msg`This organization doesn't let Grasp staff sign in right now.`,
   not_open_yet: msg`Grasp isn't open for everyone yet: your company's admins are still setting it up. If you were invited to an interview, open the link you were sent.`,
-  opens_soon: msg`Your company has finished setting up Grasp, and it opens for everyone soon. If you were invited to an interview, open the link you were sent.`,
   "account not linked": msg`This email address already belongs to an account that signs in another way. Sign in that way, or ask an admin.`,
   state_mismatch: msg`Sign-in took too long or was started in another browser. Sign in again.`,
   state_not_found: msg`Sign-in took too long or was started in another browser. Sign in again.`,

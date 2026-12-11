@@ -9,8 +9,6 @@ import type { StartFacts } from "../src/admin/getting-started.ts";
 /** A company just added with the whole onboarding: closed, its admin named, nothing else yet. */
 const added: StartFacts = {
   gate: { open: false, openedAt: null },
-  onGo: false,
-  waits: false,
   admins: ["ada@acme.test"],
   interviews: true,
   roster: false,
@@ -27,10 +25,6 @@ const standing = (facts: StartFacts) =>
 /** What the links' row says of what they wait for. */
 const linksOf = (facts: StartFacts) =>
   startItems(facts).find(({ id }) => id === "links")?.detail;
-
-/** What the closed gate's row says of who comes in. */
-const closedOf = (facts: StartFacts) =>
-  startItems(facts).find(({ id }) => id === "closed")?.detail;
 
 describe("getting a company started", () => {
   it("leaves Grasp the agreements for a company just added, and waits for its admin for the rest", () => {
@@ -98,17 +92,5 @@ describe("getting a company started", () => {
       quietReady: true,
       quietOpened: true,
     });
-  });
-
-  it("says who comes in while it is closed by how it opens: its admins until they finish, where it opens only on Grasp's go, and then nobody", () => {
-    expect([
-      closedOf(added),
-      closedOf({ ...added, onGo: true }),
-      closedOf({ ...added, onGo: true, waits: true }),
-    ]).toStrictEqual([
-      "Only its admins and Grasp’s staff come in until it opens.",
-      "Only its admins and Grasp’s staff come in until Grasp gives its go, its admins until they finish their steps.",
-      "Only Grasp’s staff come in until Grasp gives its go: its admins finished their steps, and wait for it too.",
-    ]);
   });
 });

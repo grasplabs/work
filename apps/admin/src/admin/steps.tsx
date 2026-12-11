@@ -576,14 +576,11 @@ const Opens = ({
   clientId,
   gate,
   paused,
-  waits,
 }: {
   view: OrgView;
   clientId: string;
   gate: GateState;
   paused: boolean;
-  /** Whether the company waits for Grasp's go once it is closed. */
-  waits: boolean;
 }) => {
   const { knowledge } = view;
   const notKnown = view.works.filter(
@@ -620,12 +617,7 @@ const Opens = ({
                 label={`${knowledge.percent}% of what Grasp needs is known.`}
               />
             </div>
-            <GateControls
-              clientId={clientId}
-              gate={gate}
-              paused={paused}
-              waits={waits}
-            />
+            <GateControls clientId={clientId} gate={gate} paused={paused} />
           </div>
           <div aria-live="polite">
             <GoLine view={view} />
@@ -696,7 +688,6 @@ export const OrgSteps = ({
   paused,
   gate,
   flow,
-  waits,
 }: {
   view: OrgView;
   /** The step asked for: it opens while the flow has it and it opens here. */
@@ -708,8 +699,6 @@ export const OrgSteps = ({
   gate: GateState;
   /** How much onboarding the company goes through; none from a Grasp that says no flow. */
   flow: OnboardingFlow | undefined;
-  /** Whether the company waits for Grasp's go once it is closed (`flowWaitsForGo`). */
-  waits: boolean;
 }) => {
   const shown = stagesIn(flow);
   const stage = stageShown(shown, asked, view.stages);
@@ -722,13 +711,7 @@ export const OrgSteps = ({
       {stage === "research" ? <Research view={view} /> : null}
       {stage === "connected" ? <Company view={view} /> : null}
       {stage === "open" ? (
-        <Opens
-          clientId={clientId}
-          gate={gate}
-          paused={paused}
-          view={view}
-          waits={waits}
-        />
+        <Opens clientId={clientId} gate={gate} paused={paused} view={view} />
       ) : null}
       {stage === "open" ? (
         // Keyed by the company: another's state never carries over.

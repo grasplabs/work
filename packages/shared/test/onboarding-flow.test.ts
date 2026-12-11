@@ -9,7 +9,6 @@ import {
   flowInterviews,
   flowProblemOf,
   flowSteps,
-  flowWaitsForGo,
   onboardingBehind,
   onboardingFlowSchema,
   setupSteps,
@@ -354,28 +353,6 @@ describe("an onboarding flow", () => {
       staffFinished: true,
       open: true,
       noScreens: "at_once",
-    });
-  });
-
-  it("waits for Grasp's go once every screen of a flow that opens on it is finished, and never on one that opens as the admin finishes", () => {
-    const onGo: OnboardingFlow = { ...defaultFlow, opens: "go" };
-    const screens = flowScreens(onGo);
-    expect({
-      halfWay: flowWaitsForGo(onGo, screens.slice(0, -1)),
-      finished: flowWaitsForGo(onGo, screens),
-      // A screen staff switch on later is one more to finish.
-      screenAdded: flowWaitsForGo(
-        { ...onGo, steps: stepsOf(flowSteps) },
-        screens.filter((screen) => screen !== "documents")
-      ),
-      asTheyFinish: flowWaitsForGo(defaultFlow, screens),
-      noOnboarding: flowWaitsForGo({ ...flowPresets.none, opens: "go" }, []),
-    }).toStrictEqual({
-      halfWay: false,
-      finished: true,
-      screenAdded: false,
-      asTheyFinish: false,
-      noOnboarding: false,
     });
   });
 

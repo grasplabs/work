@@ -4,11 +4,7 @@ import type { SignInConfig } from "@grasp-os/shared/deployment-config";
 import type { OnboardingView } from "@grasp-os/shared/onboarding";
 import { noChoices } from "@grasp-os/shared/onboarding-choices";
 import type { SetupChoices } from "@grasp-os/shared/onboarding-choices";
-import {
-  flowOpening,
-  flowScreens,
-  flowWaitsForGo,
-} from "@grasp-os/shared/onboarding-flow";
+import { flowOpening, flowScreens } from "@grasp-os/shared/onboarding-flow";
 import {
   gateThresholdDefault,
   gateThresholds,
@@ -21,17 +17,7 @@ import type {
   GateView,
   KnownPart,
 } from "@grasp-os/shared/onboarding-gate";
-import {
-  and,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  isNull,
-  not,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, not, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { z } from "zod";
@@ -59,56 +45,24 @@ import { onboardingStore } from "./store-stub.ts";
 //   behind it (identity.ts `sessionIdentity`), and opening the gate ends
 //   it, so they sign in again as a member.
 // - A session from before the gate closed: closing it ends every session
-//   but staff's, the admins' and interviews', in the same batch.
-// - Someone in the company talking to Stephen in a chat app (Teams,
-//   Slack) while the gate is closed: the door asks the gate of every
-//   member who writes, as their sign-in does (`memberMayBeIn`,
-//   channels/door.ts), and tells them Grasp isn't open yet.
+//   but staff's, the admins' and interviews', in the same batch. Closing
+//   it again, while it is closed, ends no interview.
 // - Opening or closing it without a trace, or by anyone else: only staff
 //   move it, and each move is in the audit log as the staff member.
 //
 // Where the company's flow opens only on Grasp's go (`opens: "go"`,
 // @grasp-os/shared/onboarding-flow), its admins finishing every screen
-// opens nothing, and they wait for the go like everyone else
-// (`waitsForGo`): from then until the gate opens, the gate lets no admin
-// of the company in. What it can't let happen then, and what stops it:
-//
-// - An admin who finished reaching the platform on the session they
-//   finished on, or on one from before, or through a chat app: the
-//   moment the company waits, every session but staff's and interviews'
-//   ends (`holdBehindClosedGate`), and the door answers no admin then.
-//   The company starts waiting by a change to the onboarding's object
-//   (the last screen finished, or staff setting such a flow on a finished
-//   onboarding), or by staff closing the gate again.
-// - An admin signing in again, a second admin, one an admin made, one
-//   invited as one, or one the config names: the gate's checks of a
-//   sign-in let no admin in while the company waits (`mayComeIn`,
-//   `adminsMayComeIn`, `memberMayBeIn`), checked again once the session
-//   is stored (auth.ts). They are told Grasp opens soon (`opens_soon`).
-// - Staff switching the mode under a finished onboarding: to `go`, it
-//   holds the admins at once; back to opening as the admin finishes, it
-//   opens to everyone at once, as that flow says (`openAsFlowSays`). A
-//   screen staff add later makes the onboarding unfinished again: its
-//   admins come back in to do it.
-// - Grasp's staff held with them: their sessions stay, and the platform
-//   is open to them once every screen is finished (rpc.ts `behind`).
-// - The waiting outliving Grasp's go: opening the gate lets everyone in,
-//   the admins with them. Closing it again holds them again.
-// - Ending the sessions failing, or racing what makes the company wait.
-//   The two facts are in two stores, the flow and the screens finished
-//   in the onboarding's object, the gate and the sessions here, so no one
-//   transaction holds both. Each side writes first and reads the other
-//   after:
-//   - The object notes in the transaction of its change that a hold is
-//     owed, then ends the sessions, the gate's check part of that delete;
-//     what fails is its alarm's to do again, until it is done, with no
-//     page or person asking (store.ts `holdIfWaiting`).
-//   - Closing the gate ends the admins' sessions in its batch where the
-//     company waits already, and asks the object again once the batch
-//     landed, so a last screen finished meanwhile is held too.
-//   - A sign-in asks the gate again once its session is stored.
-//   Whichever lands last sees both, so no order leaves an admin's session
-//   standing.
+// opens nothing (`openAsFlowSays`): the gate stays closed until staff
+// open it, and everyone but the admins and staff stays out as above.
+// The admins who finished are held as one still in the onboarding is:
+// the onboarding isn't behind them (rpc.ts `behind`), so the platform's
+// pages stay closed to them and they wait on a page that says so
+// (apps/web's landing.ts); signed in, as admins, with nothing more or
+// less than an admin mid-onboarding may do. Opened, they go on at their
+// next page, without signing in again. Grasp's staff are never held:
+// once every screen is finished the onboarding is behind them. Staff
+// switching the flow back to opening as its admin finishes, on one
+// finished, opens the gate to everyone at once, as that flow says.
 //
 // A deployment whose gate was never moved is open, unless it was made
 // closed: one staff added with an onboarding starts closed
@@ -187,68 +141,44 @@ const isAdminMember = (env: Pick<Env, "SIGN_IN">): SQL =>
   activeMember(env, users.id, ["admin"]);
 
 /**
- * Whether the company waits for Grasp's go: its flow opens only on it,
- * and its admins finished every screen. While the gate is closed, its
- * admins then stay out too.
- */
-export const waitsForGo = async (env: Env): Promise<boolean> => {
-  const store = onboardingStore(env);
-  const [{ flow }, { done }] = await Promise.all([store.flow(), store.place()]);
-  return flowWaitsForGo(flow, done);
-};
-
-/**
- * Whether the gate lets the company's admins in now: always while it is
- * open; while it is closed, unless the company waits for Grasp's go.
- */
-export const adminsMayComeIn = async (env: Env): Promise<boolean> => {
-  const { closedAt } = await stored(env);
-  return closedAt === null || !(await waitsForGo(env));
-};
-
-/**
  * Whether `email` may sign in through the company's IdP now: anyone while
  * the gate is open; while it is closed, the admins the deployment's config
  * names, and every member who is an admin, so the onboarding is all of
- * its admins' to do, not the first one's alone; none of them once the
- * company waits for Grasp's go.
+ * its admins' to do, not the first one's alone.
  */
 export const mayComeIn = async (
-  env: Env,
+  env: GateEnv,
   config: SignInConfig,
   email?: string
 ): Promise<boolean> => {
+  const address = email?.toLowerCase();
+  if (address !== undefined && config.admins.includes(address)) {
+    return true;
+  }
   const { closedAt } = await stored(env);
   if (closedAt === null) {
     return true;
   }
-  const address = email?.toLowerCase();
   if (address === undefined) {
     return false;
   }
-  if (!config.admins.includes(address)) {
-    const [admin] = await drizzle(env.DB)
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(sql`lower(${users.email})`, address), isAdminMember(env)))
-      .limit(1);
-    if (admin === undefined) {
-      return false;
-    }
-  }
-  return !(await waitsForGo(env));
+  const [admin] = await drizzle(env.DB)
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(sql`lower(${users.email})`, address), isAdminMember(env)))
+    .limit(1);
+  return admin !== undefined;
 };
 
 /**
  * Whether the member `userId` may hold a session now, as they are once
  * they joined: anyone while the gate is open; while it is closed, an
- * admin the deployment's config names, or a member who is an admin now,
- * unless the company waits for Grasp's go. Asked after their membership
- * is made, so whoever came in as the admin they were about to be, and
- * joined as less, is not let in after all.
+ * admin the deployment's config names, or a member who is an admin now.
+ * Asked after their membership is made, so whoever came in as the admin
+ * they were about to be, and joined as less, is not let in after all.
  */
 export const memberMayBeIn = async (
-  env: Env,
+  env: Pick<Env, "DB" | "SIGN_IN">,
   config: SignInConfig,
   userId: string
 ): Promise<boolean> => {
@@ -262,13 +192,11 @@ export const memberMayBeIn = async (
   if (user === undefined) {
     return false;
   }
-  const { closedAt } = await stored(env);
-  if (closedAt === null) {
+  if (config.admins.includes(user.email.toLowerCase())) {
     return true;
   }
-  const admin =
-    config.admins.includes(user.email.toLowerCase()) || user.admin === 1;
-  return admin && !(await waitsForGo(env));
+  const { closedAt } = await stored(env);
+  return closedAt === null || user.admin === 1;
 };
 
 const part = (source: KnownPart["source"], known: number): KnownPart => ({
@@ -358,11 +286,9 @@ export const gateView = async (
 
 /**
  * Closes the gate, and ends every session but staff's, interviews' and
- * the admins' (those the config names, and every member who is one), the
- * admins' too where the company waits for Grasp's go: one batch, with its
- * audit event, so either all of it happened and is on record, or none.
- * Then the onboarding's object is asked whether the company waits now,
- * so a last screen finished as the gate closed holds its admins as well.
+ * the admins' (those the config names, and every member who is one): one
+ * batch, with its audit event, so either all of it happened and is on
+ * record, or none.
  */
 export const closeGate = async (
   env: Env,
@@ -372,7 +298,6 @@ export const closeGate = async (
   const db = drizzle(env.DB);
   const now = new Date();
   const { threshold } = await stored(env);
-  const waits = await waitsForGo(env);
   const admins = db
     .select({ id: users.id })
     .from(users)
@@ -405,7 +330,7 @@ export const closeGate = async (
         and(
           eq(sessions.staff, false),
           eq(sessions.interview, false),
-          waits ? undefined : not(inArray(sessions.userId, admins))
+          not(inArray(sessions.userId, admins))
         )
       )
       .returning({ userId: sessions.userId }),
@@ -413,46 +338,6 @@ export const closeGate = async (
   identityChanged(
     env,
     results[2].map(({ userId }) => userId)
-  );
-  await onboardingStore(env).holdIfWaiting();
-};
-
-/**
- * Ends every session of the company's own people but those for an
- * interview alone, while the gate is closed, as the onboarding's object
- * holds the company waiting for Grasp's go: its admins are held out with
- * everyone else. Only staff's and interviews' stay. The gate's check is
- * part of the delete, so one that opened meanwhile ends nobody's. Nothing
- * to put on record of its own: what made the company wait is (the last
- * screen finished, staff's flow, or staff closing the gate).
- */
-export const holdBehindClosedGate = async (env: Env): Promise<void> => {
-  // A deployment that starts closed keeps that first (`stored`).
-  await stored(env);
-  const db = drizzle(env.DB);
-  const ended = await db
-    .delete(sessions)
-    .where(
-      and(
-        eq(sessions.staff, false),
-        eq(sessions.interview, false),
-        exists(
-          db
-            .select({ id: onboardingGate.id })
-            .from(onboardingGate)
-            .where(
-              and(
-                eq(onboardingGate.id, gateRow),
-                isNotNull(onboardingGate.closedAt)
-              )
-            )
-        )
-      )
-    )
-    .returning({ userId: sessions.userId });
-  identityChanged(
-    env,
-    ended.map(({ userId }) => userId)
   );
 };
 
@@ -532,15 +417,14 @@ export const setGateThreshold = async (
  * Opens the gate where the company's flow says it opens by itself, as
  * `by`, on what they just did. Staff who `set` the flow open it at once
  * where the company goes through no onboarding, and where its admin
- * already finished every screen of a flow that opens as they finish. The
- * admin who `finished` a screen opens it once every screen is finished,
- * whether or not its people are interviewed (they are, inside the
- * platform), and only where the gate was never opened before: once it
- * was, closing it again is staff's decision, and only staff undo it.
- * Said again after an opening that failed, it opens then. Opening is all
- * it does: a flow never closes the gate, and an open gate is left as it
- * is. A flow that opens only on Grasp's go never opens it (the
- * onboarding's object holds its admins: store.ts `holdIfWaiting`).
+ * already finished every screen the flow has. The admin who `finished` a
+ * screen opens it once every screen is finished, whether or not its
+ * people are interviewed (they are, inside the platform), and only where
+ * the gate was never opened before: once it was, closing it again is
+ * staff's decision, and only staff undo it. Said again after an opening
+ * that failed, it opens then. Opening is all it does: a flow never
+ * closes the gate, and an open gate is left as it is. A flow that opens
+ * only on Grasp's go never opens it: only staff do, on the go.
  */
 export const openAsFlowSays = async (
   env: Env,

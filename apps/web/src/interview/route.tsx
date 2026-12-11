@@ -218,9 +218,7 @@ const SignOut = ({ core }: { core: CoreConnection }) => {
  * they are told which account to use; anything else as anywhere.
  */
 const signInRefusal = (error: string, wrongAccount: string): string =>
-  error === "not_open_yet" || error === "opens_soon"
-    ? wrongAccount
-    : signInErrorMessage(error);
+  error === "not_open_yet" ? wrongAccount : signInErrorMessage(error);
 
 /**
  * Before the interview: the company's sign-in, and that it is recorded

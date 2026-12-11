@@ -25,7 +25,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { AgreementsAction } from "./agreements.tsx";
-import { closeConfirm, CommandButton } from "./commands.tsx";
+import { CommandButton } from "./commands.tsx";
 import { startItems, started } from "./getting-started.ts";
 import type { StartFacts, StartItem } from "./getting-started.ts";
 
@@ -79,14 +79,11 @@ const ActionOf = ({
   clientId,
   agreements,
   told,
-  waits,
 }: {
   item: StartItem;
   clientId: string;
   agreements: AgreementsRead;
   told: boolean;
-  /** Whether the company waits for Grasp's go once it is closed. */
-  waits: boolean;
 }) => {
   if (item.state !== "todo") {
     return null;
@@ -99,7 +96,12 @@ const ActionOf = ({
       <CommandButton
         clientId={clientId}
         command={{ type: "onboarding.gate.close", payload: {} }}
-        confirm={closeConfirm(waits)}
+        confirm={{
+          title: "Close the company’s Grasp?",
+          description:
+            "Everyone but its admins and Grasp’s staff is signed out, and nobody else comes in until Grasp gives its go.",
+          action: "Close it",
+        }}
       >
         Close it
       </CommandButton>
@@ -153,7 +155,6 @@ export const GettingStarted = ({
                 clientId={clientId}
                 item={item}
                 told={facts.told}
-                waits={facts.waits}
               />
             </ItemActions>
           </Item>
