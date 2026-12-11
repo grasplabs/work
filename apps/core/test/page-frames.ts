@@ -24,11 +24,12 @@ import type { RpcStub } from "capnweb";
 import { createExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { parse } from "es-module-lexer/js";
+import { onTestFinished, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { appAddress } from "../src/app-addresses.ts";
 import { PageFrameRpc } from "../src/app-frame-rpc.ts";
-import { openFrame } from "../src/app-hosts.ts";
+import { moduleCheckMs, openFrame } from "../src/app-hosts.ts";
 import core from "../src/index.ts";
 import type { FrameRun } from "../src/page-delivery.ts";
 import { frameKey } from "../src/page-frame.ts";
@@ -136,6 +137,19 @@ export const openedStaged = async (
     updates,
   }),
 });
+
+/**
+ * Moves the clock on past the moment a module's check that passed is kept
+ * (app-hosts.ts `moduleChecks`): the next module asked for reads who asks,
+ * and where its file stands, again. The clock runs as it did once the
+ * test ends.
+ */
+export const pastModuleChecks = (): void => {
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + moduleCheckMs });
+};
 
 /** App `app`'s published address, its origin, as its frames are opened at. */
 export const addressOf = async (app: string): Promise<string> => {

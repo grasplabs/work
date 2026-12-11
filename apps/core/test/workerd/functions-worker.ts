@@ -71,6 +71,7 @@ const { manifest } = inspectApp(
         awaitsLeaf: stub(),
         waitsInside: stub(),
         catches: stub(),
+        counts: stub(),
       },
     },
     migrations: [],
@@ -87,9 +88,14 @@ const runner = `export const runFunction = async (registered, path, args, channe
   return await fn(channel, args);
 };`;
 
-/** The App's registration: each function by its path. */
-const appModule = `export default {
+/**
+ * The App's registration: each function by its path, and the calls of
+ * `jobs.counts` its isolate served, its module state.
+ */
+const appModule = `let counted = 0;
+export default {
   "jobs.echo": async (channel, args) => args,
+  "jobs.counts": async () => ({ n: (counted += 1) }),
   "jobs.busy": async () => { for (;;) {} },
   "jobs.waits": async () => { await scheduler.wait(60000); return { n: 0 }; },
   "jobs.hogs": async () => { const held = []; for (;;) { held.push(new Array(1e6).fill(1)); await scheduler.wait(1); } },

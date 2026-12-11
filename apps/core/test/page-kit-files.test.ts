@@ -172,12 +172,12 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         compressed: {
           status: 200,
           encoding: "br",
-          vary: "accept-encoding",
+          vary: "accept-encoding, sec-fetch-site, service-worker",
           named: true,
         },
         status: 200,
         encoding: null,
-        vary: "accept-encoding",
+        vary: "accept-encoding, sec-fetch-site, service-worker",
         cache: "public, max-age=31536000, immutable",
         type: "text/javascript; charset=utf-8",
         named: true,
@@ -185,6 +185,44 @@ describe("the kit's files", { timeout: 60_000 }, () => {
         allowed: true,
       }))
     );
+  });
+
+  it("are kept apart by any cache by whose request they answered: an App's address sends one to its own frame alone, never to another site's ask", async () => {
+    const builder = await signedInApi(idp, "builder");
+    const { id: app } = await builder.api.apps.create({ name: "Kit sites" });
+    await release(builder, app, files);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    if (frame === null) {
+      throw new Error("An opened page has a frame");
+    }
+    const [address = ""] = Object.values(kitAddressesOf(frame));
+    // Each as the site asking: what it gets, and what a cache keys it by.
+    const answers = await Promise.all(
+      ["same-origin", "same-site", "cross-site", "none"].map(async (site) => {
+        const response = await fromFrame(address, "", {
+          "sec-fetch-site": site,
+        });
+        await response.body?.cancel();
+        return {
+          site,
+          status: response.status,
+          vary: response.headers.get("vary"),
+        };
+      })
+    );
+
+    expect(answers).toStrictEqual([
+      {
+        site: "same-origin",
+        status: 200,
+        vary: "accept-encoding, sec-fetch-site, service-worker",
+      },
+      ...["same-site", "cross-site", "none"].map((site) => ({
+        site,
+        status: 403,
+        vary: null,
+      })),
+    ]);
   });
 
   it("serves a file no release has any more from where its build kept it, and nothing at its address but its bytes", async () => {
@@ -329,8 +367,12 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       notTaken: await Promise.all(notTaken.map(sent)),
     }).toStrictEqual({
       twin: true,
-      taken: taken.map(() => "twin, vary accept-encoding"),
-      notTaken: notTaken.map(() => "file, vary accept-encoding"),
+      taken: taken.map(
+        () => "twin, vary accept-encoding, sec-fetch-site, service-worker"
+      ),
+      notTaken: notTaken.map(
+        () => "file, vary accept-encoding, sec-fetch-site, service-worker"
+      ),
     });
   });
 

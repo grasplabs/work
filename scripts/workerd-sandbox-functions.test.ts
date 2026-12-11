@@ -44,14 +44,29 @@ const outcomeSchema = z.union([
 ]);
 
 /** What a failed call's caller gets, or `ok` for one that succeeded. */
+/** The count a call of `jobs.counts` answered, null for none. */
+const countOf = (outcome: z.infer<typeof outcomeSchema>): number | null => {
+  const counted = z
+    .object({ n: z.number() })
+    .safeParse(outcome.ok ? outcome.value : null);
+  return counted.success ? counted.data.n : null;
+};
+
 const failure = (outcome: z.infer<typeof outcomeSchema>) =>
   outcome.ok ? { code: "ok", retryable: false } : outcome.error;
 
 describe("an App's function on the on-prem sandbox", () => {
   let supervisor: SandboxSupervisor;
   let coreUrl: string;
-  /** Processes the supervisor started: one more for each session it ran. */
+  /**
+   * Processes the supervisor started: one more for each session it ran on
+   * a fresh process, as the pool is topped up.
+   */
   let processesStarted = 0;
+  /** Sessions a release's kept process served, which start none. */
+  let releasesReused = 0;
+  /** Sessions run: each on a fresh process, or on its release's kept one. */
+  const sessionsRun = (): number => processesStarted + releasesReused;
 
   beforeAll(async () => {
     supervisor = await startSandboxSupervisor({
@@ -60,6 +75,9 @@ describe("an App's function on the on-prem sandbox", () => {
       log: (event) => {
         if (event.event === "sandbox.process_started") {
           processesStarted += 1;
+        }
+        if (event.event === "sandbox.release_reused") {
+          releasesReused += 1;
         }
       },
     });
@@ -70,6 +88,13 @@ describe("an App's function on the on-prem sandbox", () => {
     await supervisor.stop();
     cleanUp();
   });
+
+  /** Once every session settled, its process kept or gone. */
+  const settled = async (): Promise<void> => {
+    await expect
+      .poll(() => supervisor.stats().inFlight, { timeout: 3000 })
+      .toBe(0);
+  };
 
   const call = async (
     path: string,
@@ -134,6 +159,23 @@ describe("an App's function on the on-prem sandbox", () => {
     }
   });
 
+  it("serves a release's next call in the isolate its last call loaded, its module state kept, as its warm isolate on Cloudflare", async () => {
+    const first = countOf(await call("counts"));
+    await settled();
+    const started = processesStarted;
+    const next = countOf(await call("counts"));
+    await settled();
+
+    expect({
+      next,
+      // Its kept process served it: none was started for it.
+      started: processesStarted - started,
+    }).toStrictEqual({
+      next: first === null ? "no first count" : first + 1,
+      started: 0,
+    });
+  });
+
   it("runs a nested function in an isolate of its own, apart from its caller's globals and channel", async () => {
     const outcome = await call("isolationParent");
     expect(outcome).toMatchObject({ ok: true, value: { n: 1 } });
@@ -155,21 +197,21 @@ describe("an App's function on the on-prem sandbox", () => {
   });
 
   it("runs a nested call still being authorized as its caller returns in the caller's session, never a process of its own", async () => {
-    const before = processesStarted;
+    const before = sessionsRun();
     const outcome = await call("forgetsLeaf", { slowNested: true });
     expect(outcome.ok).toBeTruthy();
     await expect
       .poll(() => supervisor.stats().inFlight, { timeout: 3000, interval: 50 })
       .toBe(0);
-    // Each session's process is replaced as it goes: one session, one more.
+    // One session: on its release's kept process, or on a fresh one.
     await expect
-      .poll(() => processesStarted - before, {
+      .poll(() => sessionsRun() - before, {
         timeout: 3000,
         interval: 50,
       })
       .toBe(1);
     await sleep(500);
-    expect(processesStarted - before).toBe(1);
+    expect(sessionsRun() - before).toBe(1);
   });
 
   it("ends a nested call still being authorized as its caller's deadline passes as function.ended", async () => {

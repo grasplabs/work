@@ -12,7 +12,8 @@
  * never sees capnweb or the session: it can reach exactly what core passed
  * for this call, nothing named by an ID it could guess, and nothing once
  * the session ends (with it, the process: one call per process, but for
- * a process the supervisor keeps for one of core's own programs).
+ * a process the supervisor keeps for one of core's own programs, or for
+ * one App release's calls).
  *
  * Whatever the call says, the isolate gets no network and an empty env:
  * this module sets both, and the sandbox host's settings, with one flag a
@@ -26,7 +27,10 @@
  * loaded, under that name, for the program's next call, which the
  * supervisor sends only here (scripts/workerd-sandbox.ts), and which then
  * reads none of its modules, as the Loader asks for a named isolate's
- * code only to start it. Capabilities arrive as the
+ * code only to start it. A call of an App's function names its release
+ * (`release`, its key) the same way, App code alone, and its process keeps
+ * the release loaded for that release's next call, as Cloudflare keeps
+ * an isolate warm per App, kind and code. Capabilities arrive as the
  * call's arguments only;
  * workerd refuses an RpcTarget in a loaded Worker's env ("Remote RPC
  * references can only be serialized for RPC").
@@ -41,7 +45,10 @@ import {
 import type { RpcTarget } from "cloudflare:workers";
 
 import { sessionMaxRuns } from "../call-limits.ts";
-import { sandboxProgramHeader } from "../sandbox-headers.ts";
+import {
+  sandboxProgramHeader,
+  sandboxReleaseHeader,
+} from "../sandbox-headers.ts";
 import {
   declaredMethodsOf,
   invoke,
@@ -111,6 +118,12 @@ interface SessionCall {
    * for its next call. Only with chunked modules: platform code alone.
    */
   program: string | undefined;
+  /**
+   * The App release whose function the call runs, by its key: kept
+   * loaded under it for that release's next call in this process. Only
+   * without platform code: App code alone.
+   */
+  release: string | undefined;
 }
 
 /** The most capabilities a call may name. */
@@ -310,6 +323,25 @@ const programOf = (
     : false;
 };
 
+/**
+ * A call's release key (`SessionCall.release`): none, or false when it
+ * isn't a key or the call hands over platform code, which is never kept
+ * under an App's release.
+ */
+const releaseOf = (
+  given: unknown,
+  chunked: Readonly<Record<string, ChunkedModule>>
+): string | undefined | false => {
+  if (given === undefined) {
+    return undefined;
+  }
+  return typeof given === "string" &&
+    programPattern.test(given) &&
+    Object.keys(chunked).length === 0
+    ? given
+    : false;
+};
+
 /** A call's `asyncContext`: absent is false; anything but a boolean, undefined. */
 const asyncContextOf = (given: unknown): boolean | undefined => {
   if (given === undefined) {
@@ -320,18 +352,19 @@ const asyncContextOf = (given: unknown): boolean | undefined => {
 
 /**
  * What `body` says of its call beyond its code and arguments: the program
- * it runs, and whether it gets `AsyncLocalStorage`; undefined when either
- * is other than a call may name.
+ * or App release it runs, and whether it gets `AsyncLocalStorage`;
+ * undefined when any is other than a call may name.
  */
 const extrasOf = (
   body: Record<string, unknown>,
   chunked: Readonly<Record<string, ChunkedModule>>
-): Pick<SessionCall, "program" | "asyncContext"> | undefined => {
+): Pick<SessionCall, "program" | "release" | "asyncContext"> | undefined => {
   const program = programOf(body.program, chunked);
+  const release = releaseOf(body.release, chunked);
   const asyncContext = asyncContextOf(body.asyncContext);
-  return program === false || asyncContext === undefined
+  return program === false || release === false || asyncContext === undefined
     ? undefined
-    : { program, asyncContext };
+    : { program, release, asyncContext };
 };
 
 /** `body` as a call, or undefined for anything else. */
@@ -466,23 +499,32 @@ class Session extends CapnwebTarget {
    * call loads a program on a process kept for another.
    */
   readonly #routed: string | undefined;
+  /**
+   * The App release the supervisor routed this session to a process for
+   * (`sandboxReleaseHeader`): a call naming any other, or none, is
+   * refused, so no other code runs on a process kept for a release.
+   */
+  readonly #release: string | undefined;
   #runs = 0;
 
   constructor(
     env: SessionEnv,
     settings: IsolateSettings,
-    routed: string | undefined
+    routed: { program: string | undefined; release: string | undefined }
   ) {
     super();
     this.#env = env;
     this.#settings = settings;
-    this.#routed = routed;
+    this.#routed = routed.program;
+    this.#release = routed.release;
   }
 
   /**
    * Runs a call in an isolate of its own: the session's call, and those
    * core nests in it (an App function's calls of its other functions),
-   * all in this process, which is killed once the session ends.
+   * all in this process, which is killed once the session ends unless the
+   * supervisor keeps it for its program or its App release's next call
+   * (the session's own call's isolate then kept warm, a nested call's not).
    */
   async run(call: unknown, stubs: unknown): Promise<unknown> {
     // Never more than core lets one call run (call-limits.ts), retries
@@ -498,6 +540,17 @@ class Session extends CapnwebTarget {
     if (parsed.program !== this.#routed) {
       throw new TypeError(
         "The call's program isn't the one its session was opened for."
+      );
+    }
+    // The session's own call names the release it was routed for; one
+    // nested in it may name none, and runs in an isolate of its own, as
+    // every nested call does, apart from its caller's globals.
+    if (
+      parsed.release !== this.#release &&
+      !(this.#runs > 1 && parsed.release === undefined)
+    ) {
+      throw new TypeError(
+        "The call's release isn't the one its session was opened for."
       );
     }
     const given = (name: string) => {
@@ -533,13 +586,19 @@ class Session extends CapnwebTarget {
       compatibilityDate: this.#settings.compatibilityDate,
       compatibilityFlags: flags,
     });
-    // A platform program under its key, kept for its next call; anything
-    // else in an isolate of its own, never kept. Its code is made, its
-    // chunked modules read, only when the Loader has no isolate of that
-    // key (as core's Loader starts a warm one, @grasp-os/compiler
-    // `startAppCompiler`): on a program's first call in this process, or
-    // again should the runtime have let its isolate go.
-    const isolate = this.#env.LOADER.get(parsed.program ?? null, async () => {
+    // A platform program under its key, kept for its next call, and an
+    // App release's function under the release's, kept for that
+    // release's next call, as core's Loader keeps one warm on Cloudflare
+    // (release-runner.ts); anything else in an isolate of its own, never
+    // kept. Its code is made, its chunked modules read, only when the
+    // Loader has no isolate of that key (as core's Loader starts a warm
+    // one, @grasp-os/compiler `startAppCompiler`): on its first call in
+    // this process, or again should the runtime have let its isolate go.
+    // The supervisor keeps a process for one key alone, of one owner.
+    const kept =
+      parsed.program ??
+      (parsed.release === undefined ? null : `release:${parsed.release}`);
+    const isolate = this.#env.LOADER.get(kept, async () => {
       const chunked =
         typeof reader === "function"
           ? await readChunkedModules(parsed.chunkedModules, reader)
@@ -576,11 +635,10 @@ export const sessionResponse = (
 ): Response =>
   newWorkersWebSocketRpcResponse(
     request,
-    new Session(
-      env,
-      settings,
-      request.headers.get(sandboxProgramHeader) ?? undefined
-    ),
+    new Session(env, settings, {
+      program: request.headers.get(sandboxProgramHeader) ?? undefined,
+      release: request.headers.get(sandboxReleaseHeader) ?? undefined,
+    }),
     {
       limits: { maxMessageSize: 16 * 1024 * 1024, maxDepth: 64 },
     }

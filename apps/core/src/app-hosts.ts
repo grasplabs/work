@@ -41,7 +41,9 @@ import type { PageFrameOpen, StreamCallAction } from "@grasp-os/shared/pages";
 import type { Identity } from "@grasp-os/shared/rpc";
 import { parseCookies } from "better-auth/cookies";
 import { and, eq, gt, sql } from "drizzle-orm";
+import type { BatchResponse } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
 import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
@@ -71,6 +73,10 @@ import {
   pageFrameResponse,
   pageModuleResponse,
 } from "./page-frame.ts";
+import type { ModuleGate } from "./page-frame.ts";
+import { RecentChecks } from "./recent-checks.ts";
+import { servedStandingRead, standingOf } from "./release-in-force.ts";
+import type { Standing } from "./release-in-force.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
@@ -430,19 +436,19 @@ const sessionStands = async (
 
 /**
  * The reads `callerAt` decides from, for `userId`'s session `sessionId` in
- * App `app`, in one batch, so of one snapshot and one round trip: the
+ * App `app`, to batch, so of one snapshot and one round trip: the
  * session and its person, if signed in now; their membership
  * (identity.ts); whether they are a guest now and whether the App is
  * removed; and what their role in the App is decided from
  * (app-access.ts).
  */
-const callerReads = async (
+const callerReads = (
   env: Env,
+  db: DrizzleD1Database,
   { userId, sessionId }: Pick<FrameGrant, "userId" | "sessionId">,
   app: AppId
-) => {
-  const db = drizzle(env.DB);
-  return await db.batch([
+) =>
+  [
     db
       .select({
         email: users.email,
@@ -469,8 +475,10 @@ const callerReads = async (
       .from(apps)
       .where(eq(apps.id, app)),
     ...functionRoleReads(env, db, userId, app),
-  ]);
-};
+  ] as const;
+
+/** What `callerReads` read, in its order. */
+type CallerRows = BatchResponse<ReturnType<typeof callerReads>>;
 
 /** Who calls at an App's address (`callerAt`): the person, and when their session ends. */
 export interface AppCaller {
@@ -478,29 +486,13 @@ export interface AppCaller {
   readonly expiresAt: Date;
 }
 
-/**
- * Who `caller`'s session is at App `app`'s address (its draft's,
- * `draft`), as an open of it decides (pages-rpc.ts, app-preview-rpc.ts),
- * on what `callerReads` read: `signed-out` once the session isn't signed
- * in (ended, expired, or never this person's); `refused` unless its person
- * is still who it was signed in as, a member (Grasp's staff while they
- * may be here) or, at the published address alone, a guest (identity.ts
- * `sessionPerson`), the App neither removed nor archived, and their role
- * in it a user's at least (app-access.ts, which also refuses one it was
- * shared with while it read what they can't), a builder's at its draft's
- * address. Read on every request on the App's address; a connection's
- * later readings (`role: false`) leave the role to each of its calls.
- */
-const callerAt = async (
+/** `callerAt`, decided from what `callerReads` read. */
+const callerFrom = async (
   env: Env,
   caller: Pick<FrameGrant, "userId" | "sessionId">,
-  { app, draft, role = true }: { app: AppId; draft: boolean; role?: boolean }
+  { app, draft, role = true }: { app: AppId; draft: boolean; role?: boolean },
+  [session, membership, kept, ...read]: CallerRows
 ): Promise<AppCaller | "signed-out" | "refused"> => {
-  const [session, membership, kept, ...read] = await callerReads(
-    env,
-    caller,
-    app
-  );
   const [signedIn] = session;
   if (signedIn === undefined) {
     return "signed-out";
@@ -531,6 +523,33 @@ const callerAt = async (
     }
     throw error;
   }
+};
+
+/**
+ * Who `caller`'s session is at App `app`'s address (its draft's,
+ * `draft`), as an open of it decides (pages-rpc.ts, app-preview-rpc.ts),
+ * on what `callerReads` read: `signed-out` once the session isn't signed
+ * in (ended, expired, or never this person's); `refused` unless its person
+ * is still who it was signed in as, a member (Grasp's staff while they
+ * may be here) or, at the published address alone, a guest (identity.ts
+ * `sessionPerson`), the App neither removed nor archived, and their role
+ * in it a user's at least (app-access.ts, which also refuses one it was
+ * shared with while it read what they can't), a builder's at its draft's
+ * address. Read on every request on the App's address; a connection's
+ * later readings (`role: false`) leave the role to each of its calls.
+ */
+const callerAt = async (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  at: { app: AppId; draft: boolean; role?: boolean }
+): Promise<AppCaller | "signed-out" | "refused"> => {
+  const db = drizzle(env.DB);
+  return await callerFrom(
+    env,
+    caller,
+    at,
+    await db.batch(callerReads(env, db, caller, at.app))
+  );
 };
 
 /** Whether `caller`'s session may still use App `app` at its address (`callerAt`). */
@@ -1453,10 +1472,121 @@ const kitAnswer = async (
     : refusal(403);
 };
 
+// A module GET's checks, kept a moment in this isolate (`moduleGate`).
+// A frame's open loads its build's modules all at once, each a request of
+// its own: each would read who asks, and where its file stands, again,
+// though nothing changed between them. So what passed is kept for
+// `moduleCheckMs`, by exactly what it decided: who asks (their session,
+// person, the App's host, App and address) and, apart, where a file
+// stands (its App, address, graph and, for a release's, its SHA-256 and
+// generation). Invariant: a module or package file of the App, which
+// never changes at its address and which the gate let this very session
+// load at most `moduleCheckMs` before, may be served once more for up to
+// that long after the session signed out, its role in the App went, or
+// its graph was revoked. Nothing else: a refusal is never kept, so the
+// next ask reads again; no other session, person, App or address ever
+// finds a check another passed; and nothing but module GETs reads these
+// (the open, the entry, the renewal, the socket and every call of the
+// frame's still read everything each time, as `mayUse` does). Bounded at
+// `moduleChecksMax`, the oldest let go first: a busy isolate reads again,
+// never keeps more. A read of who asks, and a file found gone letting go
+// of its build's manifest, each count as one of the person's requests of
+// the App's pages (`AppHost.admitRequest`): an asker refused, whose
+// refusal is never kept, or one asking for files that aren't there, is
+// stopped there, while a frame's loads, its asker kept, count nothing.
+
+/** How long a module GET's check that passed stands in this isolate. */
+export const moduleCheckMs = 10_000;
+
+/** The most checks kept: about as many as a few hundred people's opens at once. */
+const moduleChecksMax = 2000;
+
+const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
+
+/**
+ * Who asks for App `app`'s modules on its address `host` (its draft's,
+ * `draft`), as `caller`'s session, decided with where the file asked for
+ * stands (`ModuleGate`), each kept a moment once it passed
+ * (`moduleChecks`): read in one batch, so one round trip at most, as
+ * `callerAt` decides it and as `servedStandingRead` says; a read of who
+ * asks, and each drop, counted first (`AppHost.admitRequest`).
+ */
+const moduleGate = (
+  env: Env,
+  caller: Pick<FrameGrant, "userId" | "sessionId">,
+  { app, draft, host }: { app: AppId; draft: boolean; host: string }
+): ModuleGate => ({
+  mayDrop: async () => await appHost(env, app).admitRequest(caller.userId),
+  ask: async (from) => {
+    const now = Date.now();
+    const callerKey = canonicalJson([
+      "caller",
+      host,
+      app,
+      draft,
+      caller.userId,
+      caller.sessionId,
+    ]);
+    const standingKey =
+      from === undefined
+        ? undefined
+        : canonicalJson([
+            "standing",
+            app,
+            draft,
+            from.graph,
+            from.released?.sha256 ?? null,
+            from.released?.generation ?? null,
+          ]);
+    const callerKnown = moduleChecks.holds(callerKey, now);
+    const standingKnown =
+      standingKey === undefined || moduleChecks.holds(standingKey, now);
+    if (callerKnown && standingKnown) {
+      return "served";
+    }
+    if (
+      !callerKnown &&
+      !(await appHost(env, app).admitRequest(caller.userId))
+    ) {
+      return "limited";
+    }
+    const db = drizzle(env.DB);
+    const at = { app, draft };
+    let standing: Standing = "served";
+    if (from === undefined || standingKnown) {
+      const rows = await db.batch(callerReads(env, db, caller, app));
+      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+        return "refused";
+      }
+    } else if (callerKnown) {
+      standing = standingOf(await servedStandingRead(db, app, from));
+    } else {
+      const [read, ...rows] = await db.batch([
+        servedStandingRead(db, app, from),
+        ...callerReads(env, db, caller, app),
+      ]);
+      if (typeof (await callerFrom(env, caller, at, rows)) !== "object") {
+        return "refused";
+      }
+      standing = standingOf(read);
+    }
+    // Each kept from when it was read, never from a pass of the other: a
+    // check kept and not read again here is not renewed, so a revocation
+    // or a sign-out reaches every ask within `moduleCheckMs`, however busy.
+    if (!callerKnown) {
+      moduleChecks.passed(callerKey, now);
+    }
+    if (standingKey !== undefined && !standingKnown && standing === "served") {
+      moduleChecks.passed(standingKey, now);
+    }
+    return standing;
+  },
+});
+
 /**
  * One of the App's modules, for someone its cookie names who may use it
- * here, within the modules their frames may load (`AppHost.admitModule`),
- * counted before who may is read: nothing is read for one refused.
+ * here (`moduleGate`): nothing is deleted or served for anyone else
+ * (`pageModuleResponse`).
  */
 const moduleResponse = async (
   env: Env,
@@ -1472,13 +1602,14 @@ const moduleResponse = async (
   if (session === undefined) {
     return refusal(403);
   }
-  if (!(await appHost(env, app).admitModule(session.userId))) {
-    return refusal(429);
-  }
-  if (!(await mayUse(env, session, { app, draft }))) {
-    return refusal(403);
-  }
-  return (await pageModuleResponse(env, { app, draft }, url)) ?? refusal(404);
+  return (
+    (await pageModuleResponse(
+      env,
+      { app, draft },
+      url,
+      moduleGate(env, session, { app, draft, host: url.host })
+    )) ?? refusal(404)
+  );
 };
 
 /** The sites a save's navigation comes from: Grasp's page's (`Sec-Fetch-Site`), never none. */

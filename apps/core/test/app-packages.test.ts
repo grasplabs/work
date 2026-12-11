@@ -97,6 +97,7 @@ import {
   fromFrame,
   loadFrame,
   markedBuild,
+  pastModuleChecks,
 } from "./page-frames.ts";
 import type { AppFrame } from "./page-frames.ts";
 import { tellingOf } from "./page-revocation.ts";
@@ -2735,6 +2736,8 @@ export const kept = action({
     const cleanFrame = await enteredFrame(
       await builder.api.pages.open(fixture.app)
     );
+    // Its modules' checks, passed as it loaded, kept no longer.
+    pastModuleChecks();
     const plain = {
       status: 403,
       text: dependencyErrors.create("dependency.revoked").message,

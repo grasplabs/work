@@ -25,6 +25,7 @@ import {
   markOf,
   moduleKeyOf,
   modulePartsOf,
+  pastModuleChecks,
   policyOf,
   routed,
   routedTo,
@@ -339,6 +340,7 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       ),
     };
     await callAuth("/sign-out", builder.session, {});
+    pastModuleChecks();
     const signedOut = await statusFromFrame(entry, cookie);
 
     expect({ ...statuses, signedOut }).toStrictEqual({
@@ -851,8 +853,10 @@ describe("an App at its own address", { timeout: 120_000 }, () => {
       id: user.userId,
     });
     await share(maker, "user");
+    pastModuleChecks();
     const lost = await statuses();
     await builder.api.apps.archive(app);
+    pastModuleChecks();
     const archived = await statuses();
     await builder.api.apps.remove(app);
     const removed = await statuses();

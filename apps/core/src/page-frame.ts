@@ -49,6 +49,7 @@ import {
 import { platformLimits } from "@grasp-os/shared/platform-limits";
 import { sharedRun } from "@grasp-os/shared/shared-runs";
 import type { SharedRun } from "@grasp-os/shared/shared-runs";
+import { parse as parseImports } from "es-module-lexer/js";
 import { z } from "zod";
 
 import { heldMark, isHeld } from "./build-cache.ts";
@@ -61,7 +62,8 @@ import {
   packageFilesVouchMs,
   recordedAs,
 } from "./packages/files.ts";
-import { bundlesRevoked, releasedFileStanding } from "./release-in-force.ts";
+import { bundlesRevoked } from "./release-in-force.ts";
+import type { ServedFrom, Standing } from "./release-in-force.ts";
 import { jsonOf } from "./request-body.ts";
 import { artifactKey } from "./sealed-artifacts.ts";
 import {
@@ -412,6 +414,13 @@ const frameManifestSchema = z
         })
         .refine(({ mac, type }) => (mac === undefined) !== (type === undefined))
     ),
+    /**
+     * The files of `packages` its App modules import statically, by
+     * address: the packages' entries its pages load as they start, which
+     * its document asks for beside the App's own (`staticPackageFiles`).
+     * Never one only an `import()` reaches, nor what those entries import.
+     */
+    preload: z.array(z.string().regex(hashPattern)),
     /** The approved graph its packages are of: what a revocation of it stops. */
     packageGraph: z.string().regex(hashPattern).optional(),
     /**
@@ -425,11 +434,12 @@ const frameManifestSchema = z
     preview: z.boolean(),
   })
   .refine(
-    ({ entry, kit, lazyKit, app, integrity, packages }) =>
+    ({ entry, kit, lazyKit, app, integrity, packages, preload }) =>
       Object.hasOwn(app, entry) &&
       Object.values(app).every((hash) => Object.hasOwn(integrity, hash)) &&
       lazyKit.every((file) => Object.values(kit).includes(file)) &&
-      !sharesAnAddress(app, packages)
+      !sharesAnAddress(app, packages) &&
+      preload.every((address) => packages[address]?.mac !== undefined)
   );
 
 type FrameManifest = z.infer<typeof frameManifestSchema>;
@@ -644,15 +654,20 @@ const modulesPrefix = "page-modules/";
  * checked by its SHA-256, `9` stages none of them, and names each by core's
  * MAC instead, served from where it is kept (`packageFileResponse`), `10`
  * names a page's stylesheets and the files they and its modules point at
- * among them, each staged as a mark in its scope (`packageAssetResponse`).
+ * among them, each staged as a mark in its scope (`packageAssetResponse`),
+ * `11` names the packages' entries its App modules import statically, for
+ * its document to ask for as it opens (`staticPackageFiles`).
  * What is left under an older key goes with the sweep (`sweepPageFrames`),
- * which reads the whole prefix, but what a preview's scope holds
- * (`heldMark`), which goes with the App (`deletePreviewModules`).
+ * which reads the whole prefix: a manifest of an older format too, held
+ * for a preview's scope (`heldMark`) or not, as nothing reads it again.
  */
-const frameManifestFormat = 10;
+const frameManifestFormat = 11;
+
+/** How the key of every manifest of the current format ends. */
+const frameKeySuffix = `.v${frameManifestFormat}.json`;
 
 export const frameKey = (artifact: string): string =>
-  `${framesPrefix}${artifact}.v${frameManifestFormat}.json`;
+  `${framesPrefix}${artifact}${frameKeySuffix}`;
 
 const moduleKey = (scope: string, hash: string): string =>
   `${modulesPrefix}${scope}/${hash}.js`;
@@ -1307,7 +1322,12 @@ const kitFileMaxAge = 365 * 24 * 60 * 60;
 const kitFileHeaders = {
   "content-type": "text/javascript; charset=utf-8",
   "cache-control": `public, max-age=${kitFileMaxAge}, immutable`,
-  vary: "accept-encoding",
+  // Kept apart by whose request it answered: an App's address answers a
+  // kit file only to its own frame (app-hosts.ts `isOwn`), so no shared
+  // cache may answer another site's ask with the copy its own frame got,
+  // nor a service worker's script fetch (`Service-Worker: script`) with
+  // the copy a module import got.
+  vary: "accept-encoding, sec-fetch-site, service-worker",
 };
 
 /**
@@ -1450,6 +1470,38 @@ const stagePackageAssets = async (
 };
 
 /**
+ * The addresses of `packages`' modules that `modules`, a build's App
+ * modules, import statically (`import … from "./<address>.js"`, and
+ * `export … from`), in the order they are first named: the entries of its packages its pages
+ * load as they start. One only an `import()` names stays lazy, as do the
+ * files an entry imports in turn, which only it names. Read with the
+ * lexer the App's modules were addressed with (@grasp-os/shared's
+ * module-addresses.ts).
+ */
+const staticPackageFiles = (
+  modules: Readonly<Record<string, string>>,
+  packages: FrameManifest["packages"]
+): string[] => {
+  const found = new Set<string>();
+  for (const code of Object.values(modules)) {
+    const [imports] = parseImports(code);
+    for (const { specifier, type } of imports) {
+      const address = /^\.\/(?<address>[0-9a-f]{64})\.js$/u.exec(
+        specifier ?? ""
+      )?.groups?.address;
+      if (
+        (type === "static" || type === "reexport-star") &&
+        address !== undefined &&
+        packages[address]?.mac !== undefined
+      ) {
+        found.add(address);
+      }
+    }
+  }
+  return [...found];
+};
+
+/**
  * Stages all of a build's App modules and its manifest (`stageFrame`), the
  * manifest last; each marked held in an App's preview's scope (`heldMark`).
  * Its package files are named, never copied (`namedPackageFiles`).
@@ -1518,6 +1570,7 @@ const stageAll = async (
       )
     ),
     packages,
+    preload: staticPackageFiles(code.modules, packages),
     ...(code.packageGraph === undefined
       ? {}
       : { packageGraph: code.packageGraph }),
@@ -1547,6 +1600,22 @@ const stageAll = async (
   });
 };
 
+/** Whether `kept`, a build's manifest as R2 holds it, says it is staged as `frameStaged` says, `vouch` its mark. */
+const isStaged = (
+  kept: R2Object | null,
+  vouch: string,
+  { held, now }: { held: boolean; now: Date }
+): boolean => {
+  if (kept === null || kept.customMetadata?.staged !== vouch) {
+    return false;
+  }
+  const age = now.getTime() - kept.uploaded.getTime();
+  if (kept.customMetadata.packageFiles === builderFilesMark) {
+    return (!held || isHeld(kept)) && age < packageFilesVouchMs;
+  }
+  return held ? isHeld(kept) : age < frameVouchMs;
+};
+
 /**
  * Whether the build of `artifact` is staged, in full, under core's key now:
  * `held` (one in an App's preview's scope), marked so whatever its age,
@@ -1562,18 +1631,12 @@ export const frameStaged = async (
   env: Env,
   artifact: string,
   { held = false, now = new Date() }: { held?: boolean; now?: Date } = {}
-): Promise<boolean> => {
-  const vouch = await stagedMac(env, stagedPurpose, artifact);
-  const kept = await env.FILES.head(frameKey(artifact));
-  if (kept === null || kept.customMetadata?.staged !== vouch) {
-    return false;
-  }
-  const age = now.getTime() - kept.uploaded.getTime();
-  if (kept.customMetadata.packageFiles === builderFilesMark) {
-    return (!held || isHeld(kept)) && age < packageFilesVouchMs;
-  }
-  return held ? isHeld(kept) : age < frameVouchMs;
-};
+): Promise<boolean> =>
+  isStaged(
+    await env.FILES.head(frameKey(artifact)),
+    await stagedMac(env, stagedPurpose, artifact),
+    { held, now }
+  );
 
 /** The stagings running now in this isolate, by artifact (`stageFrame`). */
 const stagingsRunning = new Map<string, SharedRun<boolean>>();
@@ -1689,10 +1752,15 @@ const sweepStateSchema = z.object({
   cursor: z.string().optional(),
 });
 
+/** Whether `key` is a manifest of an older format, held or not: nothing reads it again. */
+const isSuperseded = (key: string): boolean =>
+  key.startsWith(framesPrefix) && !key.endsWith(frameKeySuffix);
+
 /**
- * Deletes those of `objects` (a listing) last staged more than
- * `frameKeepMs` before `now`, each read again just before: one staged
- * again since the listing is kept, and none marked held (`heldMark`). R2
+ * Deletes those of `objects` (a listing, with each one's custom metadata)
+ * last staged more than `frameKeepMs` before `now`, each read again just
+ * before: one staged again since the listing is kept, and none marked
+ * held (`heldMark`), as listed or as read again. R2
  * deletes take no condition, so one
  * staged again between that read and the delete is still lost; the frame's
  * document and the next open notice and stage it again (`stageFrame`).
@@ -1704,13 +1772,15 @@ export const deleteExpired = async (
 ): Promise<void> => {
   const isOld = (uploaded: Date): boolean =>
     now.getTime() - uploaded.getTime() > frameKeepMs;
-  const listedOld = objects.filter(({ uploaded }) => isOld(uploaded));
+  const mayGo = (kept: R2Object): boolean =>
+    isOld(kept.uploaded) && (!isHeld(kept) || isSuperseded(kept.key));
+  // Marked held as listed: never deleted, so not read again. One listed
+  // unmarked may be held since, so is read again before it goes.
+  const listedOld = objects.filter(mayGo);
   const stillOld = await Promise.all(
     listedOld.map(async ({ key }) => {
       const head = await env.FILES.head(key);
-      return head !== null && isOld(head.uploaded) && !isHeld(head)
-        ? [key]
-        : [];
+      return head !== null && mayGo(head) ? [key] : [];
     })
   );
   const keys = stillOld.flat();
@@ -1737,6 +1807,8 @@ export const sweepPageFrames = async (env: Env, now: Date): Promise<Swept> => {
   const listed = await env.FILES.list({
     prefix,
     limit: sweepBatch,
+    // Each one's mark, so one held is read no further (`deleteExpired`).
+    include: ["customMetadata"],
     ...(state.cursor === undefined ? {} : { cursor: state.cursor }),
   });
   await deleteExpired(env, listed.objects, now);
@@ -1750,12 +1822,19 @@ export const sweepPageFrames = async (env: Env, now: Date): Promise<Swept> => {
   };
 };
 
+/** What a refusal of each status says, unless it says more. */
+const refusalTexts = {
+  403: "Not allowed",
+  404: "Not found",
+  429: "Too many requests",
+} as const;
+
 /**
  * What core answers for a module it won't serve, or a frame it can't: no
  * cache keeps it, as the next open may repair it.
  */
-const refused = (status: 403 | 404, text?: string): Response =>
-  new Response(text ?? (status === 404 ? "Not found" : "Not allowed"), {
+const refused = (status: 403 | 404 | 429, text?: string): Response =>
+  new Response(text ?? refusalTexts[status], {
     status,
     headers: {
       // Inert, whoever sends a frame to it (security-headers.ts).
@@ -1903,13 +1982,61 @@ const moduleHeaders = {
 };
 
 /**
+ * Who asks for a module of the App's address (app-hosts.ts). `ask` is
+ * asked before anything is read from storage for the asker: `refused`
+ * when they may not load the App's modules there, `limited` when they ask
+ * more than they may (`AppHost.admitRequest`), else where `from` stands,
+ * `served` for none, read with who asks in one read. `mayDrop` says
+ * whether one more file found gone or not as core staged it may let go
+ * of the manifest standing for it now: counted, so asking for files that
+ * aren't there over and over reads and drops nothing past what the person
+ * may ask.
+ */
+export interface ModuleGate {
+  readonly ask: (
+    from?: ServedFrom
+  ) => Promise<Standing | "refused" | "limited">;
+  readonly mayDrop: () => Promise<boolean>;
+}
+
+/** What answers an asker `ModuleGate` refused or limited. */
+const askerRefusal = (asked: "refused" | "limited"): Response =>
+  refused(asked === "limited" ? 429 : 403);
+
+/**
+ * `answer`, once `gate` lets its asker in; else what refuses them
+ * (`askerRefusal`), nothing read for them.
+ */
+const forAsker = async (
+  gate: ModuleGate,
+  answer: () => Promise<Response>
+): Promise<Response> => {
+  const asked = await gate.ask();
+  return asked === "refused" || asked === "limited"
+    ? askerRefusal(asked)
+    : await answer();
+};
+
+/** Runs `drop`, letting go of what stands for a file gone, when `gate` lets one more go now (`mayDrop`). */
+const dropAdmitted = async (
+  gate: ModuleGate,
+  drop: () => Promise<void>
+): Promise<void> => {
+  if (await gate.mayDrop()) {
+    await drop();
+  }
+};
+
+/**
  * What a frame's ask for `owner`'s package file is answered while it is
- * out of force (`packageFileResponse`), or undefined while it is served.
+ * out of force (`packageFileResponse`), or while its asker may not have
+ * it (`gate`), or undefined while it is served.
  */
 const packageFileOutOfForce = async (
   env: Env,
   owner: ModuleOwner,
   scope: string,
+  gate: ModuleGate,
   {
     sha256,
     graph,
@@ -1922,21 +2049,23 @@ const packageFileOutOfForce = async (
     type: PackageFileType;
   }
 ): Promise<Response | undefined> => {
-  if (generation === undefined) {
-    return (await bundlesRevoked(env, [graph])) ? harmfulPackage() : undefined;
+  const standing = await gate.ask(
+    generation === undefined
+      ? { graph }
+      : { graph, released: { sha256, generation } }
+  );
+  if (standing === "refused" || standing === "limited") {
+    return askerRefusal(standing);
   }
-  const standing = await releasedFileStanding(env, owner.app, {
-    sha256,
-    graph,
-    generation,
-  });
   if (standing === "revoked") {
     return harmfulPackage();
   }
-  if (standing === "moved") {
-    await dropManifestOf(env, owner, scope, {
-      ...goneFileOf(sha256, type),
-      generation,
+  if (standing === "moved" && generation !== undefined) {
+    await dropAdmitted(gate, async () => {
+      await dropManifestOf(env, owner, scope, {
+        ...goneFileOf(sha256, type),
+        generation,
+      });
     });
   }
   return standing === "served" ? undefined : refused(404);
@@ -1974,6 +2103,7 @@ const servedPackageFile = async (
   env: Env,
   owner: ModuleOwner,
   scope: string,
+  gate: ModuleGate,
   {
     sha256,
     graph,
@@ -1986,7 +2116,7 @@ const servedPackageFile = async (
     type: PackageFileType;
   }
 ): Promise<Response> => {
-  const out = await packageFileOutOfForce(env, owner, scope, {
+  const out = await packageFileOutOfForce(env, owner, scope, gate, {
     sha256,
     graph,
     generation,
@@ -2018,7 +2148,9 @@ const servedPackageFile = async (
     log.error("packages.file_corrupt", { sha256, bytes: kept.size });
     await env.FILES.delete(packageFileKey(sha256));
   }
-  await dropManifestOf(env, owner, scope, goneFileOf(sha256, type));
+  await dropAdmitted(gate, async () => {
+    await dropManifestOf(env, owner, scope, goneFileOf(sha256, type));
+  });
   return refused(404);
 };
 
@@ -2031,15 +2163,17 @@ const servedPackageFile = async (
  * while it is in force: never once its graph is revoked
  * (`harmfulPackage`), and a published build's only while a release of the
  * App in force holds it at that generation (release-in-force.ts
- * `releasedFileStanding`; held at another now, the manifest naming the
+ * `servedStandingRead`; held at another now, the manifest naming the
  * old one goes, `dropManifestOf`). Then streamed from where it is kept
  * (`servedPackageFile`), which the browser checks again
- * (`packageIntegrity`).
+ * (`packageIntegrity`). Who asks is read with where the file stands, in
+ * one read, before anything is read from storage (`ModuleGate`).
  */
 const packageFileResponse = async (
   env: Env,
   owner: ModuleOwner,
-  url: URL
+  url: URL,
+  gate: ModuleGate
 ): Promise<Response | null> => {
   const { scope, sha256, graph, generation, mac } =
     packageFilePath.exec(url.pathname)?.groups ?? {};
@@ -2063,9 +2197,12 @@ const packageFileResponse = async (
       mac
     ))
   ) {
-    return refused(404);
+    return await forAsker(
+      gate,
+      async () => await Promise.resolve(refused(404))
+    );
   }
-  return await servedPackageFile(env, owner, scope, {
+  return await servedPackageFile(env, owner, scope, gate, {
     sha256,
     graph,
     generation,
@@ -2085,12 +2222,14 @@ const packageAssetMarkMaxBytes = 64;
  * missing, as the sweep takes one, or not as core staged it, which is
  * deleted, drops the manifest that names the file (`dropManifestOf`), so
  * the next open stages the build again. Then served as the package's
- * module would be (`servedPackageFile`), as its type, inert.
+ * module would be (`servedPackageFile`), as its type, inert. For an asker
+ * `gate` let in already (`pageModuleResponse`).
  */
 const packageAssetResponse = async (
   env: Env,
   owner: ModuleOwner,
-  url: URL
+  url: URL,
+  gate: ModuleGate
 ): Promise<Response | null> => {
   const { scope, sha256, type } =
     packageAssetPath.exec(url.pathname)?.groups ?? {};
@@ -2108,7 +2247,9 @@ const packageAssetResponse = async (
   const key = packageAssetKey(scope, sha256, type);
   const mark = await env.FILES.get(key);
   if (mark === null) {
-    await dropManifestOf(env, owner, scope, { packageFile: sha256, type });
+    await dropAdmitted(gate, async () => {
+      await dropManifestOf(env, owner, scope, { packageFile: sha256, type });
+    });
     return refused(404);
   }
   if (
@@ -2142,10 +2283,12 @@ const packageAssetResponse = async (
     // manifest with it, so the next open stages the build again.
     log.error("page_frame.package_asset_corrupt", { sha256 });
     await env.FILES.delete(key);
-    await dropManifestOf(env, owner, scope, { packageFile: sha256, type });
+    await dropAdmitted(gate, async () => {
+      await dropManifestOf(env, owner, scope, { packageFile: sha256, type });
+    });
     return refused(404);
   }
-  return await servedPackageFile(env, owner, scope, {
+  return await servedPackageFile(env, owner, scope, gate, {
     sha256,
     graph,
     generation,
@@ -2154,35 +2297,22 @@ const packageAssetResponse = async (
 };
 
 /**
- * App `app`'s module at `url`, as its frame imports it on the App's own
- * address (app-hosts.ts), its draft's (`draft`) or its published one, or
- * null when the path isn't one: only bytes core's MAC says it kept there
- * for that App at that address. One staged for another App, or for the
- * App's other address (a draft's on the published one), is a 404 and
- * stays as it is, so no App's frame can delete another's;
- * one of the App's own that isn't as core staged it is deleted
- * (`dropCorrupt`), and so is the manifest of one that is missing. One of
- * a build whose package graph (in its MAC, `moduleSubject`) was revoked
- * since is refused, in the words a person reads (`harmfulPackage`).
+ * App `app`'s own module at `url`, as `pageModuleResponse` answers it, for
+ * an asker `gate` let in already.
  */
-export const pageModuleResponse = async (
+const appModuleResponse = async (
   env: Env,
   owner: ModuleOwner,
-  url: URL
-): Promise<Response | null> => {
-  const packageFile =
-    (await packageFileResponse(env, owner, url)) ??
-    (await packageAssetResponse(env, owner, url));
-  if (packageFile !== null) {
-    return packageFile;
-  }
+  url: URL,
+  gate: ModuleGate
+): Promise<Response> => {
   const { app } = owner;
   const address = addressMark(owner.draft);
   const { scope, visit, hash } = modulePath.exec(url.pathname)?.groups ?? {};
   if (scope === undefined || hash === undefined) {
     // Under the modules' path but no module's address: nothing, rather
     // than anything else core answers.
-    return url.pathname.startsWith(`${pageModulePath}/`) ? refused(404) : null;
+    return refused(404);
   }
   // Every address a module is served at is one the frame's import map
   // names, or one of the draft's own modules, whose bytes are checked
@@ -2197,7 +2327,9 @@ export const pageModuleResponse = async (
     // Swept from under a manifest that still stands for it (the sweep
     // can't delete only what is old): the build's manifest goes too, so
     // the next open stages the build again.
-    await dropManifestOf(env, owner, scope, { module: hash });
+    await dropAdmitted(gate, async () => {
+      await dropManifestOf(env, owner, scope, { module: hash });
+    });
     return refused(404);
   }
   if (
@@ -2213,15 +2345,20 @@ export const pageModuleResponse = async (
     // Larger than core stages: not read.
     await module.body.cancel();
     log.error("page_frame.module_corrupt", { hash, bytes: module.size });
-    await dropCorrupt(env, owner, { scope, hash, key });
+    await dropAdmitted(gate, async () => {
+      await dropCorrupt(env, owner, { scope, hash, key });
+    });
     return refused(404);
   }
   const { graph } = module.customMetadata;
   // Of a build whose package graph was revoked since: refused, whatever
   // else it is. A graph that isn't core's fails the MAC below.
-  if (await bundlesRevoked(env, builtOn(graph))) {
+  const standing = graph === undefined ? "served" : await gate.ask({ graph });
+  if (standing !== "served") {
     await module.body.cancel();
-    return harmfulPackage();
+    return standing === "refused" || standing === "limited"
+      ? askerRefusal(standing)
+      : harmfulPackage();
   }
   const bytes = new Uint8Array(await module.arrayBuffer());
   if (
@@ -2235,10 +2372,52 @@ export const pageModuleResponse = async (
     // Not what core staged here: never served. Gone, and the build's
     // manifest with it, so the next open stages the build again.
     log.error("page_frame.module_corrupt", { hash });
-    await dropCorrupt(env, owner, { scope, hash, key });
+    await dropAdmitted(gate, async () => {
+      await dropCorrupt(env, owner, { scope, hash, key });
+    });
     return refused(404);
   }
   return new Response(bytes, { headers: moduleHeaders });
+};
+
+/**
+ * App `app`'s module at `url`, as its frame imports it on the App's own
+ * address (app-hosts.ts), its draft's (`draft`) or its published one, or
+ * null when the path isn't one: only bytes core's MAC says it kept there
+ * for that App at that address. One staged for another App, or for the
+ * App's other address (a draft's on the published one), is a 404 and
+ * stays as it is, so no App's frame can delete another's;
+ * one of the App's own that isn't as core staged it is deleted
+ * (`dropCorrupt`), and so is the manifest of one that is missing. One of
+ * a build whose package graph (in its MAC, `moduleSubject`) was revoked
+ * since is refused, in the words a person reads (`harmfulPackage`).
+ *
+ * Who asks is decided by `gate` before anything is read from storage for
+ * them, whatever the address: one it refuses gets a 403 (one that asks
+ * more than it may a 429), and nothing is read, deleted, dropped or
+ * served. A package file's address names its graph, so who asks is read
+ * with where it stands, in one read; any other file's is read once the
+ * asker is in. A file gone drops what stands for it only as often as
+ * `gate` lets it (`mayDrop`).
+ */
+export const pageModuleResponse = async (
+  env: Env,
+  owner: ModuleOwner,
+  url: URL,
+  gate: ModuleGate
+): Promise<Response | null> => {
+  if (!url.pathname.startsWith(`${pageModulePath}/`)) {
+    return null;
+  }
+  return (
+    (await packageFileResponse(env, owner, url, gate)) ??
+    (await forAsker(
+      gate,
+      async () =>
+        (await packageAssetResponse(env, owner, url, gate)) ??
+        (await appModuleResponse(env, owner, url, gate))
+    ))
+  );
 };
 
 // The bootstrap also tells the page each time the person acts in this
@@ -3346,20 +3525,13 @@ const hashSource = async (text: string): Promise<string> => {
   return `'sha256-${btoa(String.fromCodePoint(...digest))}'`;
 };
 
-/**
- * The manifest kept at `key` for the build of `artifact`: undefined when
- * none is there, null when one is that core didn't stage so (logged, and
- * gone, so the page's next open stages the build again).
- */
-const storedManifest = async (
+/** The manifest `stored` holds, read from R2 at `key`, as `storedManifest` says. */
+const manifestOf = async (
   env: Env,
+  stored: R2ObjectBody,
   key: string,
   artifact: string
-): Promise<FrameManifest | null | undefined> => {
-  const stored = await env.FILES.get(key);
-  if (stored === null) {
-    return undefined;
-  }
+): Promise<FrameManifest | null> => {
   // Larger than core stages: not read.
   const tooLarge = stored.size > frameObjectMaxBytes;
   if (tooLarge) {
@@ -3386,26 +3558,46 @@ const storedManifest = async (
 };
 
 /**
+ * The manifest kept at `key` for the build of `artifact`: undefined when
+ * none is there, null when one is that core didn't stage so (logged, and
+ * gone, so the page's next open stages the build again).
+ */
+const storedManifest = async (
+  env: Env,
+  key: string,
+  artifact: string
+): Promise<FrameManifest | null | undefined> => {
+  const stored = await env.FILES.get(key);
+  return stored === null
+    ? undefined
+    : await manifestOf(env, stored, key, artifact);
+};
+
+/**
  * The kit files the published build staged as `frame` loads, when it is
  * staged in full and recently (`frameStaged`), its manifest core's
- * (`storedManifest`, which deletes one that isn't, so it is staged again)
- * and of a published build in a scope of its own; undefined otherwise.
+ * (`manifestOf`, which deletes one that isn't, so it is staged again) and
+ * of a published build in a scope of its own; undefined otherwise. One
+ * read of the manifest, its mark and its text together.
  */
 const stagedKitFiles = async (
   env: Env,
   frame: string,
   now: Date
 ): Promise<string[] | undefined> => {
-  if (!(await frameStaged(env, frame, { now }))) {
+  const key = frameKey(frame);
+  // Its mark made beside the read: nothing that throws comes between the
+  // body and its reader.
+  const [vouch, stored] = await Promise.all([
+    stagedMac(env, stagedPurpose, frame),
+    env.FILES.get(key),
+  ]);
+  if (stored === null || !isStaged(stored, vouch, { held: false, now })) {
+    await stored?.body.cancel();
     return undefined;
   }
-  const manifest = await storedManifest(env, frameKey(frame), frame);
-  if (
-    manifest === null ||
-    manifest === undefined ||
-    manifest.preview ||
-    manifest.scope !== frame
-  ) {
+  const manifest = await manifestOf(env, stored, key, frame);
+  if (manifest === null || manifest.preview || manifest.scope !== frame) {
     return undefined;
   }
   return [...new Set(Object.values(manifest.kit))];
@@ -3606,17 +3798,18 @@ export const pageFrameResponse = async (
     address: `${appDirectory}${hash}.js`,
     integrity: manifest.integrity[hash] ?? "",
   }));
-  // Loaded as the App's modules import them, never preloaded: a package's
-  // files its pages never reach (a chart type, a language) stay unasked.
-  // Each is imported at its address beside the App's modules, relative to
-  // the module importing it, which the import map points at the name core
-  // serves it under there (`packageFileResponse`).
+  // Loaded as the App's modules import them: a package's files its pages
+  // never reach (a chart type, a language) stay unasked. Each is imported
+  // at its address beside the App's modules, relative to the module
+  // importing it, which the import map points at the name core serves it
+  // under there (`packageFileResponse`).
   const packages = Object.entries(manifest.packages).flatMap(
     ([address, { sha256, generation, mac }]) =>
       mac === undefined
         ? []
         : [
             {
+              file: address,
               imported: `${appDirectory}${address}.js`,
               address: `${appDirectory}${packageFileName({
                 sha256,
@@ -3628,6 +3821,14 @@ export const pageFrameResponse = async (
             },
           ]
   );
+  // Asked for as the document opens beside the App's modules: the
+  // packages' entries those import statically (`staticPackageFiles`), at
+  // the address the import map points them at, which the browser loads
+  // them from. The rest stay unasked until imported.
+  const preloaded = new Set(manifest.preload);
+  const entries = packages
+    .filter(({ file }) => preloaded.has(file))
+    .map(({ address, integrity: hash }) => ({ address, integrity: hash }));
   // Keyed by the address a module resolves to, as the browser matches it:
   // the App's modules import each other relative to their own, and its
   // packages' files too, mapped, which the browser checks against their
@@ -3652,7 +3853,9 @@ export const pageFrameResponse = async (
   // open), or else from the bootstrap once it entered: a module asked for
   // without it would fail, and the document keep the failure.
   const kitOpening = kit.files.filter(({ preload }) => preload);
-  const opening = document.entered ? [...kitOpening, ...app] : kitOpening;
+  const opening = document.entered
+    ? [...kitOpening, ...app, ...entries]
+    : kitOpening;
   const preloads = preloadLinks(opening);
   const page = scriptJson({
     artifact: document.artifact,
@@ -3666,7 +3869,7 @@ export const pageFrameResponse = async (
     ...(document.binding === undefined ? {} : { binding: document.binding }),
     mark: document.mark,
     ...(document.build === undefined ? {} : { build: document.build }),
-    preload: document.entered ? [] : app,
+    preload: document.entered ? [] : [...app, ...entries],
   });
   // The document's own inline scripts by hash, the App's modules by the
   // directory that holds them and nothing else, and the kit's files by

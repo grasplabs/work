@@ -19,6 +19,7 @@ import { z } from "zod";
 import { appHost } from "../src/durable-objects.ts";
 import {
   deleteExpired,
+  frameKey,
   publishedFrame,
   stageFrame,
   sweepPageFrames,
@@ -725,6 +726,32 @@ export const Route = createFileRoute("/")({ component: Notes });
       healed: true,
       healedModule: 200,
     });
+  });
+
+  it("deletes a manifest of an older format past its days though a preview's scope holds it, and keeps the current format's it holds", async () => {
+    const current = frameKey("9".repeat(64));
+    // The same build's manifest under the format before.
+    const older = current.replace(
+      /\.v(?<format>\d+)\.json$/u,
+      (_, format: string) => `.v${Number(format) - 1}.json`
+    );
+    const held = { customMetadata: { held: "preview" } };
+    await env.FILES.put(current, "{}", held);
+    await env.FILES.put(older, "{}", held);
+    const { objects } = await env.FILES.list({
+      prefix: "page-frames/",
+      include: ["customMetadata"],
+    });
+    await deleteExpired(
+      env,
+      objects.filter(({ key }) => key === current || key === older),
+      new Date(Date.now() + 31 * day)
+    );
+
+    expect({
+      current: (await env.FILES.head(current)) !== null,
+      older: (await env.FILES.head(older)) !== null,
+    }).toStrictEqual({ current: true, older: false });
   });
 
   it("opens only an App's pages, of a current version that builds", async () => {
