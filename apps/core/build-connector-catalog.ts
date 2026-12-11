@@ -21,7 +21,10 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { generatedContracts } from "@grasp-os/runtime/connector";
+import {
+  generatedContracts,
+  readContractSchema,
+} from "@grasp-os/runtime/connector";
 import type { ConnectorManifest } from "@grasp-os/runtime/connector";
 import { connectorCatalogSource } from "@grasp-os/runtime/host";
 import type { CatalogAction } from "@grasp-os/runtime/host";
@@ -29,7 +32,6 @@ import { toolClassOf } from "@grasp-os/shared/connect";
 import type { ToolClass } from "@grasp-os/shared/connect";
 
 import { connectorEntries, connectorManifests } from "../connect/build.ts";
-import { readContractSchema } from "./src/connector-contracts.ts";
 
 const catalogFile = path.join(
   import.meta.dirname,

@@ -1,21 +1,17 @@
-import type { ValueSchema } from "@grasp-os/runtime/app";
-import { schemaFromDescriptor } from "@grasp-os/runtime/host";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
 
-import {
-  accepts,
-  admissible,
-  annotatesOnly,
-} from "./connector-schema-check.ts";
+import { schemaFromDescriptor } from "../common/descriptor-text.ts";
+import type { ValueSchema } from "../common/value-descriptor.ts";
+import { accepts, admissible, annotatesOnly } from "./contract-schema-check.ts";
 
 // A generated connector contract's JSON Schemas (connect's contracts.ts),
 // read as the SDK's value descriptors, so core checks a connector call's
 // arguments and its answer with the one validator every boundary uses
 // (spec 32.1), never a second rulebook.
 //
-// What is read is decided by an allow-list (connector-schema-check.ts):
+// What is read is decided by an allow-list (contract-schema-check.ts):
 // every keyword is one a descriptor holds or the schema check enforces, or
 // an annotation; anything else leaves the action out of the binding, so no
 // constraint is ever dropped. The descriptor checks shape and normal form;

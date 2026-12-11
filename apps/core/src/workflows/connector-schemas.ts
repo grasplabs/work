@@ -1,9 +1,8 @@
+import { readContractSchema } from "@grasp-os/runtime/connector";
+import type { ReadSchema } from "@grasp-os/runtime/connector";
 import { jsonOf } from "@grasp-os/shared/functions";
 import { canonicalJson, isRecord } from "@grasp-os/shared/json";
 import type { Json } from "@grasp-os/shared/json";
-
-import { readContractSchema } from "../connector-contracts.ts";
-import type { ReadSchema } from "../connector-contracts.ts";
 
 // A host catalog connector operation described by its connector's own JSON
 // Schemas (GRA-982), not an SDK value descriptor: a native connector's
@@ -23,7 +22,7 @@ import type { ReadSchema } from "../connector-contracts.ts";
 //   repository makes. A Composio tool's listed schema never qualifies.
 // - A keyword read but not enforced, giving a bound that isn't there: the
 //   schema is read by the allow-list connector calls of Apps use
-//   (connector-contracts.ts, connector-schema-check.ts); one using any
+//   (runtime/connector's contract-schema.ts, contract-schema-check.ts); one using any
 //   other keyword can't be published, and its full check runs beside the
 //   descriptor's on every value.
 // - A value coerced or filled in: values are taken exactly as they are

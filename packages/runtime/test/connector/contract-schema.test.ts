@@ -1,10 +1,10 @@
 import type { Json } from "@grasp-os/shared/json";
 import { describe, expect, it } from "vite-plus/test";
 
-import googleWorkspace from "../../../packages/connectors/google-workspace/src/index.ts";
-import microsoft365 from "../../../packages/connectors/microsoft-365/src/index.ts";
-import pipedrive from "../../connect/test/fixtures/pipedrive/connector.ts";
-import { readContractSchema } from "../src/connector-contracts.ts";
+import pipedrive from "../../../../apps/connect/test/fixtures/pipedrive/connector.ts";
+import googleWorkspace from "../../../connectors/google-workspace/src/index.ts";
+import microsoft365 from "../../../connectors/microsoft-365/src/index.ts";
+import { readContractSchema } from "../../src/connector/contract-schema.ts";
 
 // Reading a generated connector contract's JSON Schemas as value
 // descriptors (pure logic): every native action must be bindable, the
