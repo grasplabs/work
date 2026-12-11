@@ -13,7 +13,14 @@ import {
   useRouteContext,
   useRouter,
 } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   ComponentProps,
   KeyboardEvent as ReactKeyboardEvent,
@@ -332,6 +339,8 @@ const page = stylex.create({
     borderInlineStartWidth: { default: size.hairline, [NARROW]: 0 },
     borderBlockStartWidth: { default: 0, [NARROW]: size.hairline },
   },
+  // The page under the dive, which is inert while the dive shows; no box of its own.
+  content: { display: "contents" },
   notice: { display: "flex", flexDirection: "column", gap: space["3"] },
   noticeAction: { alignSelf: "flex-start" },
 });
@@ -482,11 +491,57 @@ const BrainPage = () => {
     const row =
       left === undefined
         ? null
-        : document.querySelector<HTMLElement>(
+        : own.current?.querySelector<HTMLElement>(
             `a[data-row-target][data-region="${left}"]`
           );
     (row ?? own.current)?.focus({ preventScroll: true });
   }, [inRegion, left]);
+
+  // While Grasp's thinking shows, the page under the dive is inert: focus in it goes to the page
+  // itself, kept to give back. When the thought ends, focus on the page itself or on the dive's
+  // names goes back to where it was if that is still there, else to the region's name or the page.
+  // A layout effect, so it runs once React has set `inert` and before the browser moves focus
+  // off what became inert; focus elsewhere, in the chat say, stays where it is.
+  const content = useRef<HTMLDivElement>(null);
+  const before = useRef<HTMLElement | null>(null);
+  const took = useRef(false);
+  const showing = thought !== undefined;
+  useLayoutEffect(() => {
+    const root = own.current;
+    const at = document.activeElement;
+    if (root === null || !(at instanceof HTMLElement)) {
+      return;
+    }
+    if (showing) {
+      took.current = true;
+      before.current = content.current?.contains(at) === true ? at : null;
+      if (before.current !== null) {
+        root.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!took.current) {
+      return;
+    }
+    took.current = false;
+    const ours = root.contains(at) && content.current?.contains(at) !== true;
+    const back = before.current;
+    before.current = null;
+    if (!ours) {
+      return;
+    }
+    const kept =
+      back !== null &&
+      back.isConnected &&
+      content.current?.contains(back) === true
+        ? back
+        : null;
+    (
+      kept ??
+      root.querySelector<HTMLElement>("[data-region-notes] h1") ??
+      root
+    ).focus({ preventScroll: true });
+  }, [showing]);
 
   // Enter on the whole brain itself goes into what the pointer lit.
   const enter = () => {
@@ -523,7 +578,7 @@ const BrainPage = () => {
         key
       );
       if (to !== undefined) {
-        noteLinkIn(document, to)?.focus();
+        noteLinkIn(own.current, to)?.focus();
       }
       return true;
     }
@@ -550,10 +605,16 @@ const BrainPage = () => {
   // The page's keys, said by what they act on. Escape anywhere in the page steps out. Enter on the
   // whole brain itself goes into what the pointer lit; on a note's link it opens the note (the
   // link's own way chooses it); anywhere else it is the browser's. The moving keys act on the whole
-  // brain itself and its list's rows, or inside a region on its name and its notes' links; and not
-  // while Grasp's thinking shows.
+  // brain itself and its list's rows, or inside a region on its name and its notes' links. While
+  // Grasp's thinking shows, Escape alone, which puts it away.
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (!plainKey(event)) {
+      return;
+    }
+    if (showing) {
+      if (event.key === "Escape") {
+        escape();
+      }
       return;
     }
     const at = keyedOn(event.target, event.currentTarget);
@@ -568,11 +629,7 @@ const BrainPage = () => {
     } else if (event.key === "Enter" && at.on === "note") {
       event.preventDefault();
       open(at.noteId);
-    } else if (
-      MOVES.has(event.key) &&
-      thought === undefined &&
-      move(event.key, at)
-    ) {
+    } else if (MOVES.has(event.key) && move(event.key, at)) {
       event.preventDefault();
     }
   };
@@ -591,48 +648,52 @@ const BrainPage = () => {
       tabIndex={-1}
       {...stylex.props(page.whole)}
     >
-      {region === undefined ? (
-        <div {...stylex.props(page.parts)}>
-          <div {...stylex.props(page.column)}>
-            <DrawingLegend />
-            <BrainDrawing
-              atlas={atlas}
-              hrefOf={hrefOf}
-              label={t`A drawing of the brain's regions, one mark for each note in them. The list beside it counts them.`}
-              marks={marks}
-              onGo={goInto}
-              onLight={light}
-              {...(litPlace === undefined || litPlace === TOOLS
-                ? {}
-                : { lit: litPlace })}
-            />
-            <Sampled atlas={atlas} marks={marks} />
+      <div inert={showing} ref={content} {...stylex.props(page.content)}>
+        {region === undefined ? (
+          <div {...stylex.props(page.parts)}>
+            <div {...stylex.props(page.column)}>
+              <DrawingLegend />
+              <BrainDrawing
+                atlas={atlas}
+                hrefOf={hrefOf}
+                label={t`A drawing of the brain's regions, one mark for each note in them. The list beside it counts them.`}
+                marks={marks}
+                onGo={goInto}
+                onLight={light}
+                {...(litPlace === undefined || litPlace === TOOLS
+                  ? {}
+                  : { lit: litPlace })}
+              />
+              <Sampled atlas={atlas} marks={marks} />
+            </div>
+            {/* The regions counted, beside the brain or under it. */}
+            <div {...stylex.props(page.list)}>
+              {heard ? null : (
+                <NearlyEmpty admin={admin} teams={teams.length} />
+              )}
+              <RegionList
+                lit={litPlace}
+                onLight={light}
+                rows={countRows(atlas)}
+                title={company?.title ?? ""}
+              />
+            </div>
           </div>
-          {/* The regions counted, beside the brain or under it. */}
-          <div {...stylex.props(page.list)}>
-            {heard ? null : <NearlyEmpty admin={admin} teams={teams.length} />}
-            <RegionList
-              lit={litPlace}
-              onLight={light}
-              rows={countRows(atlas)}
-              title={company?.title ?? ""}
-            />
-          </div>
-        </div>
-      ) : (
-        <RegionView
-          admin={admin}
-          atlas={atlas}
-          chosen={region.notes.find((each) => each.id === note)}
-          hrefOf={hrefOf}
-          key={region.id}
-          marks={marks}
-          notes={notes}
-          onChoose={choose}
-          onGo={goInto}
-          region={region}
-        />
-      )}
+        ) : (
+          <RegionView
+            admin={admin}
+            atlas={atlas}
+            chosen={region.notes.find((each) => each.id === note)}
+            hrefOf={hrefOf}
+            key={region.id}
+            marks={marks}
+            notes={notes}
+            onChoose={choose}
+            onGo={goInto}
+            region={region}
+          />
+        )}
+      </div>
       {/*
         Grasp's thinking: a dive into the brain over the page, in one place whether the page shows
         the whole brain or a region, from the first thought on. One that fails to load or draw is
@@ -644,9 +705,6 @@ const BrainPage = () => {
           clear={{ ...CLEAR, right: diveClearOf(chatLayout) }}
           onFail={fail}
           onOpen={open}
-          onRest={() => {
-            own.current?.focus({ preventScroll: true });
-          }}
           still={reduce}
           thought={thought}
         />

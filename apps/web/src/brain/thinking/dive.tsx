@@ -10,13 +10,7 @@ import {
   space,
 } from "@grasp-os/ui/lib/tokens.stylex";
 import * as stylex from "@stylexjs/stylex";
-import {
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { CLOUD_PITCH } from "./brain-cloud.ts";
@@ -694,14 +688,11 @@ export const ThinkingDive = ({
   clear,
   still,
   onOpen,
-  onRest,
 }: {
   thought: Thought | undefined;
   clear: DiveClear;
   still: boolean;
   onOpen: (noteId: string) => void;
-  /** Where focus goes when the dive comes to rest with focus on one of its names. */
-  onRest: () => void;
 }) => {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -756,21 +747,9 @@ export const ThinkingDive = ({
           drawing.stop();
         };
   }, []);
-  // At rest, faded, it holds nothing the keys can reach; focus on one of its names goes back to
-  // the page, before the names go inert.
+  // At rest, faded, it holds nothing the keys can reach (focus on one of its names the page gives
+  // back, as it does focus taken from under the dive).
   const resting = thought === undefined;
-  const rest = useEffectEvent(onRest);
-  useLayoutEffect(() => {
-    const holder = box.current;
-    if (
-      resting &&
-      holder !== null &&
-      document.activeElement !== null &&
-      holder.contains(document.activeElement)
-    ) {
-      rest();
-    }
-  }, [resting]);
   const widest = map === null ? 128 : Math.floor(nameWidth(map.names.width));
   useLayoutEffect(() => {
     box.current?.style.setProperty("--cell", `${widest}px`);

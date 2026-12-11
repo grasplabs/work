@@ -144,13 +144,16 @@ const enterGoes = async (
   router: Awaited<ReturnType<typeof brainOn>>
 ): Promise<string> => {
   const at = document.activeElement;
+  const kept = press("Enter");
+  await act(async () => {
+    await Promise.resolve();
+  });
   if (at instanceof HTMLAnchorElement) {
+    // On a link Enter is the browser's: the page leaves it, and the browser follows the link.
+    if (!kept) {
+      return "taken from the link by the page";
+    }
     await clickOn(at);
-  } else {
-    press("Enter");
-    await act(async () => {
-      await Promise.resolve();
-    });
   }
   return `${router.state.location.pathname} ${String(router.state.location.search.region)}`;
 };
@@ -393,19 +396,46 @@ describe("the list beside the brain", () => {
       rowLink("Board")?.blur();
     });
     const left = litNow();
+    // The keys from the page itself: with none lit they go to the first row, which lights it.
+    act(() => {
+      brainPage()?.focus();
+    });
     press("ArrowRight");
+    const keyed = {
+      lit: litNow(),
+      focus: document.activeElement?.textContent,
+    };
     focusOn(rowLink("Back office"));
     const tabbedAfterKeys = litNow();
     expect({
       tabbed,
       left,
+      keyed,
       tabbedAfterKeys,
       goes: await enterGoes(router),
     }).toStrictEqual({
       tabbed: { map: ["Board"], list: ["Board"] },
       left: { map: [], list: [] },
+      keyed: { lit: { map: ["Board"], list: ["Board"] }, focus: "Board" },
       tabbedAfterKeys: { map: ["Back office"], list: ["Back office"] },
       goes: "/brain occipital",
+    });
+  });
+
+  it("goes into the region the pointer lit by Enter on the page itself, and nowhere with none lit", async () => {
+    const router = await brainOn("/brain", withToolQuestion());
+    await untilShown("table");
+    const arrived = document.activeElement === brainPage();
+    const noneLit = await enterGoes(router);
+    pointAt("Back office");
+    expect({
+      arrived,
+      noneLit,
+      pointerLit: await enterGoes(router),
+    }).toStrictEqual({
+      arrived: true,
+      noneLit: "/brain undefined",
+      pointerLit: "/brain occipital",
     });
   });
 
@@ -930,6 +960,67 @@ describe("the drawing, and a region from inside", () => {
     });
   });
 
+  it("takes Escape alone while Grasp's thinking shows over a region, the region under it out of reach, and gives focus back after", async () => {
+    const router = await brainOn(
+      "/brain?region=parietal",
+      withToolQuestion(),
+      coreWithThinking()
+    );
+    await untilShown("[data-region-view] h1");
+    const name = document.querySelector("[data-region-view] h1");
+    const onName = document.activeElement === name;
+    const link = noteLink("cand-email");
+    // A thought about this region starts: the dive covers it, the region goes inert, and focus
+    // leaves it for the page.
+    await act(async () => {
+      await router.navigate({
+        to: "/brain",
+        search: { region: "parietal", think: "chat-1:1" },
+      });
+    });
+    await untilShown('[data-shown="true"]:has(> canvas)');
+    const covered = {
+      inert:
+        document.querySelector("[data-region-view]")?.closest("[inert]") !==
+        null,
+      focus: document.activeElement === brainPage(),
+    };
+    const kept = [
+      press("Enter"),
+      link === undefined ? false : press("Enter", link),
+      press("ArrowDown"),
+    ];
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const during = router.state.location.searchStr;
+    // Escape puts the thought away, and focus goes back to the region's name it left.
+    press("Escape");
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await untilShown('[data-shown="false"]:has(> canvas)');
+    expect({
+      onName,
+      covered,
+      kept,
+      during,
+      after: router.state.location.searchStr,
+      inert:
+        document.querySelector("[data-region-view]")?.closest("[inert]") ??
+        null,
+      back: document.activeElement === name,
+    }).toStrictEqual({
+      onName: true,
+      covered: { inert: true, focus: true },
+      kept: [true, true, true],
+      during: "?region=parietal&think=chat-1%3A1",
+      after: "?region=parietal",
+      inert: null,
+      back: true,
+    });
+  });
+
   it("takes no focus from where the person is when the page comes or Grasp's thinking is played", async () => {
     // The chat's bar, outside the page, typed in while the Brain loads.
     const bar = document.createElement("textarea");
@@ -1209,11 +1300,15 @@ describe("the drawing, and a region from inside", () => {
       ended,
       restingInert,
       drawsAgain: frames.mock.calls.length > 0,
+      inertAgain: document
+        .querySelector('[data-shown="true"]:has(> canvas)')
+        ?.hasAttribute("inert"),
     }).toStrictEqual({
       playing: 1,
       ended: 0,
       restingInert: true,
       drawsAgain: true,
+      inertAgain: false,
     });
   });
 });
