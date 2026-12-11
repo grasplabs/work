@@ -676,9 +676,14 @@ test("a page can't make another App's address forget what it kept, nor open it w
     })
   ).toBeVisible({ timeout: 30_000 });
 
-  // Chromium's frame goes nowhere but its own origin; Firefox's and
-  // WebKit's get there, whatever site they count it of.
-  const reached = browserName === "chromium" ? 0 : 1;
+  // Chromium's `Connection-Allowlist` (`(response-origin "https://*")`)
+  // blocks cross-origin navigation to non-`https:` or non-default-port
+  // addresses; on default-port `https:` (and in Firefox and WebKit), the
+  // frame gets there and core still refuses `signed-out` and never enters
+  // the planted code.
+  const otherUrl = new URL(other.address);
+  const allowlisted = otherUrl.protocol === "https:" && otherUrl.port === "";
+  const reached = browserName === "chromium" && !allowlisted ? 0 : 1;
   expect({ forget, planted, entered }).toStrictEqual({
     forget: Array.from({ length: reached }, () => ({
       status: 403,
