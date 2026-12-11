@@ -33,7 +33,7 @@ import { useRecentChats } from "./sidebar-chats.tsx";
 
 // The sidebar's recent chats on a phone, where the sidebar is a sheet over
 // the page: a chat is a link to its own page, which the frame's sheet
-// closes for as it navigates; All chats navigates nowhere, so the sheet
+// closes for as it navigates; Show all navigates nowhere, so the sheet
 // closes itself first, or it would stay over what opened and keep focus.
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -136,8 +136,8 @@ const listOf = (chats: ChatSummary[]) => {
   };
 };
 
-const shown = async () => {
-  const session = { chats: { watchList: listOf([chat]).watchList } };
+const shown = async (chats: ChatSummary[] = [chat]) => {
+  const session = { chats: { watchList: listOf(chats).watchList } };
   const core = {
     withSession: async <T,>(
       read: (reached: typeof session) => Promise<T>
@@ -234,16 +234,35 @@ describe("the sidebar's recent chats on a phone", () => {
     expect(link?.getAttribute("href")).toBe(`/chats/${chat.id}`);
   });
 
-  it("closes the sheet when All chats opens from it", async () => {
+  it("hides Show all when there are five or fewer chats and no more pages", async () => {
+    await shown([chat]);
+    await vi.waitFor(() => {
+      const link = [...document.querySelectorAll("a")].find(
+        (each) => each.textContent.trim() === chat.title
+      );
+      expect(link?.getAttribute("href")).toBe(`/chats/${chat.id}`);
+    });
+    const showAll = [...document.querySelectorAll("button")].find(
+      (each) => each.textContent.trim() === "Show all"
+    );
+    expect(showAll).toBeUndefined();
+  });
+
+  it("closes the sheet when Show all opens from it", async () => {
     // A phone's window, where the sidebar is a sheet.
     phoneWide(true);
-    await shown();
+    const six = Array.from({ length: 6 }, (_, at) => ({
+      ...chat,
+      id: `chat-${at + 1}`,
+      title: `Chat ${at + 1}`,
+    }));
+    await shown(six);
     press("Open the sheet");
     expect(sheet()).toBe("sheet open");
     await vi.waitFor(() => {
-      expect(button("All chats")).toBeDefined();
+      expect(button("Show all")).toBeDefined();
     });
-    press("All chats");
+    press("Show all");
     expect(sheet()).toBe("sheet closed");
   });
 });
@@ -812,7 +831,7 @@ describe("renaming a recent chat from its row", () => {
     });
   });
 
-  it("lists eight still once most of the first page was archived or deleted: the next page read, once", async () => {
+  it("lists five still once most of the first page was archived or deleted: the next page read, once", async () => {
     const first = Array.from({ length: chatListPage }, (_, at) => ({
       ...chatNamed(`chat-${String(at).padStart(2, "0")}`, `Chat ${at}`),
       lastAt: new Date(Date.UTC(2026, 10, 17, 9) - at * 60_000).toISOString(),
@@ -823,7 +842,7 @@ describe("renaming a recent chat from its row", () => {
     }));
     const { drop, asked } = await shownWith({ chats: first, older });
     await vi.waitFor(() => {
-      expect(order()).toHaveLength(8);
+      expect(order()).toHaveLength(5);
     });
 
     await drop(...first.slice(0, chatListPage - 3).map(({ id }) => id));
@@ -831,9 +850,148 @@ describe("renaming a recent chat from its row", () => {
     await vi.waitFor(() => {
       expect(order()).toStrictEqual([
         ...first.slice(chatListPage - 3).map(({ id }) => `/chats/${id}`),
-        ...older.slice(0, 5).map(({ id }) => `/chats/${id}`),
+        ...older.slice(0, 2).map(({ id }) => `/chats/${id}`),
       ]);
     });
     expect(asked).toStrictEqual([first.at(-1)?.id]);
+  });
+});
+
+// A chat's title too long for its row: softened where it is cut, never an
+// ellipsis; pointed at, it pans to its end at a reading pace and stops
+// there, the softening following it; left, it glides back. With reduced
+// motion it stays at rest. The page lays nothing out here, so the title's
+// length is given.
+
+/** The row's name, given as running `over` pixels past its box. */
+const longName = (item: HTMLElement, over: number): HTMLElement => {
+  const name = item.querySelector<HTMLElement>("[data-row-name]");
+  if (name === null) {
+    throw new Error("No name in the row");
+  }
+  Object.defineProperty(name, "clientWidth", {
+    configurable: true,
+    value: 200,
+  });
+  Object.defineProperty(name, "scrollWidth", {
+    configurable: true,
+    value: 200 + over,
+  });
+  return name;
+};
+
+const pointer = (item: HTMLElement, type: "pointerenter" | "pointerleave") => {
+  act(() => {
+    item.dispatchEvent(new PointerEvent(type, { pointerType: "mouse" }));
+  });
+};
+
+const wait = (ms: number) => {
+  act(() => {
+    vi.advanceTimersByTime(ms);
+  });
+};
+
+/** Where the name stands: its fade and how far along it is. */
+const standing = (name: HTMLElement) => ({
+  fade: name.dataset.fade,
+  along: Math.round(name.scrollLeft),
+});
+
+/** A window whose person asks for reduced motion. */
+const reducedMotion = (reduce: boolean) => {
+  Reflect.set(
+    window,
+    "matchMedia",
+    reduce
+      ? (query: string) => ({
+          matches: query.includes("prefers-reduced-motion"),
+          media: query,
+          onchange: null,
+          addEventListener: () => {
+            // Nothing changes during a test.
+          },
+          removeEventListener: () => {
+            // Nothing to stop.
+          },
+          dispatchEvent: () => false,
+        })
+      : ownMedia
+  );
+};
+
+describe("a recent chat's long title", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    reducedMotion(false);
+    act(() => {
+      root?.unmount();
+    });
+    root = undefined;
+    document.body.replaceChildren();
+  });
+
+  it("pans to its end while its row is pointed at, softened where it runs on, and glides back on leaving", async () => {
+    await shownWith({
+      chats: [chatNamed("chat-1", "Quarterly travel costs of the team")],
+    });
+    const item = await vi.waitFor(() => itemOf("chat-1"));
+    const name = longName(item, 60);
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    pointer(item, "pointerenter");
+    const atRest = standing(name);
+    // A pass over the row moves nothing yet.
+    wait(100);
+    const passing = standing(name);
+    wait(700);
+    const midway = standing(name);
+    wait(2500);
+    const atEnd = standing(name);
+    pointer(item, "pointerleave");
+    wait(400);
+    expect({
+      atRest,
+      passing,
+      midwayFade: midway.fade,
+      midwayAlong: midway.along > 0 && midway.along < 60,
+      atEnd,
+      back: standing(name),
+    }).toStrictEqual({
+      atRest: { fade: "end", along: 0 },
+      passing: { fade: "end", along: 0 },
+      midwayFade: "both",
+      midwayAlong: true,
+      atEnd: { fade: "start", along: 60 },
+      back: { fade: "end", along: 0 },
+    });
+  });
+
+  it("stays at rest under reduced motion, softened at its end", async () => {
+    reducedMotion(true);
+    await shownWith({
+      chats: [chatNamed("chat-1", "Quarterly travel costs of the team")],
+    });
+    const item = await vi.waitFor(() => itemOf("chat-1"));
+    const name = longName(item, 60);
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    pointer(item, "pointerenter");
+    wait(3000);
+    expect(standing(name)).toStrictEqual({ fade: "end", along: 0 });
   });
 });

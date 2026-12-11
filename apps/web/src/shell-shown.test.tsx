@@ -22,6 +22,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { useGlobalChat } from "./chat/global-chat.tsx";
 import { CoreConnection, loadCoreStatus } from "./core-connection.ts";
 import { frameReadsIn } from "./frame/frame-entered.ts";
+import { useOrganizationName } from "./frame/organization-name.tsx";
 import { navigation, readAheadFor } from "./navigation.ts";
 import { Route as shellRoute } from "./routes/_shell.tsx";
 import { coreStandIn } from "./test-core.ts";
@@ -193,11 +194,16 @@ const frameCore = (said: Said): CoreConnection => {
   });
 };
 
-/** A page of the shell, saying whether the chat's models were read. */
-const ShellPage = ({ name }: { name: string }) => {
+/** A page of the shell, saying whether the chat's models and organization were read. */
+const ShellPage = ({ core, name }: { core: CoreConnection; name: string }) => {
   const { modelsUnavailable } = useGlobalChat();
+  const organization = useOrganizationName(core);
   return (
-    <p data-models={modelsUnavailable?.why ?? "offered"} data-page={name}>
+    <p
+      data-models={modelsUnavailable?.why ?? "offered"}
+      data-organization={organization}
+      data-page={name}
+    >
       {name}
     </p>
   );
@@ -246,7 +252,7 @@ const opened = async (said: Partial<Said> = {}) => {
           createRoute({
             getParentRoute: () => shell,
             path,
-            component: () => <ShellPage name={path} />,
+            component: () => <ShellPage core={core} name={path} />,
           })
         )
       ),
@@ -321,8 +327,8 @@ const shown = () => ({
 /** What the frame says now. */
 const frameSays = () => ({
   models: document.querySelector<HTMLElement>("[data-models]")?.dataset.models,
-  organization: document.querySelector('[data-slot="organization-name"]')
-    ?.textContent,
+  organization: document.querySelector<HTMLElement>("[data-organization]")
+    ?.dataset.organization,
   banner: document.body.textContent.includes("OpenAI is refusing your key"),
 });
 

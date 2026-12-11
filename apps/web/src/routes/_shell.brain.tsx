@@ -116,6 +116,8 @@ const BrainLayout = () => {
   const activity = shown.route === "/brain/activity";
   const sources = shown.route === "/brain/sources";
   const opportunities = shown.route === "/brain/opportunities";
+  const skills = shown.route === "/brain/skills";
+  const memories = shown.route === "/brain/memories";
   const brainLabel = t`Brain`;
   if (loaded.state !== "ready") {
     return <PageNotLoaded crumbs={[{ label: brainLabel }]} page={loaded} />;
@@ -155,6 +157,18 @@ const BrainLayout = () => {
           message: "Opportunities",
           context: "the Brain's opportunities page",
         }),
+      },
+    ];
+  } else if (skills) {
+    crumbs = [
+      { label: brainLabel, to: "/brain" },
+      { label: t({ message: "Skills", context: "the Brain's skills page" }) },
+    ];
+  } else if (memories) {
+    crumbs = [
+      { label: brainLabel, to: "/brain" },
+      {
+        label: t({ message: "Memories", context: "the Brain's memories page" }),
       },
     ];
   }

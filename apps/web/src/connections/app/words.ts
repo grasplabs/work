@@ -19,19 +19,12 @@ export interface AppIntegrationWords {
   newClient: string;
   disconnect: string;
   close: string;
-  /** A tile's fact for an app that is not connected: how many tools it has. */
+  /** How many tools an app has, where they aren't read yet. */
   tools: (count: number) => string;
-  /** A tile's fact for a connected app: how many of its tools Grasp may use. */
-  allowed: (allowed: number, of: number) => string;
-  /** Asks for attention on a tile. */
-  needsSignIn: string;
+  /** Asks for attention on a connector's row: it has to be connected again. */
   needsConnect: string;
-  /** An app that works but has an account that needs someone: its tile, its state. */
+  /** An app that works but has an account that needs someone: its row, its state. */
   needsYou: string;
-  /** How many apps need someone, said where the page sums up its apps (`AppsState`). */
-  appsNeedYou: (count: number) => string;
-  /** How many apps are connected, where none needs anyone (`AppsState`). */
-  connectedCount: (count: number) => string;
   account: string;
   connection: string;
   signedInAs: string;
@@ -62,24 +55,13 @@ export interface AppIntegrationWords {
   read: string;
   write: string;
   mixed: string;
-  /** What each means, in the control's list, for a group of tools. */
-  neverNote: string;
-  readNote: string;
-  writeNote: string;
-  mixedNote: string;
-  /** What each means for one tool. */
-  toolReadNote: string;
-  toolWriteNote: string;
   /** A tool's choice it can't take now: a Read kept of a tool that now changes something. */
   staleNote: string;
   /** In place of a tool's control: blocked over every connection, or its kind of access off. */
   blockedWord: string;
   unavailableWord: string;
-  /** A tool's switch in the block view, named: on while it is blocked. */
-  blockTool: (name: string) => string;
-  /** Beside that switch: whether the tool is blocked. */
-  blockedState: string;
-  notBlockedState: string;
+  /** A tool's switch in the block view, named: on while it is allowed, off while it is blocked. */
+  allowTool: (name: string) => string;
   /** A group's or a tool's control, named. */
   choiceOf: (name: string) => string;
   other: string;
@@ -89,15 +71,59 @@ export interface AppIntegrationWords {
    * read from the tools' ids.
    */
   toolGroup: (key: string) => string | undefined;
-  readsWord: string;
-  changesWord: string;
+  /**
+   * The fine-tune panel's two parts of a service: those that only read, and those that change
+   * something, each with a quiet word of what they do.
+   */
+  reads: string;
+  readsHint: string;
+  changes: string;
+  changesHint: string;
+  /** Shows each tool's own id beside its name, for whoever knows the app's API. */
+  developerIds: string;
   /** A description cut at its lines: show it whole, then cut it again. */
   showMore: string;
   showLess: string;
-  /** Whether the app is offered in the organization: the switch's name, and the one line that says what its state means. */
-  offered: string;
-  offeredOn: string;
-  offeredOff: string;
+  /**
+   * Whether the app is offered in the organization: the setting's title (and its switch's name),
+   * and the line under it. `membersConnect` is whether a member connects an account of their own,
+   * else only an admin connects it.
+   */
+  teamAccess: string;
+  teamAccessLine: (app: string, membersConnect: boolean) => string;
+  /** Over the accounts on the settings view: one, or several. */
+  connectedAccounts: (count: number) => string;
+  /**
+   * The quiet line under "What Grasp may do": a connection's choices, the company's rule over
+   * every connection, or the app before it is connected.
+   */
+  mayDoChoose: string;
+  mayDoBlock: (app: string) => string;
+  mayDoPreview: string;
+  /** The postures over the whole app: their names and what each means. */
+  postureAsk: string;
+  postureRead: string;
+  off: string;
+  postureAskNote: string;
+  postureReadNote: string;
+  postureOffBlockNote: string;
+  postureOffNote: string;
+  recommended: string;
+  /** Where a connection keeps at least one tool: why Off isn't offered. */
+  keepsOne: string;
+  /** A service's mode, on its menu: its reads and asked changes, or its reads alone. */
+  modeAsk: string;
+  modeRead: string;
+  /** The same, with how many of the tools it allows are off all the same. */
+  modeAskOff: (count: number) => string;
+  modeReadOff: (count: number) => string;
+  /** A service's line, in plain words: as its mode stands, or but for the tools named. */
+  stateAsk: string;
+  stateRead: string;
+  stateAskExcept: (actions: string) => string;
+  stateReadExcept: (actions: string) => string;
+  /** Opens every tool one by one. */
+  fineTune: (count: number) => string;
 }
 
 /** The app's parts' words, in the page's language. */
@@ -131,7 +157,18 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
       "pull requests",
       t({ message: "Pull requests", context: "a group of an app's tools" }),
     ],
+    [
+      "people",
+      t({
+        message: "People",
+        context: "Microsoft 365's contacts and directory, a group of tools",
+      }),
+    ],
     // Product names, the same in every language.
+    ["outlook mail", "Outlook Mail"],
+    ["teams", "Teams"],
+    ["gmail", "Gmail"],
+    ["drive", "Drive"],
     ["excel", "Excel"],
     ["word", "Word"],
     ["onenote", "OneNote"],
@@ -152,15 +189,8 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     close: t`Close`,
     tools: (toolCount) =>
       t`${plural(toolCount, { one: "# tool", other: "# tools" })}`,
-    allowed: (allowed, total) =>
-      t`${plural(total, { one: `${allowed} of # tool allowed`, other: `${allowed} of # tools allowed` })}`,
-    needsSignIn: t`Sign in again`,
     needsConnect: t`Connect again`,
     needsYou: t({ message: "Needs you", context: "state of one app" }),
-    appsNeedYou: (count) =>
-      t`${plural(count, { one: "# app needs you", other: "# apps need you" })}`,
-    connectedCount: (count) =>
-      t`${plural(count, { one: "# connected", other: "# connected" })}`,
     account: t`Account`,
     connection: t`Connection`,
     signedInAs: t`Signed in as`,
@@ -201,27 +231,76 @@ export const useAppIntegrationWords = (): AppIntegrationWords => {
     read: t({ message: "Read", context: "what a tool may do" }),
     write: t({ message: "Write", context: "what a tool may do" }),
     mixed: t({ message: "Mixed", context: "what a tool may do" }),
-    neverNote: t`Grasp doesn't use these`,
-    readNote: t`Reads without asking, except when a chat would visit a web address, and changes nothing`,
-    writeNote: t`Reads; the person in the chat confirms each change`,
-    mixedNote: t`Set tool by tool`,
-    toolReadNote: t`Runs without asking, except when a chat would visit a web address`,
-    toolWriteNote: t`The person in the chat confirms each use`,
     staleNote: t`Set to Read, but it now changes something: choose Write or Never.`,
     blockedWord: t`Blocked for your company`,
     unavailableWord: t`Not available yet`,
-    blockTool: (name) => t`Block ${name}`,
-    blockedState: t`Blocked`,
-    notBlockedState: t`Not blocked`,
+    allowTool: (name) => t`Allow ${name}`,
     choiceOf: (name) => t`What Grasp may do: ${name}`,
     other: t`Other`,
     toolGroup: (key) => toolGroups.get(key),
-    readsWord: t`Reads`,
-    changesWord: t`Changes`,
+    reads: t({ message: "Reads", context: "a service's tools that only read" }),
+    readsHint: t`run on their own`,
+    changes: t({
+      message: "Changes",
+      context: "a service's tools that change something",
+    }),
+    changesHint: t`ask in chat first`,
+    developerIds: t({
+      message: "Developer IDs",
+      comment:
+        "A toggle that shows each tool's own id, as the app's API names it, beside its name.",
+    }),
     showMore: t`Show more`,
     showLess: t`Show less`,
-    offered: t`Available in your organization`,
-    offeredOn: t`Members see it in Connectors.`,
-    offeredOff: t`Hidden from members, and no one can connect it.`,
+    teamAccess: t`Team access`,
+    teamAccessLine: (app, membersConnect) =>
+      membersConnect
+        ? t`Allow team members to connect their own ${app} account.`
+        : t`Show ${app} in Connectors for everyone at your company.`,
+    connectedAccounts: (count) =>
+      t`${plural(count, { one: "Connected account", other: "Connected accounts" })}`,
+    mayDoChoose: t`Reads run on their own; changes always ask in chat first.`,
+    mayDoBlock: (app) =>
+      t`One rule for ${app}, applied across every connection in your company.`,
+    mayDoPreview: t`Connect an account to choose what Grasp may do.`,
+    postureAsk: t({ message: "Read & ask", context: "what Grasp may do" }),
+    postureRead: t({ message: "Read only", context: "what Grasp may do" }),
+    off: t({ message: "Off", context: "what Grasp may do" }),
+    postureAskNote: t`Grasp reads on its own and asks in chat before sending or editing.`,
+    postureReadNote: t`Grasp can search and read, never send, create, or edit anything.`,
+    postureOffBlockNote: t`Blocked across every connection in your company.`,
+    postureOffNote: t`Grasp can't use this account.`,
+    recommended: t`Recommended`,
+    keepsOne: t`Disconnect to stop Grasp using this account.`,
+    modeAsk: t({ message: "Reads & asks", context: "what Grasp may do" }),
+    modeRead: t({ message: "Reads only", context: "what Grasp may do" }),
+    modeAskOff: (count) =>
+      t({
+        message: `Reads & asks · ${count} off`,
+        comment:
+          "A service whose reads and changes are allowed, but for {count} of its tools turned off.",
+      }),
+    modeReadOff: (count) =>
+      t({
+        message: `Reads only · ${count} off`,
+        comment:
+          "A service whose reads alone are allowed, but for {count} of them turned off.",
+      }),
+    stateAsk: t`Reads on its own, asks before changes`,
+    stateRead: t`Reads on its own, never changes anything`,
+    stateAskExcept: (actions) =>
+      t({
+        message: `Reads & asks · except ${actions}`,
+        comment:
+          "A service whose reads and changes are allowed but for the tools in {actions}, a list of their names.",
+      }),
+    stateReadExcept: (actions) =>
+      t({
+        message: `Reads only · except ${actions}`,
+        comment:
+          "A service whose reads alone are allowed but for the tools in {actions}, a list of their names.",
+      }),
+    fineTune: (count) =>
+      t`${plural(count, { one: "Fine-tune # action", other: "Fine-tune # actions" })}`,
   };
 };

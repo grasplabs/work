@@ -377,7 +377,7 @@ const adasCanva: ListedConnection = {
 const typeClient = async (): Promise<boolean | undefined> => {
   await type(
     [...document.querySelectorAll("input")].find(
-      (input) => input.type !== "password"
+      (input) => input.type !== "password" && input.type !== "radio"
     ) ?? null,
     " acme-grasp "
   );
@@ -437,7 +437,8 @@ describe("connecting a built-in that signs in with the company's own client", ()
   it("lets an admin enter the client again, saying everyone signed in through the one it has signs in again", async () => {
     const { asked, start } = starts();
     await opened(canva("entered"), { start });
-    const before = document.querySelectorAll("input").length;
+    // The fields typed into, not the cards that choose who uses it.
+    const before = document.querySelectorAll("input:not([type=radio])").length;
     await press(button("Enter the client again"));
     const said = document.body.textContent ?? "";
     await typeClient();

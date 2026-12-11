@@ -632,10 +632,9 @@ describe("the classes a company turned on", setUpTime, () => {
     const tool = "gmail.users.messages.list";
     const blockList = async (who: Admin, blocked: boolean) =>
       await outcome(
-        who.api.connections.blockSuiteTool({
+        who.api.connections.blockSuiteTools({
           provider: "google",
-          tool,
-          blocked,
+          changes: [{ tool, blocked }],
         })
       );
     onTestFinished(async () => {

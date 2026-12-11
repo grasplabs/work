@@ -1,35 +1,22 @@
 import type { Identity } from "@grasp-os/shared/rpc";
 import { AppShellSidebar } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01";
-import {
-  AppShellNav,
-  AppShellNavEmpty,
-  AppShellSwitch,
-} from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
+import { AppShellNav } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import type { AppShellNavGroup } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
 import { useSidebar } from "@grasp-os/ui/components/sidebar";
 import {
-  BellIcon,
   BrainIcon,
   CableIcon,
+  CubeIcon,
   HouseIcon,
-  Icon,
-  LayoutDashboardIcon,
   MessageSquareIcon,
   RepeatIcon,
   SettingsIcon,
   UserSparklesIcon,
 } from "@grasp-os/ui/lib/icons";
-import { focusRing } from "@grasp-os/ui/lib/styles";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import * as stylex from "@stylexjs/stylex";
-import {
-  Link,
-  useLocation,
-  useNavigate,
-  useRouter,
-} from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { useAgentSection } from "../agents/agent-section.tsx";
 import { useAppSection } from "../apps/app-section.tsx";
@@ -40,26 +27,23 @@ import { useIntegrationsSection } from "../connections/integrations-sidebar.tsx"
 import type { CoreConnection } from "../core-connection.ts";
 import { useOpenedAt } from "../current-page.ts";
 import type { InboxItem } from "../inbox/items.ts";
-import { useInboxGroups, useWaitingItems } from "../inbox/sidebar-inbox.tsx";
-import { outlineStyles } from "../outline/outline.tsx";
+import { useWaitingItems } from "../inbox/sidebar-inbox.tsx";
 import { groupedSectionsFor } from "../settings/sections.ts";
 import { workflowsWaitingIn } from "../workflows/nav-item.tsx";
 import { useWorkflowSection } from "../workflows/workflow-section.tsx";
-import { GraspMark } from "./grasp-mark.ts";
+import { HomeMark } from "./home-mark.tsx";
 import { PersonMenu } from "./person-menu.tsx";
 import { FrameLevels } from "./sidebar.tsx";
 import type { SidebarSection } from "./sidebar.tsx";
-import { UnmarkedLink } from "./unmarked-link.tsx";
 import { useWayOut, WayOut } from "./way-out.tsx";
 import type { Outside } from "./way-out.tsx";
 
 // The product's sidebar, as the reference's (#2503's
-// grasp/frame/grasp-sidebar.tsx): the product's sections, the person's
-// recent chats, or what waits, chosen with the
-// Home | Inbox switch under the head; while a page of an area with a
-// navigation of its own is open (Settings, the Brain, Integrations, one
-// App, one agent, one workflow), that area's level in their place; the
-// person at the foot.
+// grasp/frame/grasp-sidebar.tsx): Home and Chat first, then the
+// Workspace sections and the person's recent chats; while a page of an
+// area with a navigation of its own is open (Settings, the Brain,
+// Integrations, one App, one agent, one workflow), that area's level in
+// their place; the person at the foot.
 
 /** What waits, in words, for a screen reader: the badge shows the number alone. */
 const thingsWaiting = (waiting: number): string =>
@@ -72,33 +56,44 @@ const workflowsWaitingLabel = (waiting: number): string =>
     other: "# workflows need you",
   });
 
-/** The sidebar's two views, chosen with the switch under its head. */
-type SidebarView = "home" | "inbox";
-
-const isView = (value: string): value is SidebarView =>
-  value === "home" || value === "inbox";
-
-/** The product's sections and the recent chats; or, on the Inbox view, what waits. */
+/** The product's sections, Home and Chat first, then Workspace and recent chats. */
 const useGroups = ({
-  view,
+  waiting,
   waitingItems,
   chats,
 }: {
-  view: SidebarView;
+  waiting: number | undefined;
   waitingItems: readonly InboxItem[] | undefined;
   chats: Pick<ReturnType<typeof useRecentChats>, "rows" | "more">;
 }): AppShellNavGroup[] => {
   const { t } = useLingui();
   const opened = useOpenedAt();
-  const inbox = useInboxGroups(waitingItems);
   const workflowsWaiting = workflowsWaitingIn(waitingItems);
   const at = (
-    to: "/" | "/brain" | "/apps" | "/workflows" | "/agents" | "/connectors",
+    to:
+      | "/"
+      | "/inbox"
+      | "/brain"
+      | "/apps"
+      | "/workflows"
+      | "/agents"
+      | "/connectors",
     fuzzy = true
   ) => opened({ to, fuzzy }) !== false;
   const sections: AppShellNavGroup = {
     id: "sections",
     rows: [
+      {
+        id: "home",
+        label: t`Home`,
+        icon: HouseIcon,
+        render: <Link to="/inbox" />,
+        current: at("/inbox"),
+        // Its count is what waits on the person, once core has said so.
+        ...(waiting === undefined || waiting === 0
+          ? {}
+          : { count: waiting, countText: thingsWaiting(waiting) }),
+      },
       {
         id: "chat",
         label: t`Chat`,
@@ -106,6 +101,13 @@ const useGroups = ({
         render: <Link to="/" />,
         current: at("/", false),
       },
+    ],
+  };
+  // Where the company's work lives, under a label of its own.
+  const workspace: AppShellNavGroup = {
+    id: "workspace",
+    label: t`Workspace`,
+    rows: [
       {
         id: "brain",
         label: t`Brain`,
@@ -116,7 +118,7 @@ const useGroups = ({
       {
         id: "apps",
         label: t`Apps`,
-        icon: LayoutDashboardIcon,
+        icon: CubeIcon,
         render: <Link to="/apps" />,
         current: at("/apps"),
       },
@@ -149,9 +151,8 @@ const useGroups = ({
       },
     ],
   };
-  // The person's recent chats: a group of their own under the sections,
-  // named, its label folding the list away; the way to every chat after
-  // them, the chats window.
+  // The person's recent chats: a group of their own under the workspace,
+  // named; the way to every chat after them, the chats window.
   const recent: AppShellNavGroup[] =
     chats.rows.length === 0
       ? []
@@ -159,13 +160,11 @@ const useGroups = ({
           {
             id: "chats",
             label: t`Chats`,
-            collapsible: true,
-            count: chats.rows.length,
             rows: chats.rows,
             more: chats.more,
           },
         ];
-  return view === "inbox" ? inbox : [sections, ...recent];
+  return [sections, workspace, ...recent];
 };
 
 /**
@@ -208,21 +207,7 @@ const useSettingsSection = (
   };
 };
 
-/**
- * Grasp's mark, the way home: a link to the chat's start, never marked as
- * the page shown (`aria-current`), which Chat's own row says.
- */
-const HomeMark = ({ onClick }: { onClick: () => void }) => (
-  <UnmarkedLink
-    onClick={onClick}
-    to="/"
-    {...stylex.props(outlineStyles.homeMark, focusRing)}
-  >
-    <Icon icon={GraspMark} label="Grasp" />
-  </UnmarkedLink>
-);
-
-/** The sidebar: Grasp's mark, the search and the fold, the views or a level, and the person. */
+/** The sidebar: Grasp's mark, the search and the fold, the sections or a level, and the person. */
 export const AppSidebar = ({
   core,
   identity,
@@ -232,16 +217,14 @@ export const AppSidebar = ({
 }) => {
   const { t } = useLingui();
   const router = useRouter();
-  const navigate = useNavigate();
   const { setOpenMobile } = useSidebar();
   const chatsSearch = useChatsSearch();
-  const [view, setView] = useState<SidebarView>("home");
-  // What waits on the person: the Inbox view's list, and so the dot.
+  // What waits on the person: the Home row's count.
   const waitingItems = useWaitingItems(identity);
   const waiting = waitingItems?.length;
   const chats = useRecentChats();
   const groups = useGroups({
-    view,
+    waiting,
     waitingItems,
     chats,
   });
@@ -262,84 +245,24 @@ export const AppSidebar = ({
     workflowSection ??
     integrationsSection;
   // On a phone the sidebar is a sheet over the page: going anywhere from it
-  // closes it, so the page it went to is in view. Not the Inbox switch,
-  // which opens the inbox under the sheet and shows its view in it, as the
-  // reference's sheet stays for a press that follows no link.
-  const keepSheet = useRef(false);
-  const openInbox = async () => {
-    keepSheet.current = true;
-    await navigate({ to: "/inbox" });
-    // Already on the inbox, nothing navigated to take the flag down.
-    keepSheet.current = false;
-  };
+  // closes it, so the page it went to is in view.
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", () => {
-        if (keepSheet.current) {
-          keepSheet.current = false;
-          return;
-        }
         setOpenMobile(false);
       }),
     [router, setOpenMobile]
   );
-  const rows = (
-    <AppShellNav
-      aria-label={view === "inbox" ? t`Inbox` : t`Main`}
-      groups={groups}
-    >
-      {/* Said only once core has said so: while it can't be read, the view
-          stays blank rather than claim nothing waits. */}
-      {view === "inbox" && waitingItems !== undefined && groups.length === 0 ? (
-        <AppShellNavEmpty>{t`Nothing waits for you.`}</AppShellNavEmpty>
-      ) : null}
-    </AppShellNav>
-  );
   return (
     <>
       <AppShellSidebar
-        mark={
-          // The mark is the way home: the chat's start, on the Home view.
-          <HomeMark
-            onClick={() => {
-              setView("home");
-            }}
-          />
-        }
+        mark={<HomeMark />}
         // The chats window: the search and its keys open it, and the keys
         // close it again (chat/chat-switcher.tsx).
         {...chatsSearch}
       >
         <FrameLevels section={section}>
-          <AppShellSwitch
-            aria-label={t`Views`}
-            // The switch is the one way in to the Inbox: choosing it opens
-            // the Inbox's page too, so there is something to see even when
-            // nothing waits and the view has no row to press.
-            onValueChange={(next) => {
-              if (!isView(next)) {
-                return;
-              }
-              setView(next);
-              if (next === "inbox") {
-                void openInbox();
-              }
-            }}
-            tabs={[
-              { value: "home", label: t`Home`, icon: HouseIcon },
-              {
-                value: "inbox",
-                label: t`Inbox`,
-                icon: BellIcon,
-                // The red dot on the bell: something waits for the person.
-                count: waiting ?? 0,
-                countText: thingsWaiting(waiting ?? 0),
-              },
-            ]}
-            value={view}
-          >
-            {rows}
-          </AppShellSwitch>
+          <AppShellNav aria-label={t`Main`} groups={groups} />
         </FrameLevels>
         <PersonMenu core={core} identity={identity} />
       </AppShellSidebar>

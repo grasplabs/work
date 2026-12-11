@@ -6,8 +6,8 @@ import {
   connectionErrors,
   connectionOwnersSchema,
   allowReadToolsSchema,
-  blockConnectorToolSchema,
-  blockSuiteToolSchema,
+  blockConnectorToolsSchema,
+  blockSuiteToolsSchema,
   clientConnectorIdSchema,
   connectionToolChoicesRequestSchema,
   setToolChoicesSchema,
@@ -725,165 +725,192 @@ export const suiteTools = async (
 };
 
 /**
- * One block of a tool, or letting it through again: what its event
- * names, the SQL saying whether it is blocked now, the row its event and
- * write stand on (`from`, with its own condition), the IDs of the
- * connections it covers (SQL), and the statement that blocks it or lets
- * it through.
+ * Blocks of some tools, and lets others through again, at once: what its
+ * event names, the table holding the blocked names (`table`, with `name`,
+ * and `scope` for the rows of this connector or suite), the row its event
+ * and writes stand on (`from`, with its own condition), the IDs of the
+ * connections it covers (SQL), and the statements that block the names in
+ * a JSON array given to them and let them through.
  */
-interface ToolBlock {
-  detail: { tool: string } & Record<string, string>;
-  blocked: boolean;
-  isBlocked: SQL;
+interface ToolBlocks {
+  detail: Record<string, string>;
+  changes: readonly { tool: string; blocked: boolean }[];
+  name: SQL;
+  table: SQL;
+  scope: SQL;
   from: GuardedChange["from"];
   where?: SQL;
   connectionIds: SQL;
-  write: BatchItem<"sqlite">;
+  block: (names: string) => BatchItem<"sqlite">;
+  letThrough: (names: string) => BatchItem<"sqlite">;
 }
 
 /**
- * Blocks a tool over every connection it covers, or lets it through
- * again, for an admin (`check` refuses what isn't there,
- * once the role is checked). A block clears each of those connections'
- * choice of it, counted in its event, so letting it through again leaves
- * it on Never until someone chooses it. The write, the clearing and the
- * event are one transaction, and the event is recorded exactly when it
- * changes something.
+ * Blocks some tools over every connection they cover, and lets others
+ * through again, for an admin (`check` refuses what isn't there, once the
+ * role is checked). A block clears each of those connections' choice of
+ * the tool, counted in its event, so letting it through again leaves it
+ * on Never until someone chooses it. The writes, the clearing and the one
+ * event are one transaction, whatever the number of tools; the event says
+ * how many tools were blocked and let through, and is recorded exactly
+ * when that changes something.
  */
-const blockTool = async (
+const blockTools = async (
   env: Env,
   person: ConnectionPerson,
   check: () => Promise<void> | void,
-  { detail, blocked, isBlocked, from, where, connectionIds, write }: ToolBlock
+  {
+    detail,
+    changes,
+    name,
+    table,
+    scope,
+    from,
+    where,
+    connectionIds,
+    block,
+    letThrough: unblock,
+  }: ToolBlocks
 ): Promise<void> => {
-  const action = blocked
-    ? "connector.tool.blocked"
-    : "connector.tool.unblocked";
+  const action = "connector.tool_blocks.changed";
   if (!isAdmin(person.role)) {
     await auditRefusal(env, person, action, {
       ...detail,
       outcome: "refused",
       reason: "role.forbidden",
+      blocked: changes.filter(({ blocked }) => blocked).length,
+      unblocked: changes.filter(({ blocked }) => !blocked).length,
     });
     throw roleErrors.create("role.forbidden");
   }
   await check();
   const db = drizzle(env.DB);
-  const choicesOfIt = sql`${connectionToolChoices.tool} = ${detail.tool} AND ${connectionToolChoices.connectionId} IN (${connectionIds})`;
-  const changes = blocked ? sql`NOT ${isBlocked}` : isBlocked;
+  // As JSON arrays, one parameter each however many tools there are.
+  const toBlock = JSON.stringify(
+    changes.filter(({ blocked }) => blocked).map(({ tool }) => tool)
+  );
+  const toLetThrough = JSON.stringify(
+    changes.filter(({ blocked }) => !blocked).map(({ tool }) => tool)
+  );
+  const blockedNow = sql`SELECT ${name} FROM ${table} WHERE ${scope}`;
+  const newlyBlocked = sql`SELECT count(*) FROM json_each(${toBlock}) WHERE value NOT IN (${blockedNow})`;
+  const letThrough = sql`SELECT count(*) FROM ${table} WHERE ${scope} AND ${name} IN (SELECT value FROM json_each(${toLetThrough}))`;
+  const choicesOfThem = sql`${connectionToolChoices.tool} IN (SELECT value FROM json_each(${toBlock})) AND ${connectionToolChoices.connectionId} IN (${connectionIds})`;
+  const changesSome = sql`((${newlyBlocked}) > 0 OR (${letThrough}) > 0)`;
   await recordEventIf(
     env,
     connectionEvent(person, action, undefined, { ...detail, outcome: "ok" }),
     {
       from,
-      where: where === undefined ? changes : sql`${where} AND ${changes}`,
-      ...(blocked
-        ? {
-            counted: {
-              choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfIt}`,
-            },
-          }
-        : {}),
+      where:
+        where === undefined ? changesSome : sql`${where} AND ${changesSome}`,
+      counted: {
+        blocked: newlyBlocked,
+        unblocked: letThrough,
+        choicesCleared: sql`SELECT count(*) FROM ${connectionToolChoices} WHERE ${choicesOfThem}`,
+      },
     },
     [
-      ...(blocked ? [db.delete(connectionToolChoices).where(choicesOfIt)] : []),
-      write,
+      db.delete(connectionToolChoices).where(choicesOfThem),
+      unblock(toLetThrough),
+      block(toBlock),
     ]
   );
 };
 
 /**
- * Blocks one of a connector's tools by name, or lets it through again
- * (`ConnectApi.blockConnectorTool`), over every connection to it
- * (`blockTool`). Only a connector that is there.
+ * Blocks some of a connector's tools by name, and lets others through
+ * again, at once (`ConnectApi.blockConnectorTools`), over every connection
+ * to it (`blockTools`). Only a connector that is there.
  */
-export const blockConnectorTool = async (
+export const blockConnectorTools = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
-  const { person, connector, tool, blocked } = connectionErrors.parse(
+  const { person, connector, changes } = connectionErrors.parse(
     "connection.invalid",
-    blockConnectorToolSchema,
+    blockConnectorToolsSchema,
     request
   );
   const db = drizzle(env.DB);
-  const it = and(
-    eq(connectorBlockedTools.connectorId, connector),
-    eq(connectorBlockedTools.name, tool)
-  );
-  await blockTool(
+  await blockTools(
     env,
     person,
     async () => {
       await requireConnector(env, connector);
     },
     {
-      detail: { connector, tool },
-      blocked,
-      isBlocked: sql`EXISTS (SELECT 1 FROM ${connectorBlockedTools} WHERE ${it})`,
+      detail: { connector },
+      changes,
+      name: sql`${connectorBlockedTools.name}`,
+      table: sql`${connectorBlockedTools}`,
+      scope: sql`${connectorBlockedTools.connectorId} = ${connector}`,
       from: connectors,
       where: sql`${connectors.id} = ${connector}`,
       connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'connector' AND ${connections.server} = ${connector}`,
-      write: blocked
-        ? db
-            .insert(connectorBlockedTools)
-            .values({
-              connectorId: connector,
-              name: tool,
-              blockedBy: person.userId,
-              blockedAt: new Date(),
-            })
-            .onConflictDoNothing()
-        : db.delete(connectorBlockedTools).where(it),
+      block: (names) =>
+        db
+          .insert(connectorBlockedTools)
+          .select(
+            sql`SELECT ${connector}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE true`
+          )
+          .onConflictDoNothing(),
+      letThrough: (names) =>
+        db
+          .delete(connectorBlockedTools)
+          .where(
+            sql`${connectorBlockedTools.connectorId} = ${connector} AND ${connectorBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
+          ),
     }
   );
 };
 
 /**
- * Blocks one of a suite's tools by name, or lets it through again
- * (`ConnectApi.blockSuiteTool`), over every connection to it, a person's
- * own too (`blockTool`): its owner can't allow it then. Only a tool the
- * suite declares.
+ * Blocks some of a suite's tools by name, and lets others through again,
+ * at once (`ConnectApi.blockSuiteTools`), over every connection to it, a
+ * person's own too (`blockTools`): its owner can't allow a blocked one
+ * then. Only tools the suite declares.
  */
-export const blockSuiteTool = async (
+export const blockSuiteTools = async (
   env: Env,
   request: unknown
 ): Promise<void> => {
-  const { person, provider, tool, blocked } = connectionErrors.parse(
+  const { person, provider, changes } = connectionErrors.parse(
     "connection.invalid",
-    blockSuiteToolSchema,
+    blockSuiteToolsSchema,
     request
   );
   const db = drizzle(env.DB);
-  const it = and(
-    eq(suiteBlockedTools.provider, provider),
-    eq(suiteBlockedTools.name, tool)
-  );
-  await blockTool(
+  await blockTools(
     env,
     person,
     () => {
-      if (!suiteToolsOf(provider).some(({ name }) => name === tool)) {
+      const declared = new Set(suiteToolsOf(provider).map(({ name }) => name));
+      if (!changes.every(({ tool }) => declared.has(tool))) {
         throw connectErrors.create("connect.action_not_found");
       }
     },
     {
-      detail: { provider, tool },
-      blocked,
-      isBlocked: sql`EXISTS (SELECT 1 FROM ${suiteBlockedTools} WHERE ${it})`,
+      detail: { provider },
+      changes,
+      name: sql`${suiteBlockedTools.name}`,
+      table: sql`${suiteBlockedTools}`,
+      scope: sql`${suiteBlockedTools.provider} = ${provider}`,
       from: oneRow,
       connectionIds: sql`SELECT ${connections.id} FROM ${connections} WHERE ${connections.serverKind} = 'native' AND ${connections.provider} = ${provider}`,
-      write: blocked
-        ? db
-            .insert(suiteBlockedTools)
-            .values({
-              provider,
-              name: tool,
-              blockedBy: person.userId,
-              blockedAt: new Date(),
-            })
-            .onConflictDoNothing()
-        : db.delete(suiteBlockedTools).where(it),
+      block: (names) =>
+        db
+          .insert(suiteBlockedTools)
+          .select(
+            sql`SELECT ${provider}, value, ${person.userId}, ${Date.now()} FROM json_each(${names}) WHERE true`
+          )
+          .onConflictDoNothing(),
+      letThrough: (names) =>
+        db
+          .delete(suiteBlockedTools)
+          .where(
+            sql`${suiteBlockedTools.provider} = ${provider} AND ${suiteBlockedTools.name} IN (SELECT value FROM json_each(${names}))`
+          ),
     }
   );
 };

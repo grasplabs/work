@@ -5,6 +5,12 @@ import type {
 } from "@grasp-os/shared/connect";
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
+import {
+  Alert,
+  AlertAction,
+  AlertDescription,
+} from "@grasp-os/ui/components/alert";
+import type { AlertVariant } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
 import {
   Select,
@@ -25,7 +31,6 @@ import { loadFromCore, notLoadedText } from "../load-from-core.tsx";
 import type { Loaded } from "../load-from-core.tsx";
 import { useCore } from "../use-core.ts";
 import type { AppTool, AppToolChoice } from "./app/model.ts";
-import { RowAlert } from "./app/rows.tsx";
 import { isAllowed } from "./app/tools.ts";
 import { useAppIntegrationWords } from "./app/words.ts";
 import { canReconnect } from "./connect-dialog.tsx";
@@ -37,23 +42,23 @@ import { useChange } from "./use-change.ts";
 
 // What "What Grasp may do" (app/page.tsx) shows of a connector's or a
 // suite's tools (GRA-2383): their choices on one connection, as core has
-// them now, Never, Read or Write, set in the card's groups and Selects.
-// The card is the connector's, the choice each connection's: a person
+// them now, Never, Read or Write, set by posture, by service and tool by
+// tool (app/permissions-posture.tsx). The section is the connector's, the choice each connection's: a person
 // who chooses for several of its connections (their own, and as an
-// admin the shared ones) picks which in the card's head, and an admin
+// admin the shared ones) picks which at its heading's end, and an admin
 // has one more entry there, set apart, for blocking a tool over every
 // connection. A member sees counts alone for a shared connection: connect
-// answers its choices to its admin only. Above the groups, what to do
-// before anything works: sign in again, allow the reads in one press,
-// open a shared connection to someone, or the kind of access a tool needs
-// that isn't on. Core and connect decide who may and check each choice;
+// answers its choices to its admin only. Under its heading, flat on the
+// page, what to do before anything works: sign in again, allow the reads
+// in one press, open a shared connection to someone, or the kind of
+// access a tool needs that isn't on. Core and connect decide who may and check each choice;
 // every change goes to core and the choices are read again, each
 // connection's in turn for the whole tab (tool-choice-turns.ts).
 
 const styles = stylex.create({
-  // The picker's words start where the card's title does, as a lone
-  // connection's name does: past a ghost trigger's start padding.
-  pull: { marginInlineStart: `calc(-1 * ${space["2"]})` },
+  // The picker at the heading's end: its chevron ends on the column's
+  // edge, past a ghost trigger's end padding.
+  pull: { marginInlineEnd: `calc(-1 * ${space["2"]})` },
 });
 
 /** The picker's entry for the block view: never a connection's ID. */
@@ -72,7 +77,7 @@ const readChoices = async (
     signal
   );
 
-/** What the card draws for a connector's or a suite's page. */
+/** What "What Grasp may do" draws for a connector's or a suite's page. */
 export interface ConnectionTools {
   /** The tools in place of the catalog's, with their choices; none where they aren't read. */
   tools: AppTool[] | undefined;
@@ -80,14 +85,23 @@ export interface ConnectionTools {
   editable: boolean;
   head: ReactNode;
   notes: ReactNode;
+  /** Whose tools these are: the connection shown, or the block view. */
+  of: string | undefined;
+  /** Saves some choices: it ends once they are made and read again, or refused (said in a toast). */
   onToolsChange:
-    | ((changes: readonly { id: string; choice: AppToolChoice }[]) => void)
+    | ((
+        changes: readonly { id: string; choice: AppToolChoice }[]
+      ) => Promise<void>)
     | undefined;
-  /** Saves a block: it ends once the block worked, and fails when it didn't. */
-  onBlock: ((id: string, blocked: boolean) => Promise<unknown>) | undefined;
+  /** Saves some blocks in one change: it ends once they worked, and fails when they didn't. */
+  onBlock:
+    | ((
+        changes: readonly { id: string; blocked: boolean }[]
+      ) => Promise<unknown>)
+    | undefined;
 }
 
-/** How the card names a connection: whose account, and for whom. */
+/** How the section names a connection: whose account, and for whom. */
 const useConnectionLabel = (
   integration: Integration
 ): ((connection: ListedConnection) => string) => {
@@ -101,7 +115,7 @@ const useConnectionLabel = (
 };
 
 /**
- * The card's head: which connection it shows, picked from those its
+ * The section's head: which connection it shows, picked from those its
  * reader chooses for, and for an admin, set apart after them, the block
  * view. Where there is nothing to pick, the head names the account only
  * beside another one listed above (`named`).
@@ -164,19 +178,32 @@ const ConnectionPicker = ({
   );
 };
 
-/** Above the block view: what a block does, and why it may be empty. */
+/**
+ * A notice under "What Grasp may do"'s heading: flat on the page, no box of its own, with what to
+ * do about it where there is something.
+ */
+const ToolsNote = ({
+  variant = "default",
+  action,
+  children,
+}: {
+  variant?: AlertVariant;
+  /** One Button of size `xs`. */
+  action?: ReactNode;
+  children: ReactNode;
+}) => (
+  <Alert appearance="subtle" variant={variant}>
+    <AlertDescription>{children}</AlertDescription>
+    {action === undefined ? null : <AlertAction>{action}</AlertAction>}
+  </Alert>
+);
+
+/** In the block view, why it may be empty: what a block does is said under its heading. */
 const BlockNotes = ({ empty }: { empty: boolean }) => {
   const { t } = useLingui();
-  return (
-    <>
-      <RowAlert>
-        {t`A blocked tool can't be allowed on any connection, a person's own too, and Grasp refuses every call to it.`}
-      </RowAlert>
-      {empty ? (
-        <RowAlert>{t`Its tools show here once someone connects it.`}</RowAlert>
-      ) : null}
-    </>
-  );
+  return empty ? (
+    <ToolsNote>{t`Its tools show here once someone connects it.`}</ToolsNote>
+  ) : null;
 };
 
 /** Why a connection's choices aren't shown: signed out, or not read. */
@@ -198,15 +225,15 @@ const UnreadNote = ({
 }) => {
   const { t, i18n } = useLingui();
   return failed === undefined ? (
-    <RowAlert>
+    <ToolsNote>
       {signsInAgain
         ? t`Sign in to ${account} again to choose what Grasp may do with it.`
         : t`Once ${account} is connected again, choose what Grasp may do with it.`}
-    </RowAlert>
+    </ToolsNote>
   ) : (
-    <RowAlert variant="destructive">
+    <ToolsNote variant="destructive">
       {notLoadedText(failed, i18n) ?? ""}
-    </RowAlert>
+    </ToolsNote>
   );
 };
 
@@ -253,35 +280,35 @@ const ChoiceNotes = ({
   let allowing: ReactNode = null;
   if (tools.length > 0 && allowed === 0) {
     allowing = (
-      <RowAlert action={allowReads} variant="warning">
+      <ToolsNote action={allowReads} variant="warning">
         {t`Nothing here can be used in chats yet: every tool stays on Never until you allow it.`}
-      </RowAlert>
+      </ToolsNote>
     );
   } else if (allowReads !== undefined) {
     allowing = (
-      <RowAlert action={allowReads}>
+      <ToolsNote action={allowReads}>
         {t`Some tools that only read aren't allowed yet.`}
-      </RowAlert>
+      </ToolsNote>
     );
   }
   const off = tools.some(({ unavailable }) => unavailable === "class-off");
   return (
     <>
       {tools.length === 0 ? (
-        <RowAlert>{t`Its tools show here once Grasp has loaded them.`}</RowAlert>
+        <ToolsNote>{t`Its tools show here once Grasp has loaded them.`}</ToolsNote>
       ) : null}
       {allowing}
       {closed && allowed > 0 ? (
-        <RowAlert>
+        <ToolsNote>
           {t`No one can use this connection in chats yet: it's open to nobody. Choose who may use it below, under Who may use this connection.`}
-        </RowAlert>
+        </ToolsNote>
       ) : null}
       {off ? (
-        <RowAlert>
+        <ToolsNote>
           {admin
             ? t`Some tools aren't available yet: your company hasn't turned on the kind of access they need. You can turn it on under Agents, on the company's first agent's page, under Access.`
             : t`Some tools aren't available yet: your company hasn't turned on the kind of access they need.`}
-        </RowAlert>
+        </ToolsNote>
       ) : null}
     </>
   );
@@ -303,8 +330,8 @@ const openToNobody = (
 
 /**
  * The block list as read last, kept while the page reads it again after a
- * change (`blockable` is none until then): the card stays on it, its groups
- * as they were opened, rather than drop out and back. None for anyone but
+ * change (`blockable` is none until then): the section stays on it, its
+ * fine-tune panel as it was opened, rather than drop out and back. None for anyone but
  * an admin, or where it didn't load.
  */
 const useHeldBlocks = (
@@ -327,16 +354,15 @@ const useHeldBlocks = (
 
 /**
  * The block list as read last, each block saved since shown on it until
- * the list is read again: a switch turns once its block worked (its
- * `onSave`), which may be before the list read after it is in, and its
- * words turn with it. A list read again starts afresh, so what core has
+ * the list is read again: a block that worked may land before the list
+ * read after it is in. A list read again starts afresh, so what core has
  * wins, and a block that failed never shows.
  */
 const useSavedBlocks = (
   blocks: ConnectorToolView[] | undefined
 ): {
   shown: ConnectorToolView[] | undefined;
-  saved: (tool: string, blocked: boolean) => void;
+  saved: (changes: readonly { id: string; blocked: boolean }[]) => void;
 } => {
   const [saves, setSaves] = useState<{
     on: ConnectorToolView[] | undefined;
@@ -353,17 +379,20 @@ const useSavedBlocks = (
             return blocked === undefined ? each : { ...each, blocked };
           })
         : blocks,
-    saved: (tool, blocked) => {
-      setSaves((last) => ({
-        on: last.on,
-        blocked: new Map(last.blocked).set(tool, blocked),
-      }));
+    saved: (changes) => {
+      setSaves((last) => {
+        const blocked = new Map(last.blocked);
+        for (const { id, blocked: is } of changes) {
+          blocked.set(id, is);
+        }
+        return { on: last.on, blocked };
+      });
     },
   };
 };
 
 /**
- * What the card shows: what was picked while it can still be shown, else
+ * What the section shows: what was picked while it can still be shown, else
  * the first connection, else the block view.
  */
 const shownOf = (
@@ -381,7 +410,7 @@ const shownOf = (
 };
 
 /**
- * The card's connection and block view for `integration`, a connector's
+ * The section's connection and block view for `integration`, a connector's
  * or a suite's; undefined for any other (a Composio connection keeps its
  * own choices).
  */
@@ -424,7 +453,7 @@ export const useConnectionTools = ({
   useEffect(() => {
     const left = new AbortController();
     if (reading !== undefined) {
-      inTurn(core, reading, async () => {
+      void inTurn(core, reading, async () => {
         if (left.signal.aborted) {
           return;
         }
@@ -445,11 +474,14 @@ export const useConnectionTools = ({
   // another is on its way waits for it and the read after it, then goes:
   // the choices stay open meanwhile, and none is lost. Each is a choice
   // in full (Write, not "one more"), so the last one made is what stays.
-  const changed = (make: (session: Session) => Promise<unknown>): void => {
+  // It ends once the choices are read again after it, made or refused.
+  const changed = async (
+    make: (session: Session) => Promise<unknown>
+  ): Promise<void> => {
     if (reading === undefined) {
       return;
     }
-    changeInTurn(core, reading, async () => {
+    await changeInTurn(core, reading, async () => {
       await change(make, (reason) => {
         toast.error(reason);
       });
@@ -479,6 +511,7 @@ export const useConnectionTools = ({
       named
     ),
     notes: undefined,
+    of: current,
     onToolsChange: undefined,
     onBlock: undefined,
   };
@@ -486,23 +519,25 @@ export const useConnectionTools = ({
     return {
       ...shown,
       tools: blockToolsOf(saving.shown, integration.id, t`No longer offered`),
-      // Each switch holds still while its own block saves; the others stay
-      // where a keyboard left them.
       editable: true,
       notes: <BlockNotes empty={saving.shown.length === 0} />,
-      onBlock: async (tool, blocked) => {
+      // Every tool a press changes, in one change: core blocks and lets
+      // them through at once, and records it once.
+      onBlock: async (changes) => {
+        const asked = changes.map(({ id, blocked }) => ({
+          tool: id,
+          blocked,
+        }));
         const done = await change(
           async (session) => {
             await (integration.suite === true
-              ? session.connections.blockSuiteTool({
+              ? session.connections.blockSuiteTools({
                   provider: integration.id,
-                  tool,
-                  blocked,
+                  changes: asked,
                 })
-              : session.connections.blockConnectorTool({
+              : session.connections.blockConnectorTools({
                   connector: integration.id,
-                  tool,
-                  blocked,
+                  changes: asked,
                 }));
           },
           (reason) => {
@@ -510,10 +545,10 @@ export const useConnectionTools = ({
           }
         );
         if (!done) {
-          // Said in the toast already; the switch stays where it was.
-          throw new Error("The block was not saved.");
+          // Said in the toast already; the section goes back to what core has.
+          throw new Error("The blocks were not saved.");
         }
-        saving.saved(tool, blocked);
+        saving.saved(changes);
       },
     };
   }
@@ -560,17 +595,17 @@ export const useConnectionTools = ({
         closed={openToNobody(connection, audiences)}
         tools={tools}
         onAllowReads={() => {
-          changed(async (session) => {
+          void changed(async (session) => {
             await session.connections.allowReadTools(id);
           });
         }}
       />
     ),
-    onToolsChange: (changes) => {
+    onToolsChange: async (changes) => {
       if (changes.length === 0) {
         return;
       }
-      changed(async (session) => {
+      await changed(async (session) => {
         await session.connections.setToolChoices({
           connectionId: id,
           choices: changes.map((each) => ({

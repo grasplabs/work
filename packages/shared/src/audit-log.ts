@@ -63,9 +63,12 @@ const typeRules: readonly {
   // that signs in with one (`registration: "client"`).
   { action: "connector.client_entered", type: "config" },
   // A connector's server changing a connection's tool list (counts of
-  // tools added, removed and changed), and an admin blocking one of its
-  // tools or letting it through again (GRA-2347).
+  // tools added, removed and changed), and an admin blocking some of a
+  // connector's or a suite's tools or letting them through again, at once
+  // (counts of each). The log keeps the one-tool events written before
+  // blocks were made at once (GRA-2347).
   { action: "connector.tools.changed", type: "config" },
+  { action: "connector.tool_blocks.changed", type: "config" },
   { action: "connector.tool.blocked", type: "config" },
   { action: "connector.tool.unblocked", type: "config" },
   // A client connector's version proposed, approved (and so live) or

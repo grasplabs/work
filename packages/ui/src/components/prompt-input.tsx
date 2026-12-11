@@ -1288,21 +1288,37 @@ const styles = stylex.create({
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
   },
-  // A token in the text: its label on a quiet ground, a cross under a pointer.
+  // A token in the text: a soft tinted pill with optional leading mark and a quiet cross on hover.
   token: {
     display: "inline-flex",
-    alignItems: "baseline",
+    alignItems: "center",
     gap: space["1"],
     marginInline: "1px",
-    paddingInline: space["1"],
-    borderRadius: `calc(${radius.xl} / 2)`,
-    cornerShape: radius.shape,
-    backgroundColor: colors.muted,
-    boxShadow: size.borderStrong,
-    color: colors.foreground,
+    paddingBlock: "1px",
+    paddingInline: space["2"],
+    borderRadius: radius.full,
+    backgroundColor: `color-mix(in oklch, ${colors.pine} 8%, ${colors.card})`,
+    boxShadow: `inset 0 0 0 ${size.hairline} color-mix(in oklch, ${colors.pine} 20%, ${colors.border})`,
+    color: colors.pine,
     fontWeight: font.weightMedium,
     whiteSpace: "nowrap",
+    verticalAlign: "baseline",
     outline: { default: "none", [FORCED]: `${size.hairline} solid` },
+  },
+  tokenIcon: {
+    display: "inline-grid",
+    placeItems: "center",
+    flexShrink: 0,
+    width: "14px",
+    height: "14px",
+    [iconVars.size]: "14px",
+  },
+  tokenLogo: {
+    width: "14px",
+    height: "14px",
+    borderRadius: "3px",
+    objectFit: "contain",
+    flexShrink: 0,
   },
   tokenSelected: {
     backgroundColor: colors.inputSelection,
@@ -2148,7 +2164,40 @@ const describeToken = (token: Token) => {
   return typeof said === "string" ? said : token.type;
 };
 
-/** A token in the text: its label, and a cross that takes it out (Backspace does, for the keys). */
+const isIconData = (value: unknown): value is IconData =>
+  Array.isArray(value) &&
+  value.every(
+    (entry) =>
+      Array.isArray(entry) &&
+      typeof entry[0] === "string" &&
+      typeof entry[1] === "object" &&
+      entry[1] !== null
+  );
+
+/** The optional leading brand logo or icon inside a mention pill token. */
+const TokenMark = ({ data }: { data: Record<string, unknown> | undefined }) => {
+  if (typeof data?.logo === "string") {
+    return (
+      <img
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        src={data.logo}
+        {...stylex.props(styles.tokenLogo)}
+      />
+    );
+  }
+  if (isIconData(data?.icon)) {
+    return (
+      <span aria-hidden="true" {...stylex.props(styles.tokenIcon)}>
+        <Icon icon={data.icon} />
+      </span>
+    );
+  }
+  return null;
+};
+
+/** A token in the text: its optional mark, its label, and a cross that takes it out (Backspace does, for the keys). */
 const Chip = () => (
   <TokenInputToken
     render={(props: Record<string, unknown>, state: TokenInputTokenState) => (
@@ -2160,6 +2209,7 @@ const Chip = () => (
           state.pending && styles.tokenPending
         )}
       >
+        <TokenMark data={state.token.data} />
         {state.token.label}
         {!(state.disabled || state.readOnly) && (
           <TokenInputTokenRemove {...stylex.props(styles.tokenRemove)}>

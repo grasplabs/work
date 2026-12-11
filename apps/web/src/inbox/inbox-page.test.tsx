@@ -1065,10 +1065,10 @@ describe("the inbox", () => {
 
     expect(offered).toStrictEqual({
       refused: [
-        "Open the connection /connectors/native%3Amicrosoft?tab=account",
+        "Open the connection /connectors/native%3Amicrosoft?tab=settings",
       ],
       failed: [
-        "Open the connection /connectors/native%3Amicrosoft?tab=account",
+        "Open the connection /connectors/native%3Amicrosoft?tab=settings",
       ],
       // Connecting again won't help: nothing to open there.
       service_off: [],

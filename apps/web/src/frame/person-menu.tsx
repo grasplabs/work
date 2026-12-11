@@ -29,10 +29,10 @@ import {
 } from "./theme.ts";
 
 // The person signed in, at the foot of the sidebar (Damsko's
-// AppShellProfile): their initials, their name and their organization's,
-// and their menu, as the reference's: Settings, Appearance (the theme),
-// Support, then the organization they are in, and signing out. The
-// language is in Settings › Profile.
+// AppShellProfile): their initials and their name alone (no second line
+// for the organization, keeping the foot calm), and their menu: Settings,
+// Appearance (the theme), Support, then the organization they are in, and
+// signing out. The language is in Settings › Profile.
 
 const nameParts = /\s+/u;
 
@@ -89,7 +89,6 @@ export const PersonMenu = ({
   };
   return (
     <AppShellProfile
-      detail={<span data-slot="organization-name">{organization}</span>}
       entries={[
         {
           action: {

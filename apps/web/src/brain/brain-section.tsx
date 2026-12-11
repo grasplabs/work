@@ -1,7 +1,6 @@
 import { isAdmin } from "@grasp-os/shared/roles";
 import type { Identity } from "@grasp-os/shared/rpc";
 import type { AppShellNavRow } from "@grasp-os/ui/blocks/app-shell-01/app-shell-01-sidebar";
-import { Badge } from "@grasp-os/ui/components/badge";
 import {
   BrainIcon,
   BuildingIcon,
@@ -128,11 +127,7 @@ export const useBrainSection = (
         render: <UnmarkedLink search={{ region: region.id }} to="/brain" />,
         ...(open > 0
           ? {
-              end: (
-                <Badge aria-label={t`${open} still open`} size="sm">
-                  {open}
-                </Badge>
-              ),
+              end: <span aria-label={t`${open} still open`}>{open}</span>,
             }
           : {}),
         children: partItems(region, tree),
@@ -143,6 +138,15 @@ export const useBrainSection = (
       ? search.region
       : undefined;
   const overview = pathname === "/brain" && regionShown === undefined;
+  const currentKey = noteId ?? regionShown ?? null;
+  // Expand only the space containing the currently open page so the sidebar stays calm.
+  const expanded = parts
+    .filter(
+      (part) =>
+        part.value === currentKey ||
+        (part.children?.some((child) => child.value === currentKey) ?? false)
+    )
+    .map((part) => part.value);
   return {
     id: "brain",
     title: t`Brain`,
@@ -162,6 +166,7 @@ export const useBrainSection = (
     groups: [
       {
         id: "pages",
+        label: t`Library`,
         rows: [
           ...(company === undefined
             ? []
@@ -177,11 +182,6 @@ export const useBrainSection = (
                 },
               ]),
           page(
-            t({ message: "Activity", context: "the brain's log" }),
-            ChartColumnIcon,
-            "/brain/activity"
-          ),
-          page(
             t({ message: "Sources", context: "the Brain's sources page" }),
             FolderIcon,
             "/brain/sources"
@@ -195,6 +195,11 @@ export const useBrainSection = (
             t({ message: "Skills", context: "the Brain's skills page" }),
             ZapIcon,
             "/brain/skills"
+          ),
+          page(
+            t({ message: "Activity", context: "the brain's log" }),
+            ChartColumnIcon,
+            "/brain/activity"
           ),
           ...(isAdmin(identity.role)
             ? [
@@ -212,13 +217,13 @@ export const useBrainSection = (
       },
       {
         id: "tree",
-        label: t`In the brain`,
+        label: t`Spaces`,
         rows: [],
         content: (
           <BrainTree
-            aria-label={t`In the brain`}
-            current={noteId ?? regionShown ?? null}
-            defaultExpanded={parts.map((part) => part.value)}
+            aria-label={t`Spaces`}
+            current={currentKey}
+            defaultExpanded={expanded}
             items={parts}
           />
         ),

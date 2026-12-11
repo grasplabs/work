@@ -49,38 +49,38 @@ const turnsFor = (core: CoreConnection): Turns => {
  * change, nor one asked before a change answers after one asked after it.
  * Another connection's go meanwhile. A turn that fails is reported as the
  * page's fault and the next goes all the same: the queue lasts as long as
- * the tab, and one failed turn must never hold up those after it.
+ * the tab, and one failed turn must never hold up those after it. It
+ * ends once its own turn has.
  */
-export const inTurn = (
+export const inTurn = async (
   core: CoreConnection,
   id: string,
   run: () => Promise<void>
-): void => {
+): Promise<void> => {
   const { queues } = turnsFor(core);
   const before = queues.get(id) ?? Promise.resolve();
-  queues.set(
-    id,
-    (async () => {
-      await before;
-      try {
-        await run();
-      } catch (error) {
-        void reportError("uncaught", error);
-      }
-    })()
-  );
+  const turn = (async () => {
+    await before;
+    try {
+      await run();
+    } catch (error) {
+      void reportError("uncaught", error);
+    }
+  })();
+  queues.set(id, turn);
+  await turn;
 };
 
 /**
  * A change of connection `id`'s choices, and the read after it, in turn
  * (`inTurn`): the connection is changing (`useChanging`) from when it is
- * queued until that read is in.
+ * queued until that read is in, when it ends.
  */
-export const changeInTurn = (
+export const changeInTurn = async (
   core: CoreConnection,
   id: string,
   run: () => Promise<void>
-): void => {
+): Promise<void> => {
   const turns = turnsFor(core);
   const told = (): void => {
     for (const listener of turns.listeners) {
@@ -89,7 +89,7 @@ export const changeInTurn = (
   };
   turns.changing.set(id, (turns.changing.get(id) ?? 0) + 1);
   told();
-  inTurn(core, id, async () => {
+  await inTurn(core, id, async () => {
     try {
       await run();
     } finally {
