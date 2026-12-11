@@ -1,5 +1,4 @@
 import { isPlainObject } from "./json.ts";
-import { appOwnArtifacts, packageBuildFiles } from "./packages.ts";
 import { platformLimits } from "./platform-limits.ts";
 import { valueDepth } from "./value-depth.ts";
 
@@ -280,19 +279,6 @@ export const pageLimits = {
   requests: {
     burst: platformLimits.browserRequestBurst,
     perMinute: platformLimits.browserRequestsPerMinute,
-  },
-  /**
-   * The modules a person's frames of one App load from its address: a
-   * page's whole build twice over at once (its own files and its
-   * packages', at most `appOwnArtifacts` and `packageBuildFiles`), as a
-   * page loaded and a preview's fresh start right after it ask for every
-   * module. Apart from `requests`, which one page's modules would spend in
-   * a moment. Counted, not weighed: a module is one read of storage, and
-   * what it sends out costs nothing by its size.
-   */
-  modules: {
-    burst: 2 * (appOwnArtifacts + packageBuildFiles),
-    perMinute: 2 * (appOwnArtifacts + packageBuildFiles),
   },
   /** The problems kept of what one person's pages of an App report. */
   callerReports: { burst: 20, perMinute: 20 },

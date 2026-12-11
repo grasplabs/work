@@ -52,3 +52,14 @@ export const sandboxVerdictHeader = "x-grasp-sandbox-verdict";
  * this one. Only core sets it, and only for its own programs.
  */
 export const sandboxProgramHeader = "x-grasp-sandbox-program";
+
+/**
+ * The App release a top-level session runs a function of, by its key (its
+ * App, what it runs for, and the hash of its server code and core's
+ * modules: release-runner.ts `releaseKeyOf`): the supervisor runs it on a
+ * process kept loaded for that owner's release between its calls, never
+ * on one that ran anything else, and the sandbox host refuses a call
+ * whose own key isn't this one, as Cloudflare keeps an isolate warm per
+ * App, kind and code. Only core sets it, from the release it verified.
+ */
+export const sandboxReleaseHeader = "x-grasp-sandbox-release";

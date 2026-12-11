@@ -25,6 +25,7 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxProgramHeader,
+  sandboxReleaseHeader,
   sandboxSubOwnerHeader,
   sandboxWaitHeader,
 } from "./sandbox-headers.ts";
@@ -147,6 +148,16 @@ export interface SessionCall {
    */
   readonly program?: string;
   /**
+   * The App release whose function the call runs, by its key
+   * (release-runner.ts `releaseKeyOf`): the supervisor runs it on a process
+   * kept loaded for that release of the call's owner between calls, never
+   * on one that ran anything else, as a warm isolate on Cloudflare. A
+   * top-level session's alone, never a child's; never with `program`. The
+   * session's own call alone runs in the release's kept isolate: one
+   * nested in it names none, and runs in an isolate of its own.
+   */
+  readonly release?: string;
+  /**
    * The session (its call ID) this one is the child of: a call the parent
    * made and waits for (an App function a Code Mode run calls). The
    * supervisor gives it a process of the parent's own reserve, never one
@@ -211,7 +222,7 @@ export type NestedCall = Pick<
 type SentCall = NestedCall &
   Pick<
     SessionCall,
-    "platformModules" | "nodejsCompat" | "asyncContext" | "program"
+    "platformModules" | "nodejsCompat" | "asyncContext" | "program" | "release"
   >;
 
 /**
@@ -528,11 +539,13 @@ const endSession = async (
 };
 /**
  * How core tells the supervisor a call it didn't give up on is over: as
- * ended, but a program's call that didn't answer as given up on, so the
- * process the supervisor would keep for the program goes instead.
+ * ended, but a program's or a release's call that didn't answer as given
+ * up on, so the process the supervisor would keep for it goes instead.
  */
 const endingOf = (call: SessionCall, answered: boolean): "end" | "cancel" =>
-  call.program !== undefined && !answered ? "cancel" : "end";
+  (call.program !== undefined || call.release !== undefined) && !answered
+    ? "cancel"
+    : "end";
 
 /**
  * Rejects with `error` after `ms`, unless `signal` aborts first: then it
@@ -597,6 +610,9 @@ const openSession = async (
         ...(call.program === undefined
           ? {}
           : { [sandboxProgramHeader]: call.program }),
+        ...(call.release === undefined
+          ? {}
+          : { [sandboxReleaseHeader]: call.release }),
       },
       signal:
         signal === undefined
@@ -777,6 +793,52 @@ const overOnceAnswered = (
 ): boolean => signal?.aborted === true && nesting?.idle() === true;
 
 /**
+ * `openSession`, its socket ended with `signal` until `isOver` says the
+ * session is over: its caller stops waiting once it has the answer and no
+ * nested call is out, and then the supervisor hears core's word that the
+ * call is over before the socket closes (`runInSession`), never a dropped
+ * connection it can't tell from core going away mid-call. `unfollow` stops
+ * watching `signal`, once the session is done with it.
+ */
+const openUntilOver = async (
+  host: Fetcher,
+  {
+    call,
+    id,
+    signal,
+  }: { call: SessionCall; id: string; signal: AbortSignal | undefined },
+  isOver: () => boolean
+): Promise<{ socket: WebSocket; unfollow: () => void }> => {
+  if (signal === undefined) {
+    return {
+      socket: await openSession(host, call, id, signal),
+      unfollow: () => {
+        // Nothing followed.
+      },
+    };
+  }
+  const socketEnds = new AbortController();
+  const endSocket = (): void => {
+    if (!isOver()) {
+      socketEnds.abort(signal.reason);
+    }
+  };
+  signal.addEventListener("abort", endSocket, { once: true });
+  const unfollow = (): void => {
+    signal.removeEventListener("abort", endSocket);
+  };
+  try {
+    return {
+      socket: await openSession(host, call, id, socketEnds.signal),
+      unfollow,
+    };
+  } catch (error) {
+    unfollow();
+    throw error;
+  }
+};
+
+/**
  * What `call` answers, run on the sandbox host in a session of its own.
  * Throws what the isolate's entrypoint threw, an error saying why the
  * sandbox ended it (the App's), or {@link SandboxUnavailableError}.
@@ -788,11 +850,16 @@ export const runInSession = async (
 ): Promise<unknown> => {
   signal?.throwIfAborted();
   const id = crypto.randomUUID();
+  let answered: { answer: unknown } | undefined;
   // Until the call's `run` has gone out on its socket, nothing of it ran:
   // a stop before then (no load, no socket, a session refused or ended, a
   // transport that took nothing) is `started: false`. Once it went out the
   // call may have run, so every failure from then on is one that may have.
-  const socket = await openSession(host, call, id, signal);
+  const { socket, unfollow } = await openUntilOver(
+    host,
+    { call, id, signal },
+    () => answered !== undefined && nesting?.idle() !== false
+  );
   // Every capability by a name of the session's own: the isolate never
   // sees these, only what the sandbox host makes of them.
   let live = true;
@@ -943,6 +1010,7 @@ export const runInSession = async (
         nodejsCompat: given.nodejsCompat === true,
         ...(given.asyncContext === true ? { asyncContext: true } : {}),
         ...(given.program === undefined ? {} : { program: given.program }),
+        ...(given.release === undefined ? {} : { release: given.release }),
         ...chunked,
       },
       stubs,
@@ -999,7 +1067,6 @@ export const runInSession = async (
       nestedLive = false;
     }
   });
-  let answered: { answer: unknown } | undefined;
   try {
     const answer = await Promise.race([
       sentIn(call, () => topLive && live),
@@ -1036,6 +1103,7 @@ export const runInSession = async (
   } finally {
     giveUp();
     signal?.removeEventListener("abort", giveUp);
+    unfollow();
     settled.abort();
     if (call.lingerMs !== undefined && !closed) {
       await scheduler.wait(call.lingerMs);

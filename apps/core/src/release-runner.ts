@@ -209,9 +209,17 @@ import type { PackageLoad } from "./server-packages.ts";
 //   depends on how RPC carries errors, and App code can't send core a
 //   value larger than any answer may be.
 //
-// On-prem each call runs in a sandbox session, a process of its own
-// (sandbox-session.ts), which imports the code for that call alone: what
-// one call keeps outside a function there no other call finds.
+// On-prem each call runs in a sandbox session (sandbox-session.ts), on a
+// process the supervisor keeps loaded for the release's key between its
+// calls (`releaseKeyOf`: the same name and content hash as the isolate
+// above), so what crosses between calls there is what crosses on
+// Cloudflare, no more: another App's, kind's or server code's call never
+// lands on it, and the process goes rather than serve another call once a
+// call on it crashed, passed a bound or was given up on, after so many
+// calls, once idle, or once it uses CPU time or memory while idle
+// (scripts/workerd-sandbox.ts). A child session (an App function a Code
+// Mode run calls) runs on a fresh process, and a function nested in a call
+// in an isolate of its own in its caller's process, as before.
 
 /** The module that runs one function in its isolate. */
 const runModule = "grasp-function.js";
@@ -565,7 +573,10 @@ const inSession = async (
     if (open === undefined) {
       throw sessionEndedError();
     }
-    return await open.run(sessionCall, signal);
+    // In an isolate of its own in its caller's process, apart from its
+    // caller's globals and channel, never the release's kept one.
+    const { release: _kept, ...nested } = sessionCall;
+    return await open.run(nested, signal);
   }
   if (call === undefined) {
     return await runInSession(
@@ -580,34 +591,34 @@ const inSession = async (
   };
   const { promise: answered, resolve: answer } =
     Promise.withResolvers<unknown>();
+  // A child (an App function a Code Mode run calls) runs on a process of
+  // its parent's reserve, never kept for its release.
+  const ownCall =
+    tree.parentSession === undefined
+      ? sessionCall
+      : { ...sessionCall, release: undefined, parent: tree.parentSession };
   const session = (async (): Promise<unknown> => {
     try {
-      return await runInSession(
-        host,
-        tree.parentSession === undefined
-          ? sessionCall
-          : { ...sessionCall, parent: tree.parentSession },
-        {
-          ...(signal === undefined ? {} : { signal }),
-          // Its call ID, for a call made on its functions' behalf.
-          opened: (callId: string) => {
-            tree.sessionOpened(callId);
+      return await runInSession(host, ownCall, {
+        ...(signal === undefined ? {} : { signal }),
+        // Its call ID, for a call made on its functions' behalf.
+        opened: (callId: string) => {
+          tree.sessionOpened(callId);
+        },
+        nesting: {
+          open: (run: NestedRun) => {
+            entry.run = run;
+            openSessions.set(tree, entry);
           },
-          nesting: {
-            open: (run: NestedRun) => {
-              entry.run = run;
-              openSessions.set(tree, entry);
-            },
-            answered: answer,
-            // Every nested call the function host started, those they
-            // start too: from the moment it starts each (`CallTree`).
-            drain: async () => {
-              await tree.settled();
-            },
-            idle: () => tree.idle(),
+          answered: answer,
+          // Every nested call the function host started, those they
+          // start too: from the moment it starts each (`CallTree`).
+          drain: async () => {
+            await tree.settled();
           },
-        }
-      );
+          idle: () => tree.idle(),
+        },
+      });
     } finally {
       // Ended however it did: no function runs in it any more. A run of
       // the named function again (stale reads) opened a session of its own.
@@ -727,6 +738,23 @@ const isolateOf = async (
     name: `app-functions:${deploymentOf(env)}:${app}:${kind}`,
     contentHash: `${await serverHashOf(release)}:${runModulesDigest}`,
   };
+};
+
+/**
+ * The key of the release whose isolate `isolateOf` names, for the on-prem
+ * sandbox (sandbox-session.ts `release`): the digest of that name and
+ * content hash, so the supervisor keeps a process loaded for exactly the
+ * isolate Cloudflare's Loader would keep warm, and no two Apps, kinds or
+ * server codes share one.
+ */
+const releaseKeyOf = async (
+  env: Pick<Env, "CLIENT_ID" | "RUNTIME_PROFILE">,
+  app: string,
+  kind: IsolateKind,
+  release: Omit<ServerCode, "readPackages">
+): Promise<string> => {
+  const { name, contentHash } = await isolateOf(env, app, kind, release);
+  return await sha256Hex(JSON.stringify([name, contentHash]));
 };
 
 /**
@@ -1084,7 +1112,13 @@ const inSessionWithPackages = async (
     start,
     owner,
     wallMs,
-  }: IsolateCall & { readonly owner: string; readonly wallMs: number },
+    releaseKey,
+  }: IsolateCall & {
+    readonly owner: string;
+    readonly wallMs: number;
+    /** The release's key (`releaseKeyOf`), whose process the sandbox keeps loaded. */
+    readonly releaseKey: string;
+  },
   {
     signal,
     call,
@@ -1116,6 +1150,9 @@ const inSessionWithPackages = async (
         { value: start ?? null },
       ],
       owner,
+      // Kept loaded for this release's next call, as Cloudflare keeps its
+      // isolate warm (`isolateOf`).
+      release: releaseKey,
       // Each call's own clock, randomness and console, as
       // `functionSandbox` gives it.
       asyncContext: true,
@@ -1224,6 +1261,7 @@ export const releaseRunner =
               start,
               owner,
               wallMs: callTimeoutMs(env),
+              releaseKey: await releaseKeyOf(env, owner, kind, release),
             },
             { signal, call }
           );

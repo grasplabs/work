@@ -15,6 +15,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { callAppFunction } from "../src/app-functions.ts";
+import { moduleCheckMs } from "../src/app-hosts.ts";
 import {
   heldManifest,
   loadRelease,
@@ -61,6 +62,7 @@ import {
   moduleKeyOf,
   noKit,
   openedStaged,
+  pastModuleChecks,
   sessionOf,
 } from "./page-frames.ts";
 import type { Framed, LoadedFrame } from "./page-frames.ts";
@@ -728,6 +730,8 @@ export const Route = createFileRoute("/")({ component: Desk });
       .run();
     const moved = await artifactKey(sha256);
     await env.FILES.put(moved, bytes ?? "", { sha256 });
+    // Where the file stood as the frame loaded, kept no longer.
+    pastModuleChecks();
     /** What the frame's ask for the file at its stale name is answered. */
     const stale = async (): Promise<number> => {
       const response = await fromFrame(file, frame?.cookie ?? "");
@@ -821,6 +825,8 @@ export const Route = createFileRoute("/")({ component: Desk });
     await revoke(first ?? 0);
     const byLater = await statuses();
     await revoke(later);
+    // Where its files stood as they were asked for, kept no longer.
+    pastModuleChecks();
     const [sha256 = ""] = named[0]?.split("/").at(-1)?.split(".") ?? [];
 
     expect({
@@ -833,6 +839,69 @@ export const Route = createFileRoute("/")({ component: Desk });
       byLater: named.map(() => 200),
       after: named.map(() => 404),
       kept: true,
+    });
+  });
+
+  it("reads again where a package file stands once its check's moment is past, however often other sessions ask for it in between: a revocation reaches every ask in time", async () => {
+    const { builder, app } = await releasedWithParts(1);
+    const mine = await loadFrame(await builder.api.pages.open(app));
+    const user = await appUser(builder, app);
+    const other = await loadFrame(await user.api.pages.open(app));
+    const [file = ""] = Object.keys(mine?.packages ?? {});
+    /** What `frame`'s ask for the file is answered now. */
+    const status = async (frame: LoadedFrame | null): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    // The loads' checks behind them; the clock stopped from here.
+    pastModuleChecks();
+    const before = await status(mine);
+    const { currentVersion } = await builder.api.apps.get(app);
+    await revokeRelease(
+      env,
+      await actingPerson("admin"),
+      { app: appIdSchema.parse(app), version: currentVersion ?? 0 },
+      "Leaks data"
+    );
+    // Another session's first ask within the moment: who asks is read,
+    // where the file stands is not, nor kept any longer for it.
+    vi.setSystemTime(Date.now() + moduleCheckMs / 2);
+    const otherWithin = await status(other);
+    vi.setSystemTime(Date.now() + moduleCheckMs / 2);
+
+    expect({ before, otherWithin, after: await status(mine) }).toStrictEqual({
+      before: 200,
+      otherWithin: 200,
+      after: 404,
+    });
+  });
+
+  it("reads again who asks once its check's moment is past, however often it asks for other files in between: an archived App's files go in time", async () => {
+    const { builder, app } = await releasedWithParts(1);
+    const frame = await loadFrame(await builder.api.pages.open(app));
+    const [first = "", second = ""] = Object.keys(frame?.packages ?? {});
+    /** What the frame's ask for `file` is answered now. */
+    const status = async (file: string): Promise<number> => {
+      const response = await fromFrame(file, frame?.cookie ?? "");
+      await response.body?.cancel();
+      return response.status;
+    };
+    pastModuleChecks();
+    const before = await status(first);
+    await env.DB.prepare("UPDATE apps SET archived_at = ? WHERE id = ?")
+      .bind(Date.now(), app)
+      .run();
+    // Its next file, within the moment: where it stands is read, who asks
+    // is not, nor kept any longer for it.
+    vi.setSystemTime(Date.now() + moduleCheckMs / 2);
+    const otherFile = await status(second);
+    vi.setSystemTime(Date.now() + moduleCheckMs / 2);
+
+    expect({ before, otherFile, after: await status(first) }).toStrictEqual({
+      before: 200,
+      otherFile: 200,
+      after: 403,
     });
   });
 
@@ -968,23 +1037,10 @@ export const Route = createFileRoute("/")({ component: Desk });
     // a turn longer, so all of them reach that one staging while it runs.
     const counted = { looked: 0, read: 0, staged: 0 };
     const looked = Promise.withResolvers<boolean>();
-    const { head, get, put } = {
-      head: env.FILES.head.bind(env.FILES),
+    const { get, put } = {
       get: env.FILES.get.bind(env.FILES),
       put: env.FILES.put.bind(env.FILES),
     };
-    Reflect.set(env.FILES, "head", async (key: string) => {
-      const found = await head(key);
-      if (key === manifest) {
-        counted.looked += 1;
-        if (counted.looked === people.length) {
-          setTimeout(() => {
-            looked.resolve(true);
-          }, 0);
-        }
-      }
-      return found;
-    });
     Reflect.set(
       env.FILES,
       "get",
@@ -993,7 +1049,17 @@ export const Route = createFileRoute("/")({ component: Desk });
           counted.read += 1;
           await looked.promise;
         }
-        return await get(key, options);
+        const found = await get(key, options);
+        // Its look: the manifest read, its mark and its text together.
+        if (key === manifest) {
+          counted.looked += 1;
+          if (counted.looked === people.length) {
+            setTimeout(() => {
+              looked.resolve(true);
+            }, 0);
+          }
+        }
+        return found;
       }
     );
     Reflect.set(
@@ -1012,7 +1078,6 @@ export const Route = createFileRoute("/")({ component: Desk });
         people.map(async (person) => await person.api.pages.open(app))
       );
     } finally {
-      Reflect.set(env.FILES, "head", head);
       Reflect.set(env.FILES, "get", get);
       Reflect.set(env.FILES, "put", put);
     }

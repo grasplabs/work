@@ -11,9 +11,11 @@
  * (apps/core/src/on-prem/sandbox-host.ts) in a pool of workerd processes
  * and hands each call to an idle one, one call per process, so a kill ends
  * only that call. Core's own platform programs (the compiler, the type
- * checker, Ultracite: `programHeader`) are the one exception, as hosted
- * keeps them warm: a process that ran a program's call as asked is kept,
- * holding it loaded, for that program's next call alone, one at a time.
+ * checker, Ultracite: `programHeader`) and an App release's functions
+ * (`releaseHeader`) are the exceptions, as hosted keeps them warm: a
+ * process that ran a program's or a release's call as asked is kept,
+ * holding it loaded, for that program's or that owner's release's next
+ * call alone, one at a time.
  * Threat model, and how each is closed:
  *
  * - A call never returns (a busy loop). At its deadline the supervisor
@@ -62,6 +64,26 @@
  *   keeps the program's own module state, as a warm isolate on Cloudflare
  *   does, which keeps nothing of an App's input (apps/core/src/
  *   platform-sandbox.ts, `programKey`).
+ * - An App's process carries something of one call into another App's,
+ *   another kind's or another release's call. A top-level session may
+ *   name the App release whose function it runs (`releaseHeader`): core's
+ *   key of the isolate Cloudflare would keep warm for it (its App, what it
+ *   runs for, its server code's and core's modules' hashes:
+ *   apps/core/src/release-runner.ts `releaseKeyOf`). The supervisor keeps
+ *   its process for that key bound to the session's owner (`releaseOf`),
+ *   so it serves that owner's release's calls alone, as a program's does
+ *   (above), never another's, a program's or a child session's, which
+ *   always get a fresh process. Between two calls it keeps the App's
+ *   module state, as the warm isolate does on Cloudflare: what crosses is
+ *   what crosses there (apps/core/src/release-runner.ts). It goes, never
+ *   to serve again, once a call on it crashed, passed a bound or was given
+ *   up on, or core didn't say it was over; after `releaseMaxCalls`, once
+ *   a call left it past `releaseMaxRssBytes`, after `releaseIdleMs` idle,
+ *   and at once should what a call left running use more than
+ *   `releaseIdleCpuMs` of CPU time, or more memory than a call may, while
+ *   it waits (`#watchIdle`), where no call's bounds watch it. It holds a
+ *   place of the pool as a program's process does, given up for a call
+ *   that needs one, oldest first.
  * - The supervisor goes away. Its processes are killed on its exit, and on
  *   SIGTERM or SIGINT when run on its own (`node scripts/workerd-sandbox.ts`).
  *   A SIGKILL can't be caught: the on-prem packaging runs the supervisor
@@ -133,6 +155,7 @@ import {
   sandboxOwnerHeader,
   sandboxParentHeader,
   sandboxProgramHeader,
+  sandboxReleaseHeader,
   sandboxSubOwnerHeader,
   sandboxUnstartedHeader,
   sandboxVerdictHeader,
@@ -192,6 +215,7 @@ export const ownerHeader = sandboxOwnerHeader;
 export const subOwnerHeader = sandboxSubOwnerHeader;
 export const parentHeader = sandboxParentHeader;
 export const programHeader = sandboxProgramHeader;
+export const releaseHeader = sandboxReleaseHeader;
 export const verdictHeader = sandboxVerdictHeader;
 
 /** Sent with a refusal of a call before it started (`sandboxUnstartedHeader`). */
@@ -260,6 +284,25 @@ export interface SandboxSupervisorOptions {
   programMaxRssBytes?: number;
   /** How long a program's process is kept with no call before it goes. */
   programIdleMs?: number;
+  /**
+   * How many calls an App release's process serves before it is replaced.
+   * This and the three below hold everywhere at their defaults; tests set
+   * them lower to see each replacement (the command line takes none).
+   */
+  releaseMaxCalls?: number;
+  /**
+   * The resident memory an App release's process may keep between calls:
+   * past it once a call ended, the process is replaced, not kept.
+   */
+  releaseMaxRssBytes?: number;
+  /** How long an App release's process is kept with no call before it goes. */
+  releaseIdleMs?: number;
+  /**
+   * The CPU time an App release's process may use while kept with no call
+   * (what a call left running): past it, or past `memoryLimitBytes`, it
+   * goes at once.
+   */
+  releaseIdleCpuMs?: number;
   /** Where the supervisor says what it did: one JSON line each, by default to stderr. */
   log?: (event: Record<string, unknown>) => void;
   /** Where the package builder fetches packages: npm's registry by default, or a mirror. */
@@ -294,6 +337,8 @@ export interface SandboxStats {
   waitingForParents: number;
   /** Processes holding a platform program loaded, idle between its calls. */
   programProcesses: number;
+  /** Processes holding an App release loaded, idle between its calls. */
+  releaseProcesses: number;
   /** The package files kept (sandbox-store.ts): how many, their bytes, how many in use, how many taken in. */
   store: { files: number; bytes: number; inUse: number; received: number };
 }
@@ -384,6 +429,20 @@ const defaults = {
   programMaxRssBytes: 512 * MIB,
   /** Kept a few minutes after its last call, then let go. */
   programIdleMs: 5 * 60_000,
+  /**
+   * An App release's process is replaced after this many calls, as a
+   * program's is: what a long run of calls grows never stays for good.
+   */
+  releaseMaxCalls: 100,
+  /**
+   * Half of what App code may use during a call (`memoryLimitBytes`): a
+   * process that kept more after a call leaves its next call too little.
+   */
+  releaseMaxRssBytes: 128 * MIB,
+  /** Kept a minute after its last call: an App in use calls again sooner. */
+  releaseIdleMs: 60_000,
+  /** A second of CPU time while idle: what a call's leftovers may use, no more. */
+  releaseIdleCpuMs: 1000,
 };
 
 type Settings = typeof defaults & {
@@ -395,6 +454,9 @@ type Settings = typeof defaults & {
   packagesUrl?: string;
   builderDir?: string;
 };
+
+/** How often, at least, an App release's kept process's usage is read while idle (`#watchIdle`). */
+const idleWatchPollMs = 500;
 
 /** The first and the longest wait before starting a process again after one failed to. */
 const RESTART_DELAY_MS = 500;
@@ -548,6 +610,8 @@ interface HostProcess {
   files: Set<string>;
   /** Lets it go once idle too long, while it waits for its program's next call. */
   idleTimer?: NodeJS.Timeout;
+  /** Watches what an App release's kept process uses while idle, until taken or gone. */
+  idleWatch?: AbortController;
 }
 
 /** Kills `pid`'s whole process group at once; never without a positive ID. */
@@ -930,6 +994,70 @@ const programOf = (
     : null;
 };
 
+/** What every App release's kept key starts with: no program's key holds a space. */
+const releasePrefix = "release ";
+
+/**
+ * The key a session names an App release by (`releaseHeader`), as the
+ * supervisor keeps its process: undefined for none, null for one it may
+ * not name, as it is no key or the session is a child (which runs on its
+ * parent's reserve, never kept). Bound to the session's owner: the key
+ * holds the owner, apart from the release by a space, outside both
+ * patterns, so one owner's release is never another's, nor a program's.
+ */
+const releaseOf = (
+  request: IncomingMessage,
+  owner: string,
+  parent: string | undefined
+): string | undefined | null => {
+  const named = request.headers[releaseHeader];
+  if (named === undefined) {
+    return undefined;
+  }
+  return typeof named === "string" &&
+    programPattern.test(named) &&
+    parent === undefined
+    ? `${releasePrefix}${owner} ${named}`
+    : null;
+};
+
+/** Whether `key`, a process's kept key, is an App release's (`releaseOf`), not a program's. */
+const isRelease = (key: string): boolean => key.startsWith(releasePrefix);
+
+/** What a kept key's events are named by: `program` or `release`. */
+const keptKind = (key: string): "program" | "release" =>
+  isRelease(key) ? "release" : "program";
+
+/**
+ * What a session's process is kept for, if anything (`#programs`): core's
+ * own program, by its key, for a top-level session of a platform owner
+ * only, never App code's (`programOf`); or the owner's App release, by its
+ * key, for a top-level session that names no program (`releaseOf`). Why
+ * the session is refused when it names one it may not.
+ */
+const keptKeyOf = (
+  request: IncomingMessage,
+  owner: string,
+  parent: string | undefined,
+  platformOwners: readonly string[]
+): string | undefined | [number, string] => {
+  const named = programOf(request, owner, parent, platformOwners);
+  if (named === null) {
+    return [
+      400,
+      `Only a platform owner's own session may name ${programHeader}.`,
+    ];
+  }
+  const release = releaseOf(request, owner, parent);
+  if (release === null || (release !== undefined && named !== undefined)) {
+    return [
+      400,
+      `Only a top-level session that names no program may name ${releaseHeader}.`,
+    ];
+  }
+  return named ?? release;
+};
+
 /**
  * The sub-owner a session names (`subOwnerHeader`): undefined for none,
  * null for one that is no owner's name.
@@ -1150,7 +1278,10 @@ class SandboxPool {
       ),
       children: this.#children.size,
       waitingForParents: this.#childWaiting.size,
-      programProcesses: this.#programs.size,
+      programProcesses: [...this.#programs.keys()].filter(
+        (key) => !isRelease(key)
+      ).length,
+      releaseProcesses: [...this.#programs.keys()].filter(isRelease).length,
       store: this.store.stats,
     };
   }
@@ -1203,6 +1334,7 @@ class SandboxPool {
     this.#idle.length = 0;
     for (const host of this.#programs.values()) {
       clearTimeout(host.idleTimer);
+      host.idleWatch?.abort();
     }
     this.#programs.clear();
     this.#released.dispatchEvent(new Event("released"));
@@ -1479,10 +1611,15 @@ class SandboxPool {
     {
       cpuLimitMs,
       memoryLimitBytes,
-    }: { cpuLimitMs: number | undefined; memoryLimitBytes: number },
+      pollMs = this.#settings.memoryPollMs,
+    }: {
+      cpuLimitMs: number | undefined;
+      memoryLimitBytes: number;
+      pollMs?: number;
+    },
     over: (why: "memory" | "cpu" | "unreadable", detail: string) => void
   ): Promise<void> {
-    const { memoryPollMs, usageProbe } = this.#settings;
+    const { usageProbe } = this.#settings;
     const watched = await watchUsage(
       usageProbe,
       host.pid,
@@ -1490,7 +1627,7 @@ class SandboxPool {
       {
         memoryLimitBytes,
         ...(cpuLimitMs === undefined ? {} : { cpuLimitMs }),
-        pollMs: memoryPollMs,
+        pollMs,
       },
       signal
     );
@@ -1657,16 +1794,12 @@ class SandboxPool {
       return;
     }
     const parent = typeof parentOf === "string" ? parentOf : undefined;
-    // Core's own program, by its key: a top-level session of a platform
-    // owner only, never App code, which runs on a fresh process each call.
-    const program = programOf(request, owner, parent, settings.platformOwners);
-    if (program === null) {
-      refuse(
-        400,
-        `Only a platform owner's own session may name ${programHeader}.`
-      );
+    const kept = keptKeyOf(request, owner, parent, settings.platformOwners);
+    if (typeof kept === "object") {
+      refuse(...kept);
       return;
     }
+    const program = kept;
     // A child is tracked under its parent from now, through every wait of
     // its admission (its owner's place, its parent's child place, a
     // process): its parent ending stops it there (`#endChildOf`), and it
@@ -2670,9 +2803,13 @@ class SandboxPool {
       }
       const loaded =
         program === undefined ? undefined : this.#programs.get(program);
-      if (loaded !== undefined && this.#dropProgram(loaded)) {
+      if (
+        program !== undefined &&
+        loaded !== undefined &&
+        this.#dropProgram(loaded)
+      ) {
         this.#settings.log({
-          event: "sandbox.program_reused",
+          event: `sandbox.${keptKind(program)}_reused`,
           pid: loaded.pid,
           program,
         });
@@ -2777,7 +2914,7 @@ class SandboxPool {
    */
   #letGo(host: HostProcess, program: string, why: string): void {
     this.#settings.log({
-      event: "sandbox.program_replaced",
+      event: `sandbox.${keptKind(program)}_replaced`,
       pid: host.pid,
       program,
       why,
@@ -2800,6 +2937,7 @@ class SandboxPool {
       return false;
     }
     clearTimeout(host.idleTimer);
+    host.idleWatch?.abort();
     this.#programs.delete(program);
     return true;
   }
@@ -2818,8 +2956,8 @@ class SandboxPool {
     program: string
   ): Promise<boolean> {
     host.calls += 1;
-    const { programMaxCalls, programMaxRssBytes, usageProbe, log } =
-      this.#settings;
+    const { usageProbe, log } = this.#settings;
+    const { maxCalls, maxRssBytes } = this.#keptBounds(program);
     let why: string | undefined;
     if (this.#stopping || host.gone) {
       why = "gone";
@@ -2828,18 +2966,23 @@ class SandboxPool {
       why = "another program";
     } else if (this.#programs.has(program)) {
       why = "held";
-    } else if (host.calls >= programMaxCalls) {
+    } else if (host.calls >= maxCalls) {
       why = "calls";
     } else {
       const usage = await processUsage(usageProbe, host.pid, () => host.gone);
       if (usage.kind !== "usage") {
         why = "unread";
-      } else if (usage.rssBytes > programMaxRssBytes) {
+      } else if (usage.rssBytes > maxRssBytes) {
         why = "memory";
       }
     }
     if (why !== undefined) {
-      log({ event: "sandbox.program_replaced", pid: host.pid, program, why });
+      log({
+        event: `sandbox.${keptKind(program)}_replaced`,
+        pid: host.pid,
+        program,
+        why,
+      });
       await this.#retire(host);
       return false;
     }
@@ -2867,14 +3010,71 @@ class SandboxPool {
       return;
     }
     this.#programs.set(program, host);
-    const { programIdleMs, log } = this.#settings;
-    log({ event: "sandbox.program_kept", pid: host.pid, program });
+    const { log } = this.#settings;
+    const { idleMs } = this.#keptBounds(program);
+    log({ event: `sandbox.${keptKind(program)}_kept`, pid: host.pid, program });
     host.idleTimer = setTimeout(() => {
       if (this.#dropProgram(host)) {
         this.#letGo(host, program, "idle");
       }
-    }, programIdleMs);
+    }, idleMs);
     host.idleTimer.unref();
+    if (isRelease(program)) {
+      this.#watchIdle(host, program);
+    }
+  }
+
+  /**
+   * How long a process kept for `key` is kept, for how many calls, and
+   * with how much memory left after one: a program's bounds, or an App
+   * release's.
+   */
+  #keptBounds(key: string): {
+    maxCalls: number;
+    maxRssBytes: number;
+    idleMs: number;
+  } {
+    const settings = this.#settings;
+    return isRelease(key)
+      ? {
+          maxCalls: settings.releaseMaxCalls,
+          maxRssBytes: settings.releaseMaxRssBytes,
+          idleMs: settings.releaseIdleMs,
+        }
+      : {
+          maxCalls: settings.programMaxCalls,
+          maxRssBytes: settings.programMaxRssBytes,
+          idleMs: settings.programIdleMs,
+        };
+  }
+
+  /**
+   * Watches `host`, kept idle for App release `key`, until it is taken for
+   * a call or gone: what its calls left running (a timer, a loop it
+   * scheduled) that uses more CPU time than `releaseIdleCpuMs`, or more
+   * memory than a call may, or can't be read, lets it go at once, as no
+   * call's bounds watch it then. A program's process runs core's own code
+   * alone, and isn't watched so.
+   */
+  #watchIdle(host: HostProcess, key: string): void {
+    const watch = new AbortController();
+    host.idleWatch = watch;
+    const { releaseIdleCpuMs, memoryLimitBytes, memoryPollMs } = this.#settings;
+    void this.#watchUsage(
+      host,
+      watch.signal,
+      {
+        cpuLimitMs: releaseIdleCpuMs,
+        memoryLimitBytes,
+        // Read less often than a call's: nothing waits on an idle one.
+        pollMs: Math.max(memoryPollMs, idleWatchPollMs),
+      },
+      (why) => {
+        if (!watch.signal.aborted && this.#dropProgram(host)) {
+          this.#letGo(host, key, `idle ${why}`);
+        }
+      }
+    );
   }
 
   /** Starts replacements until idle and starting processes fill the pool. */
@@ -3298,6 +3498,10 @@ export const startSandboxSupervisor = async (
     "programMaxCalls",
     "programMaxRssBytes",
     "programIdleMs",
+    "releaseMaxCalls",
+    "releaseMaxRssBytes",
+    "releaseIdleMs",
+    "releaseIdleCpuMs",
   ] as const) {
     const value = settings[name];
     if (!Number.isFinite(value) || value <= 0) {

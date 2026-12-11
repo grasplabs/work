@@ -12,8 +12,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { App } from "../src/app.ts";
-import { appHost } from "../src/durable-objects.ts";
+import { moduleCheckMs } from "../src/app-hosts.ts";
 import { packageFileKey, packageFilesVouchMs } from "../src/packages/files.ts";
 import {
   deletePreviewBuilds,
@@ -24,8 +23,10 @@ import {
   previewFrame,
   stageFrame,
 } from "../src/page-frame.ts";
+import type { ModuleGate } from "../src/page-frame.ts";
 import { refreshOf, stagedPreview } from "../src/preview-build.ts";
 import { PreviewResults } from "../src/preview-results.ts";
+import { servedStanding } from "../src/release-in-force.ts";
 import { release } from "./apps.ts";
 import { mockIdp } from "./idp.ts";
 import {
@@ -39,6 +40,7 @@ import {
   modulePath,
   noKit,
   openedStaged,
+  pastModuleChecks,
   routedTo,
   sessionOf,
 } from "./page-frames.ts";
@@ -100,6 +102,15 @@ const asked = async (
   await response.body?.cancel();
   return response.status;
 };
+
+/**
+ * A gate that lets anyone in, with where the file stands read as the App's
+ * address reads it (app-hosts.ts): for serving a module without a frame.
+ */
+const inForce =
+  ({ app }: { app: string; draft?: boolean }): ModuleGate =>
+  async (from) =>
+    from === undefined ? "served" : await servedStanding(env, app, from);
 
 /** `run` as if the clock read `ago` ms before now. */
 const before = async <T>(ago: number, run: () => Promise<T>): Promise<T> => {
@@ -510,6 +521,7 @@ describe(
       const own = modulePartsOf(frame.page.entry);
       const taken = await asked(frame, { ...own, hash: entry });
       await callAuth("/sign-out", builder.session, {});
+      pastModuleChecks();
       expect({
         taken,
         signedOut: await asked(frame, { ...own, hash: entry }),
@@ -569,6 +581,49 @@ describe(
         integrity: `sha256-${toBase64(fromHex(sha256) ?? new Uint8Array())}`,
         // The page's module alone.
         kept: 1,
+      });
+    });
+
+    it("asks for the package entries its App modules import statically as it opens, beside the App's own, and leaves one only an import() reaches to load when imported", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { id: app } = await builder.api.apps.create({ name: "Desk" });
+      const { code } = await withPackageFile(app, builder.userId);
+      const lazy = await keptPackageFile(
+        new TextEncoder().encode("export const later = 1;\n")
+      );
+      const lazyAddress = "b".repeat(64);
+      const artifact = `${"d".repeat(53)}efefefefefe`;
+      await stageFrame(
+        env,
+        artifact,
+        {
+          ...code,
+          modules: {
+            "app~desk": `import { greeting } from "./${packageAddress}.js";\nexport const later = () => import("./${lazyAddress}.js");\nexport default greeting;\n`,
+          },
+          packages: {
+            ...code.packages,
+            [lazyAddress]: { sha256: lazy, size: 24 },
+          },
+        },
+        { app, preview: true }
+      );
+      const frame = await framed(
+        await openedStaged(await sessionOf(builder.session), app, artifact, {
+          draft: true,
+        })
+      );
+      const at = (address: string): string =>
+        frame.packageMap[new URL(`${address}.js`, frame.page.entry).href] ?? "";
+
+      expect({
+        entry: frame.preloads[at(packageAddress)],
+        lazy: Object.hasOwn(frame.preloads, at(lazyAddress)),
+        app: Object.hasOwn(frame.preloads, frame.page.entry),
+      }).toStrictEqual({
+        entry: frame.integrity[at(packageAddress)],
+        lazy: false,
+        app: true,
       });
     });
 
@@ -803,7 +858,12 @@ describe(
         owner: { app: string; draft: boolean },
         at: URL = url
       ): Promise<number | undefined> => {
-        const response = await pageModuleResponse(env, owner, at);
+        const response = await pageModuleResponse(
+          env,
+          owner,
+          at,
+          inForce(owner)
+        );
         await response?.body?.cancel();
         return response?.status;
       };
@@ -855,7 +915,8 @@ describe(
         const response = await pageModuleResponse(
           env,
           { app, draft: true },
-          new URL(`https://app.example/_app/${artifact}/${name}`)
+          new URL(`https://app.example/_app/${artifact}/${name}`),
+          inForce({ app, draft: true })
         );
         await response?.body?.cancel();
         return response?.status;
@@ -963,7 +1024,8 @@ describe(
       const response = await pageModuleResponse(
         env,
         { app, draft: true },
-        new URL(`https://app.example/_app/${scope}/${cssSha}.css`)
+        new URL(`https://app.example/_app/${scope}/${cssSha}.css`),
+        inForce({ app, draft: true })
       );
       await response?.body?.cancel();
 
@@ -1205,34 +1267,73 @@ describe(
       });
     });
 
-    it("serves a person no more of an App's modules than their frames may load", async () => {
-      // The bucket fills again with time (`pageLimits.modules`), so the
-      // clock is stopped: what is admitted is then exact.
-      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-      try {
-        const builder = await signedInApi(idp, "builder");
-        const { app } = await deskDraft(builder);
-        const frame = await framed(await builder.api.apps.preview.open(app));
-        const own = modulePartsOf(pageModuleOf(frame));
-        const within = await asked(frame, own);
-        // The rest of what the person's frames may load now, taken as
-        // the module route takes it, one module at a time.
-        await runInDurableObject(
-          appHost(env, appIdSchema.parse(app)),
-          (host: App) => {
-            while (host.admitModule(builder.userId)) {
-              // One more module's place taken.
-            }
-          }
-        );
+    it("serves a session's modules for a moment on the check that let it in, without reading it again, then reads it again", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      // Its start's own checks behind it; the clock stopped from here, so
+      // what a check holds for is exact (app-hosts.ts `moduleChecks`).
+      pastModuleChecks();
+      const first = await asked(frame, own);
+      // Signed out: a read of who asks would refuse it now.
+      await callAuth("/sign-out", builder.session, {});
+      const withinMoment = await asked(frame, own);
+      vi.setSystemTime(Date.now() + moduleCheckMs - 1);
+      const lastMoment = await asked(frame, own);
+      vi.setSystemTime(Date.now() + 1);
+      const pastMoment = await asked(frame, own);
 
-        expect({ within, past: await asked(frame, own) }).toStrictEqual({
-          within: 200,
-          past: 429,
-        });
-      } finally {
-        vi.useRealTimers();
-      }
+      expect({ first, withinMoment, lastMoment, pastMoment }).toStrictEqual({
+        first: 200,
+        withinMoment: 200,
+        lastMoment: 200,
+        pastMoment: 403,
+      });
+    });
+
+    it("keeps a check that let a session in for that session alone: another session of the same person reads its own", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      // The same person, signed in again: a session of its own.
+      const again = await signedIn(idp, "microsoft", builder.person);
+      const { core } = await openRpc(again);
+      const otherFrame = await framed(
+        await core.authenticate().apps.preview.open(app)
+      );
+      const own = modulePartsOf(pageModuleOf(frame));
+      pastModuleChecks();
+      const first = await asked(frame, own);
+      await callAuth("/sign-out", again, {});
+
+      expect({
+        first,
+        own: await asked(frame, own),
+        otherSession: await asked(otherFrame, own),
+      }).toStrictEqual({ first: 200, own: 200, otherSession: 403 });
+    });
+
+    it("never keeps a refusal: a session refused is let in at its next ask once it may be", async () => {
+      const builder = await signedInApi(idp, "builder");
+      const { app } = await deskDraft(builder);
+      const frame = await framed(await builder.api.apps.preview.open(app));
+      const own = modulePartsOf(pageModuleOf(frame));
+      const archived = async (at: Date | null): Promise<void> => {
+        await env.DB.prepare("UPDATE apps SET archived_at = ? WHERE id = ?")
+          .bind(at?.getTime() ?? null, app)
+          .run();
+      };
+      pastModuleChecks();
+      await archived(new Date());
+      const whileArchived = await asked(frame, own);
+      await archived(null);
+
+      expect({
+        whileArchived,
+        // The same moment: nothing kept of the refusal.
+        restored: await asked(frame, own),
+      }).toStrictEqual({ whileArchived: 403, restored: 200 });
     });
   }
 );

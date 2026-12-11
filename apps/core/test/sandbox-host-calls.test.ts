@@ -11,7 +11,8 @@ import {
 // broken or hostile caller could send are reached here: platform modules
 // past their limits, a module named as one of the call's own, a reader
 // with nothing to read, the one flag with no platform code to need it,
-// and chunks that don't add up to the module.
+// an App release's key on platform code, and chunks that don't add up to
+// the module.
 
 const MIB = 1024 * 1024;
 
@@ -146,6 +147,22 @@ describe("the sandbox host's reading of a call", () => {
     expect(
       sessionCallOf(platformCall({ nodejsCompat: "yes" }))
     ).toBeUndefined();
+  });
+
+  it("takes an App release's key for App code alone, never for platform code or a key of another shape", () => {
+    const key = "a".repeat(64);
+
+    expect({
+      app: sessionCallOf(appCall({ release: key }))?.release,
+      platform: sessionCallOf(platformCall({ release: key })),
+      notKey: sessionCallOf(appCall({ release: "a key" })),
+      notText: sessionCallOf(appCall({ release: 1 })),
+    }).toStrictEqual({
+      app: key,
+      platform: undefined,
+      notKey: undefined,
+      notText: undefined,
+    });
   });
 
   it("reads each chunked module whole, as the type it was sent as", async () => {
