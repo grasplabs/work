@@ -8,10 +8,10 @@ import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { BackdropScene as Scene } from "../../chat/backdrop/look.ts";
+import { DitherCardHover, ditherHover } from "../../make/dither-card-hover.tsx";
 import { cardMarker } from "./app-card.stylex.ts";
 import { AppCardGround } from "./ground.tsx";
-import type { AppCardGroundHue } from "./ground.tsx";
+import type { AppCardGroundFinish, AppCardGroundTone } from "./ground.tsx";
 import { styles } from "./styles.ts";
 
 // An App on the Apps page (apps-overview.tsx), an editorial gallery print: one bordered card, its
@@ -83,8 +83,8 @@ export const AppCard = ({
   status,
   meta,
   picture,
-  scene,
-  hue,
+  tone,
+  finish,
   actions,
 }: {
   /** The App's ID: the card opens it (/apps/$app). */
@@ -93,7 +93,7 @@ export const AppCard = ({
   title: string;
   /** The App's mark, in its window while it has no picture. Decorative: the title names the App. */
   mark: ReactNode;
-  /** What it is for, in its builder's words. Clamped to two lines. */
+  /** What it is for, in its builder's words. Clamped to one line. */
   description?: string;
   /** Where it stands: a Badge at the plate's foot. */
   status: ReactNode;
@@ -101,9 +101,9 @@ export const AppCard = ({
   meta?: string;
   /** Where its current version's picture is read (`AppOverview.picture`); null while it has none. */
   picture: string | null;
-  /** The scene its ground is drawn from, and the hue it is turned to (`appCardGroundOf`). */
-  scene: Scene;
-  hue: AppCardGroundHue | undefined;
+  /** The calm editorial wash and subtle finish behind the window (`appCardGroundOf`). */
+  tone: AppCardGroundTone;
+  finish: AppCardGroundFinish;
   /** The actions in the "…" menu. */
   actions: readonly AppCardAction[];
 }) => {
@@ -116,7 +116,7 @@ export const AppCard = ({
   return (
     <article {...stylex.props(styles.card, cardMarker)}>
       <div {...stylex.props(styles.stage)}>
-        <AppCardGround hue={hue} scene={scene} />
+        <AppCardGround finish={finish} tone={tone} />
         <AppWindow mark={mark} picture={picture} />
       </div>
       <div {...stylex.props(styles.plate)}>
@@ -160,8 +160,9 @@ export const AppCard = ({
 };
 
 /**
- * New app as the grid's first card: a dashed, quiet card with a plus, leading to a chat that makes
- * one (the normal chat page, `/?make=app`). The host passes its words.
+ * New app as the grid's first card: a dashed card on the muted surface with a plus, the brand's
+ * dither washing in from its edge under the pointer, leading to a chat that makes one (the normal
+ * chat page, `/?make=app`). The host passes its words.
  */
 export const NewAppCard = ({
   title,
@@ -176,12 +177,20 @@ export const NewAppCard = ({
     data-slot="app-card-new"
     search={{ make: "app" }}
     to="/"
-    {...stylex.props(styles.make, focusRing)}
+    {...stylex.props(styles.make, ditherHover.host, focusRing)}
   >
-    <span aria-hidden="true" {...stylex.props(styles.makeBadge)}>
+    <DitherCardHover />
+    <span
+      aria-hidden="true"
+      data-dither-clear=""
+      {...stylex.props(styles.makeBadge, ditherHover.above)}
+    >
       <Icon icon={PlusIcon} />
     </span>
-    <span {...stylex.props(styles.makeWords)}>
+    <span
+      data-dither-clear=""
+      {...stylex.props(styles.makeWords, ditherHover.above)}
+    >
       <span {...stylex.props(styles.makeTitle)}>{title}</span>
       <span {...stylex.props(styles.makeLine)}>{line}</span>
     </span>

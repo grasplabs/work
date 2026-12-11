@@ -8,16 +8,16 @@ export const cardMarker = stylex.defineMarker();
 
 /** The card's own measures and shadows. */
 export const appCard = stylex.defineVars({
-  /** The stage over the plate: a gallery print's, taller than a screen, so the window has room to peek. */
-  ratio: "5 / 4",
+  /** The stage over the plate: compact landscape so four cards fit calmly across a desktop row. */
+  ratio: "16 / 10",
   /** The card's corner, a squircle. */
-  corner: "18px",
+  corner: "14px",
   /** The app window's top corner inside the stage. */
-  windowCorner: "10px",
+  windowCorner: "8px",
   /** How far the window stands in from the stage's top and start: a share of its width (cqi). */
-  inset: "9cqi",
+  inset: "7cqi",
   /** How far the window runs on past the stage's end, which crops it: a peek into a living App. */
-  bleed: "-4cqi",
+  bleed: "-3cqi",
   /** The window standing on its ground. */
   windowLift: `0 0 0 1px ${colors.borderStrongColor}, 0 1px 2px ${colors.shadowColorFaint}, 0 22px 40px -18px ${colors.shadowColorSoft}`,
   /** The card at rest: a whisper of shadow under its edge. */
