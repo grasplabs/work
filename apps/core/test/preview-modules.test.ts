@@ -270,8 +270,9 @@ describe(
       const other = await anotherBuilder(builder, app);
       const otherDraft = await framed(await other.api.apps.preview.open(app));
       const mine = modulePartsOf(pageModuleOf(own));
-      const theirs = [otherApp, otherDraft].map((frame) =>
-        modulePartsOf(pageModuleOf(frame))
+      // The published App's bundled entry, by the name it is served under.
+      const theirs = [otherApp.page.entry, pageModuleOf(otherDraft)].map(
+        (address) => modulePartsOf(address)
       );
       expect({
         own: await asked(own, mine),
@@ -563,11 +564,9 @@ describe(
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
       const { text, sha256, code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(63)}e`;
-      await stageFrame(env, artifact, code, { app, preview: true });
+      await stageFrame(env, artifact, code, { app });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const [address, at] = Object.entries(frame.packageMap)[0] ?? ["", ""];
       const listed = await env.FILES.list({
@@ -609,12 +608,10 @@ describe(
             [lazyAddress]: { sha256: lazy, size: 24 },
           },
         },
-        { app, preview: true }
+        { app }
       );
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const at = (address: string): string =>
         frame.packageMap[new URL(`${address}.js`, frame.page.entry).href] ?? "";
@@ -643,14 +640,12 @@ describe(
       await env.FILES.put(packagesManifest, "{}");
       await stageFrame(env, artifact, code, {
         app,
-        preview: true,
+
         packagesManifest,
       });
       const opened = async (): Promise<LoadedFrame> =>
         await framed(
-          await openedStaged(await sessionOf(builder.session), app, artifact, {
-            draft: true,
-          })
+          await openedStaged(await sessionOf(builder.session), app, artifact)
         );
       const frame = await opened();
       const [at = ""] = Object.keys(frame.packages);
@@ -671,7 +666,6 @@ describe(
       await env.FILES.put(packageFileKey(sha256), bytes, { sha256 });
       const stagedAgain = await stageFrame(env, artifact, code, {
         app,
-        preview: true,
       });
       const again = await opened();
       expect({
@@ -694,18 +688,14 @@ describe(
       const { code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(61)}eef`;
       const other = `${"d".repeat(61)}eee`;
-      await stageFrame(env, artifact, code, { app, preview: true });
-      await stageFrame(env, other, code, { app, preview: true });
+      await stageFrame(env, artifact, code, { app });
+      await stageFrame(env, other, code, { app });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const [at = ""] = Object.keys(frame.packages);
       const otherFrame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, other, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, other)
       );
       const [name = ""] = Object.keys(otherFrame.packages).map((file) =>
         file.split("/").at(-1)
@@ -746,11 +736,9 @@ describe(
       const { id: app } = await builder.api.apps.create({ name: "Desk" });
       const { code } = await withPackageFile(app, builder.userId);
       const artifact = `${"d".repeat(60)}efef`;
-      await stageFrame(env, artifact, code, { app, preview: true });
+      await stageFrame(env, artifact, code, { app });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const [at = ""] = Object.keys(frame.packages);
       const [sha256 = "", graph = "", mac = ""] = (
@@ -782,11 +770,9 @@ describe(
       const { png, css, cssSha, pngSha, svg, svgSha, code } =
         await withPackageAssets(app, builder.userId);
       const artifact = `${"d".repeat(59)}efefe`;
-      await stageFrame(env, artifact, code, { app, preview: true });
+      await stageFrame(env, artifact, code, { app });
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const { scope } = modulePartsOf(frame.page.entry);
       const served = async (name: string) => {
@@ -855,7 +841,7 @@ describe(
       const { id: otherApp } = await builder.api.apps.create({ name: "Other" });
       const { cssSha, code } = await withPackageAssets(app, builder.userId);
       const artifact = `${"d".repeat(58)}efefef`;
-      await stageFrame(env, artifact, code, { app, preview: true });
+      await stageFrame(env, artifact, code, { app });
       const url = new URL(`https://app.example/_app/${artifact}/${cssSha}.css`);
       const status = async (
         owner: { app: string; draft: boolean },
@@ -911,7 +897,7 @@ describe(
       await env.FILES.put(packagesManifest, "{}");
       await stageFrame(env, artifact, code, {
         app,
-        preview: true,
+
         packagesManifest,
       });
       const status = async (name: string): Promise<number | undefined> => {
@@ -988,12 +974,10 @@ describe(
           },
           css: ".page{color:green}",
         },
-        { app, preview: true }
+        { app }
       );
       const frame = await framed(
-        await openedStaged(await sessionOf(builder.session), app, artifact, {
-          draft: true,
-        })
+        await openedStaged(await sessionOf(builder.session), app, artifact)
       );
       const { scope } = modulePartsOf(frame.page.entry);
 
@@ -1017,13 +1001,9 @@ describe(
       const scope = "a".repeat(64);
       const first = `${"d".repeat(55)}efefefefe`;
       const later = `${"d".repeat(54)}efefefefef`;
-      await stageFrame(env, first, code, { app, preview: true, scope });
-      await stageFrame(env, later, revoked, { app, preview: true, scope });
-      const stagedAgain = await stageFrame(env, first, code, {
-        app,
-        preview: true,
-        scope,
-      });
+      await stageFrame(env, first, code, { app, scope });
+      await stageFrame(env, later, revoked, { app, scope });
+      const stagedAgain = await stageFrame(env, first, code, { app, scope });
       const response = await pageModuleResponse(
         env,
         { app, draft: true },
@@ -1136,8 +1116,8 @@ describe(
       const scope = "a".repeat(64);
       const named = `${"d".repeat(59)}eeeef`;
       const none = `${"d".repeat(59)}eeeee`;
-      await stageFrame(env, named, code, { app, preview: true, scope });
-      await stageFrame(env, none, plain, { app, preview: true, scope });
+      await stageFrame(env, named, code, { app, scope });
+      await stageFrame(env, none, plain, { app, scope });
       expect({
         named: [
           await trusted(named, packageFilesVouchMs - hour),

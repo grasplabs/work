@@ -28,7 +28,7 @@ import { inOrderReader } from "./sandbox-session.ts";
 // A connector's source checked, and its tools generated from its vendor's
 // OpenAPI spec, in the sandbox: its files type-checked against the
 // connector SDK's types by the type checker, as an App's code is, and built
-// by the connector builder; its tools held to the
+// by the bundler; its tools held to the
 // mirror rule, and generated from a spec, by the spec reader alone, a
 // fresh isolate for each call. A spec is a vendor's text: core hands it
 // over as bytes, a chunk at a time, and parses none of it. What is wrong comes back as diagnostics an agent
@@ -183,7 +183,7 @@ const built = async (
 ): Promise<{ diagnostics: Diagnostic[]; code?: string }> => {
   try {
     const answer = buildAnswerSchema.parse(
-      await platformRunner(env, whose).run("connector-builder", "connector", [
+      await platformRunner(env, whose).run("bundler", "connector", [
         files,
         entry,
       ])

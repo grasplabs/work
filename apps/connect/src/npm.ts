@@ -1,5 +1,6 @@
 import {
   exactVersionSchema,
+  integritySchema,
   npmRegistryOrigin,
   packageNameSchema,
 } from "@grasp-os/shared/dependencies";
@@ -328,16 +329,13 @@ const fetchFromRegistry = async (
   }
 };
 
-/** A name as the registry gives it, or a reason to drop what has it. */
-const nameSchema = packageNameSchema;
-
 /** Text the registry gives for something short, cut to `max`. */
 const shortText = (max: number) =>
   z.string().transform((text) => text.slice(0, max));
 
 /** Ranges by name: every name an npm name, every range a short string. */
 const rangesSchema = z
-  .record(nameSchema, z.string().max(registryLimits.textLength))
+  .record(packageNameSchema, z.string().max(registryLimits.textLength))
   .refine((ranges) => Object.keys(ranges).length <= registryLimits.edges);
 
 /**
@@ -365,7 +363,7 @@ const licenseSchema = z.union([
  * read, and the rest (README, scripts' bodies, maintainers) is ignored.
  */
 const registryVersionSchema = z.looseObject({
-  name: nameSchema,
+  name: packageNameSchema,
   version: exactVersionSchema,
   license: lenient(licenseSchema),
   dependencies: rangesSchema.optional(),
@@ -380,8 +378,6 @@ const registryVersionSchema = z.looseObject({
   exports: z.unknown().optional(),
   dist: z.looseObject({ integrity: z.string().optional() }),
 });
-
-const integrityPattern = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 
 /** Whether `exports` names types anywhere in it: a `types` condition. */
 const exportsTypes = (value: unknown, depth = 0): boolean =>
@@ -409,11 +405,7 @@ const toVersion = (
 ): NpmVersion => ({
   version: entry.version,
   publishedAt: null,
-  integrity:
-    entry.dist.integrity !== undefined &&
-    integrityPattern.test(entry.dist.integrity)
-      ? entry.dist.integrity
-      : null,
+  integrity: integritySchema.safeParse(entry.dist.integrity).data ?? null,
   license:
     entry.license === undefined || entry.license === "" ? null : entry.license,
   dependencies: entry.dependencies ?? {},
@@ -422,7 +414,7 @@ const toVersion = (
   optionalPeers: Object.entries(entry.peerDependenciesMeta ?? {})
     .filter(
       ([peer, meta]) =>
-        meta.optional === true && nameSchema.safeParse(peer).success
+        meta.optional === true && packageNameSchema.safeParse(peer).success
     )
     .map(([peer]) => peer)
     .slice(0, registryLimits.edges),
@@ -995,7 +987,7 @@ const readMetadata = async (name: string): Promise<NpmMetadata> => {
  * left out: it can't be resolved to.
  */
 export const npmMetadata = async (input: unknown): Promise<NpmMetadata> => {
-  const name = packageErrors.parse("package.invalid", nameSchema, input);
+  const name = packageErrors.parse("package.invalid", packageNameSchema, input);
   return await readMetadata(name);
 };
 

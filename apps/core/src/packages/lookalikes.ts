@@ -35,7 +35,7 @@ import type {
  * npm's most depended-upon packages, by name, as typosquats target them:
  * a fixed list, read by no network call.
  */
-export const popularPackages: readonly string[] = [
+const popularPackages: readonly string[] = [
   "@babel/core",
   "@babel/runtime",
   "@types/node",
@@ -110,7 +110,7 @@ export const popularPackages: readonly string[] = [
 const minEditedLength = 5;
 
 /** `name` as lookalikes compare: lowercase, no `-`, `_` or `.`. */
-export const normalisedName = (name: string): string =>
+const normalisedName = (name: string): string =>
   name.toLowerCase().replaceAll(/[-_.]/gu, "");
 
 /** `name` without its scope, if it has one. */

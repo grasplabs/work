@@ -34,14 +34,14 @@ export const subjectOfInput = (input: unknown): DependencySubject =>
 /**
  * `subject`, for one of its builders, with its name: `app.not_found` for
  * anyone with no role in it, and `role.forbidden` for one who only uses
- * it. With `change`, for asking for its packages, an
- * archived App refuses (`app.archived`).
+ * it. For a `change`, asking for its packages, an archived App refuses
+ * (`app.archived`).
  */
 export const builtSubject = async (
   env: Env,
   by: Acting,
   subject: DependencySubject,
-  change = false
+  { change = false }: { change?: boolean } = {}
 ): Promise<NamedDependencySubject> => {
   const { id, name } = change
     ? await editableApp(env, by, subject.id)

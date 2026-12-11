@@ -52,7 +52,7 @@ const watched: Watched[] = [
   { dir: path.join(packages, "shared/src") },
   { dir: path.join(root, "src") },
   // The build's own modules, every one of them, so a module split out of
-  // build.ts (build-connector-builder.ts) is watched as build.ts is; and
+  // build.ts (build-bundler.ts) is watched as build.ts is; and
   // Ultracite's config, worked out as the compiler is built.
   { dir: root, only: buildModule },
   // And oxc.wasm and tsrs.wasm read by their pins, tsrs.wasm through

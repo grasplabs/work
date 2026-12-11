@@ -20,8 +20,8 @@ import reactManifest from "react/package.json" with { type: "json" };
 import { version } from "#version";
 
 import { brotliTwinPath } from "./brotli.ts";
+import type Bundler from "./bundler.ts";
 import type TypeChecker from "./checker.ts";
-import type ConnectorBuilder from "./connector-builder.ts";
 import { compilerAssets, kitFilePath, kitModule, typesModule } from "./kit.ts";
 import type { KitFiles, KitModules } from "./kit.ts";
 import type SpecReader from "./spec-reader.ts";
@@ -32,37 +32,28 @@ export { unbrotli } from "./brotli.ts";
 export { isDesignRule } from "./diagnostic.ts";
 export type { Diagnostic } from "./diagnostic.ts";
 export { withTypeCheck } from "./checked-build.ts";
-export type { TypeCheckPlan, Unchecked } from "./checked-build.ts";
+export type { Unchecked } from "./checked-build.ts";
 export { connectorCheckRequest } from "./type-check.ts";
-export type {
-  PackageTypes,
-  PackageTypesRequest,
-  TypeCheckRequest,
-} from "./type-check.ts";
+export type { PackageTypesRequest, TypeCheckRequest } from "./type-check.ts";
 export type { KitFiles, KitModules } from "./kit.ts";
 export { expressionTypeCheck } from "./expression-types.ts";
 export type {
   ExpressionScopeTypes,
   ExpressionTypeCheck,
-  ExpressionTypeError,
   TypedExpression,
 } from "./expression-types.ts";
 export type { IndexRead } from "./index-uses.ts";
 export type {
   AppCodeBuild,
   CompileTarget,
-  IncrementalTarget,
   InspectTarget,
   GeneratedWorkflowBuild,
   PageBuild,
-  TargetBuilds,
-  TargetInspections,
 } from "./worker.ts";
 export {
   appCodeFiles,
   appCodeKind,
   appTestFiles,
-  generatedModules,
   isAppLayout,
   isAppTestSuite,
   isUnderAppTests,
@@ -86,8 +77,6 @@ export {
 export {
   appModuleName,
   kitModuleName,
-  packageModuleName,
-  packageModulePrefix,
   packageModulesFile,
   pageIcons,
   previewRuntime,
@@ -95,21 +84,12 @@ export {
   serverRunner,
 } from "./kit.ts";
 export {
-  incrementSchema,
   lintKey,
   lintRecordOf,
   moduleRecordOf,
   pageIncrementKeys,
-  pageSources,
 } from "./increments.ts";
-export type {
-  BuildMetrics,
-  FreshRecords,
-  IncrementalBuild,
-  LintRecord,
-  ModuleRecord,
-} from "./increments.ts";
-export { pageRefusals } from "./refusals.ts";
+export type { BuildMetrics, IncrementalBuild } from "./increments.ts";
 /** Part of every build's cache key: a new compiler or kit builds again. */
 export { version as compilerVersion } from "#version";
 
@@ -223,7 +203,7 @@ const reader = <T>(keep: boolean, turns?: Turns) => {
  * Loader isolates' code, never kept (`reader`): each is mostly
  * WebAssembly, oxc's 12 MB for the compiler and again for Ultracite,
  * tsrs's 10 MB with 3 MB of the kit's types for the type checker, and
- * esbuild's 13 MB for the connector builder (December 2026), while core's
+ * esbuild's 13 MB for the bundler (December 2026), while core's
  * isolate has 128 MB for everything it does, the chat's agent and the
  * connections of the people on it included. Kept for good in every
  * isolate that ever built, they left too little for the rest, and core
@@ -246,7 +226,7 @@ const workerCodeRead = reader<WorkerLoaderWorkerCode>(false, platformCodeTurns);
 const wasmRead = reader<ArrayBuffer>(false);
 
 /**
- * esbuild's WebAssembly, as the connector builder loads it: one read shared
+ * esbuild's WebAssembly, as the bundler loads it: one read shared
  * by the builds that start at once, as it is the largest file it reads.
  */
 const esbuildWasmOf = async (assets: Fetcher): Promise<ArrayBuffer> =>
@@ -500,11 +480,11 @@ export const loadAppCompiler = async (
   loader.load(await compilerWorker(assets)).getEntrypoint<AppCompiler>();
 
 /**
- * The App compiler's or the connector builder's code as bytes, for the
+ * The App compiler's or the bundler's code as bytes, for the
  * on-prem sandbox host, which loads it in a process of its own
  * (apps/core/src/platform-sandbox.ts): its modules, whether it needs
  * `nodejs_compat`, and the CPU time a call may use, as `isolateSettings`
- * and `connectorBuilderSettings` give them a Loader isolate.
+ * and `bundlerSettings` give them a Loader isolate.
  */
 export interface PlatformCode {
   mainModule: string;
@@ -655,12 +635,12 @@ export const typeCheckerCode = async (assets: Fetcher): Promise<PlatformCode> =>
   });
 
 /**
- * How the connector builder's isolate runs: no bindings, no importable
+ * How the bundler's isolate runs: no bindings, no importable
  * env, no network (`globalOutbound: null` and no subrequests), no Node.js
  * compatibility (`isolateBase`), and at most one build task's CPU per call
  * (spec 18.1, `compilerTaskCpuMs`: 60 s), as the compiler's.
  */
-export const connectorBuilderSettings = {
+export const bundlerSettings = {
   ...isolateBase,
   env: {},
   globalOutbound: null,
@@ -668,67 +648,62 @@ export const connectorBuilderSettings = {
 } satisfies Omit<WorkerLoaderWorkerCode, "mainModule" | "modules">;
 
 /**
- * The connector builder (src/connector-builder.ts) in a fresh isolate of
- * its own, with its code read from core's static assets: one per build,
- * so nothing one connector's files leave in memory is there for the next.
- * It builds the files it is handed and runs none of them.
+ * The bundler (src/bundler.ts) in a fresh isolate of its own, with its
+ * code read from core's static assets: one per runner, so nothing one
+ * build's input leaves in memory is there for another's. It builds the
+ * files it is handed (a connector's, or an App's published pages) and
+ * runs none of them.
  */
-export const startConnectorBuilder = async (
+export const startBundler = async (
   loader: WorkerLoader,
   assets: Fetcher
-): Promise<Service<ConnectorBuilder>> => {
-  const code = await workerCodeRead(
-    assets,
-    `connector-builder:${version}`,
-    async () => {
-      const [source, wasm] = await Promise.all([
-        readCompilerFile(assets, compilerAssets.connectorBuilder, "javascript"),
-        esbuildWasmOf(assets),
-      ]);
-      return {
-        ...connectorBuilderSettings,
-        mainModule: compilerAssets.connectorBuilder,
-        modules: {
-          [compilerAssets.connectorBuilder]: source,
-          // Compiled as the isolate loads; the isolate itself can't.
-          "esbuild.wasm": { wasm },
-        },
-      };
-    }
-  );
-  return loader.load(code).getEntrypoint<ConnectorBuilder>();
-};
-
-/**
- * The connector builder's code, for the on-prem sandbox host as
- * `appCompilerCode` gives the compiler's: esbuild's WebAssembly goes
- * as its bytes, which the sandbox host compiles as it loads the isolate.
- */
-export const connectorBuilderCode = async (
-  assets: Fetcher
-): Promise<PlatformCode> =>
-  await platformCodeRead(assets, `connector-builder:${version}`, async () => {
+): Promise<Service<Bundler>> => {
+  const code = await workerCodeRead(assets, `bundler:${version}`, async () => {
     const [source, wasm] = await Promise.all([
-      readCompilerBytes(assets, compilerAssets.connectorBuilder, "javascript"),
+      readCompilerFile(assets, compilerAssets.bundler, "javascript"),
       esbuildWasmOf(assets),
     ]);
     return {
-      mainModule: compilerAssets.connectorBuilder,
+      ...bundlerSettings,
+      mainModule: compilerAssets.bundler,
       modules: {
-        [compilerAssets.connectorBuilder]: {
+        [compilerAssets.bundler]: source,
+        // Compiled as the isolate loads; the isolate itself can't.
+        "esbuild.wasm": { wasm },
+      },
+    };
+  });
+  return loader.load(code).getEntrypoint<Bundler>();
+};
+
+/**
+ * The bundler's code, for the on-prem sandbox host as
+ * `appCompilerCode` gives the compiler's: esbuild's WebAssembly goes
+ * as its bytes, which the sandbox host compiles as it loads the isolate.
+ */
+export const bundlerCode = async (assets: Fetcher): Promise<PlatformCode> =>
+  await platformCodeRead(assets, `bundler:${version}`, async () => {
+    const [source, wasm] = await Promise.all([
+      readCompilerBytes(assets, compilerAssets.bundler, "javascript"),
+      esbuildWasmOf(assets),
+    ]);
+    return {
+      mainModule: compilerAssets.bundler,
+      modules: {
+        [compilerAssets.bundler]: {
           type: "js",
           bytes: new Uint8Array(source),
         },
         "esbuild.wasm": { type: "wasm", bytes: new Uint8Array(wasm) },
       },
       nodejsCompat: false,
-      cpuMs: connectorBuilderSettings.limits.cpuMs,
+      cpuMs: bundlerSettings.limits.cpuMs,
     };
   });
 
 /**
  * The spec reader (src/spec-reader.ts) in a fresh isolate of its own, as
- * the connector builder's runs (`connectorBuilderSettings`), with its code
+ * the bundler's runs (`bundlerSettings`), with its code
  * read from core's static assets: one per read, so nothing one
  * vendor's spec leaves in memory is there for the next. It reads the
  * spec it is handed and runs nothing of it.
@@ -741,7 +716,7 @@ export const startSpecReader = async (
     assets,
     `spec-reader:${version}`,
     async () => ({
-      ...connectorBuilderSettings,
+      ...bundlerSettings,
       mainModule: compilerAssets.specReader,
       modules: {
         [compilerAssets.specReader]: await readCompilerFile(
@@ -775,7 +750,7 @@ export const specReaderCode = async (assets: Fetcher): Promise<PlatformCode> =>
         },
       },
       nodejsCompat: false,
-      cpuMs: connectorBuilderSettings.limits.cpuMs,
+      cpuMs: bundlerSettings.limits.cpuMs,
     };
   });
 

@@ -4,9 +4,9 @@ const named = (value: unknown): string[] =>
 
 /**
  * The platform's code that reads App source (the App compiler and
- * Ultracite's lint) and a connector's files (the connector builder) runs
+ * Ultracite's lint) and a connector's files (the bundler) runs
  * in an isolate with no bindings, no importable env and no network
- * (index.ts, `isolateSettings` and `connectorBuilderSettings`): it parses,
+ * (index.ts, `isolateSettings` and `bundlerSettings`): it parses,
  * checks and bundles, and needs nothing else. Each entrypoint asserts that as it is called: an isolate
  * handed a binding (a credential, a store, a service), or props on its
  * entrypoint, is a wiring mistake, and the code refuses to work in it

@@ -7,7 +7,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { sealDraftRelease } from "../src/app-releases.ts";
-import { frameKey, publishedFrame } from "../src/page-frame.ts";
 import { withFiles } from "./app-definitions.ts";
 import type { TestApp } from "./app-definitions.ts";
 import { release } from "./apps.ts";
@@ -69,9 +68,6 @@ const sealedManifestSchema = z
     artifacts: z.array(z.object({ path: z.string(), sha256: z.string() })),
   })
   .loose();
-
-/** What the test reads of a staged frame's manifest. */
-const stagedFrameSchema = z.object({ preview: z.boolean() }).loose();
 
 /** The desk page of the notes App, saying `word` before its titles. */
 const deskSaying = (word: string): string =>
@@ -351,12 +347,7 @@ export const Route = createFileRoute("/")({ component: Desk });
     // The draft's shared scope opened to take no updates, which core
     // never hands out: it would name every write's modules.
     const sharedAsIs = await frameDocument(
-      await openedStaged(
-        await sessionOf(builder.session),
-        app,
-        opened.artifact,
-        { draft: true }
-      )
+      await openedStaged(await sessionOf(builder.session), app, opened.artifact)
     );
     expect({
       sharedAsIs: sharedAsIs.status,
@@ -387,35 +378,6 @@ export const Route = createFileRoute("/")({ component: Desk });
       connect: [["'self'"], ["'self'"], ["'self'"]],
       eval: [false, false, false],
     });
-  });
-
-  it("stages a build again whose manifest was staged in an earlier format, and opens it at once", async () => {
-    const builder = await signedInApi(idp, "builder");
-    const { id } = await builder.api.apps.create({ name: "Desk" });
-    const app = appIdSchema.parse(id);
-    await release(builder, app, {
-      "src/routes/index.tsx": `import { createFileRoute } from "@tanstack/react-router";
-
-const Desk = () => <main>Desk</main>;
-
-export const Route = createFileRoute("/")({ component: Desk });
-`,
-    });
-    const opened = await builder.api.pages.open(app);
-    const frame = await publishedFrame(app, opened.artifact);
-    const staged = await env.FILES.get(frameKey(frame));
-    const current = stagedFrameSchema.parse(await staged?.json());
-    // As a deploy before this format left it: no `preview`, at the key of
-    // its own format, and none of this one's.
-    const { preview: _preview, ...earlier } = current;
-    await env.FILES.delete(frameKey(frame));
-    await env.FILES.put(`page-frames/${frame}.json`, JSON.stringify(earlier));
-    const again = await builder.api.pages.open(app);
-    const loaded = await loadFrame(again);
-    expect({
-      sameBuild: again.artifact === opened.artifact,
-      status: loaded?.status,
-    }).toStrictEqual({ sameBuild: true, status: 200 });
   });
 
   it("pushes why the draft didn't build while its server code doesn't, even of a page that calls none of it, and the fix's build", async () => {

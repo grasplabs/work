@@ -46,11 +46,11 @@ import type { InlineConfig, Plugin, Rolldown } from "vite-plus";
 import { z } from "zod";
 
 import {
-  buildConnectorBuilder,
+  buildBundler,
   chunksOf,
   esbuildWasm,
   production,
-} from "./build-connector-builder.ts";
+} from "./build-bundler.ts";
 import { withBuildLock } from "./build-lock.ts";
 import { oxcWasm, oxcWasmModule } from "./oxc-wasm/wasm.ts";
 import { NodeModule } from "./pinned-wasm.ts";
@@ -2750,7 +2750,7 @@ const buildAppCompiler = async (
   const typesIndex = JSON.stringify(types satisfies KitTypesIndex);
   const compiler = await buildCompiler();
   const ultracite = await buildUltracite();
-  const connectorBuilder = await buildConnectorBuilder();
+  const bundler = await buildBundler();
   const specReader = await buildSpecReader();
   const checker = await buildChecker();
   // The WebAssembly the builder's esbuild runs, as the package ships it.
@@ -2784,7 +2784,7 @@ const buildAppCompiler = async (
     .update(hardening)
     .update(ultracite)
     .update(oxc)
-    .update(connectorBuilder)
+    .update(bundler)
     .update(specReader)
     .update(esbuild)
     .update(checker)
@@ -2806,7 +2806,7 @@ const buildAppCompiler = async (
     [compilerAssets.serverSdkModules]: JSON.stringify(serverSdkModules),
     [compilerAssets.callRuntime]: callRuntime,
     [compilerAssets.hardening]: hardening,
-    [compilerAssets.connectorBuilder]: connectorBuilder,
+    [compilerAssets.bundler]: bundler,
     [compilerAssets.specReader]: specReader,
     [compilerAssets.esbuildWasm]: esbuild,
     [compilerAssets.checker]: checker,

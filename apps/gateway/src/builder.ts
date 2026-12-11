@@ -151,7 +151,7 @@ export class Builder extends WorkerEntrypoint<BuilderEnv> {
     if (version === undefined || version === "") {
       await request.body?.cancel();
       log.error("gateway.builder_no_version", { organization });
-      return Response.json({ unavailable: true }, { status: 503 });
+      return unavailable();
     }
     if (asked === "GET /version") {
       return Response.json({ version });

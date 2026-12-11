@@ -4,7 +4,7 @@
  * no bindings, no network, no Node.js compatibility, and a CPU limit. It
  * reads a vendor's OpenAPI spec, hostile input, into a connector's tools,
  * or holds a connector's tools to it (connector-spec.ts), and nothing
- * else. Apart from the connector builder, so a connector's build never
+ * else. Apart from the bundler, so a connector's build never
  * loads the spec's parsers, and a spec's read never loads esbuild.
  * A spec too large for one message of an on-prem session comes a piece at
  * a time, the same way wherever it runs.

@@ -5,7 +5,7 @@
  * fetch handler is the connector's MCP server and nothing else. It is the
  * one build of a connector: connect's build.ts builds the release's with
  * it in Node, and core a connector it generates from a URL in the
- * connector builder's isolate (connector-builder.ts), so the two never
+ * bundler's isolate (bundler.ts), so the two never
  * drift.
  *
  * A connector imports the SDK's connector entries (`sdkEntries`,

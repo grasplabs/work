@@ -2732,7 +2732,11 @@ export const kept = action({
     const [ownModule = ""] =
       loaded === null
         ? []
-        : appModulesOf(loaded).map((name) => loaded.addresses[name] ?? "");
+        : appModulesOf(loaded).map((name) => {
+            // Asked for by the name it is served under.
+            const address = loaded.addresses[name] ?? "";
+            return loaded.packageMap[address] ?? address;
+          });
     // A page opened on the clean version, taking up the action sent
     // under the same key on the one before.
     const cleanFrame = await enteredFrame(

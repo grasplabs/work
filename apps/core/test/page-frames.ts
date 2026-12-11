@@ -32,7 +32,7 @@ import { PageFrameRpc } from "../src/app-frame-rpc.ts";
 import { moduleCheckMs, openFrame } from "../src/app-hosts.ts";
 import core from "../src/index.ts";
 import type { FrameRun } from "../src/page-delivery.ts";
-import { frameKey } from "../src/page-frame.ts";
+import { frameKey, sealedPagesPath } from "../src/page-frame.ts";
 import type { FrameCode } from "../src/page-frame.ts";
 import { pageReads, QuerySubscriptions } from "../src/query-subscriptions.ts";
 import { closeWhenTestEnds, untilAnswered } from "./open-sockets.ts";
@@ -116,22 +116,19 @@ export const sessionOf = async (
 
 /**
  * The build staged as `artifact` (`stageFrame`, for App `app`), as an
- * open hands it to `by`'s page: at the App's published address, or its
- * draft's (`draft`), taking the draft's updates or not (`updates`).
+ * open hands it to `by`'s page at the App's draft's address: staged builds
+ * are a preview's alone. Taking the draft's updates or not (`updates`).
  */
 export const openedStaged = async (
   by: { userId: string; sessionId: string },
   app: string,
   artifact: string,
-  {
-    draft = false,
-    updates = false,
-  }: { draft?: boolean; updates?: boolean } = {}
+  { updates = false }: { updates?: boolean } = {}
 ): Promise<Framed> => ({
   artifact,
   frame: await openFrame(env, by, {
     app: appIdSchema.parse(app),
-    kind: draft ? "draft" : "published",
+    kind: "draft",
     frame: artifact,
     artifact,
     updates,
@@ -396,13 +393,60 @@ export const modulePartsOf = (address: string): ModuleParts => {
 };
 
 /**
+ * A frame's App modules by name, as their addresses (a staged manifest's
+ * `app`, a sealed build's `addresses`), and its packages' files.
+ */
+const frameModulesSchema = z.object({
+  app: z.record(z.string(), z.string()).optional(),
+  addresses: z.record(z.string(), z.string()).default({}),
+  packages: z
+    .record(
+      z.string(),
+      z.object({ sha256: z.string(), type: z.string().optional() })
+    )
+    .default({}),
+  packageGraph: z.string().optional(),
+});
+
+/**
+ * The build `artifact` a release sealed, as its build's artifact holds it
+ * (app-releases.ts `sealedPages`): a published frame stages nothing.
+ */
+const sealedBuild = async (artifact: string): Promise<unknown> => {
+  const named = await env.DB.prepare(
+    `SELECT json_extract(artifact.value, '$.sha256') AS sha256
+       FROM sdk_release_manifests,
+            json_each(sdk_release_manifests.manifest, '$.artifacts') AS artifact
+      WHERE json_extract(artifact.value, '$.path') = ?
+      LIMIT 1`
+  )
+    .bind(sealedPagesPath(artifact))
+    .first<{ sha256: string }>();
+  const kept =
+    named === null
+      ? null
+      : await env.DB.prepare(
+          "SELECT generation FROM sdk_artifacts WHERE sha256 = ?"
+        )
+          .bind(named.sha256)
+          .first<{ generation: string }>();
+  if (named === null || kept === null) {
+    return undefined;
+  }
+  const stored = await env.FILES.get(
+    `artifacts/${named.sha256}/${kept.generation}`
+  );
+  return await stored?.json();
+};
+
+/**
  * The App's modules of the build the frame's page module `entry` is of,
  * by name, as their addresses: what its frame's document names only by
- * the page's own, read from the manifest core staged, under its scope
- * (a published build's, or a version's) or else its artifact (a
- * preview's, whose scope its builds share).
+ * the page's own, read from the manifest core staged for a preview, under
+ * its scope or else its artifact, or else from the build its release
+ * sealed (a published one's).
  */
-const stagedAppModules = async (
+const frameAppModules = async (
   artifact: string,
   entry: string
 ): Promise<{
@@ -411,24 +455,16 @@ const stagedAppModules = async (
   packageGraph: string | null;
 }> => {
   const { scope } = modulePartsOf(entry);
-  const stored =
+  const staged =
     (await env.FILES.get(frameKey(scope))) ??
     (await env.FILES.get(frameKey(artifact)));
-  const manifest: unknown = await stored?.json();
-  const { app, packages, packageGraph } = z
-    .object({
-      app: z.record(z.string(), z.string()).default({}),
-      packages: z
-        .record(
-          z.string(),
-          z.object({ sha256: z.string(), type: z.string().optional() })
-        )
-        .default({}),
-      packageGraph: z.string().optional(),
-    })
-    .parse(manifest ?? {});
+  const read: unknown =
+    staged === null ? await sealedBuild(artifact) : await staged.json();
+  const { app, addresses, packages, packageGraph } = frameModulesSchema.parse(
+    read ?? {}
+  );
   return {
-    app,
+    app: app ?? addresses,
     // Its modules alone, which the App's modules import: a stylesheet and
     // what one points at are served at their SHA-256 (`pageCss`).
     packages: Object.fromEntries(
@@ -753,7 +789,7 @@ export const loadFrame = async (
   }
   // The App's modules, which import each other by address beside the
   // page's own, by the names core staged them under.
-  const staged = await stagedAppModules(framed.artifact, page.entry);
+  const staged = await frameAppModules(framed.artifact, page.entry);
   // Where the import map points each package file's address, as the
   // browser resolves it: those addresses are absolute, the kit's names bare.
   const packageMap = Object.fromEntries(
@@ -788,7 +824,9 @@ export const loadFrame = async (
   const served = new Map(
     await Promise.all(
       [...new Set(Object.values(addresses))].map(async (address) => {
-        const module = await fromFrame(address, cookie);
+        // Where the import map points it: a published build's modules are
+        // served under names of their own.
+        const module = await fromFrame(resolved(address), cookie);
         return [address, await module.text()] as const;
       })
     )
@@ -809,8 +847,9 @@ export const loadFrame = async (
       .map(async ({ groups }) => await hashSource(groups?.text ?? ""))
   );
   const [entry = ""] =
-    Object.entries(addresses).find(([, address]) => address === page.entry) ??
-    [];
+    Object.entries(addresses).find(
+      ([, address]) => resolved(address) === page.entry
+    ) ?? [];
   return {
     status: response.status,
     cookie,
@@ -1016,7 +1055,8 @@ export const evaluateFrame = async (frame: LoadedFrame): Promise<unknown> => {
       modules[name] = reexported(own, code);
     }
   }
-  const entry = `${modulePartsOf(frame.page.entry).hash}.js`;
+  // By its address, as the App's modules import each other.
+  const entry = `${modulePartsOf(frame.addresses[frame.entry] ?? "").hash}.js`;
   const evaluated = await evaluate(modules, [entry]);
   return typeof evaluated === "object" && evaluated !== null
     ? Reflect.get(evaluated, entry)

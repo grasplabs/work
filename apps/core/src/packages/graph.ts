@@ -114,7 +114,6 @@ const edgeOf = (
   name: string,
   spec: string,
   from: LockedPackage | undefined,
-  peer: boolean,
   optional: boolean
 ): Edge => {
   const at = spec.startsWith("npm:") ? spec.indexOf("@", 5) : -1;
@@ -122,8 +121,8 @@ const edgeOf = (
   const target = ranged ? spec.slice(4, at) : undefined;
   const range = ranged ? spec.slice(at + 1) : spec;
   return target === undefined || target === name
-    ? { name, range, from, peer, optional }
-    : { name: target, alias: name, range, from, peer, optional };
+    ? { name, range, from, peer: false, optional }
+    : { name: target, alias: name, range, from, peer: false, optional };
 };
 
 /** The name an edge's package imports it by. */
@@ -216,10 +215,10 @@ const edgesOf = (
     });
   }
   for (const [name, range] of Object.entries(version.dependencies)) {
-    edges.set(name, edgeOf(name, range, from, false, false));
+    edges.set(name, edgeOf(name, range, from, false));
   }
   for (const [name, range] of Object.entries(version.optionalDependencies)) {
-    edges.set(name, edgeOf(name, range, from, false, true));
+    edges.set(name, edgeOf(name, range, from, true));
   }
   return [...edges.values()].map((e) =>
     e.optional ? e : registryRange(e, matcher)
@@ -477,7 +476,7 @@ const walkGraph = async (
   await walk(
     contextOf(state, reader, matcher),
     Object.entries(requested).map(([name, spec]) =>
-      registryRange(edgeOf(name, spec, undefined, false, false), matcher)
+      registryRange(edgeOf(name, spec, undefined, false), matcher)
     )
   );
   return state;

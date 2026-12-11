@@ -4,6 +4,7 @@ import {
   npmRegistryOrigin,
   packageNameSchema,
 } from "@grasp-os/shared/dependencies";
+import { toHex } from "@grasp-os/shared/encoding";
 import { log } from "@grasp-os/shared/log";
 import { npmTarballPath } from "@grasp-os/shared/packages";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -38,10 +39,6 @@ interface PackageStoreEnv {
 
 /** The host the builder's container fetches packages from, routed here (builder-instance.ts). */
 export const packagesHost = "packages.internal";
-
-/** `bytes` in hex. */
-const hexOf = (bytes: Uint8Array): string =>
-  Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** The bytes base64 `text` holds. */
 const bytesOf = (text: string): Uint8Array =>
@@ -84,7 +81,7 @@ export class PackageStore extends WorkerEntrypoint<PackageStoreEnv> {
     ) {
       return new Response(null, { status: 403 });
     }
-    const sha512 = hexOf(bytesOf(integrity.data.slice("sha512-".length)));
+    const sha512 = toHex(bytesOf(integrity.data.slice("sha512-".length)));
     const key = `npm/${tarball.name}/${tarball.version}/${sha512}`;
     const kept = await this.env.PACKAGES.get(key);
     if (kept !== null) {

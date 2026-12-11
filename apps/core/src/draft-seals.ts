@@ -97,7 +97,7 @@ import type { PackageReader } from "./server-packages.ts";
  * object answers `seal` while a deploy reaches every object, so raising
  * it is for a change of the entry, never of the key alone.
  */
-export const draftSealFormat = 2;
+const draftSealFormat = 2;
 
 /**
  * What seals a draft now, beside its source: the entry's format, core's

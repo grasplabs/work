@@ -92,7 +92,7 @@ export type SpecAuth =
     };
 
 /** One argument the route takes outside the body. */
-export interface SpecParameter {
+interface SpecParameter {
   readonly name: string;
   readonly in: "path" | "query";
   /** For an array sent as one value: what joins its items. */
@@ -100,7 +100,7 @@ export interface SpecParameter {
 }
 
 /** A list's answer: where its items and its next page's cursor are. */
-export interface SpecPage {
+interface SpecPage {
   readonly item: ValueDescriptor;
   /** Keys from the answer to its items; none when the answer is the list. */
   readonly items: readonly string[];
@@ -130,13 +130,13 @@ export interface SpecOperation {
 }
 
 /** A method OpenAPI names an operation by. */
-export type SpecMethod = (typeof specMethods)[number];
+type SpecMethod = (typeof specMethods)[number];
 
 /**
  * An operation the spec has and no tool is made from: its method and its
  * path as the spec keys it, in full, and why.
  */
-export interface SkippedOperation {
+interface SkippedOperation {
   readonly method: SpecMethod;
   readonly path: string;
   readonly reason: string;
@@ -600,7 +600,7 @@ const pageOf = (answer: ValueDescriptor): SpecPage | undefined => {
 };
 
 /** `{ items, next }`: what every list answers, as `page(item)` declares it. */
-export const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
+const pageDescriptor = (item: ValueDescriptor): ValueDescriptor => ({
   descriptorVersion: 1,
   nullable: false,
   presence: "required",

@@ -49,21 +49,6 @@ const pageModulePaths: readonly string[] = [
   generatedPaths.functions,
 ];
 
-/** Whether `value` is page modules, as `pageModulesOf` makes them. */
-export const isPageModules = (value: unknown): value is PageModules => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const entries = Object.entries(value);
-  return (
-    entries.length === pageModulePaths.length &&
-    entries.every(
-      ([path, text]) =>
-        pageModulePaths.includes(path) && typeof text === "string"
-    )
-  );
-};
-
 /** `generated`'s page modules, or undefined when it has no references. */
 export const pageModulesOf = (
   generated: Readonly<Record<string, string>>

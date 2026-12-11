@@ -22,7 +22,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { resolveGraph, resolveTypes } from "../src/packages/graph.ts";
-import { pareMeta } from "../src/packages/metadata.ts";
+import { usableReleasesOf } from "../src/packages/metadata.ts";
 import type { MetadataSource } from "../src/packages/metadata.ts";
 import {
   createRangeMatcher,
@@ -693,7 +693,10 @@ describe("real-world saved requests and full version lists", () => {
           v.publishedAt !== null &&
           Date.parse(v.publishedAt) <= matureBefore
       );
-      return { usable, tagged: latestOf(usable, raw.latest) };
+      return {
+        usable,
+        tagged: latestOf(usable, raw.latest, createRangeMatcher()),
+      };
     };
     const matcher = createRangeMatcher();
     const threeMeta = metaFor("three");
@@ -1826,7 +1829,7 @@ describe("caps, determinism at budget edge, kit peer rule, and conflict refusal"
       });
       const meta = metaOf(name, versions, "1.0.1999");
       catalog.set(name, meta);
-      totalEstimatedBytes += pareMeta(meta, matureBefore).bytes;
+      totalEstimatedBytes += usableReleasesOf(meta, matureBefore).bytes;
     }
 
     const { connect } = registryOf(catalog);

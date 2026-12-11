@@ -235,13 +235,6 @@ interface TestStoreState {
   moving?: string;
 }
 
-/**
- * Where the stores named before one store per seed are kept until each is
- * emptied (`#testStoreNow`), and the key that named their seed.
- */
-const oldStoresKey = "oldStores";
-const oldSeedKey = "seed";
-
 /** How a test store refuses a change its records can't follow (`testStore`). */
 const testStoreRefusals: ReadonlySet<string> = new Set([
   "migration.required",
@@ -342,7 +335,7 @@ const unchecked = (why: string): GateBuilds => {
 };
 
 /** A write's stages in core before it reached the App's object. */
-export interface WrittenStages {
+interface WrittenStages {
   fields: StageFields;
   /** When it began, in core's clock. */
   startedAt: number;
@@ -411,8 +404,6 @@ export class AppPreview extends CoreObject {
    * line (`#revised`): never another write's, a failed one's never kept.
    */
   readonly #written = new Map<number, WrittenStages>();
-  /** Whether the stores named before one store per seed are being emptied. */
-  #emptyingOld = false;
   /** The change of the test store under way, which the next waits for. */
   #testStoreTurn: Promise<null> = Promise.resolve(null);
   /** The App this object previews: the name it was made by. */
@@ -731,9 +722,7 @@ export class AppPreview extends CoreObject {
 
   /**
    * The seed the preview's test store is named by (`testStore`), and what
-   * it holds; made on first use, and then the stores named before this
-   * one store per seed (by their schema, too) are emptied and forgotten,
-   * their test data not carried.
+   * it holds; made on first use.
    */
   #testStoreNow(): TestStoreState {
     const { kv } = this.ctx.storage;
@@ -743,33 +732,7 @@ export class AppPreview extends CoreObject {
     }
     const made = { seed: crypto.randomUUID(), schema: null };
     kv.put(testStoreKey, made);
-    kv.delete(oldSeedKey);
-    kv.put(oldStoresKey, kv.get<string[]>(storesKey) ?? []);
-    this.#emptyOld();
     return made;
-  }
-
-  /**
-   * Empties the stores named before one store per seed (`#testStoreNow`),
-   * in the background, one run at a time: what a failure leaves is
-   * emptied by the next call's run, and stays named meanwhile, so erasure
-   * reaches it.
-   */
-  #emptyOld(): void {
-    const old = this.ctx.storage.kv.get<string[]>(oldStoresKey) ?? [];
-    if (old.length === 0 || this.#emptyingOld) {
-      return;
-    }
-    this.#emptyingOld = true;
-    this.ctx.waitUntil(
-      (async () => {
-        try {
-          await this.#emptyAfter(old);
-        } finally {
-          this.#emptyingOld = false;
-        }
-      })()
-    );
   }
 
   /**
@@ -799,7 +762,6 @@ export class AppPreview extends CoreObject {
     const pageless = await this.#pagelessRun(revision);
     if (pageless !== undefined) {
       const { seed } = this.#testStoreNow();
-      this.#emptyOld();
       return {
         shown: {
           revision,
@@ -824,7 +786,6 @@ export class AppPreview extends CoreObject {
       throw pageErrors.create("page.build_slow");
     }
     const { seed } = this.#testStoreNow();
-    this.#emptyOld();
     return {
       shown: {
         revision: shown.revision,
@@ -1143,12 +1104,10 @@ export class AppPreview extends CoreObject {
     for (const storeId of storeIds) {
       // oxlint-disable-next-line no-await-in-loop -- one store at a time
       await emptyThrowawayStore(this.#env, storeIdSchema.parse(storeId));
-      for (const key of [storesKey, oldStoresKey]) {
-        const left = (kv.get<string[]>(key) ?? []).filter(
-          (kept) => kept !== storeId
-        );
-        kv.put(key, left);
-      }
+      kv.put(
+        storesKey,
+        (kv.get<string[]>(storesKey) ?? []).filter((kept) => kept !== storeId)
+      );
     }
   }
 

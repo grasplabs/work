@@ -270,7 +270,7 @@ describe("the kit's files", { timeout: 60_000 }, () => {
     }).toStrictEqual({ status: 404, cache: "no-store", left: false });
   });
 
-  it("keeps again, at the next open, a file of an older release's kit gone from where it was kept, from the artifact its version's release keeps it as, and the page starts", async () => {
+  it("keeps again, as its frame's document is served, a file of an older release's kit gone from where it was kept, from the artifact its version's release keeps it as, and the page starts", async () => {
     const builder = await signedInApi(idp, "builder");
     const { id: app } = await builder.api.apps.create({ name: "Kit files" });
     await release(builder, app, files);
@@ -286,18 +286,17 @@ describe("the kit's files", { timeout: 60_000 }, () => {
       kitCode: { ...sealed.code.kitCode, [file]: older },
     };
     await rewritePages(id, code);
-    const opened = await builder.api.pages.open(app);
+    const first = await loadFrame(await builder.api.pages.open(app));
     await env.FILES.delete(`kit-files/${file}.js`);
-    const lost = await loadFrame(opened);
-    const reopened = await loadFrame(await builder.api.pages.open(app));
+    const reloaded = await loadFrame(await builder.api.pages.open(app));
 
     expect({
-      lost: lost?.modules["kit~older"],
+      first: first?.modules["kit~older"],
       started:
-        reopened !== null &&
-        !Object.values(reopened.modules).includes("Not found"),
-      kept: reopened?.modules["kit~older"],
-    }).toStrictEqual({ lost: "Not found", started: true, kept: older });
+        reloaded !== null &&
+        !Object.values(reloaded.modules).includes("Not found"),
+      kept: reloaded?.modules["kit~older"],
+    }).toStrictEqual({ first: older, started: true, kept: older });
   });
 
   it("serves none of this release's own files whose bytes aren't their name's, as a deploy broken so would hold them", async () => {

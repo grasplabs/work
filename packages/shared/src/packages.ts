@@ -62,7 +62,7 @@ const rangesSchema = z.record(
  * One version of a package, as connect passes it on: what resolving and
  * reviewing it needs, nothing of its README or other text.
  */
-export const npmVersionSchema = z.strictObject({
+const npmVersionSchema = z.strictObject({
   version: exactVersionSchema,
   /** When the registry says it was published (ISO 8601); null when it doesn't. */
   publishedAt: z.iso.datetime({ offset: true }).nullable(),
@@ -115,7 +115,7 @@ export const npmAdvisoriesRequestSchema = z
       ) <= dependencyMaxPackages,
     { message: `At most ${dependencyMaxPackages} versions` }
   );
-export type NpmAdvisoriesRequest = z.infer<typeof npmAdvisoriesRequestSchema>;
+type NpmAdvisoriesRequest = z.infer<typeof npmAdvisoriesRequestSchema>;
 
 /** The severities the registry's advisories carry, as findings do. */
 export const advisorySeverities = [
@@ -132,7 +132,7 @@ export const advisorySeverities = [
  * grave, its title, and the range of versions it affects, which core
  * holds each version to. Nothing else of what the registry sends.
  */
-export const npmAdvisorySchema = z.strictObject({
+const npmAdvisorySchema = z.strictObject({
   id: z.string().min(1).max(128),
   severity: z.enum(advisorySeverities),
   title: z.string().min(1).max(300),
@@ -155,7 +155,7 @@ export type NpmAdvisories = Record<string, NpmAdvisory[]>;
  * names one, the way connect passes it on (GRA-749): the ID alone, in
  * the form OSV gives every `MAL-` entry.
  */
-export const malwareReportIdSchema = z.string().regex(/^MAL-\d{4}-\d{1,12}$/u);
+const malwareReportIdSchema = z.string().regex(/^MAL-\d{4}-\d{1,12}$/u);
 
 /**
  * The versions OSV.dev reports as malware (GRA-749), among those asked:
@@ -385,7 +385,7 @@ export const tooManyEntriesSentence = `The App imports more than ${packageBuildE
  * files. What a release held at the most before its packages' files were
  * artifacts of their own.
  */
-export const appOwnArtifacts = 1024;
+const appOwnArtifacts = 1024;
 
 /**
  * The most artifacts one release names (`releaseManifestSchema`): the
@@ -502,7 +502,7 @@ export const safeNodeModuleOf = (specifier: string): string | undefined => {
 };
 
 /** What to try instead of a package made for Node.js. */
-export const forNode =
+const forNode =
   "The package is made for Node.js: look for a browser build of it, or another package that does the same.";
 
 /** Why `who` can't be built: it imports `module` of Node.js. */
@@ -929,7 +929,7 @@ export const isPackageAssetType = (type: string): type is PackageAssetType =>
  * address is of both (`packageAssetAddress`), so the same bytes as two
  * types are two files. The same file is the same name for every App.
  */
-export const packageFileSchema = z.strictObject({
+const packageFileSchema = z.strictObject({
   address: sha256Schema,
   /** The SHA-256 of its bytes, which storage and a page check them by. */
   sha256: sha256Schema,
@@ -1064,7 +1064,6 @@ export const packageTypesSchema = z.strictObject({
     )
     .max(65_536),
 });
-export type PackageTypesList = z.infer<typeof packageTypesSchema>;
 
 /**
  * What the package builder answers a lock's types with, as the first

@@ -45,7 +45,6 @@ import {
   standingOf,
 } from "./page-delivery.ts";
 import type { FrameBuild } from "./page-delivery.ts";
-import { stageSealedFrame } from "./page-frame.ts";
 import { pageLink } from "./page-links.ts";
 import {
   QuerySubscriptions,
@@ -163,15 +162,14 @@ export const withinAnswer = <Answer>(answer: Answer): Answer => {
  * A running App's pages, built from its current version: only a build
  * that gets the App's data now (its release not revoked), once this
  * request of theirs is counted (`admitted`). One that doesn't is refused
- * before its code is where a frame can load it; one that does is put
- * there, from what its release sealed, which its manifest names and is
- * read only when its frame isn't staged already (`stageSealedFrame`), and
- * handed to the frame at the App's own address with a code for this
- * person's session (`openFrame`), its document marked with that build
- * and version. Which route the frame shows is its router's, from
- * the page's address: the routes are the App's code, which reads what it
- * is given as anyone's link (spec 10.7.7), so core never reads the
- * address.
+ * before a frame can load its code; one that does is handed to the frame
+ * at the App's own address, where its document and modules are read from
+ * what its release sealed (page-frame.ts `publishedFrameResponse`), with
+ * a code for this person's session (`openFrame`), its document marked
+ * with that build and version. Which route the frame shows is its
+ * router's, from the page's address: the routes are the App's code,
+ * which reads what it is given as anyone's link (spec 10.7.7), so core
+ * never reads the address.
  */
 const openPage = async (
   env: Env,
@@ -197,7 +195,6 @@ const openPage = async (
     operation: "open",
     stage: "admission",
   });
-  const frame = await stageSealedFrame(env, id, artifact, sealed);
   return {
     app: id,
     name: appName,
@@ -206,7 +203,7 @@ const openPage = async (
     frame: await openFrame(env, by, {
       app: id,
       kind: "published",
-      frame,
+      frame: artifact,
       artifact,
       updates: false,
       run: { kind: "release", build },

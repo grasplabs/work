@@ -182,7 +182,7 @@ export const releaseFiles = [
   compilerAssets.serverSdkModules,
   compilerAssets.callRuntime,
   compilerAssets.hardening,
-  compilerAssets.connectorBuilder,
+  compilerAssets.bundler,
   compilerAssets.specReader,
   compilerAssets.ultracite,
   compilerAssets.oxcWasm,

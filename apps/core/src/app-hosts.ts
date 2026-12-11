@@ -30,6 +30,7 @@ import {
   pageKitPath,
   pageModulePath,
   pageLivePath,
+  pageErrors,
   pageOpenPath,
   pageProblemsPath,
   pageRenewPath,
@@ -48,6 +49,7 @@ import { z } from "zod";
 
 import { decidedFunctionRoles, functionRoleReads } from "./app-access.ts";
 import { appAddress, appAtHost } from "./app-addresses.ts";
+import { sealedPages } from "./app-releases.ts";
 import { signInConfig } from "./auth/config.ts";
 import { memberFrom, memberReads, sessionPerson } from "./auth/identity.ts";
 import { guestNow } from "./auth/membership-sql.ts";
@@ -71,12 +73,13 @@ import {
   forgetDocument,
   kitFileResponse,
   pageFrameResponse,
+  publishedFrameResponse,
   pageModuleResponse,
 } from "./page-frame.ts";
-import type { ModuleGate } from "./page-frame.ts";
+import type { FrameDocument, ModuleGate } from "./page-frame.ts";
 import { RecentChecks } from "./recent-checks.ts";
 import { servedStandingRead, standingOf } from "./release-in-force.ts";
-import type { Standing } from "./release-in-force.ts";
+import type { ServedFrom, Standing } from "./release-in-force.ts";
 import { boundedText, jsonOf } from "./request-body.ts";
 import { inertAppPolicy, savedFilePolicy } from "./security-headers.ts";
 
@@ -721,7 +724,8 @@ const openResponse = async (
   // The key enters for this document alone: its start-up script is handed
   // the value the entry must show, which leaves it no further.
   const binding = entered ? undefined : await bindFrameKey(env, key);
-  const response = await pageFrameResponse(env, {
+  const document: FrameDocument = {
+    app,
     origin: url.origin,
     host,
     frame: grant.frame,
@@ -735,7 +739,22 @@ const openResponse = async (
       ? {}
       : { build: await frameMarkOf(env, url.host, grant.run) }),
     language: url.searchParams.get("lang") ?? "",
-  });
+  };
+  const { run } = grant;
+  // A published build's document is made from its release, as its version
+  // is now (app-releases.ts `sealedPages`); a preview's from its staging.
+  const response = draft
+    ? await pageFrameResponse(env, document)
+    : await publishedFrameResponse(env, document, async () => {
+        const sealed =
+          run?.kind === "release"
+            ? await sealedPages(env, app, run.build.version)
+            : undefined;
+        if (sealed === undefined) {
+          throw pageErrors.create("page.not_found");
+        }
+        return sealed;
+      });
   if (!response.ok) {
     // No document: nothing enters with its key.
     await dropFrameKey(env, key);
@@ -1488,11 +1507,12 @@ const kitAnswer = async (
 // `moduleCheckMs`, by exactly what it decided: who asks (their session,
 // person, the App's host, App and address) and, apart, where a file
 // stands (its App, address, graph and, for a release's, its SHA-256 and
-// generation). Invariant: a module or package file of the App, which
-// never changes at its address and which the gate let this very session
-// load at most `moduleCheckMs` before, may be served once more for up to
-// that long after the session signed out, its role in the App went, or
-// its graph was revoked. Nothing else: a refusal is never kept, so the
+// generation, or the page build and paths of a published build's
+// asset). Invariant: a module or package file of the App, which never
+// changes at its address and which the gate let this very session load
+// at most `moduleCheckMs` before, may be served once more for up to that
+// long after the session signed out, its role in the App went, or its
+// graph or release was revoked. Nothing else: a refusal is never kept, so the
 // next ask reads again; no other session, person, App or address ever
 // finds a check another passed; and nothing but module GETs reads these
 // (the open, the entry, the renewal, the socket and every call of the
@@ -1511,6 +1531,21 @@ export const moduleCheckMs = 10_000;
 const moduleChecksMax = 2000;
 
 const moduleChecks = new RecentChecks(moduleChecksMax, moduleCheckMs);
+
+/** Where a module check of App `app`'s file served as of `from` is kept (`moduleChecks`). */
+const standingKeyOf = (app: AppId, draft: boolean, from: ServedFrom): string =>
+  canonicalJson([
+    "standing",
+    app,
+    draft,
+    from.graph ?? null,
+    from.released?.sha256 ?? null,
+    from.released?.generation ?? null,
+    from.released?.pages ?? null,
+    from.asset?.sha256 ?? null,
+    from.asset?.pages ?? null,
+    from.asset?.paths ?? null,
+  ]);
 
 /**
  * Who asks for App `app`'s modules on its address `host` (its draft's,
@@ -1537,16 +1572,7 @@ const moduleGate = (
       caller.sessionId,
     ]);
     const standingKey =
-      from === undefined
-        ? undefined
-        : canonicalJson([
-            "standing",
-            app,
-            draft,
-            from.graph,
-            from.released?.sha256 ?? null,
-            from.released?.generation ?? null,
-          ]);
+      from === undefined ? undefined : standingKeyOf(app, draft, from);
     const callerKnown = moduleChecks.holds(callerKey, now);
     const standingKnown =
       standingKey === undefined || moduleChecks.holds(standingKey, now);

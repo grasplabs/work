@@ -269,17 +269,15 @@ const sealedDraft = async (
  * The release `draft`, a draft of `app`, seals to (`sealed`), the very one
  * its calls run on: what a review of the draft reads its manifest from
  * (app-review.ts), and the draft's gate its pages' references and its
- * server check's registration (app-gate.ts), sealed by `sealer` when no
- * isolate or R2 holds it. Null for a draft that holds nothing; throws as
- * the seal does.
+ * server check's registration (app-gate.ts). Null for a draft that holds
+ * nothing; throws as the seal does.
  */
 export const draftRelease = async (
   env: Env,
   app: AppId,
-  draft: DraftState,
-  sealer?: Sealer
+  draft: DraftState
 ): Promise<Release | null> => {
-  const drafted = await sealedDraft(env, app, draft, sealer);
+  const drafted = await sealedDraft(env, app, draft);
   return drafted?.release ?? null;
 };
 
@@ -298,17 +296,15 @@ export const releaseReferences = async (
  * The page modules (`PageModules`: the `@server/_generated/api`
  * references and the release's functions) the pages of `draft`, a draft
  * of `app` (now, or a kept version of it), build with: generated from the
- * release the draft seals to (`sealed`), the very one its calls run on,
- * sealed by `sealer` inside the App's preview object. Null when it
- * generates none; throws as the seal does.
+ * release the draft seals to (`sealed`), the very one its calls run on.
+ * Null when it generates none; throws as the seal does.
  */
 export const draftReferences = async (
   env: Env,
   app: AppId,
-  draft: DraftState,
-  sealer?: Sealer
+  draft: DraftState
 ): Promise<PageModules | null> => {
-  const drafted = await sealedDraft(env, app, draft, sealer);
+  const drafted = await sealedDraft(env, app, draft);
   if (drafted === null) {
     return null;
   }
@@ -648,7 +644,7 @@ const reported = (
 };
 
 /** How a call of a preview is made, beyond who and what. */
-export interface DraftCallOptions {
+interface DraftCallOptions {
   readonly deadline: number;
   /** Only this kind of function may be called (a live query's). */
   readonly kind?: FunctionRequest["reference"]["kind"];

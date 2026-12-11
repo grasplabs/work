@@ -35,7 +35,7 @@ import {
 // place held a moment … comes free" in builds-asks.test.ts.
 
 describe("a build task's CPU on-prem", () => {
-  it("gives the compiler, the type checker and the connector builder each one build task's CPU, spec 18.1's 60 s, on the sandbox host", async () => {
+  it("gives the compiler, the type checker and the bundler each one build task's CPU, spec 18.1's 60 s, on the sandbox host", async () => {
     const host = env.SANDBOX_HOST;
     if (host === undefined) {
       throw new Error("The on-prem project binds SANDBOX_HOST.");
@@ -63,7 +63,7 @@ describe("a build task's CPU on-prem", () => {
     // A connector with no files: the builder answers why, after the call
     // this asks the sandbox host to start.
     const answer = await platformRunner(watched, "app:cpu-test").run(
-      "connector-builder",
+      "bundler",
       "connector",
       [{}, "src/index.ts"]
     );
@@ -312,7 +312,7 @@ describe("the platform's programs on the sandbox host", () => {
     ["App compiler", "compiler", "/compiler.js"],
     ["type checker", "type-checker", "/checker.js"],
     ["Ultracite's lint", "ultracite", "/ultracite.js"],
-    ["connector builder", "connector-builder", "/connector-builder.js"],
+    ["bundler", "bundler", "/bundler.js"],
     ["spec reader", "spec-reader", "/spec-reader.js"],
   ] as const)(
     "run the %s with no bindings and no network",
