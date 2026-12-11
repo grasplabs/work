@@ -9,8 +9,6 @@ import type {
   OnboardingFlow,
 } from "@grasp-os/shared/onboarding-flow";
 
-import { sectionTo } from "./sections.ts";
-
 // Which of an onboarding's steps, as Grasp's staff follow them (Steps),
 // a company's flow has: a step whose part of the flow is off isn't shown,
 // since nothing will ever happen on it.
@@ -47,9 +45,12 @@ export const stagesIn = (flow?: OnboardingFlow): Stage[] => {
  * section's page, and its tab where that isn't its first.
  */
 const opensElsewhere = {
-  agreed: { to: sectionTo.details, search: { tab: "contract" } },
+  agreed: {
+    to: "/organizations/$clientId/details",
+    search: { tab: "contract" },
+  },
   leads: { to: "/organizations/$clientId/interviews/people", search: {} },
-  interviews: { to: sectionTo.interviews, search: {} },
+  interviews: { to: "/organizations/$clientId/interviews", search: {} },
 } as const satisfies Partial<
   Record<Stage, { to: string; search: { tab?: string } }>
 >;
