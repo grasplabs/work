@@ -148,7 +148,6 @@ export const nativeMailTools: Readonly<
  */
 export const nativeSyncs: Readonly<Record<string, readonly string[]>> = {
   "google": ["shared-drives"],
-  "microsoft": ["drive"],
 };
 
 /**

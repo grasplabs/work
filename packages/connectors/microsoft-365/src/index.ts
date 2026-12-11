@@ -1,4 +1,3 @@
-import { withNativeSyncs } from "@grasp-os/runtime/connector";
 import { defineConnector } from "@grasp-os/sdk/connector";
 
 import { calendarItems } from "./calendar-items.ts";
@@ -15,7 +14,6 @@ import { mailSortingTools } from "./mail-sorting.ts";
 import { mailTools } from "./mail.ts";
 import { meetingTools } from "./meetings.ts";
 import { onedriveItems } from "./onedrive-items.ts";
-import { onedriveSync } from "./onedrive-sync.ts";
 import { onenoteTools } from "./onenote.ts";
 import { plannerTools } from "./planner.ts";
 import { microsoftAuth } from "./sign-in.ts";
@@ -31,15 +29,13 @@ import { workbookTools } from "./workbook.ts";
  * of a named table in an Excel workbook, one workbook per call, and the
  * person's own Teams chats and the transcripts of meetings they were in.
  *
- * It syncs the person's own OneDrive for the Brain (onedrive-sync.ts), on
- * `Files.ReadWrite.All`, which covers the sync's reads (driveItem delta,
+ * The person's own OneDrive is the Brain's items on its declared sync
+ * (onedrive-items.ts), carried by `me.drive.items.content.download`, on
+ * `Files.ReadWrite.All`, which covers its reads (driveItem delta,
  * permissions and content all take `Files.Read`). Their own mailbox is
  * the Brain's items on its declared sync, a source per folder
  * (mail-items.ts), on `Mail.ReadWrite`, which covers listing messages,
- * their attachments and folders (`Mail.Read` at least). The same OneDrive as
- * the Brain's items (onedrive-items.ts), carried by
- * `me.drive.items.content.download` on `Files.Read`, until the cutover
- * deletes the native sync. Their own calendar is the Brain's items on its
+ * their attachments and folders (`Mail.Read` at least). Their own calendar is the Brain's items on its
  * declared sync (calendar-items.ts), on `Calendars.ReadWrite`, which
  * covers calendarView delta (`Calendars.Read`). On a shared connection it
  * reads the SharePoint document libraries an admin picked as the Brain's
@@ -47,50 +43,46 @@ import { workbookTools } from "./workbook.ts";
  * `Sites.ReadWrite.All` for finding sites (`Sites.Read.All` at least) and
  * `Files.ReadWrite.All` for a library's drive, delta and content.
  */
-export default withNativeSyncs(
-  defineConnector({
-    name: "microsoft-365",
-    provider: "microsoft",
-    title: "Microsoft 365",
-    // First mail and calendar to the people connecting it, whatever its
-    // category would say.
-    catalog: {
-      group: "Email and calendar",
-      categories: ["Productivity"],
-      products: ["Outlook", "OneDrive", "SharePoint"],
-    },
-    auth: microsoftAuth,
-    hosts: [graphHost],
-    base: graphBase,
-    errors: graphErrors,
-    tools: {
-      ...mailTools,
-      ...mailReplyTools,
-      ...mailSortingTools,
-      ...calendarTools,
-      ...fileTools,
-      ...draftTools,
-      ...listTools,
-      ...workbookTools,
-      ...todoTools,
-      ...plannerTools,
-      ...onenoteTools,
-      ...chatTools,
-      ...meetingTools,
-    },
-    events: {
-      // The person's own calendar as the Brain's items (calendar-items.ts).
-      calendar: calendarItems,
-      // The person's own OneDrive on the declared sync, beside its native
-      // sync of the same name until GRA-2311's cutover (onedrive-items.ts).
-      drive: onedriveItems,
-      // The picked SharePoint libraries as the Brain's items, under the
-      // name the admins' picks are kept by (library-items.ts).
-      libraries: libraryItems,
-      // The person's own mail as the Brain's items, a source per folder
-      // (mail-items.ts).
-      mail: mailItems,
-    },
-  }),
-  [onedriveSync]
-);
+export default defineConnector({
+  name: "microsoft-365",
+  provider: "microsoft",
+  title: "Microsoft 365",
+  // First mail and calendar to the people connecting it, whatever its
+  // category would say.
+  catalog: {
+    group: "Email and calendar",
+    categories: ["Productivity"],
+    products: ["Outlook", "OneDrive", "SharePoint"],
+  },
+  auth: microsoftAuth,
+  hosts: [graphHost],
+  base: graphBase,
+  errors: graphErrors,
+  tools: {
+    ...mailTools,
+    ...mailReplyTools,
+    ...mailSortingTools,
+    ...calendarTools,
+    ...fileTools,
+    ...draftTools,
+    ...listTools,
+    ...workbookTools,
+    ...todoTools,
+    ...plannerTools,
+    ...onenoteTools,
+    ...chatTools,
+    ...meetingTools,
+  },
+  events: {
+    // The person's own calendar as the Brain's items (calendar-items.ts).
+    calendar: calendarItems,
+    // The person's own OneDrive as the Brain's items (onedrive-items.ts).
+    drive: onedriveItems,
+    // The picked SharePoint libraries as the Brain's items, under the
+    // name the admins' picks are kept by (library-items.ts).
+    libraries: libraryItems,
+    // The person's own mail as the Brain's items, a source per folder
+    // (mail-items.ts).
+    mail: mailItems,
+  },
+});

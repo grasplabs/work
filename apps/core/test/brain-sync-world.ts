@@ -8,9 +8,12 @@ import { runSync } from "../src/brain-sync.ts";
 import type { Budget } from "../src/brain-sync.ts";
 import { allEvents } from "./audit-events.ts";
 import { askedAnd, consentCode } from "./connect-providers.ts";
+import { interleaving } from "./d1-interleaving.ts";
 import { driveSyncControlUrl } from "./drive-sync-fake.ts";
 import type { DriveFile, DriveWorld } from "./drive-sync-fake.ts";
 import { createIdp } from "./fake-idp.ts";
+import { oneDriveControlUrl } from "./onedrive-sync-fake.ts";
+import type { OneDriveWorld } from "./onedrive-sync-fake.ts";
 import { sampleSyncControlUrl } from "./sample-sync-fake.ts";
 import { sharePointControlUrl } from "./sharepoint-libraries-fake.ts";
 import type { SharePointWorld } from "./sharepoint-libraries-fake.ts";
@@ -91,13 +94,36 @@ const parkOthers = async (): Promise<void> => {
     .run();
 };
 
+/** The time the clock's next run of the sync is at, `ms` from the last. */
+let at = Date.now();
+
 /**
- * Before a file's tests (`beforeAll`): the sources of every connection the
- * worker holds so far listed once, by a run, then parked.
+ * Before a file's tests (`beforeAll`): the fake clock started again from
+ * now, and the sources of every connection the worker holds so far listed
+ * once, by a run, then parked. A worker's files share this module
+ * (`isolate: false`), but each starts from empty storage
+ * (start-each-file.ts), so the clock starts again with it: carried over,
+ * it ran ahead of connect's own by every earlier file's polls, and a page
+ * connect wrote moments ago looked to core as if it had waited half an
+ * hour (brain-sync.ts `behindWaitMs`).
  */
 export const parkWorkerSources = async (): Promise<void> => {
+  at = Date.now();
   await runSync(env);
   await parkOthers();
+};
+
+/**
+ * Before each test of a file whose tests read many pages of connect's
+ * (`beforeEach`): the fake clock started again from now. Each run moves
+ * it a poll past connect's own clock, so over a file's runs a page
+ * connect just wrote would look to core as if it had waited half an hour
+ * (brain-sync.ts `behindWaitMs`), as across files (`parkWorkerSources`).
+ * Every source of an earlier test is parked (`ownSourcesOnly`), so none
+ * comes due by it.
+ */
+export const startClockAgain = (): void => {
+  at = Date.now();
 };
 
 /** Before each test (`beforeEach`): nothing yet its own, everything else parked. */
@@ -488,6 +514,90 @@ export const connectDrive = async (person: Person, drive = emptyDrive()) => {
   return { connectionId: connection.id, subject, email };
 };
 
+/** Sets what the Microsoft account `subject`'s OneDrive holds. */
+export const oneDriveHolds = async (
+  subject: string,
+  drive: OneDriveWorld
+): Promise<void> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  await providers.fetch(oneDriveControlUrl, {
+    method: "POST",
+    body: JSON.stringify({ subject, drive }),
+  });
+};
+
+/** A OneDrive nobody changes: nothing to list, nothing changing. */
+export const emptyOneDrive = (): OneDriveWorld => ({
+  feed: { "": { entries: [], end: "1" }, "1": { entries: [], end: "1" } },
+  latest: "1",
+  permissions: {},
+  contents: {},
+});
+
+/**
+ * `person`'s own Microsoft 365 account connected, the one they sign in
+ * with, read by the Microsoft 365 connector itself, with the right to
+ * read their own files; its OneDrive as `drive` says (test/onedrive-sync-fake.ts).
+ * Its connection, one of the test's own, and the account's subject: its
+ * Entra object ID, which its files' readers name it by.
+ */
+export const connectOneDrive = async (
+  person: Person,
+  drive = emptyOneDrive()
+) => {
+  const subject = String(person.person.oid);
+  await oneDriveHolds(subject, drive);
+  const { url } = await person.api.connections.start({
+    provider: "microsoft",
+    scope: "personal",
+  });
+  const authorization = new URL(url);
+  const query = new URLSearchParams({
+    code: consentCode(
+      authorization,
+      acmeTenant,
+      subject,
+      askedAnd(
+        authorization,
+        "openid profile email offline_access User.Read Files.Read"
+      )
+    ),
+    state: authorization.searchParams.get("state") ?? "",
+  });
+  await routed(`/api/connections/callback?${query.toString()}`, {
+    headers: { cookie: person.session },
+  });
+  const listed = await person.api.connections.list();
+  const connection = listed.find(
+    ({ accountName }) => accountName === `${subject}@acme.test`
+  );
+  if (connection === undefined) {
+    throw new Error(`Expected ${subject}'s connection`);
+  }
+  ours.add(connection.id);
+  return { connectionId: connection.id, subject };
+};
+
+/** How many times a file's bytes were downloaded from `subject`'s OneDrive so far. */
+export const oneDriveContentReads = async (
+  subject: string
+): Promise<number> => {
+  const providers = testBinding("CONNECT_PROVIDERS");
+  if (!isFetcher(providers)) {
+    throw new TypeError("Expected the providers Worker");
+  }
+  const answer = await providers.fetch(
+    `${oneDriveControlUrl}?${new URLSearchParams({ subject }).toString()}`
+  );
+  const { contentReads } = z
+    .object({ contentReads: z.number() })
+    .parse(await answer.json());
+  return contentReads;
+};
+
 /** How many times a file's content was read from `subject`'s Drive so far. */
 export const driveContentReads = async (subject: string): Promise<number> => {
   const providers = testBinding("CONNECT_PROVIDERS");
@@ -569,9 +679,6 @@ export const syncEvents = async (connectionId: string) => {
     )
     .map(({ action, detail }) => ({ action, detail }));
 };
-
-/** The time the clock's next run of the sync is at, `ms` from the last. */
-let at = Date.now();
 
 /** The fake clock's time now, as the last `later` set it. */
 export const clockAt = (): number => at;
@@ -676,13 +783,11 @@ export const sync = async (): Promise<void> => {
   }
 };
 
-/**
- * One run of the sync as the clock runs it a poll after the last, with
- * connect's own sources of the test's connections due as its minute
- * passes: connect reads each person's own Drive (its declared sync) in
- * the run, and core takes the pages it read.
- */
-export const syncDrives = async (): Promise<void> => {
+/** `syncDrives` on `given`, with `spending` as its budget if given. */
+export const syncDrivesOn = async (
+  given: Env,
+  spending?: Budget
+): Promise<void> => {
   await connectDb()
     .prepare(
       "UPDATE event_sources SET poll_at = 0 WHERE connection_id IN (SELECT value FROM json_each(?))"
@@ -690,5 +795,44 @@ export const syncDrives = async (): Promise<void> => {
     .bind(JSON.stringify([...ours]))
     .run();
   later(pollMs);
-  await sync();
+  await parkOthers();
+  vi.useFakeTimers({ toFake: ["Date"], now: clockAt() });
+  try {
+    await runSync(given, spending);
+  } finally {
+    vi.useRealTimers();
+  }
+};
+
+/**
+ * One run of the sync as the clock runs it a poll after the last, with
+ * connect's own sources of the test's connections due as its minute
+ * passes: connect reads each person's own Drive (its declared sync) in
+ * the run, and core takes the pages it read.
+ */
+export const syncDrives = async (): Promise<void> => {
+  await syncDrivesOn(env);
+};
+
+/**
+ * `syncDrives`, its budget spent the moment a page of `connectionId`
+ * claims an item (`claimStatement`): the item named in its store, its
+ * text not yet added, as a run whose budget ran out there leaves it.
+ */
+export const syncDrivesStoppingAfterClaim = async (
+  connectionId: string
+): Promise<void> => {
+  const spending: Budget = { left: Number.MAX_SAFE_INTEGER };
+  await syncDrivesOn(
+    interleaving(
+      { pattern: claimStatement, bound: connectionId },
+      async () => {
+        await Promise.resolve();
+      },
+      () => {
+        spending.left = 0;
+      }
+    ),
+    spending
+  );
 };

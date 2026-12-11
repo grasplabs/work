@@ -5,10 +5,9 @@ import type { DriveReaders } from "./drive-delta.ts";
 
 // Who may open a file of a person's own OneDrive, from its permissions
 // (https://learn.microsoft.com/en-us/graph/api/driveitem-list-permissions?view=graph-rest-1.0):
-// one rule for both syncs of the drive, the native one (onedrive-sync.ts)
-// and the declared one (onedrive-items.ts), which keeps it once the native
-// one is deleted. It reads only what Graph answered for one item; how the
-// answer is asked for, and what a refusal means, stay each sync's own.
+// the rule of the drive's sync for the Brain (onedrive-items.ts). It reads
+// only what Graph answered for one item; how the answer is asked for, and
+// what a refusal means, stay the sync's own.
 //
 // An owner is given the whole list ("For a non-owner caller, only the
 // sharing permissions that apply to the caller are returned"), which is

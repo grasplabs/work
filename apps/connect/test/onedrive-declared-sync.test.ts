@@ -6,7 +6,6 @@ import {
 } from "@grasp-os/runtime/connector";
 import type { Api } from "@grasp-os/runtime/connector";
 import { syncErrors } from "@grasp-os/shared/sync";
-import type { SyncItem } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -18,6 +17,7 @@ import { eventServer } from "../src/connectors.ts";
 import { connections, eventSources } from "../src/db/schema.ts";
 import { McpError } from "../src/mcp.ts";
 import { recordHash, syncIndex } from "../src/sync-index.ts";
+import { pauseWaitedOut } from "./connect.ts";
 import { fakeProviders } from "./oauth-provider.ts";
 import {
   colleague,
@@ -40,15 +40,17 @@ import type { Entry } from "./onedrive-graph.ts";
 import { callTool, outputOf, parsedRequests, toolError } from "./tool-calls.ts";
 
 // Microsoft 365's OneDrive as the Brain's items on the declared sync
-// (onedrive-items.ts), beside the native sync it replaces
-// (onedrive-sync.ts), both read through connect against one drive mocked
-// at Graph's host (onedrive-graph.ts): the native one through connect's
-// sync read, the declared one through a poll in a fresh isolate of the
-// connector and the egress, with each file's content read by ID as core
-// reads it, and the read action it is carried by
+// (onedrive-items.ts), read through connect against a drive mocked at
+// Graph's host (onedrive-graph.ts): through a poll in a fresh isolate of
+// the connector and the egress, with each file's content read by ID as
+// core reads it, and the read action it is carried by
 // (`me.drive.items.content.download`) through connect's call path. The
-// ways it can go wrong come first: a file, a title, a time or a content
-// that differs from the native sync's; a reader named whom the file isn't
+// ways it can go wrong come first: a version that moves with neither a
+// change of the file nor of its sharing, or one other than the native
+// sync this replaced wrote for the same file (the cut-over then reads
+// every file again, or holds one changed since); content answered at a
+// version it wasn't read at, or with no word that the file changed while
+// it was read; a reader named whom the file isn't
 // shared with (a permission removed, one inherited from a folder the file
 // left, a link for anyone or the organisation, a list Graph pages or
 // refuses), or one left out (the owner); a change of sharing alone, or an
@@ -213,26 +215,6 @@ const readOn = async (connectionId: string, kept: Kept) => {
   }
 };
 
-/** What the native sync says of the drive from `cursor` until nothing more is due. */
-const nativeRead = async (connectionId: string, cursor: string | null) => {
-  const items: SyncItem[] = [];
-  let at = cursor;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- one page after another
-    const read = await exports.default.readSyncPage({
-      connectionId,
-      feed: "drive",
-      place: "own",
-      cursor: at,
-    });
-    items.push(...read.items);
-    at = read.cursor;
-    if (!read.more) {
-      return { items, cursor: at };
-    }
-  }
-};
-
 /**
  * Stages a page of `stream` in the declared sync's source's index, the
  * source listened for as core's listener makes it (no place: ""), as
@@ -340,30 +322,26 @@ const contentOf = async (connectionId: string, ids: readonly string[]) => {
   return read.contents;
 };
 
-/** A record without its readers, and its readers alone. */
-const apart = ({ readers, ...rest }: Record<string, unknown>) => ({
-  rest,
-  readers,
-});
+/** The SHA-256 of `text`, in hex. */
+const sha256Of = async (text: string): Promise<string> =>
+  [
+    ...new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+    ),
+  ]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 
 /**
- * What the native sync's items say of each file, as the declared sync's
- * records say it: its version as the eTag it begins with (the native one
- * adds a digest of its readers), its readers apart.
+ * A file's version as the native sync this replaced wrote it, which core's
+ * migration keeps its markers by: its eTag, a space, and the SHA-256 in
+ * hex of its readers as JSON.
  */
-const nativeRecords = (items: readonly SyncItem[]) =>
-  items.flatMap((item) => {
-    if (item.gone) {
-      return [];
-    }
-    const { gone: _gone, content: _content, ...record } = item;
-    return [
-      {
-        ...record,
-        version: record.version.slice(0, record.version.indexOf(" ")),
-      },
-    ];
-  });
+const versionOf = async (eTag: string, readers: unknown): Promise<string> =>
+  `${eTag} ${await sha256Of(JSON.stringify(readers))}`;
+
+/** A file's eTag, as `file` gives it: `"{<id>},<n>"`. */
+const eTagOf = (id: string, at = 1): string => `"{${id}},${at}"`;
 
 /** Each item's or record's field `field`, by its ID. */
 const byId = (
@@ -417,6 +395,13 @@ const deltaTokens = (): (string | null)[] =>
 const files = (count: number, from = 0): Entry[] =>
   Array.from({ length: count }, (_, index) => file(`file-${from + index}`));
 
+/** Graph's answer limiting a request, asking for 30 seconds. */
+const limited = (): Response =>
+  Response.json(
+    { error: { code: "TooManyRequests" } },
+    { status: 429, headers: { "retry-after": "30" } }
+  );
+
 /** A permission's grantee: the user `id`. */
 const user = (id: string) => ({ user: { id } });
 
@@ -427,6 +412,25 @@ const invalid: Failure = () =>
 const broken: Failure = () =>
   Response.json({ error: { code: "generalException" } }, { status: 500 });
 
+/** A folder at the drive's top, with the sharing facet `shared`. */
+const folder = (id: string, shared: Record<string, unknown>): Entry => ({
+  id,
+  name: id,
+  eTag: `"{${id}},1"`,
+  folder: { childCount: 1 },
+  shared,
+  parentReference: { driveId, id: "root-id" },
+});
+
+/** Each page's records, as how many, and who reads them, in the order they come. */
+const shapeOf = (pages: readonly { records: readonly KeptRecord[] }[]) =>
+  pages.map(({ records }) => ({
+    records: records.length,
+    readers: [
+      ...new Set(records.map(({ readers }) => JSON.stringify(readers))),
+    ],
+  }));
+
 /** Each file of `entries` shared with its owner alone. */
 const ownedAlone = (entries: readonly Entry[]): Record<string, unknown[]> =>
   Object.fromEntries(entries.map(({ id }) => [id, ownerOnly()]));
@@ -435,9 +439,9 @@ const ownedAlone = (entries: readonly Entry[]): Record<string, unknown[]> =>
 const owner = () => [{ kind: "account", id: ownerId() }];
 
 describe("a person's own OneDrive as the Brain's items", () => {
-  it("says of every file what the native sync says, field by field, readers too, through a listing, an edit, a removal, a move away, a shortcut and folders", async () => {
+  it("says of every file its fields, readers and the version the native sync named it by, and its content at that version, through a listing, an edit, a removal, a move away, a shortcut and folders", async () => {
     const { id: connectionId } = await connected(providers);
-    // Graph's owner ID in upper case: both syncs name it in lower case.
+    // Graph's owner ID in upper case: readers name it in lower case.
     drive.owner = ownerId().toUpperCase();
     const shared = [
       ...ownerOnly(),
@@ -483,7 +487,6 @@ describe("a person's own OneDrive as the Brain's items", () => {
     };
     drive.contents = { plan: "PK-plan", shared: "shared", untyped: "bytes" };
 
-    const native = await nativeRead(connectionId, null);
     const kept = fresh();
     const listing = await readOn(connectionId, kept);
     const records = listing.flatMap(({ records: each }) => each);
@@ -491,17 +494,6 @@ describe("a person's own OneDrive as the Brain's items", () => {
       connectionId,
       records.map(({ id }) => id)
     );
-    const nativeKept = nativeRecords(native.items);
-    expect({
-      records: records.map((record) => apart(record).rest),
-      contents: byId(contents, "content"),
-    }).toStrictEqual({
-      records: nativeKept.map((record) => apart(record).rest),
-      contents: byId(
-        native.items.filter((item) => !item.gone),
-        "content"
-      ),
-    });
     const readers = {
       plan: owner(),
       shared: [
@@ -513,13 +505,66 @@ describe("a person's own OneDrive as the Brain's items", () => {
       empty: owner(),
       untyped: owner(),
     };
+    const recordOf = async (
+      id: string,
+      title: string,
+      read: unknown
+    ): Promise<Record<string, unknown>> => ({
+      id,
+      kind: "file",
+      version: await versionOf(eTagOf(id), read),
+      changedAt: "2026-11-10T09:00:00Z",
+      title,
+      readers: read,
+      changedBy: ownerId(),
+      partOf: null,
+    });
+    const versions = {
+      plan: await versionOf(eTagOf("plan"), readers.plan),
+      shared: await versionOf(eTagOf("shared"), readers.shared),
+      video: await versionOf(eTagOf("video"), readers.video),
+      empty: await versionOf(eTagOf("empty"), readers.empty),
+      untyped: await versionOf(eTagOf("untyped"), readers.untyped),
+    };
     expect({
-      declared: byId(records, "readers"),
-      native: byId(nativeKept, "readers"),
-    }).toStrictEqual({ declared: readers, native: readers });
+      records,
+      contents: byId(contents, "content"),
+      read: byId(contents, "version"),
+    }).toStrictEqual({
+      records: [
+        await recordOf("plan", "Plan.docx", readers.plan),
+        await recordOf("shared", "shared.pdf", readers.shared),
+        await recordOf("video", "video.pdf", readers.video),
+        await recordOf("empty", "empty.pdf", readers.empty),
+        await recordOf("untyped", "untyped.pdf", readers.untyped),
+      ],
+      contents: {
+        plan: {
+          type: "file",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          base64: btoa("PK-plan"),
+        },
+        shared: {
+          type: "file",
+          contentType: "application/pdf",
+          base64: btoa("shared"),
+        },
+        // Past 4 MiB, and empty: none to read, at the version they are.
+        video: null,
+        empty: null,
+        untyped: {
+          type: "file",
+          contentType: "application/octet-stream",
+          base64: btoa("bytes"),
+        },
+      },
+      // Each at the version its record names: nothing changed meanwhile.
+      read: versions,
+    });
 
     // The listing's catch-up, from the latest token it took when it
-    // began: nothing changed meanwhile. The native sync read its own.
+    // began: nothing changed meanwhile.
     const caughtUp = await readOn(connectionId, kept);
 
     // Edited, removed, moved to another drive, made a shortcut, made and
@@ -542,17 +587,25 @@ describe("a person's own OneDrive as the Brain's items", () => {
     };
     drive.feed.t2 = { entries: [], end: "t2" };
     drive.permissions = { plan: ownerOnly() };
-    const nativeChanges = await nativeRead(connectionId, native.cursor);
     const changes = await readOn(connectionId, kept);
     expect({
       records: changes.flatMap(({ records: each }) => each),
       deleted: changes.flatMap(({ deleted }) => deleted ?? []).toSorted(),
     }).toStrictEqual({
-      records: nativeRecords(nativeChanges.items),
-      deleted: nativeChanges.items
-        .filter((item) => item.gone)
-        .map(({ id }) => id)
-        .toSorted(),
+      records: [
+        {
+          id: "plan",
+          kind: "file",
+          version: await versionOf(eTagOf("plan", 2), owner()),
+          changedAt: "2026-11-11T09:00:00Z",
+          title: "plan.pdf",
+          readers: owner(),
+          changedBy: colleague,
+          partOf: null,
+        },
+      ],
+      // A folder's ID too: one the Brain never held.
+      deleted: ["draft", "plans", "shared", "untyped", "video"],
     });
     expect({
       caughtUp: caughtUp.map(({ records: each, deleted }) => [
@@ -563,31 +616,27 @@ describe("a person's own OneDrive as the Brain's items", () => {
     }).toStrictEqual({ caughtUp: [[0, 0]], kept: ["empty", "plan"] });
   });
 
-  it("asks Graph's feed as the native sync does, and the drive and its items with no preference", async () => {
+  it("asks Graph's feed for sharing at the roots of its hierarchies and no parents, and the drive and its items with no preference, reading a file's item and sharing again once its bytes came", async () => {
     const { id: connectionId } = await connected(providers);
     drive.feed[start] = { entries: [file("plan")], end: "unused" };
     drive.feed[listedAt] = { entries: [], end: "t1" };
     drive.permissions = { plan: ownerOnly() };
     drive.contents = { plan: "plan" };
-    await nativeRead(connectionId, null);
-    const native = new Set(sentToGraph().filter(isFeed).map(preferenceOf));
     internet.sent.length = 0;
     await readOn(connectionId, fresh());
     await contentOf(connectionId, ["plan"]);
     const asked = sentToGraph();
+    const others = asked
+      .filter((each) => !isFeed(each))
+      .map((each) => [each.path.split("?")[0], each.headers.prefer]);
     expect({
-      native: [...native],
       feeds: [...new Set(asked.filter(isFeed).map(preferenceOf))],
-      others: asked
-        .filter((each) => !isFeed(each))
-        .map((each) => [each.path.split("?")[0], each.headers.prefer]),
+      others: others.slice(0, -2),
+      // Sent together, in whichever order they reach Graph.
+      after: others
+        .slice(-2)
+        .toSorted((one, other) => String(one).localeCompare(String(other))),
     }).toStrictEqual({
-      native: [
-        JSON.stringify({
-          prefer: "hierarchicalsharing",
-          deltaexcludeparent: "true",
-        }),
-      ],
       feeds: [
         JSON.stringify({
           prefer: "hierarchicalsharing",
@@ -595,13 +644,18 @@ describe("a person's own OneDrive as the Brain's items", () => {
         }),
       ],
       // The drive's and the file's sharing, by the listing; the drive's,
-      // by the content read.
+      // the file and its bytes, by the content read, then the file and its
+      // sharing again.
       others: [
         [drivePath, undefined],
         [`${drivePath}/items/plan/permissions`, undefined],
         [drivePath, undefined],
         [`${drivePath}/items/plan`, undefined],
         [`${drivePath}/items/plan/content`, undefined],
+      ],
+      after: [
+        [`${drivePath}/items/plan`, undefined],
+        [`${drivePath}/items/plan/permissions`, undefined],
       ],
     });
   });
@@ -806,7 +860,7 @@ describe("a person's own OneDrive as the Brain's items", () => {
 });
 
 describe("who reads each file of a person's own OneDrive", () => {
-  it("names each file's readers as the native sync does, case by case, failing closed where the list is paged or refused", async () => {
+  it("names each file's readers case by case, failing closed where the list is paged or refused, its version naming them", async () => {
     const { id: connectionId } = await connected(providers);
     const permissions: Record<string, unknown[]> = {
       "owner-alone": ownerOnly(),
@@ -968,7 +1022,7 @@ describe("who reads each file of a person's own OneDrive", () => {
     };
     // Graph no longer has the item it listed: no permissions for it.
     const ids = [...Object.keys(permissions), "vanished"];
-    // Empty files: the native sync reads no content of them.
+    // Empty files: no content of them is read.
     drive.feed[start] = {
       entries: ids.map((id) => file(id, { size: 0 })),
       end: "unused",
@@ -986,7 +1040,6 @@ describe("who reads each file of a person's own OneDrive", () => {
         ? Response.json({ error: { code: "accessDenied" } }, { status: 403 })
         : undefined;
     };
-    const native = await nativeRead(connectionId, null);
     const listed = await readOn(connectionId, fresh());
     const declared = listed.flatMap(({ records }) => records);
     const me = owner();
@@ -1017,19 +1070,24 @@ describe("who reads each file of a person's own OneDrive", () => {
       "owner-role": me,
       "unknown-role": me,
     };
+    // A refused list keeps the file for its owner alone, as one paged
+    // does. Gone from Graph, it isn't listed.
+    const readers = { ...alike, refused: null };
     expect({
-      declared: byId(declared, "readers"),
-      native: byId(nativeRecords(native.items), "readers"),
-      nativeGone: native.items
-        .filter((item) => item.gone)
-        .map(({ id }) => id)
-        .toSorted(),
+      readers: byId(declared, "readers"),
+      versions: byId(declared, "version"),
     }).toStrictEqual({
-      // A refused list keeps the file for its owner alone; the native
-      // sync let it go. Gone from Graph, neither lists it.
-      declared: { ...alike, refused: null },
-      native: alike,
-      nativeGone: ["refused", "vanished"],
+      readers,
+      versions: Object.fromEntries(
+        await Promise.all(
+          Object.entries(readers).map(
+            async ([id, read]): Promise<[string, string]> => [
+              id,
+              await versionOf(eTagOf(id), read),
+            ]
+          )
+        )
+      ),
     });
   });
 
@@ -1114,7 +1172,108 @@ describe("who reads each file of a person's own OneDrive", () => {
     );
   });
 
-  it("tells core of a change of a file's sharing alone, an un-share and a move out of a shared folder, each as a changed record of its readers at the same version, and of nothing unchanged", async () => {
+  it("fails a page as throttled where Graph limits its delta feed, and a content read where it limits a download, never answering it with none, the connection waiting as long as Graph asks each time", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.contents = { plan: "%PDF-1.7" };
+    /** How many seconds from `since` the connection waits. */
+    const waitsFor = async (since: number): Promise<number> => {
+      const row = await env.DB.prepare(
+        "SELECT paused_until AS until FROM connection_tokens WHERE connection_id = ?"
+      )
+        .bind(connectionId)
+        .first<{ until: number | null }>();
+      return Math.round(((row?.until ?? since) - since) / 1000);
+    };
+    drive.answer = (url) =>
+      url.pathname === deltaPath ? limited() : undefined;
+    const feedAt = Date.now();
+    const feed = await refusalOf(connectionId, "listing", null);
+    const feedWait = await waitsFor(feedAt);
+    await pauseWaitedOut(connectionId);
+    drive.answer = (url) =>
+      url.pathname === `${drivePath}/items/plan/content`
+        ? limited()
+        : undefined;
+    const contentAt = Date.now();
+    const refusedWith = async (): Promise<unknown> => {
+      try {
+        await contentOf(connectionId, ["plan"]);
+        return "answered";
+      } catch (error) {
+        return syncErrors.codeOf(error) ?? error;
+      }
+    };
+    const content = await refusedWith();
+    const contentWait = await waitsFor(contentAt);
+    // The next read while the connection waits is refused at connect,
+    // asking Graph nothing.
+    const whileWaiting = await refusedWith();
+    expect({
+      feed,
+      feedWait,
+      content,
+      contentWait,
+      whileWaiting,
+      downloads: sentToGraph().filter(({ path }) =>
+        path.startsWith(`${drivePath}/items/plan/content`)
+      ).length,
+    }).toStrictEqual({
+      feed: "throttled",
+      feedWait: 30,
+      // Failed, never answered with none: core reads it again.
+      content: "sync.provider_failed",
+      contentWait: 30,
+      whileWaiting: "sync.throttled",
+      downloads: 1,
+    });
+  });
+
+  it("reads Graph's page from its top again when the file a page stopped after changed meanwhile, skipping none", async () => {
+    const { id: connectionId } = await connected(providers);
+    const twenty = files(20);
+    drive.feed[start] = { entries: twenty, end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = ownedAlone(twenty);
+    const kept = fresh();
+    const first = await page(connectionId, kept.mode, kept.checkpoint);
+    kept.checkpoint = first.cursor;
+    // The twelfth file, where the page stopped, changed again: Graph's
+    // page from the same token has it last now.
+    const [stoppedAt] = twenty.slice(11, 12);
+    if (stoppedAt === undefined) {
+      throw new Error("Expected a twelfth file");
+    }
+    drive.feed[start] = {
+      entries: [
+        ...twenty.filter(({ id }) => id !== stoppedAt.id),
+        { ...stoppedAt, eTag: eTagOf(stoppedAt.id, 2) },
+      ],
+      end: "unused",
+    };
+    const rest = await readOn(connectionId, kept);
+    const versions = new Map(
+      [first, ...rest].flatMap(({ records }) =>
+        records.map(({ id, version }) => [id, version.split(" ")[0]])
+      )
+    );
+    expect({
+      first: first.records.map(({ id }) => id),
+      next: rest[0]?.records[0]?.id,
+      listed: [...kept.items.keys()].toSorted(),
+      changed: versions.get(stoppedAt.id),
+    }).toStrictEqual({
+      first: twenty.slice(0, 12).map(({ id }) => id),
+      // From the top again: the entry before where it stopped is another.
+      next: "file-0",
+      listed: twenty.map(({ id }) => id).toSorted(),
+      changed: eTagOf(stoppedAt.id, 2),
+    });
+  });
+
+  it("tells core of a change of a file's sharing alone, an un-share and a move out of a shared folder, each as a changed record of its readers at a new version though its eTag is the same, and of nothing unchanged", async () => {
     const { id: connectionId } = await connected(providers);
     const toColleague = {
       id: "1",
@@ -1176,18 +1335,140 @@ describe("who reads each file of a person's own OneDrive", () => {
     }).toStrictEqual({
       listing: ["brief", "notes", "plan", "still"],
       listed: {
-        plan: { version: '"{plan},1"', readers: [me] },
-        notes: { version: '"{notes},1"', readers: [me, them] },
-        brief: { version: '"{brief},1"', readers: [me, them] },
-        still: { version: '"{still},1"', readers: [me] },
+        plan: {
+          version: await versionOf(eTagOf("plan"), [me]),
+          readers: [me],
+        },
+        notes: {
+          version: await versionOf(eTagOf("notes"), [me, them]),
+          readers: [me, them],
+        },
+        brief: {
+          version: await versionOf(eTagOf("brief"), [me, them]),
+          readers: [me, them],
+        },
+        still: {
+          version: await versionOf(eTagOf("still"), [me]),
+          readers: [me],
+        },
       },
       told: ["brief", "notes", "plan"],
       changed: {
-        plan: { version: '"{plan},1"', readers: [me, them] },
-        notes: { version: '"{notes},1"', readers: [me] },
-        brief: { version: '"{brief},1"', readers: [me] },
-        still: { version: '"{still},1"', readers: [me] },
+        plan: {
+          version: await versionOf(eTagOf("plan"), [me, them]),
+          readers: [me, them],
+        },
+        notes: {
+          version: await versionOf(eTagOf("notes"), [me]),
+          readers: [me],
+        },
+        brief: {
+          version: await versionOf(eTagOf("brief"), [me]),
+          readers: [me],
+        },
+        still: {
+          version: await versionOf(eTagOf("still"), [me]),
+          readers: [me],
+        },
       },
+    });
+  });
+
+  it("reads every file's sharing again once the round of changes that un-shared a folder ends, then the changes on from there, and only once until that round ends, a file un-shared alone waiting otherwise", async () => {
+    const { id: connectionId } = await connected(providers);
+    const toColleague = {
+      id: "1",
+      roles: ["read"],
+      grantedToV2: { user: { id: colleague } },
+    };
+    const inherited = { ...toColleague, inheritedFrom: { id: "team" } };
+    // A folder shared with a colleague, its 25 files sharing it, and a
+    // file of the drive's top shared with them alone.
+    const team = Array.from({ length: 25 }, (_, at) =>
+      file(`team-${String(at).padStart(2, "0")}`, {
+        parentReference: { driveId, id: "team" },
+      })
+    );
+    drive.feed[start] = {
+      entries: [
+        folder("team", { scope: "users" }),
+        ...team,
+        file("alone"),
+        file("later"),
+      ],
+      end: "unused",
+    };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    const sharedTeam = Object.fromEntries(
+      team.map(({ id }) => [id, [...ownerOnly(), inherited]])
+    );
+    drive.permissions = {
+      ...sharedTeam,
+      alone: [...ownerOnly(), toColleague],
+      later: [...ownerOnly(), toColleague],
+    };
+    const kept = fresh();
+    await readOn(connectionId, kept);
+    await readOn(connectionId, kept);
+
+    // The folder un-shared, the feed naming the folder alone, with an
+    // empty sharing facet; the file at the top un-shared too, which the
+    // feed doesn't name.
+    drive.feed.t1 = { entries: [folder("team", {})], end: "t2" };
+    // Another folder un-shared while the round after the re-read goes on.
+    drive.feed.t2 = { entries: [folder("other", {})], end: "t3" };
+    drive.feed.t3 = { entries: [], end: "t3" };
+    drive.permissions = {
+      ...ownedAlone(team),
+      alone: ownerOnly(),
+      later: [...ownerOnly(), toColleague],
+    };
+    const rereading = await readOn(connectionId, kept);
+    const readersAfter = versionsAndReaders([...kept.items.values()]);
+
+    // A file un-shared alone afterwards, the feed naming nothing: it
+    // waits for the daily relisting. A folder un-shared in a round that
+    // watches again has the drive read again.
+    drive.permissions = { ...drive.permissions, later: ownerOnly() };
+    const quiet = await readOn(connectionId, kept);
+    drive.feed.t3 = { entries: [folder("third", {})], end: "t4" };
+    drive.feed.t4 = { entries: [], end: "t4" };
+    const again = await readOn(connectionId, kept);
+
+    const me = { kind: "account", id: ownerId() };
+    const them = { kind: "account", id: colleague };
+    expect({
+      rereading: shapeOf(rereading),
+      team: team.every(
+        ({ id }) =>
+          JSON.stringify(readersAfter[id]?.readers) === JSON.stringify([me])
+      ),
+      alone: readersAfter.alone?.readers,
+      later: readersAfter.later?.readers,
+      quiet: shapeOf(quiet),
+      again: shapeOf(again).length,
+      laterAgain: kept.items.get("later")?.readers,
+    }).toStrictEqual({
+      // The round that un-shared the folder, then every file's sharing,
+      // 12 a page, then the round after it, which leaves the other folder
+      // un-shared to the daily relisting: one page a minute.
+      rereading: [
+        { records: 0, readers: [] },
+        { records: 12, readers: [JSON.stringify([me])] },
+        { records: 12, readers: [JSON.stringify([me])] },
+        {
+          records: 3,
+          readers: [JSON.stringify([me]), JSON.stringify([me, them])],
+        },
+        { records: 0, readers: [] },
+      ],
+      team: true,
+      alone: [me],
+      later: [me, them],
+      quiet: [{ records: 0, readers: [] }],
+      // The third folder's round, three pages of the drive, the round after.
+      again: 5,
+      laterAgain: [me],
     });
   });
 
@@ -1223,9 +1504,10 @@ describe("who reads each file of a person's own OneDrive", () => {
     expect({
       pages: changes.map(({ records, deleted }) => ({
         records: Object.fromEntries(
+          // Each by the eTag its version starts with.
           records.map((record) => [
             record.id,
-            [record.version, record.readers?.length],
+            [record.version.split(" ")[0], record.readers?.length],
           ])
         ),
         deleted,
@@ -1335,6 +1617,12 @@ describe("a person's own OneDrive's content", () => {
       elsewhere: "theirs",
       shortcut: "theirs",
     };
+    drive.permissions = {
+      plan: ownerOnly(),
+      big: ownerOnly(),
+      elsewhere: ownerOnly(),
+      shortcut: ownerOnly(),
+    };
     const contents = await contentOf(connectionId, [
       "plan",
       "big",
@@ -1345,6 +1633,7 @@ describe("a person's own OneDrive's content", () => {
     const downloads = internet.sent.filter(({ host }) => host === storageHost);
     expect({
       contents: byId(contents, "content"),
+      versions: byId(contents, "version"),
       asked: sentToGraph()
         .map(({ path }) => path)
         .filter((path) => path.endsWith("/content")),
@@ -1364,6 +1653,15 @@ describe("a person's own OneDrive's content", () => {
         shortcut: null,
         gone: null,
       },
+      // None to read of one past 4 MiB, at the version it is at; none, at
+      // no version, of one no file of the person's drive.
+      versions: {
+        plan: await versionOf(eTagOf("plan"), owner()),
+        big: await versionOf(eTagOf("big"), owner()),
+        elsewhere: undefined,
+        shortcut: undefined,
+        gone: undefined,
+      },
       asked: [`${drivePath}/items/plan/content`],
       downloads: [{ path: "/download/plan", token: undefined }],
     });
@@ -1378,12 +1676,116 @@ describe("a person's own OneDrive's content", () => {
       end: "unused",
     };
     drive.contents = { a: large, b: large };
+    drive.permissions = { a: ownerOnly(), b: ownerOnly() };
     const both = await contentOf(connectionId, ["a", "b"]);
     const alone = await contentOf(connectionId, ["b"]);
     expect({
       both: both.map(({ id }) => id),
       alone: alone.map(({ id, content }) => [id, content?.type]),
     }).toStrictEqual({ both: ["a"], alone: [["b", "file"]] });
+  });
+
+  it("answers a file's content at the version its eTag and readers are once its bytes came, which is another than its page's where its sharing changed since, or while they came", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.feed[listedAt] = { entries: [], end: "t1" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.contents = { plan: "PK" };
+    const [listed] = await readOn(connectionId, fresh());
+    const atPage = await contentOf(connectionId, ["plan"]);
+    // Shared with a colleague since the page was read, its eTag the same.
+    const toColleague = {
+      id: "1",
+      roles: ["read"],
+      grantedToV2: user(colleague),
+    };
+    drive.permissions = { plan: [...ownerOnly(), toColleague] };
+    const sharedSince = await contentOf(connectionId, ["plan"]);
+    // Un-shared while its bytes came.
+    drive.answer = (url) => {
+      if (url.hostname === storageHost) {
+        drive.permissions = { plan: ownerOnly() };
+      }
+    };
+    const unsharedMeanwhile = await contentOf(connectionId, ["plan"]);
+    const them = [...owner(), { kind: "account", id: colleague }];
+    const answered = (read: Awaited<ReturnType<typeof contentOf>>) =>
+      read.map(({ version, moved, content }) => ({
+        version,
+        moved,
+        content: content?.type,
+      }));
+    expect({
+      page: listed?.records.map(({ version }) => version),
+      atPage: answered(atPage),
+      sharedSince: answered(sharedSince),
+      unsharedMeanwhile: answered(unsharedMeanwhile),
+    }).toStrictEqual({
+      page: [await versionOf(eTagOf("plan"), owner())],
+      atPage: [
+        {
+          version: await versionOf(eTagOf("plan"), owner()),
+          moved: undefined,
+          content: "file",
+        },
+      ],
+      sharedSince: [
+        {
+          version: await versionOf(eTagOf("plan"), them),
+          moved: undefined,
+          content: "file",
+        },
+      ],
+      // Read before the bytes came, shared; after, not: the readers read
+      // after them are the ones its version names.
+      unsharedMeanwhile: [
+        {
+          version: await versionOf(eTagOf("plan"), owner()),
+          moved: undefined,
+          content: "file",
+        },
+      ],
+    });
+  });
+
+  it("answers none, moved, with the version it changed to, for a file whose eTag moved while its bytes came, never a plain none core would take it out for", async () => {
+    const { id: connectionId } = await connected(providers);
+    drive.feed[start] = { entries: [file("plan")], end: "unused" };
+    drive.permissions = { plan: ownerOnly() };
+    drive.contents = { plan: "PK" };
+    drive.answer = (url) => {
+      // Edited while its bytes came.
+      if (url.hostname === storageHost) {
+        drive.feed.t1 = {
+          entries: [file("plan", { eTag: eTagOf("plan", 2) })],
+          end: "t2",
+        };
+      }
+    };
+    const read = await contentOf(connectionId, ["plan"]);
+    expect(read).toStrictEqual([
+      {
+        id: "plan",
+        content: null,
+        version: await versionOf(eTagOf("plan", 2), owner()),
+        moved: true,
+      },
+    ]);
+  });
+
+  it("reads 12 files a read, each its item, its bytes, and its item and sharing again, within the 50 requests a call sends", async () => {
+    const { id: connectionId } = await connected(providers);
+    const thirteen = files(13);
+    drive.feed[start] = { entries: thirteen, end: "unused" };
+    drive.permissions = ownedAlone(thirteen);
+    drive.contents = Object.fromEntries(thirteen.map(({ id }) => [id, "PK"]));
+    const read = await contentOf(
+      connectionId,
+      thirteen.map(({ id }) => id)
+    );
+    expect(read.map(({ id }) => id)).toStrictEqual(
+      thirteen.slice(0, 12).map(({ id }) => id)
+    );
   });
 
   it("reads no content of a drive whose owner isn't the signed-in person, downloading nothing", async () => {

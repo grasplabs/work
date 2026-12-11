@@ -2,10 +2,8 @@ import { connectAccount, ownAccount, someone } from "./connect.ts";
 import { fakeInternet } from "./internet.ts";
 import type { fakeProviders } from "./oauth-provider.ts";
 
-// A person's OneDrive as Microsoft Graph serves it, for the tests of both
-// syncs of it: the native one (onedrive-sync.ts) and the declared one
-// (onedrive-items.ts), so each test of the cutover can run both against
-// one drive.
+// A person's OneDrive as Microsoft Graph serves it, for the tests of its
+// sync for the Brain (onedrive-items.ts).
 
 export const graphHost = "graph.microsoft.com";
 export const storageHost = "acme-my.sharepoint.com";

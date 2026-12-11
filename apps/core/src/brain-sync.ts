@@ -882,6 +882,12 @@ const finishLeaving = async (applying: Applying, row: Item): Promise<Item> => {
  * the next read of the source erases it before anything else. Only while
  * the row is still here (`stillHere`): `undefined`, with nothing erased
  * or counted, for an item another place has taken since it was read.
+ * The row keeps its marker, the version the Brain last held: in no store,
+ * it holds nothing (every reader of a marker asks for a store first, and
+ * the claim that brings the row into one clears it, `claim`), but
+ * a read of content at that version is still told for one behind the
+ * page (`whereRead`), as a file moving from the shared store to its
+ * owner's while its vendor still answers it as it was.
  */
 const leave = async (
   applying: Applying,
@@ -899,7 +905,6 @@ const leave = async (
     key,
     change: null,
     version: null,
-    marker: null,
     leaving: row.key,
     leavingStore: row.store,
     savedAt: new Date(),
@@ -1165,7 +1170,13 @@ const mayKeep = (source: Source): SQL =>
  * Names `item`'s key for `plan` before the Brain is given it, while the
  * run holds its source, no disconnect closed its connection and the Brain
  * may keep what it reads (`mayKeep`): the row as it is now, with the add
- * under way (`change` null).
+ * under way (`change` null). A row's marker names the version whose text
+ * its store holds: one in no store (`leave`, `nextKey`, a dropped place's
+ * erase) keeps the version it last held for `whereRead`, but holds
+ * nothing, so a claim that brings it into a store clears it. Only the add
+ * that completes sets it again (`add`): a run stopped in between (its
+ * budget spent, the add failed) leaves no marker that could take the item
+ * as held.
  */
 const claim = async (
   applying: Applying,
@@ -1196,6 +1207,7 @@ const claim = async (
         place: source.place,
         store: plan.store,
         change: null,
+        marker: sql`CASE WHEN ${brainSyncItems.store} IS NULL THEN NULL ELSE ${brainSyncItems.marker} END`,
         partOf: item.partOf,
         listing: source.listing,
       },
@@ -3412,8 +3424,8 @@ const completeSyncErasures = async (
 //   Only their own drive's files go by who may open each (`readers`), as
 //   a native sync's do: one shared with others to the shared store for
 //   exactly those its connector names, one only its owner may open, whose
-//   readers it couldn't read whole, or whose owner connect confirmed no
-//   address for, to their own store. A file whose sharing changed at the
+//   readers it couldn't read whole, or whose owner's account connect
+//   didn't confirm, to their own store. A file whose sharing changed at the
 //   same version isn't held where it was (`applyPageItems`): it is read
 //   again and crosses, and what leaves the shared store, or is read by
 //   fewer there, does so before any content is read.
@@ -3847,16 +3859,26 @@ const before = (a: string, b: string): boolean =>
  * brings it with its own readers. Content of none readable is at the
  * version, as is any content of a sync routed to its owner that names no
  * version; a sync routed by readers must name it. Only a sync whose
- * versions only grow (`ordered`) tells behind from past. An item that
- * changed while it was read (`moved`) is past only where it changed to a
- * version after the one named, and else read again: it may have changed
- * to that version, from one before it.
+ * versions only grow (`ordered`) tells behind from past; of one whose
+ * versions don't, a read at the version the Brain holds of the item
+ * (`atHeld`) is taken as behind, the vendor answering the state its feed
+ * has already moved on from, as it does for seconds after a change: the
+ * page is read again, and the wait for it is bounded as any (a file
+ * changed back to that version before its content was read waits out
+ * the bound too, holding its source's later pages, which change no
+ * reader of it meanwhile). An item that changed while it was read
+ * (`moved`) is past only where it changed to a version after the one
+ * named, and else read again: it may have changed to that version, from
+ * one before it.
  */
 const whereRead = (
   record: BrainPage["records"][number],
   read: ContentRead,
-  routes: Routes,
-  ordered: boolean
+  {
+    routes,
+    ordered,
+    atHeld,
+  }: { routes: Routes; ordered: boolean; atHeld: boolean }
 ): "at" | "behind" | "elsewhere" => {
   if (read.moved === true) {
     return ordered &&
@@ -3871,9 +3893,10 @@ const whereRead = (
   if (read.version === record.version) {
     return "at";
   }
-  return ordered && before(read.version, record.version)
-    ? "behind"
-    : "elsewhere";
+  if (ordered) {
+    return before(read.version, record.version) ? "behind" : "elsewhere";
+  }
+  return atHeld ? "behind" : "elsewhere";
 };
 
 /** A record of a declared sync's page as an item to apply, with `content`. */
@@ -3894,10 +3917,10 @@ const behindWaitMs = 30 * 60_000;
 /**
  * Applies one read of content, `contents`, of the records `asked`: each
  * answered, at the version the page names, with its content; at another,
- * with none, what the Brain holds of it left as it is (`withheld`). One
- * read behind the version named isn't applied (`behind`), unless the page
- * has waited for it long enough (`waited`): then it is withheld too, and
- * given up (`givenUp`).
+ * with none, what the Brain holds of it left as it is (`withheld`), and
+ * named (`elsewhere`). One read behind the version named isn't applied
+ * (`behind`), unless the page has waited for it long enough (`waited`):
+ * then it is withheld too, and given up (`givenUp`).
  */
 const applyRead = async (
   applying: Applying,
@@ -3907,20 +3930,40 @@ const applyRead = async (
     narrowed,
     ordered,
     waited,
-  }: { narrowed: ReadonlySet<string>; ordered: boolean; waited: boolean }
-): Promise<{ behind: string[]; givenUp: string[] }> => {
+    held,
+  }: {
+    narrowed: ReadonlySet<string>;
+    ordered: boolean;
+    waited: boolean;
+    held: ReadonlyMap<string, string | null>;
+  }
+): Promise<{ behind: string[]; givenUp: string[]; elsewhere: string[] }> => {
   const items: Extract<SyncItem, { gone: false }>[] = [];
   const withheld = new Set<string>();
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   for (const record of asked) {
     const read = contents.get(record.id);
+    const marker = held.get(record.id) ?? null;
+    const atHeld =
+      read?.version !== undefined &&
+      marker !== null &&
+      // oxlint-disable-next-line no-await-in-loop -- a hash each, no call
+      (await markerOf({ version: read.version })) === marker;
     const at =
       read === undefined
         ? undefined
-        : whereRead(record, read, applying.routes, ordered);
+        : whereRead(record, read, {
+            routes: applying.routes,
+            ordered,
+            atHeld,
+          });
     if (at === "behind") {
       (waited ? givenUp : behind).push(record.id);
+    }
+    if (at === "elsewhere") {
+      elsewhere.push(record.id);
     }
     if (read === undefined || (at === "behind" && !waited)) {
       continue;
@@ -3931,7 +3974,7 @@ const applyRead = async (
     items.push(recordItem(record, at === "at" ? read.content : null));
   }
   await apply(applying, { items, more: true, narrowed, withheld });
-  return { behind, givenUp };
+  return { behind, givenUp, elsewhere };
 };
 
 /**
@@ -3982,7 +4025,13 @@ const withholdRecords = async (
  * the page waits, and connect hands it again a minute or more later
  * (its wait after a failed take), when only what is left is read; once
  * the page has waited `behindWaitMs`, it goes on without those items,
- * whose records connect commits with no hash (`withholdRecords`).
+ * whose records connect commits with no hash (`withholdRecords`). Of a
+ * sync whose versions aren't ordered, content read at the version the
+ * Brain holds is behind; at any other but the page's, it may be behind
+ * as well as past it, which can't be told apart: once the page goes on,
+ * those records are committed with no hash too, so that a file the
+ * vendor answered behind its page comes again with the next page naming
+ * it, the daily relist's at the latest, rather than at its next change.
  * Whether all of it was applied; false where its content waits.
  */
 const applyPageItems = async (
@@ -4010,6 +4059,13 @@ const applyPageItems = async (
       row.marker === (await markerOf(record));
     (kept ? held : left).push(record);
   }
+  // The version the Brain holds of each item to read, as its marker, as
+  // it was before anything of the page: a read at it is behind the page
+  // (`whereRead`), also of one the removals below take out of the shared
+  // store.
+  const markers = new Map(
+    left.map(({ id }) => [id, rows.get(id)?.marker ?? null])
+  );
   // What the shared store holds of the rest: out of it, or read by fewer,
   // before any content is read (`applyRemovals`), so who lost a file's
   // sharing never waits on a read of its content, nor on one that fails.
@@ -4043,6 +4099,7 @@ const applyPageItems = async (
   const waited = applying.readAt.getTime() - page.createdAt >= behindWaitMs;
   const behind: string[] = [];
   const givenUp: string[] = [];
+  const elsewhere: string[] = [];
   while (left.length > 0) {
     const asked = left.slice(0, connectorIsolateRequests);
     // oxlint-disable-next-line no-await-in-loop -- a read at a time, applied before the next
@@ -4060,27 +4117,45 @@ const applyPageItems = async (
       narrowed: narrowedIds,
       ordered,
       waited,
+      held: markers,
     });
     behind.push(...read.behind);
     givenUp.push(...read.givenUp);
+    elsewhere.push(...read.elsewhere);
     left = left.filter(({ id }) => !contents.has(id));
+  }
+  // Read behind: the page waits, and is read again, what was read
+  // elsewhere with it, which stays as the Brain holds it meanwhile.
+  if (behind.length > 0) {
+    log.warn("brain.sync.content_behind", {
+      connectionId: page.connectionId,
+      items: behind.length,
+    });
+    return false;
   }
   if (givenUp.length > 0) {
     log.warn("brain.sync.content_behind_given_up", {
       connectionId: page.connectionId,
       items: givenUp.length,
     });
-    if (!(await withholdRecords(applying, page, givenUp))) {
-      return false;
-    }
   }
-  if (behind.length > 0) {
-    log.warn("brain.sync.content_behind", {
+  // Of ordered versions, one read elsewhere is past the page's: the page
+  // naming it brings it.
+  const unsure = ordered ? [] : elsewhere;
+  if (unsure.length > 0) {
+    log.warn("brain.sync.content_elsewhere", {
       connectionId: page.connectionId,
-      items: behind.length,
+      items: unsure.length,
     });
   }
-  return behind.length === 0;
+  const withholding = [...givenUp, ...unsure];
+  if (
+    withholding.length > 0 &&
+    !(await withholdRecords(applying, page, withholding))
+  ) {
+    return false;
+  }
+  return true;
 };
 
 /** What became of a page core took: applied (or applied already), waiting, or refused. */
@@ -4307,6 +4382,11 @@ const brainSyncsTaken: Readonly<Record<string, Taken>> = {
     routes: "readers",
     versions: "ordered",
   },
+  // A file's eTag and a digest of its readers (onedrive-items.ts
+  // `versionOf`): Graph documents no order of eTags, so versions aren't
+  // ordered. Content read at the version the Brain holds is read again;
+  // at another, withheld and handed again (`whereRead`).
+  "microsoft-365/drive": { kind: "file", listed: false, routes: "readers" },
   "google-workspace/gmail": { kind: "mail", listed: false, routes: "owner" },
 };
 

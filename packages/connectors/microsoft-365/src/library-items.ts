@@ -136,6 +136,9 @@ const libraryFeed = (api: Api, place: string): DriveFeed => ({
   path: { drive: place },
   headers: {},
   checksFirst: true,
+  // Its files are read by the connection's audience, not their own
+  // readers: a folder un-shared changes none.
+  rereadsUnshared: false,
   open: async () => {
     await requireLibrary(api, place);
     return {

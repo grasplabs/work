@@ -201,7 +201,14 @@ const erasedTables = Object.values(schema).filter(
 // (connect's sync-reads.test.ts names them):
 //
 // - [changes] A page of changes may write any record's version and
-//   deletion, its `changed_in` set to the page's sequence; the changes
+//   deletion, its `changed_in` set to the page's sequence where the page
+//   changed it (its hash or what it is part of), never where it named it
+//   as the index holds it: that brings nothing newer than a relist's
+//   read, which [newer] would otherwise throw away (a whole drive read
+//   again in the changes names every file, most unchanged). A record
+//   withheld (`withhold`, its hash empty) is never named as held: each
+//   page that withholds it changed it, as it holds a version core hasn't
+//   read; the changes
 //   checkpoint; while a relist is under way, the IDs it deletes into
 //   `relist_gone`; and in `state`, the restart mark back to `none` and
 //   `relist_turn` on. It is refused (`listing`) while a listing is under
@@ -681,8 +688,10 @@ const goWithParents = (tx: Tx, parents: SQL): void => {
  * changed and seen by it (no longer a tombstone), with the record it is
  * part of written whether or not it changed; each it deletes, gone, and
  * every record that is part of one it deletes with it (`goWithParents`).
- * A page of changes, `changedIn` its sequence, marks each it writes as
- * changed in it; a listing's or relist's (`null`) marks none ([changes]).
+ * A page of changes, `changedIn` its sequence, marks each it changes as
+ * changed in it, not one it names as the index holds it (a withheld one,
+ * its hash empty, never counts as held); a listing's or relist's (`null`)
+ * marks none ([changes]).
  */
 const applyRecords = (
   tx: Tx,
@@ -696,7 +705,11 @@ const applyRecords = (
     ON CONFLICT (id) DO UPDATE SET
       hash = excluded.hash, generation = excluded.generation,
       part_of = excluded.part_of,
-      changed_in = ${changedIn === null ? sql`${records.changedIn}` : sql`excluded.changed_in`}`);
+      changed_in = ${
+        changedIn === null
+          ? sql`${records.changedIn}`
+          : sql`CASE WHEN ${records.hash} <> '' AND ${records.hash} = excluded.hash AND ${records.partOf} IS excluded.part_of THEN ${records.changedIn} ELSE excluded.changed_in END`
+      }`);
   tx.run(sql`
     DELETE FROM ${tombstones}
     WHERE id IN (SELECT id FROM ${stagedRecords} WHERE hash IS NOT NULL)`);

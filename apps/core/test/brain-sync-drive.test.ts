@@ -29,6 +29,7 @@ import {
   setUpTime,
   syncAt,
   syncDrives,
+  syncDrivesStoppingAfterClaim,
   syncEvents,
 } from "./brain-sync-world.ts";
 import { mockIdpWith } from "./idp.ts";
@@ -1644,6 +1645,74 @@ describe("a person's own Google Drive in the Brain", () => {
   );
 
   it(
+    "moves a file to the shared store once Google confirms the owner's address, though the run that claimed it there stopped before its text was added",
+    setUpTime,
+    async () => {
+      const [owner, colleague] = await Promise.all([
+        signedInApi(idp, "user"),
+        signedInApi(idp, "user"),
+      ]);
+      const theirs = await connectDrive(colleague);
+      const shared = markerOf();
+      const { connectionId, subject, email } = await connectDrive(owner);
+      await confirmedAs(connectionId, null);
+      const file = docFile("shared", email, {
+        permissions: [ownerPermission(email), readerPermission(theirs.email)],
+      });
+      const contents = { shared: `Board notes ${shared}` };
+      await driveHolds(subject, {
+        start: "90",
+        owned: [file],
+        changes: { "90": { changes: [], newStartPageToken: "90" } },
+        contents,
+      });
+      await syncDrives();
+      await syncDrives();
+      const unconfirmed = await storesOf(connectionId);
+
+      // A renewal confirms the address; the feed names the file again,
+      // unchanged. The run stops once it named it in the shared store.
+      await confirmedAs(connectionId, email);
+      await driveHolds(subject, {
+        start: "90",
+        owned: [],
+        changes: {
+          "90": { changes: [changed(file)], newStartPageToken: "91" },
+          "91": { changes: [], newStartPageToken: "91" },
+        },
+        contents,
+      });
+      await syncDrivesStoppingAfterClaim(connectionId);
+      const claimed = {
+        stores: await storesOf(connectionId),
+        colleague: await finds(colleague.userId, shared),
+      };
+      // Connect hands the page again at once.
+      await connectDb()
+        .prepare(
+          "UPDATE connector_events SET retry_at = 0 WHERE connection_id = ?"
+        )
+        .bind(connectionId)
+        .run();
+      await syncDrives();
+
+      expect({
+        unconfirmed,
+        claimed,
+        stores: await storesOf(connectionId),
+        owner: await finds(owner.userId, shared),
+        colleague: await finds(colleague.userId, shared),
+      }).toStrictEqual({
+        unconfirmed: { shared: "own" },
+        claimed: { stores: { shared: "shared" }, colleague: false },
+        stores: { shared: "shared" },
+        owner: true,
+        colleague: true,
+      });
+    }
+  );
+
+  it(
     "erases every file a person's own Drive brought once they disconnect it, from their own store and the shared one",
     setUpTime,
     async () => {
@@ -1935,7 +2004,9 @@ describe("a person's own Google Drive in the Brain", () => {
         markers: [
           { itemId: "kept", marker: await sha256Hex("1") },
           { itemId: "mine", marker: await sha256Hex("2") },
-          { itemId: "old", marker: null },
+          // Out of the Brain, its row keeps the version it last held
+          // (brain-sync.ts `leave`), in no store.
+          { itemId: "old", marker: await sha256Hex("1") },
         ],
         owner: { kept: true, mine: true, old: false },
         colleague: { kept: true, mine: false, old: false },

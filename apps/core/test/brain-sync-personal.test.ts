@@ -2220,10 +2220,10 @@ describe("a person's own Outlook mailbox in the Brain", () => {
 });
 
 // Who a person's own items reach, sync by sync: only the files of their
-// own Google Drive go where their readers say (a file shared with a
-// colleague to the company's store, for exactly its readers); a message
-// of Gmail or Outlook and an event of either calendar stay their owner's
-// own, whoever else they name.
+// own Google Drive or OneDrive go where their readers say (a file shared
+// with a colleague to the company's store, for exactly its readers); a
+// message of Gmail or Outlook and an event of either calendar stay their
+// owner's own, whoever else they name.
 /** The store item `id` of `connectionId` is in. */
 const storeOf = async (connectionId: string, id: string) =>
   await env.DB.prepare(
@@ -2240,20 +2240,25 @@ describe("who what a person's own syncs bring reaches", () => {
   });
 
   it(
-    "routes a Drive file by its readers, and keeps a Gmail or Outlook message and a Google or Microsoft calendar event naming the same colleague for their owner alone",
+    "routes a Drive or OneDrive file by its readers, and keeps a Gmail or Outlook message and a Google or Microsoft calendar event naming the same colleague for their owner alone",
     setUpTime,
     async () => {
-      const [owner, calendarOwner, colleague] = await Promise.all([
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-        signedInApi(idp, "user"),
-      ]);
+      const [owner, calendarOwner, oneDriveOwner, colleague] =
+        await Promise.all([
+          signedInApi(idp, "user"),
+          signedInApi(idp, "user"),
+          signedInApi(idp, "user"),
+          signedInApi(idp, "user"),
+        ]);
       // The colleague proves their account by their own connection.
       await personal(colleague);
       const mine = await personal(owner);
       // A Google calendar of another person's: a connection has one
       // calendar sync.
       const googleCalendars = await personal(calendarOwner);
+      // A OneDrive of another person's: a connection has one sync of
+      // the feed `drive`.
+      const oneDrive = await personal(oneDriveOwner);
       const syncs = [
         {
           name: "drive",
@@ -2262,6 +2267,16 @@ describe("who what a person's own syncs bring reaches", () => {
           sync: {
             type: "google-workspace/drive",
             action: "drive.changes.list",
+          },
+          kind: "file",
+        },
+        {
+          name: "oneDrive",
+          owner: oneDriveOwner,
+          connectionId: oneDrive.connectionId,
+          sync: {
+            type: "microsoft-365/drive",
+            action: "me.drive.items.content.download",
           },
           kind: "file",
         },
@@ -2303,7 +2318,7 @@ describe("who what a person's own syncs bring reaches", () => {
         id: `${each.name}-${unique()}`,
         marker: markerOf(),
         // A file the sync hands over on its own, part of nothing, naming
-        // the colleague as well: only the Drive's goes by its readers.
+        // the colleague as well: only the drives' go by their readers.
         file: { id: `${each.name}-file-${unique()}`, marker: markerOf() },
       }));
       type Item = (typeof items)[number];
@@ -2382,6 +2397,7 @@ describe("who what a person's own syncs bring reaches", () => {
       }).toStrictEqual({
         stores: {
           drive: ["shared", "shared"],
+          oneDrive: ["shared", "shared"],
           gmail: ["own", "own"],
           outlook: ["own", "own"],
           microsoftCalendar: ["own", "own"],
@@ -2389,6 +2405,7 @@ describe("who what a person's own syncs bring reaches", () => {
         },
         owner: {
           drive: [true, true],
+          oneDrive: [true, true],
           gmail: [true, true],
           outlook: [true, true],
           microsoftCalendar: [true, true],
@@ -2396,6 +2413,7 @@ describe("who what a person's own syncs bring reaches", () => {
         },
         colleague: {
           drive: [true, true],
+          oneDrive: [true, true],
           gmail: [false, false],
           outlook: [false, false],
           microsoftCalendar: [false, false],

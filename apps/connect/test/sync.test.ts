@@ -3,7 +3,6 @@ import type {
   PersonalConnection,
   SyncItem,
   SyncPageRequest,
-  SyncSource,
 } from "@grasp-os/shared/sync";
 import { env, exports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -358,13 +357,6 @@ const personalListed = async (): Promise<PersonalConnection[]> =>
     return { items: page.connections, next: page.next };
   });
 
-/** Every native sync's source, as connect lists them. */
-const sourcesListed = async (): Promise<SyncSource[]> =>
-  await everyPage(async (after) => {
-    const page = await exports.default.syncSources({ after });
-    return { items: page.sources, next: page.next };
-  });
-
 /** Of `listed`, what is of each of `ids`, in their order. */
 const listedOf = <T extends { connectionId: string }>(
   listed: readonly T[],
@@ -409,7 +401,6 @@ describe("the people's own connections the Brain reads", () => {
       carls,
       doras,
     ]);
-    const sources = await sourcesListed();
 
     expect(listed).toStrictEqual([
       {
@@ -441,14 +432,6 @@ describe("the people's own connections the Brain reads", () => {
         account: ownAccount(dora).subject,
       },
     ]);
-    // A native sync's source names the account as the listing does, and
-    // there is none of a connector with no sync.
-    expect({
-      annas: sources
-        .filter(({ connectionId }) => connectionId === annas)
-        .map(({ account }) => account),
-      carls: sources.filter(({ connectionId }) => connectionId === carls),
-    }).toStrictEqual({ annas: [ownAccount(anna).subject], carls: [] });
   });
 
   it("names a Google account by the address its last renewal confirmed, and by none while no renewal confirms one", async () => {

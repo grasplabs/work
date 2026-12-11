@@ -1868,6 +1868,73 @@ describe("a sync source's index", () => {
     });
   });
 
+  it("[newer] tells core what a relist reads of a record that a page of changes since it began named unchanged, as a re-read of a whole drive does", async () => {
+    const index = freshSource();
+    await listAll(index, [await records(["a", "b"])]);
+    await apply(index, await changes(index, [], { checkpoint: "c1" }));
+    await apply(
+      index,
+      await relist(index, await records(["b"]), { checkpoint: "r2" })
+    );
+    // A page of changes names the record as the index holds it.
+    const restated = await apply(
+      index,
+      await changes(index, [await record("a", 1)], { checkpoint: "c2" })
+    );
+    // Then it changes with no change of the vendor's to say so (a file
+    // un-shared), and the relist reads it as it is now.
+    const relisted = await apply(
+      index,
+      await relist(index, [await record("a", 2)])
+    );
+    expect({ restated, relisted }).toStrictEqual({
+      restated: { changed: [], deleted: [] },
+      relisted: { changed: ["a"], deleted: [] },
+    });
+  });
+
+  it("[newer] keeps a record core withheld from a page of changes since the relist began over the relist's read of it, though it withheld it from the page before too, and hands it again at the next relist", async () => {
+    const index = freshSource();
+    /** Stages `page`, `ids` of it withheld as core withholds what it couldn't read at the version they name, and commits it. */
+    const withholding = async (page: IndexPage, ids: string[]) => {
+      const { pageId, sequence } = await stage(index, page);
+      const withheld = await index().withhold(index.source, { sequence, ids }, [
+        pageId,
+      ]);
+      await expect(index().commit(pageId)).resolves.toBe("committed");
+      return withheld;
+    };
+    await listAll(index, [await records(["a", "b"])]);
+    const before = await withholding(
+      await changes(index, [await record("a", 2)], { checkpoint: "c1" }),
+      ["a"]
+    );
+    await apply(
+      index,
+      await relist(index, await records(["b"]), { checkpoint: "r2" })
+    );
+    // Changed again (its readers), and withheld again.
+    const since = await withholding(
+      await changes(index, [await record("a", 3)], { checkpoint: "c2" }),
+      ["a"]
+    );
+    // The relist lists it as it was when the relist began.
+    const relisted = await apply(
+      index,
+      await relist(index, [await record("a", 2)])
+    );
+    const next = await apply(
+      index,
+      await relist(index, [await record("a", 3)])
+    );
+    expect({ before, since, relisted, next }).toStrictEqual({
+      before: "withheld",
+      since: "withheld",
+      relisted: { changed: [], deleted: [] },
+      next: { changed: ["a"], deleted: [] },
+    });
+  });
+
   it("[newer] leaves out of a later page of the relist the records part of one a change deleted since it began", async () => {
     const index = freshSource();
     await listAll(index, [

@@ -12,7 +12,7 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  * Each record core has: its id, the SHA-256 of its canonical JSON, the
  * listing generation that last saw it (a record a change brought counts
  * as seen by the listing or relist under way, or by the last one), and
- * the sequence of the page of changes that wrote it last (`changed_in`,
+ * the sequence of the page of changes that changed it last (`changed_in`,
  * 0 for none), which a relist never writes over, and the record it is
  * part of (`part_of`: a message's attachment, its message), which takes
  * it with it when it goes. Null for a record that is part of none, and
