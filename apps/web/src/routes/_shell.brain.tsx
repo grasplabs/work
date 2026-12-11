@@ -16,6 +16,7 @@ import { NoteReveal } from "../brain/note-reveal.tsx";
 import { readBrain } from "../brain/read-brain.ts";
 import { useChatBarShown } from "../chat/global-chat.tsx";
 import { useShownPage } from "../current-page.ts";
+import { useNeedsTopClearance } from "../frame/calm-page.tsx";
 import { PageCrumbs } from "../frame/page-crumbs.tsx";
 import { PageNotLoaded } from "../frame/page-states.tsx";
 import type { Crumb } from "../frame/site-header.tsx";
@@ -144,6 +145,7 @@ const useBrainMapShown = (): boolean =>
 const BrainLayout = () => {
   const { t } = useLingui();
   const chatBar = useChatBarShown();
+  const cleared = useNeedsTopClearance();
   const loaded = Route.useLoaderData();
   const shown = useShownPage();
   const isMap = useBrainMapShown();
@@ -167,7 +169,11 @@ const BrainLayout = () => {
       {...stylex.props(
         isMap
           ? brainStyles.canvasBody
-          : [brainStyles.body, chatBar && brainStyles.underChatBar]
+          : [
+              brainStyles.body,
+              cleared && brainStyles.bodyCleared,
+              chatBar && brainStyles.underChatBar,
+            ]
       )}
     >
       {/* The brain, a part or a note; and over them, the layer that carries the brain's dots into a note's page. */}

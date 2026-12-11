@@ -1,6 +1,5 @@
 import type { Workspace } from "@grasp-os/shared/brain";
 import { Button } from "@grasp-os/ui/components/button";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
   EmptyContent,
@@ -48,6 +47,7 @@ import { useId, useRef, useState } from "react";
 
 import { formatDay } from "../format.ts";
 import type { Atlas } from "./brain-atlas.ts";
+import { brainStyles } from "./brain-styles.ts";
 import { kindLabel } from "./brain.ts";
 import type { Brain } from "./brain.ts";
 import { FolderCard } from "./folder-card.tsx";
@@ -640,7 +640,7 @@ export const BrainOverview = ({
   );
 
   return (
-    <Container size="lg">
+    <div {...stylex.props(brainStyles.wideColumn)}>
       {tabbed ? (
         // The spaces are tabs, and the shelf is the chosen tab's panel: one panel a space, of
         // which only the chosen one is drawn.
@@ -667,6 +667,6 @@ export const BrainOverview = ({
       )}
 
       <Library admin={admin} sources={sources} />
-    </Container>
+    </div>
   );
 };

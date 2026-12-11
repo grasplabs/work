@@ -11,7 +11,6 @@ import type { Identity } from "@grasp-os/shared/rpc";
 import type { ConnectionWorkflows } from "@grasp-os/shared/workflows";
 import { AlertTitle } from "@grasp-os/ui/components/alert";
 import { Button } from "@grasp-os/ui/components/button";
-import { Container } from "@grasp-os/ui/components/container";
 import {
   Empty,
   EmptyContent,
@@ -120,6 +119,13 @@ const step = 80;
 const PHONE = "@container page-header (width < 40rem)";
 
 const styles = stylex.create({
+  // The page: the card's whole width in the page's room, as /apps stands, its parts a step apart.
+  column: {
+    display: "flex",
+    flexDirection: "column",
+    gap: space["8"],
+    minWidth: 0,
+  },
   // On a phone (the header under 40rem) the row is the column's width: the field takes what Request
   // app leaves, and under 9rem of it Request app goes to the next line (ui#93).
   actions: {
@@ -654,7 +660,7 @@ const Integrations = () => {
         open={requesting}
       />
       <CalmPage>
-        <Container size="lg">
+        <div {...stylex.props(styles.column)}>
           <ConnectorsHeader
             group={group}
             identity={identity}
@@ -746,7 +752,7 @@ const Integrations = () => {
               <RequestedApps requests={requests} />
             ) : null}
           </div>
-        </Container>
+        </div>
       </CalmPage>
       {opened === undefined ? null : (
         <IntegrationPanel

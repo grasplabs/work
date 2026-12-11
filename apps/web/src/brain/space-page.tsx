@@ -36,8 +36,6 @@ const styles = stylex.create({
   inner: {
     boxSizing: "border-box",
     width: "100%",
-    maxWidth: "56rem",
-    marginInline: "auto",
     paddingBlockEnd: space["16"],
     display: "flex",
     flexDirection: "column",
