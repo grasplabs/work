@@ -8,17 +8,24 @@ import {
 } from "@grasp-os/shared/onboarding-flow";
 import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
 import type { GateThreshold } from "@grasp-os/shared/onboarding-gate";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { signInConfig } from "../src/auth/config.ts";
 import { memberFromDirectory } from "../src/auth/directory-members.ts";
-import { gateView, mayComeIn, memberMayBeIn } from "../src/onboarding/gate.ts";
+import {
+  closeGate,
+  gateView,
+  mayComeIn,
+  memberMayBeIn,
+} from "../src/onboarding/gate.ts";
 import { onboardingStore } from "../src/onboarding/store-stub.ts";
 import type { Onboarding } from "../src/onboarding/store.ts";
 import { adminCommands, adminSnapshot } from "./admin-command.ts";
 import { mockIdp } from "./idp.ts";
+import { objectIn } from "./loaded-object.ts";
+import { racingDb, steppedDb } from "./racing-db.ts";
 import { acmeTenant } from "./sign-in-config.ts";
 import {
   auditedDuring,
@@ -100,8 +107,8 @@ const reopen = async () => {
  * does, without the opening it then makes: as where that failed.
  */
 const finishedWithoutOpening = async () => {
-  await runInDurableObject(onboardingStore(env), (store: Onboarding) => {
-    store.finishSteps(flowScreens(defaultFlow), {
+  await runInDurableObject(onboardingStore(env), async (store: Onboarding) => {
+    await store.finishSteps(flowScreens(defaultFlow), {
       type: "person",
       userId: "admin",
     });
@@ -729,12 +736,30 @@ const refusedWith = (attempt: { location: string | null }) =>
 /** The flow of an onboarding with no interviews, opening only on Grasp's go. */
 const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
 
-/** Every screen of `flow` kept as finished, as the last screen does, without what the gate then does. */
+/** The admin who finishes the screens, as the onboarding's object is told of them. */
+const byAdmin = { type: "person", userId: "admin" } as const;
+
+/**
+ * Every screen of `flow` kept as finished, as the last screen does, by
+ * the onboarding's object alone: without the opening the admin's page
+ * then asks for (rpc.ts `finishSteps`).
+ */
 const finishedOnly = async (flow: OnboardingFlow) => {
-  await runInDurableObject(onboardingStore(env), (store: Onboarding) => {
-    store.finishSteps(flowScreens(flow), { type: "person", userId: "admin" });
-  });
+  await onboardingStore(env).finishSteps(flowScreens(flow), byAdmin);
 };
+
+/** The statement that ends sessions, as the hold sends it (gate.ts `holdBehindClosedGate`). */
+const sessionsEnded = /^delete from "sessions"/iu;
+
+/** A session being stored, as Better Auth stores one. */
+const sessionStored = /^insert into "sessions"/iu;
+
+/** Grasp's staff, as a command of theirs is on record. */
+const staffActor = {
+  type: "staff",
+  userId: "staff@grasp.test",
+  via: "console",
+} as const;
 
 // A company whose Grasp opens only on Grasp's go (`opens: "go"`): its
 // admins finishing every screen opens nothing, and holds them out with
@@ -748,7 +773,9 @@ const finishedOnly = async (flow: OnboardingFlow) => {
 //   Grasp opens soon, as everyone else then is.
 // - Staff switching the mode under a finished onboarding, closing the
 //   gate again after the go, or adding a screen.
-// - Ending the sessions failing after the screens were kept.
+// - Ending the sessions failing after the screens were kept, with no
+//   page or person asking again; the company starting to wait as staff
+//   close the gate, or as an admin signs in.
 // - Grasp's staff, or someone's interview, held out with them
 //   (interview-sign-in.test.ts tries the interview).
 describe(
@@ -925,25 +952,137 @@ describe(
       });
     });
 
-    it("ends the admin's session, as they ask whether it is behind them, where ending it with the last screen failed", async () => {
+    it("lets Grasp's staff move through the platform while the company waits for the go", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      await finishedOnly(onGo);
+      const staff = await asStaff();
+
+      await expect(staff.onboarding.behind()).resolves.toBeTruthy();
+    });
+
+    it("holds the admins with no page asking, once the alarm comes, where ending their sessions failed as the last screen was finished", async () => {
       const commands = adminCommands();
       await commands.close();
       await commands.setFlow(onGo);
       const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
-      const { core } = await openRpc(adminSession);
-      const admin = core.authenticate();
-      await finishedOnly(onGo);
+      const store = onboardingStore(env);
+      // The object's own database fails the hold once, then is as it was.
+      const failed = { once: false };
+      await runInDurableObject(store, async (instance: Onboarding) => {
+        const object = objectIn(instance);
+        const objectEnv: unknown = Reflect.get(object, "env");
+        if (typeof objectEnv !== "object" || objectEnv === null) {
+          throw new TypeError("The onboarding's object has no env");
+        }
+        Reflect.set(object, "env", {
+          ...objectEnv,
+          DB: steppedDb([
+            [
+              sessionsEnded,
+              async (run) => {
+                if (!failed.once) {
+                  failed.once = true;
+                  throw new Error("The database is out of reach.");
+                }
+                return await run();
+              },
+            ],
+          ]),
+        });
+        try {
+          await instance.finishSteps(flowScreens(onGo), byAdmin);
+        } finally {
+          Reflect.set(object, "env", objectEnv);
+        }
+      });
       const before = await signedInStill(adminSession);
+      const armed = await runInDurableObject(
+        store,
+        async (_instance, state) => (await state.storage.getAlarm()) !== null
+      );
 
-      const behind = await admin.onboarding.behind();
-      const after = await signedInStill(adminSession);
-      const gate = await gateNow();
+      await runDurableObjectAlarm(store);
 
-      expect({ before, behind, after, gate: gate.open }).toStrictEqual({
+      expect({
+        failed: failed.once,
+        before,
+        armed,
+        after: await signedInStill(adminSession),
+      }).toStrictEqual({
+        failed: true,
         before: true,
-        behind: false,
+        armed: true,
         after: false,
-        gate: false,
+      });
+    });
+
+    it("holds the admins where their last screen was finished as staff closed the gate, after closing read that they had not", async () => {
+      await adminCommands().setFlow(onGo);
+      const adminSession = await signedIn(idp, "microsoft", configuredAdmin());
+      const config = signInConfig(env);
+      if (config === undefined) {
+        throw new TypeError("The tests' deployment has no sign-in config");
+      }
+      // The last screen finished just before the close lands: the object
+      // finds the gate still open then, and closing read no waiting.
+      const racing = racingDb(async () => {
+        await finishedOnly(onGo);
+      });
+
+      await closeGate({ ...env, DB: racing }, config, staffActor);
+
+      const gate = await gateNow();
+      expect({
+        admin: await signedInStill(adminSession),
+        gate: gate.open,
+      }).toStrictEqual({ admin: false, gate: false });
+    });
+
+    it("ends a sign-in's session where the company started waiting between the sign-in's checks and its session being stored", async () => {
+      const commands = adminCommands();
+      await commands.close();
+      await commands.setFlow(onGo);
+      const finishing = steppedDb([
+        [
+          sessionStored,
+          async (run) => {
+            await finishedOnly(onGo);
+            return await run();
+          },
+        ],
+      ]);
+      const asTheyFinish = flowPresets.setup;
+      const setting = steppedDb([
+        [
+          sessionStored,
+          async (run) => {
+            await onboardingStore(env).setFlow(onGo, staffActor);
+            return await run();
+          },
+        ],
+      ]);
+
+      const raced = await signIn(idp, "microsoft", configuredAdmin(), {
+        coreEnv: { ...env, DB: finishing },
+      });
+      const lastScreen =
+        raced.session !== undefined && (await signedInStill(raced.session));
+      // Staff setting the go on an onboarding its admin finished, as one
+      // of them signs in: set back first, which opens the gate as that
+      // flow says, and closed again, so its admins come in.
+      await commands.setFlow(asTheyFinish);
+      await commands.close();
+      const settled = await signIn(idp, "microsoft", configuredAdmin(), {
+        coreEnv: { ...env, DB: setting },
+      });
+      const flowSet =
+        settled.session !== undefined && (await signedInStill(settled.session));
+
+      expect({ lastScreen, flowSet }).toStrictEqual({
+        lastScreen: false,
+        flowSet: false,
       });
     });
   }

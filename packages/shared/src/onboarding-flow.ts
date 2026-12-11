@@ -276,15 +276,16 @@ export const flowScreens = (flow: OnboardingFlow): SetupStepId[] => {
  * (core's onboarding/gate.ts); and while it is closed, only for an admin
  * who finished every screen of such a flow. So a member never passes a
  * closed gate, an admin who finished stays through should staff close it
- * again, and where the flow opens only on Grasp's go, nobody passes it
- * before that go. The interviews run on inside the platform, so nobody
- * waits for them.
+ * again, and where the flow opens only on Grasp's go, nobody but Grasp's
+ * staff passes it before that go. The interviews run on inside the
+ * platform, so nobody waits for them.
  */
 export const onboardingBehind = ({
   flow,
   done,
   open,
   admin = false,
+  staff = false,
 }: {
   flow: OnboardingFlow;
   /** The screens the admins finished, as core keeps them. */
@@ -292,6 +293,8 @@ export const onboardingBehind = ({
   open: boolean;
   /** Whether it is asked for one of the company's admins, who did the screens. */
   admin?: boolean;
+  /** Whether it is asked for one of Grasp's staff, who wait for no go of their own. */
+  staff?: boolean;
 }): boolean => {
   const screens = flowScreens(flow);
   if (screens.length === 0) {
@@ -300,7 +303,7 @@ export const onboardingBehind = ({
   return (
     open ||
     (admin &&
-      flow.opens === "finished" &&
+      (flow.opens === "finished" || staff) &&
       screens.every((screen) => done.includes(screen)))
   );
 };

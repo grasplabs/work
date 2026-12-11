@@ -2,6 +2,7 @@ import { STARTING_ORG_RULES } from "@grasp-os/shared/admin/onboarding-admin";
 import { describe, expect, it } from "vite-plus/test";
 
 import { adminSnapshotSchema } from "../src/admin-snapshot.ts";
+import { defaultFlow } from "../src/onboarding-flow.ts";
 
 const now = "2026-10-17T09:00:00.000Z";
 
@@ -129,5 +130,17 @@ describe("the admin snapshot as the console reads it", () => {
         snapshot({ usage: [{ day: "2026-10-16", use: {} }] })
       )
     );
+  });
+
+  it("reads an older core's flow, which doesn't say how its Grasp opens, as opening once its admin finishes", () => {
+    const { opens: _opens, ...older } = { ...defaultFlow, on: false };
+    const read = adminSnapshotSchema.safeParse(
+      snapshot({ flow: { flow: older, changed: true } })
+    );
+
+    expect(read.data?.flow).toStrictEqual({
+      flow: { ...older, opens: "finished" },
+      changed: true,
+    });
   });
 });

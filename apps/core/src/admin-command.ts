@@ -28,7 +28,7 @@ import { adminCommands } from "./db/core/schema.ts";
 import { errorResponse } from "./errors.ts";
 import {
   closeGate,
-  gateAsFlowSays,
+  openAsFlowSays,
   openGate,
   setGateThreshold,
 } from "./onboarding/gate.ts";
@@ -198,9 +198,8 @@ const applyChange = async (
       // Links that only waited for an agreement no longer asked go out now.
       await store.releaseDue();
       // A flow that opens by itself opens the company's Grasp now: no
-      // onboarding at all, or one its admin already finished. One that
-      // opens only on Grasp's go, already finished, holds its admins out.
-      await gateAsFlowSays(env, by, "set");
+      // onboarding at all, or one its admin already finished.
+      await openAsFlowSays(env, by, "set");
       return;
     }
     default: {

@@ -63,6 +63,17 @@ const lines = {
     fr: "Vous n’avez plus accès à Grasp, je ne peux donc pas vous aider. Si vous pensez que c’est une erreur, contactez votre administrateur.",
     es: "Ya no tienes acceso a Grasp, así que no puedo ayudarte. Si crees que es un error, pregunta a tu administrador.",
   },
+  /**
+   * A member the company's gate keeps out while it is onboarding: one who
+   * isn't an admin, or an admin while the company waits for Grasp's go.
+   */
+  notOpenYet: {
+    en: "Grasp isn't open for you yet, so I can't help you here yet. Ask me again once it is.",
+    nl: "Grasp is nog niet voor je open, dus ik kan je hier nog niet helpen. Vraag het me opnieuw zodra het open is.",
+    de: "Grasp ist für Sie noch nicht geöffnet, deshalb kann ich Ihnen hier noch nicht helfen. Fragen Sie mich noch einmal, sobald es geöffnet ist.",
+    fr: "Grasp n’est pas encore ouvert pour vous, je ne peux donc pas encore vous aider ici. Reposez-moi la question dès qu’il le sera.",
+    es: "Grasp todavía no está abierto para ti, así que aún no puedo ayudarte aquí. Vuelve a preguntarme cuando lo esté.",
+  },
   /** A member Settings › Stephen doesn't let use him. */
   notTurnedOn: {
     en: "Your company hasn't turned me on for you yet. If you'd like to use me, ask your admin.",

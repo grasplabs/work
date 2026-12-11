@@ -1,12 +1,19 @@
+import { flowPresets, flowScreens } from "@grasp-os/shared/onboarding-flow";
+import type { OnboardingFlow } from "@grasp-os/shared/onboarding-flow";
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 
+import { say } from "../src/channels/words.ts";
+import { onboardingStore } from "../src/onboarding/store-stub.ts";
+import { adminCommands } from "./admin-command.ts";
 import { says } from "./agent-chat.ts";
 import { mockIdp } from "./idp.ts";
 import { signedInApi } from "./sign-in.ts";
 import {
   kept,
   member,
+  memberAnsweredBy,
   messageFrom,
   post,
   reached,
@@ -15,7 +22,9 @@ import {
 
 // Settings › Stephen at the door (src/channels/door.ts): a member he
 // doesn't reach, in Teams or at all, is told so in one line, and nothing
-// they wrote is read or answered; once he reaches them, they are.
+// they wrote is read or answered; once he reaches them, they are. So is a
+// member the company's gate keeps out while it is onboarding
+// (onboarding/gate.ts `memberMayBeIn`), until it opens.
 
 const idp = mockIdp();
 
@@ -82,6 +91,52 @@ describe("a member Stephen doesn't reach", setUpTime, () => {
         { who: "asStephen" },
         true
       );
+    }
+  });
+});
+
+/** The flow of an onboarding with no interviews, opening only on Grasp's go. */
+const onGo: OnboardingFlow = { ...flowPresets.setup, opens: "go" };
+
+describe("a member the company's gate keeps out", setUpTime, () => {
+  it("is told Grasp isn't open yet, and nothing is read: anyone but an admin while it is closed, its admins too once the company waits for Grasp's go, and everyone once it opens", async () => {
+    const commands = adminCommands();
+    const someone = await member(idp, says("Hello."), says("Hello again."));
+    const admin = await memberAnsweredBy(idp, someone.provider, "admin");
+    try {
+      await commands.close();
+      await commands.setFlow(onGo);
+      await post(messageFrom(someone.teams, { text: "Anyone there?" }));
+      const closed = await reached(someone.teams.conversation);
+      await onboardingStore(env).finishSteps(flowScreens(onGo), {
+        type: "person",
+        userId: admin.userId,
+      });
+      await post(messageFrom(admin.teams, { text: "Are we open?" }));
+      const waiting = await reached(admin.teams.conversation);
+      const asked = someone.provider.requests.length;
+
+      await commands.open();
+      await post(messageFrom(someone.teams, { text: "Anyone there now?" }));
+      await post(messageFrom(admin.teams, { text: "Open now?" }));
+
+      expect({
+        closed: closed.lines,
+        waiting: waiting.lines,
+        asked,
+        answered: someone.provider.requests.length,
+      }).toStrictEqual({
+        closed: [say("notOpenYet", "en")],
+        waiting: [say("notOpenYet", "en")],
+        asked: 0,
+        answered: 2,
+      });
+    } finally {
+      await commands.setFlow(null);
+      await runInDurableObject(onboardingStore(env), (_instance, state) => {
+        state.storage.sql.exec("UPDATE onboarding SET place = NULL");
+      });
+      await commands.open();
     }
   });
 });

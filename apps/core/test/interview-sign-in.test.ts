@@ -40,7 +40,8 @@ import {
 //   organization routes refuse it, and it makes no membership. Also for
 //   someone who already is a member, whose membership must not count.
 // - The session outliving the gate: opening it ends every interview's
-//   session; signing in again then makes them a member as anyone.
+//   session; signing in again then makes them a member as anyone. Closing
+//   it again ends none.
 // - The interviews stopping where the company waits for Grasp's go: its
 //   admins held out, an interview's session stays, and a new one is made.
 // - The company's audit log learning who opened their interview, and when.
@@ -194,21 +195,25 @@ describe("signing in for an interview while the gate is closed", () => {
     await adminCommands().open();
   });
 
-  it("lets in the address an interview went to, for that interview alone: no membership, nobody to every other route", async () => {
+  it("lets in the address an interview went to, for that interview alone: no membership, nobody to every other route, and kept through staff closing the gate again", async () => {
     const { address } = await invited();
     const cookie = await signedInAs(address);
     const interview = await opening(cookie);
+    await adminCommands().close();
+    const closedAgain = await opening(cookie);
     const teams = await callAuth("/organization/create-team", cookie, {
       name: "Interviews",
       organizationId,
     });
     expect({
       interview,
+      closedAgain,
       rpc: await outcome(whoami(cookie)),
       organization: teams.status,
       memberships: await membershipsOf(address),
     }).toStrictEqual({
       interview: "ok",
+      closedAgain: "ok",
       rpc: "auth.unauthenticated",
       organization: 403,
       memberships: 0,
