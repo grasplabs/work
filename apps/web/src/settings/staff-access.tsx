@@ -35,7 +35,7 @@ export const StaffAccessSection = ({
     <SettingsGroup
       actions={
         <Button asChild size="sm" variant="outline">
-          <Link search={{ staff: true }} to="/settings/audit">
+          <Link search={{ by: "staff" }} to="/settings/audit">
             {t`See what Grasp staff did`}
           </Link>
         </Button>

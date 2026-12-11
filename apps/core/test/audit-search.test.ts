@@ -575,19 +575,39 @@ describe("audit log export", () => {
     const csv = await exported(api, { targetId }, "csv");
     const [header, row, rest] = csv.split("\r\n");
     expect(header).toBe(
-      "seq,received_at,at,type,action,actor_type,actor_id,target_type,target_id,source,request_id,verified,version,prev_hash,hash,event"
+      "seq,received_at,at,type,action,actor_type,actor_id,on_behalf_of,via,target_type,target_id,source,request_id,verified,version,prev_hash,hash,event"
     );
     expect(rest).toBe("");
     // A formula becomes text, also after a space, and its comma and quotes
     // stay in one cell.
     expect(row).toContain(
-      `,person,"' =HYPERLINK(""y"")",doc,"'=HYPERLINK(""x"",`
+      `,person,"' =HYPERLINK(""y"")",,,doc,"'=HYPERLINK(""x"",`
     );
     expect(row).toContain(",true,1,");
     // The last cell is the event as it was hashed.
     expect(
       row?.endsWith(`"${canonicalJson(sent).replaceAll('"', '""')}"`)
     ).toBeTruthy();
+  });
+
+  it("exports in CSV whom an agent acted for and through which chat app, beside who it is", async () => {
+    const { api } = await signedInApi(idp, "admin");
+    const targetId = `agent-doc-${unique()}`;
+    await logged(
+      event({
+        actor: {
+          type: "agent",
+          agentId: "agent-csv",
+          onBehalfOf: "user-csv",
+          via: "teams",
+        },
+        target: { type: "doc", id: targetId },
+      })
+    );
+
+    const csv = await exported(api, { targetId }, "csv");
+    const [, row] = csv.split("\r\n");
+    expect(row).toContain(`,agent,agent-csv,user-csv,teams,doc,${targetId},`);
   });
 
   it("downloads as a file for admins only, with the filter applied, sent as it's read", async () => {

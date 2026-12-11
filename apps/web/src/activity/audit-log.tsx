@@ -1,30 +1,45 @@
-import type { AuditActor, AuditEvent } from "@grasp-os/shared/audit";
 import {
-  auditExportPath,
+  auditEventTypeOf,
   auditEventTypeSchema,
+  auditExportMaxRecords,
+  auditExportPath,
 } from "@grasp-os/shared/audit-log";
 import type {
+  AuditEventType,
   AuditExportFormat,
   AuditFilter,
   AuditPage,
   AuditRecord,
 } from "@grasp-os/shared/audit-log";
-import { chatPlatformName } from "@grasp-os/shared/chat";
 import { identifierMaxLength } from "@grasp-os/shared/ids";
 import { Avatar, AvatarFallback } from "@grasp-os/ui/components/avatar";
 import { Badge } from "@grasp-os/ui/components/badge";
 import { Button } from "@grasp-os/ui/components/button";
+import { Combobox } from "@grasp-os/ui/components/combobox";
+import type {
+  ComboboxItem,
+  ComboboxItems,
+} from "@grasp-os/ui/components/combobox";
 import { DataTable } from "@grasp-os/ui/components/data-table";
 import type { DataTableColumn } from "@grasp-os/ui/components/data-table";
 import { DatePicker } from "@grasp-os/ui/components/date-picker";
 import {
-  DropdownMenu,
-  DropdownMenuItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@grasp-os/ui/components/dropdown-menu";
-import { Field, FieldLabel } from "@grasp-os/ui/components/field";
-import { Input } from "@grasp-os/ui/components/input";
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@grasp-os/ui/components/dialog";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+} from "@grasp-os/ui/components/field";
 import {
   InputGroup,
   InputGroupClear,
@@ -32,67 +47,55 @@ import {
   InputGroupAddon,
 } from "@grasp-os/ui/components/input-group";
 import {
-  Popover,
-  PopoverClose,
-  PopoverContent,
-  PopoverFooter,
-  PopoverTrigger,
-} from "@grasp-os/ui/components/popover";
+  RadioGroup,
+  RadioGroupItem,
+} from "@grasp-os/ui/components/radio-group";
 import {
   Select,
   SelectTrigger,
   SelectValue,
   SelectContent,
 } from "@grasp-os/ui/components/select";
+import { Sheet, SheetContent } from "@grasp-os/ui/components/sheet";
 import { Switch } from "@grasp-os/ui/components/switch";
 import { Text } from "@grasp-os/ui/components/text";
-import {
-  AppWindowIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CircleUserIcon,
-  DownloadIcon,
-  Icon,
-  SearchIcon,
-  ServerIcon,
-  SlidersHorizontalIcon,
-  WandSparklesIcon,
-  WorkflowIcon,
-} from "@grasp-os/ui/lib/icons";
-import type { IconData } from "@grasp-os/ui/lib/icons";
-import { colors, size, space } from "@grasp-os/ui/lib/tokens.stylex";
+import { DownloadIcon, Icon, SearchIcon } from "@grasp-os/ui/lib/icons";
+import { colors, font, size, space } from "@grasp-os/ui/lib/tokens.stylex";
 import { iconVars } from "@grasp-os/ui/lib/vars.stylex";
 import { i18n } from "@lingui/core";
-import { msg, ph, plural } from "@lingui/core/macro";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import * as stylex from "@stylexjs/stylex";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import type { Session } from "../core.ts";
-import {
-  agentName,
-  appName,
-  listedOrNone,
-  personName,
-  readDirectory,
-} from "../directory.ts";
+import { listedOrNone, personName, readDirectory } from "../directory.ts";
 import type { Directory } from "../directory.ts";
+import { formatDay, formatNumber } from "../format.ts";
 import { RowAlert } from "../settings/section.tsx";
 import { useCoreAction } from "../use-core-action.ts";
-import { actionWords, detailWords } from "./audit-words.ts";
-import { logSearchOf } from "./log-search.ts";
-import type { LogSearch } from "./log-search.ts";
+import { actorIcon, actorOf, entryWords } from "./audit-entry.ts";
+import { EventInspector } from "./audit-event.tsx";
+import { actionWordList, actionWords } from "./audit-words.ts";
+import { actorKinds, logSearchOf, recentHours } from "./log-search.ts";
+import type { ActorKind, LogSearch, RecentPeriod } from "./log-search.ts";
 import { typeLabels } from "./type-labels.ts";
 
-// The audit log, for admins, on Grasp UI: its events newest first in a
+// The audit trail, for admins, on Grasp UI: its events newest first in a
 // Data table, 25 a page, narrowed by the filters in the page's address.
-// Over the table, the Data table's own kind of bar: one search (a person
-// by name, or any ID), one Filters control that holds the rest (type,
-// dates, action, what it was about, and the archive in place of the log),
-// and Export at the end. Each event's details open beside the table
+// Over the table, one bar of filters that apply as they are chosen: a
+// search (a person by name, or any ID), when (a recent stretch or a range
+// of days), the type, who did it by kind, the event, and the archive in
+// place of the log; then Export, which says what it will hold before it
+// downloads. Under the bar, each filter set is a chip to take away. A press
+// anywhere on a row opens its details in a sheet over the trail
 // (audit-event.tsx). Core records every search and export in the log
 // itself.
+
+/** A filter as the page reads with it: every field it sets, none for all. */
+export type LogFilter = NonNullable<AuditFilter>;
 
 /** Midnight starting `day`, `days` later, in the viewer's time zone. */
 const midnight = (day: string, days = 0): string => {
@@ -101,29 +104,38 @@ const midnight = (day: string, days = 0): string => {
   return date.toISOString();
 };
 
-/** The filters as core takes them: `to` up to the end of its day. */
-export const auditFilterOf = ({
-  type,
-  action,
-  actor,
-  staff,
-  target,
-  from,
-  to,
-}: LogSearch): AuditFilter => ({
-  type,
-  action,
-  actorId: actor,
-  actorType: staff === undefined ? undefined : "staff",
-  targetId: target,
-  from: from === undefined ? undefined : midnight(from),
-  to: to === undefined ? undefined : midnight(to, 1),
-});
+/**
+ * The filters as core takes them: `to` up to the end of its day, and a
+ * recent stretch from `now` back.
+ */
+export const auditFilterOf = (
+  { type, action, actor, by, target, since, from, to }: LogSearch,
+  now: Date = new Date()
+): LogFilter => {
+  const start =
+    since === undefined
+      ? undefined
+      : new Date(now.getTime() - recentHours[since] * 3_600_000).toISOString();
+  return {
+    type,
+    action,
+    actorId: actor,
+    actorType: by,
+    targetId: target,
+    from: start ?? (from === undefined ? undefined : midnight(from)),
+    to: since !== undefined || to === undefined ? undefined : midnight(to, 1),
+  };
+};
 
-/** The first page of events that match, with the names to show. */
-interface LogPage {
+/**
+ * The first page of events that match, with the names to show, and the
+ * filter it was read with: older pages and the export read with the same
+ * one, so a recent stretch stays the one the page shows.
+ */
+export interface LogPage {
   page: AuditPage;
   directory: Directory;
+  filter: LogFilter;
 }
 
 /** The first page of what `search` matches: in the log, or in the archive where it asks for that. */
@@ -142,6 +154,7 @@ export const readLog = async (
   ]);
   return {
     page,
+    filter,
     directory: {
       ...directory,
       agents: new Map(agents.map(({ id, name }) => [id, name])),
@@ -150,11 +163,11 @@ export const readLog = async (
 };
 
 /**
- * Where the browser downloads what `search` matches as `format`: core's
+ * Where the browser downloads what `filter` matches as `format`: core's
  * export route, which it writes to disk as it arrives, however long.
  */
-const exportHref = (
-  search: LogSearch,
+export const exportHref = (
+  filter: LogFilter,
   format: AuditExportFormat,
   archive = false
 ): string => {
@@ -164,7 +177,7 @@ const exportHref = (
     // With what retention archived, in the chain's order (`AuditApi.export`).
     params.set("archive", "1");
   }
-  for (const [name, value] of Object.entries(auditFilterOf(search) ?? {})) {
+  for (const [name, value] of Object.entries(filter)) {
     if (typeof value === "string") {
       params.set(name, value);
     }
@@ -172,31 +185,76 @@ const exportHref = (
   return `${auditExportPath}?${params.toString()}`;
 };
 
-const anyType = "any";
+const anyValue = "any";
+const customRange = "custom";
 
-/** The types to filter by, in the page's language. */
-const typeItems = (): { label: string; value: string }[] => [
-  { label: i18n._(msg`Any type`), value: anyType },
-  ...auditEventTypeSchema.options.map((type) => ({
-    label: i18n._(typeLabels[type]),
-    value: type,
-  })),
-];
+/** The words for each recent stretch. */
+const periodWords: Record<RecentPeriod, MessageDescriptor> = {
+  "24h": msg`Last 24 hours`,
+  "7d": msg`Last 7 days`,
+  "30d": msg`Last 30 days`,
+  "90d": msg`Last 90 days`,
+};
+
+/** The words for who did it, by kind, as the filter offers them. */
+const kindWords: Record<ActorKind, MessageDescriptor> = {
+  person: msg`People`,
+  agent: msg`Agents`,
+  app: msg`Apps`,
+  workflow: msg`Workflow runs`,
+  staff: msg`Grasp staff`,
+  // The platform, acting on its own: retention, releases, repairs.
+  system: msg`Grasp itself`,
+};
 
 const styles = stylex.create({
-  // The bar over the table, as the Data table's own: the search, then
-  // Filters, then Export at the end; it wraps on a phone.
+  // The bar over the table, as the Data table's own: the filters, then
+  // Export at the end; it wraps on a phone.
   bar: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space["3"],
+    gap: space["2"],
     paddingInline: space.tableCellInline,
     paddingBlock: space["3"],
   },
-  search: { flexGrow: 1, maxWidth: "20rem", minWidth: "12rem" },
-  end: { marginInlineStart: "auto" },
-  filters: { display: "grid", gap: space["4"] },
+  search: { flexGrow: 1, maxWidth: "18rem", minWidth: "12rem" },
+  choice: { width: "10rem" },
+  event: { width: "16rem" },
+  end: {
+    display: "flex",
+    alignItems: "center",
+    gap: space["3"],
+    marginInlineStart: "auto",
+  },
+  // The filters set, under the bar: a chip each, and Clear all.
+  chips: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space["2"],
+    paddingInline: space.tableCellInline,
+    paddingBlockEnd: space["3"],
+  },
+  // What an export will hold, in its dialog.
+  scope: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: space["2"],
+  },
+  formats: { display: "grid", gap: space["3"] },
+  section: {
+    display: "grid",
+    gap: space["2"],
+  },
+  // A section's name in the dialog: quiet, medium weight.
+  sectionTitle: {
+    margin: 0,
+    fontSize: font.textSm,
+    lineHeight: font.textSmLine,
+    fontWeight: font.weightMedium,
+    color: colors.foreground,
+  },
   pager: {
     display: "flex",
     alignItems: "center",
@@ -213,7 +271,7 @@ const styles = stylex.create({
     paddingBlock: space["4"],
   },
   // What the event did, and its mark where it didn't verify, on one line.
-  event: {
+  what: {
     display: "inline-flex",
     alignItems: "center",
     gap: space["2"],
@@ -236,40 +294,8 @@ const styles = stylex.create({
     color: colors.mutedForeground,
     [iconVars.size]: size.iconSm,
   },
+  figures: { fontVariantNumeric: "tabular-nums" },
 });
-
-/** The filters as the Filters control holds them while they are set. */
-interface Shown {
-  type: string;
-  action: string;
-  target: string;
-  from: string | undefined;
-  to: string | undefined;
-  staff: boolean;
-  archive: boolean;
-}
-
-/** The filters as the address has them, ready to set. */
-const shownOf = (search: LogSearch): Shown => ({
-  type: search.type ?? anyType,
-  action: search.action ?? "",
-  target: search.target ?? "",
-  from: search.from,
-  to: search.to,
-  staff: search.staff === true,
-  archive: search.archive === true,
-});
-
-/** How many of the Filters control's filters the address sets. */
-const filtersSet = (search: LogSearch): number =>
-  [
-    search.type,
-    search.from ?? search.to,
-    search.action,
-    search.target,
-    search.staff,
-    search.archive,
-  ].filter((value) => value !== undefined).length;
 
 /**
  * The person `text` names, by their whole name or the one name it is part
@@ -296,6 +322,17 @@ const actorFor = (text: string, directory: Directory): string | undefined => {
   return parts.length === 1 && only !== undefined ? only[0] : text.trim();
 };
 
+/** Shows the trail with `change` made to its filters. */
+const useRefilter = (search: LogSearch) => {
+  const navigate = useNavigate();
+  return (change: Partial<LogSearch>): void => {
+    void navigate({
+      to: "/settings/audit",
+      search: logSearchOf({ ...search, ...change }),
+    });
+  };
+};
+
 /**
  * The search: who did it, by a person's name or any ID. Enter searches;
  * clearing it shows everyone's events again.
@@ -308,21 +345,15 @@ const LogSearchField = ({
   directory: Directory;
 }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
+  const refilter = useRefilter(search);
   const known =
     search.actor === undefined ? undefined : directory.people.get(search.actor);
   const [text, setText] = useState(known ?? search.actor ?? "");
-  const go = (next: string): void => {
-    void navigate({
-      to: "/settings/audit",
-      search: logSearchOf({ ...search, actor: actorFor(next, directory) }),
-    });
-  };
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        go(text);
+        refilter({ actor: actorFor(text, directory) });
       }}
       {...stylex.props(styles.search)}
     >
@@ -337,7 +368,7 @@ const LogSearchField = ({
             setText(value);
             // Cleared: everyone's events again.
             if (value === "" && search.actor !== undefined) {
-              go("");
+              refilter({ actor: undefined });
             }
           }}
           placeholder={t`Person or ID`}
@@ -351,272 +382,474 @@ const LogSearchField = ({
 };
 
 /**
- * Filters: the type, the dates, Grasp staff alone and the archive in
- * place of the log, set together and shown at once; its trigger counts
- * those set. The action and what an event was about are set from an
- * event's details, and show here while they are set, to change or clear.
+ * When: any time, a recent stretch up to now, or a range of days, which
+ * shows its calendar beside it once chosen.
  */
-const LogFiltersControl = ({ search }: { search: LogSearch }) => {
+const WhenFilter = ({ search }: { search: LogSearch }) => {
   const { t } = useLingui();
-  const navigate = useNavigate();
-  const [shown, setShown] = useState<Shown>(() => shownOf(search));
-  const set = filtersSet(search);
+  const refilter = useRefilter(search);
+  const ranged = search.from !== undefined || search.to !== undefined;
+  const [custom, setCustom] = useState(ranged);
+  let chosen: string = anyValue;
+  if (search.since !== undefined) {
+    chosen = search.since;
+  } else if (ranged || custom) {
+    chosen = customRange;
+  }
+  const items = [
+    { label: t`Any time`, value: anyValue },
+    ...Object.entries(periodWords).map(([value, words]) => ({
+      label: i18n._(words),
+      value,
+    })),
+    { label: t`Custom range`, value: customRange },
+  ];
   const period: [string, string] | null =
-    shown.from === undefined || shown.to === undefined
+    search.from === undefined || search.to === undefined
       ? null
-      : [shown.from, shown.to];
-  const show = (next?: Shown): void => {
-    void navigate({
-      to: "/settings/audit",
-      search: logSearchOf(
-        next === undefined
-          ? { actor: search.actor }
-          : {
-              actor: search.actor,
-              type: next.type === anyType ? undefined : next.type,
-              action: next.action,
-              target: next.target,
-              from: next.from,
-              to: next.to,
-              staff: next.staff ? true : undefined,
-              archive: next.archive ? true : undefined,
-            }
-      ),
-    });
-  };
+      : [search.from, search.to];
   return (
-    <Popover
-      onOpenChange={(open) => {
-        if (open) {
-          setShown(shownOf(search));
-        }
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button size="sm" variant="outline">
-          <Icon icon={SlidersHorizontalIcon} />
-          {set === 0
-            ? t`Filters`
-            : t`${plural(set, { one: "Filters, # set", other: "Filters, # set" })}`}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start">
-        <div {...stylex.props(styles.filters)}>
-          <Field name="type">
-            <FieldLabel>{t`Type`}</FieldLabel>
-            <Select
-              items={typeItems()}
-              onValueChange={(type) => {
-                setShown({ ...shown, type: type ?? anyType });
-              }}
-              value={shown.type}
-            >
-              <SelectTrigger size="sm">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent />
-            </Select>
-          </Field>
-          <Field name="when">
-            <FieldLabel>{t`When`}</FieldLabel>
-            <DatePicker
-              mode="range"
-              numberOfMonths={2}
-              presets
-              onValueChange={(range) => {
-                setShown({ ...shown, from: range?.[0], to: range?.[1] });
-              }}
-              size="sm"
-              triggerLabel={t`Choose dates`}
-              value={period}
-            />
-          </Field>
-          {/* Set from an event's details ("Find similar"): shown only while set. */}
-          {search.action === undefined ? null : (
-            <Field name="action">
-              <FieldLabel>{t`Action`}</FieldLabel>
-              <Input
-                maxLength={identifierMaxLength}
-                onValueChange={(action: string) => {
-                  setShown({ ...shown, action });
-                }}
-                size="sm"
-                value={shown.action}
-              />
-            </Field>
-          )}
-          {/* Set from an event's details ("Events about this"): shown only while set. */}
-          {search.target === undefined ? null : (
-            <Field name="target">
-              <FieldLabel>{t`About, by ID`}</FieldLabel>
-              <Input
-                maxLength={identifierMaxLength}
-                onValueChange={(target: string) => {
-                  setShown({ ...shown, target });
-                }}
-                size="sm"
-                value={shown.target}
-              />
-            </Field>
-          )}
-          <Field orientation="horizontal">
-            <FieldLabel>{t`Only Grasp staff`}</FieldLabel>
-            <Switch
-              checked={shown.staff}
-              onCheckedChange={(staff: boolean) => {
-                setShown({ ...shown, staff });
-              }}
-            />
-          </Field>
-          <Field orientation="horizontal">
-            <FieldLabel>{t`Search the archive`}</FieldLabel>
-            <Switch
-              checked={shown.archive}
-              onCheckedChange={(archive: boolean) => {
-                setShown({ ...shown, archive });
-              }}
-            />
-          </Field>
-        </div>
-        <PopoverFooter>
-          <PopoverClose asChild>
-            <Button
-              errorText={t`Not cleared`}
-              onClick={() => {
-                show();
-              }}
-              size="sm"
-              variant="ghost"
-            >
-              {t`Clear`}
-            </Button>
-          </PopoverClose>
-          <PopoverClose asChild>
-            <Button
-              errorText={t`Not shown`}
-              onClick={() => {
-                show(shown);
-              }}
-              size="sm"
-            >
-              {t`Show events`}
-            </Button>
-          </PopoverClose>
-        </PopoverFooter>
-      </PopoverContent>
-    </Popover>
+    <>
+      <Select
+        items={items}
+        onValueChange={(value) => {
+          if (value === customRange) {
+            setCustom(true);
+            return;
+          }
+          setCustom(false);
+          refilter({
+            since:
+              value === null || value === anyValue
+                ? undefined
+                : logSearchOf({ since: value }).since,
+            from: undefined,
+            to: undefined,
+          });
+        }}
+        value={chosen}
+      >
+        <SelectTrigger aria-label={t`When`} size="sm" style={styles.choice}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent />
+      </Select>
+      {chosen === customRange ? (
+        <DatePicker
+          aria-label={t`Dates`}
+          mode="range"
+          numberOfMonths={2}
+          onValueChange={(range) => {
+            if (Array.isArray(range)) {
+              refilter({ since: undefined, from: range[0], to: range[1] });
+            }
+          }}
+          size="sm"
+          triggerLabel={t`Choose dates`}
+          value={period}
+        />
+      ) : null}
+    </>
   );
+};
+
+/** The type of event: a read, an action, a decision… */
+const TypeFilter = ({ search }: { search: LogSearch }) => {
+  const { t } = useLingui();
+  const refilter = useRefilter(search);
+  const items = [
+    { label: t`Any type`, value: anyValue },
+    ...auditEventTypeSchema.options.map((type) => ({
+      label: i18n._(typeLabels[type]),
+      value: type,
+    })),
+  ];
+  return (
+    <Select
+      items={items}
+      onValueChange={(value) => {
+        refilter({ type: auditEventTypeSchema.safeParse(value).data });
+      }}
+      value={search.type ?? anyValue}
+    >
+      <SelectTrigger aria-label={t`Type`} size="sm" style={styles.choice}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent />
+    </Select>
+  );
+};
+
+/** Who did it, by kind: people, agents, Apps, runs, Grasp staff or Grasp itself. */
+const ByFilter = ({ search }: { search: LogSearch }) => {
+  const { t } = useLingui();
+  const refilter = useRefilter(search);
+  const items = [
+    { label: t`Anyone`, value: anyValue },
+    ...actorKinds.map((kind) => ({
+      label: i18n._(kindWords[kind]),
+      value: kind,
+    })),
+  ];
+  return (
+    <Select
+      items={items}
+      onValueChange={(value) => {
+        refilter({ by: logSearchOf({ by: value }).by });
+      }}
+      value={search.by ?? anyValue}
+    >
+      <SelectTrigger aria-label={t`Done by`} size="sm" style={styles.choice}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent />
+    </Select>
+  );
+};
+
+/** What an event did in words, for an action or family the filter names. */
+const eventLabel = (action: string): string => {
+  const words = actionWords(action);
+  return words === undefined ? action : i18n._(words);
 };
 
 /**
- * Everything the filters match, oldest first, as a download: CSV or JSON,
- * the formats core writes it in, with the archive where the filters search
- * it. Core records the export before it sends anything, and checks the
- * session again as it reads each page.
+ * Every event the trail has words for, grouped by its type, each found by
+ * its words or by its action as recorded; and the one the filter holds,
+ * should it have none.
  */
-const LogExport = ({ search }: { search: LogSearch }) => {
+const eventItems = (chosen: string | undefined): ComboboxItems => {
+  const byType = new Map<AuditEventType | null, ComboboxItem[]>();
+  const listed = new Set<string>();
+  for (const { action, text } of actionWordList) {
+    if (!listed.has(action)) {
+      listed.add(action);
+      const type = auditEventTypeOf({ action, detail: {} });
+      byType.set(type, [
+        ...(byType.get(type) ?? []),
+        { value: action, label: i18n._(text), description: action },
+      ]);
+    }
+  }
+  const groups: ComboboxItems = [...byType]
+    .filter(([type]) => type !== null)
+    .map(([type, items]) => ({
+      type: "group" as const,
+      label: type === null ? "" : i18n._(typeLabels[type]),
+      items,
+    }));
+  const rest = byType.get(null) ?? [];
+  const own =
+    chosen === undefined || listed.has(chosen)
+      ? []
+      : [{ value: chosen, label: chosen, description: chosen }];
+  return [...own, ...groups, ...rest];
+};
+
+/** The event: what it did, found by its words or its action. */
+const EventFilter = ({ search }: { search: LogSearch }) => {
   const { t } = useLingui();
-  const archive = search.archive === true;
-  const download = (format: AuditExportFormat) => () => {
-    // Core sends it as a file to save: the page stays.
-    window.location.assign(exportHref(search, format, archive));
-  };
+  const refilter = useRefilter(search);
   return (
-    <span {...stylex.props(styles.end)}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="sm" variant="outline">
-            <Icon icon={DownloadIcon} />
-            {t`Export`}
-            <Icon icon={ChevronDownIcon} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={download("csv")}>
-            {archive ? t`CSV, with the archive` : t`CSV`}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={download("json")}>
-            {archive ? t`JSON, with the archive` : t`JSON`}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
+    <Combobox
+      aria-label={t`Event`}
+      items={eventItems(search.action)}
+      onValueChange={(action) => {
+        refilter({ action: action ?? undefined });
+      }}
+      placeholder={t`Any event`}
+      size="sm"
+      style={styles.event}
+      triggerLabel={t`Show the events`}
+      value={search.action ?? null}
+    />
   );
 };
 
-/** The bar over the events: the search, Filters, and Export at the end. */
-export const LogBar = ({
+/** The archive, where retention moved older events, searched in place of the log. */
+const ArchiveSwitch = ({ search }: { search: LogSearch }) => {
+  const { t } = useLingui();
+  const refilter = useRefilter(search);
+  return (
+    <Field orientation="horizontal">
+      <Switch
+        checked={search.archive === true}
+        onCheckedChange={(archive: boolean) => {
+          refilter({ archive: archive ? true : undefined });
+        }}
+      />
+      <FieldLabel>{t`Search the archive`}</FieldLabel>
+    </Field>
+  );
+};
+
+/** One filter set, as a chip says it, and how to take it away. */
+interface SetFilter {
+  id: string;
+  label: string;
+  clear: Partial<LogSearch>;
+}
+
+/** Each filter `search` sets, in words, in the bar's order. */
+const useSetFilters = () => {
+  const { t } = useLingui();
+  return (search: LogSearch, directory: Directory): SetFilter[] => {
+    const set: SetFilter[] = [];
+    if (search.actor !== undefined) {
+      const name = directory.people.get(search.actor) ?? search.actor;
+      set.push({
+        id: "actor",
+        label: t`Person or ID: ${name}`,
+        clear: { actor: undefined },
+      });
+    }
+    if (search.since !== undefined) {
+      set.push({
+        id: "since",
+        label: i18n._(periodWords[search.since]),
+        clear: { since: undefined },
+      });
+    }
+    if (search.from !== undefined || search.to !== undefined) {
+      const start = search.from === undefined ? "…" : formatDay(search.from);
+      const end = search.to === undefined ? "…" : formatDay(search.to);
+      set.push({
+        id: "dates",
+        label: t`${start} to ${end}`,
+        clear: { from: undefined, to: undefined },
+      });
+    }
+    if (search.type !== undefined) {
+      const type = i18n._(typeLabels[search.type]);
+      set.push({
+        id: "type",
+        label: t`Type: ${type}`,
+        clear: { type: undefined },
+      });
+    }
+    if (search.by !== undefined) {
+      const kind = i18n._(kindWords[search.by]);
+      set.push({
+        id: "by",
+        label: t`Done by: ${kind}`,
+        clear: { by: undefined },
+      });
+    }
+    if (search.action !== undefined) {
+      const event = eventLabel(search.action);
+      set.push({
+        id: "action",
+        label: t`Event: ${event}`,
+        clear: { action: undefined },
+      });
+    }
+    if (search.target !== undefined) {
+      const { target } = search;
+      set.push({
+        id: "target",
+        label: t`About: ${target}`,
+        clear: { target: undefined },
+      });
+    }
+    if (search.archive === true) {
+      set.push({
+        id: "archive",
+        label: t`In the archive`,
+        clear: { archive: undefined },
+      });
+    }
+    return set;
+  };
+};
+
+/** The filters set, a chip each to take one away, and Clear all; nothing while none is. */
+const SetFilterChips = ({
   search,
   directory,
 }: {
   search: LogSearch;
   directory: Directory;
-}) => (
-  <div {...stylex.props(styles.bar)}>
-    <LogSearchField directory={directory} search={search} />
-    <LogFiltersControl search={search} />
-    <LogExport search={search} />
-  </div>
-);
-
-/** Who did it, by name where the page knows it, and the ID to filter by. */
-export const actorOf = (
-  actor: AuditActor,
-  directory: Directory
-): { label: string; id?: string } => {
-  if (actor.type === "person") {
-    const name = personName(directory, actor.userId);
-    if (actor.via !== undefined) {
-      const app = chatPlatformName(actor.via);
-      return { label: i18n._(msg`${name}, in ${app}`), id: actor.userId };
-    }
-    return { label: name, id: actor.userId };
+}) => {
+  const { t } = useLingui();
+  const navigate = useNavigate();
+  const refilter = useRefilter(search);
+  const set = useSetFilters()(search, directory);
+  if (set.length === 0) {
+    return null;
   }
-  if (actor.type === "staff") {
-    const name = personName(directory, actor.userId);
-    return { label: i18n._(msg`${name} (Grasp staff)`), id: actor.userId };
-  }
-  if (actor.type === "agent") {
-    const { agentId } = actor;
-    // Its name where the page read it; "Agent <id>" where it didn't.
-    const agent =
-      directory.agents?.has(agentId) === true
-        ? agentName(directory, agentId)
-        : i18n._(msg`Agent ${agentId}`);
-    const person = personName(directory, actor.onBehalfOf);
-    if (actor.via !== undefined) {
-      const app = chatPlatformName(actor.via);
-      return {
-        label: i18n._(msg`${agent} for ${person}, in ${app}`),
-        id: agentId,
-      };
-    }
-    return {
-      label: i18n._(msg`${agent} for ${person}`),
-      id: agentId,
-    };
-  }
-  if (actor.type === "app") {
-    return {
-      label: `${appName(directory, actor.appId)} (${actor.part})`,
-      id: actor.appId,
-    };
-  }
-  if (actor.type === "workflow") {
-    const app = appName(directory, actor.appId);
-    const { workflowId } = actor;
-    return {
-      label: i18n._(msg`${ph({ app })}: run of ${workflowId}`),
-      id: actor.runId,
-    };
-  }
-  // The platform itself: a name, the same in every language.
-  return { label: "Grasp" };
+  return (
+    <div {...stylex.props(styles.chips)}>
+      {set.map((filter) => (
+        <Badge
+          key={filter.id}
+          onRemove={() => {
+            refilter(filter.clear);
+          }}
+          variant="secondary"
+        >
+          {filter.label}
+        </Badge>
+      ))}
+      <Button
+        onClick={() => {
+          void navigate({ to: "/settings/audit", search: logSearchOf({}) });
+        }}
+        size="xs"
+        variant="ghost"
+      >
+        {t`Clear all`}
+      </Button>
+    </div>
+  );
 };
 
 /**
- * When an entry was received, short, as the page's language writes it:
- * "3 Oct, 14:05", with its year where it isn't this one.
+ * Export: a dialog that says what the export will hold (every event the
+ * filters match, oldest first, the archive too where it is searched) and
+ * in which form, then downloads it. Core records the export before it
+ * sends anything, and checks the session again as it reads each page.
+ */
+const LogExport = ({
+  search,
+  filter,
+  directory,
+}: {
+  search: LogSearch;
+  filter: LogFilter;
+  directory: Directory;
+}) => {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  const [format, setFormat] = useState<AuditExportFormat>("csv");
+  const archive = search.archive === true;
+  const set = useSetFilters()(search, directory).filter(
+    ({ id }) => id !== "archive"
+  );
+  const most = formatNumber(auditExportMaxRecords);
+  return (
+    <Dialog onOpenChange={setOpen} open={open}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="outline">
+          <Icon icon={DownloadIcon} />
+          {t`Export`}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t`Export the audit trail`}</DialogTitle>
+          <DialogDescription>
+            {t`Every event the filters match, oldest first, to keep as evidence for an audit or an investigation.`}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <section {...stylex.props(styles.section)}>
+            <h3 {...stylex.props(styles.sectionTitle)}>{t`What it holds`}</h3>
+            {set.length === 0 ? (
+              <Text color="muted" size="sm">
+                {archive
+                  ? t`Every event, the archived ones included.`
+                  : t`Every event in the trail.`}
+              </Text>
+            ) : (
+              <>
+                <div {...stylex.props(styles.scope)}>
+                  {set.map(({ id, label }) => (
+                    <Badge key={id} variant="outline">
+                      {label}
+                    </Badge>
+                  ))}
+                </div>
+                {archive ? (
+                  <Text color="muted" size="sm">
+                    {t`The archived events that match are included.`}
+                  </Text>
+                ) : null}
+              </>
+            )}
+          </section>
+          <section {...stylex.props(styles.section)}>
+            <h3 {...stylex.props(styles.sectionTitle)}>{t`Format`}</h3>
+            <RadioGroup
+              aria-label={t`Format`}
+              onValueChange={(value) => {
+                setFormat(value === "json" ? "json" : "csv");
+              }}
+              value={format}
+            >
+              <div {...stylex.props(styles.formats)}>
+                <Field orientation="horizontal">
+                  <RadioGroupItem value="csv" />
+                  <FieldContent>
+                    <FieldLabel>{t`CSV, for a spreadsheet`}</FieldLabel>
+                    <FieldDescription>
+                      {t`A row per event: when, what, who for whom, what it was about, and its place and hash in the chain.`}
+                    </FieldDescription>
+                  </FieldContent>
+                </Field>
+                <Field orientation="horizontal">
+                  <RadioGroupItem value="json" />
+                  <FieldContent>
+                    <FieldLabel>{t`JSON, as evidence`}</FieldLabel>
+                    <FieldDescription>
+                      {t`Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification.`}
+                    </FieldDescription>
+                  </FieldContent>
+                </Field>
+              </div>
+            </RadioGroup>
+          </section>
+          <Text color="muted" size="sm">
+            {t`Holds up to ${most} events. Grasp records each export in the audit trail.`}
+          </Text>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose variant="outline">{t`Cancel`}</DialogClose>
+          <Button
+            size="sm"
+            onClick={() => {
+              // Core sends it as a file to save: the page stays.
+              window.location.assign(exportHref(filter, format, archive));
+              setOpen(false);
+            }}
+          >
+            <Icon icon={DownloadIcon} />
+            {t`Download`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+/** The bar over the events: the filters, each applied as it's chosen, and Export at the end; the filters set under it. */
+export const LogBar = ({
+  search,
+  directory,
+  filter,
+}: {
+  search: LogSearch;
+  directory: Directory;
+  filter: LogFilter;
+}) => (
+  <>
+    <div {...stylex.props(styles.bar)}>
+      <LogSearchField directory={directory} search={search} />
+      <WhenFilter search={search} />
+      <TypeFilter search={search} />
+      <ByFilter search={search} />
+      <EventFilter search={search} />
+      <span {...stylex.props(styles.end)}>
+        <ArchiveSwitch search={search} />
+        <LogExport directory={directory} filter={filter} search={search} />
+      </span>
+    </div>
+    <SetFilterChips directory={directory} search={search} />
+  </>
+);
+
+/**
+ * When an entry was received, to the second, as the page's language
+ * writes it: "3 Oct, 14:05:09", with its year where it isn't this one.
  */
 const entryTime = (iso: string): string => {
   const at = new Date(iso);
@@ -628,45 +861,8 @@ const entryTime = (iso: string): string => {
       : { year: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
   }).format(at);
-};
-
-/** What the entry did, in words; the action as recorded where there are none. */
-export const entryWords = (
-  event: Pick<AuditEvent, "action" | "detail"> | null | undefined
-): string => {
-  if (event === null || event === undefined) {
-    return i18n._(msg`Unreadable event`);
-  }
-  const text = actionWords(event.action);
-  return (
-    detailWords(event) ?? (text === undefined ? event.action : i18n._(text))
-  );
-};
-
-/** The icon for who did it, where they have no face: an agent, an App, a run, Grasp. */
-export const actorIcon = (actor: AuditActor): IconData => {
-  switch (actor.type) {
-    case "agent": {
-      return WandSparklesIcon;
-    }
-    case "app": {
-      return AppWindowIcon;
-    }
-    case "workflow": {
-      return WorkflowIcon;
-    }
-    case "system": {
-      return ServerIcon;
-    }
-    case "person":
-    case "staff": {
-      return CircleUserIcon;
-    }
-    default: {
-      return actor satisfies never;
-    }
-  }
 };
 
 /** Who did it: a person's face, or their kind's icon, before the name. */
@@ -712,55 +908,39 @@ interface EventColumnWords {
   event: string;
   by: string;
   type: string;
-  details: string;
   notVerified: string;
-  detailsOf: (seq: number) => string;
+  untyped: string;
 }
 
-/** What kind of event it is (a read, an action, a decision…): words, not a badge, so nothing in the row looks pressable but its button. */
-const typeColumn = (header: string): DataTableColumn<AuditRecord> => ({
-  id: "type",
-  header,
-  value: (record) => record.type ?? "",
-  cell: (record) =>
-    record.type === null ? (
-      "–"
-    ) : (
-      <Text as="span" color="muted" size="sm">
-        {i18n._(typeLabels[record.type])}
-      </Text>
-    ),
-});
-
 /**
- * The events table's columns, as Data table takes them: when, what (with
- * a mark where it didn't verify), by whom, its type, and a way to its
- * details.
+ * The events table's columns, as Data table takes them: when (the row's
+ * press area, which opens its details), what (with a mark where it didn't
+ * verify), by whom, and its type.
  */
 const columns = ({
   directory,
-  onDetails,
-  withType,
   words,
 }: {
   directory: Directory;
-  onDetails: (record: AuditRecord) => void;
-  /** Without it while the details stand beside the table, which say the type. */
-  withType: boolean;
   words: EventColumnWords;
 }): DataTableColumn<AuditRecord>[] => [
   {
     id: "when",
     header: words.when,
     value: (record) => record.receivedAt,
-    cell: (record) => entryTime(record.receivedAt),
+    text: (record) => entryTime(record.receivedAt),
+    cell: (record) => (
+      <span {...stylex.props(styles.figures)}>
+        {entryTime(record.receivedAt)}
+      </span>
+    ),
   },
   {
     id: "event",
     header: words.event,
-    value: (record) => record.event?.action ?? "",
+    value: (record) => entryWords(record.event),
     cell: (record) => (
-      <span {...stylex.props(styles.event)}>
+      <span {...stylex.props(styles.what)}>
         {entryWords(record.event)}
         {record.verified ? null : (
           <Badge size="sm" variant="warning">
@@ -773,55 +953,116 @@ const columns = ({
   {
     id: "by",
     header: words.by,
-    value: (record) => record.event?.actor.type ?? "",
+    value: (record) =>
+      record.event === null ? "" : actorOf(record.event.actor, directory).label,
     cell: (record) => <EntryWho directory={directory} record={record} />,
   },
-  ...(withType ? [typeColumn(words.type)] : []),
   {
-    id: "details",
-    header: words.details,
-    align: "end",
-    control: true,
-    value: () => "",
+    id: "type",
+    header: words.type,
+    value: (record) =>
+      record.type === null ? words.untyped : i18n._(typeLabels[record.type]),
+    hideBelow: "sm",
+    // Words, not a badge: nothing in the row looks pressable but the row.
     cell: (record) => (
-      <Button
-        aria-label={words.detailsOf(record.seq)}
-        onClick={() => {
-          onDetails(record);
-        }}
-        size="icon-xs"
-        variant="ghost"
-      >
-        <Icon icon={ChevronRightIcon} />
-      </Button>
+      <Text as="span" color="muted" size="sm">
+        {record.type === null ? words.untyped : i18n._(typeLabels[record.type])}
+      </Text>
     ),
   },
 ];
 
 /**
+ * The open event's details, in a sheet over the trail: Escape, the shade
+ * or its close button shuts it, and focus goes back to the row that opened
+ * it. Newer and Older step to the next event on the page without closing.
+ */
+const EventSheet = ({
+  records,
+  open,
+  shown,
+  directory,
+  onShow,
+  onClose,
+}: {
+  records: readonly AuditRecord[];
+  /** The event whose details show, kept while the sheet slides out. */
+  open: AuditRecord | undefined;
+  shown: boolean;
+  directory: Directory;
+  onShow: (record: AuditRecord) => void;
+  onClose: () => void;
+}) => {
+  const { t } = useLingui();
+  const at =
+    open === undefined ? -1 : records.findIndex(({ seq }) => seq === open.seq);
+  const newer = records[at - 1];
+  const older = at === -1 ? undefined : records[at + 1];
+  return (
+    <Sheet
+      onOpenChange={(next: boolean) => {
+        if (!next) {
+          onClose();
+        }
+      }}
+      open={shown}
+    >
+      <SheetContent
+        aria-label={t`Event details`}
+        showCloseButton={false}
+        size="lg"
+      >
+        {open === undefined ? null : (
+          <EventInspector
+            directory={directory}
+            framed={false}
+            onClose={onClose}
+            onNewer={
+              newer === undefined
+                ? undefined
+                : () => {
+                    onShow(newer);
+                  }
+            }
+            onOlder={
+              older === undefined
+                ? undefined
+                : () => {
+                    onShow(older);
+                  }
+            }
+            record={open}
+          />
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+};
+
+/**
  * The events that match, newest first, 25 a page with Newer and Older:
  * the first of core's pages as the page read it, then each older one asked
- * for once Older reaches past what is here. Keyed by the filters and the
- * first page where it's used, so every new read starts from its own first
- * page. An event's details open beside the table (`onDetails`).
+ * for once Older reaches past what is here, with the filter the page read
+ * with. Keyed by the filters and the first page where it's used, so every
+ * new read starts from its own first page. A press anywhere on a row opens
+ * its details in a sheet over the trail.
  */
 export const LogRecords = ({
   first,
   search,
+  filter,
   directory,
-  onDetails,
-  beside = false,
 }: {
   first: AuditPage;
   search: LogSearch;
+  filter: LogFilter;
   directory: Directory;
-  onDetails: (record: AuditRecord) => void;
-  /** The details stand beside the table, so it leaves out what they say. */
-  beside?: boolean;
 }) => {
   const [older, setOlder] = useState<AuditRecord[]>([]);
   const [next, setNext] = useState(first.next);
   const [at, setAt] = useState(0);
+  const [open, setOpen] = useState<AuditRecord>();
+  const [shownOpen, setShownOpen] = useState(false);
   const { busy, failure, run } = useCoreAction();
   const { t } = useLingui();
   const records = [...first.records, ...older];
@@ -829,6 +1070,10 @@ export const LogRecords = ({
   // Whether a page lies past this one: one here already, or more in core.
   const hasOlder = records.length > (at + 1) * pageSize || next !== null;
   const archive = search.archive === true;
+  const show = (record: AuditRecord): void => {
+    setOpen(record);
+    setShownOpen(true);
+  };
   const goOlder = async (): Promise<void> => {
     // Core's pages hold what it holds (fewer than 25 may match): read on
     // until there is a page past this one, or core has no more. What comes
@@ -842,8 +1087,8 @@ export const LogRecords = ({
       const page = await run(
         async ({ audit }) =>
           archive
-            ? await audit.searchArchive(auditFilterOf(search), before)
-            : await audit.search(auditFilterOf(search), before),
+            ? await audit.searchArchive(filter, before)
+            : await audit.search(filter, before),
         undefined,
         { repeatable: true }
       );
@@ -889,16 +1134,13 @@ export const LogRecords = ({
   }
   const eventColumns = columns({
     directory,
-    onDetails,
-    withType: !beside,
     words: {
       when: t`When`,
       event: t`Event`,
       by: t`By`,
       type: t`Type`,
-      details: t`Details`,
       notVerified: t`Not verified`,
-      detailsOf: (seq) => t`Details of event ${seq}`,
+      untyped: t`Other`,
     },
   });
   const firstShown = at * pageSize + 1;
@@ -911,6 +1153,8 @@ export const LogRecords = ({
         columns={eventColumns}
         density="compact"
         getRowId={(record) => String(record.seq)}
+        isRowActive={(record) => shownOpen && record.seq === open?.seq}
+        onRowClick={show}
         rows={shown}
       />
       <nav aria-label={t`Pages of events`} {...stylex.props(styles.pager)}>
@@ -941,6 +1185,16 @@ export const LogRecords = ({
       {failure === undefined ? null : (
         <RowAlert variant="destructive">{failure}</RowAlert>
       )}
+      <EventSheet
+        directory={directory}
+        onClose={() => {
+          setShownOpen(false);
+        }}
+        onShow={show}
+        open={open}
+        records={shown}
+        shown={shownOpen}
+      />
     </>
   );
 };

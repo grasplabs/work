@@ -135,11 +135,11 @@ msgstr "{added, plural, =0 {Keine Zeilen hinzugefügt} one {# Zeile hinzugefügt
 msgid "{added} added"
 msgstr "{added} hinzugefügt"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "{agent} for {person}"
 msgstr "{agent} für {person}"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "{agent} for {person}, in {app}"
 msgstr "{agent} für {person}, in {app}"
 
@@ -200,7 +200,7 @@ msgstr "{app}, eigenes Konto von {whose}"
 msgid "{app}, shared: {whose}"
 msgstr "{app}, geteilt: {whose}"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "{app}: run of {workflowId}"
 msgstr "{app}: Ausführung von {workflowId}"
 
@@ -1009,7 +1009,7 @@ msgstr "{name} · mit {teams}"
 msgid "{name} ({apart})"
 msgstr "{name} ({apart})"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "{name} (Grasp staff)"
 msgstr "{name} (Grasp-Team)"
 
@@ -1165,7 +1165,7 @@ msgstr "{name} nutzt nur diese Apps, soweit seine Arten von Arbeit es erlauben."
 msgid "{name}, as your team sees it"
 msgstr "{name}, wie Ihr Team es sieht"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "{name}, in {app}"
 msgstr "{name}, in {app}"
 
@@ -1461,10 +1461,6 @@ msgstr "{seconds, plural, one {# Sekunde nachgedacht} other {# Sekunden nachgeda
 msgid "{seconds, plural, one {Your AI provider is busy. Grasp tries again in # second.} other {Your AI provider is busy. Grasp tries again in # seconds.}}"
 msgstr "{seconds, plural, one {Ihr KI-Anbieter ist ausgelastet. Grasp versucht es in # Sekunde erneut.} other {Ihr KI-Anbieter ist ausgelastet. Grasp versucht es in # Sekunden erneut.}}"
 
-#: src/activity/audit-log.tsx
-msgid "{set, plural, one {Filters, # set} other {Filters, # set}}"
-msgstr "{set, plural, one {Filter, # gesetzt} other {Filter, # gesetzt}}"
-
 #: src/frame/ui-words.tsx
 msgid "{share} of {source}"
 msgstr "{share} von {source}"
@@ -1528,6 +1524,10 @@ msgstr "{sources, plural, one {Zeitraubende Arbeit, die sich automatisieren lie�
 #: src/agents/own-agents-admin.tsx
 msgid "{spent} this month"
 msgstr "{spent} in diesem Monat"
+
+#: src/activity/audit-log.tsx
+msgid "{start} to {end}"
+msgstr "{start} bis {end}"
 
 #: src/settings/event-source-activity.tsx
 msgid "{started, plural, one {Started # workflow} other {Started # workflows}}"
@@ -1894,6 +1894,14 @@ msgstr "Eine Verbindung hat nur einen Teil der Änderungen gesendet, daher wurde
 msgid "A connection that works has taken its place, so this one can be disconnected now."
 msgstr "Eine funktionierende Verbindung hat ihren Platz eingenommen, daher kann diese jetzt getrennt werden."
 
+#: src/activity/audit-words.ts
+msgid "A connection's account changed at its provider"
+msgstr "Das Konto einer Verbindung hat sich bei ihrem Anbieter geändert"
+
+#: src/activity/audit-words.ts
+msgid "A connector's server changed its tools"
+msgstr "Der Server eines Connectors hat seine Werkzeuge geändert"
+
 #: src/brain/own-export.tsx
 msgid "A copy of everything the Brain keeps for you alone: your own sources and what it remembers from them. Only you can make it and download it, and it is deleted when your data is erased."
 msgstr "Eine Kopie von allem, was das Brain nur für Sie aufbewahrt: Ihre eigenen Quellen und was es daraus behält. Nur Sie können sie erstellen und herunterladen, und sie wird mit Ihren Daten gelöscht."
@@ -1947,6 +1955,10 @@ msgstr "Ein ehemaliges Mitglied"
 msgid "A gap: this connection can’t tell Grasp what changed in it, so Grasp sees only what is done there through Grasp."
 msgstr "Eine Lücke: Diese Verbindung kann Grasp nicht sagen, was sich darin geändert hat, also sieht Grasp nur, was dort über Grasp erledigt wird."
 
+#: src/activity/audit-words.ts
+msgid "A held action expired before anyone confirmed it"
+msgstr "Eine zurückgehaltene Aktion ist abgelaufen, bevor jemand sie bestätigt hat"
+
 #: src/workflows/resource-params.tsx
 msgid "A JSON value"
 msgstr "Ein JSON-Wert"
@@ -1954,6 +1966,14 @@ msgstr "Ein JSON-Wert"
 #: src/connections/add-connector.tsx
 msgid "A key in a header"
 msgstr "Ein Schlüssel in einem Header"
+
+#: src/activity/audit-words.ts
+msgid "A later decision replaced a skill's retirement"
+msgstr "Eine spätere Entscheidung hat die Außerdienststellung eines Skills ersetzt"
+
+#: src/activity/audit-words.ts
+msgid "A later decision replaced a skill's share"
+msgstr "Eine spätere Entscheidung hat das Teilen eines Skills ersetzt"
 
 #: src/settings/interview-links.tsx
 msgid "A link that goes out later shows here, to send."
@@ -2043,6 +2063,10 @@ msgstr "Eine Erinnerung geht nur an den Tagen hinaus, an denen die Interviews la
 #: src/agents/agent-templates.ts
 msgid "A report with four parts: Done, Late, Needs a decision, and The three things that matter most."
 msgstr "Ein Bericht in vier Teilen: Erledigt, Verspätet, Braucht eine Entscheidung und Die drei wichtigsten Dinge."
+
+#: src/activity/audit-log.tsx
+msgid "A row per event: when, what, who for whom, what it was about, and its place and hash in the chain."
+msgstr "Eine Zeile pro Ereignis: wann, was, wer für wen, worum es ging, und seine Stelle und sein Hash in der Kette."
 
 #: src/inbox/items.ts
 msgid "A run of {name} waits for your answer. Nothing more happens in it until someone answers, or until it stops waiting."
@@ -2194,8 +2218,8 @@ msgid "About two weeks later we wrap up, once I’ve heard from each of them."
 msgstr "Etwa zwei Wochen später schließen wir ab, wenn ich mit allen gesprochen habe."
 
 #: src/activity/audit-log.tsx
-msgid "About, by ID"
-msgstr "Betrifft, nach ID"
+msgid "About: {target}"
+msgstr "Betrifft: {target}"
 
 #: src/frame/ui-words.tsx
 msgid "Accept"
@@ -2255,8 +2279,11 @@ msgctxt "what the Brain remembers about something"
 msgid "Account owner"
 msgstr "Kundenverantwortliche Person"
 
+#: src/activity/audit-words.ts
+msgid "Acted on the Brain's report"
+msgstr "Auf den Bericht des Brain reagiert"
+
 #: src/activity/audit-event.tsx
-#: src/activity/audit-log.tsx
 #: src/activity/type-labels.ts
 #: src/workflows/workflow-flow.tsx
 msgid "Action"
@@ -2311,6 +2338,14 @@ msgstr "Aktivität"
 msgctxt "what a workflow did lately"
 msgid "Activity"
 msgstr "Aktivität"
+
+#: src/activity/audit-event.tsx
+msgid "Actor"
+msgstr "Akteur"
+
+#: src/activity/audit-event.tsx
+msgid "Actor ID"
+msgstr "Akteur-ID"
 
 #: src/interview/start.tsx
 msgid "Actually, let’s start now"
@@ -2562,6 +2597,10 @@ msgid "Added"
 msgstr "Ergänzt"
 
 #: src/activity/audit-words.ts
+msgid "Added a connector by its server's address"
+msgstr "Einen Connector über die Adresse seines Servers hinzugefügt"
+
+#: src/activity/audit-words.ts
 msgid "Added a document to an agent"
 msgstr "Einem Agenten ein Dokument hinzugefügt"
 
@@ -2570,12 +2609,20 @@ msgid "Added a member to an App"
 msgstr "Ein Mitglied zu einer App hinzugefügt"
 
 #: src/activity/audit-words.ts
+msgid "Added a shared skill to the company's skills"
+msgstr "Einen geteilten Skill zu den Skills des Unternehmens hinzugefügt"
+
+#: src/activity/audit-words.ts
 msgid "Added a webhook to an App"
 msgstr "Hat einer App einen Webhook hinzugefügt"
 
 #: src/activity/audit-words.ts
 msgid "Added an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters hinzugefügt"
+
+#: src/activity/audit-words.ts
+msgid "Added an integration to an App"
+msgstr "Einer App eine Integration hinzugefügt"
 
 #: src/agents/agent-apps-card.tsx
 msgid "Added by hand"
@@ -2698,7 +2745,7 @@ msgstr "Agent"
 msgid "Agent {agent}"
 msgstr "Agent {agent}"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "Agent {agentId}"
 msgstr "Agent {agentId}"
 
@@ -2710,6 +2757,7 @@ msgstr "Agent für {person}"
 msgid "Agent not found"
 msgstr "Agent nicht gefunden"
 
+#: src/activity/audit-log.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/tabs.tsx
 #: src/brain/sources-page.tsx
@@ -2833,6 +2881,10 @@ msgstr "Dezimalzahlen erlauben"
 msgctxt "go to the Inbox to allow a trigger"
 msgid "Allow it"
 msgstr "Erlauben"
+
+#: src/activity/audit-words.ts
+msgid "Allowed more tools of a connected app"
+msgstr "Weitere Werkzeuge einer verbundenen App erlaubt"
 
 #: src/connections/connection-tools.tsx
 msgid "Allowed tools"
@@ -2967,6 +3019,10 @@ msgstr "Eine App"
 #: src/error-words.ts
 msgid "An App can only be shared with a person or a team in your company."
 msgstr "Eine App kann nur mit einer Person oder einem Team in Ihrem Unternehmen geteilt werden."
+
+#: src/activity/audit-words.ts
+msgid "An App read the organization's people"
+msgstr "Eine App hat die Personen der Organisation gelesen"
 
 #: src/chat/approvals.tsx
 msgid "An App that was removed"
@@ -3213,6 +3269,10 @@ msgstr "Beantwortet von {deciders}"
 msgid "Answered on {date}."
 msgstr "Beantwortet am {date}."
 
+#: src/activity/audit-words.ts
+msgid "Answered one of the Brain's questions"
+msgstr "Eine der Fragen des Brain beantwortet"
+
 #: src/brain/brain.ts
 #: src/inbox/item-detail.tsx
 msgid "Answered: {question}"
@@ -3247,6 +3307,10 @@ msgstr "Beantwortet die Fragen des Teams mit dem Wissen des Unternehmens."
 msgid "Any app with its own MCP server. Grasp keeps the access in your deployment, and people connect it from its page."
 msgstr "Jede App mit eigenem MCP-Server. Grasp bewahrt den Zugang in Ihrer Bereitstellung auf, und alle verbinden sie auf ihrer Seite."
 
+#: src/activity/audit-log.tsx
+msgid "Any event"
+msgstr "Jedes Ereignis"
+
 #: src/workflows/binding-approvals.tsx
 msgid "Any event its connection reports of the types its contract admits"
 msgstr "Jedes Ereignis, das seine Verbindung meldet, von den Typen, die sein Vertrag zulässt"
@@ -3256,8 +3320,16 @@ msgid "Any event its webhook source sends of the types its contract admits"
 msgstr "Jedes Ereignis, das seine Webhook-Quelle sendet, von den Typen, die sein Vertrag zulässt"
 
 #: src/activity/audit-log.tsx
+msgid "Any time"
+msgstr "Gesamter Zeitraum"
+
+#: src/activity/audit-log.tsx
 msgid "Any type"
 msgstr "Jeder Typ"
+
+#: src/activity/audit-log.tsx
+msgid "Anyone"
+msgstr "Alle"
 
 #: src/agents/own-agents-admin.tsx
 msgid "Anyone in the company can make agents of their own."
@@ -3375,6 +3447,10 @@ msgstr "Genehmigt"
 msgid "Approved a page's code"
 msgstr "Den Code einer Seite genehmigt"
 
+#: src/activity/audit-words.ts
+msgid "Approved a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens genehmigt"
+
 #: src/workflows/files-and-apps.tsx
 msgid "Approved by {approver} on {at}"
 msgstr "Freigegeben von {approver} am {at}"
@@ -3390,6 +3466,14 @@ msgstr "Genehmigt in {left} s"
 #: src/activity/audit-words.ts
 msgid "Approved packages"
 msgstr "Pakete genehmigt"
+
+#: src/activity/audit-words.ts
+msgid "Approved sharing a skill with the company"
+msgstr "Das Teilen eines Skills mit dem Unternehmen genehmigt"
+
+#: src/activity/audit-words.ts
+msgid "Approved what a workflow may reach"
+msgstr "Genehmigt, worauf ein Workflow zugreifen darf"
 
 #: src/brain/skills-page.tsx
 msgid "Approved, but a later decision on this skill came before it was added."
@@ -3440,6 +3524,7 @@ msgstr "Mit der Freigabe ersetzt er den eigenen Skill {name} des Unternehmens f�
 msgid "Approving it replaces the team {team}'s own skill {name} for its members."
 msgstr "Mit der Freigabe ersetzt er den eigenen Skill {name} des Teams {team} für seine Mitglieder."
 
+#: src/activity/audit-log.tsx
 #: src/agents/agent-apps-card.tsx
 #: src/agents/setup/apps-picker.tsx
 #: src/agents/setup/review-step.tsx
@@ -3521,6 +3606,10 @@ msgctxt "an App put away"
 msgid "Archived"
 msgstr "Archiviert"
 
+#: src/activity/audit-words.ts
+msgid "Archived a chat"
+msgstr "Einen Chat archiviert"
+
 #: src/chat/chat-window.tsx
 msgid "Archived chats"
 msgstr "Archivierte Chats"
@@ -3561,6 +3650,10 @@ msgstr "Als"
 #: src/inbox/request-details.tsx
 msgid "as {binding}"
 msgstr "als {binding}"
+
+#: src/activity/audit-event.tsx
+msgid "As an export holds it"
+msgstr "So, wie ein Export es enthält"
 
 #: src/settings/stephen-settings.tsx
 msgid "As for Stephen"
@@ -3741,6 +3834,14 @@ msgstr "Angefragt <0>{asked}</0>"
 msgid "Asked for a permission"
 msgstr "Eine Berechtigung angefragt"
 
+#: src/activity/audit-words.ts
+msgid "Asked for an action on the Brain's report"
+msgstr "Eine Aktion zum Bericht des Brain angefragt"
+
+#: src/activity/audit-words.ts
+msgid "Asked for an app that isn't offered yet"
+msgstr "Eine App angefragt, die noch nicht angeboten wird"
+
 #: src/inbox/request-details.tsx
 msgid "asked for by the agent, in their chat"
 msgstr "vom Agenten angefragt, in dessen Chat"
@@ -3797,6 +3898,10 @@ msgstr "Gebeten zu löschen, was das Brain aus einer geteilten Verbindung gespei
 #: src/activity/audit-words.ts
 msgid "Asked to send, edit or delete a chat app message as the company's bot"
 msgstr "Das Senden, Bearbeiten oder Löschen einer Chat-App-Nachricht als Bot des Unternehmens angefragt"
+
+#: src/activity/audit-words.ts
+msgid "Asked to share a skill with the company"
+msgstr "Darum gebeten, einen Skill mit dem Unternehmen zu teilen"
 
 #: src/chat/thread.tsx
 msgid "Asked you about {list}"
@@ -4006,6 +4111,10 @@ msgstr "Tools sperren"
 msgid "Blocked"
 msgstr "Gesperrt"
 
+#: src/activity/audit-words.ts
+msgid "Blocked a connector's tool"
+msgstr "Ein Werkzeug eines Connectors gesperrt"
+
 #: src/connections/app/words.ts
 msgid "Blocked for your company"
 msgstr "Für Ihr Unternehmen gesperrt"
@@ -4036,6 +4145,10 @@ msgstr "Ziele der Geschäftsführung"
 #: src/apps/resource-bindings.tsx
 msgid "Bound"
 msgstr "Gebunden"
+
+#: src/activity/audit-words.ts
+msgid "Bound a workflow to an App"
+msgstr "Einen Workflow an eine App gebunden"
 
 #: src/apps/resource-bindings.tsx
 msgid "Bound to"
@@ -4071,6 +4184,10 @@ msgid "Brought back a dismissed opportunity"
 msgstr "Eine verworfene Chance zurückgeholt"
 
 #: src/activity/audit-words.ts
+msgid "Brought back an archived chat"
+msgstr "Einen archivierten Chat zurückgeholt"
+
+#: src/activity/audit-words.ts
 msgid "Brought changes from a connected system into the Brain"
 msgstr "Hat Änderungen aus einem verbundenen System ins Brain übernommen"
 
@@ -4102,6 +4219,14 @@ msgstr "Wird gebaut…"
 #: src/settings/roles.ts
 msgid "Builds Apps and workflows, and asks for the permissions they need."
 msgstr "Erstellt Apps und Workflows und beantragt die nötigen Berechtigungen."
+
+#: src/activity/audit-words.ts
+msgid "Built a version of a workflow"
+msgstr "Eine Version eines Workflows gebaut"
+
+#: src/activity/audit-words.ts
+msgid "Built a version of an App"
+msgstr "Eine Version einer App gebaut"
 
 #: src/activity/audit-words.ts
 msgid "Built approved packages"
@@ -4183,6 +4308,10 @@ msgid "Called a model"
 msgstr "Ein Modell aufgerufen"
 
 #: src/activity/audit-words.ts
+msgid "Called an App outside Grasp"
+msgstr "Eine App von außerhalb von Grasp aufgerufen"
+
+#: src/activity/audit-words.ts
 msgid "Called another App"
 msgstr "Eine andere App aufgerufen"
 
@@ -4219,6 +4348,7 @@ msgstr "Nicht lesbar"
 msgid "Can't be shown right now."
 msgstr "Kann gerade nicht angezeigt werden."
 
+#: src/activity/audit-log.tsx
 #: src/agents/agent-page.tsx
 #: src/agents/agent-wakes.tsx
 #: src/apps/app-access-requests.tsx
@@ -4288,6 +4418,10 @@ msgstr "Karussell"
 #: src/activity/audit-words.ts
 msgid "Carried out a confirmed write to an App, or failed to"
 msgstr "Eine bestätigte Änderung in einer App ausgeführt, oder es nicht geschafft"
+
+#: src/activity/audit-words.ts
+msgid "Carried out an action asked on the Brain's report, or failed to"
+msgstr "Eine zum Bericht des Brain angefragte Aktion ausgeführt oder dabei gescheitert"
 
 #: src/brain/opportunities-page.tsx
 msgid "Cases a week"
@@ -4425,12 +4559,24 @@ msgid "Changed a connection"
 msgstr "Eine Verbindung geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed a connector"
+msgstr "Einen Connector geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a draft"
+msgstr "Einen Entwurf geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed a member"
 msgstr "Ein Mitglied geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed a member's role"
 msgstr "Die Rolle eines Mitglieds geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a memory in the Brain"
+msgstr "Eine Erinnerung im Brain geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed a permission"
@@ -4445,12 +4591,32 @@ msgid "Changed a team"
 msgstr "Ein Team geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed a team's details"
+msgstr "Die Angaben eines Teams geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a version"
+msgstr "Eine Version geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a webhook source"
+msgstr "Eine Webhook-Quelle geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed a workflow"
 msgstr "Einen Workflow geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed a workflow's parameter"
 msgstr "Einen Parameter eines Workflows geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a workflow's parameters"
+msgstr "Die Parameter eines Workflows geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed a workflow's process"
+msgstr "Den Prozess eines Workflows geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed an agent"
@@ -4463,6 +4629,14 @@ msgstr "Eine App geändert"
 #: src/activity/audit-words.ts
 msgid "Changed an App an agent may use"
 msgstr "Eine App geändert, die ein Agent nutzen darf"
+
+#: src/activity/audit-words.ts
+msgid "Changed an App's settings"
+msgstr "Die Einstellungen einer App geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed an organization setting"
+msgstr "Eine Einstellung der Organisation geändert"
 
 #: src/apps/draft-changes.tsx
 msgid "Changed by <0/>"
@@ -4493,6 +4667,10 @@ msgid "Changed knowledge"
 msgstr "Wissen geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed one of the Brain's questions"
+msgstr "Eine der Fragen des Brain geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed the AI providers"
 msgstr "Die KI-Anbieter geändert"
 
@@ -4505,6 +4683,14 @@ msgid "Changed the App's definition"
 msgstr "Die Definition der App geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed the Brain's records"
+msgstr "Die Einträge des Brain geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed the default and fallback models"
 msgstr "Standard- und Ausweichmodelle geändert"
 
@@ -4513,12 +4699,28 @@ msgid "Changed the model for small tasks"
 msgstr "Modell für kleine Aufgaben geändert"
 
 #: src/activity/audit-words.ts
+msgid "Changed the onboarding"
+msgstr "Das Onboarding geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed the organization"
+msgstr "Die Organisation geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed the organization's billing settings"
+msgstr "Die Abrechnungseinstellungen der Organisation geändert"
+
+#: src/activity/audit-words.ts
 msgid "Changed the organization's logo"
 msgstr "Hat das Logo der Organisation geändert"
 
 #: src/activity/audit-words.ts
 msgid "Changed the organization's time zone"
 msgstr "Hat die Zeitzone der Organisation geändert"
+
+#: src/activity/audit-words.ts
+msgid "Changed their name"
+msgstr "Den eigenen Namen geändert"
 
 #: src/frame/ui-words.tsx
 msgid "Changed to {value}"
@@ -4529,6 +4731,14 @@ msgid "Changed what a connection listens for"
 msgstr "Geändert, worauf eine Verbindung achtet"
 
 #: src/activity/audit-words.ts
+msgid "Changed what the Brain is given"
+msgstr "Geändert, was das Brain bekommt"
+
+#: src/activity/audit-words.ts
+msgid "Changed what the Brain kept from a connection"
+msgstr "Geändert, was das Brain aus einer Verbindung behalten hat"
+
+#: src/activity/audit-words.ts
 msgid "Changed whether an App's data goes to code outside Grasp"
 msgstr "Geändert, ob die Daten einer App an Code außerhalb von Grasp gehen"
 
@@ -4537,8 +4747,20 @@ msgid "Changed whether Grasp staff may sign in"
 msgstr "Geändert, ob sich Grasp-Mitarbeitende anmelden dürfen"
 
 #: src/activity/audit-words.ts
+msgid "Changed whether members may make their own agents"
+msgstr "Geändert, ob Mitglieder eigene Agenten erstellen dürfen"
+
+#: src/activity/audit-words.ts
 msgid "Changed which connectors are offered"
 msgstr "Geändert, welche Konnektoren angeboten werden"
+
+#: src/activity/audit-words.ts
+msgid "Changed which tools a connected app allows"
+msgstr "Geändert, welche Werkzeuge eine verbundene App erlaubt"
+
+#: src/activity/audit-words.ts
+msgid "Changed who may ask for a workflow"
+msgstr "Geändert, wer einen Workflow anfragen darf"
 
 #: src/activity/audit-words.ts
 msgid "Changed who may use a shared connection"
@@ -4675,6 +4897,10 @@ msgstr "Prüfen Sie die Rechnungsdaten: eine gültige E-Mail-Adresse, den Firmen
 #: src/frame/ui-words.tsx
 msgid "Check the connection, then try again."
 msgstr "Prüfen Sie die Verbindung und versuchen Sie es erneut."
+
+#: src/activity/audit-words.ts
+msgid "Checked a run's call against its review"
+msgstr "Den Aufruf einer Ausführung mit ihrer Prüfung abgeglichen"
 
 #: src/activity/audit-words.ts
 msgid "Checked the audit trail's chain"
@@ -4834,8 +5060,20 @@ msgid "Choose…"
 msgstr "Auswählen …"
 
 #: src/activity/audit-words.ts
+msgid "Chose a skill for a task"
+msgstr "Einen Skill für eine Aufgabe gewählt"
+
+#: src/activity/audit-words.ts
 msgid "Chose between Grasp's AI and the organization's own key"
 msgstr "Zwischen der KI von Grasp und dem eigenen Schlüssel der Organisation gewählt"
+
+#: src/activity/audit-words.ts
+msgid "Chose what a connection's tool may do in chats"
+msgstr "Gewählt, was ein Werkzeug einer Verbindung in Chats tun darf"
+
+#: src/activity/audit-words.ts
+msgid "Chose which places of a shared connection sync into the Brain"
+msgstr "Gewählt, welche Orte einer geteilten Verbindung ins Brain synchronisiert werden"
 
 #: src/onboarding/language-cards.tsx
 msgid "Chosen"
@@ -4845,7 +5083,6 @@ msgstr "Ausgewählt"
 msgid "Chosen teams"
 msgstr "Ausgewählte Teams"
 
-#: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
 msgid "Clear"
 msgstr "Zurücksetzen"
@@ -4854,6 +5091,10 @@ msgstr "Zurücksetzen"
 msgctxt "empty a table's filter"
 msgid "Clear"
 msgstr "Leeren"
+
+#: src/activity/audit-log.tsx
+msgid "Clear all"
+msgstr "Alle entfernen"
 
 #: src/agents/setup/apps-picker.tsx
 #: src/brain/brain-list.tsx
@@ -4961,6 +5202,10 @@ msgstr "Beendet am {close}"
 #: src/activity/audit-words.ts
 msgid "Closed Grasp to the company"
 msgstr "Grasp für das Unternehmen geschlossen"
+
+#: src/activity/audit-words.ts
+msgid "Closed one of the Brain's questions"
+msgstr "Eine der Fragen des Brain geschlossen"
 
 #: src/brain/activity-page.tsx
 msgid "Closed without an answer"
@@ -5112,6 +5357,14 @@ msgstr "Bestätigt"
 msgctxt "a memory a person confirmed"
 msgid "Confirmed"
 msgstr "Bestätigt"
+
+#: src/activity/audit-words.ts
+msgid "Confirmed a held action"
+msgstr "Eine zurückgehaltene Aktion bestätigt"
+
+#: src/activity/audit-words.ts
+msgid "Confirmed a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung bestätigt"
 
 #: src/activity/audit-words.ts
 msgid "Confirmed a write to an App"
@@ -5360,6 +5613,10 @@ msgctxt "an app's settings section"
 msgid "Connections"
 msgstr "Verbindungen"
 
+#: src/activity/audit-event.tsx
+msgid "Connections service"
+msgstr "Verbindungsdienst"
+
 #: src/apps/resource-bindings.tsx
 #: src/routes/_shell.connectors.$integration.tsx
 msgid "Connector"
@@ -5553,6 +5810,10 @@ msgstr "Adresse kopieren"
 msgid "Copy the answer"
 msgstr "Antwort kopieren"
 
+#: src/activity/audit-event.tsx
+msgid "Copy the event as JSON"
+msgstr "Das Ereignis als JSON kopieren"
+
 #: src/onboarding/team-step.tsx
 msgid "Copy the message"
 msgstr "Nachricht kopieren"
@@ -5705,6 +5966,10 @@ msgstr "Weitere konnten nicht geladen werden. Erneut versuchen"
 msgid "Couldn't make it"
 msgstr "Konnte nicht erstellt werden"
 
+#: src/activity/audit-words.ts
+msgid "Couldn't read a notification an App asked to send"
+msgstr "Eine Benachrichtigung, die eine App senden wollte, war nicht lesbar"
+
 #: src/apps/app-settings.tsx
 msgid "Couldn't refresh. This may be out of date."
 msgstr "Konnte nicht aktualisiert werden. Das ist vielleicht nicht mehr aktuell."
@@ -5765,6 +6030,14 @@ msgstr "Ein Team angelegt"
 msgid "Created a webhook source"
 msgstr "Hat eine Webhook-Quelle erstellt"
 
+#: src/activity/audit-words.ts
+msgid "Created a workflow"
+msgstr "Einen Workflow erstellt"
+
+#: src/activity/audit-words.ts
+msgid "Created an App"
+msgstr "Eine App erstellt"
+
 #: src/drafts/sharing.tsx
 msgid "Created by you. It opens for you, the admins, and whoever it is shared with."
 msgstr "Von Ihnen erstellt. Es öffnet sich für Sie, die Admins und alle, mit denen es geteilt ist."
@@ -5772,6 +6045,10 @@ msgstr "Von Ihnen erstellt. Es öffnet sich für Sie, die Admins und alle, mit d
 #: src/chat/thread.tsx
 msgid "Created the App {name}"
 msgstr "App {name} erstellt"
+
+#: src/activity/audit-words.ts
+msgid "Created the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens erstellt"
 
 #: src/chat/thread.tsx
 msgid "Creating the App {name}"
@@ -5796,17 +6073,13 @@ msgstr "Cron-Felder"
 msgid "Crystal"
 msgstr "Kristall"
 
-#: src/activity/audit-log.tsx
-msgid "CSV"
-msgstr "CSV"
-
 #: src/apps/app-data.tsx
 msgid "CSV file"
 msgstr "CSV-Datei"
 
 #: src/activity/audit-log.tsx
-msgid "CSV, with the archive"
-msgstr "CSV, mit dem Archiv"
+msgid "CSV, for a spreadsheet"
+msgstr "CSV, für eine Tabellenkalkulation"
 
 #: src/workflows/resource-params.tsx
 msgid "Currency"
@@ -5820,6 +6093,10 @@ msgstr "Aktueller Tarif"
 msgctxt "a step's state"
 msgid "current step"
 msgstr "aktueller Schritt"
+
+#: src/activity/audit-log.tsx
+msgid "Custom range"
+msgstr "Eigener Zeitraum"
 
 #: src/brain/memories-page.tsx
 msgctxt "what the Brain remembers about something"
@@ -5883,6 +6160,10 @@ msgctxt "the day a source came in"
 msgid "Date"
 msgstr "Datum"
 
+#: src/activity/audit-log.tsx
+msgid "Dates"
+msgstr "Zeitraum"
+
 #: src/settings/ai-spend.tsx
 #: src/settings/interviews-loading.tsx
 #: src/settings/interviews.tsx
@@ -5936,6 +6217,14 @@ msgstr "Entschieden"
 msgid "Decided on a held action"
 msgstr "Über eine zurückgehaltene Aktion entschieden"
 
+#: src/activity/audit-words.ts
+msgid "Decided on sharing a skill"
+msgstr "Über das Teilen eines Skills entschieden"
+
+#: src/activity/audit-words.ts
+msgid "Decided whether two records are the same thing"
+msgstr "Entschieden, ob zwei Einträge dasselbe sind"
+
 #: src/activity/type-labels.ts
 #: src/routes/decisions.$decision.tsx
 #: src/workflows/workflow-flow.tsx
@@ -5988,6 +6277,14 @@ msgid "Declined"
 msgstr "Abgelehnt"
 
 #: src/activity/audit-words.ts
+msgid "Declined a held action"
+msgstr "Eine zurückgehaltene Aktion abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Declined a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung abgelehnt"
+
+#: src/activity/audit-words.ts
 msgid "Declined a write to an App"
 msgstr "Eine Änderung in einer App abgelehnt"
 
@@ -5998,6 +6295,10 @@ msgstr "Einen dem Unternehmen angebotenen Agenten abgelehnt"
 #: src/inbox/decision-card.tsx
 msgid "Declined by {name} on {date}."
 msgstr "Abgelehnt von {name} am {date}."
+
+#: src/activity/audit-words.ts
+msgid "Declined sharing a skill with the company"
+msgstr "Das Teilen eines Skills mit dem Unternehmen abgelehnt"
 
 #: src/inbox/approval-request.tsx
 #: src/inbox/item-detail.tsx
@@ -6147,8 +6448,20 @@ msgid "Deleted"
 msgstr "Gelöscht"
 
 #: src/activity/audit-words.ts
+msgid "Deleted a batch of the records a deletion reached"
+msgstr "Einen Teil der Einträge gelöscht, die eine Löschung erfasst hat"
+
+#: src/activity/audit-words.ts
+msgid "Deleted a chat"
+msgstr "Einen Chat gelöscht"
+
+#: src/activity/audit-words.ts
 msgid "Deleted a data store"
 msgstr "Einen Datenspeicher gelöscht"
+
+#: src/activity/audit-words.ts
+msgid "Deleted a file"
+msgstr "Eine Datei gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Deleted a team"
@@ -6157,6 +6470,10 @@ msgstr "Ein Team gelöscht"
 #: src/activity/audit-words.ts
 msgid "Deleted a webhook source"
 msgstr "Hat eine Webhook-Quelle gelöscht"
+
+#: src/activity/audit-words.ts
+msgid "Deleted a workflow"
+msgstr "Einen Workflow gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Deleted an agent"
@@ -6171,8 +6488,16 @@ msgid "Deleted an AI provider's key"
 msgstr "Den Schlüssel eines KI-Anbieters gelöscht"
 
 #: src/activity/audit-words.ts
+msgid "Deleted an old release of an App"
+msgstr "Ein altes Release einer App gelöscht"
+
+#: src/activity/audit-words.ts
 msgid "Deleted entries past their retention"
 msgstr "Einträge nach Ablauf ihrer Aufbewahrung gelöscht"
+
+#: src/activity/audit-words.ts
+msgid "Deleted the company's own connector"
+msgstr "Den eigenen Connector des Unternehmens gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Deleted their conversations in chat apps"
@@ -6255,7 +6580,6 @@ msgid "Desktop"
 msgstr "Desktop"
 
 #: src/activity/audit-event.tsx
-#: src/activity/audit-log.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/approval-request.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -6289,10 +6613,6 @@ msgstr "Details für den Support: {reason} (Release {release}, Connect {version}
 #: src/settings/event-sources.tsx
 msgid "Details of {name}"
 msgstr "Details zu {name}"
-
-#: src/activity/audit-log.tsx
-msgid "Details of event {seq}"
-msgstr "Details zu Ereignis {seq}"
 
 #: src/chat/approval-parts.tsx
 msgid "Details: {name}"
@@ -6375,6 +6695,10 @@ msgstr "Hat ein Webhook-Ereignis nicht aufbewahrt: Seine Quelle bewahrt bereits 
 msgid "Didn't keep something noted for the Brain, and recorded why"
 msgstr "Etwas für das Brain Vermerktes nicht gespeichert und den Grund festgehalten"
 
+#: src/activity/audit-words.ts
+msgid "Didn't keep what an agent read through a connection, and recorded why"
+msgstr "Nicht behalten, was ein Agent über eine Verbindung gelesen hat, und den Grund festgehalten"
+
 #: src/agents/agent-overview.tsx
 msgid "Didn't run {when}"
 msgstr "Nicht ausgeführt am {when}"
@@ -6431,6 +6755,10 @@ msgstr "Nicht ausgeführt: Diese Person ist nicht mehr im Unternehmen"
 msgid "Didn't start a workflow from a webhook event"
 msgstr "Hat keinen Workflow aus einem Webhook-Ereignis gestartet"
 
+#: src/activity/audit-words.ts
+msgid "Didn't start a workflow from an email"
+msgstr "Einen Workflow nicht aus einer E-Mail gestartet"
+
 #: src/apps/release-controls.tsx
 msgid "Didn't work"
 msgstr "Hat nicht funktioniert"
@@ -6450,6 +6778,10 @@ msgstr "Alle unveröffentlichten Änderungen verwerfen?"
 #: src/drafts/draft-history.tsx
 msgid "Discard changes"
 msgstr "Änderungen verwerfen"
+
+#: src/activity/audit-words.ts
+msgid "Discarded a draft"
+msgstr "Einen Entwurf verworfen"
 
 #: src/connections/app/words.ts
 #: src/connections/connection-list.tsx
@@ -6638,10 +6970,18 @@ msgctxt "what something known rests on: it happened in a run"
 msgid "Done"
 msgstr "Getan"
 
+#: src/activity/audit-log.tsx
+msgid "Done by"
+msgstr "Ausgeführt von"
+
 #: src/workflows/today-lanes.tsx
 msgctxt "a run that ran alone"
 msgid "done by itself"
 msgstr "von selbst erledigt"
+
+#: src/activity/audit-log.tsx
+msgid "Done by: {kind}"
+msgstr "Ausgeführt von: {kind}"
 
 #: src/brain/work-knowledge.tsx
 msgid "Done in a run"
@@ -6666,6 +7006,10 @@ msgstr "Punkte"
 #: src/frame/ui-words.tsx
 msgid "Double-click or press F2 to rename"
 msgstr "Doppelklicken oder F2 drücken, um umzubenennen"
+
+#: src/activity/audit-log.tsx
+msgid "Download"
+msgstr "Herunterladen"
 
 #: src/frame/ui-words.tsx
 #: src/workflows/run-files.tsx
@@ -6708,6 +7052,14 @@ msgstr "Tabelle herunterladen"
 #: src/activity/audit-words.ts
 msgid "Downloaded a file"
 msgstr "Eine Datei heruntergeladen"
+
+#: src/activity/audit-words.ts
+msgid "Downloaded a run's file"
+msgstr "Eine Datei einer Ausführung heruntergeladen"
+
+#: src/activity/audit-words.ts
+msgid "Downloaded the export of their own Brain"
+msgstr "Den Export des eigenen Brain heruntergeladen"
 
 #: src/workflows/workflow-settings.tsx
 msgid "Draft"
@@ -6793,8 +7145,16 @@ msgid "Dropped a reply to a run's email"
 msgstr "Eine Antwort auf die E-Mail einer Ausführung verworfen"
 
 #: src/activity/audit-words.ts
+msgid "Dropped an email for a workflow"
+msgstr "Eine E-Mail für einen Workflow verworfen"
+
+#: src/activity/audit-words.ts
 msgid "Dropped an event after delivering it kept failing"
 msgstr "Ein Ereignis verworfen, nachdem seine Zustellung wiederholt fehlschlug"
+
+#: src/activity/audit-words.ts
+msgid "Dropped an event for a workflow"
+msgstr "Ein Ereignis für einen Workflow verworfen"
 
 #: src/activity/audit-words.ts
 msgid "Dropped an event no workflow could take"
@@ -6829,6 +7189,10 @@ msgstr "Jeder Bereich wird für sich gelöscht. Schlägt einer fehl, wird er ern
 #: src/agents/agent-page.tsx
 msgid "Each as the company has it, or for fewer people. Never more."
 msgstr "Jede so, wie das Unternehmen sie hat, oder für weniger Personen. Nie für mehr."
+
+#: src/activity/audit-log.tsx
+msgid "Each event exactly as stored and hashed, with the chain's head, a check of every record and the last full verification."
+msgstr "Jedes Ereignis genau so, wie es gespeichert und gehasht wurde, mit dem Kopf der Kette, einer Prüfung jedes Eintrags und der letzten vollständigen Verifizierung."
 
 #: src/routes/_shell.settings.billing.tsx
 msgid "Each invoice to your billing email"
@@ -7135,6 +7499,10 @@ msgstr "Enter zum Behalten · Esc zum Verwerfen"
 msgid "Enter your endpoint's address."
 msgstr "Geben Sie die Adresse Ihres Endpunkts ein."
 
+#: src/activity/audit-words.ts
+msgid "Entered the company's own sign-in client for a connector"
+msgstr "Den eigenen Anmelde-Client des Unternehmens für einen Connector eingegeben"
+
 #: src/settings/audit-chain.tsx
 msgid "Entries through {purged} were removed when their retention ended; they still link up."
 msgstr "Einträge bis {purged} wurden nach Ablauf ihrer Aufbewahrung entfernt; die Kette bleibt verbunden."
@@ -7199,8 +7567,20 @@ msgid "Erased a removed member"
 msgstr "Ein entferntes Mitglied gelöscht"
 
 #: src/activity/audit-words.ts
+msgid "Erased an App's data"
+msgstr "Die Daten einer App gelöscht"
+
+#: src/activity/audit-words.ts
+msgid "Erased an erased member's own connections"
+msgstr "Die eigenen Verbindungen eines gelöschten Mitglieds gelöscht"
+
+#: src/activity/audit-words.ts
 msgid "Erased an upload from the Brain for good"
 msgstr "Hat einen Upload endgültig aus dem Brain gelöscht"
+
+#: src/activity/audit-words.ts
+msgid "Erased memories from the Brain"
+msgstr "Erinnerungen aus dem Brain gelöscht"
 
 #: src/activity/audit-words.ts
 msgid "Erased what the Brain copied from a connection, as it was disconnected"
@@ -7251,6 +7631,7 @@ msgstr "Fehler"
 msgid "European Union"
 msgstr "Europäische Union"
 
+#: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/inbox/items.ts
 #: src/workflows/workflow-flow.tsx
@@ -7259,7 +7640,7 @@ msgid "Event"
 msgstr "Ereignis"
 
 #: src/activity/audit-event.tsx
-#: src/routes/_shell.settings.audit.tsx
+#: src/activity/audit-log.tsx
 msgid "Event details"
 msgstr "Ereignisdetails"
 
@@ -7276,11 +7657,19 @@ msgid "Event type of a test event"
 msgstr "Ereignistyp eines Testereignisses"
 
 #: src/activity/audit-log.tsx
+msgid "Event: {event}"
+msgstr "Ereignis: {event}"
+
+#: src/activity/audit-log.tsx
 #: src/routes/_shell.settings.audit.tsx
 #: src/settings/event-sources.tsx
 #: src/workflows/workflow-flow.tsx
 msgid "Events"
 msgstr "Ereignisse"
+
+#: src/activity/audit-event.tsx
+msgid "Events about this"
+msgstr "Ereignisse hierzu"
 
 #: src/settings/audit-archive.tsx
 msgid "Events in the archive"
@@ -7325,9 +7714,21 @@ msgstr "Jeden Tag um 9:00"
 msgid "Every delivery is signed with it, so the receiver can tell it came from Grasp."
 msgstr "Jede Zustellung wird damit signiert, sodass der Empfänger erkennt, dass sie von Grasp kommt."
 
+#: src/activity/audit-log.tsx
+msgid "Every event in the trail."
+msgstr "Jedes Ereignis im Audit-Trail."
+
 #: src/settings/audit-chain.tsx
 msgid "Every event is chained to the one before it, so an event removed or changed later shows as a break in the chain."
 msgstr "Jedes Ereignis ist mit dem vorherigen verkettet, sodass ein später entferntes oder geändertes Ereignis als Bruch in der Kette sichtbar wird."
+
+#: src/activity/audit-log.tsx
+msgid "Every event the filters match, oldest first, to keep as evidence for an audit or an investigation."
+msgstr "Jedes Ereignis, das zu den Filtern passt, das älteste zuerst, als Nachweis für ein Audit oder eine Untersuchung."
+
+#: src/activity/audit-log.tsx
+msgid "Every event, the archived ones included."
+msgstr "Jedes Ereignis, die archivierten eingeschlossen."
 
 #: src/agents/agent-templates.ts
 msgid "Every Friday"
@@ -7637,6 +8038,10 @@ msgstr "CSV exportieren"
 msgid "Export definition"
 msgstr "Definition exportieren"
 
+#: src/activity/audit-log.tsx
+msgid "Export the audit trail"
+msgstr "Den Audit-Trail exportieren"
+
 #: src/brain/own-export.tsx
 msgid "Export what only you may read"
 msgstr "Exportieren, was nur Sie lesen dürfen"
@@ -7644,6 +8049,14 @@ msgstr "Exportieren, was nur Sie lesen dürfen"
 #: src/apps/app-definition.tsx
 msgid "Exported"
 msgstr "Exportiert"
+
+#: src/activity/audit-words.ts
+msgid "Exported a table of an App"
+msgstr "Eine Tabelle einer App exportiert"
+
+#: src/activity/audit-words.ts
+msgid "Exported an App's definition"
+msgstr "Die Definition einer App exportiert"
 
 #: src/activity/audit-words.ts
 msgid "Exported the audit trail"
@@ -7676,6 +8089,7 @@ msgctxt "a step's state"
 msgid "failed"
 msgstr "fehlgeschlagen"
 
+#: src/activity/audit-event.tsx
 #: src/chat/answer-steps.tsx
 #: src/inbox/report-view.tsx
 #: src/routes/_shell.workflows.runs.tsx
@@ -7847,6 +8261,10 @@ msgstr "Geben Sie {label} ein."
 msgid "Fill this in."
 msgstr "Bitte ausfüllen."
 
+#: src/activity/audit-words.ts
+msgid "Filled in a field on an App's records"
+msgstr "Ein Feld in den Datensätzen einer App ausgefüllt"
+
 #: src/frame/ui-words.tsx
 msgctxt "a tree's filter field"
 msgid "Filter"
@@ -7871,10 +8289,6 @@ msgstr "Filteroperator"
 #: src/frame/ui-words.tsx
 msgid "Filter value"
 msgstr "Filterwert"
-
-#: src/activity/audit-log.tsx
-msgid "Filters"
-msgstr "Filter"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -7932,6 +8346,14 @@ msgstr "Finden, erstellen und aktualisieren Sie Issues und Projekte in Linear."
 #: src/agents/agent-templates.ts
 msgid "Finds overdue invoices and drafts friendly reminders."
 msgstr "Findet überfällige Rechnungen und entwirft freundliche Erinnerungen."
+
+#: src/activity/audit-words.ts
+msgid "Finished deleting the records a deletion reached"
+msgstr "Das Löschen der Einträge abgeschlossen, die eine Löschung erfasst hat"
+
+#: src/activity/audit-words.ts
+msgid "Finished retiring a company skill"
+msgstr "Die Außerdienststellung eines Unternehmens-Skills abgeschlossen"
 
 #: src/settings/interviews.tsx
 msgid "First day"
@@ -8022,7 +8444,6 @@ msgstr "Folgt der Wahl im Chat"
 msgid "Footnote {number}"
 msgstr "Fußnote {number}"
 
-#: src/activity/audit-event.tsx
 #: src/connections/app/words.ts
 #: src/inbox/item-detail.tsx
 msgid "For"
@@ -8147,6 +8568,10 @@ msgstr "Etwas vergessen? Fügen Sie es hinzu"
 #: src/brain/memories-page.tsx
 msgid "Forgotten, kept as history"
 msgstr "Vergessen, im Verlauf bewahrt"
+
+#: src/activity/audit-log.tsx
+msgid "Format"
+msgstr "Format"
 
 #: src/connections/groups.ts
 msgctxt "kind of app"
@@ -8291,8 +8716,16 @@ msgid "Gave up revoking a disconnected account's access at its provider"
 msgstr "Den Widerruf des Zugriffs eines getrennten Kontos bei seinem Anbieter aufgegeben"
 
 #: src/activity/audit-words.ts
+msgid "Gave up sending a notification from an App"
+msgstr "Das Senden einer Benachrichtigung aus einer App aufgegeben"
+
+#: src/activity/audit-words.ts
 msgid "Gave up sending an App's event to a webhook"
 msgstr "Hat aufgegeben, ein Ereignis einer App an einen Webhook zu senden"
+
+#: src/activity/audit-words.ts
+msgid "Gave up sending an event a run sent"
+msgstr "Das Zustellen eines Ereignisses, das eine Ausführung gesendet hat, aufgegeben"
 
 #: src/workflows/settings-sections.ts
 msgctxt "a workflow's settings section"
@@ -8750,6 +9183,8 @@ msgstr "Grasp ist noch nicht für alle geöffnet: Die Admins Ihres Unternehmens 
 msgid "Grasp isn't open yet. Try again later."
 msgstr "Grasp ist noch nicht geöffnet. Versuchen Sie es später noch einmal."
 
+#: src/activity/audit-event.tsx
+#: src/activity/audit-log.tsx
 #: src/apps/draft-changes.tsx
 msgid "Grasp itself"
 msgstr "Grasp selbst"
@@ -8869,6 +9304,7 @@ msgid "Grasp sets it up with you"
 msgstr "Grasp richtet ihn mit Ihnen ein"
 
 #: src/activity/audit-event.tsx
+#: src/activity/audit-log.tsx
 msgid "Grasp staff"
 msgstr "Grasp-Mitarbeiter"
 
@@ -8908,6 +9344,10 @@ msgstr "Grasp schreibt die erste Version im Chat."
 #: src/drafts/draft-history.tsx
 msgid "Grasp, in {name}'s chat"
 msgstr "Grasp, im Chat von {name}"
+
+#: src/activity/audit-event.tsx
+msgid "Grasp's admin"
+msgstr "Grasps Verwaltung"
 
 #: src/settings/ai-providers.tsx
 msgid "Grasp’s AI isn’t available here any more: AI is off until you switch to your own keys."
@@ -8997,6 +9437,10 @@ msgstr "Eine Datei an eine Ausführung übergeben"
 msgid "Handed an email attachment to a run"
 msgstr "Einen E-Mail-Anhang an eine Ausführung übergeben"
 
+#: src/activity/audit-words.ts
+msgid "Handed something over to the Brain"
+msgstr "Dem Brain etwas übergeben"
+
 #: src/brain/brain.ts
 msgid "Handover"
 msgstr "Übergabe"
@@ -9012,6 +9456,10 @@ msgstr "Hat Zugriff"
 #: src/activity/audit-event.tsx
 msgid "Hash"
 msgstr "Hash"
+
+#: src/activity/audit-event.tsx
+msgid "Hash format"
+msgstr "Hash-Format"
 
 #: src/settings/interview-teams.tsx
 msgid "Hasn’t talked yet"
@@ -9032,6 +9480,14 @@ msgstr "Er antwortet nirgends mehr außerhalb von Grasp und sagt das jedem, der 
 #: src/connections/add-connector.tsx
 msgid "Header name"
 msgstr "Header-Name"
+
+#: src/activity/audit-words.ts
+msgid "Held a release of an App"
+msgstr "Ein Release einer App zurückgehalten"
+
+#: src/activity/audit-words.ts
+msgid "Held a run's start for someone to confirm"
+msgstr "Den Start einer Ausführung zur Bestätigung zurückgehalten"
 
 #: src/agents/agent-templates.ts
 msgid "Help desk"
@@ -9162,6 +9618,10 @@ msgstr "Verlauf"
 #: src/settings/ai-providers.tsx
 msgid "Hold to delete the key"
 msgstr "Gedrückt halten, um den Schlüssel zu löschen"
+
+#: src/activity/audit-log.tsx
+msgid "Holds up to {most} events. Grasp records each export in the audit trail."
+msgstr "Enthält bis zu {most} Ereignisse. Grasp hält jeden Export im Audit-Trail fest."
 
 #: src/frame/app-sidebar.tsx
 msgid "Home"
@@ -9375,6 +9835,10 @@ msgstr "Ich lösche Ihre Teams aus Ihrem Brain. Das ist noch nicht fertig, und i
 msgid "I’m ready"
 msgstr "Ich bin bereit"
 
+#: src/activity/audit-event.tsx
+msgid "ID"
+msgstr "ID"
+
 #: src/people/people-apart.ts
 msgid "ID …{end}"
 msgstr "ID …{end}"
@@ -9490,6 +9954,10 @@ msgctxt "an alert in an answer"
 msgid "Important"
 msgstr "Wichtig"
 
+#: src/activity/audit-words.ts
+msgid "Imported rows into a table of an App"
+msgstr "Zeilen in eine Tabelle einer App importiert"
+
 #: src/settings/directory-placement.tsx
 msgid "In {team} from the directory."
 msgstr "In {team} über das Verzeichnis."
@@ -9514,6 +9982,10 @@ msgstr "Anstelle von: {replaced}"
 #: src/settings/erasures.tsx
 msgid "In progress"
 msgstr "Läuft"
+
+#: src/activity/audit-log.tsx
+msgid "In the archive"
+msgstr "Im Archiv"
 
 #: src/brain/brain-section.tsx
 #: src/brain/brain.ts
@@ -9756,6 +10228,10 @@ msgstr "ist nicht"
 msgctxt "business process"
 msgid "Issue-to-Resolution"
 msgstr "Issue-to-Resolution"
+
+#: src/activity/audit-words.ts
+msgid "Issued a token to an App"
+msgstr "Einer App ein Token ausgestellt"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "It also works on its own, at the times you set."
@@ -10182,12 +10658,8 @@ msgid "Joined through an invitation"
 msgstr "Ist über eine Einladung beigetreten"
 
 #: src/activity/audit-log.tsx
-msgid "JSON"
-msgstr "JSON"
-
-#: src/activity/audit-log.tsx
-msgid "JSON, with the archive"
-msgstr "JSON, mit dem Archiv"
+msgid "JSON, as evidence"
+msgstr "JSON, als Nachweis"
 
 #: src/interview/words.ts
 msgid "Judgment"
@@ -10266,6 +10738,10 @@ msgstr "Behalte den Monatsabschluss im Blick: wer was macht, und erinnere die Le
 msgid "Keep track of the yearly compliance checks: who does each one, by when, and proof that it was done."
 msgstr "Behalte die jährlichen Compliance-Prüfungen im Blick: wer welche macht, bis wann, und den Nachweis, dass sie erledigt ist."
 
+#: src/activity/audit-words.ts
+msgid "Keeping what an agent read through a connection failed"
+msgstr "Das Behalten dessen, was ein Agent über eine Verbindung gelesen hat, ist fehlgeschlagen"
+
 #: src/workflows/workflow-flow.tsx
 msgid "Keeps"
 msgstr "Behält"
@@ -10285,6 +10761,10 @@ msgstr "Behält die Werte von {field} in {table}, auch wenn nichts sie mehr lies
 #: src/settings/erasures.tsx
 msgid "Kept"
 msgstr "Übernommen"
+
+#: src/activity/audit-words.ts
+msgid "Kept a table or field a new version of an App left out"
+msgstr "Eine Tabelle oder ein Feld behalten, die eine neue Version einer App weggelassen hat"
 
 #: src/activity/audit-words.ts
 msgid "Kept access at the provider for an account connected again"
@@ -10310,6 +10790,10 @@ msgstr "Seit {date} von Hand aus {team} herausgehalten."
 msgid "Kept something the chat can no longer read from the model"
 msgstr "Etwas, das der Chat nicht mehr lesen darf, vom Modell ferngehalten"
 
+#: src/activity/audit-words.ts
+msgid "Kept what an agent read through a connection in the Brain"
+msgstr "Im Brain behalten, was ein Agent über eine Verbindung gelesen hat"
+
 #: src/connections/connect-dialog.tsx
 #: src/onboarding/ai-choice.tsx
 #: src/settings/add-connection/words.ts
@@ -10332,6 +10816,7 @@ msgstr "Schlüssel …{last} · {region}"
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
+#: src/activity/audit-event.tsx
 #: src/apps/resource-bindings.tsx
 #: src/brain/memories-page.tsx
 #: src/routes/_shell.brain.$noteId.tsx
@@ -10376,10 +10861,16 @@ msgstr "Sprache: {language}"
 msgid "Language: {name}"
 msgstr "Sprache: {name}"
 
+#: src/activity/audit-log.tsx
+msgid "Last 24 hours"
+msgstr "Letzte 24 Stunden"
+
+#: src/activity/audit-log.tsx
 #: src/frame/ui-words.tsx
 msgid "Last 30 days"
 msgstr "Letzte 30 Tage"
 
+#: src/activity/audit-log.tsx
 #: src/frame/ui-words.tsx
 #: src/workflows/workflow-rows.tsx
 msgid "Last 7 days"
@@ -10389,6 +10880,10 @@ msgstr "Letzte 7 Tage"
 msgctxt "chats from the past week"
 msgid "Last 7 days"
 msgstr "Letzte 7 Tage"
+
+#: src/activity/audit-log.tsx
+msgid "Last 90 days"
+msgstr "Letzte 90 Tage"
 
 #: src/settings/audit-chain.tsx
 msgid "Last check"
@@ -10556,6 +11051,18 @@ msgid "Let a connection's events no run waited for expire"
 msgstr "Hat Ereignisse einer Verbindung verfallen lassen, auf die kein Lauf gewartet hat"
 
 #: src/activity/audit-words.ts
+msgid "Let a connector's blocked tool through again"
+msgstr "Ein gesperrtes Werkzeug eines Connectors wieder durchgelassen"
+
+#: src/activity/audit-words.ts
+msgid "Let a held release of an App go out"
+msgstr "Ein zurückgehaltenes Release einer App freigegeben"
+
+#: src/activity/audit-words.ts
+msgid "Let an App reach a resource"
+msgstr "Einer App Zugriff auf eine Ressource gegeben"
+
+#: src/activity/audit-words.ts
 msgid "Let an App's data go to a webhook"
 msgstr "Hat die Daten einer App für einen Webhook freigegeben"
 
@@ -10714,6 +11221,10 @@ msgstr "Verknüpft"
 #: src/activity/audit-words.ts
 msgid "Linked a chat app account"
 msgstr "Ein Chat-App-Konto verknüpft"
+
+#: src/activity/audit-words.ts
+msgid "Linked a directory department to a team"
+msgstr "Eine Verzeichnisabteilung mit einem Team verknüpft"
 
 #: src/settings/chat-accounts.tsx
 msgid "Linked chat accounts"
@@ -10895,6 +11406,10 @@ msgstr "Bei Grasp anmelden"
 msgctxt "what a code step logged"
 msgid "Logged"
 msgstr "Protokolliert"
+
+#: src/activity/audit-event.tsx
+msgid "Logged, in UTC"
+msgstr "Protokolliert, in UTC"
 
 #: src/settings/org-card.tsx
 msgid "Logo"
@@ -11297,6 +11812,7 @@ msgstr "Gemischt"
 msgid "Mode"
 msgstr "Modus"
 
+#: src/activity/audit-event.tsx
 #: src/agents/agent-form.tsx
 #: src/agents/agents-overview.tsx
 #: src/agents/setup/thinking-step.tsx
@@ -11517,6 +12033,10 @@ msgid "Move the panel"
 msgstr "Bereich verschieben"
 
 #: src/activity/audit-words.ts
+msgid "Moved a built-in connector to another server"
+msgstr "Einen integrierten Connector auf einen anderen Server verschoben"
+
+#: src/activity/audit-words.ts
 msgid "Moved old entries out of the audit trail"
 msgstr "Alte Einträge aus dem Audit-Trail ausgelagert"
 
@@ -11629,6 +12149,10 @@ msgstr "Genannt, nicht verknüpft"
 #: src/routes/_shell.brain.$noteId.tsx
 msgid "Names {title} under {under}"
 msgstr "Nennt {title} unter {under}"
+
+#: src/activity/audit-words.ts
+msgid "Narrowed a kind of tool for one app"
+msgstr "Eine Art Werkzeug für eine App eingeschränkt"
 
 #: src/interview/guide.tsx
 msgid "Need a break? Click on me."
@@ -11789,6 +12313,10 @@ msgstr "Neue Version"
 msgid "Newer"
 msgstr "Neuer"
 
+#: src/activity/audit-event.tsx
+msgid "Newer event"
+msgstr "Neueres Ereignis"
+
 #: src/agents/manual-agent.tsx
 #: src/settings/event-sources.tsx
 msgid "Next"
@@ -11867,6 +12395,7 @@ msgstr "Als Nächstes bringen wir Ihre Teamstruktur rein. Verbinden Sie Ihr Arbe
 msgid "Next, let’s connect the tools where your team stores files, notes, and internal docs—like shared drives, wikis, or chat channels. Select what you use; I’ll only read what you explicitly share with me."
 msgstr "Jetzt verbinden wir die Tools, in denen Ihr Team Dateien und Infos ablegt – wie geteilte Laufwerke, Wikis oder Kanäle. Wählen Sie aus, was Sie nutzen; ich lese nur, was Sie bewusst mit mir teilen."
 
+#: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
@@ -12530,10 +13059,6 @@ msgstr "Nicht geprüft"
 msgid "Not checked yet"
 msgstr "Noch nicht geprüft"
 
-#: src/activity/audit-log.tsx
-msgid "Not cleared"
-msgstr "Nicht zurückgesetzt"
-
 #: src/connections/app/words.ts
 #: src/settings/ai-providers.tsx
 #: src/workflows/files-and-apps.tsx
@@ -12730,7 +13255,6 @@ msgstr "Nicht eingerichtet"
 msgid "Not shared yet"
 msgstr "Noch nicht geteilt"
 
-#: src/activity/audit-log.tsx
 #: src/agents/agent-overview.tsx
 #: src/agents/agent-page.tsx
 msgid "Not shown"
@@ -12813,6 +13337,10 @@ msgstr "Notiz nicht gefunden"
 #: src/onboarding/sources-step.tsx
 msgid "noted"
 msgstr "notiert"
+
+#: src/activity/audit-words.ts
+msgid "Noted a question asked in a chat app, to keep in its person's own Brain"
+msgstr "Eine in einer Chat-App gestellte Frage notiert, um sie im eigenen Brain der Person zu behalten"
 
 #: src/activity/audit-words.ts
 msgid "Noted a question asked in a chat, to keep in its person's own Brain"
@@ -13126,6 +13654,10 @@ msgstr "Älter"
 msgid "Older changes"
 msgstr "Ältere Änderungen"
 
+#: src/activity/audit-event.tsx
+msgid "Older event"
+msgstr "Älteres Ereignis"
+
 #: src/error-words.ts
 msgid "Older events were archived while exporting. Export again."
 msgstr "Ältere Events wurden während des Exports archiviert. Exportieren Sie erneut."
@@ -13199,6 +13731,14 @@ msgstr "Nach Zeitplan"
 msgctxt "what starts a workflow"
 msgid "On a schedule"
 msgstr "Nach Zeitplan"
+
+#: src/activity/audit-event.tsx
+msgid "On behalf of"
+msgstr "Im Auftrag von"
+
+#: src/activity/audit-event.tsx
+msgid "On behalf of, by ID"
+msgstr "Im Auftrag von, nach ID"
 
 #: src/agents/setup/schedule-step.tsx
 msgid "On day"
@@ -13342,10 +13882,6 @@ msgstr "Nur ein Admin setzt die Daten einer App zurück: Alle Datensätze sind e
 #: src/connections/add-connector.tsx
 msgid "Only for a server that doesn't register Grasp itself: the client its vendor issued for Grasp."
 msgstr "Nur für einen Server, der Grasp nicht selbst registriert: der Client, den sein Anbieter für Grasp ausgestellt hat."
-
-#: src/activity/audit-log.tsx
-msgid "Only Grasp staff"
-msgstr "Nur Grasp-Mitarbeitende"
 
 #: src/workflows/canvas/workflow-canvas.tsx
 #: src/workflows/workflow-diagram.tsx
@@ -13631,6 +14167,10 @@ msgid "Opened"
 msgstr "Geöffnet"
 
 #: src/activity/audit-words.ts
+msgid "Opened a link from an App's page"
+msgstr "Einen Link von der Seite einer App geöffnet"
+
+#: src/activity/audit-words.ts
 msgid "Opened Grasp to the whole company"
 msgstr "Grasp für das ganze Unternehmen geöffnet"
 
@@ -13733,6 +14273,8 @@ msgstr "Name der Organisation"
 msgid "Oslo"
 msgstr "Oslo"
 
+#: src/activity/audit-event.tsx
+#: src/activity/audit-log.tsx
 #: src/connections/app/words.ts
 #: src/settings/ai-spend.tsx
 msgid "Other"
@@ -13774,6 +14316,10 @@ msgstr "Sonst"
 #: src/onboarding/forget-kickoff.tsx
 msgid "Our first conversation is deleted. I’m still clearing what I learned from it—I’ll finish that automatically."
 msgstr "Unser erstes Gespräch ist gelöscht. Ich entferne noch die restlichen Daten – das schließe ich automatisch ab."
+
+#: src/activity/audit-event.tsx
+msgid "Outcome"
+msgstr "Ergebnis"
 
 #: src/chat/approval-parts.tsx
 msgid "Outcome unknown"
@@ -14038,6 +14584,10 @@ msgid "Paused"
 msgstr "Pausiert"
 
 #: src/activity/audit-words.ts
+msgid "Paused a workflow"
+msgstr "Einen Workflow pausiert"
+
+#: src/activity/audit-words.ts
 msgid "Paused or resumed an agent"
 msgstr "Einen Agenten pausiert oder fortgesetzt"
 
@@ -14075,6 +14625,7 @@ msgstr "Ausstehend"
 msgid "people"
 msgstr "Personen"
 
+#: src/activity/audit-log.tsx
 #: src/brain/sources-page.tsx
 #: src/chat/mentions.tsx
 #: src/onboarding/leads-step.tsx
@@ -14156,6 +14707,10 @@ msgstr "Person"
 #: src/activity/audit-log.tsx
 msgid "Person or ID"
 msgstr "Person oder ID"
+
+#: src/activity/audit-log.tsx
+msgid "Person or ID: {name}"
+msgstr "Person oder ID: {name}"
 
 #: src/settings/erasures.tsx
 msgid "Personal connections"
@@ -14304,6 +14859,10 @@ msgstr "Planet"
 msgid "Plans and goals"
 msgstr "Pläne und Ziele"
 
+#: src/activity/audit-event.tsx
+msgid "Platform"
+msgstr "Plattform"
+
 #: src/activity/pending.tsx
 msgid "Platform statistics. This App can read run and signal counts for every App, and may show them to anyone who uses it"
 msgstr "Plattformstatistiken. Diese App kann die Anzahl der Ausführungen und Signale jeder App lesen und sie allen zeigen, die sie nutzen"
@@ -14319,6 +14878,14 @@ msgstr "Abspielen"
 #: src/settings/workspace-name.tsx
 msgid "PNG, JPEG or WebP, up to {most}."
 msgstr "PNG, JPEG oder WebP, bis {most}."
+
+#: src/activity/audit-words.ts
+msgid "Pointed Stephen at a company app"
+msgstr "Stephen auf eine App des Unternehmens ausgerichtet"
+
+#: src/activity/audit-words.ts
+msgid "Pointed Stephen at a shared mailbox"
+msgstr "Stephen auf ein geteiltes Postfach ausgerichtet"
 
 #: src/onboarding/documents-step.tsx
 msgid "Policies, procedures, work instructions."
@@ -14481,6 +15048,10 @@ msgctxt "a link Grasp proposed that nobody confirmed yet"
 msgid "Proposed"
 msgstr "Vorgeschlagen"
 
+#: src/activity/audit-words.ts
+msgid "Proposed a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens vorgeschlagen"
+
 #: src/brain/skills-page.tsx
 msgid "Proposed for you"
 msgstr "Für Sie vorgeschlagen"
@@ -14502,8 +15073,28 @@ msgid "Publish {name}"
 msgstr "{name} veröffentlichen"
 
 #: src/activity/audit-words.ts
+msgid "Published a file"
+msgstr "Eine Datei veröffentlicht"
+
+#: src/activity/audit-words.ts
+msgid "Published a template"
+msgstr "Eine Vorlage veröffentlicht"
+
+#: src/activity/audit-words.ts
 msgid "Published a version"
 msgstr "Eine Version veröffentlicht"
+
+#: src/activity/audit-words.ts
+msgid "Published a version of an App only in part"
+msgstr "Eine Version einer App nur teilweise veröffentlicht"
+
+#: src/activity/audit-words.ts
+msgid "Published a workflow's contract"
+msgstr "Den Vertrag eines Workflows veröffentlicht"
+
+#: src/activity/audit-words.ts
+msgid "Publishing a version of an App failed"
+msgstr "Das Veröffentlichen einer Version einer App ist fehlgeschlagen"
 
 #: src/error-words.ts
 msgid "Publishing took too long and didn't finish. Publish again in a moment."
@@ -14625,6 +15216,10 @@ msgstr "liefen, ohne jemanden zu fragen"
 msgid "Randomize"
 msgstr "Zufällig"
 
+#: src/activity/audit-words.ts
+msgid "Rated an answer"
+msgstr "Eine Antwort bewertet"
+
 #: src/interview/guide.tsx
 msgid "Rather type? Click the button marked at the bottom of your screen, and you can write your answers instead. Both work just as well."
 msgstr "Lieber schreiben? Drücken Sie auf den Knopf, der unten auf Ihrem Bildschirm markiert ist, dann schreiben Sie Ihre Antworten stattdessen. Beides klappt genauso gut."
@@ -14666,6 +15261,10 @@ msgstr "{path} in der Doku gelesen"
 #: src/activity/audit-words.ts
 msgid "Read a knowledge document"
 msgstr "Ein Wissensdokument gelesen"
+
+#: src/activity/audit-words.ts
+msgid "Read a published template"
+msgstr "Eine veröffentlichte Vorlage gelesen"
 
 #: src/activity/audit-words.ts
 msgid "Read a snapshot of the workspace"
@@ -14758,6 +15357,10 @@ msgstr "Das des Unternehmens lesen"
 msgid "Read the directory for the onboarding"
 msgstr "Das Verzeichnis für das Onboarding gelesen"
 
+#: src/activity/audit-words.ts
+msgid "Read the directory's people"
+msgstr "Die Personen des Verzeichnisses gelesen"
+
 #: src/connections/permissions/parts.tsx
 msgid "Read the full consent"
 msgstr "Vollständige Einwilligung lesen"
@@ -14773,6 +15376,10 @@ msgstr "Den Auftakt des Onboardings gelesen"
 #: src/activity/audit-words.ts
 msgid "Read the opportunity map"
 msgstr "Die Chancenkarte gelesen"
+
+#: src/activity/audit-words.ts
+msgid "Read the organization's people for a workflow's start form"
+msgstr "Die Personen der Organisation für das Startformular eines Workflows gelesen"
 
 #: src/activity/audit-words.ts
 msgid "Read the payload of a webhook event"
@@ -14933,8 +15540,12 @@ msgid "Record-to-Report"
 msgstr "Record-to-Report"
 
 #: src/activity/audit-event.tsx
-msgid "Recorded"
-msgstr "Aufgezeichnet"
+msgid "Recorded by"
+msgstr "Erfasst von"
+
+#: src/activity/audit-words.ts
+msgid "Recorded what a connected tool's call read from"
+msgstr "Festgehalten, woraus der Aufruf eines verbundenen Werkzeugs gelesen hat"
 
 #: src/apps/app-data.tsx
 msgid "records"
@@ -14987,6 +15598,34 @@ msgstr "Referenz für den Support"
 msgid "Refused"
 msgstr "Abgelehnt"
 
+#: src/activity/audit-words.ts
+msgid "Refused a notification from an App"
+msgstr "Eine Benachrichtigung aus einer App abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Refused a run's call its review doesn't show"
+msgstr "Einen Aufruf einer Ausführung abgelehnt, den ihre Prüfung nicht zeigt"
+
+#: src/activity/audit-words.ts
+msgid "Refused an App reading the organization's people"
+msgstr "Einer App das Lesen der Personen der Organisation verweigert"
+
+#: src/activity/audit-words.ts
+msgid "Refused an App's code something its manifest doesn't allow"
+msgstr "Dem Code einer App etwas verweigert, das ihr Manifest nicht erlaubt"
+
+#: src/activity/audit-words.ts
+msgid "Refused an event a run sent"
+msgstr "Ein Ereignis abgelehnt, das eine Ausführung gesendet hat"
+
+#: src/activity/audit-words.ts
+msgid "Refused an event for a workflow"
+msgstr "Ein Ereignis für einen Workflow abgelehnt"
+
+#: src/activity/audit-words.ts
+msgid "Refused to start a run"
+msgstr "Den Start einer Ausführung abgelehnt"
+
 #: src/brain/region-list.tsx
 msgctxt "a part of the brain"
 msgid "Region"
@@ -15017,6 +15656,10 @@ msgstr "Abgelehnt in {left} s"
 #: src/settings/erasures.tsx
 msgid "Release address…"
 msgstr "Adresse freigeben…"
+
+#: src/activity/audit-words.ts
+msgid "Released a workflow's name"
+msgstr "Den Namen eines Workflows freigegeben"
 
 #: src/apps/app-data.tsx
 #: src/apps/app-page.tsx
@@ -15202,12 +15845,24 @@ msgid "Removed a member"
 msgstr "Ein Mitglied entfernt"
 
 #: src/activity/audit-words.ts
+msgid "Removed a member from an App"
+msgstr "Ein Mitglied aus einer App entfernt"
+
+#: src/activity/audit-words.ts
 msgid "Removed a webhook from an App"
 msgstr "Hat einen Webhook aus einer App entfernt"
 
 #: src/workflows/item-test.tsx
 msgid "Removed after a week"
 msgstr "Nach einer Woche entfernt"
+
+#: src/activity/audit-words.ts
+msgid "Removed an App"
+msgstr "Eine App entfernt"
+
+#: src/activity/audit-words.ts
+msgid "Removed an integration from an App"
+msgstr "Eine Integration aus einer App entfernt"
 
 #: src/brain/sources-page.tsx
 msgid "Removed by its uploader, {removed}"
@@ -15260,6 +15915,18 @@ msgid "Rename chat"
 msgstr "Chat umbenennen"
 
 #: src/activity/audit-words.ts
+msgid "Renamed a chat"
+msgstr "Einen Chat umbenannt"
+
+#: src/activity/audit-words.ts
+msgid "Renamed a table or field of an App's data"
+msgstr "Eine Tabelle oder ein Feld in den Daten einer App umbenannt"
+
+#: src/activity/audit-words.ts
+msgid "Renamed a workflow"
+msgstr "Einen Workflow umbenannt"
+
+#: src/activity/audit-words.ts
 msgid "Renamed the organization"
 msgstr "Hat die Organisation umbenannt"
 
@@ -15306,10 +15973,6 @@ msgstr "Den Schlüssel eines KI-Anbieters ersetzt"
 msgid "Report · {day}"
 msgstr "Bericht · {day}"
 
-#: src/activity/audit-event.tsx
-msgid "Request"
-msgstr "Anfrage"
-
 #: src/workflows/workflow-triggers.tsx
 msgctxt "ask an admin to let a trigger start"
 msgid "Request"
@@ -15326,6 +15989,10 @@ msgstr "Eine App anfragen"
 #: src/routes/_shell.connectors.index.tsx
 msgid "Request app"
 msgstr "App anfragen"
+
+#: src/activity/audit-event.tsx
+msgid "Request ID"
+msgstr "Anfrage-ID"
 
 #: src/onboarding/sources-step.tsx
 msgid "requested"
@@ -15359,6 +16026,14 @@ msgstr "Zurücksetzen"
 msgid "Reset {name}’s data?"
 msgstr "Daten von {name} zurücksetzen?"
 
+#: src/activity/audit-words.ts
+msgid "Reset an App's data"
+msgstr "Die Daten einer App zurückgesetzt"
+
+#: src/activity/audit-words.ts
+msgid "Reset an App's preview"
+msgstr "Die Vorschau einer App zurückgesetzt"
+
 #: src/apps/app-reset.tsx
 msgid "Reset data"
 msgstr "Daten zurücksetzen"
@@ -15374,6 +16049,10 @@ msgstr "Testdaten zurücksetzen"
 #: src/apps/reset-test-data.tsx
 msgid "Reset test data?"
 msgstr "Testdaten zurücksetzen?"
+
+#: src/activity/audit-words.ts
+msgid "Reset what a workflow keeps between its runs"
+msgstr "Zurückgesetzt, was ein Workflow zwischen seinen Ausführungen behält"
 
 #: src/workflows/kept-state.tsx
 msgid "Reset what it keeps"
@@ -15450,6 +16129,14 @@ msgstr "Stellen Sie das Konto im Verzeichnis wieder her, dann hebt Grasp die Spe
 msgid "Restore this earlier state?"
 msgstr "Diesen früheren Stand wiederherstellen?"
 
+#: src/activity/audit-words.ts
+msgid "Restored a draft"
+msgstr "Einen Entwurf wiederhergestellt"
+
+#: src/activity/audit-words.ts
+msgid "Restored an App"
+msgstr "Eine App wiederhergestellt"
+
 #: src/chat/saved-memory.tsx
 msgid "Restored: {replaced}"
 msgstr "Wiederhergestellt: {replaced}"
@@ -15488,6 +16175,10 @@ msgstr "Ergebnisse"
 msgid "Resume"
 msgstr "Fortsetzen"
 
+#: src/activity/audit-words.ts
+msgid "Resumed a workflow"
+msgstr "Einen Workflow fortgesetzt"
+
 #: src/brain/skills-page.tsx
 msgid "Retire"
 msgstr "Außer Dienst stellen"
@@ -15499,6 +16190,18 @@ msgstr "{name} für {team} außer Dienst stellen?"
 #: src/brain/skills-page.tsx
 msgid "Retire {name}?"
 msgstr "{name} außer Dienst stellen?"
+
+#: src/activity/audit-words.ts
+msgid "Retired a company skill"
+msgstr "Einen Unternehmens-Skill außer Dienst gestellt"
+
+#: src/activity/audit-words.ts
+msgid "Retired a memory in the Brain"
+msgstr "Eine Erinnerung im Brain ausgemustert"
+
+#: src/activity/audit-words.ts
+msgid "Retired an approval of packages a later one replaced"
+msgstr "Eine Freigabe von Paketen ausgemustert, die eine spätere ersetzt hat"
 
 #: src/chat/answer-steps.tsx
 msgid "Retried"
@@ -15578,12 +16281,20 @@ msgid "Revoked a permission"
 msgstr "Eine Berechtigung entzogen"
 
 #: src/activity/audit-words.ts
+msgid "Revoked a release of an App"
+msgstr "Ein Release einer App widerrufen"
+
+#: src/activity/audit-words.ts
 msgid "Revoked a webhook source's secret"
 msgstr "Hat das Geheimnis einer Webhook-Quelle widerrufen"
 
 #: src/activity/audit-words.ts
 msgid "Revoked packages as malware"
 msgstr "Hat Pakete als Schadsoftware widerrufen"
+
+#: src/activity/audit-words.ts
+msgid "Revoked what a workflow may reach"
+msgstr "Widerrufen, worauf ein Workflow zugreifen darf"
 
 #: src/workflows/files-and-apps.tsx
 msgid "Revoked: {alias}."
@@ -15600,6 +16311,10 @@ msgstr "{title} umformulieren"
 #: src/brain/goals-editor.tsx
 msgid "Reword the goal"
 msgstr "Ziel umformulieren"
+
+#: src/activity/audit-words.ts
+msgid "Rewrote an App's records with its version's migration"
+msgstr "Die Datensätze einer App mit der Migration ihrer Version neu geschrieben"
 
 #: src/frame/ui-words.tsx
 msgid "Right arrow for more"
@@ -15696,7 +16411,6 @@ msgstr "Regeln"
 msgid "run"
 msgstr "Ausführung"
 
-#: src/activity/audit-event.tsx
 #: src/routes/_shell.workflows.$workflow_.runs.$run.tsx
 msgid "Run"
 msgstr "Ausführung"
@@ -15718,6 +16432,10 @@ msgstr "Eine Aktion in dieser App ausführen"
 #: src/agents/agent-overview.tsx
 msgid "Run history"
 msgstr "Verlauf"
+
+#: src/activity/audit-event.tsx
+msgid "Run ID"
+msgstr "Ausführungs-ID"
 
 #: src/workflows/start-run.tsx
 msgid "Run isn't available: {unread}"
@@ -15875,6 +16593,10 @@ msgstr "Als nicht geschehen angegeben: {who}."
 msgid "Said it happened: {who}."
 msgstr "Als geschehen angegeben: {who}."
 
+#: src/activity/audit-words.ts
+msgid "Said what became of a call of unknown outcome"
+msgstr "Angegeben, was aus einem Aufruf mit unbekanntem Ergebnis wurde"
+
 #: src/apps/app-own-link.tsx
 msgid "sales-pipeline"
 msgstr "vertriebspipeline"
@@ -15996,6 +16718,18 @@ msgctxt "a setting saved"
 msgid "Saved"
 msgstr "Gespeichert"
 
+#: src/activity/audit-words.ts
+msgid "Saved a draft"
+msgstr "Einen Entwurf gespeichert"
+
+#: src/activity/audit-words.ts
+msgid "Saved a memory in the Brain"
+msgstr "Eine Erinnerung im Brain gespeichert"
+
+#: src/activity/audit-words.ts
+msgid "Saved an App as a blueprint"
+msgstr "Eine App als Blueprint gespeichert"
+
 #: src/apps/app-data-model.tsx
 #: src/apps/field-editor.tsx
 msgid "Saved as {named}"
@@ -16004,6 +16738,10 @@ msgstr "Gespeichert als {named}"
 #: src/apps/blueprints.tsx
 msgid "Saved as a blueprint"
 msgstr "Als Blueprint gespeichert"
+
+#: src/activity/audit-words.ts
+msgid "Saved changes to an App"
+msgstr "Änderungen an einer App gespeichert"
 
 #: src/activity/audit-words.ts
 msgid "Saved instructions"
@@ -16093,6 +16831,10 @@ msgstr "Planen Sie die Interviews"
 #: src/workflows/trigger-description.ts
 msgid "Schedule trigger"
 msgstr "Zeitplan-Auslöser"
+
+#: src/activity/audit-words.ts
+msgid "Sealed a release of an App"
+msgstr "Ein Release einer App versiegelt"
 
 #: src/apps/apps-overview.tsx
 #: src/brain/sources-page.tsx
@@ -16451,8 +17193,16 @@ msgid "Sent a change from Grasp's admin"
 msgstr "Eine Änderung aus Grasps Verwaltung gesendet"
 
 #: src/activity/audit-words.ts
+msgid "Sent a notification from an App"
+msgstr "Eine Benachrichtigung aus einer App gesendet"
+
+#: src/activity/audit-words.ts
 msgid "Sent a webhook source a test event"
 msgstr "Hat einer Webhook-Quelle ein Testereignis gesendet"
+
+#: src/activity/audit-words.ts
+msgid "Sent a workflow an event"
+msgstr "Einem Workflow ein Ereignis gesendet"
 
 #: src/activity/audit-words.ts
 msgid "Sent an App's event to a webhook"
@@ -16486,6 +17236,14 @@ msgstr "Server-URL"
 #: src/workflows/kept-state.tsx
 msgid "Set"
 msgstr "Gesetzt"
+
+#: src/activity/audit-words.ts
+msgid "Set a link of an App's own"
+msgstr "Einen eigenen Link einer App festgelegt"
+
+#: src/activity/audit-words.ts
+msgid "Set aside deleting the records a deletion reached, as it kept failing"
+msgstr "Das Löschen der Einträge, die eine Löschung erfasst hat, zurückgestellt, weil es immer wieder fehlschlug"
 
 #: src/activity/audit-words.ts
 msgid "Set aside entries the audit trail couldn't take"
@@ -16759,7 +17517,6 @@ msgstr "Alle {section} anzeigen"
 msgid "Show contents"
 msgstr "Inhalt anzeigen"
 
-#: src/activity/audit-log.tsx
 #: src/settings/event-source-activity.tsx
 msgid "Show events"
 msgstr "Ereignisse anzeigen"
@@ -16852,6 +17609,10 @@ msgstr "Code zeigen"
 #: src/settings/event-source-activity.tsx
 msgid "Show the contents of {type}"
 msgstr "Inhalt von {type} anzeigen"
+
+#: src/activity/audit-log.tsx
+msgid "Show the events"
+msgstr "Ereignisse anzeigen"
 
 #: src/inbox/report-viewer.tsx
 msgid "Show the preview"
@@ -17005,6 +17766,10 @@ msgstr "Signale"
 #: src/activity/audit-words.ts
 msgid "Signed a connection in again with its login"
 msgstr "Eine Verbindung erneut mit ihrer Anmeldung angemeldet"
+
+#: src/activity/audit-words.ts
+msgid "Signed a member out of every device"
+msgstr "Ein Mitglied auf allen Geräten abgemeldet"
 
 #: src/routes/_shell.settings.security.tsx
 msgid "Signed in {time}"
@@ -17523,10 +18288,26 @@ msgstr "Gestartet"
 msgid "Started a chat"
 msgstr "Einen Chat begonnen"
 
+#: src/activity/audit-words.ts
+msgid "Started a run"
+msgstr "Eine Ausführung gestartet"
+
+#: src/activity/audit-words.ts
+msgid "Started a test run of a workflow"
+msgstr "Einen Testlauf eines Workflows gestartet"
+
 #: src/workflows/resource-runs.tsx
 #: src/workflows/runs.tsx
 msgid "Started by"
 msgstr "Gestartet von"
+
+#: src/activity/audit-event.tsx
+msgid "Started by run"
+msgstr "Gestartet von Ausführung"
+
+#: src/activity/audit-words.ts
+msgid "Started deleting the records a deletion reached"
+msgstr "Mit dem Löschen der Einträge begonnen, die eine Löschung erfasst hat"
 
 #: src/activity/audit-words.ts
 msgid "Started following a connection late: changes before then weren't read"
@@ -17539,6 +18320,10 @@ msgstr "Begonnen zu verfolgen, was sich bei einer Verbindung ändert"
 #: src/activity/audit-words.ts
 msgid "Started handing something over to the Brain"
 msgstr "Begonnen, etwas an das Brain zu übergeben"
+
+#: src/activity/audit-words.ts
+msgid "Started testing a workflow on one item"
+msgstr "Begonnen, einen Workflow an einem Element zu testen"
 
 #: src/workflows/run-status.ts
 msgctxt "status of a workflow run"
@@ -17787,12 +18572,20 @@ msgid "Stopped a schedule that kept failing"
 msgstr "Einen Zeitplan gestoppt, der wiederholt fehlschlug"
 
 #: src/activity/audit-words.ts
+msgid "Stopped a test run of a workflow"
+msgstr "Einen Testlauf eines Workflows gestoppt"
+
+#: src/activity/audit-words.ts
 msgid "Stopped following what changes at a connection"
 msgstr "Aufgehört zu verfolgen, was sich bei einer Verbindung ändert"
 
 #: src/activity/audit-words.ts
 msgid "Stopped matching a directory group to a team"
 msgstr "Die Zuordnung einer Verzeichnisgruppe zu einem Team aufgehoben"
+
+#: src/activity/audit-words.ts
+msgid "Stopped offering an App as a blueprint"
+msgstr "Eine App nicht mehr als Blueprint angeboten"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
@@ -17824,6 +18617,10 @@ msgstr "Verschlüsselt gespeichert. Nur die letzten vier Zeichen bleiben sichtba
 msgctxt "an email's field"
 msgid "Subject"
 msgstr "Betreff"
+
+#: src/activity/audit-event.tsx
+msgid "Succeeded"
+msgstr "Erfolgreich"
 
 #: src/agents/agent-templates.ts
 msgid "Suggest up to three points to raise."
@@ -17932,6 +18729,10 @@ msgstr "Zu Hell wechseln"
 #: src/settings/ai-providers.tsx
 msgid "Switch to your own keys"
 msgstr "Zu Ihren eigenen Schlüsseln wechseln"
+
+#: src/activity/audit-words.ts
+msgid "Synced a connected system into the Brain"
+msgstr "Ein verbundenes System ins Brain synchronisiert"
 
 #: src/frame/person-menu.tsx
 #: src/frame/ui-words.tsx
@@ -18551,6 +19352,10 @@ msgstr "Die Tests der App schlagen fehl, daher wurde sie nicht veröffentlicht. 
 msgid "The Apps this chat builds didn't load."
 msgstr "Die Apps, die dieser Chat erstellt, wurden nicht geladen."
 
+#: src/activity/audit-log.tsx
+msgid "The archived events that match are included."
+msgstr "Die passenden archivierten Ereignisse sind enthalten."
+
 #: src/agents/agents-overview.tsx
 msgid "The asker's"
 msgstr "Das der fragenden Person"
@@ -18598,6 +19403,10 @@ msgstr "Das Brain speichert, was Agenten über diese Verbindungen lesen, die ein
 #: src/brain/sources-page.tsx
 msgid "The Brain may keep, for you alone, some of what an agent reads for you through this connection, while it stays connected."
 msgstr "Das Gehirn behält möglicherweise nur für Sie einen Teil dessen, was ein Agent über diese Verbindung für Sie liest, solange sie verbunden bleibt."
+
+#: src/activity/audit-words.ts
+msgid "The Brain refused something handed over to it"
+msgstr "Das Brain hat etwas abgelehnt, das ihm übergeben wurde"
 
 #: src/workflows/binding-approvals.tsx
 msgid "The Brain, as each run's person may read it"
@@ -19026,6 +19835,10 @@ msgstr "Die Vorschau wurde neu gestartet, damit sie nach vielen Änderungen schn
 #: src/inbox/items.ts
 msgid "The provider refused access, so your triggers there start nothing new. Sign in to the connection again, or ask whoever manages it to give its access back. Grasp asks again once a day."
 msgstr "Der Anbieter hat den Zugriff verweigert, deshalb starten Ihre Auslöser dort nichts Neues. Melden Sie sich erneut bei der Verbindung an oder bitten Sie die Person, die sie verwaltet, den Zugriff wiederherzustellen. Grasp fragt einmal täglich erneut nach."
+
+#: src/activity/audit-event.tsx
+msgid "The record as JSON"
+msgstr "Der Eintrag als JSON"
 
 #: src/apps/app-access-requests.tsx
 msgid "The request allows nothing until an admin grants it. They see what the app asks for and decide."
@@ -19909,6 +20722,10 @@ msgstr "Diese E-Mail-Adresse gehört bereits zu einem Konto, das sich auf andere
 msgid "This event happens in one place, such as a shared drive or a pipeline. Enter its ID."
 msgstr "Dieses Ereignis findet an einem bestimmten Ort statt, etwa in einem geteilten Laufwerk oder einer Pipeline. Geben Sie dessen ID ein."
 
+#: src/activity/audit-event.tsx
+msgid "This event recorded nothing more."
+msgstr "Dieses Ereignis hat nichts weiter erfasst."
+
 #: src/error-words.ts
 msgid "This export can't be restored here. A restore needs an empty Brain, an export of this company, and no other restore under way."
 msgstr "Dieser Export kann hier nicht wiederhergestellt werden. Eine Wiederherstellung braucht ein leeres Brain, einen Export dieses Unternehmens und keine andere laufende Wiederherstellung."
@@ -20777,6 +21594,10 @@ msgstr "Das E-Mail-Limit für heute ist erreicht. Der Rest geht in den kommenden
 msgid "Today's meetings in the calendar."
 msgstr "Die heutigen Meetings im Kalender."
 
+#: src/activity/audit-event.tsx
+msgid "Tokens"
+msgstr "Tokens"
+
 #: src/brain/work-knowledge.tsx
 msgid "Told by the team that does it"
 msgstr "Vom Team erzählt, das es macht"
@@ -20843,8 +21664,16 @@ msgid "Took a step"
 msgstr "Einen Schritt gemacht"
 
 #: src/activity/audit-words.ts
+msgid "Took a workflow off an App"
+msgstr "Einen Workflow von einer App gelöst"
+
+#: src/activity/audit-words.ts
 msgid "Took away an answer to the Brain's question"
 msgstr "Eine Antwort auf eine Frage des Brain entfernt"
+
+#: src/activity/audit-words.ts
+msgid "Took back an App's reach of a resource"
+msgstr "Einer App den Zugriff auf eine Ressource wieder entzogen"
 
 #: src/activity/audit-words.ts
 msgid "Took back the approval of a page's code"
@@ -20857,6 +21686,10 @@ msgstr "Einen dem Unternehmen angebotenen Agenten übernommen"
 #: src/activity/audit-words.ts
 msgid "Took someone off a team"
 msgstr "Jemanden aus einem Team genommen"
+
+#: src/activity/audit-words.ts
+msgid "Took tools away from a connected app"
+msgstr "Einer verbundenen App Werkzeuge entzogen"
 
 #: src/brain/brain.ts
 msgid "Tool"
@@ -21030,6 +21863,10 @@ msgid "Turn the account back on in the directory, and Grasp lifts the suspension
 msgstr "Aktivieren Sie das Konto im Verzeichnis wieder, dann hebt Grasp die Sperre beim nächsten täglichen Abgleich auf. Um den Zugang endgültig zu beenden, entfernen Sie die Person."
 
 #: src/activity/audit-words.ts
+msgid "Turned a kind of tool on or off, or changed for whom"
+msgstr "Eine Art Werkzeug ein- oder ausgeschaltet oder geändert, für wen"
+
+#: src/activity/audit-words.ts
 msgid "Turned an agent on or off, or changed who may reach it"
 msgstr "Einen Agenten ein- oder ausgeschaltet oder geändert, wer ihn erreichen darf"
 
@@ -21046,6 +21883,7 @@ msgctxt "inbox item kind: two sources disagree"
 msgid "Two answers"
 msgstr "Zwei Antworten"
 
+#: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 #: src/apps/field-editor.tsx
 #: src/workflows/files-and-apps.tsx
@@ -21077,6 +21915,10 @@ msgstr "Lieber tippen"
 #: src/interview/conversation.tsx
 msgid "Type your answer…"
 msgstr "Tippen Sie Ihre Antwort…"
+
+#: src/activity/audit-log.tsx
+msgid "Type: {type}"
+msgstr "Typ: {type}"
 
 #: src/chat/chat-window.tsx
 msgid "Unarchive"
@@ -21176,7 +22018,7 @@ msgstr "Lösen"
 msgid "Unread"
 msgstr "Ungelesen"
 
-#: src/activity/audit-log.tsx
+#: src/activity/audit-entry.ts
 msgid "Unreadable event"
 msgstr "Unlesbares Ereignis"
 
@@ -21199,6 +22041,10 @@ msgstr "Bis zu {maxSize}"
 #: src/frame/ui-words.tsx
 msgid "Up to {most}."
 msgstr "Höchstens {most}."
+
+#: src/activity/audit-words.ts
+msgid "Updated an App's blueprint"
+msgstr "Den Blueprint einer App aktualisiert"
 
 #: src/activity/audit-words.ts
 msgid "Updated Grasp"
@@ -21323,6 +22169,10 @@ msgstr "Ein verbundenes Tool verwendet"
 #: src/chat/thread.tsx
 msgid "Used a connection"
 msgstr "Eine Verbindung genutzt"
+
+#: src/activity/audit-words.ts
+msgid "Used a fallback model"
+msgstr "Ein Ersatzmodell verwendet"
 
 #: src/chat/thread.tsx
 msgid "Used a workflow"
@@ -21783,6 +22633,10 @@ msgid "Was called by another App"
 msgstr "Wurde von einer anderen App aufgerufen"
 
 #: src/activity/audit-words.ts
+msgid "Was refused a permission"
+msgstr "Eine Berechtigung wurde verweigert"
+
+#: src/activity/audit-words.ts
 msgid "Was refused adding a member to an App"
 msgstr "Durfte kein Mitglied zu einer App hinzufügen"
 
@@ -21795,8 +22649,28 @@ msgid "Was refused approving packages that couldn't be checked"
 msgstr "Durfte Pakete, die nicht geprüft werden konnten, nicht genehmigen"
 
 #: src/activity/audit-words.ts
+msgid "Was refused creating a workflow"
+msgstr "Durfte keinen Workflow erstellen"
+
+#: src/activity/audit-words.ts
+msgid "Was refused declining a held action"
+msgstr "Durfte eine zurückgehaltene Aktion nicht ablehnen"
+
+#: src/activity/audit-words.ts
+msgid "Was refused deleting a data store"
+msgstr "Durfte einen Datenspeicher nicht löschen"
+
+#: src/activity/audit-words.ts
 msgid "Was refused packages known as malware"
 msgstr "Pakete abgelehnt, die als Schadsoftware bekannt sind"
+
+#: src/activity/audit-words.ts
+msgid "Was refused releasing a workflow's name"
+msgstr "Durfte den Namen eines Workflows nicht freigeben"
+
+#: src/activity/audit-words.ts
+msgid "Was refused saying what became of a call of unknown outcome"
+msgstr "Durfte nicht angeben, was aus einem Aufruf mit unbekanntem Ergebnis wurde"
 
 #: src/activity/audit-words.ts
 msgid "Was sent a code to sign in as a guest"
@@ -22085,6 +22959,10 @@ msgstr "Was er tut"
 #: src/agents/setup/schedule-step.tsx
 msgid "What it found, and what it suggests."
 msgstr "Was er gefunden hat und was er vorschlägt."
+
+#: src/activity/audit-log.tsx
+msgid "What it holds"
+msgstr "Was er enthält"
 
 #: src/apps/resource-bindings.tsx
 msgid "What it is bound to has changed since the binding was approved. Bind it again once you've checked it still fits."
@@ -22420,6 +23298,7 @@ msgstr "Was Ihr Team gesagt hat"
 msgid "What your team sees"
 msgstr "Was Ihr Team sieht"
 
+#: src/activity/audit-event.tsx
 #: src/activity/audit-log.tsx
 msgid "When"
 msgstr "Wann"
@@ -22518,6 +23397,10 @@ msgstr "Wenn Sie veröffentlichen"
 #: src/workflows/workflow-triggers.tsx
 msgid "When, as a cron expression"
 msgstr "Wann, als Cron-Ausdruck"
+
+#: src/activity/audit-event.tsx
+msgid "When, in UTC"
+msgstr "Wann, in UTC"
 
 #: src/inbox/items.ts
 #: src/interview/words.ts
@@ -22836,8 +23719,20 @@ msgid "Withdrew a held write to an App, as something its chat read was erased"
 msgstr "Eine zurückgehaltene Änderung in einer App zurückgezogen, weil etwas gelöscht wurde, das ihr Chat gelesen hat"
 
 #: src/activity/audit-words.ts
+msgid "Withdrew a run's held start"
+msgstr "Den zurückgehaltenen Start einer Ausführung zurückgezogen"
+
+#: src/activity/audit-words.ts
+msgid "Withdrew a version of the company's own connector"
+msgstr "Eine Version des eigenen Connectors des Unternehmens zurückgezogen"
+
+#: src/activity/audit-words.ts
 msgid "Withdrew an invitation"
 msgstr "Hat eine Einladung zurückgezogen"
+
+#: src/activity/audit-words.ts
+msgid "Withdrew packages nothing uses any more"
+msgstr "Pakete zurückgezogen, die nichts mehr verwendet"
 
 #: src/brain/opportunities-page.tsx
 msgid "Within the hour of the step before"
@@ -22925,6 +23820,10 @@ msgstr "Workflow-Ausführung"
 #: src/settings/audit-archive.tsx
 msgid "Workflow run details"
 msgstr "Details von Workflow-Ausführungen"
+
+#: src/activity/audit-log.tsx
+msgid "Workflow runs"
+msgstr "Workflow-Ausführungen"
 
 #: src/inbox/inbox-kind.tsx
 msgctxt "inbox item kind"
@@ -23094,6 +23993,11 @@ msgstr "In einem Dokument geschrieben"
 msgid "Wrote {file}"
 msgstr "{file} geschrieben"
 
+#: src/activity/audit-words.ts
+msgid "Wrote what a workflow keeps between its runs"
+msgstr "Geschrieben, was ein Workflow zwischen seinen Ausführungen behält"
+
+#: src/activity/audit-event.tsx
 #: src/apps/field-editor.tsx
 #: src/chat/approval-parts.tsx
 #: src/inbox/json-fields.tsx
