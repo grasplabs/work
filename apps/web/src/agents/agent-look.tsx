@@ -68,6 +68,9 @@ export const AgentLook = ({
     amber: t`Amber`,
     ocean: t`Ocean`,
     moon: t`Moon`,
+    dusk: t`Dusk`,
+    sage: t`Sage`,
+    clay: t`Clay`,
   };
   // The shapes offered, and the agent's own where it has another.
   const shapes: readonly AgentFigureShape[] = offeredShapes.some(
